@@ -63,10 +63,6 @@ what it guards and a row a value:
 | tolerance | `<= t` for a distance to the stored image, `± t` around the reference; `max m` a designed gate (the canopy's 20 speckle pixels) |
 | verdict | pass, **FAIL**, or *report*: GPU times and the continuous temporal measures (deviation, mean change), reported only, never a failure |
 
-Known on `main` (2026-11-25): `voxel_editor_planet` fails in about 40% of runs with glowing discs
-in indirect diffuse on the voxel planet's ground (14 of 35 runs). That is a real GI fault, not
-noise; see Helio `docs/architecture/rendering.md` section 6.
-
 A failure is a change: a fault, or an intended change that needs new references. Look at
 `difference_<id>.png` and `mean_<id>.png` in the case's folder before deciding which.
 
