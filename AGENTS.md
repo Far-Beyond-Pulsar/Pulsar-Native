@@ -39,6 +39,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/LOD.md` | Authored mesh LOD as a camera-dependent asset choice, separate from renderer-internal geometric LOD, and its residency boundary |
 | `.agents/RENDER_GRAPH.md` | Render pipelines: `IntoGraph`, `.rendergraph` assets, the shipped pipelines (`pulsar.default_pipelines` plugin, old-id migration), pin shapes, the `render_bps` plugin |
 | `.agents/RENDER_RUNTIMES.md` | Engine-owned Helio renderers: `render_runtimes` service (one scheduler, one device, states, update modes, outputs, host-driven game runtimes), the Tasks window's Renderers view. Read before creating, drawing or presenting a renderer anywhere |
+| `.agents/RENDER_REGRESSION.md` | The render regression suite (`tools/render_regress`, `just render-regress`): the plugins' cases (`regression/cases.toml`), stored references and noise-floor tolerances, running it through the GPU lock, reading the report, refreshing references. Every rendering phase's gate |
 | `.agents/GRAPH_CANVAS.md` | Shared node-graph canvas in Graphy: `graphy-render` layout/scene/hit-test/draw data, `graphy-render-wgpu` renderer and visual system, `graphy-gpui` interaction engine and profile API |
 | `.agents/CODE_EDITOR_AI.md` | Code editor AI: shared editor LLM, Mockaco inline blocks and hunk review, the inline prompt (Ctrl+I), chat-panel buffer tools |
 | `.agents/INSPECTOR.md` | Properties panels: one virtualized list, search/collapse, `VirtualRows` for huge values (arrays, lists, layer stacks) |

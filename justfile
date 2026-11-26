@@ -59,6 +59,13 @@ conformance:
     cargo test -p pulsar_script_conformance
     cargo test -p pulsar_script_conformance --release
 
+# The render regression suite (tools/render_regress, .agents/RENDER_REGRESSION.md): the cases the
+# plugins contribute (regression/cases.toml), each a GPU run of a built executable, judged against
+# stored references with tolerances from a measured noise floor; a report and exit 1 on a failure.
+# `just render-regress run [cases] --lock <gpu lock script>`, `bless <cases>`, `list`, `exes`.
+render-regress *args:
+    cargo run -p render_regress --release --locked -- {{args}}
+
 # Test a specific crate: just test-crate <name>
 test-crate name:
     cargo test -p {{name}}

@@ -71,6 +71,8 @@ members = [
     "plugins/vendor/particles/feature",
     "plugins/vendor/particles/examples",
     "tools/todo_check",
+    # The render regression suite (just render-regress): runs the cases the plugins contribute.
+    "tools/render_regress",
     "plugins/vendor/sprites",
     "plugins/vendor/sprites/component",
     "plugins/vendor/sprites/feature/*",
