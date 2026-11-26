@@ -334,6 +334,20 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     send(&mut driver, &mut world, "IA_Look", "triggered", 0.0, -1000.0);
     assert_eq!(pitch(&world), -80.0, "looking down stops at the lower limit");
 
+    // The look went through `add_look`, so the frame can turn the view by the mouse
+    // motion no tick has applied yet: the control rotation says which action turns
+    // it, and the turn one unit of that action makes is the one the tick just made.
+    {
+        use engine_backend::scene::game_hooks::ControlRotationRegistration;
+        let control = pulsar_plugins::registered::<ControlRotationRegistration>()
+            .find(|control| control.name == "character.control_rotation")
+            .expect("the character plugin registers its control rotation");
+        assert_eq!((control.look_action)(&world, pawn).as_deref(), Some("IA_Look"));
+        let turn = (control.turn)(&world, pawn, [10.0, 3.0]).expect("a turn");
+        assert_eq!((turn.yaw_degrees, turn.pitch_degrees), (-10.0, 3.0));
+        assert_eq!((turn.pitch_min, turn.pitch_max), (-80.0, 80.0));
+    }
+
     // Only a wired phase is listened to: IA_Jump.started has no chain, so it
     // changes nothing (jump is already set, so this only checks it does not fail).
     send(&mut driver, &mut world, "IA_Jump", "started", 1.0, 0.0);
@@ -383,4 +397,52 @@ fn the_look_action_adds_no_delay_and_drops_no_slow_movement() {
         action["actuation_threshold"].as_f64().unwrap() <= 0.001,
         "one pixel of mouse movement is an input"
     );
+}
+
+/// The default character's graph calls methods of the character plugin
+/// (`add_control_yaw`, `add_control_pitch`, ...). The two plugins are separate
+/// libraries, so an older character library next to a newer gameplay library
+/// failed the pack step with "no native function ... is registered". The
+/// gameplay plugin pins the character contract's version, so the older library
+/// is refused by name when plugins resolve. Bump both when the graph needs a
+/// new method.
+#[test]
+fn gameplay_pins_the_character_contract_version_its_graph_needs() {
+    let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor");
+    let read = |name: &str| -> toml::Value {
+        toml::from_str(&std::fs::read_to_string(vendor.join(name).join("pulsar-plugin.toml")).unwrap())
+            .unwrap()
+    };
+    let provided = read("character")["provides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str() == Some("pulsar.character.classes"))
+        .and_then(|c| c["version"].as_integer())
+        .unwrap();
+    let required = read("gameplay")["requires"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str() == Some("pulsar.character.classes"))
+        .and_then(|c| c.get("version").and_then(toml::Value::as_integer))
+        .expect("gameplay pins the character contract version");
+    assert_eq!(provided, required);
+
+    // Every character method the graph calls exists in the registry the pack
+    // step compiles against.
+    let graph = std::fs::read_to_string(
+        vendor.join("gameplay/assets/classes/PlayerCharacter.class/graph_save.json"),
+    )
+    .unwrap();
+    let natives = pulsar_script_vm::NativeRegistry::with_engine_natives();
+    let mut seen = 0;
+    for part in graph.split('"') {
+        if let Some(rest) = part.strip_prefix("comp_call::CharacterComponent::") {
+            let name = format!("CharacterComponent::{rest}");
+            assert!(natives.get(&name).is_some(), "`{name}` is not a registered native");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 4, "the graph calls the character's methods ({seen})");
 }

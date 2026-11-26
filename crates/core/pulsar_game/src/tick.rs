@@ -110,6 +110,17 @@ pub struct TickLoop {
     /// while [`collect_script_problems`](Self::collect_script_problems) is on.
     script_problems: Vec<pulsar_events::ScriptProblem>,
     collect_problems: bool,
+    /// A render loop on another thread pumps the world's assets every frame
+    /// (the windowed host): a tick then leaves it alone. Binding an asset
+    /// takes the scene's write lock and, for textures and meshes, touches the
+    /// GPU, so two threads doing it stall each other and the frame.
+    render_loop_pumps_assets: bool,
+    /// Mouse motion accumulated by the OS-side input thread, drained where the
+    /// tick reads input ([`crate::pointer`]).
+    pointer: Option<Arc<crate::pointer::PointerSampler>>,
+    /// When frames start, so the tick can end just before one does
+    /// ([`crate::frame_pacer`]).
+    pacer: Option<Arc<crate::frame_pacer::FramePacer>>,
     script_stats: ScriptStats,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
     /// loop over a host's world leaves that to the host, which keeps its
@@ -250,6 +261,9 @@ impl TickLoop {
             },
             script_problems: Vec::new(),
             collect_problems: false,
+            render_loop_pumps_assets: false,
+            pointer: None,
+            pacer: None,
             script_stats: ScriptStats::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -302,6 +316,9 @@ impl TickLoop {
             },
             script_problems: Vec::new(),
             collect_problems: false,
+            render_loop_pumps_assets: false,
+            pointer: None,
+            pacer: None,
             script_stats: ScriptStats::default(),
             _asset_reloads: None,
         }
@@ -418,17 +435,43 @@ impl TickLoop {
         &self.script_stats
     }
 
+    /// Simulate `hz` ticks a second (a fixed step of `1 / hz`). A loop in
+    /// variable-step mode is left as it is.
+    pub fn set_tick_rate_hz(&mut self, hz: f64) {
+        if let TickMode::Fixed { dt } = &mut self.mode {
+            *dt = std::time::Duration::from_secs_f64(1.0 / hz.max(1.0));
+        }
+    }
+
+    /// Let the tick read mouse motion that an OS-side thread accumulated
+    /// ([`crate::pointer`]): it is drained, and published as one `MouseMoved`,
+    /// where the tick reads input.
+    pub fn set_pointer_sampler(&mut self, sampler: Arc<crate::pointer::PointerSampler>) {
+        sampler.attach_tick_consumer();
+        self.pointer = Some(sampler);
+    }
+
+    /// Phase-lock the tick to the display ([`crate::frame_pacer`]).
+    pub fn set_frame_pacer(&mut self, pacer: Arc<crate::frame_pacer::FramePacer>) {
+        self.pacer = Some(pacer);
+    }
+
     fn run_tick(&mut self, time: GameTime) -> GameTime {
         self.last_time = time;
         let latency_stamp = crate::latency::tick_started();
         profiling::profile_scope!("TickLoop::tick");
         self.ensure_static_move_watch();
 
+        if let Some(pointer) = &self.pointer {
+            pointer.begin_tick();
+        }
+        self.sample_pointer();
         self.flush_after_input();
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
         self.flush_component_events();
+        crate::latency::tick_systems_done(latency_stamp);
 
         // Actors can remove/disable live components after their component
         // tick. End their owner-scoped lifecycle now, before SceneDB's
@@ -440,6 +483,7 @@ impl TickLoop {
 
         self.flush_after_systems();
         self.run_script_phase(time);
+        crate::latency::tick_scripts_done(latency_stamp);
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
@@ -454,6 +498,11 @@ impl TickLoop {
         self.pump_assets();
         self.close_change_window();
 
+        // What the sample took is in the world now: the frame's late look stops
+        // counting it.
+        if let Some(pointer) = &self.pointer {
+            pointer.end_tick();
+        }
         crate::latency::tick_done(latency_stamp);
         time
     }
@@ -477,12 +526,34 @@ impl TickLoop {
             TickMode::Variable { max_delta } => max_delta,
         };
 
+        // Tick `k` is due at `first + k * target_dt` and runs within one step of
+        // it. Due times never drift: a tick that ran late or long does not push
+        // the ones after it (the simulation runs at its rate on average), and a
+        // loop that fell far behind (a stall) starts over instead of racing to
+        // catch up.
+        let mut due = std::time::Instant::now();
         while self.running.load(Ordering::Relaxed) {
+            // Inside its window, the moment the tick ends just before the next
+            // frame reads the world; when due without a prediction.
+            let now = std::time::Instant::now();
+            match self.pacer.as_ref().map(|pacer| pacer.next_start(due, target_dt, now)) {
+                // A frame is coming: sleep to just before it and spin the last
+                // stretch, since the point is the phase.
+                Some(Some(at)) => crate::frame_pacer::sleep_until(at),
+                _ => {
+                    if let Some(wait) = due.checked_duration_since(now) {
+                        std::thread::sleep(wait);
+                    }
+                }
+            }
             let start = std::time::Instant::now();
             self.tick_once();
-            let elapsed = start.elapsed();
-            if elapsed < target_dt {
-                std::thread::sleep(target_dt - elapsed);
+            if let Some(pacer) = &self.pacer {
+                pacer.tick_finished(start.elapsed());
+            }
+            due += target_dt;
+            if due + target_dt * 4 < std::time::Instant::now() {
+                due = std::time::Instant::now();
             }
         }
 
@@ -736,6 +807,8 @@ impl TickLoop {
         content: pulsar_content::ContentRoot,
     ) {
         use crate::windowed_app::PulsarApp;
+
+        self.render_loop_pumps_assets = true;
 
         // Build the bridge using the event loop proxy so the ECS thread can
         // send window commands without polling.

@@ -61,6 +61,25 @@ pub struct SceneRendererOptions {
     /// The editor's `construct` pump, run each frame before the change
     /// window closes (`crate::scene::construct_pump`). `None` for a game.
     pub construct_pump: Option<crate::scene::EditorConstructPump>,
+    /// Where the render pipeline builds: see [`PipelineBuildMode`].
+    pub pipeline_build: PipelineBuildMode,
+}
+
+/// Where a renderer builds its render pipeline when it is assigned or
+/// swapped (the build is hundreds of milliseconds of pass construction).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PipelineBuildMode {
+    /// At the call that assigns it: the next frame draws the pipeline. For a
+    /// host with no loading state to show (tools, tests that read back the
+    /// first frame).
+    #[default]
+    Blocking,
+    /// Off the frame thread: frames keep drawing meanwhile, the status screen
+    /// saying the pipeline is building, and the renderer swaps it in at the
+    /// first frame boundary after it is done. For a game, whose loading phase
+    /// must not present a long frame, and the editor viewport, whose first
+    /// pipeline of a session took 12 s on the UI thread.
+    Background,
 }
 
 impl SceneRendererOptions {
@@ -73,6 +92,7 @@ impl SceneRendererOptions {
             pipeline: super::pipelines::level_pipeline(),
             host_part_setups: Vec::new(),
             construct_pump: None,
+            pipeline_build: PipelineBuildMode::Blocking,
         }
     }
 }
@@ -137,17 +157,27 @@ pub struct SceneRenderer {
     last_errors: Vec<String>,
     /// The camera of the frame [`Self::prepare_frame`] placed.
     camera: Option<Camera>,
+    /// Where that camera was and what it saw, for ranking loads and texture
+    /// uploads ([`crate::scene::set_asset_view`]).
+    asset_view: Option<pulsar_scenedb::AssetViewer>,
     /// The ground under cameras, as the scene's content reports it.
     ground: GroundQueries,
     /// The plugins' per-renderer state (`RenderHostPartRegistration`).
     host_parts: Vec<Box<dyn RenderHostPart>>,
     /// What the graph was built from: a registered pipeline, or why none runs.
     pipeline: super::pipelines::PipelineState,
+    pipeline_build: PipelineBuildMode,
+    /// Whether the outcome of [`Self::pipeline`] was reported ([`Self::follow_pipeline`]).
+    pipeline_reported: bool,
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
+    /// The last GPU timings read, and the (renderer, GPU frame) already
+    /// published to the profiler (`Self::report_gpu_passes`).
+    gpu_profile: super::core::GpuProfilerData,
+    gpu_reported: Option<(u64, u64)>,
 }
 
 impl SceneRenderer {
@@ -241,13 +271,17 @@ impl SceneRenderer {
         // The renderer is built with no pipeline; the level's is assigned below.
         // There is no default: none, a missing or an invalid one shows Helio's
         // status screen with the reason.
-        let renderer = builder.with_status_hint(PIPELINE_HINT).build(
+        let mut renderer = builder.with_status_hint(PIPELINE_HINT).build(
             device,
             queue.clone(),
             width,
             height,
             format,
         );
+        // A host that shows a loading state for pipelines shows it for a
+        // rebuild from a changed configuration too, instead of holding the
+        // frame.
+        renderer.set_blocking_builds(options.pipeline_build == PipelineBuildMode::Blocking);
         let mut this = Self {
             renderer,
             project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
@@ -257,11 +291,16 @@ impl SceneRenderer {
             read: None,
             last_errors: Vec::new(),
             camera: None,
+            asset_view: None,
             ground: GroundQueries::default(),
             host_parts,
             pipeline: super::pipelines::PipelineState::Unassigned,
+            pipeline_reported: true,
+            pipeline_build: options.pipeline_build,
             view_payloads: Vec::new(),
             construct_pump: options.construct_pump.clone(),
+            gpu_profile: super::core::GpuProfilerData::default(),
+            gpu_reported: None,
         };
         this.set_pipeline_state(super::pipelines::pipeline_state(
             options.pipeline.as_deref(),
@@ -269,10 +308,11 @@ impl SceneRenderer {
         this
     }
 
-    /// Runs the pipeline `state` names, at once (the caller is at a frame
-    /// boundary): the old graph and its GPU resources are dropped and the new
-    /// one built, or Helio's status screen shows why none runs. Nothing is
-    /// substituted for a pipeline that is missing or does not build.
+    /// Runs the pipeline `state` names: the renderer builds it off the frame
+    /// thread (the frame keeps drawing, the status screen saying it is
+    /// loading) and swaps it in at the first frame boundary after it is done,
+    /// or Helio's status screen shows why none runs. Nothing is substituted for
+    /// a pipeline that is missing or does not build.
     pub fn set_pipeline_state(&mut self, state: super::pipelines::PipelineState) {
         use super::pipelines;
         match &state {
@@ -296,30 +336,65 @@ impl SceneRenderer {
                 }
             }
         }
-        self.renderer.apply_pending_pipeline();
-        match (state.reason(), self.renderer.pipeline_status()) {
+        // The renderer builds the pipeline off the frame thread at its next frame
+        // boundary; [`Self::follow_pipeline`] reports how it went.
+        self.pipeline = state;
+        self.pipeline_reported = false;
+        if self.pipeline_build == PipelineBuildMode::Blocking {
+            self.renderer.apply_pending_pipeline();
+            self.follow_pipeline();
+        }
+    }
+
+    /// Reports how the pipeline change [`Self::set_pipeline_state`] asked for
+    /// went, once, when the renderer is done with it: the state could not run
+    /// (said as the reason), the pipeline did not build, or it did (its routing
+    /// findings, from the installed graph). Called each frame, it does nothing
+    /// while the pipeline builds.
+    fn follow_pipeline(&mut self) {
+        use super::pipelines;
+        if self.pipeline_reported || self.renderer.pipeline_change_pending() {
+            return;
+        }
+        self.pipeline_reported = true;
+        match (self.pipeline.reason(), self.renderer.pipeline_status()) {
             (Some(reason), _) => tracing::error!("{reason}; the renderer runs no pipeline"),
             (None, helio::PipelineStatus::Invalid { id, reason, .. }) => {
                 tracing::error!("Render pipeline `{id}` does not build: {reason}")
             }
             (None, _) => {
-                if let Some(id) = state.id() {
+                if let Some(id) = self.pipeline.id() {
                     pipelines::log_routing(id, &self.renderer.routing_issues());
                 }
             }
         }
-        self.pipeline = state;
     }
 
     /// Publish `payload` for this view's passes under a feature's payload
     /// contract key, every frame until replaced (`None` withdraws it):
     /// editor-only data a plugin's overlay draws, beside what the scene
     /// publishes.
-    pub fn set_view_payload(&mut self, key: &'static str, payload: Option<super::ViewPayload>) {
+    ///
+    /// Whether the viewport's content changed: withdrawing what was never
+    /// published, or publishing the very payload already shown, changes
+    /// nothing and must not wake the frame policy (an overlay that is hidden
+    /// withdraws its payloads on every UI frame).
+    pub fn set_view_payload(&mut self, key: &'static str, payload: Option<super::ViewPayload>) -> bool {
+        let shown = self
+            .view_payloads
+            .iter()
+            .find(|(existing, _)| *existing == key)
+            .map(|(_, payload)| payload.clone());
+        let changed = match (&shown, &payload) {
+            (None, None) => false,
+            (Some(shown), Some(payload)) => !std::sync::Arc::ptr_eq(shown, payload),
+            _ => true,
+        };
         self.view_payloads.retain(|(existing, _)| *existing != key);
         if let Some(payload) = payload {
             self.view_payloads.push((key, payload));
         }
+        changed
     }
 
     /// What the renderer was told to run; [`PipelineState::reason`] says why
@@ -419,6 +494,7 @@ impl SceneRenderer {
     /// content publishes. `size` is the frame's in pixels.
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
+        self.follow_pipeline();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for part in &mut self.host_parts {
@@ -519,6 +595,19 @@ impl SceneRenderer {
             self.last_errors = errors.clone();
             errors
         });
+        self.asset_view = Some(pulsar_scenedb::AssetViewer {
+            eye: view.eye.to_array(),
+            forward: view.forward.normalize_or_zero().to_array(),
+            tan_half_fov: match view.projection {
+                FrameProjection::Perspective { fov_y, .. } => {
+                    let up = (fov_y * 0.5).tan();
+                    [up * view.aspect, up]
+                }
+                // An orthographic view sees a slab, not a cone: ranking by
+                // distance alone is right for it.
+                FrameProjection::Orthographic { .. } => [f32::INFINITY; 2],
+            },
+        });
         self.camera = Some(camera.clone());
         PreparedFrame { camera, new_errors }
     }
@@ -531,7 +620,9 @@ impl SceneRenderer {
         // this frame (a gizmo drag, a script, a tool) must reach the GPU
         // before the frame reads them.
         // Loads start nearest the viewer first (the previous frame's camera).
-        if let Some(camera) = &self.camera {
+        if let Some(view) = self.asset_view {
+            crate::scene::set_asset_view(&self.scene, view);
+        } else if let Some(camera) = &self.camera {
             crate::scene::set_asset_focus(&self.scene, camera.eye.to_array());
         }
         crate::scene::pump_assets(&self.scene);
@@ -557,8 +648,31 @@ impl SceneRenderer {
     /// Upload the scene and draw `camera`'s frame into `target`.
     pub fn render(&mut self, camera: &Camera, target: &wgpu::TextureView) -> helio::Result<()> {
         self.upload();
-        profiling::profile_scope!("helio_renderer_render");
-        self.renderer.render(camera, target)
+        let rendered = {
+            profiling::profile_scope!("helio_renderer_render");
+            self.renderer.render(camera, target)
+        };
+        self.report_gpu_passes();
+        rendered
+    }
+
+    /// While a profiler records, publish the GPU pass timings the renderer
+    /// read back (timestamp queries, a frame or two late) as events on the
+    /// `GPU` track, once per GPU frame, as the editor viewport does
+    /// (`gpu_trace`). Nothing runs while nobody records.
+    fn report_gpu_passes(&mut self) {
+        if !profiling::is_profiling_enabled() {
+            return;
+        }
+        profiling::profile_scope!("helio_emit_gpu_passes");
+        let renderer_id = self.renderer.profiling_instance_id();
+        self.gpu_profile
+            .update_from_snapshot(self.renderer.timing_snapshot());
+        let sample = self.gpu_profile.gpu_frame_count.map(|frame| (renderer_id, frame));
+        if sample.is_some() && sample != self.gpu_reported {
+            super::gpu_trace::emit_helio_gpu_passes(&self.gpu_profile, renderer_id);
+            self.gpu_reported = sample;
+        }
     }
 }
 

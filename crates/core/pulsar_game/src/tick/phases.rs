@@ -16,6 +16,24 @@ impl TickLoop {
         }
     }
 
+    /// The input sample point: the mouse motion the OS thread accumulated
+    /// since the last tick becomes one `MouseMoved`, queued ahead of the
+    /// input flush that delivers it.
+    pub(super) fn sample_pointer(&self) {
+        let Some(sample) = self.pointer.as_ref().and_then(|p| p.drain()) else {
+            return;
+        };
+        self.events.publish(
+            pulsar_events::gamma::Channel::Global,
+            pulsar_events::builtin::MouseMoved {
+                x: sample.x,
+                y: sample.y,
+                dx: sample.dx,
+                dy: sample.dy,
+            },
+        );
+    }
+
     /// Flush 1 (after input): input published since the last tick
     /// (`publish_input`, PIE input forwarding) and anything else queued
     /// between ticks.
@@ -181,8 +199,12 @@ impl TickLoop {
 
     /// Assets this tick referenced (a spawned actor's mesh) start loading,
     /// and the finished ones bind, also in a headless run with no render
-    /// loop to do it. An already-loaded mesh binds here.
+    /// loop to do it. An already-loaded mesh binds here. With a render loop
+    /// (`render_loop_pumps_assets`) the frame does it, not the tick.
     pub(super) fn pump_assets(&self) {
+        if self.render_loop_pumps_assets {
+            return;
+        }
         profiling::profile_scope!("TickLoop::pump_assets");
         engine_backend::scene::pump_assets(&self.scene_store);
     }

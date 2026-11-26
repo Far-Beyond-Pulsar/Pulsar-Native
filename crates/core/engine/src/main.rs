@@ -34,10 +34,10 @@ static GLOBAL_ALLOCATOR: dhat::Alloc = dhat::Alloc;
 #[cfg(not(feature = "dhat-heap"))]
 use ui_log_viewer::TrackingAllocator;
 
-// The plugins the editor links: render_bps only. Every other installed plugin is a
-// library of its own (tools/plugin_builder) that the plugin loader loads from
-// plugins/editor at startup; the project the editor opens enables some of them
-// (`pulsar_plugins`).
+// The plugins the editor links: render_bps only, or with `--features link-plugins` every
+// installed plugin. Without the feature every other installed plugin is a library of its own
+// (tools/plugin_builder) that the plugin loader loads from plugins/editor at startup; either
+// way the project the editor opens enables some of them (`pulsar_plugins`).
 use linked_plugins as _;
 // The shared UI framework and renderer: this binary and every plugin library use these
 // copies (see .agents/PLUGIN_SYSTEM.md, "Shared libraries").
@@ -153,6 +153,14 @@ fn configure_pipeline_cache_path() {
         std::env::set_var(
             "PULSAR_PIPELINE_CACHE",
             target_dir.join("pulsar").join("pipeline_cache.bin"),
+        );
+    } else if let Some(dirs) = directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine") {
+        // An installed editor has no build directory: the driver's cache
+        // (Vulkan's; Direct3D 12 has none to keep) lives with the engine's
+        // other per-user caches, where the next run of any project finds it.
+        std::env::set_var(
+            "PULSAR_PIPELINE_CACHE",
+            dirs.cache_dir().join("pipeline_cache.bin"),
         );
     }
 }

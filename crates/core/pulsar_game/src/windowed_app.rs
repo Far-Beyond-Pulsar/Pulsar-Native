@@ -19,9 +19,11 @@ use winit::{
 };
 
 use engine_backend::scene::RuntimeLevel;
-use engine_backend::subsystems::render::{DeviceOwner, SceneRenderer, SceneRendererOptions};
+use engine_backend::subsystems::render::{
+    DeviceOwner, PipelineBuildMode, SceneRenderer, SceneRendererOptions,
+};
 
-use crate::camera_selection::{camera_for_frame, view_target_drives_camera};
+use crate::camera_selection::{camera_for_frame_turned, view_target_drives_camera};
 use crate::freecam::FreeCam;
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
 
@@ -37,6 +39,10 @@ struct GameWindow {
     queue: Arc<wgpu::Queue>,
     /// The scene's renderer, as the editor viewport builds it.
     renderer: SceneRenderer,
+    /// Where the scene is drawn: the swapchain image is acquired only after the
+    /// frame is recorded and submitted (see [`GameWindow::render`]), so the
+    /// scene goes to a texture of its own and is copied to the image.
+    scene_target: SceneTarget,
     /// The renderer as an engine runtime the window's event loop drives: listed
     /// with its frame time, and a paused one draws nothing.
     runtime: engine_backend::services::render_runtimes::DrivenRuntime,
@@ -52,6 +58,34 @@ struct GameWindow {
     editor_mode: bool,
 }
 
+/// The texture a frame is drawn into before the swapchain image is acquired,
+/// the size and format of the surface.
+struct SceneTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+impl SceneTarget {
+    fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Game scene target"),
+            size: wgpu::Extent3d {
+                width: config.width,
+                height: config.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self { texture, view }
+    }
+}
+
 /// Frame interval of an unfocused window when several game copies are running.
 const BACKGROUND_FRAME: std::time::Duration = std::time::Duration::from_millis(66);
 /// Retry interval of a window that could not present a frame.
@@ -63,6 +97,49 @@ fn running_beside_copies() -> bool {
         .ok()
         .and_then(|v| v.parse::<u32>().ok())
         .is_some_and(|n| n > 1)
+}
+
+/// The profiler scope a window event of this kind runs under (the hot ones, cursor
+/// motion and redraws, have none).
+fn window_event_kind(event: &WindowEvent) -> Option<&'static str> {
+    Some(match event {
+        WindowEvent::Resized(_) => "Game::event::Resized",
+        WindowEvent::ScaleFactorChanged { .. } => "Game::event::ScaleFactorChanged",
+        WindowEvent::Moved(_) => "Game::event::Moved",
+        WindowEvent::Focused(_) => "Game::event::Focused",
+        WindowEvent::Occluded(_) => "Game::event::Occluded",
+        WindowEvent::MouseInput { .. } => "Game::event::MouseInput",
+        WindowEvent::KeyboardInput { .. } => "Game::event::KeyboardInput",
+        WindowEvent::CloseRequested => "Game::event::CloseRequested",
+        _ => return None,
+    })
+}
+
+/// The present mode the editor setting `renderer.present_mode` names, when the
+/// surface offers it; Fifo otherwise (every surface has it).
+fn present_mode(offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    use pulsar_content::PresentModeSetting as Setting;
+    let setting = pulsar_content::current()
+        .map(|content| content.settings().window.present_mode)
+        .unwrap_or_default();
+    let wanted = match setting {
+        Setting::Fifo => wgpu::PresentMode::Fifo,
+        Setting::FifoRelaxed => wgpu::PresentMode::FifoRelaxed,
+        Setting::Mailbox => wgpu::PresentMode::Mailbox,
+        Setting::Immediate => wgpu::PresentMode::Immediate,
+        Setting::AutoVsync => wgpu::PresentMode::AutoVsync,
+        Setting::AutoNoVsync => wgpu::PresentMode::AutoNoVsync,
+    };
+    let auto = matches!(
+        wanted,
+        wgpu::PresentMode::AutoVsync | wgpu::PresentMode::AutoNoVsync | wgpu::PresentMode::Fifo
+    );
+    if auto || offered.contains(&wanted) {
+        wanted
+    } else {
+        tracing::warn!(?wanted, ?offered, "present mode not offered by the display: using Fifo");
+        wgpu::PresentMode::Fifo
+    }
 }
 
 impl GameWindow {
@@ -91,11 +168,12 @@ impl GameWindow {
 
         let size = window.inner_size();
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // The scene is copied into the image once the frame is recorded.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
             format: surface_format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: present_mode(&caps.present_modes),
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: engine_state::settings::global_config()
@@ -111,6 +189,13 @@ impl GameWindow {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &surface_config);
+        let scene_target = SceneTarget::new(&device, &surface_config);
+        tracing::info!(
+            present_mode = ?surface_config.present_mode,
+            offered = ?caps.present_modes,
+            frame_latency = surface_config.desired_maximum_frame_latency,
+            "Surface presentation"
+        );
 
         // The scene's renderer, built as the editor viewport's with the
         // project's settings. `pulsar_game` owns its device (unlike the
@@ -122,7 +207,12 @@ impl GameWindow {
             surface_config.width,
             surface_config.height,
             surface_format,
-            SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode),
+            SceneRendererOptions {
+                // The loading phase draws frames while the pipeline builds: it
+                // must not present one frame of hundreds of milliseconds.
+                pipeline_build: PipelineBuildMode::Background,
+                ..SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode)
+            },
         );
         // The game's device is the engine's: GPU work with no window of its own
         // (the render graph pin probe) uses it, not a second one.
@@ -147,6 +237,7 @@ impl GameWindow {
             device,
             queue,
             renderer,
+            scene_target,
             runtime,
             freecam: FreeCam::default(),
             focused: true,
@@ -159,9 +250,16 @@ impl GameWindow {
         if width == 0 || height == 0 {
             return;
         }
+        // A window reports its size again as it is shown and moved between
+        // displays; reconfiguring the surface and rebuilding the render targets
+        // costs about ten milliseconds, so only a size that differs is applied.
+        if (self.surface_config.width, self.surface_config.height) == (width, height) {
+            return;
+        }
         self.surface_config.width = width;
         self.surface_config.height = height;
         self.surface.configure(device, &self.surface_config);
+        self.scene_target = SceneTarget::new(device, &self.surface_config);
         self.renderer.renderer.set_render_size(width, height);
         self.runtime.set_size(width, height);
     }
@@ -181,31 +279,9 @@ impl GameWindow {
         }
     }
 
-    /// Render one frame.
-    ///
-    /// `ecs_camera` is whatever the ECS thread last wrote via
-    /// `WindowManager::set_camera`.  If `None`, the built-in freecam is used.
-    fn render(&mut self, ecs_camera: Option<RenderCamera>) {
-        // A paused runtime draws nothing; the frame's logs are its task's.
-        let Some(_frame) = self.runtime.begin_frame() else {
-            return;
-        };
-        let latency_frame = crate::latency::frame_started();
-        let _span = self.runtime.task().span().entered();
-        let cam = ecs_camera.unwrap_or_else(|| {
-            // The freecam stands on the ground's local vertical and
-            // flies faster the higher it is, as the editor camera does.
-            let ground = self.renderer.camera_ground(self.freecam.position());
-            self.freecam.follow_ground(ground);
-            self.freecam.to_render_camera()
-        });
-
-        // `Renderer::render` tracks its own frame delta internally (wind/TAA/
-        // foliage clocks all advance from that), so there is nothing to push
-        // in from here.
-        let size = self.window.inner_size();
-        let aspect = size.width as f32 / size.height.max(1) as f32;
-
+    /// The next swapchain image, or when this frame cannot be shown (the reason
+    /// is logged) how long to hold the window back before trying again.
+    fn acquire_frame(&self) -> Result<wgpu::SurfaceTexture, Option<std::time::Duration>> {
         // wgpu 30 replaced `Result<SurfaceTexture, SurfaceError>` with the
         // `CurrentSurfaceTexture` enum (see wgpui's
         // `platform/cross/renderer.rs` for the template this mirrors).
@@ -213,56 +289,142 @@ impl GameWindow {
         // choice — rather than forcing a reconfigure after every present;
         // an actually-outdated surface will surface as `Outdated` on the
         // next frame's acquire and get reconfigured then.
-        let output = match self.surface.get_current_texture() {
+        match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 // The surface no longer matches its last known configuration.
                 // Reconfigure once and retry rather than dropping every later
                 // frame after a resize or compositor transition.
                 self.surface.configure(&self.device, &self.surface_config);
-                let Some(texture) = self.acquire_after_surface_recovery() else {
-                    return;
-                };
-                texture
+                self.acquire_after_surface_recovery().ok_or(None)
             }
             wgpu::CurrentSurfaceTexture::Timeout => {
                 tracing::debug!(
                     window = self.handle.id(),
                     "Skipping frame after surface acquisition timeout"
                 );
-                self.next_redraw = Instant::now() + BLOCKED_FRAME;
-                return;
+                Err(Some(BLOCKED_FRAME))
             }
             wgpu::CurrentSurfaceTexture::Occluded => {
                 // Nothing can be shown: don't spin re-requesting frames (or
                 // log every one) until the window is visible again.
                 tracing::debug!(window = self.handle.id(), "Skipping frame: window occluded");
-                self.next_redraw = Instant::now() + BLOCKED_FRAME;
-                return;
+                Err(Some(BLOCKED_FRAME))
             }
             wgpu::CurrentSurfaceTexture::Validation => {
                 tracing::warn!(
                     window = self.handle.id(),
                     "Skipping frame after surface validation error"
                 );
-                return;
+                Err(None)
+            }
+        }
+    }
+
+    /// Render one frame.
+    ///
+    /// The frame is recorded and submitted before the swapchain image is
+    /// acquired. With a present queue of one the acquire is where a frame waits
+    /// for the display (and for the GPU to finish the one before), so a frame
+    /// that acquired first recorded nothing while that wait ran and the period
+    /// was the CPU's time plus the GPU's; the scene goes to a texture of its
+    /// own, the GPU starts on it at once, and only the copy into the image
+    /// waits for the acquire. `sample` steps the scene and answers the camera
+    /// as late as the frame allows (right before the uniform upload); `None`
+    /// means the built-in freecam is used.
+    fn render(
+        &mut self,
+        pacer: &crate::frame_pacer::FramePacer,
+        sample: impl FnOnce(&mut SceneRenderer) -> Option<RenderCamera>,
+    ) {
+        // A paused runtime draws nothing; the frame's logs are its task's.
+        let Some(_frame) = self.runtime.begin_frame() else {
+            return;
+        };
+        let _span = self.runtime.task().span().entered();
+
+        // The world as late as possible: right before the camera goes into the
+        // frame's uniforms. The input chain's frame starts here: this is the
+        // moment it reads what the tick wrote.
+        let latency_frame = crate::latency::frame_started();
+        pacer.sampling();
+        let cam = {
+            let ecs_camera = sample(&mut self.renderer);
+            ecs_camera.unwrap_or_else(|| {
+                // The freecam stands on the ground's local vertical and
+                // flies faster the higher it is, as the editor camera does.
+                let ground = self.renderer.camera_ground(self.freecam.position());
+                self.freecam.follow_ground(ground);
+                self.freecam.to_render_camera()
+            })
+        };
+        // `Renderer::render` tracks its own frame delta internally (wind/TAA/
+        // foliage clocks all advance from that), so there is nothing to push
+        // in from here.
+        crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Sampled);
+        let size = self.window.inner_size();
+        let aspect = size.width as f32 / size.height.max(1) as f32;
+
+        let frame = {
+            profiling::profile_scope!("Game::prepare_frame");
+            self.renderer.prepare_frame(
+                &cam.frame_view(aspect),
+                [self.surface_config.width, self.surface_config.height],
+            )
+        };
+        crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Prepared);
+        {
+            profiling::profile_scope!("Game::render");
+            if let Err(e) = self.renderer.render(&frame.camera, &self.scene_target.view) {
+                tracing::error!(window = self.handle.id(), "Render error: {:?}", e);
+            }
+        }
+        crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Rendered);
+
+        // The display wait: the GPU is already working on the frame.
+        let output = {
+            let _acquire = profiling::ProfileScope::new_static("Game::acquire_surface");
+            match self.acquire_frame() {
+                Ok(output) => output,
+                Err(hold) => {
+                    if let Some(hold) = hold {
+                        self.next_redraw = Instant::now() + hold;
+                    }
+                    return;
+                }
             }
         };
-        let view = output
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        let frame = self.renderer.prepare_frame(
-            &cam.frame_view(aspect),
-            [self.surface_config.width, self.surface_config.height],
-        );
-        if let Err(e) = self.renderer.render(&frame.camera, &view) {
-            tracing::error!(window = self.handle.id(), "Render error: {:?}", e);
+        {
+            profiling::profile_scope!("Game::copy_to_surface");
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("Game present copy"),
+                });
+            // The image can be a frame behind a resize that has not been
+            // applied yet: copy what both have.
+            let extent = wgpu::Extent3d {
+                width: self.scene_target.texture.width().min(output.texture.width()),
+                height: self.scene_target.texture.height().min(output.texture.height()),
+                depth_or_array_layers: 1,
+            };
+            encoder.copy_texture_to_texture(
+                self.scene_target.texture.as_image_copy(),
+                output.texture.as_image_copy(),
+                extent,
+            );
+            self.queue.submit([encoder.finish()]);
         }
 
-        self.queue.present(output);
-        crate::latency::frame_presented(latency_frame);
+        {
+            profiling::profile_scope!("Game::present");
+            self.queue.present(output);
+        }
+        {
+            profiling::profile_scope!("Game::latency_publish");
+            crate::latency::frame_presented(latency_frame);
+        }
     }
 }
 
@@ -395,6 +557,15 @@ pub struct PulsarApp {
     /// The entity the local player's view follows (possession sets it to the
     /// pawn); read by the camera selection.
     view_targets: crate::view_target::ViewTargets,
+    /// Mouse motion and key arrivals taken on the OS-side input thread; the
+    /// tick drains the motion where it reads input ([`crate::pointer`]).
+    pointer: Arc<crate::pointer::PointerSampler>,
+    /// The frame turns the view by the mouse motion no tick has applied yet
+    /// (project setting `simulation.late_look`, [`crate::late_look`]).
+    late_look: bool,
+    /// Told when each frame reads the world, so the tick can end just
+    /// before the next one ([`crate::frame_pacer`]).
+    pacer: Arc<crate::frame_pacer::FramePacer>,
 
     /// Which window currently owns the cursor (receives mouse-look).
     focused_window: Option<WindowHandle>,
@@ -444,7 +615,7 @@ struct LoadedLevel {
 impl PulsarApp {
     pub fn new(
         bridge: Arc<WindowBridge>,
-        tick_loop: crate::tick::TickLoop,
+        mut tick_loop: crate::tick::TickLoop,
         initial_windows: Vec<(WindowHandle, WindowDescriptor)>,
         content: pulsar_content::ContentRoot,
         default_scene: Option<PathBuf>,
@@ -456,6 +627,9 @@ impl PulsarApp {
         let events = tick_loop.events.clone();
         let possession = tick_loop.possession_gate();
         let view_targets = tick_loop.view_targets();
+        let pacer = crate::frame_pacer::FramePacer::new();
+        tick_loop.set_frame_pacer(pacer.clone());
+        let pointer = crate::pointer::PointerSampler::new();
         Self {
             bridge,
             gpu: GpuContext::new(display),
@@ -470,6 +644,9 @@ impl PulsarApp {
             events,
             possession,
             view_targets,
+            pointer,
+            late_look: pulsar_content::SimulationSettings::default().late_look,
+            pacer,
             focused_window: None,
             cursor_captured: false,
             last_cursor: None,
@@ -483,6 +660,7 @@ impl PulsarApp {
     // ── Cursor capture ────────────────────────────────────────────────────────
 
     fn capture_cursor(&mut self, handle: WindowHandle) {
+        profiling::profile_scope!("Game::capture_cursor");
         let Some(gw) = self.windows.get(&handle) else {
             return;
         };
@@ -496,6 +674,16 @@ impl PulsarApp {
             gw.window.set_cursor_visible(false);
             self.cursor_captured = true;
             self.focused_window = Some(handle);
+            self.pointer.set_captured(true);
+        }
+    }
+
+    /// Mouse motion for the focused window's free camera.
+    fn drive_freecam(&mut self, dx: f64, dy: f64) {
+        if let Some(handle) = self.focused_window {
+            if let Some(gw) = self.windows.get_mut(&handle) {
+                gw.freecam.on_mouse_delta(dx, dy);
+            }
         }
     }
 
@@ -507,6 +695,7 @@ impl PulsarApp {
             }
         }
         self.cursor_captured = false;
+        self.pointer.set_captured(false);
     }
 
     // ── Device loss ───────────────────────────────────────────────────────────
@@ -581,9 +770,13 @@ impl PulsarApp {
         desc: WindowDescriptor,
         scene_path: Option<PathBuf>,
     ) {
-        let attrs = Window::default_attributes()
+        profiling::profile_scope!("Game::open_window");
+        let mut attrs = Window::default_attributes()
             .with_title(&desc.title)
             .with_inner_size(winit::dpi::LogicalSize::new(desc.width, desc.height));
+        if desc.fullscreen {
+            attrs = attrs.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+        }
 
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -594,6 +787,7 @@ impl PulsarApp {
         };
 
         if self.gpu.device.is_none() {
+            profiling::profile_scope!("Game::init_gpu_device");
             let temp_surface = self
                 .gpu
                 .instance
@@ -605,19 +799,25 @@ impl PulsarApp {
         // The renderer takes the level's pipeline when it is made, so choose
         // it first; the level itself is hydrated below, once the renderer's
         // GPU mirror is attached.
-        crate::standalone::select_level_pipeline(self.content.root(), scene_path.as_deref());
+        {
+            profiling::profile_scope!("Game::select_level_pipeline");
+            crate::standalone::select_level_pipeline(self.content.root(), scene_path.as_deref());
+        }
 
         let winit_id = window.id();
-        let game_window = GameWindow::new(
-            handle,
-            window,
-            &self.gpu.instance,
-            self.gpu.adapter(),
-            self.gpu.device(),
-            self.gpu.queue(),
-            desc.editor_mode,
-            &self.scene_store,
-        );
+        let game_window = {
+            profiling::profile_scope!("Game::create_window_renderer");
+            GameWindow::new(
+                handle,
+                window,
+                &self.gpu.instance,
+                self.gpu.adapter(),
+                self.gpu.device(),
+                self.gpu.queue(),
+                desc.editor_mode,
+                &self.scene_store,
+            )
+        };
 
         self.winit_to_handle.insert(winit_id, handle);
 
@@ -650,6 +850,14 @@ impl PulsarApp {
             editor_task_queue::ThreadSpec::new("level-prepare", editor_task_queue::ThreadRole::Io)
                 .owner("pulsar_game"),
             move || {
+                // The project's file index is what components resolve an asset id
+                // through (a cable's tile texture) while they hydrate on the
+                // frame thread. Its first open scans the project (29 ms measured);
+                // opened here, the frame finds it ready.
+                if let Some(project) = engine_state::get_project_path() {
+                    profiling::profile_scope!("level-prepare: project file index");
+                    let _ = engine_fs::open_project_file_index(std::path::Path::new(&project));
+                }
                 let registry = pulsar_class::ClassRegistry::scan(&root);
                 let loaded = RuntimeLevel::prepare(&worker_path, &registry)
                     .map(|prepared| {
@@ -850,6 +1058,7 @@ impl PulsarApp {
 
 impl ApplicationHandler<WindowCommand> for PulsarApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        profiling::profile_scope!("Game::resumed");
         let initial = std::mem::take(&mut self.initial_windows);
         let default_scene = self.default_scene.take();
 
@@ -857,6 +1066,26 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             let scene = if i == 0 { default_scene.clone() } else { None };
             self.open_window_with_scene(event_loop, handle, desc, scene);
         }
+
+        // The simulation ticks as often as the display refreshes (unless the
+        // project says otherwise): an input waits for the next tick, which at
+        // 60 Hz on a faster display is the largest part of the input delay.
+        let rate = tick_rate_hz(event_loop);
+        if let Some(tick_loop) = self.tick_loop.as_mut() {
+            tick_loop.set_tick_rate_hz(rate);
+        }
+        tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
+        self.late_look = self.content.settings().simulation.late_look;
+        tracing::info!(late_look = self.late_look, "Late look");
+
+        // Mouse motion is taken where the OS delivers it and drained by the tick
+        // where it reads input; without the OS thread the event loop feeds the
+        // same accumulator.
+        let raw = self.pointer.start_raw_input();
+        if let Some(tick_loop) = self.tick_loop.as_mut() {
+            tick_loop.set_pointer_sampler(self.pointer.clone());
+        }
+        tracing::info!(raw_input_thread = raw, "Pointer sampling");
 
         // With a level on its way, the tick thread starts when it is applied
         // (`poll_pending_level`).
@@ -890,16 +1119,16 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // when the cursor is captured.
         if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
             if self.cursor_captured {
-                crate::latency::note_input();
-                let (x, y) = self.last_cursor.unwrap_or((0.0, 0.0));
-                self.events.publish(
-                    pulsar_events::gamma::Channel::Global,
-                    pulsar_events::builtin::MouseMoved { x, y, dx, dy },
-                );
-                if let Some(handle) = self.focused_window {
-                    if let Some(gw) = self.windows.get_mut(&handle) {
-                        gw.freecam.on_mouse_delta(dx, dy);
-                    }
+                profiling::profile_scope!("Game::mouse_motion");
+                // With the OS-side thread the raw motion reaches the sampler
+                // (and, through it, the free camera in `about_to_wait`) and the
+                // process's raw mouse registration is that thread's: winit sends
+                // no motion at all. Without it this is the earliest the game
+                // sees the motion.
+                if !self.pointer.has_raw_feed() {
+                    self.pointer
+                        .add_motion(dx, dy, crate::latency::stamp());
+                    self.drive_freecam(dx, dy);
                 }
             }
         }
@@ -914,6 +1143,13 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         let Some(&handle) = self.winit_to_handle.get(&winit_id) else {
             return;
         };
+
+        let _event_scope = match &event {
+            WindowEvent::RedrawRequested => None,
+            _ => Some(profiling::ProfileScope::new_static("Game::window_event")),
+        };
+        // Which kind of event it was, so a slow one is named in a recording.
+        let _kind_scope = window_event_kind(&event).map(profiling::ProfileScope::new_static);
 
         match event {
             // ── Window management ─────────────────────────────────────────────
@@ -935,6 +1171,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
 
             // ── Focus ─────────────────────────────────────────────────────────
             WindowEvent::Focused(focused) => {
+                self.pointer.set_focused(focused);
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     gw.focused = focused;
                     gw.next_redraw = Instant::now();
@@ -957,7 +1194,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             } => {
                 let pressed = key_event.state == ElementState::Pressed;
                 if !key_event.repeat {
-                    crate::latency::note_input();
+                    if self.pointer.has_raw_feed() {
+                        self.pointer.handled_key();
+                    } else {
+                        crate::latency::note_input();
+                    }
                     if let winit::keyboard::PhysicalKey::Code(code) = key_event.physical_key {
                         let key = code as i64;
                         let channel = pulsar_events::gamma::Channel::Global;
@@ -995,6 +1236,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     .last_cursor
                     .map_or((0.0, 0.0), |(lx, ly)| (x - lx, y - ly));
                 self.last_cursor = Some((x, y));
+                self.pointer.set_cursor(x, y);
                 if !self.cursor_captured && (dx != 0.0 || dy != 0.0) {
                     self.events.publish(
                         pulsar_events::gamma::Channel::Global,
@@ -1051,30 +1293,58 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 if let Some(last) = self.last_redraw.replace(now) {
                     profiling::record_frame_time(now.duration_since(last).as_secs_f32() * 1000.0);
                 }
-                // Advance the shared world's authoritative SceneDB state and
-                // flush its GPU mirror. Helio's scene join reads the mirrored
-                // rows directly -- there is no renderer-owned frame projection
-                // or CPU object cache to rebuild here (same seam the editor
-                // viewport renderer uses). Bind the meshes that finished
-                // loading first, so they upload with this frame (SceneDB#84).
-                engine_backend::scene::pump_assets(&self.scene_store);
-                if let Some(gw) = self.windows.get_mut(&handle) {
-                    gw.renderer.step_scene(&mut self.scene_store.write());
-                }
-
-                // Camera precedence: a gameplay-pushed bridge camera wins,
-                // then the SHARED world's (the view target's camera, the best
-                // CameraComponent, a Camera-typed entity; moving the
-                // camera's object moves the view next frame), then the
-                // freecam. See `camera_selection`.
-                let ecs_camera = camera_for_frame(
-                    self.bridge.camera(handle),
-                    &self.scene_store.read(),
-                    self.view_targets.local(),
-                );
+                // The frame acquires its surface first (the wait for the
+                // display), then `sample` runs: it advances the shared world's
+                // SceneDB state and flushes its GPU mirror (Helio's scene join
+                // reads the mirrored rows directly; same seam the editor
+                // viewport renderer uses, binding the meshes that finished
+                // loading so they upload with this frame, SceneDB#84), and
+                // answers the camera. Camera precedence: a gameplay-pushed
+                // bridge camera wins, then the SHARED world's (the view
+                // target's camera, the best CameraComponent, a Camera-typed
+                // entity), then the freecam. See `camera_selection`.
                 let background = self.throttle_background;
+                let scene_store = &self.scene_store;
+                let bridge = &self.bridge;
+                let view_targets = &self.view_targets;
+                let pacer = &self.pacer;
+                let pointer = &self.pointer;
+                let late_look = self.late_look;
                 if let Some(gw) = self.windows.get_mut(&handle) {
-                    gw.render(ecs_camera);
+                    gw.render(pacer, |renderer| {
+                        {
+                            profiling::profile_scope!("Game::step_scene");
+                            renderer.step_scene(&mut scene_store.write());
+                        }
+                        // The view as the last tick left it, turned by the mouse
+                        // motion no tick has consumed yet (`late_look`).
+                        profiling::profile_scope!("Game::camera_for_frame");
+                        let (camera, late) =
+                            crate::late_look::read_with_pending_motion(pointer, |motion| {
+                                let store = scene_store.read();
+                                let turn = match (motion.filter(|_| late_look), view_targets.local()) {
+                                    (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
+                                        engine_backend::scene::game_hooks::pending_view_turn(
+                                            &store.world,
+                                            pawn,
+                                            motion,
+                                        )
+                                    }
+                                    _ => None,
+                                };
+                                let camera = camera_for_frame_turned(
+                                    bridge.camera(handle),
+                                    &store,
+                                    view_targets.local(),
+                                    turn.as_ref(),
+                                );
+                                (camera, turn.is_some())
+                            });
+                        if late {
+                            crate::latency::look_shown(pointer.take_unshown_motion());
+                        }
+                        camera
+                    });
                     if background && !gw.focused {
                         gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
                     }
@@ -1086,6 +1356,14 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The event loop has pumped its queue: how long raw motion waited for
+        // it, and the free camera takes it.
+        if self.pointer.has_raw_feed() {
+            self.pointer.handled_motion();
+            if let Some((dx, dy)) = self.pointer.take_view_motion() {
+                self.drive_freecam(dx, dy);
+            }
+        }
         if self
             .gpu
             .device_loss
@@ -1141,3 +1419,24 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/// The simulation rate: project setting `simulation.tick_rate_hz`, or 0 for
+/// the primary display's refresh rate, clamped to 60..=240.
+fn tick_rate_hz(event_loop: &ActiveEventLoop) -> f64 {
+    let configured = match engine_state::settings::global_config().get(
+        engine_state::settings::NS_PROJECT,
+        "simulation",
+        "tick_rate_hz",
+    ) {
+        Ok(engine_state::settings::ConfigValue::Int(hz)) => hz,
+        _ => 0,
+    };
+    if configured > 0 {
+        return configured.clamp(30, 1000) as f64;
+    }
+    event_loop
+        .primary_monitor()
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .map_or(60.0, |millihertz| (f64::from(millihertz) / 1000.0).round())
+        .clamp(60.0, 240.0)
+}

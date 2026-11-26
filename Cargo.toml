@@ -296,10 +296,19 @@ keywords = ["game-engine", "editor"]
 
 [profile.dev]
 codegen-units = 16
-debug = "limited"
+# Debug info is the largest single item of a dev build (every test binary and plugin DLL gets a PDB that
+# repeats the debug info of everything linked into it: 10.2 GB of 27.6 GB for one test binary). Line tables
+# keep what a backtrace, the profiler and the allocation tracker read (function names and, for this
+# workspace, file:line); dependencies keep function names but lose file:line (see `[profile.dev.package]`).
+# Measured in .agents/BUILD_LESSONS.md section 10. For a debugger session that needs more, build once with
+# CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
+debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
 [profile.dev.package]
+# Dependencies (not workspace members): no debug info. Their frames still resolve to function names in a
+# backtrace; only file:line is lost.
+"*" = { debug = false }
 # Voxel terrain residency, ray casts and world builds run on the CPU every
 # frame; unoptimized they would misrepresent the editor viewport.
 helio-pass-voxel-planet = { opt-level = 3 }
@@ -458,7 +467,7 @@ wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 ui_dylib = { path = "crates/ui/wgpui-component/crates/ui_dylib" }
 profiling_dylib = { path = "crates/external/pulsar-profiling/crates/profiling_dylib" }
 reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection_dylib" }
-scenedb_dylib = { git = "https://github.com/Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f" }
+scenedb_dylib = { path = "crates/external/scenedb/crates/scenedb_dylib" }
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
@@ -470,8 +479,8 @@ window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
 pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
-pulsar_scenedb                     = { git = "https://github.com/Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f", features = ["gpu"] }
-pulsar_scenedb_derive               = { git = "https://github.com/Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f" }
+pulsar_scenedb = { path = "crates/external/scenedb/crates/pulsar_scenedb", features = ["gpu"] }
+pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
@@ -867,6 +876,6 @@ reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection
 # patch point at a different rev of the same repository), so SceneDB's types
 # are one set of types for all of them.
 [patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]
-pulsar_scenedb = { git = "https://github.com//Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f" }
-pulsar_scenedb_derive = { git = "https://github.com//Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f" }
-scenedb_dylib = { git = "https://github.com//Far-Beyond-Pulsar/SceneDB", rev = "f9589128fa018570c768663ed6820c2f6874a00f" }
+pulsar_scenedb = { path = "crates/external/scenedb/crates/pulsar_scenedb" }
+pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+scenedb_dylib = { path = "crates/external/scenedb/crates/scenedb_dylib" }

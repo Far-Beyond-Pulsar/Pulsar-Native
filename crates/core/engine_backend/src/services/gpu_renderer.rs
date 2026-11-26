@@ -50,6 +50,8 @@ impl GpuRendererBuilder {
                 if let Some(pump) = self.construct_pump {
                     renderer.set_construct_pump(pump);
                 }
+                // The editor's viewport: the UI must not wait for a pipeline.
+                renderer.set_pipeline_build(crate::subsystems::render::PipelineBuildMode::Background);
                 renderer
             }),
             frame_count: 0,
@@ -217,6 +219,14 @@ impl GpuRenderer {
         self.render_frame_to_surface_inner(device, queue, view, width, height, format, None)
     }
 
+    /// Leave the editor's grid, gizmo and overlay lines out of the frames
+    /// drawn from now on (a screenshot's), or restore them with the default.
+    pub fn set_capture_view(&mut self, view: crate::subsystems::render::CaptureView) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_capture_view(view);
+        }
+    }
+
     /// Render one frozen time-slice tile for an oversized screenshot.
     #[allow(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
     pub fn render_capture_tile(
@@ -373,6 +383,15 @@ impl GpuRenderer {
         self.helio_renderer
             .as_mut()
             .is_some_and(|renderer| renderer.needs_build())
+    }
+
+    /// What the last frame was for: drawn for the user or the scene, drawn
+    /// for content that moves on its own, or skipped because nothing changed
+    /// (the service's frame policy, `render_runtimes::PacingPolicy`).
+    pub fn frame_kind(&self) -> super::render_runtimes::FrameKind {
+        self.helio_renderer
+            .as_ref()
+            .map_or(super::render_runtimes::FrameKind::Interactive, |r| r.frame_kind())
     }
 
     pub fn is_initialized(&self) -> bool {

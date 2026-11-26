@@ -13,7 +13,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/BUILD_LESSONS.md` | Why these builds went wrong and what not to do: per-image statics, feature unification and the workspace hack, build-script environment leaks, floating git dependencies, hash-named libraries, per-platform linking; the diagnostics that worked. Read before changing linking, features or a CI build |
 | `.agents/CRATES.md` | Complete crate layout — core, editor, subsystems, agents, vendored |
 | `.agents/ENGINE_LIFECYCLE.md` | InitGraph startup, EngineBackend (no subsystem registry), EngineContext |
-| `.agents/PLUGIN_SYSTEM.md` | Project plugins (descriptor, root crate, gate, catalog) and dynamic DLL plugins (permanent library, SDK, loading) |
+| `.agents/PLUGIN_SYSTEM.md` | Project plugins (descriptor, root crate, gate, catalog) and dynamic DLL plugins (permanent library, SDK, loading), and linked mode (`--features link-plugins`: every plugin in the executable) |
 | `.agents/SCRIPT_LANGUAGES.md` | Script languages as built: the `Language` registration, the `ScriptLanguage` contract, the module store and one-language-per-class rule, class markers, the server spec and settings, diagnostics sources, `ModuleBuilder` (what a text language emits modules through) with a worked example, what the VM can and cannot express, plugin layout, testing, the layer gate. Read before adding a language |
 | `.agents/PLUGIN_API_REFACTOR_PLAN.md` | The plugin API plan (#1608): the phase 0 audit (registration matrix, raw `inventory` paths, plugin-to-plugin edges), its review, the Q1-Q4 decisions, phases, as built |
 | `.agents/COMPONENT_LIFECYCLE_PLAN.md` | The component lifecycle plan: audit of SceneDB `Actor`/`ActorRegistry`, `ComponentTickRegistration` and the script driver, the target (capability registry, `construct`, session scope, physics, Blueprint class instances), decisions, phases P1-P6, risks |
@@ -48,6 +48,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/MOCAP.md` | Motion capture plugin (`pulsar.mocap`): the `.mocap` take format, capture sources (camera, VMC, synthetic), recorder, the editor workspace and camera viewport, phases |
 | `.agents/MCP.md` | The engine's MCP server: Streamable HTTP on loopback with a bearer token and Host/Origin checks, how a crate or plugin registers a tool (`pulsar_mcp::McpToolRegistration`), the tool catalogue (build, logs, tasks, threads, problems, plugins, open file, and the editor's existing AI tools), how to connect a client |
 | `.agents/GAMEPLAY.md` | Build & Run as built (regenerate, pack, build, run, findings, game output as a task log), how a level's gameplay roles become actors and what their scripts hear, the default player character (capsule, camera rig, look, move), what was broken and what is known to be missing |
+| `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
 | `.agents/ANIMATION.md` | Animation assets (`.animseq` v5, `.blendspace`, `.montage`, `.animgraph` on Graphy, `.animretarget`, `.ikrig`, `.ikretarget`, `.posedb`): schema/ownership table, migrations, node catalogue, mesh-owned skeleton authority, dependency index and validators, runtime, notify/Montage event delivery, root motion, physics bone ownership, hot reload |
 
 ## Skills (`.claude/commands/`)
@@ -110,6 +111,8 @@ just clippy       cargo clippy --workspace -- -D warnings
 just arch         the layer gate: core and editor depend on no plugin or tool, name no kind
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
+just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs
+just run-linked --project-path <dir>   build and run that editor from the repository root (`.agents/PLUGIN_SYSTEM.md`, "Linked mode")
 just check-submodule-pins   every submodule pinned to a commit on its upstream main
 ```
 
@@ -118,6 +121,32 @@ main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `.agents/CRATES.md`).
 
 See `.agents/` for detailed docs on each subsystem.
+
+## Disk and target directories
+
+A debug build of this workspace is tens of GB per distinct build shape (measured: one test binary's closure is
+27 GB; a long-lived target directory reached 450 GB in `debug/deps` alone, 90% of it older copies of crates that
+the newest build no longer uses). Cargo never removes those. Rules, with the numbers in
+`.agents/BUILD_LESSONS.md` section 10:
+
+- **One shared target directory, never one per task.** Agents and worktrees set the same `CARGO_TARGET_DIR`
+  (for example `D:\cargo-target\pulsar`; `debug` and `release` live side by side in it). Do not create `tb_*`,
+  `target-<topic>` or per-worktree `target` directories for a run, a measurement or a worktree: each is a cold
+  copy of the whole graph. If two builds must run at once, reuse a fixed pool (`...\pulsar-1`, `...\pulsar-2`),
+  named by slot, not by task. Cargo's file lock makes concurrent builds in one directory wait; that is cheaper
+  than a second 30 GB copy.
+- **Do not vary what hashes the build.** A different `-p` set, `--features`, `RUSTFLAGS`, `CARGO_PROFILE_*` or
+  `--config profile...` gives the shared crates a new hash and a second full copy (`.agents/BUILD_LESSONS.md`
+  section 2). Use the repository's profiles (`Cargo.toml`) and the recipes in `justfile`; for an experiment on
+  debug info, use the environment override once on a scratch directory and delete it.
+- **Prune.** `just disk` reports where a target directory's space goes; `just clean-stale` (dry run) lists and
+  `just clean-stale --apply` removes older copies of crates, old incremental data, stale `plugin_compat` copies
+  and idle Build & Run game targets (`scripts/target-disk.ps1`; `-ScanDir D:/ -ScratchPattern 'tb*'` also lists
+  idle scratch target directories). Run it when a task ends. It never touches anything modified in the last
+  30 minutes, so it is safe beside a running build.
+- Build & Run builds a game in `<project>/target` (one per project, reused, not per run); the dialog helper and
+  tests use stable directories (`CARGO_HOME/pulsar-dialog/target-<rev>`, `target/tmp`). Add new tools the same
+  way: a directory keyed by what it builds, never by the time of the run.
 
 ## Required for rendering work
 

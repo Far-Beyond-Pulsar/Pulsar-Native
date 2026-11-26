@@ -1,5 +1,6 @@
 //! Main HelioRenderer — wgpu + Helio scene renderer backed by SceneDB.
 
+use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Instant;
@@ -190,6 +191,10 @@ struct FrameChanges {
     view_payloads: bool,
     measured_deferred_light: bool,
 }
+
+/// How long after something drove a frame the temporal resolve is still
+/// converging on it: those frames are the user's (full pace), not ambient.
+const DRIVEN_CONVERGENCE: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The outcome of idle detection for one frame.
 struct FrameActivity {
@@ -670,6 +675,18 @@ impl Drop for WgpuiProfileBridge {
 // ── HelioRenderer ─────────────────────────────────────────────────────────────
 
 /// Main renderer coordinating Helio 3D rendering with GPUI.
+/// What an editor capture leaves out of its frames. All three default to
+/// shown, which is how the viewport draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptureView {
+    /// The infinite ground grid.
+    pub hide_grid: bool,
+    /// The transform gizmo on the selection.
+    pub hide_gizmos: bool,
+    /// World-space overlay lines: spline curves, volume bounds.
+    pub hide_overlays: bool,
+}
+
 pub struct HelioRenderer {
     // ── Scene & Input ──
     pub camera_input: Arc<Mutex<CameraInput>>,
@@ -695,6 +712,8 @@ pub struct HelioRenderer {
     pub viewport_bloom: Arc<AtomicBool>,
     /// The toolbar's Realtime toggle; see [`Self::set_viewport_realtime`].
     viewport_realtime: Arc<AtomicBool>,
+    /// What the editor leaves out of a capture's frames; see [`CaptureView`].
+    capture_view: CaptureView,
     /// The toolbar's view mode: the debug mode the graph renders (0 lit).
     /// See [`HelioEditorMailbox::set_viewport_debug_mode`].
     viewport_debug_mode: Arc<AtomicU32>,
@@ -723,6 +742,10 @@ pub struct HelioRenderer {
     /// Whether the scene holds content that animates on its own, per world
     /// revision (it keeps a realtime viewport rendering).
     animated_content: super::animated_content::AnimatedContent,
+    /// What the last frame was for (the frame policy's input).
+    frame_kind: FrameKind,
+    /// When something the user or the scene did last drove a frame.
+    last_driven: Option<Instant>,
     /// Written by the render thread when a gizmo drag starts on a fixed-
     /// movability object; taken by the UI (`HelioEditorMailbox`).
     pub static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
@@ -745,6 +768,9 @@ pub struct HelioRenderer {
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
+    /// Where the viewport's render pipeline builds ([`PipelineBuildMode`]):
+    /// blocking unless the host shows the status screen meanwhile.
+    pipeline_build: super::scene_renderer::PipelineBuildMode,
     /// The editor's `construct` pump, run by the scene renderer each frame.
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// What `inner` was built from: the pipeline, or why none runs.
@@ -803,6 +829,10 @@ pub struct HelioRenderer {
     /// Log why the viewport is not idle (`PULSAR_VOXEL_ACTIVITY`).
     activity_log: bool,
     last_activity_log: Instant,
+    /// Frames, and in how many of them each cause of activity held, since the
+    /// last `VOXEL_ACTIVITY` line.
+    activity_frames: u32,
+    activity_counts: [u32; 15],
     /// `PULSAR_VOXEL_STATS`: log voxel streaming diagnostics twice a second.
     stats_log: bool,
     /// The last rendered frame's phases (`FramePhases`), for harnesses.
@@ -837,9 +867,9 @@ use super::project_settings::{ProjectGraphSettings, ProjectGraphSettingsCache};
 impl HelioInner {
     /// Hand the queued per-view payloads to the scene; true when there were any.
     fn apply_view_payloads(&mut self, payloads: Vec<(&'static str, Option<ViewPayload>)>) -> bool {
-        let changed = !payloads.is_empty();
+        let mut changed = false;
         for (key, payload) in payloads {
-            self.scene.set_view_payload(key, payload);
+            changed |= self.scene.set_view_payload(key, payload);
         }
         changed
     }
@@ -913,6 +943,15 @@ impl HelioRenderer {
         self.construct_pump = Some(pump);
     }
 
+    /// Where this viewport's render pipeline builds. The default is blocking:
+    /// the frame after the renderer exists draws the pipeline (tools and tests
+    /// read it). The editor's viewport builds in the background and shows the
+    /// status screen "Building the render pipeline" meanwhile (its first build
+    /// of a session takes 10 to 14 s).
+    pub fn set_pipeline_build(&mut self, mode: super::scene_renderer::PipelineBuildMode) {
+        self.pipeline_build = mode;
+    }
+
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
         let (command_sender, command_receiver) = mpsc::channel();
         Self {
@@ -928,6 +967,7 @@ impl HelioRenderer {
             // Matches the toolbar's default until the UI reports its state.
             viewport_bloom: Arc::new(AtomicBool::new(true)),
             viewport_realtime: Arc::new(AtomicBool::new(true)),
+            capture_view: CaptureView::default(),
             viewport_debug_mode: Arc::new(AtomicU32::new(0)),
             view_kind: Arc::new(AtomicU8::new(ViewKind::Perspective.to_u8())),
             camera_sync_locked: Arc::new(AtomicBool::new(true)),
@@ -941,6 +981,8 @@ impl HelioRenderer {
             frame_delta_override: None,
             camera_jitter_override: None,
             animated_content: Default::default(),
+            frame_kind: FrameKind::Interactive,
+            last_driven: None,
             static_drag_warning: Arc::new(Mutex::new(None)),
             completed_drags: Arc::new(Mutex::new(Vec::new())),
             host_part_setups: Vec::new(),
@@ -951,6 +993,7 @@ impl HelioRenderer {
             applied_graph_settings: None,
             graph_settings_cache: ProjectGraphSettingsCache::new(),
             requested_pipeline: Default::default(),
+            pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             construct_pump: None,
             applied_pipeline: None,
             pending_errors: Arc::new(Mutex::new(Vec::new())),
@@ -975,6 +1018,8 @@ impl HelioRenderer {
             camera_ground: CameraGround::default(),
             activity_log: std::env::var_os("PULSAR_VOXEL_ACTIVITY").is_some(),
             last_activity_log: Instant::now(),
+            activity_frames: 0,
+            activity_counts: [0; 15],
             stats_log: std::env::var_os("PULSAR_VOXEL_STATS").is_some(),
             last_phases: Vec::new(),
             last_stats_log: Instant::now(),
@@ -1319,6 +1364,12 @@ impl HelioRenderer {
     /// one built, or graph-affecting project settings that changed. A build
     /// compiles pipelines (seconds on a cold driver), so a scheduler runs it off
     /// its frame loop.
+    /// What the last frame was for: drawn for the user or the scene, for
+    /// content that moves on its own, or skipped because nothing changed.
+    pub fn frame_kind(&self) -> FrameKind {
+        self.frame_kind
+    }
+
     pub fn needs_build(&mut self) -> bool {
         let Some(applied) = self.applied_pipeline.as_ref() else {
             return true;
@@ -1462,6 +1513,19 @@ impl HelioRenderer {
     /// on the game clock instead (`pulsar_game`).
     pub fn set_viewport_realtime(&self, realtime: bool) {
         self.viewport_realtime.store(realtime, Ordering::Release);
+    }
+
+    /// Leave the editor's ground grid, gizmo and world-space overlay lines out
+    /// of the frames drawn from now on (a screenshot), or put them back
+    /// (`CaptureView::default()`). Call it between frames, holding the renderer.
+    pub fn set_capture_view(&mut self, view: CaptureView) {
+        self.capture_view = view;
+        if let Some(inner) = self.inner.as_mut() {
+            inner
+                .scene
+                .renderer
+                .set_editor_overlay_visibility(!view.hide_grid, !view.hide_overlays);
+        }
     }
 
     /// Advance every frame by exactly `seconds` instead of the measured
