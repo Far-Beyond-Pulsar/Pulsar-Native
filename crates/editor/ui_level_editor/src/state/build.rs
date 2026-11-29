@@ -55,6 +55,12 @@ pub struct BuildDomain {
     /// A screenshot requested through MCP, taken by the viewport on its next
     /// frame (see [`McpScreenshotRequest`]).
     pub pending_mcp_screenshot: Option<McpScreenshotRequest>,
+    /// A camera pose a tool asked for (`level_editor_set_camera`), which the
+    /// viewport applies on its next frame.
+    pub pending_camera: Option<engine_backend::subsystems::render::EditorCameraState>,
+    /// A tool's request to keep the viewport drawing every frame, or stop
+    /// (`level_editor_set_keep_rendering`).
+    pub pending_keep_rendering: Option<bool>,
     /// Last physical Helio viewport resolution, used by multiplier captures.
     pub viewport_size: (u32, u32),
     /// Device-reported maximum side length for a 2D texture.

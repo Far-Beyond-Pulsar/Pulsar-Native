@@ -77,6 +77,12 @@ pub struct SourceImage {
     pub uv_set: u32,
     /// How the UVs map onto the image.
     pub transform: SourceUvTransform,
+    /// For a normal map: its green channel points down the image (the
+    /// DirectX convention) rather than up (OpenGL's and glTF's).
+    pub green_down: bool,
+    /// For an emissive image: what its colour is multiplied by, so a texture
+    /// (at most 1) can emit more than 1.
+    pub strength: f32,
 }
 
 impl SourceImage {
@@ -88,6 +94,8 @@ impl SourceImage {
             path,
             uv_set: 0,
             transform: SourceUvTransform::IDENTITY,
+            green_down: false,
+            strength: 1.0,
         }
     }
 }

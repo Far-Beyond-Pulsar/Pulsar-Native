@@ -35,6 +35,7 @@ use pulsar_scenedb::World;
 
 mod classes;
 mod components;
+mod inspect;
 mod objects;
 mod scene;
 mod view;

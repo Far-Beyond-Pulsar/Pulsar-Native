@@ -115,6 +115,8 @@ impl HelioRenderer {
             editor_state.ortho_half_height,
         );
         self.inner = Some(inner);
+        // Drawing a frame is what installs a built pipeline.
+        self.publish_debug_views();
         submission
     }
 
@@ -375,11 +377,7 @@ impl HelioRenderer {
         }
 
         self.temporal_settling.complete_frame(
-            inner
-                .scene
-                .renderer
-                .find_pass::<helio_pass_tsr::TsrPass>()
-                .is_some(),
+            inner.scene.renderer.settling_frames(),
             activity.temporal_activity,
             render_succeeded && submission_index.is_some(),
         );
@@ -442,6 +440,7 @@ impl HelioRenderer {
             || changes.view_kind
             || changes.camera_synced
             || crop.is_some()
+            || self.keep_rendering
             || self.reset_taa_next_frame;
         // Realtime animation (wind, particles, shader-graph `time`) is
         // activity too, but not the user's or the scene's: the frame policy
@@ -502,14 +501,9 @@ impl HelioRenderer {
                 self.activity_frames = 0;
                 self.activity_counts = [0; 15];
             }
-        }        self.temporal_settling.observe_activity(
-            inner
-                .scene
-                .renderer
-                .find_pass::<helio_pass_tsr::TsrPass>()
-                .is_some(),
-            temporal_activity,
-        );
+        }
+        self.temporal_settling
+            .observe_activity(inner.scene.renderer.settling_frames(), temporal_activity);
         let settling = self.temporal_settling.needs_frame();
         let is_idle = !temporal_activity && !settling;
         // The temporal resolve keeps settling for as long as anything animates,

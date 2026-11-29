@@ -1,0 +1,726 @@
+{
+  "schema_version": 3,
+  "traits": [
+    {
+      "id": "5e0f6c1a-7b3d-4c9e-8a21-3d4f9b6a1c77",
+      "path": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/traits/AdvInteractable.trait.json",
+      "name": "AdvInteractable",
+      "display_name": "Interactable",
+      "description": "Something the player can use: doors, lamps, levers. Implemented by AdvInteractableDoor and AdvInteractableLamp (Blueprint advanced examples).",
+      "contract_version": 1,
+      "methods": [
+        {
+          "name": "interact",
+          "params": [
+            {
+              "name": "instigator_id",
+              "type_name": "i64"
+            }
+          ],
+          "return_type": "()",
+          "doc": "The player or AI `instigator_id` used the object."
+        },
+        {
+          "name": "set_highlight",
+          "params": [
+            {
+              "name": "enabled",
+              "type_name": "bool"
+            }
+          ],
+          "return_type": "()",
+          "doc": "Show or hide the focus highlight."
+        }
+      ]
+    },
+    {
+      "id": "examples.Damageable",
+      "path": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/trait_editor/examples_assets/examples/Damageable.trait.json",
+      "name": "Damageable",
+      "display_name": "Damageable",
+      "description": "Anything that has health and can be hurt or healed. Implement it on a character, a crate or a door, and any Blueprint can damage it without knowing which.",
+      "contract_version": 1,
+      "methods": [
+        {
+          "name": "take_damage",
+          "params": [
+            {
+              "name": "amount",
+              "type_name": "f32"
+            }
+          ],
+          "return_type": "()",
+          "doc": "Reduce health by amount. Called by whatever dealt the damage."
+        },
+        {
+          "name": "heal",
+          "params": [
+            {
+              "name": "amount",
+              "type_name": "f32"
+            }
+          ],
+          "return_type": "()",
+          "doc": "Restore health by amount, up to the maximum."
+        },
+        {
+          "name": "is_alive",
+          "params": [],
+          "return_type": "bool",
+          "doc": "True while health is above zero."
+        }
+      ]
+    },
+    {
+      "id": "examples.Interactable",
+      "path": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/trait_editor/examples_assets/examples/Interactable.trait.json",
+      "name": "Interactable",
+      "display_name": "Interactable",
+      "description": "Something the player can use: a lever, a pickup, a conversation. The prompt is shown on screen while the player looks at it.",
+      "contract_version": 1,
+      "methods": [
+        {
+          "name": "prompt",
+          "params": [],
+          "return_type": "String",
+          "doc": "The text shown to the player, such as Open door.",
+          "has_default": true
+        },
+        {
+          "name": "can_interact",
+          "params": [
+            {
+              "name": "player_id",
+              "type_name": "u32"
+            }
+          ],
+          "return_type": "bool",
+          "doc": "Whether this player may use it right now (a locked door says no).",
+          "has_default": true
+        },
+        {
+          "name": "interact",
+          "params": [
+            {
+              "name": "player_id",
+              "type_name": "u32"
+            },
+            {
+              "name": "position",
+              "type_name": "glam::Vec3"
+            }
+          ],
+          "return_type": "()",
+          "doc": "The player used it, from position."
+        }
+      ]
+    },
+    {
+      "id": "examples.Lootable",
+      "path": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/trait_editor/examples_assets/examples/Lootable.trait.json",
+      "name": "Lootable",
+      "display_name": "Lootable",
+      "description": "A thing that drops items when it is destroyed or opened. It extends Damageable (by id), so an implementer provides the methods of both traits.",
+      "contract_version": 2,
+      "supertraits": [
+        "examples.Damageable"
+      ],
+      "methods": [
+        {
+          "name": "loot_table",
+          "params": [],
+          "return_type": "String",
+          "doc": "The name of the loot table to roll when this is looted."
+        },
+        {
+          "name": "roll_loot",
+          "params": [
+            {
+              "name": "luck",
+              "type_name": "f32"
+            },
+            {
+              "name": "count",
+              "type_name": "u32"
+            }
+          ],
+          "return_type": "u32",
+          "doc": "Roll the table count times with the given luck bonus; returns how many items dropped.",
+          "has_default": true
+        }
+      ]
+    }
+  ],
+  "implementers": [
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/assets/examples/random_world.blueprint.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": []
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/crates/third-party/graphy/crates/graphy-blueprint/tests/fixtures/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/crates/third-party/graphy/crates/graphy-blueprint/tests/fixtures"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvActorLifecycle.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvActorLifecycle.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvAsyncFlows.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvAsyncFlows.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvDataDriven.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvDataDriven.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEnemyBase.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEnemyBase.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEnemyBoss.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEnemyBoss.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEventDispatchers.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvEventDispatchers.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvHazard.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvHazard.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvInteractableDoor.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/traits/AdvInteractable.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "5e0f6c1a-7b3d-4c9e-8a21-3d4f9b6a1c77"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvInteractableDoor.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvInteractableLamp.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/traits/AdvInteractable.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "5e0f6c1a-7b3d-4c9e-8a21-3d4f9b6a1c77"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvInteractableLamp.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvMacroLibrary.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvMacroLibrary.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvPickup.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvPickup.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvPlayerStats.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvPlayerStats.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvStateMachine.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/advanced/AdvStateMachine.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/01_getting_started/HelloWorld.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/01_getting_started/HelloWorld.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/01_getting_started/PrintingValues.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/01_getting_started/PrintingValues.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/02_variables/Variables.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/02_variables/Variables.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/03_math/FloatMath.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/03_math/FloatMath.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/03_math/IntegerMath.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/03_math/IntegerMath.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/04_logic/BooleanLogic.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/04_logic/BooleanLogic.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/04_logic/Comparisons.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/04_logic/Comparisons.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Branching.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Branching.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/FlowGates.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/FlowGates.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Gate.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Gate.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/MultiBranch.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/MultiBranch.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Switches.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/05_flow/Switches.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/ForLoop.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/ForLoop.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/NestedLoops.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/NestedLoops.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/WhileLoop.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/06_loops/WhileLoop.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/07_macros/Macros.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/07_macros/Macros.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/08_events/CustomEvents.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/08_events/CustomEvents.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/08_events/Lifecycle.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/08_events/Lifecycle.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/09_timing/Delays.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/09_timing/Delays.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/09_timing/Timers.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/09_timing/Timers.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringBasics.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringBasics.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringFormatting.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringFormatting.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringSplitJoin.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/10_strings/StringSplitJoin.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Arrays.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Arrays.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Maps.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Maps.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Sets.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/11_collections/Sets.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/Conversions.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/Conversions.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/EnumStyleStates.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/EnumStyleStates.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/StructLikeValues.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/StructLikeValues.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/Vectors.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/12_data_types/Vectors.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/Assertions.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/Assertions.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/DateTime.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/DateTime.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/Random.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/blueprint_editor/examples_assets/basics/13_utilities/Random.class"
+      }
+    },
+    {
+      "id": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/gameplay/assets/classes/PlayerCharacter.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        "plugins/Pulsar/traits/player_character.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "pulsar.PlayerCharacter"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": ".claude/worktrees/suspicious-khorana-aa676f/plugins/vendor/gameplay/assets/classes/PlayerCharacter.class"
+      }
+    },
+    {
+      "id": "assets/examples/random_world.blueprint.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": []
+    },
+    {
+      "id": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbeMode.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        "plugins/Pulsar/traits/game_mode.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "pulsar.GameMode"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbeMode.class"
+      }
+    },
+    {
+      "id": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbePad.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        "plugins/Pulsar/traits/player_controller.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "pulsar.PlayerController"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbePad.class"
+      }
+    },
+    {
+      "id": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbeState.class/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [
+        "plugins/Pulsar/traits/game_state.trait.json"
+      ],
+      "implemented_trait_ids": [
+        "pulsar.GameState"
+      ],
+      "binding": {
+        "kind": "script_class",
+        "dir": "crates/core/pulsar_package/tests/fixtures/role_game/classes/RoleProbeState.class"
+      }
+    },
+    {
+      "id": "crates/third-party/graphy/crates/graphy-blueprint/tests/fixtures/graph_save.json",
+      "kind": "pulsar.blueprints.blueprint",
+      "implemented_traits": [],
+      "implemented_trait_ids": [],
+      "binding": {
+        "kind": "script_class",
+        "dir": "crates/third-party/graphy/crates/graphy-blueprint/tests/fixtures"
+      }
+    }
+  ],
+  "problems": [
+    ".claude/worktrees/suspicious-khorana-aa676f/crates/core/pulsar_traits/content/traits/game_mode.trait.json: trait id 'pulsar.GameMode' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    ".claude/worktrees/suspicious-khorana-aa676f/crates/core/pulsar_traits/content/traits/game_state.trait.json: trait id 'pulsar.GameState' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    ".claude/worktrees/suspicious-khorana-aa676f/crates/core/pulsar_traits/content/traits/into_graph.trait.json: trait id 'pulsar.IntoGraph' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    ".claude/worktrees/suspicious-khorana-aa676f/crates/core/pulsar_traits/content/traits/player_character.trait.json: trait id 'pulsar.PlayerCharacter' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    ".claude/worktrees/suspicious-khorana-aa676f/crates/core/pulsar_traits/content/traits/player_controller.trait.json: trait id 'pulsar.PlayerController' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    ".claude/worktrees/suspicious-khorana-aa676f/plugins/installed/tests/fixtures/trait_plugin/content/traits/greeter.trait.json: trait id 'pulsar.test_traits.Greeter' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/game_instance.trait.json: trait id 'pulsar.GameInstance' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/game_mode.trait.json: trait id 'pulsar.GameMode' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/game_state.trait.json: trait id 'pulsar.GameState' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/into_graph.trait.json: trait id 'pulsar.IntoGraph' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/player_character.trait.json: trait id 'pulsar.PlayerCharacter' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted",
+    "crates/core/pulsar_traits/content/traits/player_controller.trait.json: trait id 'pulsar.PlayerController' is in the reserved namespace 'pulsar' (the engine and plugins provide their traits in their own folders, `plugins/<id>/`); this file is ignored. An old project's copy of a built-in trait can be deleted"
+  ]
+}

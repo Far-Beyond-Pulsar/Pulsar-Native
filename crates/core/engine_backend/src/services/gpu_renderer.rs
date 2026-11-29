@@ -491,6 +491,13 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
     }
 
+    /// Draw every frame while `keep` (`HelioRenderer::set_keep_rendering`).
+    pub fn set_keep_rendering(&mut self, keep: bool) {
+        if let Some(r) = &mut self.helio_renderer {
+            r.set_keep_rendering(keep);
+        }
+    }
+
     pub fn set_editor_camera_state(&mut self, state: EditorCameraState) {
         if let Some(r) = self.helio_renderer.as_mut() {
             r.set_editor_camera_state(state);

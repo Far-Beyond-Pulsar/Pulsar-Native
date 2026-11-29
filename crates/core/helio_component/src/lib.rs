@@ -12,6 +12,7 @@ pub mod asset_component;
 pub mod asset_paths;
 pub mod components;
 pub mod cooked_texture;
+pub mod image_files;
 mod motion_gate;
 pub mod skinning;
 mod static_move_watch;

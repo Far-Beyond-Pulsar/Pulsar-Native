@@ -128,6 +128,29 @@ impl HelioViewport {
         }
     }
 
+    /// Hand the renderer what a tool asked for, kept until the engine is
+    /// free. Called every window frame, so a viewport that stopped drawing
+    /// takes it too.
+    pub(super) fn apply_tool_requests(&mut self) {
+        let pending = {
+            let state = self.shared_state.read();
+            state.build.pending_camera.is_some() || state.build.pending_keep_rendering.is_some()
+        };
+        if !pending {
+            return;
+        }
+        let Ok(mut engine) = self.gpu_engine.try_lock() else {
+            return;
+        };
+        let mut state = self.shared_state.write();
+        if let Some(camera) = state.build.pending_camera.take() {
+            engine.set_editor_camera_state(camera);
+        }
+        if let Some(keep) = state.build.pending_keep_rendering.take() {
+            engine.set_keep_rendering(keep);
+        }
+    }
+
     /// Start a requested high-resolution screenshot.
     ///
     /// Keeps exclusive access to Helio across every tile so the projection,

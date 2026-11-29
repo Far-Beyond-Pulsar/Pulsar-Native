@@ -684,6 +684,7 @@ helio-pass-hiz = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-hiz
 helio-pass-indirect-dispatch = { path = "plugins/vendor/meshes/feature/indirect-dispatch" }
 helio-pass-occlusion-cull = { path = "plugins/vendor/meshes/feature/occlusion-cull" }
 helio-pass-mesh-rays = { path = "plugins/vendor/meshes/feature/rays" }
+helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
 helio-pass-shadow-dirty = { path = "plugins/vendor/meshes/feature/shadow-dirty" }
@@ -727,6 +728,7 @@ socket2 = "0.5"
 schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
+image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
 png = "0.18.1"
 rust-i18n = "=4.2.1"
 raw-window-handle = "0.6.2"

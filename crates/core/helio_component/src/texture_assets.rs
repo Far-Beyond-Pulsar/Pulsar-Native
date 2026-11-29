@@ -543,11 +543,7 @@ pub fn decode_image_file_for(
 /// The source size of the image at `path`, read from its header.
 fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
     let shown = path.display();
-    let (width, height) = image::ImageReader::open(path)
-        .map_err(|error| format!("could not read '{shown}': {error}"))?
-        .with_guessed_format()
-        .map_err(|error| format!("could not read '{shown}': {error}"))?
-        .into_dimensions()
+    let (width, height) = crate::image_files::dimensions(path)
         .map_err(|error| format!("could not decode '{shown}': {error}"))?;
     if width == 0 || height == 0 {
         return Err(format!("'{shown}' has empty dimensions"));
@@ -627,15 +623,18 @@ fn decode_rgba(path: &std::path::Path, cap: u32) -> Result<(u32, u32, Vec<u8>), 
     let shown = path.display();
     let bytes = engine_fs::virtual_fs::read_file(path)
         .map_err(|error| format!("could not read '{shown}': {error}"))?;
-    let mut decoded = image::load_from_memory(&bytes)
+    let crate::image_files::Decoded {
+        image: mut decoded,
+        full_size: (width, height),
+    } = crate::image_files::decode_for(&bytes, cap)
         .map_err(|error| format!("could not decode '{shown}': {error}"))?;
     drop(bytes);
-    let (width, height) = (decoded.width(), decoded.height());
     if width == 0 || height == 0 {
         return Err(format!("'{shown}' has empty dimensions"));
     }
+    // The size the file's full image scales to, whichever level was decoded.
     let (scaled_width, scaled_height) = capped_dimensions(width, height, cap);
-    if (scaled_width, scaled_height) != (width, height) {
+    if (scaled_width, scaled_height) != (decoded.width(), decoded.height()) {
         decoded = decoded.resize_exact(
             scaled_width,
             scaled_height,

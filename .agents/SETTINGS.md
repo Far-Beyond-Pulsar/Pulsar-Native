@@ -26,6 +26,11 @@ Plugins are project relative: there is no registration a plugin can use to add a
 project owner (`None` for the engine's own); the Project Settings window files the owner under
 that plugin.
 
+The editor loads the open project's `project` files in `publish_project_path`
+(`ui_core::app::construction`), before the level editor and its renderer exist. A host that
+opens a project must load them: unloaded, it runs on schema defaults, and a save from Project
+Settings writes those defaults over the files.
+
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
 
