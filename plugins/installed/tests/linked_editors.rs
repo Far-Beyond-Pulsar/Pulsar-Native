@@ -5,7 +5,7 @@
 //! languages, because a language is one `pulsar_language::Language`
 //! registration that both read through the language registry.
 
-// Linking the installed set is what includes them, as `main.rs` does.
+// Linking the installed set is what includes them, as a linked editor does.
 use installed_plugins as _;
 
 use plugin_manager::BuiltinEditorRegistry;

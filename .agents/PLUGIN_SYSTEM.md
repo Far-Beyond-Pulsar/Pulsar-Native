@@ -431,10 +431,18 @@ from, the repository that owns what it contains, in dependency order:
 |---|---|---|
 | `wgpui_dylib` | WGPUI (`crates/ui/wgpui/dylib`) | `gpui-ce`, wgpu, zlib |
 | `ui_dylib` | WGPUI-Component (`crates/ui/wgpui-component/crates/ui_dylib`) | `ui`, tree-sitter |
-| `profiling_dylib` | Pulsar-Profiling (`crates/external/pulsar-profiling/crates/profiling_dylib`) | `profiling`, SQLite |
+| `profiling_api` | Pulsar-Profiling (`crates/external/pulsar-profiling/crates/profiling_api`) | the profiler's public API (dependents name it `profiling`), SQLite |
 | `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection` |
-| `scenedb_dylib` | SceneDB (`crates/scenedb_dylib`; the `shared-dylib` branch until pushed) | `pulsar_scenedb` |
+| `scenedb_api` | SceneDB (`crates/scenedb_api`; the `shared-dylib` branch until pushed) | `pulsar_scenedb` |
 | `helio_dylib` | Helio (`crates/renderer/helio/crates/helio_dylib`) | Helio's kernel crates |
+
+`profiling_api` is a **native module**: it holds only the public types, signatures and function
+tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a
+cdylib that nothing depends on. The first call loads it from beside the executable, or one folder
+up (`crates/external/pulsar-boundary`), so every program that links `profiling_api` needs it
+there. Build it in the same cargo invocation as the programs that load it (`plugin_builder`,
+`IMPLEMENTATION_LIBRARIES`); `cargo test` does not build it. A change to a body rebuilds only
+`profiling_impl`; after a change to a shared type, rebuild both.
 
 A library depends on the ones below it (git dependencies; this workspace patches them to the local
 checkouts) and links them in code (`use x as _;`), so a crate is in exactly one library. Rules:
@@ -727,6 +735,14 @@ across plugins (`crates/ui/wgpui/src/shared_runtime.rs`), Pulsar-Native#1083:
   `scene_inventory`'s `world_crate_state_goes_through_the_runtime`, fail on
   an unlisted `static`, `thread_local!` or `inventory::collect!`.
 
+**With the shared dylibs**, a library's `pulsar_reflection` and `pulsar_scenedb` are the host's own, so
+`attach` has nothing to hand over: the library's `inventory` registrations join the host's lists as the OS
+loads it. Registries built before that are told by `pulsar_world_registry::runtime::refresh_shared_libraries`
+(the loader calls it after loading and before a plugin runs), which takes each entry under a key the host does
+not hold (`pulsar_reflection::runtime::refresh`, `pulsar_scenedb::runtime::refresh`). **Not covered:** the GPU
+dispatch, clear and release tables and the handle ledger (`.agents/native/scene_reflection.md`, section 5).
+`tools/load_tester` checks the covered ones with the registries built before any library loads.
+
 The UI framework is unchanged. Tests:
 `crates/core/plugin_manager/tests/world_component_plugins.rs` (fixture
 plugins, one built separately) and `plugin_loading.rs`.
@@ -737,8 +753,17 @@ plugins, one built separately) and `plugin_loading.rs`.
 2. `register_all_builtin_editors()` — register in-process editors first
 3. `load_plugins_from_dir("plugins/vendor/")` — walk directory for `.so`/`.dylib`/`.dll`
 4. For each candidate:
-   a. Open file, hash it (SHA-256 from open fd for TOCTOU protection)
-   b. `libloading::Library::new()` → wrap in `ManuallyDrop`
+   a. Open the file, read it, hash what was read (SHA-256)
+   b. Check the hash against `plugin_integrity.json`. A file that fails never reaches the OS
+      loader, which would run its initializers. On Windows, a plugin that needs a renamed copy
+      (`imports::compat_copy`) has it made from the checked bytes, and the copy is compared with
+      them before it is loaded. Then `libloading::Library::new()`, wrapped in `ManuallyDrop`,
+      with the handle of (a) still open: on Windows it shares reading only, so the file cannot
+      be written, replaced or moved between the check and the load. Linux loads
+      `/proc/self/fd/N` (a replaced file is not loaded; an in-place write is still possible);
+      macOS loads the path, so a replacement in that window is not caught. A library's own
+      imports are not checked, and the manifest is not a signature: whoever can write it can
+      list any file (`tests/integrity_before_load.rs`)
    c. Call `_plugin_version()` → `VersionInfo::is_compatible()` check
    d. Call `_plugin_attach_world_runtime(world_runtimes)`; a refusal rejects the plugin
    e. Call `_plugin_attach_event_bus(bus)`

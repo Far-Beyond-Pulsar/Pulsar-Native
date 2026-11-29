@@ -4,6 +4,14 @@
 
 project := "pulsar_engine"
 
+# The implementation libraries behind the shared APIs. The editor loads them at run time and nothing depends on
+# them, so building the editor alone does not build them. They must be built in the same cargo invocation as the
+# editor (the same package selection), or the editor refuses to load them. For the same reason the run recipes
+# build and then start the executable itself: `cargo run -p pulsar_engine` selects fewer packages and rebuilds.
+# `impl_features` are the features the editor turns on in an API that its implementation must match.
+impls := "-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack"
+impl_features := "scenedb_impl/gpu"
+
 # Windows has no `sh`; every recipe here is a plain command line, so PowerShell
 # runs them unchanged and no recipe needs a platform-specific variant.
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
@@ -12,7 +20,7 @@ set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 # Build the engine (default)
 build:
-    cargo build -p {{project}}
+    cargo build -p {{project}} {{impls}} --features "{{impl_features}}"
 
 # Check compilation without producing binaries
 check:
@@ -20,7 +28,7 @@ check:
 
 # Build release
 release:
-    cargo build -p {{project}} --release
+    cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
 
 # Build the editor and every plugin (release): each plugin is its own DLL, built with the editor in one
 # cargo invocation (their feature sets must match) and installed where a cargo-built editor looks:
@@ -39,9 +47,14 @@ plugins-debug:
 plugins-to out:
     cargo run -p plugin_builder -- --release --out "{{out}}"
 
-# Run the engine
-run:
-    cargo run -p {{project}}
+# Run the engine; arguments go to the editor. (The executable needs Rust's std library on the search path.)
+[windows]
+run *args: build
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "debug/pulsar_engine.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+run *args: build
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/debug" DYLD_LIBRARY_PATH="$lib:$target/debug" "$target/debug/pulsar_engine" {{args}}
 
 # Build the editor with EVERY installed plugin linked into the executable (release): no plugins/editor
 # libraries and no plugin_builder run, one binary. The same plugins the DLL setup loads (plugins/installed
@@ -56,19 +69,24 @@ run:
 # std-<hash>, the six shared libraries (*_dylib) and DirectML.dll. Run it from the repository root.
 [windows]
 build-linked:
-    cargo build -p {{project}} --release --features link-plugins
+    cargo build -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $sysroot = (rustc --print sysroot); Copy-Item (Join-Path $sysroot "lib/rustlib/*/lib/std-*.dll") (Join-Path $target "release") -Force; Write-Host "Run $target/release/pulsar_engine.exe from {{justfile_directory()}}"
 
 [unix]
 build-linked:
-    cargo build -p {{project}} --release --features link-plugins
+    cargo build -p {{project}} {{impls}} --release --features "pulsar_engine/link-plugins,{{impl_features}}"
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; cp -f "$(rustc --print sysroot)"/lib/rustlib/*/lib/libstd-*.* "$target/release/" 2>/dev/null || true
 
 # Build (as above) and run the editor with every plugin linked; arguments go to the editor:
 #   just run-linked --project-path C:/path/to/project
 # Run from the repository root (the editor finds plugins/ and assets/ there).
-run-linked *args:
-    cargo run -p {{project}} --release --features link-plugins -- {{args}}
+[windows]
+run-linked *args: build-linked
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/pulsar_engine.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+run-linked *args: build-linked
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/pulsar_engine" {{args}}
 
 # Build ONE self-contained editor (release): every installed plugin linked in, and the frameworks and
 # Rust's std linked statically, so no *_dylib library and no std-<hash> sits beside the executable
@@ -94,8 +112,26 @@ run-static *args:
     cargo run -p {{project}} --release --no-default-features --features static-bundle --config .cargo/static-bundle.toml --target-dir "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/static" -- {{args}}
 
 # Open an example project from assets/examples (voxel_planet, voxel_moon, voxel_desert, voxel_blocks)
-example name="voxel_planet":
-    cargo run -p {{project}} --release -- --project-path assets/examples/{{name}}
+example name="voxel_planet": release
+    just _start-release --project-path assets/examples/{{name}}
+
+[private]
+[windows]
+_start-release *args:
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/pulsar_engine.exe") {{args}}; exit $LASTEXITCODE
+
+[private]
+[unix]
+_start-release *args:
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/pulsar_engine" {{args}}
+
+# ── Load test ─────────────────────────────────────────────────────────────────
+
+# Build the editor, every plugin library and the load tester in one cargo invocation, then load each library in
+# a process of its own and all of them together (tools/load_tester). Installs into target/load-test/install.
+[windows]
+load-test *args:
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $install = Join-Path $target "load-test/install"; cargo run -p plugin_builder -- --release --out $install --with load_tester; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/load_tester.exe") $install {{args}}; exit $LASTEXITCODE
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
@@ -204,16 +240,6 @@ disk *args:
 # target dirs (tb*) next to it. See AGENTS.md, "Disk and target directories".
 clean-stale *args:
     pwsh -NoLogo -NoProfile -File scripts/target-disk.ps1 {{args}}
-
-# ── SceneDB inspector ────────────────────────────────────────────────────────
-
-# Checkout of https://github.com/Far-Beyond-Pulsar/SceneDB (override with SCENEDB_DIR)
-scenedb_dir := env_var_or_default("SCENEDB_DIR", "../SceneDB")
-exe := if os() == "windows" { ".exe" } else { "" }
-
-# Build the engine, then launch it under the SceneDB inspector (live CPU + GPU view)
-inspect: build
-    cargo run --release --manifest-path {{scenedb_dir}}/crates/scenedb_inspector/Cargo.toml -- target/debug/{{project}}{{exe}}
 
 # Run tsc over the generated TypeScript declarations and sample classes (needs Node)
 check-typescript-declarations:

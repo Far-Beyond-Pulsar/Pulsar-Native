@@ -71,12 +71,11 @@ linked_plugins = { workspace = true }
 wgpui_dylib = { workspace = true, optional = true }
 helio_dylib = { workspace = true, optional = true }
 ui_dylib = { workspace = true, optional = true }
-profiling_dylib = { workspace = true, optional = true }
 # Pins the features of every crate inside those libraries, so building the editor alone gives the same
 # libraries as building it with every plugin (tools/hack_gen). Nothing links it.
 pulsar_workspace_hack = { path = "../../../tools/workspace_hack" }
 reflection_dylib = { workspace = true, optional = true }
-scenedb_dylib = { workspace = true, optional = true }
+scenedb_api = { workspace = true, optional = true }
 plugin_editor_api = { workspace = true }
 # The content packer (`pulsar_content::ContentPacker`): the build's pack step cooks
 # and packs the project through it, before Cargo builds the game.
@@ -84,22 +83,13 @@ plugin_editor_api = { workspace = true }
 pulsar_package = { workspace = true, default-features = false, features = ["scripting"] }
 # The optional editor tools this editor ships (architecture/layers.toml's
 # `tool` layer): each registers its status-bar button, title-bar item,
-# loading step or chat provider (`ui_common::editor_tools`,
-# `agent_chat_core::AgentProviderRegistration`); the shell names none.
+# or loading step (`ui_common::editor_tools`).
+# The shell names none. The chat's AI providers are the `pulsar.ai` plugin.
 ui_git_manager = { workspace = true }
 ui_flamegraph = { workspace = true }
 ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }
 ui_fab_search = { workspace = true }
-agent_provider_demo_random = { workspace = true }
-agent_provider_github_copilot = { workspace = true }
-agent_provider_openai = { workspace = true }
-agent_provider_opencode = { workspace = true }
-agent_provider_anthropic = { workspace = true }
-agent_provider_gemini = { workspace = true }
-agent_provider_docker_model_runner = { workspace = true }
-agent_provider_aws_bedrock = { workspace = true }
-agent_provider_vertex_ai = { workspace = true }
 pulsar_std = { workspace = true }
 tracing-appender = "0.2.4"
 
@@ -141,9 +131,8 @@ shared-dylibs = [
     "dep:wgpui_dylib",
     "dep:helio_dylib",
     "dep:ui_dylib",
-    "dep:profiling_dylib",
     "dep:reflection_dylib",
-    "dep:scenedb_dylib",
+    "dep:scenedb_api",
     "plugin_editor_api/shared-dylibs",
 ]
 # One self-contained executable: every installed plugin (`link-plugins`) and every framework crate

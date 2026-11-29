@@ -45,9 +45,8 @@ parking_lot_core = "0.9"
 wgpui_dylib = { workspace = true, optional = true }
 helio_dylib = { workspace = true, optional = true }
 ui_dylib = { workspace = true, optional = true }
-profiling_dylib = { workspace = true, optional = true }
 reflection_dylib = { workspace = true, optional = true }
-scenedb_dylib = { workspace = true, optional = true }
+scenedb_api = { workspace = true, optional = true }
 # Languages: the `Language` registration, its compiler trait and its server
 # spec (defined there, re-exported here for plugin authors).
 pulsar_language = { workspace = true }
@@ -74,7 +73,7 @@ required-features = ["editor"]
 # Link the shared UI framework and renderer libraries (each in its owner repository), so this crate's
 # dependents (the editor, every plugin library) share one copy of them. Needs
 # `-C prefer-dynamic` (.cargo/config.toml).
-shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:profiling_dylib", "dep:reflection_dylib", "dep:scenedb_dylib", "dep:helio_dylib"]
+shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:reflection_dylib", "dep:scenedb_api", "dep:helio_dylib"]
 default = []
 # Runtime cooking and script compilation do not require the editor UI. Editor
 # hosts opt into this feature for GPUI panels, editor services and commands.

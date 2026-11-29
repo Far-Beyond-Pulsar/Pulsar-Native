@@ -3,6 +3,19 @@
 # named one by one, never by a glob: Pulsar chooses which of a plugin's crates
 # join its workspace (CI's vendor-member guard).
 members = [
+    # The wiring between a shared library's public API and its implementation library; its own repository to be.
+    "crates/external/pulsar-boundary",
+    # SceneDB's implementation library (its repository: SceneDB). The public API is scenedb_api, a shared dylib; nothing
+    # depends on this crate, it is loaded at run time.
+    "crates/external/scenedb/crates/scenedb_impl",
+    # The profiler's implementation library (its repository: Pulsar-Profiling). Nothing depends on it; the
+    # public API, profiling_api, loads it at run time.
+    "crates/external/pulsar-profiling/crates/profiling_impl",
+    # Loads every plugin library of an install (`just load-test`).
+    "tools/load_tester",
+    # The AI providers (`pulsar.ai`); the chat they serve is built in.
+    "plugins/vendor/ai",
+    "plugins/vendor/ai/providers/*",
     # The Blueprint plugin's graph -> script module compiler.
     "plugins/vendor/blueprint_editor/compiler",
     # The editor-tool plugins in their own repositories (Blueprints, the code,
@@ -15,6 +28,7 @@ members = [
     # The terminal window (`pulsar.terminal`).
     "plugins/vendor/terminal",
     "plugins/vendor/terminal/shell",
+    "plugins/vendor/terminal/app",
     "plugins/vendor/terminal/ui_tests",
     # Visual editor for Helio render graphs; reuses the Blueprint editor through
     # its profile API. A plugin DLL: never link it into a binary that embeds the
@@ -305,6 +319,13 @@ keywords = ["game-engine", "editor"]
 # lto = "thin"
 # codegen-units = 1
 
+# Build scripts and proc macros are compiled like everything else. `pulsar_game`'s and
+# `pulsar_script_conformance`'s build scripts link SceneDB, which is a shared dylib on top of the other
+# shared libraries: with another profile Cargo would build each of those a second time for the build
+# script, under the same stable file name (they overwrite each other, LNK1104).
+[profile.release.build-override]
+opt-level = 3
+
 [profile.dev]
 codegen-units = 16
 # Debug info is the largest single item of a dev build (every test binary and plugin DLL gets a PDB that
@@ -374,7 +395,7 @@ ui-macros    = { path = "crates/ui/wgpui-component/crates/ui-macros" }
 # Profiling - instrumentation-based
 # Its one home is the public Pulsar-Profiling repository (submodule): Helio
 # and SceneDB pin it by git rev, patched onto this copy below.
-profiling                          = { path = "crates/external/pulsar-profiling/crates/profiling", default-features = false }
+profiling                          = { package = "profiling_api", path = "crates/external/pulsar-profiling/crates/profiling_api" }
 crossbeam-queue                    = "0.3"
 arc-swap                           = "1.9"
 # Tracy frontend: crates.io `profiling` v1, kept separate from the custom
@@ -487,9 +508,8 @@ linked_plugins = { path = "plugins/linked" }
 # them dynamically. (SceneDB: its shared-dylib worktree until that branch is pushed and re-pinned.)
 wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 ui_dylib = { path = "crates/ui/wgpui-component/crates/ui_dylib" }
-profiling_dylib = { path = "crates/external/pulsar-profiling/crates/profiling_dylib" }
 reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection_dylib" }
-scenedb_dylib = { path = "crates/external/scenedb/crates/scenedb_dylib" }
+scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = ["gpu"] }
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
@@ -501,7 +521,7 @@ window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
 pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
-pulsar_scenedb = { path = "crates/external/scenedb/crates/pulsar_scenedb", features = ["gpu"] }
+pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api", features = ["gpu"] }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
@@ -522,18 +542,19 @@ pulsar_script_object_model         = { path = "crates/core/pulsar_script_object_
 pulsar_scene                       = { path = "crates/subsystems/pulsar_scene" }
 
 # ---------- Agent Providers ----------
+ai_plugin = { path = "plugins/vendor/ai" }
+agent_provider_anthropic = { path = "plugins/vendor/ai/providers/anthropic" }
+agent_provider_aws_bedrock = { path = "plugins/vendor/ai/providers/aws_bedrock" }
+agent_provider_demo_random = { path = "plugins/vendor/ai/providers/demo_random" }
+agent_provider_docker_model_runner = { path = "plugins/vendor/ai/providers/docker_model_runner" }
+agent_provider_gemini = { path = "plugins/vendor/ai/providers/gemini" }
+agent_provider_github_copilot = { path = "plugins/vendor/ai/providers/github_copilot" }
+agent_provider_openai = { path = "plugins/vendor/ai/providers/openai" }
+agent_provider_opencode = { path = "plugins/vendor/ai/providers/opencode" }
+agent_provider_vertex_ai = { path = "plugins/vendor/ai/providers/vertex_ai" }
 agent_chat_core                    = { path = "crates/agent-providers/agent_chat_core" }
 agent_chat_tools                   = { path = "crates/agent-providers/agent_chat_tools" }
-agent_provider_demo_random         = { path = "crates/agent-providers/agent_provider_demo_random" }
-agent_provider_github_copilot      = { path = "crates/agent-providers/agent_provider_github_copilot" }
-agent_provider_openai              = { path = "crates/agent-providers/agent_provider_openai" }
-agent_provider_opencode            = { path = "crates/agent-providers/agent_provider_opencode" }
-agent_provider_anthropic           = { path = "crates/agent-providers/agent_provider_anthropic" }
-agent_provider_gemini              = { path = "crates/agent-providers/agent_provider_gemini" }
-agent_provider_docker_model_runner = { path = "crates/agent-providers/agent_provider_docker_model_runner" }
 agent_provider_azure_openai        = { path = "crates/agent-providers/agent_provider_azure_openai" }
-agent_provider_aws_bedrock         = { path = "crates/agent-providers/agent_provider_aws_bedrock" }
-agent_provider_vertex_ai           = { path = "crates/agent-providers/agent_provider_vertex_ai" }
 agent_provider_cohere              = { path = "crates/agent-providers/agent_provider_cohere" }
 
 # ---------- Subsystem Crates ----------
@@ -864,8 +885,7 @@ wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "heli
 # would link its own copy with a private `PROFILER` static, and their scopes
 # would go to a profiler nobody drains.
 [patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]
-profiling = { path = "crates/external/pulsar-profiling/crates/profiling" }
-profiling_dylib = { path = "crates/external/pulsar-profiling/crates/profiling_dylib" }
+profiling_api = { path = "crates/external/pulsar-profiling/crates/profiling_api" }
 
 [patch."https://github.com/Far-Beyond-Pulsar/Graphy"]
 graphy = { path = "crates/third-party/graphy" }
@@ -902,6 +922,5 @@ reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection
 # patch point at a different rev of the same repository), so SceneDB's types
 # are one set of types for all of them.
 [patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]
-pulsar_scenedb = { path = "crates/external/scenedb/crates/pulsar_scenedb" }
+scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
-scenedb_dylib = { path = "crates/external/scenedb/crates/scenedb_dylib" }

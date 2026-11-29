@@ -9,6 +9,7 @@ description = "The installed plugins: every plugin under plugins/vendor that des
 pulsar_plugins = { workspace = true }
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
 # by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
 audio_plugin = { workspace = true }
@@ -55,6 +56,7 @@ default = ["editor"]
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
 # by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
 editor = [
+    "dep:ai_plugin",
     "skeletal_animation_plugin/editor",
     "dep:asset_viewer_plugin",
     "audio_plugin/editor",

@@ -144,3 +144,6 @@
 [submodule "plugins/vendor/terminal"]
 	path = plugins/vendor/terminal
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Terminal
+[submodule "plugins/vendor/ai"]
+	path = plugins/vendor/ai
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_AI

@@ -32,7 +32,6 @@ inventory = { workspace = true }
 helio-core = { workspace = true, optional = true }
 toml.workspace = true
 ui_gen_macros = { workspace = true }
-pebble = { package = "PebbleVault", version = "0.7.0" }
 serde = { workspace = true, features = ["derive"] }
 uuid = { workspace = true, features = ["v4"] }
 tokio = { workspace = true, features = ["full"] }
@@ -123,7 +122,7 @@ render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-sce
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: it links `shared_memory`, which links the
 # `windows` 0.34 crate, whose bundled import library (`windows.lib`) contains import stubs for the Windows SDK's
 # `winsqlite3` functions. On the link line of the editor and of every plugin library it took SQLite calls away from the
-# bundled SQLite in `profiling_dylib` (a statement prepared by one SQLite and finalized by the other: an access violation).
+# bundled SQLite in `profiling_api` (a statement prepared by one SQLite and finalized by the other: an access violation).
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
 pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:crossbeam-channel", "dep:wgpu"]

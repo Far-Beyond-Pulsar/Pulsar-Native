@@ -3,7 +3,7 @@
 //! A plugin library is not rejected for its API version when `LoadLibraryExW` fails: the
 //! operating system resolves the library's imports first, before any code of it (or of the
 //! engine's version gate) runs. A plugin imports the shared libraries (`helio_dylib.dll`,
-//! `scenedb_dylib-<hash>.dll`, ...) by file name and its Rust symbols by mangled name, and both
+//! `scenedb_api-<hash>.dll`, ...) by file name and its Rust symbols by mangled name, and both
 //! change whenever the shared libraries are rebuilt from another dependency graph: the file
 //! name of a library of a package outside the workspace carries a hash of that graph, and the
 //! symbols carry the hash of their crate. None of that is the plugin API version. So a plugin
@@ -297,14 +297,14 @@ fn explain_with(
 // ── The fuzzy renamer ──────────────────────────────────────────────────────────────────────────────────
 //
 // A shared library of a package outside the workspace is built under a file name with a hash of its
-// dependency graph (`scenedb_dylib-<16 hex>.dll`), and the plugins built against it import that name.
+// dependency graph (`scenedb_api-<16 hex>.dll`), and the plugins built against it import that name.
 // The name is the only thing that changes when the graph does: the library's own symbols are the same,
 // so a plugin built against yesterday's build runs against today's, but the OS finds no library of the
 // old name. Rebuilding every plugin for a file name is the cost this removes: the engine knows which
 // file it linked itself, so it loads a copy of the plugin whose import of the old name names that file.
 // (Until the library has a stable file name, which is the fix for future builds.)
 
-/// The stem of a hash-named library (`scenedb_dylib` of `scenedb_dylib-0123456789abcdef.dll`).
+/// The stem of a hash-named library (`scenedb_api` of `scenedb_api-0123456789abcdef.dll`).
 pub fn hashed_stem(name: &str) -> Option<&str> {
     let base = name.strip_suffix(".dll").or_else(|| name.strip_suffix(".DLL"))?;
     let (stem, hash) = base.rsplit_once('-')?;
@@ -312,8 +312,8 @@ pub fn hashed_stem(name: &str) -> Option<&str> {
         .then_some(stem)
 }
 
-/// The stem of a library file name, hashed or not (`scenedb_dylib` of `scenedb_dylib.dll` and of
-/// `scenedb_dylib-0123456789abcdef.dll`), so a plugin built against a hash-named library meets the
+/// The stem of a library file name, hashed or not (`scenedb_api` of `scenedb_api.dll` and of
+/// `scenedb_api-0123456789abcdef.dll`), so a plugin built against a hash-named library meets the
 /// stable name the library has now.
 fn library_stem(name: &str) -> Option<&str> {
     hashed_stem(name).or_else(|| name.strip_suffix(".dll").or_else(|| name.strip_suffix(".DLL")))
@@ -401,20 +401,21 @@ pub fn libraries_fingerprint(dir: Option<&Path>, names: &[String]) -> [u8; 32] {
 pub struct CompatCopy {
     /// The copy, to load in place of the original.
     pub path: std::path::PathBuf,
-    /// SHA-256 of the original, which is what the integrity manifest lists.
-    pub original_sha256: [u8; 32],
+    /// What was written there: the original with its imports renamed. A
+    /// loader compares the file with it before loading.
+    pub bytes: Vec<u8>,
     pub renames: Vec<Rename>,
 }
 
-/// On Windows, a copy of the plugin at `path` with its imports of hash-named libraries the engine does
-/// not have renamed to the ones it does (kept under the user's cache, one folder per original), or
-/// `None` when the plugin needs none, or on another platform.
+/// On Windows, a copy of the plugin at `path`, whose contents are `bytes`, with its imports of
+/// hash-named libraries the engine does not have renamed to the ones it does (kept under the user's
+/// cache, one folder per original), or `None` when the plugin needs none, or on another platform.
+/// The file at `path` is not read: the copy is of the bytes the caller checked.
 #[cfg(target_os = "windows")]
-pub fn compat_copy(path: &Path, cache_dir: &Path) -> Option<CompatCopy> {
+pub fn compat_copy(path: &Path, bytes: &[u8], cache_dir: &Path) -> Option<CompatCopy> {
     use sha2::{Digest, Sha256};
-    let bytes = std::fs::read(path).ok()?;
-    let (patched, renames) = rename_hashed_imports(&bytes, &host_imports())?;
-    let original_sha256: [u8; 32] = Sha256::digest(&bytes).into();
+    let (patched, renames) = rename_hashed_imports(bytes, &host_imports())?;
+    let original_sha256: [u8; 32] = Sha256::digest(bytes).into();
     // One folder per original, per set of names and per state of the engine's libraries, so a changed
     // plugin, a rebuilt engine or a rebuilt shared library never meets a stale copy.
     let mut key = Sha256::new();
@@ -433,13 +434,13 @@ pub fn compat_copy(path: &Path, cache_dir: &Path) -> Option<CompatCopy> {
     }
     Some(CompatCopy {
         path: target,
-        original_sha256,
+        bytes: patched,
         renames,
     })
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn compat_copy(_path: &Path, _cache_dir: &Path) -> Option<CompatCopy> {
+pub fn compat_copy(_path: &Path, _bytes: &[u8], _cache_dir: &Path) -> Option<CompatCopy> {
     None
 }
 
@@ -471,7 +472,7 @@ mod renamer_tests {
 
     #[test]
     fn a_hashed_name_has_a_stem() {
-        assert_eq!(hashed_stem("scenedb_dylib-286559dd0edfd722.dll"), Some("scenedb_dylib"));
+        assert_eq!(hashed_stem("scenedb_api-286559dd0edfd722.dll"), Some("scenedb_api"));
         assert_eq!(hashed_stem("helio_dylib.dll"), None);
         assert_eq!(hashed_stem("a-b-0123456789abcdef.dll"), Some("a-b"));
         assert_eq!(hashed_stem("x-0123456789abcdeg.dll"), None);
@@ -479,9 +480,9 @@ mod renamer_tests {
 
     #[test]
     fn an_old_hashed_import_meets_the_stable_name() {
-        assert_eq!(library_stem("scenedb_dylib.dll"), Some("scenedb_dylib"));
-        assert_eq!(library_stem("scenedb_dylib-286559dd0edfd722.dll"), Some("scenedb_dylib"));
-        assert_ne!(library_stem("helio_dylib.dll"), Some("scenedb_dylib"));
+        assert_eq!(library_stem("scenedb_api.dll"), Some("scenedb_api"));
+        assert_eq!(library_stem("scenedb_api-286559dd0edfd722.dll"), Some("scenedb_api"));
+        assert_ne!(library_stem("helio_dylib.dll"), Some("scenedb_api"));
     }
 }
 

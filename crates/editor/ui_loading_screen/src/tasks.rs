@@ -377,8 +377,9 @@ fn count_files_recursive(dir: &Path, max_depth: usize) -> usize {
 
 // ── Editor startup work ────────────────────────────────────────────────────
 
-/// Load and verify every editor plugin library (OS loader, SHA-256, integrity
-/// manifest) on worker threads, so the editor window only has to install them.
+/// Verify and load every editor plugin library (SHA-256 against the integrity
+/// manifest, then the OS loader) on worker threads, so the editor window only
+/// has to install them.
 fn task_prepare_plugins(_project: &Path) -> TaskResult {
     let t = Instant::now();
     // Opening a second project in this process: the plugins are loaded already.

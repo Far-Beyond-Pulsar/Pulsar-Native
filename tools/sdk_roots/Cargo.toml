@@ -8,8 +8,8 @@ description = "The six shared libraries and the feature pin, as one package: `ca
 [dependencies]
 wgpui_dylib = { workspace = true }
 ui_dylib = { workspace = true }
-profiling_dylib = { workspace = true }
+profiling = { workspace = true }
 reflection_dylib = { workspace = true }
-scenedb_dylib = { workspace = true }
+scenedb_api = { workspace = true }
 helio_dylib = { workspace = true }
 pulsar_workspace_hack = { path = "../workspace_hack" }

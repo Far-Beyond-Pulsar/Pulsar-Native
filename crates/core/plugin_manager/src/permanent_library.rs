@@ -126,6 +126,134 @@ fn set_safe_dll_search_path() {
     }
 }
 
+// ── Checked, then loaded ───────────────────────────────────────────────────────
+
+/// A library file that has been read but not loaded: the caller checks its
+/// hash, then [`load`](Self::load)s it. Nothing of the library runs before
+/// `load`, which matters because the OS loader runs its initializers.
+///
+/// The handle the bytes were read through stays open until the loader is
+/// done, so what is loaded is what was checked:
+///
+/// - **Windows:** the handle shares reading only. Until it closes, the file
+///   cannot be written, renamed or deleted, nor a folder above it renamed.
+/// - **Linux:** the loader opens `/proc/self/fd/N`, so a file renamed over
+///   the path is not loaded. Writing into the same file in place is still
+///   possible.
+/// - **macOS and others:** the loader opens the path, so a file replaced
+///   between the check and the load is loaded unchecked.
+///
+/// The libraries this one imports are resolved by the OS loader and are not
+/// covered.
+pub(crate) struct PinnedLibrary {
+    path: PathBuf,
+    file: std::fs::File,
+    bytes: Vec<u8>,
+    sha256: [u8; 32],
+}
+
+impl PinnedLibrary {
+    /// Open `path`, read it and hash what was read.
+    // Real machine: opens the native library file itself so it is checked and
+    // loaded under one handle (TOCTOU guard); the OS loader needs a real path.
+    #[allow(clippy::disallowed_methods)]
+    pub(crate) fn open(path: &Path) -> Result<Self, PermanentLibraryLoadError> {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_READ: u32 = 0x0000_0001;
+            options.share_mode(FILE_SHARE_READ);
+        }
+        let mut file = options
+            .open(path)
+            .map_err(|source| PermanentLibraryLoadError::Open {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|source| PermanentLibraryLoadError::Hash {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let sha256 = Sha256::digest(&bytes).into();
+        Ok(Self {
+            path: path.to_path_buf(),
+            file,
+            bytes,
+            sha256,
+        })
+    }
+
+    /// The bytes the hash is of.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn sha256(&self) -> [u8; 32] {
+        self.sha256
+    }
+
+    /// Load the library, permanently. This runs its initializers.
+    pub(crate) fn load(self) -> Result<PermanentLibrary, PermanentLibraryLoadError> {
+        #[cfg(target_os = "windows")]
+        set_safe_dll_search_path();
+
+        let Self {
+            path, file, sha256, ..
+        } = self;
+
+        #[cfg(target_os = "linux")]
+        let load_path = {
+            use std::os::fd::AsRawFd;
+            PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let load_path = path.clone();
+
+        // SAFETY: loading runs the library's initializers, which is the point:
+        // plugins are trusted engine extensions, and a caller that has a
+        // manifest to check them against does so before this call. A file that
+        // is not a valid dynamic library for this platform makes
+        // `Library::new` return an error instead.
+        let library = unsafe { Library::new(&load_path) }.map_err(|source| {
+            PermanentLibraryLoadError::Load {
+                path: path.clone(),
+                source,
+            }
+        })?;
+
+        // The loader knows this library by the name `/proc/self/fd/N`, and
+        // glibc's dlopen returns an already loaded object whose name matches.
+        // Closing the fd would let the next library open as the same `N`, and
+        // dlopen would hand back this one instead of loading it (every plugin
+        // after the first came back as the first). The library is never
+        // unloaded, so its fd stays open for the life of the process too.
+        #[cfg(target_os = "linux")]
+        std::mem::forget(file);
+        // Elsewhere the loader has the file now; release it.
+        #[cfg(not(target_os = "linux"))]
+        drop(file);
+
+        tracing::info!(
+            "Loaded permanent library: {:?} (sha256={:02x?}, will never unload)",
+            path,
+            sha256
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect::<String>()
+        );
+
+        Ok(PermanentLibrary {
+            library: ManuallyDrop::new(library),
+            path,
+            sha256,
+        })
+    }
+}
+
 /// A dynamically loaded library that is NEVER unloaded.
 ///
 /// This wrapper around `libloading::Library` prevents undefined behavior by:
@@ -224,89 +352,8 @@ impl PermanentLibrary {
     /// let lib = PermanentLibrary::new("plugins/example.dll")?;
     /// // Library is now loaded and will stay loaded until process exits
     /// ```
-    // Real machine: opens the native library file itself so it is hashed and loaded
-    // from the same handle (TOCTOU guard); the OS loader needs a real path.
-    #[allow(clippy::disallowed_methods)]
     pub fn new(path: impl AsRef<Path>) -> Result<Self, PermanentLibraryLoadError> {
-        #[cfg(target_os = "windows")]
-        set_safe_dll_search_path();
-
-        let path = path.as_ref();
-
-        // Open the file, hash it while holding the handle, then load from the
-        // same handle.  This prevents a TOCTOU race where the file is swapped
-        // between hash computation and dlopen/LoadLibrary.
-        //
-        // On Linux we use /proc/self/fd/N to load from the open fd so that
-        // the kernel guarantees we load the same bytes we hashed.  On other
-        // platforms we fall back to the path (which is still better than
-        // hashing then loading from the path with no locking at all).
-        let file = std::fs::File::open(path).map_err(|source| PermanentLibraryLoadError::Open {
-            path: path.to_path_buf(),
-            source,
-        })?;
-
-        // Hash from the open file handle.
-        let sha256 = Self::compute_file_hash_from_handle(&file).map_err(|source| {
-            PermanentLibraryLoadError::Hash {
-                path: path.to_path_buf(),
-                source,
-            }
-        })?;
-
-        // Drop the file handle on Windows before loading (LoadLibraryW needs
-        // exclusive access).  On Unix we keep the fd open and use /proc/self/fd.
-        #[cfg(target_os = "linux")]
-        let fd_path = {
-            use std::os::fd::AsRawFd;
-            let fd = file.as_raw_fd();
-            std::path::PathBuf::from(format!("/proc/self/fd/{}", fd))
-        };
-        // Keep `file` alive on Linux, drop it everywhere else.
-        #[cfg(not(target_os = "linux"))]
-        drop(file);
-
-        // On Linux we load from /proc/self/fd/N so the kernel uses the same
-        // inode that we hashed, preventing TOCTOU.
-        let load_path: &std::path::Path = path;
-        #[cfg(target_os = "linux")]
-        let load_path: &std::path::Path = &fd_path;
-
-        // SAFETY: loading runs the library's initializers, which is the point:
-        // plugins are trusted engine extensions (the file was hashed and checked
-        // above, and on Linux is loaded through the same inode). A file that is
-        // not a valid dynamic library for this platform makes `Library::new`
-        // return an error instead.
-        let library = unsafe { Library::new(load_path) }.map_err(|source| {
-            PermanentLibraryLoadError::Load {
-                path: path.to_path_buf(),
-                source,
-            }
-        })?;
-
-        // The loader knows this library by the name `/proc/self/fd/N`, and
-        // glibc's dlopen returns an already loaded object whose name matches.
-        // Closing the fd would let the next library open as the same `N`, and
-        // dlopen would hand back this one instead of loading it (every plugin
-        // after the first came back as the first). The library is never
-        // unloaded, so its fd stays open for the life of the process too.
-        #[cfg(target_os = "linux")]
-        std::mem::forget(file);
-
-        tracing::info!(
-            "Loaded permanent library: {:?} (sha256={:02x?}, will never unload)",
-            path,
-            sha256
-                .iter()
-                .map(|b| format!("{:02x}", b))
-                .collect::<String>()
-        );
-
-        Ok(Self {
-            library: ManuallyDrop::new(library),
-            path: path.to_path_buf(),
-            sha256,
-        })
+        PinnedLibrary::open(path.as_ref())?.load()
     }
 
     /// Compute the SHA-256 digest of a file on disk.
@@ -331,23 +378,6 @@ impl PermanentLibrary {
             hasher.update(&buffer[..count]);
         }
 
-        Ok(hasher.finalize().into())
-    }
-
-    /// Compute the SHA-256 digest from an open file handle.
-    /// Used by `new()` to hash the file before loading, preventing TOCTOU races.
-    fn compute_file_hash_from_handle(file: &std::fs::File) -> Result<[u8; 32], std::io::Error> {
-        use std::io::Read;
-        let mut reader = std::io::BufReader::new(file);
-        let mut hasher = Sha256::new();
-        let mut buffer = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buffer[..n]);
-        }
         Ok(hasher.finalize().into())
     }
 
@@ -515,6 +545,39 @@ impl std::error::Error for IntegrityError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What was checked cannot be swapped for something else before it is
+    /// loaded.
+    #[test]
+    #[cfg(target_os = "windows")]
+    #[allow(clippy::disallowed_methods)] // real files, for the OS's sharing rules
+    fn a_pinned_library_cannot_be_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("plugins");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("pinned.dll");
+        std::fs::write(&path, b"checked").unwrap();
+        let other = folder.join("other.dll");
+        std::fs::write(&other, b"swapped").unwrap();
+
+        let pinned = PinnedLibrary::open(&path).unwrap();
+        assert_eq!(pinned.bytes(), b"checked");
+        assert!(std::fs::write(&path, b"swapped").is_err(), "written");
+        assert!(std::fs::rename(&other, &path).is_err(), "replaced");
+        assert!(
+            std::fs::rename(&path, folder.join("moved.dll")).is_err(),
+            "moved"
+        );
+        assert!(std::fs::remove_file(&path).is_err(), "deleted");
+        assert!(
+            std::fs::rename(&folder, dir.path().join("elsewhere")).is_err(),
+            "its folder moved"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"checked", "still readable");
+
+        drop(pinned);
+        std::fs::write(&path, b"changed").unwrap();
+    }
 
     #[test]
     fn test_permanent_library_size() {

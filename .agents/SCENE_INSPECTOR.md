@@ -85,5 +85,3 @@ and the scene closing. It checks state, not pixels.
   Map shows what they take (`VRAM.md`).
 - Editing values. It would have to go through the level editor's commands to
   be undoable.
-- `crates/external/scenedb/crates/scenedb_inspector` is SceneDB's separate
-  egui client over a shared-memory bridge; the editor does not use it.

@@ -8,8 +8,8 @@
  "rules": {
   "fn_length": {
    "crates/agent-providers/agent_chat_tools/src/subagents.rs": 1,
-   "crates/agent-providers/agent_provider_gemini/src/lib.rs": 1,
-   "crates/agent-providers/agent_provider_github_copilot/src/lib.rs": 1,
+   "plugins/vendor/ai/providers/gemini/src/lib.rs": 1,
+   "plugins/vendor/ai/providers/github_copilot/src/lib.rs": 1,
    "crates/core/editor_task_queue/src/state.rs": 1,
    "crates/core/engine/src/logging.rs": 1,
    "crates/core/engine_backend/src/scene/helio_bridge.rs": 1,
@@ -212,7 +212,7 @@
    "plugins/installed/tests/virtual_geometry_dense_acceptance.rs": 1
   },
   "file_length": {
-   "crates/agent-providers/agent_provider_github_copilot/src/lib.rs": 706,
+   "plugins/vendor/ai/providers/github_copilot/src/lib.rs": 706,
    "crates/core/engine_backend/src/scene/asset_event_sources.rs": 758,
    "crates/core/engine_backend/src/scene/helio_bridge.rs": 649,
    "crates/core/engine_backend/src/scene/runtime_level.rs": 795,
