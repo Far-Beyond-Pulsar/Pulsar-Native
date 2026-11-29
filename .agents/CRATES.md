@@ -24,7 +24,7 @@ Core and editor know no kind, subsystem or tool (Pulsar-Native#1605). Every crat
 has a layer by directory: **kernel** (`crates/core`, `crates/editor`,
 `crates/subsystems`, and the chat's `agent_chat_core` /
 `agent_chat_tools`), **tool** (the optional editor tools: `ui_git_manager`,
-`ui_flamegraph`, `ui_log_viewer`, `ui_fab_search`, the agent providers), **plugin**
+`ui_flamegraph`, `ui_log_viewer`, `ui_fab_search`), **plugin**
 (`plugins/vendor`), **host** (the `engine` binary, `plugins/installed`, `plugins/linked` (what the editor links: `render_bps`, and every installed plugin with `--features link-plugins`),
 `pulsar_package`, `level_migrate`, `scene_inventory`) and **foundation** (UI,
 vendored, external crates, Helio). A kernel crate depends on kernel and foundation
@@ -212,14 +212,15 @@ simulates (physics, input, animation) is its plugin's.
 |---|---|
 | `pulsar_scene` | Scene graph — transforms, prefab instantiation, object hierarchy |
 
-## agent-providers/ — AI providers
+## agent-providers/ — the agent chat's contract and tools
 
-One crate per LLM backend (a tool). Each implements `ProviderCrate` from
-`agent_chat_core` and registers itself (`AgentProviderRegistration`); the editor
-binary links the ones it ships and the chat panel names none. Tool execution is
-centralized in `agent_chat_tools`. `agent_chat_core` and `agent_chat_tools` are
-the editor's (kernel).
+`agent_chat_core` (the provider contract: `ProviderCrate`, `ChatProvider`,
+`AgentProviderRegistration`) and `agent_chat_tools` (tool execution) are the
+editor's (kernel). The chat panel is built in and names no provider.
 
+The providers are the `pulsar.ai` plugin (`plugins/vendor/ai`): one crate each
+under `providers/`, all registered by the root `ai_plugin`. An editor without
+the plugin (its library not built, or the plugin disabled) offers no providers.
 Providers: anthropic, aws_bedrock, demo_random, docker_model_runner, gemini,
 github_copilot, openai, opencode, vertex_ai.
 
@@ -272,6 +273,7 @@ cargo cannot load the workspace without them.
 |---|---|---|
 | `materials` | [Plugin_Materials](https://github.com/Far-Beyond-Pulsar/Plugin_Materials) | `pulsar.materials`: material assets and instances, the material table, templates, the graph compiler and graph editor |
 | `meshes` | [Plugin_Meshes](https://github.com/Far-Beyond-Pulsar/Plugin_Meshes) | `pulsar.meshes`: static, skeletal and virtual-geometry meshes, their drawers, culling, import and LOD |
+| `audio` | [Plugin_Audio](https://github.com/Far-Beyond-Pulsar/Plugin_Audio) | `pulsar.audio`: sound source components, the audio thread and their speaker icons |
 | `lights` | [Plugin_Lights](https://github.com/Far-Beyond-Pulsar/Plugin_Lights) | `pulsar.lights`: lights and reflection captures, the light list, shadows, the lighting models |
 | `sky` | [Plugin_Sky](https://github.com/Far-Beyond-Pulsar/Plugin_Sky) | `pulsar.sky`: the atmosphere, clouds and the sky's lighting inputs (`.agents/SKY.md`) |
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
@@ -284,6 +286,7 @@ cargo cannot load the workspace without them.
 | `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
 | `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particle emitters (Corona) |
+| `view_icons` | [Plugin_ViewIcons](https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons) | `pulsar.view_icons`: the editor viewport's icons, drawn for any plugin that registers an image |
 | `sprites` | [Plugin_Sprites](https://github.com/Far-Beyond-Pulsar/Plugin_Sprites) | `pulsar.sprites`: 2D sprites over the scene |
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |
 | `splines` | [Plugin_Splines](https://github.com/Far-Beyond-Pulsar/Plugin_Splines) | `pulsar.splines`: authored curves and their editor lines |

@@ -99,7 +99,7 @@ jobs:
           want=$(sha256sum Cargo.lock | cut -d' ' -f1)
           echo "Cargo.lock sha256: $want"
           failed=0
-          for pair in Pulsar-Profiling:profiling_dylib WGPUI:wgpui_dylib WGPUI-Component:ui_dylib Pulsar-Reflection:reflection_dylib SceneDB:scenedb_dylib Helio:helio_dylib; do
+          for pair in Pulsar-Profiling:profiling_api WGPUI:wgpui_dylib WGPUI-Component:ui_dylib Pulsar-Reflection:reflection_dylib SceneDB:scenedb_api Helio:helio_dylib; do
             repo=${pair%%:*}; pkg=${pair##*:}
             # The newest release of the library's own series (`shared-v<version>`, see library-release.yml).
             tag=$(gh release list --repo "Far-Beyond-Pulsar/$repo" --limit 50 --json tagName --jq '[.[]|select(.tagName|startswith("shared-v"))][0].tagName')

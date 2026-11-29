@@ -70,6 +70,8 @@ pub struct LevelEditorPanel {
 
     // Shared state for all panels (single source of truth)
     shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
+    /// This editor's entry in the live-scene directory.
+    _published_scene: engine_backend::services::scene_directory::PublishedScene,
 
     // Workspace for draggable panels
     workspace: Option<Entity<Workspace>>,
@@ -242,6 +244,9 @@ impl Render for LevelEditorPanel {
 
         // Initialize workspace on first render
         self.initialize_workspace(window, cx);
+        if window.is_window_active() {
+            self._playback_host.shown();
+        }
 
         // Play requested without a window (the AI tools).
         if self.shared_state.read().play.pie.play_requested {

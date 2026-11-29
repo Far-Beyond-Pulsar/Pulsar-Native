@@ -51,10 +51,12 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
 4. **The upload understands mips and blocks.** `TextureStore::register_mips`
    checks every level's byte length against the format's block layout *before*
    taking a slot, then writes each level (small levels round up to a block).
-5. **A texture is a device resource.** `register_shared` lets a second scene's
-   store adopt a texture another scene on the same device uploaded. Helio keeps
-   one upload per (device, texture, version) (`SharedTexture` in
-   `texture_assets.rs`), pruned lazily when no store holds it.
+5. **A texture is a device resource.** SceneDB
+   (`gpu::shared_textures`) keeps one upload per device for each (asset,
+   variant) at one revision, and one slot per texture store, pruned lazily when
+   no store holds it. The owner makes the texels: for images, `texture_assets.rs`
+   (the variant is the use; the revision is the content version and detail
+   bias).
 6. **Lock discipline.** The residency cache lock is never taken while holding a
    value's slot lock, values are dropped after every lock is released, a rebuild
    never runs under a lock, and `resident_slot` fetches cooked data before it
@@ -62,7 +64,7 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
 7. **State goes through the runtime.** The residency and derived caches live in
    `AssetRegistries`, so every statically linked copy of SceneDB shares one (see
    `PLUGIN_SYSTEM.md`, "Plugin components and the World"). Adding a `static`
-   there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 5).
+   there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 6).
 
 ## Settings (project, namespace `streaming`)
 
@@ -106,6 +108,13 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
 
 ## Done since, and not done yet
 
+- **Every engine device asks for BC texture compression**
+  (`render_runtimes::request_engine_device`). Only the editor's window asked for it
+  before, so the built game's device had none and every texture cooked and stayed as
+  RGBA8: the Bistro's 565 textures took 8.26 GB of VRAM in the game and 2.07 GB as
+  BC7 (allocator report, `PULSAR_FRAME_STATS`, `.agents/GAMEPLAY.md` round 5). The
+  detail budget did not catch it: the bias is set as textures bind, and the ones
+  bound before the total crossed the budget stay at full size until they bind again.
 - **Texture use decides the format.** `TextureUse` (Color / Data / Normal) is part
   of the cook key and the per-device share key; the material graph's
   `texture_uses` assigns it. Data and normals are linear BC7 (not BC5: BC5 would

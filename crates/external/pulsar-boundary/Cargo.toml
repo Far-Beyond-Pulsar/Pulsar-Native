@@ -1,0 +1,10 @@
+[package]
+name = "pulsar_boundary"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The wiring between a library's public API (a shared Rust dylib) and its implementation (a cdylib it loads): macro_rules only."
+license = "MPL-2.0"
+
+[dependencies]
+libloading = "0.8"

@@ -1,8 +1,9 @@
 //! Finding, verifying and installing plugin libraries.
 //!
 //! Loading is two phases so the slow half can run on worker threads:
-//! [`PluginManager::prepare_plugin`] loads a library and checks its SHA-256
-//! against `plugin_integrity.json` (no plugin code runs), then
+//! [`PluginManager::prepare_plugin`] checks a library file's SHA-256 against
+//! `plugin_integrity.json`, and only then hands it to the OS loader, which
+//! runs its initializers (a file that fails the check runs nothing), then
 //! [`PluginManager::install_prepared_plugin`] runs the plugin and registers
 //! what it provides (on the thread that owns the manager). The editor drives
 //! both phases itself (see the `startup` module); [`PluginManager::load_plugins_from_dir`]
@@ -13,11 +14,13 @@ use crate::attach::{
     attach_engine_state, attach_event_bus, attach_helio, attach_parking_lot, attach_plugins,
     attach_profiler, attach_settings, attach_world_runtime, read_manifest,
 };
+use crate::permanent_library::PinnedLibrary;
 use crate::{
-    dependencies, panel_restorers, LoadedPlugin, PermanentLibrary, PluginManager,
-    PluginManagerError, PreparedPlugin,
+    dependencies, panel_restorers, LoadedPlugin, PermanentLibrary, PermanentLibraryLoadError,
+    PluginManager, PluginManagerError, PreparedPlugin,
 };
 use plugin_editor_api::*;
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 impl PluginManager {
@@ -97,8 +100,8 @@ impl PluginManager {
     }
 
     /// Every plugin library in `dir`, prepared in parallel on worker threads.
-    /// This is the slow, thread-safe half of loading (OS library load, SHA-256
-    /// of the file, integrity manifest); it touches no manager state and needs
+    /// This is the slow, thread-safe half of loading (SHA-256 of the file,
+    /// integrity manifest, OS library load); it touches no manager state and needs
     /// no UI. Finish each with [`PluginManager::install_prepared_plugin`], in
     /// the order returned: dependencies before the plugins that need them
     /// (see [`PluginManager::order_prepared_plugins`]).
@@ -188,10 +191,16 @@ impl PluginManager {
                 })
                 .collect::<Vec<_>>()
         });
+        // Once for all of them, here on the worker that waited for the loads.
+        pulsar_world_registry::runtime::refresh_shared_libraries();
         Self::order_prepared_plugins(prepared)
     }
 
-    /// Load the library at `path` and verify it against the integrity manifest.
+    /// Verify the library at `path` against the integrity manifest, then load
+    /// it. In that order: the OS loader runs a library's initializers, so a
+    /// file that fails the check must never reach it. What is loaded is what
+    /// was checked, as far as the platform can hold a file still
+    /// (`permanent_library::PinnedLibrary`).
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
     #[allow(clippy::disallowed_methods)]
@@ -205,12 +214,21 @@ impl PluginManager {
 
         tracing::debug!("Loading plugin from: {:?}", path);
 
+        let load_error = |message: String| PluginManagerError::LibraryLoadError {
+            path: path.to_path_buf(),
+            message,
+        };
+        // Read once: the check, and any renamed copy, are of these bytes.
+        let pinned = PinnedLibrary::open(&path).map_err(|e| load_error(e.to_string()))?;
+        Self::check_integrity(&path, pinned.sha256())?;
+
         // A plugin built against shared libraries of another build imports them by another file name
         // (hash-named libraries carry a hash of the dependency graph in it) while their symbols are the
         // same: load a copy whose imports name the libraries this engine has, instead of refusing it for
-        // a file name. The manifest below still checks the original.
+        // a file name. The copy is made from the verified bytes.
         let compat = crate::imports::compat_copy(
             &path,
+            pinned.bytes(),
             &pulsar_install_layout::appdata_dir().join("plugin_compat"),
         );
         if let Some(compat) = &compat {
@@ -232,57 +250,31 @@ impl PluginManager {
             }
         }
         let load_path = compat.as_ref().map_or(path.clone(), |c| c.path.clone());
+        let os_error = |e: PermanentLibraryLoadError| {
+            load_error(crate::imports::explain_load(
+                &path,
+                &load_path,
+                &e.to_string(),
+            ))
+        };
 
         // Load the library permanently
-        let library = PermanentLibrary::new(&load_path).map_err(|e| {
-            let message = e.to_string();
-            PluginManagerError::LibraryLoadError {
-                message: crate::imports::explain_load(&path, &load_path, &message),
-                path: path.to_path_buf(),
-            }
-        })?;
-        // What the manifest lists is the original file, not the renamed copy.
-        let actual_sha256 = compat
-            .as_ref()
-            .map_or(*library.sha256(), |c| c.original_sha256);
-
-        // Verify the plugin binary against the required integrity manifest.
-        // The manifest is a sibling JSON file named "plugin_integrity.json" that
-        // maps plugin filenames to their expected SHA-256 hex digests.
-        // If no manifest exists, plugins are rejected (manifest is mandatory).
-        let plugin_dir = path.parent().unwrap_or(Path::new("."));
-        let manifest = Self::load_plugin_manifest(plugin_dir)?;
-        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let expected_hex = manifest.get(file_name);
-        if let Some(expected_hex) = expected_hex {
-            let expected: [u8; 32] = Self::parse_hex_hash(expected_hex).map_err(|e| {
-                PluginManagerError::LibraryLoadError {
-                    path: path.to_path_buf(),
-                    message: format!("Invalid hash in manifest for '{}': {}", file_name, e),
+        let library = match &compat {
+            None => pinned.load().map_err(os_error)?,
+            Some(compat) => {
+                // The copy lies in a cache others may write: hold it still
+                // too, and load it only if it is the copy that was made.
+                let copy = PinnedLibrary::open(&compat.path).map_err(os_error)?;
+                if copy.bytes() != compat.bytes {
+                    return Err(PluginManagerError::IntegrityCheckFailed {
+                        path: compat.path.clone(),
+                        expected: Sha256::digest(&compat.bytes).into(),
+                        actual: copy.sha256(),
+                    });
                 }
-            })?;
-            if actual_sha256 != expected {
-                return Err(PluginManagerError::IntegrityCheckFailed {
-                    path: path.to_path_buf(),
-                    expected: expected,
-                    actual: actual_sha256,
-                });
+                copy.load().map_err(os_error)?
             }
-            tracing::debug!("Integrity check passed for plugin: {:?}", path);
-        } else {
-            // Plugin not listed in manifest — reject unless manifest explicitly
-            // allows unlisted plugins via the special "allow_unlisted": true key.
-            if !manifest
-                .get("__allow_unlisted__")
-                .map_or(false, |v| v == "true")
-            {
-                return Err(PluginManagerError::IntegrityCheckFailed {
-                    path: path.to_path_buf(),
-                    expected: [0u8; 32],
-                    actual: actual_sha256,
-                });
-            }
-        }
+        };
 
         // The ABI gate. Nothing of the plugin's own may run, and no Rust-ABI
         // value may cross the library boundary, before the library has proven
@@ -357,6 +349,10 @@ impl PluginManager {
 
         self.check_compatibility(&library, &path)?;
         Self::attach_host_state(&library, &path)?;
+        // The library's `inventory` registrations are in the shared lists since
+        // the OS loaded it; registries built before then take them now, before
+        // the plugin runs. Cheap when another install already took them.
+        pulsar_world_registry::runtime::refresh_shared_libraries();
         // The plugins the library carries, through their roots' builds:
         // descriptors to the installed set, registrations to the store.
         if let Some(imported) =
@@ -875,6 +871,47 @@ impl PluginManager {
         }
         ordered.extend(failed);
         ordered
+    }
+
+    /// Check the hash of the library file at `path` against the integrity
+    /// manifest beside it, `plugin_integrity.json` (see
+    /// [`Self::load_plugin_manifest`]). The manifest is mandatory. For a plugin
+    /// loaded as a renamed copy, the manifest lists the original.
+    fn check_integrity(path: &Path, actual_sha256: [u8; 32]) -> Result<(), PluginManagerError> {
+        let plugin_dir = path.parent().unwrap_or(Path::new("."));
+        let manifest = Self::load_plugin_manifest(plugin_dir)?;
+        let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let expected_hex = manifest.get(file_name);
+        if let Some(expected_hex) = expected_hex {
+            let expected: [u8; 32] = Self::parse_hex_hash(expected_hex).map_err(|e| {
+                PluginManagerError::LibraryLoadError {
+                    path: path.to_path_buf(),
+                    message: format!("Invalid hash in manifest for '{}': {}", file_name, e),
+                }
+            })?;
+            if actual_sha256 != expected {
+                return Err(PluginManagerError::IntegrityCheckFailed {
+                    path: path.to_path_buf(),
+                    expected,
+                    actual: actual_sha256,
+                });
+            }
+            tracing::debug!("Integrity check passed for plugin: {:?}", path);
+        } else {
+            // Plugin not listed in manifest — reject unless manifest explicitly
+            // allows unlisted plugins via the special "allow_unlisted": true key.
+            if !manifest
+                .get("__allow_unlisted__")
+                .map_or(false, |v| v == "true")
+            {
+                return Err(PluginManagerError::IntegrityCheckFailed {
+                    path: path.to_path_buf(),
+                    expected: [0u8; 32],
+                    actual: actual_sha256,
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Load the plugin integrity manifest from a JSON file in the plugin directory.

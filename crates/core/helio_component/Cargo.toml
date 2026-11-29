@@ -39,6 +39,7 @@ glam = { workspace = true, features = ["serde"] }
 helio.workspace = true
 helio-core.workspace = true
 image.workspace = true
+image_dds = { workspace = true }
 # BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
 # textures; see src/cooked_texture.rs.
 intel_tex_2 = "0.5"

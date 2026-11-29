@@ -100,9 +100,9 @@ against 0.62 in `wgpu-hal`) and the broken lock was pushed.
 
 ## 5. Shared library file names carry a hash when the source is not a workspace path
 
-Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. `scenedb_dylib`
-comes from a git dependency, so a plugin DLL imports `scenedb_dylib-<hash>.dll`, while Cargo reports (and the
-build tool installed) only the plain `scenedb_dylib.dll`. Launched by `cargo run`, `deps/` is on `PATH` and it
+Cargo adds `-C extra-filename=-<hash>` to the outputs of packages that are not workspace members. `scenedb_api`
+comes from a git dependency, so a plugin DLL imports `scenedb_api-<hash>.dll`, while Cargo reports (and the
+build tool installed) only the plain `scenedb_api.dll`. Launched by `cargo run`, `deps/` is on `PATH` and it
 loads; launched directly, Windows error 126 (module not found) for all 34 plugins.
 
 - Install a shared library under every name something imports: the tool now also installs
@@ -117,12 +117,12 @@ loads; launched directly, Windows error 126 (module not found) for all 34 plugin
 A plugin imports a shared library by file name and its symbols by mangled name. Tested on Windows with the six
 libraries: rebuilding the five workspace-member libraries (source changed, versions unchanged) leaves every
 already-built plugin loadable. What breaks them is a change of the **dependency graph**, which Cargo hashes into
-the file name of a git-dependency library: bumping `ui_dylib` from 0.1.1 to 0.1.2 changed `scenedb_dylib`'s
+the file name of a git-dependency library: bumping `ui_dylib` from 0.1.1 to 0.1.2 changed `scenedb_api`'s
 hash (the workspace hack puts every library in every other's closure), and every plugin then asked for a file no
 build produced. The symbols inside were the same: byte-patching only the import name in a copy of each plugin
 (same length, 16 hex digits) loaded all 34 and rendered the scene. Two consequences:
 
-- A version bump of any shared library renames `scenedb_dylib-<hash>.dll`. Bump them together and rebuild plugins,
+- A version bump of any shared library renames `scenedb_api-<hash>.dll`. Bump them together and rebuild plugins,
   or make SceneDB a workspace member so its file name is stable.
 - The engine carries a fuzzy renamer for the meantime (`plugin_manager::imports::compat_copy`): it reads a
   plugin's import table, and for a hash-named library it does not have, loads a copy whose import names the one

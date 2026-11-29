@@ -33,7 +33,6 @@ pub use services::GpuRenderer;
 use std::sync::OnceLock;
 #[cfg(feature = "render")]
 pub use subsystems::render::{Framebuffer as RenderFramebuffer, WgpuRenderer};
-pub use subsystems::world::World;
 
 // Re-export Helio types for UI integration
 #[cfg(feature = "render")]

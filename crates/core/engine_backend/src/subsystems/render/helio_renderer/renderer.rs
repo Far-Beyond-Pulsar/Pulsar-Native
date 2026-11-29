@@ -23,23 +23,19 @@ type GizmoMode = GizmoType;
 /// Camera velocity squared below this threshold is considered stopped.
 const CAMERA_IDLE_EPSILON: f32 = 0.001;
 
-/// Finish temporal reconstruction after activity stops, then return to idle.
-/// TSR accumulates history at ~4 % a frame: three time constants (~75
-/// frames) bring a moving view's softer history to its still sharpness.
-/// After 32 frames the editor held a half-converged, blurred frame.
-const TEMPORAL_SETTLING_FRAMES: u8 = 90;
-
+/// Finish what accumulates over frames after activity stops, then return to
+/// idle. `budget` is the frames the graph's passes ask for
+/// (`Renderer::settling_frames`: temporal histories, caches); 0 where every
+/// frame is final.
 #[derive(Default)]
 struct TemporalSettling {
-    remaining: u8,
+    remaining: u32,
 }
 
 impl TemporalSettling {
-    fn observe_activity(&mut self, temporal_enabled: bool, active: bool) {
-        if !temporal_enabled {
-            self.remaining = 0;
-        } else if active {
-            self.remaining = TEMPORAL_SETTLING_FRAMES;
+    fn observe_activity(&mut self, budget: u32, active: bool) {
+        if active || budget == 0 {
+            self.remaining = if active { budget } else { 0 };
         }
     }
 
@@ -47,12 +43,12 @@ impl TemporalSettling {
         self.remaining > 0
     }
 
-    fn complete_frame(&mut self, temporal_enabled: bool, active: bool, rendered: bool) {
+    fn complete_frame(&mut self, budget: u32, active: bool, rendered: bool) {
         if !rendered {
             return;
         }
-        // Graph installation can enable TSR after the idle check this frame.
-        self.observe_activity(temporal_enabled, active);
+        // A graph installed after the idle check this frame can ask for more.
+        self.observe_activity(budget, active);
         // Activity frames rearm the budget; failures and idle calls consume none.
         if !active {
             self.remaining = self.remaining.saturating_sub(1);
@@ -816,6 +812,9 @@ pub struct HelioRenderer {
     /// still smoothing toward zero.
     had_camera_input: bool,
     temporal_settling: TemporalSettling,
+    /// Draw every frame though nothing changes, for measuring what changes
+    /// from frame to frame ([`Self::set_keep_rendering`]).
+    keep_rendering: bool,
     /// Tracks whether the editor selection or gizmo mode changed since
     /// the last rendered frame.  When false the gizmo geometry is not
     /// rebuilt.
@@ -857,6 +856,9 @@ struct HelioInner {
     applied_postprocess: Option<crate::scene::EditorPostProcess>,
     /// The debug mode last handed to the graph (0: lit).
     applied_debug_mode: u32,
+    /// The graph the published debug views were read from
+    /// (`helio::Renderer::graph_revision`).
+    published_graph_revision: Option<u64>,
     /// The plugins' editor line sets (`EditorLinesRegistration`), each
     /// watching the scene; created with the first sync.
     editor_lines: Option<Vec<(&'static str, Box<dyn super::render_features::EditorLines>)>>,
@@ -876,15 +878,23 @@ impl HelioInner {
 }
 
 impl HelioRenderer {
-    /// Publishes the debug views the current pipeline's passes advertise, for
-    /// the viewport's view menu. A pipeline swap changes them.
-    fn publish_debug_views(&self) {
-        let Some(inner) = self.inner.as_ref() else {
+    /// Publishes the debug views the graph's passes advertise, for the
+    /// viewport's view menu, when the graph changed since the last time. A
+    /// pipeline is installed at a frame boundary after it was asked for
+    /// (once built, in the background for the editor), so this follows the
+    /// renderer's graph and not the request.
+    fn publish_debug_views(&mut self) {
+        let Some(inner) = self.inner.as_mut() else {
             return;
         };
+        let revision = inner.scene.renderer.graph_revision();
+        if inner.published_graph_revision == Some(revision) {
+            return;
+        }
         let Ok(mut views) = self.viewport_debug_views.lock() else {
             return;
         };
+        inner.published_graph_revision = Some(revision);
         let r = &inner.scene.renderer;
         let legends = r.available_debug_view_legends();
         let categories = r.available_debug_view_categories();
@@ -1013,6 +1023,7 @@ impl HelioRenderer {
             last_reported_gpu_frame: None,
             had_camera_input: false,
             temporal_settling: TemporalSettling::default(),
+            keep_rendering: false,
             gizmo_dirty: true,
             profiler_frame_counter: 0,
             camera_ground: CameraGround::default(),
@@ -1037,6 +1048,12 @@ impl HelioRenderer {
             yaw,
             pitch,
         }
+    }
+
+    /// Draw every frame while `keep`, as if something kept changing (the
+    /// `level_editor_set_keep_rendering` tool, which measures noise).
+    pub fn set_keep_rendering(&mut self, keep: bool) {
+        self.keep_rendering = keep;
     }
 
     pub fn set_editor_camera_state(&mut self, state: EditorCameraState) {
@@ -1859,73 +1876,76 @@ impl HelioRenderer {
 
 #[cfg(test)]
 mod temporal_settling_tests {
-    use super::{TemporalSettling, TEMPORAL_SETTLING_FRAMES};
+    use super::TemporalSettling;
+
+    /// A graph whose passes ask for 90 frames after a change.
+    const BUDGET: u32 = 90;
 
     #[test]
     fn stopped_camera_renders_exactly_one_bounded_history_budget() {
         let mut settling = TemporalSettling::default();
         assert!(!settling.needs_frame());
-        settling.observe_activity(true, true);
-        settling.complete_frame(true, true, true);
-        for frame in 0..TEMPORAL_SETTLING_FRAMES {
+        settling.observe_activity(BUDGET, true);
+        settling.complete_frame(BUDGET, true, true);
+        for frame in 0..BUDGET {
             // Quiet renders must not rearm themselves merely because they run.
-            settling.observe_activity(true, false);
+            settling.observe_activity(BUDGET, false);
             assert!(settling.needs_frame(), "stopped frame {frame}");
-            settling.complete_frame(true, false, true);
+            settling.complete_frame(BUDGET, false, true);
         }
         for _ in 0..100 {
-            settling.observe_activity(true, false);
+            settling.observe_activity(BUDGET, false);
             assert!(!settling.needs_frame());
-            settling.complete_frame(true, false, false);
+            settling.complete_frame(BUDGET, false, false);
         }
     }
 
     #[test]
     fn skipped_or_failed_renders_do_not_consume_history_and_new_activity_rearms() {
         let mut settling = TemporalSettling::default();
-        settling.observe_activity(true, true);
+        settling.observe_activity(BUDGET, true);
         for _ in 0..12 {
-            settling.complete_frame(true, false, true);
+            settling.complete_frame(BUDGET, false, true);
         }
         for _ in 0..100 {
-            settling.observe_activity(true, false);
-            settling.complete_frame(true, false, false);
+            settling.observe_activity(BUDGET, false);
+            settling.complete_frame(BUDGET, false, false);
         }
-        assert_eq!(settling.remaining, TEMPORAL_SETTLING_FRAMES - 12);
+        assert_eq!(settling.remaining, BUDGET - 12);
         // Scene edits, loading and camera activity all use the same explicit arm.
-        settling.observe_activity(true, true);
-        assert_eq!(settling.remaining, TEMPORAL_SETTLING_FRAMES);
-        settling.complete_frame(true, true, true);
-        assert_eq!(settling.remaining, TEMPORAL_SETTLING_FRAMES);
+        settling.observe_activity(BUDGET, true);
+        assert_eq!(settling.remaining, BUDGET);
+        settling.complete_frame(BUDGET, true, true);
+        assert_eq!(settling.remaining, BUDGET);
     }
 
     #[test]
     fn installing_temporal_graph_on_activity_frame_arms_history_after_render() {
         let mut settling = TemporalSettling::default();
         // The idle check sees the old graph before a scene edit installs TSR.
-        settling.observe_activity(false, true);
+        settling.observe_activity(0, true);
         assert!(!settling.needs_frame());
-        settling.complete_frame(true, true, true);
-        assert_eq!(settling.remaining, TEMPORAL_SETTLING_FRAMES);
-        for _ in 0..TEMPORAL_SETTLING_FRAMES {
-            settling.observe_activity(true, false);
+        settling.complete_frame(BUDGET, true, true);
+        assert_eq!(settling.remaining, BUDGET);
+        for _ in 0..BUDGET {
+            settling.observe_activity(BUDGET, false);
             assert!(settling.needs_frame());
-            settling.complete_frame(true, false, true);
+            settling.complete_frame(BUDGET, false, true);
         }
         assert!(!settling.needs_frame());
         // The inverse graph change must leave no unnecessary settling frames.
-        settling.observe_activity(true, true);
-        settling.complete_frame(false, true, true);
+        settling.observe_activity(BUDGET, true);
+        settling.complete_frame(0, true, true);
         assert!(!settling.needs_frame());
     }
 
     #[test]
     fn non_temporal_graph_returns_immediately_to_idle() {
         let mut settling = TemporalSettling::default();
-        settling.observe_activity(true, true);
-        settling.observe_activity(false, true);
+        settling.observe_activity(BUDGET, true);
+        settling.observe_activity(0, true);
         assert!(!settling.needs_frame());
-        settling.observe_activity(false, false);
+        settling.observe_activity(0, false);
         assert!(!settling.needs_frame());
     }
 }

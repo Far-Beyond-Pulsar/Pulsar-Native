@@ -152,7 +152,7 @@ mod tests {
         );
         renamed(
             &dir.join("a_plugin.dll"),
-            vec!["scenedb_dylib-1.dll -> scenedb_dylib-2.dll".into()],
+            vec!["scenedb_api-1.dll -> scenedb_api-2.dll".into()],
         );
         installed(&dir.join("a_plugin.dll"), Ok("pulsar.a"));
         let report = load_report();

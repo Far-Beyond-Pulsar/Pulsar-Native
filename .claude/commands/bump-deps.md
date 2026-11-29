@@ -44,13 +44,13 @@ inside this workspace. No manifest may take Pulsar-Native as a git source
 
 ## Bumping SceneDB
 
-SceneDB (`pulsar_scenedb`, `pulsar_scenedb_derive`, `scenedb_dylib`) is the submodule
+SceneDB (`pulsar_scenedb`, `pulsar_scenedb_derive`, `scenedb_api`) is the submodule
 `crates/external/scenedb`, and the workspace uses it by **path** (root `Cargo.toml`
 `[workspace.dependencies]`, `[patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]` and
 `tools/workspace_hack/Cargo.toml`), as it does Profiling and Reflection. So the pin is the submodule's
 commit. Two places still name a git rev, because **Helio** (a submodule with its own manifest) depends on
 SceneDB by git: `crates/renderer/helio/Cargo.toml` (both crates) and
-`crates/renderer/helio/crates/helio_dylib/Cargo.toml` (`scenedb_dylib`). The root patch redirects
+`crates/renderer/helio/crates/helio_dylib/Cargo.toml` (`scenedb_api`). The root patch redirects
 that git source to the path, so those revs must equal the submodule's commit (Helio is a submodule, so
 **commit it first**: Helio PR merged to Helio main, then re-pin the submodule, then the Pulsar-Native PR).
 
@@ -74,7 +74,8 @@ grep -n 'rev = ' crates/renderer/helio/Cargo.toml crates/renderer/helio/crates/h
 
 ## Bumping Pulsar-Profiling
 
-The `profiling` crate's one home is the public Pulsar-Profiling repository (#1662). Pulsar-Native
+The profiler's one home is the public Pulsar-Profiling repository (#1662): `profiling_api` (the shared
+library; dependents name it `profiling`) and `profiling_impl` (loaded at run time). Pulsar-Native
 has it as the submodule `crates/external/pulsar-profiling`, and the root `Cargo.toml`'s
 `[patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]` points every copy at that
 submodule. Helio pins it by `rev =` in `crates/renderer/helio/Cargo.toml`, in its dependency and in

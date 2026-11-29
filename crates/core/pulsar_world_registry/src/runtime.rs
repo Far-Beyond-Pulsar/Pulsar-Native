@@ -405,6 +405,15 @@ pub fn import_builds() {
     ));
 }
 
+/// Take what plugin libraries that link the shared reflection and SceneDB
+/// libraries added to their `inventory` lists when the OS loaded them, into
+/// the registries the host already built (`pulsar_scenedb::runtime::refresh`,
+/// which says what is not covered). The plugin loader calls it after loading;
+/// [`attach`] does nothing for those crates in such a library.
+pub fn refresh_shared_libraries() {
+    pulsar_scenedb::runtime::refresh();
+}
+
 /// Register a lifecycle table in this test binary, as a plugin build would.
 #[cfg(test)]
 pub(crate) fn register_actor_for_test(registration: &'static ActorRegistration) {

@@ -11,6 +11,7 @@
 //!
 //! ```text
 //! cargo run -p plugin_builder -- [--release] [--only <id>,..] [--out <dir>] [--no-host] [--check]
+//!     [--with <package>]..
 //! ```
 //!
 //! 1. Reads every `plugins/vendor/*/pulsar-plugin.toml` (every plugin but
@@ -52,11 +53,21 @@ const EDITOR_PACKAGE: &str = "pulsar_engine";
 const SHARED_LIBRARIES: &[&str] = &[
     "wgpui_dylib",
     "ui_dylib",
-    "profiling_dylib",
+    "profiling_api",
     "reflection_dylib",
-    "scenedb_dylib",
+    "scenedb_api",
     "helio_dylib",
 ];
+
+/// The implementation libraries behind a shared library's public API (loaded by it at run time, linked by
+/// nothing). Built in the same invocation, and installed beside the shared libraries.
+const IMPLEMENTATION_LIBRARIES: &[&str] = &["scenedb_impl", "profiling_impl"];
+
+/// An implementation library's features mirror its API's, and it does not compile when they differ. Each entry:
+/// the implementation, its API, and the features it mirrors; the build enables on the implementation exactly the
+/// ones this package selection gives the API.
+const MIRRORED_FEATURES: &[(&str, &str, &[&str])] =
+    &[("scenedb_impl", "scenedb_api", &["reflection", "gpu", "telemetry"])];
 
 /// The `repo_url` of a record this tool installs: `local:<plugin id>`.
 const RECORD_PREFIX: &str = "local:";
@@ -79,6 +90,9 @@ struct Options {
     out: Option<PathBuf>,
     with_host: bool,
     check: bool,
+    /// Packages built in the same invocation, so that their types are the
+    /// libraries' (`load_tester`).
+    with: Vec<String>,
 }
 
 fn parse_options() -> Result<Options> {
@@ -88,6 +102,7 @@ fn parse_options() -> Result<Options> {
         out: None,
         with_host: true,
         check: false,
+        with: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -95,6 +110,9 @@ fn parse_options() -> Result<Options> {
             "--release" => options.release = true,
             "--no-host" => options.with_host = false,
             "--check" => options.check = true,
+            "--with" => options
+                .with
+                .push(args.next().ok_or("--with needs a package")?),
             "--only" => {
                 let list = args.next().ok_or("--only needs a plugin id list")?;
                 options.only = Some(list.split(',').map(str::to_owned).collect());
@@ -197,30 +215,70 @@ fn package_of(id: &str) -> &str {
     }
 }
 
-/// Builds the libraries (and the editor), reading cargo's artifact messages.
-fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
+/// A cargo command run from the repository root.
+fn cargo() -> Command {
     let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     command.current_dir(repo_root());
+    command
+}
+
+/// The implementation features (`MIRRORED_FEATURES`) that give each implementation the set its API resolves to
+/// for this package selection, as `package/feature`.
+fn mirrored_features(selection: &[&str], features: &[String]) -> Result<Vec<String>> {
+    let mut command = cargo();
+    command.args(["tree", "--edges", "normal,build", "--prefix", "none", "--format", "{p}|{f}"]);
+    for package in selection {
+        command.args(["-p", package]);
+    }
+    if !features.is_empty() {
+        command.args(["--features", &features.join(",")]);
+    }
+    let output = command.stderr(Stdio::inherit()).output()?;
+    if !output.status.success() {
+        return Err("cargo tree could not resolve the libraries' features".into());
+    }
+    let tree = String::from_utf8(output.stdout)?;
+    let mut mirrored = Vec::new();
+    for (implementation, api, names) in MIRRORED_FEATURES {
+        let line = tree
+            .lines()
+            .find(|line| line.split(' ').next() == Some(api))
+            .ok_or_else(|| format!("{api} is not in the build"))?;
+        let resolved = line.rsplit('|').next().unwrap_or_default();
+        let resolved: Vec<&str> = resolved.trim_end_matches(" (*)").split(',').collect();
+        for name in names.iter().filter(|name| resolved.contains(name)) {
+            mirrored.push(format!("{implementation}/{name}"));
+        }
+    }
+    Ok(mirrored)
+}
+
+/// Builds the libraries (and the editor), reading cargo's artifact messages.
+fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
+    let mut command = cargo();
     command.args(["build", "--message-format=json-render-diagnostics"]);
     if options.release {
         command.arg("--release");
     }
+    let mut selection: Vec<&str> = Vec::new();
     if options.with_host {
-        command.args(["-p", EDITOR_PACKAGE]);
+        selection.push(EDITOR_PACKAGE);
     }
-    for shared in SHARED_LIBRARIES {
-        command.args(["-p", shared]);
-    }
+    selection.extend(SHARED_LIBRARIES);
+    selection.extend(IMPLEMENTATION_LIBRARIES);
     // The pinned feature set of the shared libraries: part of every build, with or without the editor.
-    command.args(["-p", "pulsar_workspace_hack"]);
-    for plugin in plugins {
-        command.args(["-p", &plugin.root]);
+    selection.push("pulsar_workspace_hack");
+    selection.extend(plugins.iter().map(|plugin| plugin.root.as_str()));
+    selection.extend(options.with.iter().map(String::as_str));
+    for package in &selection {
+        command.args(["-p", package]);
     }
-    if !plugins.is_empty() {
-        let features: Vec<String> = plugins
-            .iter()
-            .map(|plugin| format!("{}/dll", plugin.root))
-            .collect();
+    let mut features: Vec<String> = plugins
+        .iter()
+        .map(|plugin| format!("{}/dll", plugin.root))
+        .collect();
+    features.extend(mirrored_features(&selection, &features)?);
+    if !features.is_empty() {
         command.args(["--features", &features.join(",")]);
     }
     // `cargo run -p plugin_builder` sets the tool's own package variables (`CARGO_MANIFEST_DIR`,
@@ -266,7 +324,9 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
                 .as_array()
                 .is_some_and(|kinds| kinds.iter().any(|kind| kind == wanted_kind))
         };
-        if has_kind("dylib") && SHARED_LIBRARIES.contains(&package) {
+        if (has_kind("dylib") && SHARED_LIBRARIES.contains(&package))
+            || (has_kind("cdylib") && IMPLEMENTATION_LIBRARIES.contains(&package))
+        {
             let file = message["filenames"]
                 .as_array()
                 .into_iter()
@@ -321,11 +381,11 @@ fn std_library() -> Result<PathBuf> {
 /// Copies the shared UI and renderer libraries and `std` beside the editor executable, where the
 /// loader finds what the editor and every plugin library import.
 fn install_shared(destination_dir: &Path, shared: &[PathBuf]) -> Result<()> {
-    if shared.len() != SHARED_LIBRARIES.len() {
+    let expected = SHARED_LIBRARIES.len() + IMPLEMENTATION_LIBRARIES.len();
+    if shared.len() != expected {
         return Err(format!(
-            "cargo built {} of the {} shared libraries",
-            shared.len(),
-            SHARED_LIBRARIES.len()
+            "cargo built {} of the {expected} shared and implementation libraries",
+            shared.len()
         )
         .into());
     }
@@ -347,9 +407,9 @@ fn install_shared(destination_dir: &Path, shared: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// Cargo reports a shared library under its plain name (`release/scenedb_dylib.dll`), but a plugin library links
+/// Cargo reports a shared library under its plain name (`release/scenedb_api.dll`), but a plugin library links
 /// against the file it was linked with: for a library from a git dependency (SceneDB's) that is
-/// `deps/scenedb_dylib-<build hash>.dll`, a name the loader looks for and the plain copy does not answer to. Every file
+/// `deps/scenedb_api-<build hash>.dll`, a name the loader looks for and the plain copy does not answer to. Every file
 /// in `deps` of that name plus a hash and the same content as `file` is installed beside it too.
 fn install_hashed_twins(file: &Path, destination_dir: &Path) -> Result<()> {
     let (Some(stem), Some(extension), Some(dir)) = (

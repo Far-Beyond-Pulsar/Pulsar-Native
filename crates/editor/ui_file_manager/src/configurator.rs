@@ -269,7 +269,7 @@ impl PulsarWindow for ImportConfigurator {
     }
 
     fn window_options(_: &Self::Params) -> gpui::WindowOptions {
-        default_window_options(600.0, 520.0)
+        default_window_options(600.0, 760.0)
     }
 
     fn build(
@@ -321,6 +321,9 @@ impl Render for ImportConfigurator {
             )
             .child(
                 v_flex()
+                    // Scrolling keeps its offset by id: without one the list
+                    // clips, and options past the window cannot be reached.
+                    .id("cfg-fields")
                     .flex_1()
                     .min_h_0()
                     .py_2()

@@ -34,7 +34,9 @@ pub struct CompanionOffer {
     pub offer: ImportOffer,
 }
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "tga", "bmp", "webp", "tif", "tiff"];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "tga", "bmp", "webp", "tif", "tiff", "dds",
+];
 
 fn is_image(path: &Path) -> bool {
     path.extension()

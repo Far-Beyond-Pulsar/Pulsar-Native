@@ -21,7 +21,10 @@
 // BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
 // by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
 #[cfg(feature = "editor")]
+pub use ai_plugin;
+#[cfg(feature = "editor")]
 pub use asset_viewer_plugin;
+pub use audio_plugin;
 pub use bake_plugin;
 #[cfg(feature = "editor")]
 pub use blueprint_editor_plugin;
@@ -31,6 +34,8 @@ pub use decals_plugin;
 pub use default_pipelines_plugin;
 #[cfg(feature = "editor")]
 pub use editor_table_plugin;
+#[cfg(feature = "editor")]
+pub use editor_terminal;
 pub use fog_plugin;
 pub use foliage_plugin;
 pub use gameplay_plugin;
@@ -62,8 +67,8 @@ pub use splines_plugin;
 pub use sprites_plugin;
 #[cfg(feature = "editor")]
 pub use trait_editor_plugin;
-#[cfg(feature = "editor")]
 pub use ui_editor_plugin;
+pub use view_icons_plugin;
 pub use voxel_plugin;
 pub use water_plugin;
 // END installed plugins

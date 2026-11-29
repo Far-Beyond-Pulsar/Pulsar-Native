@@ -41,28 +41,25 @@ use ui_log_viewer::TrackingAllocator;
 use linked_plugins as _;
 // The shared UI framework and renderer: this binary and every plugin library use these
 // copies (see .agents/PLUGIN_SYSTEM.md, "Shared libraries").
+#[cfg(feature = "shared-dylibs")]
 use helio_dylib as _;
-use profiling_dylib as _;
+#[cfg(feature = "shared-dylibs")]
 use ui_dylib as _;
+#[cfg(feature = "shared-dylibs")]
 use reflection_dylib as _;
-use scenedb_dylib as _;
+#[cfg(feature = "shared-dylibs")]
+use scenedb_api as _;
+#[cfg(feature = "shared-dylibs")]
 use wgpui_dylib as _;
 // The content packer the build's pack step uses (`pulsar_content::ContentPacker`).
 use pulsar_package as _;
 
 // The optional editor tools this editor ships: linking one installs its
-// registrations (`ui_common::editor_tools`, the chat's providers).
-use agent_provider_anthropic as _;
-use agent_provider_aws_bedrock as _;
-use agent_provider_demo_random as _;
-use agent_provider_docker_model_runner as _;
-use agent_provider_gemini as _;
-use agent_provider_github_copilot as _;
-use agent_provider_openai as _;
-use agent_provider_opencode as _;
-use agent_provider_vertex_ai as _;
+// registrations (`ui_common::editor_tools`). The chat's AI providers are the `pulsar.ai` plugin.
 use ui_fab_search as _;
 use ui_flamegraph as _;
+use ui_vram_map as _;
+use ui_scene_inspector as _;
 use ui_git_manager as _;
 
 #[cfg(not(feature = "dhat-heap"))]

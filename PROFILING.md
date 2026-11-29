@@ -3,7 +3,8 @@
 Function-level CPU profiling is wired through the [`profiling`](https://crates.io/crates/profiling)
 crate (v1.x) so backends stay swappable. Tracy is the active backend; a second,
 independent collector (the custom SQLite-backed one feeding the Flamegraph
-panel) continues to run alongside it: the `profiling` crate of the public
+panel) continues to run alongside it: `profiling_api` (dependencies name it
+`profiling`; its bodies are in `profiling_impl`, loaded at run time) of the public
 [Pulsar-Profiling](https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling)
 repository (submodule `crates/external/pulsar-profiling`; Helio and SceneDB pin
 it by git rev and the root manifest patches every pin onto the submodule, so

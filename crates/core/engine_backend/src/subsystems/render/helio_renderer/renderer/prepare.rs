@@ -94,7 +94,6 @@ impl HelioRenderer {
                 inner.scene.set_pipeline_state(wanted_pipeline.clone());
                 self.applied_pipeline = Some(wanted_pipeline);
                 self.reset_taa_next_frame = true;
-                self.publish_debug_views();
             }
         }
     }
@@ -200,10 +199,10 @@ impl HelioRenderer {
             has_rendered_frame: false,
             applied_postprocess: None,
             applied_debug_mode: 0,
+            published_graph_revision: None,
             editor_lines: None,
         };
         self.inner = Some(inner);
-        self.publish_debug_views();
         self.applied_graph_settings = Some(graph_settings);
         self.viewport_size = (width, height);
 

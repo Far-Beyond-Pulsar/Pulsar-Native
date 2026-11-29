@@ -203,8 +203,10 @@ pub use helio_dylib;
 /// `export_plugin!` exports the library's parking lot attach through it.
 pub use parking_lot_core;
 pub use profiling;
+/// The name of the shared library the profiler used to come from, kept for the
+/// crates that use it through here.
 #[cfg(feature = "shared-dylibs")]
-pub use profiling_dylib;
+pub use profiling as profiling_dylib;
 /// The engine's event plumbing (Gamma v2 host bus, engine event hub,
 /// built-in events). `export_plugin!` wires every plugin library to the
 /// host's bus through it.
@@ -217,7 +219,7 @@ pub use pulsar_world_registry;
 #[cfg(feature = "shared-dylibs")]
 pub use reflection_dylib;
 #[cfg(feature = "shared-dylibs")]
-pub use scenedb_dylib;
+pub use scenedb_api;
 /// `export_plugin!` logs through it, so a plugin crate needs no `tracing` of its own.
 pub use tracing;
 /// `export_plugin!` registers the plugin's theme accessor through it.

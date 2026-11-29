@@ -51,11 +51,11 @@ macro_rules! __link_shared_dylibs {
         #[allow(unused_imports)]
         use $crate::helio_dylib as _;
         #[allow(unused_imports)]
-        use $crate::profiling_dylib as _;
+        use $crate::profiling as _;
         #[allow(unused_imports)]
         use $crate::reflection_dylib as _;
         #[allow(unused_imports)]
-        use $crate::scenedb_dylib as _;
+        use $crate::scenedb_api as _;
         #[allow(unused_imports)]
         use $crate::ui_dylib as _;
         #[allow(unused_imports)]

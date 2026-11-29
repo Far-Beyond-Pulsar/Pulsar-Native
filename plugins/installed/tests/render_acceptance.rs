@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use engine_backend::scene::SceneWorldExt;
 // Every installed plugin registers with the renderer, as in the editor.
-use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer, PipelineBuildMode};
 use helio_component::components::ObjectMovability;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
@@ -240,7 +240,12 @@ impl Harness {
     /// [`Self::frames`], with at least `least` frames: a scene whose far side only shows through
     /// a portal needs more of them to settle than the others (its geometry binds over several
     /// frames under the asset pump's budget).
-    fn frames_at_least(&self, renderer: &mut HelioRenderer, mut ui_frame: impl FnMut(), least: usize) -> Frame {
+    fn frames_at_least(
+        &self,
+        renderer: &mut HelioRenderer,
+        mut ui_frame: impl FnMut(),
+        least: usize,
+    ) -> Frame {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
         let frames = settle_frames().max(least).max(2) & !1;
@@ -3150,7 +3155,7 @@ fn sprites_draw_in_2d_over_the_3d_scene() {
         &mut state,
         [60.0, -60.0],
         SpriteComponent {
-            texture: image.to_string_lossy().into_owned(),
+            texture: image.to_string_lossy().into_owned().into(),
             ..square([1.0, 1.0, 1.0, 1.0], 0)
         },
     )
@@ -3559,6 +3564,45 @@ fn the_viewport_shows_the_depth_and_normal_buffers() {
         change.color_pixels < (SIZE * SIZE / 100) as usize,
         "switching back did not restore the lit image: {change:?}"
     );
+}
+
+/// The view menu's debug views when the pipeline builds in the background, as
+/// the editor's viewport does: the renderer's first graph is the status screen,
+/// and the pipeline's views appear once a later frame installs it.
+#[test]
+fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = harness.renderer(&state);
+    renderer.set_pipeline_build(PipelineBuildMode::Background);
+    let mailbox = renderer.editor_mailbox();
+    let view = harness.texture.create_view(&Default::default());
+
+    let start = std::time::Instant::now();
+    while !mailbox
+        .viewport_debug_views()
+        .iter()
+        .any(|view| view.debug_mode == helio_pass_buffer_view::DEPTH_VIEW)
+    {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(600),
+            "the built pipeline's debug views were never published"
+        );
+        renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+        renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the

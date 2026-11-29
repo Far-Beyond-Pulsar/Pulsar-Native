@@ -1,0 +1,33 @@
+[package]
+name = "load_tester"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Loads every plugin library of an install, each in a process of its own, through the editor's own loader."
+
+# Build it in the same cargo invocation as the plugin libraries (`just load-test`), or its types are not theirs:
+#   cargo run -p plugin_builder -- --release --out <dir> --with load_tester
+[dependencies]
+# The editor's loader, and the host its libraries register into: the shell's registration types and the plugins
+# the editor links.
+plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor", "shared-dylibs"] }
+ui_core = { workspace = true }
+linked_plugins = { workspace = true }
+engine_state = { workspace = true }
+pulsar_settings = { workspace = true }
+pulsar_install_layout = { workspace = true }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+# The shared libraries, linked as the editor links them.
+wgpui_dylib = { workspace = true }
+ui_dylib = { workspace = true }
+profiling = { workspace = true }
+reflection_dylib = { workspace = true }
+scenedb_api = { workspace = true }
+helio_dylib = { workspace = true }
+pulsar_workspace_hack = { path = "../workspace_hack" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
