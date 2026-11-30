@@ -27,7 +27,7 @@
 //! for in `on_init` replaces the startup level.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use pulsar_content::ContentRoot;
@@ -137,7 +137,22 @@ pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
         .asset_root()
         .map_err(|e| format!("cannot prepare assets of {}: {e}", content.root().display()))?;
     engine_state::set_project_path(assets.display().to_string());
+    load_project_settings(&assets);
     Ok(())
+}
+
+/// The project's saved settings (the renderer's, its features'), as the
+/// editor loads them when it opens the project: without them the game runs
+/// on the schema defaults. `root` is the project, or a package's unpacked
+/// assets.
+fn load_project_settings(root: &Path) {
+    // A project with none saved keeps the defaults, and gets no folder.
+    if !engine_fs::virtual_fs::is_dir(&root.join(pulsar_content::ENGINE_SETTINGS_DIR)) {
+        return;
+    }
+    if let Some(settings) = engine_state::settings::ProjectSettings::new(root) {
+        settings.load_all();
+    }
 }
 
 /// The level to load at startup, as a path under the content root (it may

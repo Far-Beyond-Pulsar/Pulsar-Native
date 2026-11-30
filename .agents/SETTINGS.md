@@ -57,7 +57,8 @@ another page, after that page's first layout). Scrolling highlights the section 
 Search filters both: a page or section whose title matches keeps all of it, otherwise only the
 matching settings (label, key, description) stay, and every folder opens.
 
-Controls by `FieldType`: switch, dropdown (over string or integer values), number input
+Controls by `FieldType`: switch, dropdown (over string or integer values), slider (a range of 200
+steps at most, written when the mouse button is released; a longer range is a number input), number input
 (clamped, stepped; integers stay integers), text input (a list is comma separated), color
 picker. A text, number or color control's editor state is held per setting (namespace, owner,
 key), never per row index. A changed setting shows a dot and a reset button. Settings tagged
@@ -68,6 +69,13 @@ Appearance (`editor.appearance`: theme, color-blind mode, font size, corner radi
 scrollbars) applies at once: `ui_common::appearance::apply` runs at startup and after any change
 in the window. The title bars' light/dark toggles persist the theme through
 `ui_common::appearance::set_theme_mode`.
+
+## In a built game
+
+The packager ships `<project>/.pulsar/project/*.toml` (`pulsar_content::ENGINE_SETTINGS_DIR`) and a
+game loads them in `pulsar_game::standalone::prepare_engine`, so Project Settings apply to the game
+as they do in the editor. `plugin` namespace values (`.pulsar/plugin`) are not shipped: a setting a
+game reads is a `project` one.
 
 ## The Game page (`Pulsar/project.json`)
 

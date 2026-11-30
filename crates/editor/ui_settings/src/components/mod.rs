@@ -9,7 +9,7 @@ mod game;
 mod save_bar;
 mod sidebar;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -68,6 +68,8 @@ pub struct SettingsScreen {
 
     /// The editor state of text, number and color fields, by setting.
     pub(crate) fields: HashMap<SettingId, FieldState>,
+    /// The sliders moved since their value was last written.
+    pub(crate) moved_sliders: HashSet<SettingId>,
     /// The Game page's keys of the project file (the project window with a
     /// project open).
     pub(crate) game: Option<crate::utils::game::GameSettings>,
@@ -138,6 +140,7 @@ impl SettingsScreen {
             content_scrollbar: ScrollbarState::default(),
             pending_jump: None,
             fields: HashMap::new(),
+            moved_sliders: HashSet::new(),
             has_pending_changes: false,
             restart_required: false,
             _subscriptions: vec![search_subscription],

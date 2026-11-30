@@ -56,7 +56,7 @@ pub use root::{
 pub use settings::{
     default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,
     ProjectSettings, ScriptProfileLimits, ScriptSettings, SimulationSettings, StartupChoice,
-    WindowSettings, DEFAULT_LEVELS, PROJECT_SETTINGS_FILE,
+    WindowSettings, DEFAULT_LEVELS, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
 };
 
 /// Class GUID -> class directory index a packaged game reads instead of

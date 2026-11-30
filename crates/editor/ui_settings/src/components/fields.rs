@@ -1,20 +1,23 @@
 //! The control of one setting, by its field type: a switch, a dropdown, a
-//! text input, a number input, a color picker.
+//! text input, a number input, a slider, a color picker.
 //!
-//! Text, number and color controls keep an editor entity; the screen holds
-//! it per setting (`SettingsScreen::fields`, keyed by namespace, owner and
-//! key), so a search or a scroll never hands one setting's text box to
+//! Text, number, slider and color controls keep an editor entity; the screen
+//! holds it per setting (`SettingsScreen::fields`, keyed by namespace, owner
+//! and key), so a search or a scroll never hands one setting's text box to
 //! another.
 
 use gpui::{
-    px, AnyElement, AppContext as _, Context, Corner, Entity, Hsla, IntoElement, SharedString,
-    Styled, Subscription, Window,
+    div, px, AnyElement, AppContext as _, Context, Corner, Entity, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, MouseUpEvent, ParentElement as _, SharedString, Styled, Subscription,
+    Window,
 };
 use ui::{
     button::Button,
     color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
+    h_flex,
     input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, TextInput},
     menu::PopupMenuItem,
+    slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
     Sizable as _,
 };
@@ -25,11 +28,63 @@ use super::SettingsScreen;
 use crate::utils::model::SettingId;
 use crate::utils::store;
 
-/// The editor entity of a text, number or color control.
+/// The editor entity of a text, number, slider or color control.
 pub enum FieldState {
     Text(Entity<InputState>, Vec<Subscription>),
     Number(Entity<InputState>, Vec<Subscription>),
+    Slider(Entity<SliderState>, Vec<Subscription>),
     Color(Entity<ColorPickerState>, Vec<Subscription>),
+}
+
+/// Most steps a range may hold to be dragged: past it a step is under a
+/// pixel of the track, so the number is typed instead.
+const MAX_SLIDER_STEPS: f64 = 200.0;
+
+fn is_draggable(min: f64, max: f64, step: f64) -> bool {
+    step > 0.0 && max > min && (max - min) / step <= MAX_SLIDER_STEPS
+}
+
+/// The value a slider at `raw` stands for: on its step, in range, without
+/// the digits an `f32` position adds (0.35, not 0.3499999940).
+fn slider_value(raw: f32, min: f64, max: f64, step: f64) -> f64 {
+    let stepped = ((f64::from(raw) / step).round() * step).clamp(min, max);
+    let decimals = step
+        .to_string()
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len() as i32);
+    let scale = 10f64.powi(decimals);
+    (stepped * scale).round() / scale
+}
+
+/// What releasing the mouse over (or after dragging) a slider writes.
+#[derive(Clone)]
+struct SliderRelease {
+    id: SettingId,
+    slider: Entity<SliderState>,
+    /// A value of the setting's type.
+    like: ConfigValue,
+    /// Least, most, step.
+    range: (f64, f64, f64),
+    restart: bool,
+}
+
+impl SliderRelease {
+    /// Writes the thumb's value. Every release in the window reaches this,
+    /// so only a slider that moved writes: a stored value off the step is
+    /// not rounded by a click elsewhere.
+    fn commit(&self, screen: &mut SettingsScreen, cx: &mut Context<SettingsScreen>) {
+        if !screen.moved_sliders.remove(&self.id) {
+            return;
+        }
+        let (min, max, step) = self.range;
+        let value = slider_value(self.slider.read(cx).value().end(), min, max, step);
+        let Ok(value) = store::number_value(value, &self.like) else {
+            return;
+        };
+        if store::read(&self.id).unwrap_or_else(|| self.like.clone()) != value {
+            commit(screen, &self.id, value, self.restart, cx);
+        }
+    }
 }
 
 /// The text a value shows in a text or dropdown control.
@@ -178,6 +233,39 @@ impl SettingsScreen {
                     .w(px(160.0))
                     .into_any_element()
             }
+            Some(FieldType::Slider { min, max, step }) if is_draggable(min, max, step) => {
+                let slider = self.slider_state(&id, &current, min, max, step, cx);
+                // The thumb's value while it is dragged, else the setting's.
+                let shown = slider_value(slider.read(cx).value().end(), min, max, step);
+                // Written when the button is released, not as the thumb
+                // moves: a renderer setting rebuilds the render graph.
+                let release = SliderRelease {
+                    id: id.clone(),
+                    slider: slider.clone(),
+                    like: current.clone(),
+                    range: (min, max, step),
+                    restart,
+                };
+                let inside = {
+                    let release = release.clone();
+                    cx.listener(move |this, _: &MouseUpEvent, _, cx| release.commit(this, cx))
+                };
+                let outside =
+                    cx.listener(move |this, _: &MouseUpEvent, _, cx| release.commit(this, cx));
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .w(px(260.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .on_mouse_up(MouseButton::Left, inside)
+                            .on_mouse_up_out(MouseButton::Left, outside)
+                            .child(Slider::new(&slider)),
+                    )
+                    .child(div().w(px(56.0)).child(shown.to_string()))
+                    .into_any_element()
+            }
             Some(FieldType::Slider { min, max, step }) => {
                 let input = self.number_state(&id, &current, min, max, step, restart, window, cx);
                 NumberInput::new(&input)
@@ -283,6 +371,37 @@ impl SettingsScreen {
         input
     }
 
+    fn slider_state(
+        &mut self,
+        id: &SettingId,
+        current: &ConfigValue,
+        min: f64,
+        max: f64,
+        step: f64,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
+        if let Some(FieldState::Slider(state, _)) = self.fields.get(id) {
+            return state.clone();
+        }
+        let value = value_text(current).parse().unwrap_or(min) as f32;
+        let state = cx.new(|_| {
+            SliderState::new()
+                .min(min as f32)
+                .max(max as f32)
+                .step(step as f32)
+                .default_value(value)
+        });
+        // The shown value follows the thumb.
+        let setting = id.clone();
+        let moved = cx.subscribe(&state, move |this, _, _: &SliderEvent, cx| {
+            this.moved_sliders.insert(setting.clone());
+            cx.notify();
+        });
+        self.fields
+            .insert(id.clone(), FieldState::Slider(state.clone(), vec![moved]));
+        state
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn text_state(
         &mut self,
@@ -375,6 +494,15 @@ mod tests {
         );
         assert_eq!(value_text(&ConfigValue::Int(6)), "6");
         assert_eq!(parse_like("x", &ConfigValue::Int(6)), None);
+    }
+
+    #[test]
+    fn a_slider_writes_values_on_its_step() {
+        assert_eq!(slider_value(0.35_f32, 0.25, 1.0, 0.05), 0.35);
+        assert_eq!(slider_value(0.1, 0.25, 1.0, 0.05), 0.25);
+        assert_eq!(slider_value(47.6, 8.0, 256.0, 1.0), 48.0);
+        assert!(is_draggable(0.25, 1.0, 0.05));
+        assert!(!is_draggable(10.0, 100_000.0, 10.0));
     }
 
     #[test]

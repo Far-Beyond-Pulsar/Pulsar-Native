@@ -247,7 +247,8 @@ impl ContentRoot {
         );
     }
 
-    /// A real directory where `assets/...` files exist on disk, for loaders
+    /// A real directory where `assets/...` files (and the project settings,
+    /// [`crate::ENGINE_SETTINGS_DIR`]) exist on disk, for loaders
     /// that only open files by path (Helio's mesh loader). Loose content
     /// and projects: the root itself. A pak: its `assets/` entries,
     /// unpacked once into a cache directory keyed by the pak's contents
@@ -277,7 +278,14 @@ impl ContentRoot {
             return Ok(dir);
         }
         let mut unpacked = 0usize;
-        for path in pak.entries().keys().filter(|p| p.starts_with("assets/")) {
+        // The project's saved settings are files the settings store opens too.
+        let wanted = |path: &str| {
+            path.starts_with("assets/")
+                || path
+                    .strip_prefix(crate::ENGINE_SETTINGS_DIR)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        };
+        for path in pak.entries().keys().filter(|p| wanted(p)) {
             let out = dir.join(path);
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -404,7 +412,12 @@ mod tests {
         let content = tmp.path().join(CONTENT_DIR_NAME);
         pack(
             &content,
-            &[("assets/meshes/a.mesh", b"mesh"), ("scenes/a.level", b"{}")],
+            &[
+                ("assets/meshes/a.mesh", b"mesh"),
+                (".pulsar/project/voxels.toml", b"sky_rays = 8"),
+                (".pulsar/projects.toml", b"not a setting"),
+                ("scenes/a.level", b"{}"),
+            ],
         );
         let root = ContentRoot::packaged(&content).unwrap();
 
@@ -419,9 +432,16 @@ mod tests {
             std::fs::read(assets.join("assets/meshes/a.mesh")).unwrap(),
             b"mesh"
         );
+        // The saved project settings are unpacked too: the settings store
+        // opens files.
+        assert_eq!(
+            std::fs::read(assets.join(".pulsar/project/voxels.toml")).unwrap(),
+            b"sky_rays = 8"
+        );
+        assert!(!assets.join(".pulsar/projects.toml").exists());
         assert!(
             !assets.join("scenes/a.level").exists(),
-            "only assets are unpacked"
+            "only assets and settings are unpacked"
         );
 
         // Loose content is its own asset root.

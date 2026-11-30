@@ -29,6 +29,11 @@ use serde::{Deserialize, Serialize};
 /// The settings file, content-relative.
 pub const PROJECT_SETTINGS_FILE: &str = "Pulsar/project.json";
 
+/// The project settings a developer saves in the editor's Project Settings
+/// (one `<owner>.toml` each: the renderer's, its features'), content-relative.
+/// The packager ships them and a game loads them, as the editor does.
+pub const ENGINE_SETTINGS_DIR: &str = ".pulsar/project";
+
 /// The project settings file is not valid settings JSON.
 #[derive(Debug, thiserror::Error)]
 pub struct SettingsError(#[source] serde_json::Error);
