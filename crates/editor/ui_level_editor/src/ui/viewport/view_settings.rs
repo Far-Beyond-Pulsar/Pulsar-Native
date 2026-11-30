@@ -124,6 +124,7 @@ impl ViewportPanel {
         window: &mut Window,
         cx: &mut Context<V>,
     ) {
+        self.sync_controller(shared, window, cx);
         if self.ui_frames.get().is_none() {
             let _ = self.ui_frames.set(window.presented_frames());
         }

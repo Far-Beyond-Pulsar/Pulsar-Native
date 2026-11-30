@@ -9,10 +9,12 @@ pub use helio_renderer::{
     altitude_speed_scale, AnimatedContentRegistration, CameraGround, CameraInput, CameraSync,
     CaptureView, DeviceOwner, EditorCameraState, EditorLines, EditorLinesRegistration, FlyCamera, FrameCrop,
     FrameProjection, FrameView, GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox,
-    HelioRenderer, PendingPointerEvent, PreparedFrame, RenderFeatureRegistration, RenderMetrics,
+    HelioRenderer, PadAction, PadInput, PendingPointerEvent, PreparedFrame,
+    RenderFeatureRegistration, RenderMetrics,
     PipelineBuildMode, RenderSpikeLogConfig, SceneRenderer, SceneRendererOptions, StaticDragWarning,
     ToolRay,
     ViewKind, ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView,
+    ViewportEdit,
     CAMERA_PIVOT_DISTANCE,
 };
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};

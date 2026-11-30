@@ -675,7 +675,9 @@ mod tests {
             PendingPointerEvent::LeftClick { norm_x, norm_y } => {
                 assert_eq!((norm_x, norm_y), (0.25, 0.75));
             }
-            PendingPointerEvent::LeftRelease | PendingPointerEvent::BoxSelect { .. } => {
+            PendingPointerEvent::LeftRelease
+            | PendingPointerEvent::BoxSelect { .. }
+            | PendingPointerEvent::Controller(_) => {
                 panic!("expected LeftClick first")
             }
         }

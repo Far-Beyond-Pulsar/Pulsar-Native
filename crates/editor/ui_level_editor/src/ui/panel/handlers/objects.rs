@@ -1,5 +1,21 @@
 use super::*;
 
+/// Undo, or with `redo` redo, the level's last edit, as the keys and the
+/// viewport's controller both do. Whether anything changed.
+pub(in crate::ui::panel) fn step_history(state: &mut LevelEditorState, redo: bool) -> bool {
+    let stepped = if redo {
+        state.scene.redo()
+    } else {
+        // A plugin's interaction still open is the newest edit.
+        crate::extend::finish_interactions(state, true);
+        state.scene.undo()
+    };
+    if stepped {
+        state.scene.bump_revision(true);
+    }
+    stepped
+}
+
 impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_add_object(
         &mut self,
@@ -83,11 +99,8 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut state = self.shared_state.write();
-        crate::extend::finish_interactions(&mut state, true);
-        if state.scene.undo() {
-            state.scene.bump_revision(true);
-            drop(state);
+        let stepped = step_history(&mut self.shared_state.write(), false);
+        if stepped {
             self.sync_gizmo_to_helio();
         }
         cx.notify();
@@ -100,10 +113,8 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut state = self.shared_state.write();
-        if state.scene.redo() {
-            state.scene.bump_revision(true);
-            drop(state);
+        let stepped = step_history(&mut self.shared_state.write(), true);
+        if stepped {
             self.sync_gizmo_to_helio();
         }
         cx.notify();

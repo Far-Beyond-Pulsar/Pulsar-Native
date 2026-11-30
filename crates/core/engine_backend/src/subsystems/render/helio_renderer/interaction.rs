@@ -2,6 +2,7 @@
 mod drag_update;
 mod gizmo_draw;
 mod math;
+mod nudge;
 mod picking;
 mod registrations;
 #[cfg(test)]
@@ -160,6 +161,8 @@ pub struct SceneInteraction {
     drag: Option<DragState>,
     /// The objects the drag in progress moves (empty without one).
     drag_targets: Vec<DragTarget>,
+    /// A move of the selection without a cursor (`nudge`).
+    nudge: Option<nudge::Nudge>,
     view: View,
 }
 impl Default for SceneInteraction {
@@ -169,6 +172,7 @@ impl Default for SceneInteraction {
             hovered: None,
             drag: None,
             drag_targets: Vec::new(),
+            nudge: None,
             view: View::default(),
         }
     }
@@ -223,6 +227,11 @@ impl SceneInteraction {
         if self.mode == GizmoType::None {
             return None;
         }
+        self.selection_targets(world)
+    }
+
+    /// What of the selection a move acts on, whatever tool is chosen.
+    fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
         let movable = |entity: Entity| {
             world

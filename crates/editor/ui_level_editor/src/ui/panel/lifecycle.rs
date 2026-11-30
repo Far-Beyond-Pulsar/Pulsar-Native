@@ -1,4 +1,6 @@
+use super::handlers::step_history;
 use super::*;
+use engine_backend::subsystems::render::ViewportEdit;
 
 impl LevelEditorPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -422,17 +424,34 @@ impl LevelEditorPanel {
                         mailbox.set_render_pipeline(pipeline.clone());
                     }
                 }
-                // Finished gizmo drags become undo steps, whichever
-                // viewport made them.
-                let drags: Vec<_> = poll_mailbox
+                // Finished moves become undo steps, whichever viewport made
+                // them, and the controller's undo and redo run after the
+                // moves queued before them.
+                let edits: Vec<_> = poll_mailbox
                     .iter()
                     .chain(extras.iter().map(|extra| &extra.mailbox))
-                    .flat_map(|mailbox| mailbox.take_completed_drags())
+                    .flat_map(|mailbox| mailbox.take_edits())
                     .collect();
-                if !drags.is_empty() {
-                    let mut s = poll_state.write();
-                    for drag in drags {
-                        s.scene.record_gizmo_drag(&drag.moved);
+                if !edits.is_empty() {
+                    let mut stepped = false;
+                    {
+                        let mut s = poll_state.write();
+                        for edit in edits {
+                            match edit {
+                                ViewportEdit::Moved(drag) => {
+                                    s.scene.record_gizmo_drag(&drag.moved);
+                                }
+                                ViewportEdit::Undo => stepped |= step_history(&mut s, false),
+                                ViewportEdit::Redo => stepped |= step_history(&mut s, true),
+                            }
+                        }
+                        // The step may have changed the selection.
+                        s.scene.pending_selection_sync |= stepped;
+                    }
+                    if stepped {
+                        cx.update(|cx| {
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        });
                     }
                 }
                 // A gizmo drag on a Static/Stationary object; the

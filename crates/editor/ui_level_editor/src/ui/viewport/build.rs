@@ -412,6 +412,11 @@ impl ViewportPanel {
             .child(pointer_tracking_canvas(&mouse))
             // Overlays
             .child(box_overlay)
+            // Centred on the element the renderer draws into, so it marks
+            // the pixel the controller's buttons pick.
+            .when(self.shows_crosshair(), |viewport| {
+                viewport.child(controller::crosshair())
+            })
             .child(self.render_overlays(state, state_arc, gpu_engine, cx))
             .child(popup_element)
             .id("level-editor-viewport-context-menu")

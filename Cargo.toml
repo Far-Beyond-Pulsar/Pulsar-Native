@@ -731,6 +731,7 @@ schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
 image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
+bevy_mikktspace = "1.0"
 png = "0.18.1"
 rust-i18n = "=4.2.1"
 raw-window-handle = "0.6.2"
@@ -905,6 +906,17 @@ ui_dylib = { path = "crates/ui/wgpui-component/crates/ui_dylib" }
 [patch."https://github.com/Far-Beyond-Pulsar/ToolbeltRS"]
 tool_registry = { path = "crates/third-party/toolbelt/crates/tool_registry" }
 tool_registry_macros = { path = "crates/third-party/toolbelt/crates/tool_registry_macros" }
+
+# LOCAL ONLY, not for commit: Solid3D with the FBX specular/emissive texture
+# links (worktree branch `fbx-material-textures`). Replace with a rev bump once
+# that branch is on Solid3D's main.
+[patch."https://github.com/Far-Beyond-Pulsar/Solid3D"]
+solid-rs = { path = "../Solid3D-fbx-textures/crates/solid-rs" }
+solid-fbx = { path = "../Solid3D-fbx-textures/crates/solid-fbx" }
+solid-gltf = { path = "../Solid3D-fbx-textures/crates/solid-gltf" }
+solid-obj = { path = "../Solid3D-fbx-textures/crates/solid-obj" }
+solid-usd = { path = "../Solid3D-fbx-textures/crates/solid-usd" }
+solid-unreal = { path = "../Solid3D-fbx-textures/crates/solid-unreal" }
 
 [patch."https://github.com/Far-Beyond-Pulsar/PSGC"]
 psgc = { path = "crates/third-party/psgc/crates/psgc" }

@@ -187,6 +187,12 @@ impl HelioViewport {
         self.runtime.set_visible(visible);
     }
 
+    /// Whether the view is on screen: the level editor's tab and its own
+    /// dock tab are in front.
+    pub(crate) fn is_shown(&self) -> bool {
+        self.editor_tab_active && self.dock_tab_active
+    }
+
     /// Refresh rate of the display this window is on, falling back to the
     /// fastest connected display. Wayland has no primary output (winit's
     /// `primary_monitor()` is always `None` there) and a fresh window has no

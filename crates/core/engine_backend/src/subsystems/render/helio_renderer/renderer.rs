@@ -12,6 +12,7 @@ use super::camera_ground::{altitude_speed_scale, CameraGround};
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
 use super::gpu_trace::emit_helio_gpu_passes;
 use super::interaction::SceneInteraction;
+use super::pad_control::{PadAction, PadInput};
 #[cfg(test)]
 use super::scene_renderer::ortho_camera;
 use super::scene_renderer::{
@@ -216,6 +217,7 @@ mod camera_move;
 mod frame;
 mod frame_report;
 mod frame_steps;
+mod pad_move;
 mod prepare;
 
 // ── Compatibility types retained for existing UI wiring ───────────────────────
@@ -405,6 +407,8 @@ pub enum PendingPointerEvent {
         tool: ToolRay,
     },
     LeftRelease,
+    /// A game controller button, acting at the middle of the view.
+    Controller(PadAction),
     /// A box dragged over the viewport with Shift held, then released:
     /// select the objects inside it (normalized viewport corners, either
     /// first). A box too small to be a drag adds or removes the object under
@@ -485,7 +489,7 @@ pub struct HelioEditorMailbox {
     viewport_debug_views: Arc<Mutex<Vec<ViewportDebugView>>>,
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
     static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
-    completed_drags: Arc<Mutex<Vec<CompletedDrag>>>,
+    edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
 }
 
@@ -513,6 +517,18 @@ pub struct CompletedDrag {
     /// Each object the drag moved, with the (parent-relative) transform it
     /// had when the drag started.
     pub moved: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+}
+
+/// What the viewport asks of the editor's edit history, in the order it
+/// happened: a move to record is queued before an undo that follows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ViewportEdit {
+    /// A move of the selection to record as one undo step.
+    Moved(CompletedDrag),
+    /// The controller's undo button.
+    Undo,
+    /// The controller's redo button.
+    Redo,
 }
 
 /// A gizmo drag started on an object whose authored movability promises a
@@ -544,11 +560,12 @@ impl HelioEditorMailbox {
         self.static_drag_warning.lock().ok()?.take()
     }
 
-    /// The gizmo drags finished since the last call, oldest first.
-    pub fn take_completed_drags(&self) -> Vec<CompletedDrag> {
-        self.completed_drags
+    /// The moves finished and history steps asked for since the last call,
+    /// oldest first.
+    pub fn take_edits(&self) -> Vec<ViewportEdit> {
+        self.edits
             .lock()
-            .map(|mut drags| std::mem::take(&mut *drags))
+            .map(|mut edits| std::mem::take(&mut *edits))
             .unwrap_or_default()
     }
 
@@ -745,8 +762,10 @@ pub struct HelioRenderer {
     /// Written by the render thread when a gizmo drag starts on a fixed-
     /// movability object; taken by the UI (`HelioEditorMailbox`).
     pub static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
-    /// Gizmo drags that moved their object, taken by the UI for undo.
-    completed_drags: Arc<Mutex<Vec<CompletedDrag>>>,
+    /// Finished moves and history steps, taken by the UI (`ViewportEdit`).
+    edits: Arc<Mutex<Vec<ViewportEdit>>>,
+    /// The game controller's state between frames.
+    pad: pad_move::PadControl,
 
     // ── Host parts ──
     /// Applied to the plugins' render-host parts of every scene renderer
@@ -994,7 +1013,8 @@ impl HelioRenderer {
             frame_kind: FrameKind::Interactive,
             last_driven: None,
             static_drag_warning: Arc::new(Mutex::new(None)),
-            completed_drags: Arc::new(Mutex::new(Vec::new())),
+            edits: Arc::new(Mutex::new(Vec::new())),
+            pad: Default::default(),
             host_part_setups: Vec::new(),
             reset_taa_next_frame: false,
             device_loss: None,
@@ -1517,7 +1537,7 @@ impl HelioRenderer {
             viewport_debug_views: self.viewport_debug_views.clone(),
             pending_view_payloads: self.pending_view_payloads.clone(),
             static_drag_warning: self.static_drag_warning.clone(),
-            completed_drags: self.completed_drags.clone(),
+            edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
         }
     }
@@ -1688,6 +1708,7 @@ impl HelioRenderer {
     }
 
     pub fn handle_left_click(&mut self, norm_x: f32, norm_y: f32) {
+        self.finish_pad_move();
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
@@ -1697,31 +1718,7 @@ impl HelioRenderer {
             .interaction
             .try_start_drag(&store.world, ray_origin, ray_direction)
         {
-            // What the objects' mesh and light instances author: the flag
-            // the caches the drag would invalidate key on.
-            let fixed = store.world.selection().into_iter().find_map(|selected| {
-                // Each object itself, or anything dragging it would also move
-                // (a group's contents); a rigid frame's members stay fixed in
-                // its space.
-                let (entity, movability) =
-                    crate::scene::first_fixed_in_group(&store.world, selected)?;
-                Some(StaticDragWarning {
-                    object_id: store
-                        .world
-                        .stable_id_of(entity)
-                        .unwrap_or_default()
-                        .to_string(),
-                    object_name: store
-                        .world
-                        .get::<crate::scene::Name>(entity)
-                        .map(|name| name.0.clone())
-                        .unwrap_or_default(),
-                    movability,
-                })
-            });
-            if let (Some(warning), Ok(mut slot)) = (fixed, self.static_drag_warning.lock()) {
-                *slot = Some(warning);
-            }
+            self.warn_if_selection_is_fixed(&store.world);
             return;
         }
         let target = inner
@@ -1750,12 +1747,45 @@ impl HelioRenderer {
         }
     }
 
+    /// Tell the UI when a move that is starting takes something authored not
+    /// to move.
+    fn warn_if_selection_is_fixed(&self, world: &pulsar_scenedb::World) {
+        // What the objects' mesh and light instances author: the flag the
+        // caches the move would invalidate key on.
+        let fixed = world.selection().into_iter().find_map(|selected| {
+            // Each object itself, or anything moving it would also move (a
+            // group's contents); a rigid frame's members stay fixed in its
+            // space.
+            let (entity, movability) = crate::scene::first_fixed_in_group(world, selected)?;
+            Some(StaticDragWarning {
+                object_id: world.stable_id_of(entity).unwrap_or_default().to_string(),
+                object_name: world
+                    .get::<crate::scene::Name>(entity)
+                    .map(|name| name.0.clone())
+                    .unwrap_or_default(),
+                movability,
+            })
+        });
+        if let (Some(warning), Ok(mut slot)) = (fixed, self.static_drag_warning.lock()) {
+            *slot = Some(warning);
+        }
+    }
+
     pub fn handle_left_release(&mut self) {
         self.gizmo_dirty = true;
         let Some(inner) = &mut self.inner else { return };
         let Some(started) = inner.interaction.finish_drag() else {
             return;
         };
+        self.report_completed_move(started);
+    }
+
+    /// Hand a finished move (each object with the transform it started from)
+    /// to the UI to record as one undo step, if anything ended elsewhere.
+    fn report_completed_move(
+        &self,
+        started: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+    ) {
         let moved: Vec<_> = {
             let store = self.scene_store.read();
             started
@@ -1769,9 +1799,13 @@ impl HelioRenderer {
                 .collect()
         };
         if !moved.is_empty() {
-            if let Ok(mut drags) = self.completed_drags.lock() {
-                drags.push(CompletedDrag { moved });
-            }
+            self.report_edit(ViewportEdit::Moved(CompletedDrag { moved }));
+        }
+    }
+
+    fn report_edit(&self, edit: ViewportEdit) {
+        if let Ok(mut edits) = self.edits.lock() {
+            edits.push(edit);
         }
     }
 
@@ -1787,6 +1821,7 @@ impl HelioRenderer {
         let size = Vec2::new(width.max(1) as f32, height.max(1) as f32);
         let (from, to) = (Vec2::from_array(from), Vec2::from_array(to));
         let click = ((to - from) * size).abs().max_element() < CLICK_PIXELS;
+        self.finish_pad_move();
         let (origin, direction) = self.build_pick_ray(to.x, to.y);
         let Some(inner) = &mut self.inner else { return };
         inner.interaction.cancel_drag();
@@ -2131,6 +2166,72 @@ mod camera_sync_tests {
         b.editor_mailbox().set_camera_sync_locked(true);
         assert!(b.sync_camera());
         assert!(near(b.cam.position, a.cam.position));
+    }
+
+    /// The camera after a second of a controller flying and turning it, at
+    /// `fps` frames a second.
+    fn fly_by_pad(fps: u32) -> (DVec3, Vec3) {
+        let mut flown = renderer();
+        {
+            let mut input = flown.camera_input.lock().unwrap();
+            input.move_speed = 10.0;
+            input.pad = PadInput {
+                engaged: true,
+                move_stick: [0.0, 0.5],
+                vertical: 0.25,
+                ..Default::default()
+            };
+        }
+        for _ in 0..fps {
+            flown.apply_camera_input(1.0 / fps as f32);
+        }
+        let position = flown.cam.position;
+        flown.camera_input.lock().unwrap().pad = PadInput {
+            engaged: true,
+            look: [0.25, 0.1],
+            ..Default::default()
+        };
+        for _ in 0..fps {
+            flown.apply_camera_input(1.0 / fps as f32);
+        }
+        (position, flown.cam.forward())
+    }
+
+    #[test]
+    fn controller_speeds_do_not_depend_on_the_frame_rate() {
+        let (slow, fast) = (fly_by_pad(30), fly_by_pad(240));
+        let start = renderer().cam.position;
+        assert!((slow.0 - start).length() > 4.0, "the camera flew: {slow:?}");
+        assert!((slow.0 - fast.0).length() < 1e-3, "{slow:?} {fast:?}");
+        assert!((slow.1 - fast.1).length() < 1e-3, "{slow:?} {fast:?}");
+        assert!((slow.1 - renderer().cam.forward()).length() > 0.5);
+    }
+
+    #[test]
+    fn the_controllers_undo_and_redo_reach_the_editor_in_order() {
+        let mut viewport = renderer();
+        viewport.handle_pad_action(PadAction::Undo);
+        viewport.handle_pad_action(PadAction::Redo);
+        assert_eq!(
+            viewport.editor_mailbox().take_edits(),
+            [ViewportEdit::Undo, ViewportEdit::Redo]
+        );
+        assert!(viewport.editor_mailbox().take_edits().is_empty());
+    }
+
+    #[test]
+    fn a_disengaged_controller_leaves_the_camera_alone() {
+        let mut idle = renderer();
+        let (position, forward) = (idle.cam.position, idle.cam.forward());
+        idle.camera_input.lock().unwrap().pad = PadInput {
+            engaged: false,
+            move_stick: [1.0, 1.0],
+            vertical: 1.0,
+            look: [1.0, 1.0],
+            ..Default::default()
+        };
+        idle.apply_camera_input(0.1);
+        assert_eq!((idle.cam.position, idle.cam.forward()), (position, forward));
     }
 
     #[test]

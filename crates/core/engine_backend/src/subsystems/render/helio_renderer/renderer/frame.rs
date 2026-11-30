@@ -191,6 +191,10 @@ impl HelioRenderer {
                 profiling::profile_scope!("helio_handle_left_release");
                 self.handle_left_release();
             }
+            PendingPointerEvent::Controller(action) => {
+                profiling::profile_scope!("helio_handle_controller_button");
+                self.handle_pad_action(action);
+            }
             PendingPointerEvent::BoxSelect { from, to } => {
                 profiling::profile_scope!("helio_handle_box_select");
                 self.handle_box_select(from, to);
@@ -234,7 +238,8 @@ impl HelioRenderer {
                     || input.mouse_delta_y != 0.0
                     || input.pan_delta_x != 0.0
                     || input.pan_delta_y != 0.0
-                    || input.zoom_delta != 0.0,
+                    || input.zoom_delta != 0.0
+                    || input.pad.is_active(),
                 input.needs_resize,
             )
         };

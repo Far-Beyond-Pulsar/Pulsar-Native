@@ -8,6 +8,7 @@ mod gizmo_geometry;
 mod gpu_trace;
 pub mod host_parts;
 mod interaction;
+pub mod pad_control;
 pub use interaction::{
     content_triangles, ContentGeometryRegistration, SceneInteraction, ViewIconImageRegistration,
     ViewIconRegistration,
@@ -26,12 +27,14 @@ pub use core::{
 };
 pub use fly_camera::FlyCamera;
 pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
+pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
     EditorLines, EditorLinesRegistration, RenderFeatureRegistration, ViewOverscanRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, HelioEditorMailbox, HelioRenderer,
     PendingPointerEvent, RendererCommand, StaticDragWarning, ToolRay, ViewKind, ViewPayload,
+    ViewportEdit,
     ViewportDebugLegend, ViewportDebugView, CAMERA_PIVOT_DISTANCE,
 };
 pub use scene_renderer::{

@@ -64,6 +64,7 @@ impl ViewportPanel {
             ),
             state.editor_loading.snapshot(),
             self.view_picker(cx).entity_id(),
+            self.shows_crosshair(),
         )
     }
 

@@ -1,5 +1,6 @@
 //! Core data types for the Helio renderer
 
+use super::super::pad_control::PadInput;
 use glam::Vec3;
 use std::time::Duration;
 
@@ -137,6 +138,9 @@ pub struct CameraInput {
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub needs_resize: bool,
+    /// The game controller, apart from the keyboard's `forward`, `right` and
+    /// `up`, which the input thread rewrites and clears with each capture.
+    pub pad: PadInput,
 }
 
 impl CameraInput {
@@ -163,6 +167,7 @@ impl CameraInput {
             viewport_width: 2560.0,
             viewport_height: 1440.0,
             needs_resize: false,
+            pad: PadInput::default(),
         }
     }
 

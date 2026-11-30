@@ -4,9 +4,10 @@ use super::*;
 
 impl HelioRenderer {
     pub(super) fn apply_camera_input(&mut self, dt: f32) {
-        let Some(input) = self.take_camera_input() else {
+        let Some(mut input) = self.take_camera_input() else {
             return;
         };
+        self.apply_pad_input(&mut input, dt);
         if self.active_view.is_orthographic() && self.apply_ortho_input(&input, dt) {
             return;
         }

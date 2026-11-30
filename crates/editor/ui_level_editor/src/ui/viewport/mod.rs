@@ -12,6 +12,7 @@ mod build;
 mod build_handlers;
 mod build_mouse;
 pub mod components;
+mod controller;
 pub mod cursor;
 pub mod game_viewport;
 pub mod helio_viewport;
@@ -231,6 +232,12 @@ pub struct ViewportPanel {
     /// Lock-free input state
     input_state: Arc<InputState>,
 
+    /// Game controller input (the primary viewport's only), started once the
+    /// renderer exists.
+    controller: Option<controller::ViewportController>,
+    /// Tells the controller about key presses, so the keyboard takes over.
+    controller_keys: Option<Subscription>,
+
     /// Input thread spawn tracking
     input_thread_spawned: Arc<AtomicBool>,
 
@@ -307,6 +314,8 @@ impl ViewportPanel {
                     .with_slots(overlays::overlay_slots())
             }),
             input_state,
+            controller: None,
+            controller_keys: None,
             input_thread_spawned: Arc::new(AtomicBool::new(false)),
             input_thread_stop: Arc::new(AtomicBool::new(false)),
             input_thread_handle: None,
@@ -325,6 +334,62 @@ impl ViewportPanel {
             locked_cursor_screen_x: Arc::new(AtomicI32::new(i32::MIN)),
             locked_cursor_screen_y: Arc::new(AtomicI32::new(i32::MIN)),
         }
+    }
+
+    /// Start the primary viewport's controller input once the renderer
+    /// exists, and say whether it takes the controller now. Called from the
+    /// panel's frame pump.
+    fn sync_controller<V: 'static>(
+        &mut self,
+        shared: &Arc<parking_lot::RwLock<LevelEditorState>>,
+        window: &Window,
+        cx: &mut Context<V>,
+    ) {
+        if self.own_view {
+            return;
+        }
+        if self.controller.is_none() {
+            let sinks = self.gpu_engine.try_lock().ok().and_then(|engine| {
+                Some(controller::ControllerSinks {
+                    camera_input: engine.camera_input()?,
+                    pointer_events: engine.pointer_event_queue()?,
+                })
+            });
+            let Some(sinks) = sinks else {
+                return;
+            };
+            match controller::ViewportController::spawn(sinks) {
+                Ok(controller) => {
+                    let key_pressed = controller.key_reporter();
+                    self.controller_keys =
+                        Some(cx.intercept_keystrokes(move |_, _, _| key_pressed()));
+                    self.controller = Some(controller);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "could not start the viewport controller thread");
+                    return;
+                }
+            }
+        }
+        let Some(controller) = &self.controller else {
+            return;
+        };
+        let shown = self.viewport.read(cx).is_shown();
+        let state = shared.read();
+        // While a game plays, the controller is the game's.
+        let playing = state.play.pie.active || !state.scene.is_edit_mode();
+        controller.set_gate(controller::Gate {
+            enabled: shown && window.is_window_active() && !playing,
+            edit: state.editor.tool_mode_registry.selected_id()
+                == crate::tool_modes::ToolModeId::LEVEL_EDIT,
+        });
+    }
+
+    /// Whether the controller is the input in use, so the crosshair shows.
+    fn shows_crosshair(&self) -> bool {
+        self.controller
+            .as_ref()
+            .is_some_and(controller::ViewportController::shows_crosshair)
     }
 
     /// Render the viewport panel.

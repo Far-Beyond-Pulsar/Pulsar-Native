@@ -19,6 +19,7 @@ use crate::ui::toolbar;
 use crate::{CameraMode, TransformTool};
 
 mod objects;
+pub(super) use objects::step_history;
 mod playback;
 mod scene;
 mod tools;

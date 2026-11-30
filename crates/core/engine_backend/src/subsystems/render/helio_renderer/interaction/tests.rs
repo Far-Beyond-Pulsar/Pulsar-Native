@@ -399,6 +399,57 @@ fn spawn_cube(world: &mut World, id: &str, z: f64) {
 }
 
 #[test]
+fn a_cursorless_move_moves_the_selection_whatever_tool_is_chosen() {
+    let (mut world, mut interaction, entity) = setup(GizmoType::None);
+    let before = *world.get::<Transform>(entity).unwrap();
+    let (primary, pivot) = interaction.movable_selection(&world).unwrap();
+    assert_eq!((primary, pivot), (entity, DVec3::new(0.0, 0.0, -10.0)));
+    assert!(interaction.begin_nudge(&world));
+    // Many small steps add up, though each is less than the snap step.
+    let step = f64::from(f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed)));
+    for _ in 0..40 {
+        interaction.nudge_by(&mut world, DVec3::X * step * 0.1);
+    }
+    let now = *world.get::<Transform>(entity).unwrap();
+    assert!((now.position[0] - 4.0 * step).abs() < 1e-6, "{now:?}");
+    assert_eq!(now.position[1], 0.0);
+    // The whole move is reported once, from where it began.
+    assert_eq!(interaction.finish_nudge(), Some(vec![(entity, before)]));
+    assert_eq!(interaction.finish_nudge(), None);
+}
+
+#[test]
+fn a_cancelled_cursorless_move_puts_everything_back() {
+    let (mut world, mut interaction, first) = setup(GizmoType::Translate);
+    spawn_cube(&mut world, "second", -4.0);
+    let second = world.entity_for("second").unwrap();
+    world.select_all(&[first, second]);
+    let at = |world: &World, entity| world.get::<Transform>(entity).unwrap().position;
+    let before = [at(&world, first), at(&world, second)];
+    assert!(interaction.begin_nudge(&world));
+    assert!(interaction.nudge_by(&mut world, DVec3::new(0.0, 0.0, -30.0)));
+    assert!(at(&world, first) != before[0] && at(&world, second) != before[1]);
+    assert!(interaction.cancel_nudge(&mut world));
+    assert_eq!([at(&world, first), at(&world, second)], before);
+    assert!(!interaction.is_nudging());
+}
+
+#[test]
+fn a_cursorless_move_ends_with_the_selection_and_skips_locked_objects() {
+    let (mut world, mut interaction, entity) = setup(GizmoType::None);
+    assert!(interaction.begin_nudge(&world));
+    assert!(interaction.nudge_matches_selection(&world));
+    world.select(None);
+    assert!(!interaction.nudge_matches_selection(&world));
+    interaction.finish_nudge();
+
+    world.select(Some(entity));
+    world.get_mut::<Visibility>(entity).unwrap().locked = true;
+    assert_eq!(interaction.movable_selection(&world), None);
+    assert!(!interaction.begin_nudge(&world));
+}
+
+#[test]
 fn nearest_visible_mesh_is_picked_from_world() {
     let mut world = World::new();
     spawn_cube(&mut world, "far", -10.0);
