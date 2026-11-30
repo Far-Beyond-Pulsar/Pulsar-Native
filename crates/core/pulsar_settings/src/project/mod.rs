@@ -5,6 +5,9 @@ pub mod graphics;
 pub mod rendering;
 pub mod simulation;
 pub mod streaming;
+mod watch;
+
+pub use watch::Watch;
 
 use pulsar_config::ConfigManager;
 

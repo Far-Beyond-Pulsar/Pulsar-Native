@@ -50,7 +50,7 @@ pub fn tsr_quality(
 }
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
 
@@ -62,6 +62,9 @@ pub(super) struct ProjectGraphSettings {
     /// Every other group's (Helio's and the plugins' features'), in
     /// `pulsar_settings::project::rendering::groups` order.
     pub features: Vec<helio::helio_settings::Resolved>,
+    /// Counts changes of the other project owners a plugin's renderer config
+    /// is built from (`RendererOwnerRegistration`).
+    owner_changes: u64,
 }
 
 /// The settings groups other than the renderer's own.
@@ -77,33 +80,50 @@ fn feature_groups() -> impl Iterator<Item = &'static Group> {
 pub(super) struct ProjectGraphSettingsCache {
     config: engine_state::settings::ConfigManager,
     dirty: Arc<AtomicBool>,
+    owner_changes: Arc<AtomicU64>,
     _listener: engine_state::settings::ListenerId,
     current: Option<Arc<ProjectGraphSettings>>,
 }
 
 impl ProjectGraphSettingsCache {
     pub fn new() -> Self {
-        Self::with_config(engine_state::settings::global_config().clone())
+        Self::with_config(
+            engine_state::settings::global_config().clone(),
+            pulsar_settings::project::rendering::renderer_owners(),
+        )
     }
 
-    fn with_config(config: engine_state::settings::ConfigManager) -> Self {
+    /// Watching the rendering groups of `config`, and `owners`: project
+    /// owners a renderer config is also built from.
+    fn with_config(
+        config: engine_state::settings::ConfigManager,
+        owners: Vec<&'static str>,
+    ) -> Self {
         let dirty = Arc::new(AtomicBool::new(true));
         let changed = Arc::clone(&dirty);
+        let owner_changes = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&owner_changes);
         let keys: Vec<&'static str> = pulsar_settings::project::rendering::groups()
             .into_iter()
             .map(|group| group.key)
             .collect();
         let listener = config.on_any_change(move |event| {
-            if event.namespace == engine_state::settings::NS_PROJECT
-                && event.owner.len() == 1
-                && keys.contains(&event.owner[0].as_str())
-            {
+            if event.namespace != engine_state::settings::NS_PROJECT || event.owner.len() != 1 {
+                return;
+            }
+            let owner = event.owner[0].as_str();
+            let rebuilds = owners.contains(&owner);
+            if rebuilds {
+                counted.fetch_add(1, Ordering::AcqRel);
+            }
+            if rebuilds || keys.contains(&owner) {
                 changed.store(true, Ordering::Release);
             }
         });
         Self {
             config,
             dirty,
+            owner_changes,
             _listener: listener,
             current: None,
         }
@@ -117,6 +137,7 @@ impl ProjectGraphSettingsCache {
                 features: feature_groups()
                     .map(|group| resolved_from(&self.config, group))
                     .collect(),
+                owner_changes: self.owner_changes.load(Ordering::Acquire),
             }));
         }
         Arc::clone(self.current.as_ref().expect("settings loaded"))
@@ -125,7 +146,8 @@ impl ProjectGraphSettingsCache {
 
 impl ProjectGraphSettings {
     pub fn same_graph(&self, other: &Self) -> bool {
-        self.renderer.same_graph(&other.renderer)
+        self.owner_changes == other.owner_changes
+            && self.renderer.same_graph(&other.renderer)
             && self.features.len() == other.features.len()
             && self
                 .features
@@ -159,7 +181,7 @@ mod tests {
                     .setting("enabled", SchemaEntry::new("Enabled", true)),
             )
             .unwrap();
-        let mut cache = ProjectGraphSettingsCache::with_config(config);
+        let mut cache = ProjectGraphSettingsCache::with_config(config, vec![]);
         let first = cache.load();
         assert!(Arc::ptr_eq(&first, &cache.load()));
         unrelated.set("enabled", false).unwrap();
@@ -169,5 +191,24 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &changed));
         assert_eq!(changed.renderer.number("render_scale"), 0.5);
         assert!(Arc::ptr_eq(&changed, &cache.load()));
+    }
+
+    #[test]
+    fn a_declared_owners_change_rebuilds_the_renderer() {
+        let config = ConfigManager::new();
+        let sampler = config
+            .register(
+                "project",
+                "sampler",
+                NamespaceSchema::new("Sampler", "test")
+                    .setting("anisotropy", SchemaEntry::new("Anisotropy", 8_i64)),
+            )
+            .unwrap();
+        let mut cache = ProjectGraphSettingsCache::with_config(config, vec!["sampler"]);
+        let first = cache.load();
+        sampler.set("anisotropy", 16_i64).unwrap();
+        let changed = cache.load();
+        assert!(!first.same_graph(&changed));
+        assert!(changed.same_graph(&cache.load()));
     }
 }

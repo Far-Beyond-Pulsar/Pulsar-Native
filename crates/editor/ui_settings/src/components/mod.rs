@@ -90,6 +90,11 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        if kind == WindowKind::Editor {
+            // The enabled plugins' editor settings, also where no project has
+            // been opened.
+            engine_state::settings::GlobalSettings::new().sync_plugin_settings();
+        }
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let search_subscription = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {

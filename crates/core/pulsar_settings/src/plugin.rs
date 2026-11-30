@@ -62,6 +62,64 @@ impl pulsar_plugins::Contribution for PluginSettings {
 
 pulsar_plugins::registration!(PluginSettings);
 
+/// A group of **editor** settings a plugin contributes: a person's own
+/// preferences for the plugin's tools (a font, a snap step), the same in every
+/// project, saved with the editor's settings and edited in the Editor
+/// Settings window. What a project decides is a project or plugin setting,
+/// not one of these; a game never sees them.
+pub struct PluginEditorSettings {
+    /// As [`PluginSettings::origin`].
+    pub origin: &'static str,
+    /// As [`PluginSettings::id`].
+    pub id: &'static str,
+    pub schema: fn() -> NamespaceSchema,
+}
+
+impl pulsar_plugins::Contribution for PluginEditorSettings {
+    const CATEGORY: &'static str = "plugin.editor_settings";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        if self.id.is_empty() {
+            "main".to_string()
+        } else {
+            self.id.to_string()
+        }
+    }
+
+    fn label(&self) -> String {
+        (self.schema)().display_name
+    }
+}
+
+pulsar_plugins::registration!(PluginEditorSettings);
+
+/// The `editor` owner paths plugins contribute ([`PluginEditorSettings`]),
+/// whether or not their plugins are enabled: what tells a plugin's editor
+/// settings from the engine's own.
+pub fn editor_owners() -> std::collections::BTreeSet<String> {
+    pulsar_plugins::all_registered::<PluginEditorSettings>()
+        .map(|settings| owner_of(settings.origin, settings.id))
+        .collect()
+}
+
+/// [`sync`] for the plugins' editor settings. The caller loads the saved
+/// values of the owners it newly registers (`engine_state` owns the files).
+pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
+    let groups = pulsar_plugins::all_registered::<PluginEditorSettings>().map(|settings| {
+        let schema = settings.schema;
+        SettingsGroup {
+            origin: settings.origin,
+            id: settings.id,
+            schema: Arc::new(move || schema()),
+        }
+    });
+    sync_namespace(cfg, crate::editor::NS, groups, pulsar_plugins::origin_enabled)
+}
+
 /// A group whose saved values live under another owner path: the plugin took
 /// over a group an engine crate used to register (the Rust plugin's server
 /// group was `engine.pulsar_lsp/rust-analyzer`). `engine_state` moves the
@@ -210,6 +268,15 @@ pub fn sync_groups(
     groups: impl IntoIterator<Item = SettingsGroup>,
     enabled: impl Fn(&str) -> bool,
 ) -> SyncReport {
+    sync_namespace(cfg, NS, groups, enabled)
+}
+
+fn sync_namespace(
+    cfg: &ConfigManager,
+    namespace: &str,
+    groups: impl IntoIterator<Item = SettingsGroup>,
+    enabled: impl Fn(&str) -> bool,
+) -> SyncReport {
     let mut report = SyncReport::default();
     let mut seen = std::collections::HashSet::new();
     for group in groups {
@@ -220,14 +287,14 @@ pub fn sync_groups(
             );
             continue;
         }
-        let registered = cfg.owner_handle(NS, &owner).is_some();
+        let registered = cfg.owner_handle(namespace, &owner).is_some();
         match (enabled(group.origin), registered) {
-            (true, false) => match cfg.register(NS, &owner, (group.schema)()) {
+            (true, false) => match cfg.register(namespace, &owner, (group.schema)()) {
                 Ok(_) => report.registered.push(owner),
                 Err(error) => tracing::error!("plugin settings `{owner}`: {error}"),
             },
             (false, true) => {
-                cfg.unregister(NS, &owner);
+                cfg.unregister(namespace, &owner);
                 report.withdrawn.push(owner);
             }
             _ => {}
@@ -405,6 +472,14 @@ pub fn handle(origin: &'static str, id: &str) -> Option<PluginSettingsHandle> {
         .map(|owner| PluginSettingsHandle { owner })
 }
 
+/// [`handle`] for the editor settings `origin`/`id` contributes
+/// ([`PluginEditorSettings`]).
+pub fn editor_handle(origin: &'static str, id: &str) -> Option<PluginSettingsHandle> {
+    let cfg = MANAGER.get()?;
+    cfg.owner_handle(crate::editor::NS, &owner_of(origin, id))
+        .map(|owner| PluginSettingsHandle { owner })
+}
+
 impl PluginSettingsHandle {
     pub fn value(&self, key: &str) -> Option<ConfigValue> {
         self.owner.get(key).ok()
@@ -535,6 +610,22 @@ mod tests {
         handle.owner.set("verbose", true).unwrap();
         assert_eq!(heard.load(Ordering::Relaxed), 1);
         assert_eq!(handle.get_bool("verbose"), Some(true));
+    }
+
+    /// Editor groups live in the editor namespace under the plugin's owner
+    /// path, apart from the project's plugin settings, and follow the gate.
+    #[test]
+    fn editor_groups_register_in_the_editor_namespace() {
+        let cfg = ConfigManager::new();
+        let editor = crate::editor::NS;
+        let group = || [SettingsGroup::from(&MAIN)];
+        let report = sync_namespace(&cfg, editor, group(), |_| true);
+        assert_eq!(report.registered, ["engine.demo"]);
+        assert!(cfg.owner_handle(editor, "engine.demo").is_some());
+        assert!(cfg.owner_handle(NS, "engine.demo").is_none());
+        let report = sync_namespace(&cfg, editor, group(), |_| false);
+        assert_eq!(report.withdrawn, ["engine.demo"]);
+        assert!(cfg.owner_handle(editor, "engine.demo").is_none());
     }
 
     #[test]

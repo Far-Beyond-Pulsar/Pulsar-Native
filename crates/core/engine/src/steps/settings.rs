@@ -13,6 +13,9 @@ pub fn run(_ctx: &mut InitContext) -> Result<(), InitError> {
     engine_state::register_default_settings();
     let global_settings = engine_state::settings::GlobalSettings::new();
     global_settings.load_all();
+    // The linked plugins' editor settings, with their saved values (plugins
+    // loaded later join when a project activates).
+    global_settings.sync_plugin_settings();
 
     if !global_settings
         .has_saved_key("advanced", "allow_unsafe_process")

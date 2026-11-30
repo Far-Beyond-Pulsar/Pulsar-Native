@@ -258,6 +258,7 @@ fn commit(changes: Vec<Change>) {
 /// plugin set changes.
 pub fn activate(project: Option<&Path>) {
     pulsar_settings::plugin::sync(global_config());
+    crate::settings::GlobalSettings::new().sync_plugin_settings();
     let project_dir = project.map(project_root_of);
     if let Some(root) = &project_dir {
         apply_moves(

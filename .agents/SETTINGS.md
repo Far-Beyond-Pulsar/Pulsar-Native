@@ -12,12 +12,21 @@ under a namespace, an owner path and a key.
 
 | Namespace | What | Registered by | Saved in | Edited in |
 |---|---|---|---|---|
-| `editor` | the editor's own settings, for every project | core only: `pulsar_settings::editor` | the editor config dir (`GlobalSettings`) | **Editor Settings** |
+| `editor` | the editor's own settings, for every project | core (`pulsar_settings::editor`) and plugins (`pulsar_settings::plugin::PluginEditorSettings`) | the editor config dir (`GlobalSettings`) | **Editor Settings** |
 | `project` | the open project's settings | core (`pulsar_settings::project`: `graphics`, `streaming`, Helio's `rendering`) and plugins (`ProjectSettingsRegistration`, `SettingsGroupRegistration`) | `<project>/.pulsar` (`ProjectSettings`) | **Project Settings** |
 | `plugin` | a plugin's own groups | plugins: `pulsar_settings::plugin::PluginSettings`, and groups the host derives (`SettingsGroups`: every language server's) | `<project>/.pulsar/plugin/<owner>.toml`, only the keys the project overrides (`engine_state::plugin_settings`) | **Project Settings** |
 
-Plugins are project relative: there is no registration a plugin can use to add an
-`editor` setting. A renderer setting a plugin adds is a `helio_settings::Group` registered with
+A plugin's **editor** settings are a person's own preferences for its tools (the terminal's font, a
+snap distance), the same in every project; what a project decides stays a `project` or `plugin`
+setting, and a game never sees editor ones. Register them with `PluginEditorSettings` from the
+plugin's root `build` and read them with `pulsar_settings::plugin::editor_handle(origin, id)`;
+only a plugin's root package resolves to the plugin, so a sub-crate that reads them takes the
+root's origin (`skeletal_animation_editor::settings::registration`). They register behind the
+plugin gate under the owner `<plugin id>` and load their saved values as they register
+(`GlobalSettings::sync_plugin_settings`: at startup, when a project activates, and when Editor
+Settings opens), since a plugin can arrive or be enabled again after the startup load.
+
+A renderer setting a plugin adds is a `helio_settings::Group` registered with
 `SettingsGroupRegistration` (Helio owns every host setting's description, see the
 `helio-architecture` skill); a plugin's other project settings use `ProjectSettingsRegistration`
 (the materials' `texture_sampling`, the meshes' `virtual_geometry`) or `PluginSettings`.
@@ -34,6 +43,17 @@ Settings writes those defaults over the files.
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
 
+A setting a plugin's runtime reads (physics, audio, input, screen UI, motion capture) is a
+`project` one: `ProjectSettingsRegistration`, with the plugin's own module holding the schema,
+the typed config and its `from_config`. Each such module tests that the schema's defaults are
+the config's and that every key changes it. A reader that applies changes while running holds a
+`pulsar_settings::project::Watch` on its owner: it reports a change once (and the first time it
+is asked), so nothing reads the database every frame without one.
+
+A renderer config built from a plain `project` owner, not a settings group (the materials'
+`texture_sampling`), declares it with `rendering::RendererOwnerRegistration`: a change then
+rebuilds the render graph, as a group's change does.
+
 ## The windows
 
 `ui_settings` has two windows over one `SettingsScreen`:
@@ -44,7 +64,8 @@ the reader goes, the setting goes.
   Streaming), then a **Plugins** folder with one page per enabled plugin that has settings
   (its project owners and its `plugin` groups together).
 - **Editor Settings** (`EditorSettingsWindow`, `"EditorSettingsWindow"`; the app menu's Editor
-  Settings, the command palette): one page per `editor` owner.
+  Settings, the command palette): one page per engine `editor` owner, then a **Plugins** folder with
+  one page per plugin that has editor settings.
 
 The navigation tree is at most three levels deep: the Plugins folder, a plugin's page, the
 page's sections. A section is a schema `page` (the text after the last ` / `); a page with one

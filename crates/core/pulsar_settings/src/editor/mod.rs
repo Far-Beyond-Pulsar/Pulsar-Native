@@ -17,6 +17,9 @@ pub mod viewport;
 
 use pulsar_config::ConfigManager;
 
+/// The settings database namespace of every editor setting.
+pub const NS: &str = "editor";
+
 pub fn register_all(cfg: &'static ConfigManager) {
     source_control::register(cfg);
     appearance::register(cfg);
