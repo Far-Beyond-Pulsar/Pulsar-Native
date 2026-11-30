@@ -96,13 +96,9 @@ tempfile = { workspace = true }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }
-# The end-to-end generated-project check exports a class through the real generator.
+# The end-to-end generated-project check and the export drift probe
+# (src/export_probe.rs) export classes through the real generator.
 pulsar_script_codegen = { workspace = true }
-
-[build-dependencies]
-# `build.rs` generates the export probe actor (src/export_probe.rs).
-pulsar_script_codegen = { workspace = true }
-pulsar_script_vm = { workspace = true }
 
 [features]
 # Sampling heap profiler used as the global allocator, for leak hunting.

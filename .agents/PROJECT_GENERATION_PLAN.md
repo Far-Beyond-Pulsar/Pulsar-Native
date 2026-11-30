@@ -337,7 +337,7 @@ an editor task with its own span log (`.agents/EDITOR_TASKS.md`).
   `rust` (Q2), generated from `module.json` through `pulsar_script_codegen` at
   sync time. The Blueprint editor never writes Rust.
 
-The drift probe (`pulsar_game/build.rs`) stays: it is the fast compile check of
+The drift probe (`pulsar_game/src/export_probe.rs`, no longer a build script) stays: it is the fast compile check of
 the codegen against the real `NativeActor`.
 
 ### 2.7 Callers get facts, not guesses

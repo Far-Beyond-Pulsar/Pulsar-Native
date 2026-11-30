@@ -355,7 +355,9 @@ mod tests {
     }
 
     /// Frames of writes and readbacks through the pool and the ring read
-    /// every value back, newest first, from the ring's first buffers.
+    /// every value back they
+    /// copy, newest first, from the ring's first buffers. A frame the GPU has
+    /// not caught up with may find every slot in flight and copy nothing.
     #[test]
     fn readbacks_and_uploads_reuse_their_buffers() {
         let (device, queue) = gpu();
@@ -363,10 +365,13 @@ mod tests {
         let uploads = Uploads::new(&device);
         let mut ring = ReadbackRing::new("gpu objects test readback", 3);
         let mut read = Vec::new();
+        let mut newest_copied = None;
         for frame in 0..60u32 {
             let mut encoder = device.create_command_encoder(&Default::default());
             uploads.write(&mut encoder, &source, 0, bytemuck::cast_slice(&[frame; 4]));
-            ring.copy(&device, &mut encoder, &source, 16);
+            if ring.copy(&device, &mut encoder, &source, 16) {
+                newest_copied = Some(frame);
+            }
             uploads.finish();
             queue.submit([encoder.finish()]);
             uploads.recall();
@@ -379,12 +384,50 @@ mod tests {
         }
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
         read.extend(ring.read_latest(|bytes| bytemuck::cast_slice::<u8, u32>(bytes)[0]));
-        assert_eq!(read.last(), Some(&59), "the last frame's value: {read:?}");
+        assert_eq!(
+            read.last(),
+            newest_copied.as_ref(),
+            "the newest frame copied: {read:?}"
+        );
+        // Drained, every slot is free again: the next frame reads back.
+        let mut encoder = device.create_command_encoder(&Default::default());
+        uploads.write(&mut encoder, &source, 0, bytemuck::cast_slice(&[60u32; 4]));
+        assert!(ring.copy(&device, &mut encoder, &source, 16));
+        uploads.finish();
+        queue.submit([encoder.finish()]);
+        uploads.recall();
+        ring.after_submit();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        assert_eq!(
+            ring.read_latest(|bytes| bytemuck::cast_slice::<u8, u32>(bytes)[0]),
+            Some(60)
+        );
         assert!(
             read.windows(2).all(|w| w[0] < w[1]),
             "newest first, never stale: {read:?}"
         );
         assert!(ring.created() <= 3, "{} readback buffers", ring.created());
+    }
+
+    /// While every slot is in flight a copy records nothing, rather than
+    /// overwriting one or making another buffer.
+    #[test]
+    fn a_full_ring_refuses_further_copies() {
+        let (device, queue) = gpu();
+        let source = storage(&device, 16);
+        let mut ring = ReadbackRing::new("gpu objects test readback", 3);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for _ in 0..3 {
+            assert!(ring.copy(&device, &mut encoder, &source, 16));
+        }
+        assert!(!ring.copy(&device, &mut encoder, &source, 16));
+        queue.submit([encoder.finish()]);
+        ring.after_submit();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        assert!(ring.read_latest(|_| ()).is_some());
+        let mut encoder = device.create_command_encoder(&Default::default());
+        assert!(ring.copy(&device, &mut encoder, &source, 16));
+        assert_eq!(ring.created(), 3);
     }
 
     /// A bind group is rebuilt only when a bound buffer is replaced.

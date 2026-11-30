@@ -41,6 +41,38 @@ impl pulsar_plugins::Contribution for SettingsGroupRegistration {
 
 pulsar_plugins::registration!(SettingsGroupRegistration);
 
+/// A project settings owner, besides the settings groups, that a plugin's
+/// renderer config is built from (`RenderFeatureRegistration::configure`): a
+/// change of it rebuilds the render graph.
+pub struct RendererOwnerRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// The `project` owner.
+    pub owner: &'static str,
+}
+
+impl pulsar_plugins::Contribution for RendererOwnerRegistration {
+    const CATEGORY: &'static str = "settings.renderer_owner";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.owner.to_string()
+    }
+}
+
+pulsar_plugins::registration!(RendererOwnerRegistration);
+
+/// The owners every enabled plugin's [`RendererOwnerRegistration`] names.
+pub fn renderer_owners() -> Vec<&'static str> {
+    pulsar_plugins::registered::<RendererOwnerRegistration>()
+        .map(|registration| registration.owner)
+        .collect()
+}
+
 /// Every rendering settings group: Helio's, then the plugins'.
 pub fn groups() -> Vec<&'static helio_settings::Group> {
     helio_settings::GROUPS

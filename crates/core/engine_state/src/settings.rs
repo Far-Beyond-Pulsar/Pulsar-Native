@@ -7,12 +7,12 @@
 //!
 //! | Namespace | What | Registered by | Edited in |
 //! |---|---|---|---|
-//! | `"editor"` | the editor's own settings, for every project | core only (`pulsar_settings::editor`) | Editor Settings |
+//! | `"editor"` | the editor's own settings, for every project | core (`pulsar_settings::editor`) and plugins (`pulsar_settings::plugin::PluginEditorSettings`) | Editor Settings |
 //! | `"project"` | the open project's settings | core (`pulsar_settings::project`) and plugins (`ProjectSettingsRegistration`, `SettingsGroupRegistration`) | Project Settings |
 //! | `"plugin"` | a plugin's own groups, layered per project | plugins (`pulsar_settings::plugin::PluginSettings`) | Project Settings |
 //!
-//! Plugins are project relative: they register project and plugin settings
-//! only, never editor settings.
+//! A plugin's editor settings are a person's preferences for its tools; what a
+//! project decides stays a project or plugin setting.
 
 use std::{
     io::ErrorKind,
@@ -144,6 +144,26 @@ impl GlobalSettings {
             if let Some(handle) = global_config().owner_handle(&ns, &owner_path) {
                 let _ = self.store.load(&handle);
             }
+        }
+    }
+
+    /// Register the enabled plugins' editor settings (withdrawing disabled
+    /// ones') and load the saved values of those newly registered: plugins
+    /// can arrive, or be enabled again, after [`load_all`](Self::load_all).
+    pub fn sync_plugin_settings(&self) {
+        let report = pulsar_settings::plugin::sync_editor(global_config());
+        for owner in report.registered {
+            self.load_owner(&owner);
+        }
+    }
+
+    /// Load the persisted values of one editor owner.
+    fn load_owner(&self, owner: &str) {
+        let Some(handle) = global_config().owner_handle(NS_EDITOR, owner) else {
+            return;
+        };
+        if let Err(error) = self.store.load(&handle) {
+            tracing::debug!("editor settings `{owner}`: {error}");
         }
     }
 

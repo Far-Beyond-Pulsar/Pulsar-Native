@@ -107,7 +107,12 @@ pub struct TreeRow {
 /// Every page of a window, in display order (engine pages, then plugin pages).
 pub fn build_pages(kind: WindowKind) -> Vec<Page> {
     match kind {
-        WindowKind::Editor => owner_pages(NS_EDITOR, |_| true, "editor"),
+        WindowKind::Editor => {
+            let from_plugins = pulsar_settings::plugin::editor_owners();
+            let mut pages = owner_pages(NS_EDITOR, |owner| !from_plugins.contains(owner), "editor");
+            pages.extend(grouped_by_plugin(plugin_editor_owners(&from_plugins)));
+            pages
+        }
         WindowKind::Project => {
             let mut pages = vec![game_page()];
             pages.extend(owner_pages(
@@ -229,12 +234,32 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
     sections.into_iter().map(|(_, section)| section).collect()
 }
 
-/// One page per enabled plugin with settings: the project owners its
+/// A plugin page key to the `(namespace, owner)` groups on it.
+type PluginOwners = BTreeMap<String, Vec<(&'static str, String)>>;
+
+/// The registered `editor` owners among `from_plugins`, by the plugin each
+/// is filed under (the first segment of its owner path).
+fn plugin_editor_owners(from_plugins: &BTreeSet<String>) -> PluginOwners {
+    let mut by_plugin = PluginOwners::new();
+    for segments in global_config().list_owners(NS_EDITOR) {
+        let owner = segments.join("/");
+        if from_plugins.contains(&owner) {
+            if let Some(page) = segments.first() {
+                by_plugin
+                    .entry(page.clone())
+                    .or_default()
+                    .push((NS_EDITOR, owner));
+            }
+        }
+    }
+    by_plugin
+}
+
+/// One page per enabled plugin with project settings: the project owners its
 /// registrations added and its `plugin` namespace groups.
 fn plugin_pages() -> Vec<Page> {
     let cfg = global_config();
-    // plugin page key -> [(namespace, owner)]
-    let mut by_plugin: BTreeMap<String, Vec<(&'static str, String)>> = BTreeMap::new();
+    let mut by_plugin = PluginOwners::new();
     for owner in cfg.list_owners(NS_PROJECT) {
         let owner = owner.join("/");
         if let Some(origin) = pulsar_settings::project::owner_origin(&owner) {
@@ -252,7 +277,12 @@ fn plugin_pages() -> Vec<Page> {
                 .push((NS_PLUGIN, owner.join("/")));
         }
     }
+    grouped_by_plugin(by_plugin)
+}
 
+/// One page per plugin of `by_plugin` that has a setting to show.
+fn grouped_by_plugin(by_plugin: PluginOwners) -> Vec<Page> {
+    let cfg = global_config();
     let mut pages: Vec<Page> = by_plugin
         .into_iter()
         .filter_map(|(page_key, mut owners)| {

@@ -6,9 +6,9 @@
 //! them would surface only as E0053 inside user projects. The guard has three
 //! layers:
 //!
-//! 1. **Generated probe** ([`crate::export_probe`]): `build.rs` generates an
-//!    actor through the real generator and the test build compiles it
-//!    against the real trait, drives it through the real
+//! 1. **Generated probe** ([`crate::export_probe`]): the generator's
+//!    output is checked in (a test holds it to what the generator emits now);
+//!    the test build compiles it against the real trait, drives it through the real
 //!    [`crate::tick::TickLoop`], and asserts its signatures are
 //!    byte-identical to the constants below.
 //! 2. **Reference actor** ([`reference_actor`]): a hand-written twin of the
