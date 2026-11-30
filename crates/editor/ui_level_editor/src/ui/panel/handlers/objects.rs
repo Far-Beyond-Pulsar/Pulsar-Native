@@ -1,4 +1,5 @@
 use super::*;
+use crate::LevelEditorState;
 
 /// Undo, or with `redo` redo, the level's last edit, as the keys and the
 /// viewport's controller both do. Whether anything changed.
