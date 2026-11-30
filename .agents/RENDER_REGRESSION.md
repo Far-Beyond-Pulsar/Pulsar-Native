@@ -53,6 +53,15 @@ takes the lock on its own (`<script> <who> timeout <limit> <exe> ...`, run by Gi
 Windows' bash on Windows), so a full suite interleaves with other users of the GPU. On
 this kind of machine (one GPU shared by several sessions) always pass the lock.
 
+A gate or a bless also wants the machine's CPU to itself. The stored noise is a quiet
+machine's, and a case that captures young histories moves with the machine's timing:
+`gi_outdoor_default` (16 frames just after a look around) reads a lit `tile_max` of
+0.008-0.010 beside a build or four busy cores, against 0.001 alone and a tolerance of 0.004
+(GI's asynchronous read-backs land on other frames; rendering.md section 7, "On main's
+head"). Where sessions share a build lock, run the tool holding it: `<build lock script>
+<who> just render-regress run ...`. A failure of only that value on a busy machine is run
+again on a quiet one before it is judged; it is never a reason to bless.
+
 The exit code is 0 when every case passed, 1 when one failed, 2 when the tool itself
 failed. A run whose burst shows event frames (over 5% of the image changed at once:
 NVIDIA's lost G-buffer writes) is retaken once.
