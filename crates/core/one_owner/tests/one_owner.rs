@@ -57,7 +57,10 @@ fn source(path: &str, text: &str) -> Source {
     }
 }
 
-/// A planted copy of each kind is caught; the owner's own use is not.
+/// A planted copy of each kind is caught (a hash by its constants, whatever
+/// its name or spelling); the owner's own use is not, nor a function with
+/// only some of the constants or floats of their digits, nor a library a
+/// plugin vendors.
 #[test]
 fn a_planted_copy_is_caught() {
     let frame = "crates/renderer/helio/crates";
@@ -65,7 +68,8 @@ fn a_planted_copy_is_caught() {
         // The frame's camera snippet and its key.
         source(
             &format!("{frame}/helio-core/src/shader/prelude.wgsl"),
-            "struct Camera {\n    view: mat4x4<f32>,\n    proj: mat4x4<f32>,\n    view_proj: mat4x4<f32>,\n}\nconst MEDIA_NEAR: f32 = 0.5;\n",
+            "struct Camera {\n    view: mat4x4<f32>,\n    proj: mat4x4<f32>,\n    view_proj: mat4x4<f32>,\n}\nconst MEDIA_NEAR: f32 = 0.5;\n\
+             fn frame_hash(x: u32) -> u32 {\n    let s = x * 747796405u + 2891336453u;\n    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;\n    return (w >> 22u) ^ w;\n}\n",
         ),
         source(
             &format!("{frame}/helio-frame-api/src/color.rs"),
@@ -81,7 +85,15 @@ fn a_planted_copy_is_caught() {
             "plugins/vendor/fog/feature/shaders/fog.wgsl",
             "struct Camera { view: mat4x4<f32>, proj: mat4x4<f32>, view_proj: mat4x4<f32> }\n\
              struct FogView {\n    view: mat4x4<f32>,\n    proj: mat4x4<f32>,\n    view_proj: mat4x4<f32>,\n}\n\
-             const MEDIA_NEAR: f32 = 0.5;\nstruct FogOwn { a: u32, b: u32, c: u32 }\n",
+             const MEDIA_NEAR: f32 = 0.5;\nstruct FogOwn { a: u32, b: u32, c: u32 }\n\
+             fn fog_rng(v: u32) -> u32 {\n    var h = v * 0x2c9277b5u + 2891336453u;\n    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;\n    return (h >> 22u) ^ h;\n}\n\
+             fn fog_lcg(v: u32) -> u32 { return v * 747796405u + 2891336453u; }\n\
+             fn fog_blur(v: f32) -> f32 { return v * 747796405.0 + 2891336453.0 + 277803737.0; }\n",
+        ),
+        // A library the plugin vendors as its own workspace links no frame.
+        source(
+            "plugins/vendor/fog/vendor/baker/src/rng.wgsl",
+            "fn pcg(v: u32) -> u32 {\n    var h = v * 747796405u + 2891336453u;\n    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;\n    return (h >> 22u) ^ h;\n}\n",
         ),
         source(
             "plugins/vendor/fog/feature/src/lib.rs",
@@ -111,6 +123,7 @@ fn a_planted_copy_is_caught() {
         found,
         [
             "plugins/vendor/fog/feature/shaders/fog.wgsl | const MEDIA_NEAR",
+            "plugins/vendor/fog/feature/shaders/fog.wgsl | fn fog_rng",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | struct Camera",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | struct FogView",
             "plugins/vendor/fog/feature/src/lib.rs | \"pre_aa\"",
