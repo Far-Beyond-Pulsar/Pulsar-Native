@@ -239,6 +239,7 @@ members = [
     "plugins/vendor/lights/component",
     "plugins/vendor/lights/editor",
     "plugins/vendor/lights/examples",
+    "plugins/vendor/lights/tools/ltc_gen",
     # The installed plugins (Phase C step 2): every plugin under
     # plugins/vendor with a pulsar-plugin.toml, generated from those
     # descriptors. The editor links it; a project enables its plugins

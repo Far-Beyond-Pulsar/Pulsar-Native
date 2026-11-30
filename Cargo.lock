@@ -6230,8 +6230,11 @@ dependencies = [
  "glam 0.33.5",
  "helio-components",
  "helio-core",
+ "helio-frame-api",
  "helio-settings",
+ "lights_ltc_gen",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -9027,6 +9030,10 @@ dependencies = [
  "ui",
  "ui_level_editor",
 ]
+
+[[package]]
+name = "lights_ltc_gen"
+version = "0.1.0"
 
 [[package]]
 name = "lights_plugin"
