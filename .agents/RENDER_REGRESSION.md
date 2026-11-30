@@ -24,17 +24,24 @@ the cases belong to the plugins.
 
 ## Run it
 
-Build the executables first (the tool runs built executables, however the plugins are
-linked; it puts `<target>/<profile>/deps`, `<target>/<profile>` and the toolchain's
-`lib/rustlib/<host>/lib` on the library path itself):
+Build first (the tool runs built executables, however the plugins are linked; it puts
+`<target>/<profile>/deps`, `<target>/<profile>` and the toolchain's
+`lib/rustlib/<host>/lib` on the cases' library path itself):
 
 ```
-cargo run -p render_regress --release -- exes        # prints the cargo build the cases need
-<that cargo build>
+just render-regress-build [cases]
 just render-regress run --lock <gpu lock script> --who <name>
 ```
 
-(`just render-regress <args>` is `cargo run -p render_regress --release --locked -- <args>`.)
+`render-regress-build` is one cargo invocation for the tool, the cases' executables and the
+implementation libraries they load at run time (`scenedb_impl`, `profiling_impl`: the
+justfile's `impls`, `PLUGIN_SYSTEM.md`). The shared libraries are built once for a package
+selection, so a program built by another invocation (a plain `cargo run -p render_regress`)
+rebuilds them under the executables, which then do not start. The tool names the cases'
+executables, so the recipe builds it first and then runs the build `render_regress exes
+[cases]` prints: the cases' targets, the tool, the implementation libraries and the features
+this selection gives them (`plugin_builder::implementation_arguments`, the list's owner).
+`just render-regress <args>` runs the built tool.
 A run without names runs the gate cases; a case marked `gate = false` (the cathedral's two:
 their spread follows the machine's timing, rendering.md section 6) or `reference_only` (the
 path tracer's image) runs only when named. Name cases to run some (`run voxel_craft` runs

@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use engine_fs::virtual_fs;
+use plugin_builder::{cargo, mirrored_features, repo_root, FEATURE_PIN, IMPLEMENTATION_LIBRARIES};
 use pulsar_install_layout::{plugin_library_extension, InstallLayout, PluginRecord};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -58,16 +59,6 @@ const SHARED_LIBRARIES: &[&str] = &[
     "scenedb_api",
     "helio_dylib",
 ];
-
-/// The implementation libraries behind a shared library's public API (loaded by it at run time, linked by
-/// nothing). Built in the same invocation, and installed beside the shared libraries.
-const IMPLEMENTATION_LIBRARIES: &[&str] = &["scenedb_impl", "profiling_impl"];
-
-/// An implementation library's features mirror its API's, and it does not compile when they differ. Each entry:
-/// the implementation, its API, and the features it mirrors; the build enables on the implementation exactly the
-/// ones this package selection gives the API.
-const MIRRORED_FEATURES: &[(&str, &str, &[&str])] =
-    &[("scenedb_impl", "scenedb_api", &["reflection", "gpu", "telemetry"])];
 
 /// The `repo_url` of a record this tool installs: `local:<plugin id>`.
 const RECORD_PREFIX: &str = "local:";
@@ -122,10 +113,6 @@ fn parse_options() -> Result<Options> {
         }
     }
     Ok(options)
-}
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
 /// Every plugin under `plugins/vendor`, by its descriptor, in id order.
@@ -215,44 +202,6 @@ fn package_of(id: &str) -> &str {
     }
 }
 
-/// A cargo command run from the repository root.
-fn cargo() -> Command {
-    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    command.current_dir(repo_root());
-    command
-}
-
-/// The implementation features (`MIRRORED_FEATURES`) that give each implementation the set its API resolves to
-/// for this package selection, as `package/feature`.
-fn mirrored_features(selection: &[&str], features: &[String]) -> Result<Vec<String>> {
-    let mut command = cargo();
-    command.args(["tree", "--edges", "normal,build", "--prefix", "none", "--format", "{p}|{f}"]);
-    for package in selection {
-        command.args(["-p", package]);
-    }
-    if !features.is_empty() {
-        command.args(["--features", &features.join(",")]);
-    }
-    let output = command.stderr(Stdio::inherit()).output()?;
-    if !output.status.success() {
-        return Err("cargo tree could not resolve the libraries' features".into());
-    }
-    let tree = String::from_utf8(output.stdout)?;
-    let mut mirrored = Vec::new();
-    for (implementation, api, names) in MIRRORED_FEATURES {
-        let line = tree
-            .lines()
-            .find(|line| line.split(' ').next() == Some(api))
-            .ok_or_else(|| format!("{api} is not in the build"))?;
-        let resolved = line.rsplit('|').next().unwrap_or_default();
-        let resolved: Vec<&str> = resolved.trim_end_matches(" (*)").split(',').collect();
-        for name in names.iter().filter(|name| resolved.contains(name)) {
-            mirrored.push(format!("{implementation}/{name}"));
-        }
-    }
-    Ok(mirrored)
-}
-
 /// Builds the libraries (and the editor), reading cargo's artifact messages.
 fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
     let mut command = cargo();
@@ -267,7 +216,7 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
     selection.extend(SHARED_LIBRARIES);
     selection.extend(IMPLEMENTATION_LIBRARIES);
     // The pinned feature set of the shared libraries: part of every build, with or without the editor.
-    selection.push("pulsar_workspace_hack");
+    selection.push(FEATURE_PIN);
     selection.extend(plugins.iter().map(|plugin| plugin.root.as_str()));
     selection.extend(options.with.iter().map(String::as_str));
     for package in &selection {
@@ -277,7 +226,7 @@ fn build(plugins: &[&Plugin], options: &Options) -> Result<BuildOutput> {
         .iter()
         .map(|plugin| format!("{}/dll", plugin.root))
         .collect();
-    features.extend(mirrored_features(&selection, &features)?);
+    features.extend(mirrored_features(&selection, &features, false)?);
     if !features.is_empty() {
         command.args(["--features", &features.join(",")]);
     }

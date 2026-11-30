@@ -148,9 +148,18 @@ conformance:
 # The render regression suite (tools/render_regress, .agents/RENDER_REGRESSION.md): the cases the
 # plugins contribute (regression/cases.toml), each a GPU run of a built executable, judged against
 # stored references with tolerances from a measured noise floor; a report and exit 1 on a failure.
-# `just render-regress run [cases] --lock <gpu lock script>`, `bless <cases>`, `list`, `exes`.
+# `just render-regress-build [cases]` first, then `just render-regress run [cases] --lock <gpu lock script>`,
+# `bless <cases>`, `list`, `measure <dir>`.
+# The build is one cargo invocation for the tool, the cases' executables and the implementation libraries
+# they load (see `impls` above); the tool names the executables and the features that selection gives the
+# implementation libraries (`plugin_builder::implementation_arguments`), so it is built first and again with them.
+render-regress-build *cases:
+    cargo build --release --locked -p render_regress {{impls}} --features "{{impl_features}}"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; $build = & (Join-Path $target "release/render_regress.exe") exes {{cases}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Invoke-Expression $build; exit $LASTEXITCODE
+
+# Runs the built tool itself: `cargo run -p render_regress` selects fewer packages and rebuilds the shared
+# libraries under the cases' executables.
 render-regress *args:
-    cargo run -p render_regress --release --locked -- {{args}}
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/render_regress.exe") {{args}}; exit $LASTEXITCODE
 
 # Test a specific crate: just test-crate <name>
 test-crate name:

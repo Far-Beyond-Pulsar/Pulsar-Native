@@ -9,6 +9,7 @@ description = "The render regression suite: runs the cases the plugins contribut
 clap = { workspace = true }
 engine_fs = { workspace = true }
 image = { workspace = true }
+plugin_builder = { path = "../plugin_builder" }
 serde = { workspace = true }
 toml = { workspace = true }
 

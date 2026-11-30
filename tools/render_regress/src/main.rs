@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! render_regress list                      the cases
-//! render_regress exes [cases]              the cargo build their executables need
+//! render_regress exes [cases]              the one cargo build of the tool and their executables
 //! render_regress run [cases]               run, judge, report (exit 1 on a failure)
 //! render_regress bless [cases]             new references from --runs runs (3) of this build
 //! render_regress measure <dir>             a burst's temporal measures (shot_PP_*.png by pose)
@@ -48,7 +48,8 @@ struct Cli {
 enum Cmd {
     /// List the cases the plugins contribute.
     List,
-    /// Print the cargo build of the selected cases' executables.
+    /// Print the one cargo build of this tool, the selected cases'
+    /// executables and the implementation libraries they load.
     Exes { cases: Vec<String> },
     /// Run the selected cases (default: every case that is not a reference)
     /// and judge them against their stored values.
@@ -234,7 +235,7 @@ fn real_main() -> Result<i32> {
             Ok(0)
         }
         Cmd::Exes { cases } => {
-            println!("{}", build_command(&manifest::select(&all, &cases)?));
+            println!("{}", build_command(&manifest::select(&all, &cases)?)?);
             Ok(0)
         }
         Cmd::Measure { dir } => measure_dir(&dir),
@@ -248,8 +249,14 @@ fn real_main() -> Result<i32> {
     }
 }
 
-/// `cargo build` of the cases' executables, a package's targets together.
-fn build_command(cases: &[manifest::Found]) -> String {
+/// One `cargo build` of this tool, the cases' executables (a package's
+/// targets together) and the implementation libraries the workspace's
+/// programs load at run time, with the features this package selection gives
+/// them (`plugin_builder::implementation_arguments`). The shared libraries
+/// are built once for a selection, so programs that run together come from
+/// one build. `--lib` builds the implementation libraries, which no target
+/// here depends on.
+fn build_command(cases: &[manifest::Found]) -> Result<String> {
     let mut packages: Vec<(String, Vec<String>)> = Vec::new();
     for f in cases {
         let target = format!(
@@ -263,11 +270,19 @@ fn build_command(cases: &[manifest::Found]) -> String {
             None => packages.push((f.case.package.clone(), vec![target])),
         }
     }
-    let mut s = String::from("cargo build --release --locked");
+    let tool = env!("CARGO_PKG_NAME");
+    let mut selection = vec![tool];
+    selection.extend(packages.iter().map(|(package, _)| package.as_str()));
+    let examples = cases.iter().any(|f| f.case.example);
+    let implementation = plugin_builder::implementation_arguments(&selection, examples)?;
+    let mut s = format!(
+        "cargo build --release --locked -p {tool} --bin {tool} {} --lib",
+        implementation.join(" "),
+    );
     for (package, targets) in packages {
         s.push_str(&format!(" -p {package} {}", targets.join(" ")));
     }
-    s
+    Ok(s)
 }
 
 fn run_cases(

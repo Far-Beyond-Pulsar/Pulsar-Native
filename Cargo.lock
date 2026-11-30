@@ -15431,6 +15431,7 @@ dependencies = [
  "clap",
  "engine_fs",
  "image",
+ "plugin_builder",
  "serde",
  "toml 1.1.4+spec-1.1.0",
 ]
