@@ -1,0 +1,17 @@
+[package]
+name = "render_regress"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The render regression suite: runs the cases the plugins contribute (regression/cases.toml beside a pulsar-plugin.toml), measures them against stored references with tolerances from a measured noise floor, and writes a report. Run: just render-regress"
+
+[dependencies]
+clap = { workspace = true }
+engine_fs = { workspace = true }
+image = { workspace = true }
+plugin_builder = { path = "../plugin_builder" }
+serde = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

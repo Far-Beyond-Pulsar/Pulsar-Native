@@ -1,0 +1,213 @@
+//! The cases the plugins contribute: `regression/cases.toml` beside a plugin's
+//! `pulsar-plugin.toml`, found by walking `plugins/` (no plugin is named here).
+//! A case names an executable the workspace builds, its arguments and
+//! environment, where its frames land and the metrics taken from them; its
+//! stored reference is `regression/refs/<case>/` in the same plugin.
+
+use crate::Result;
+use engine_fs::virtual_fs;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The file a plugin lists its cases in, relative to its descriptor's folder.
+pub const CASES_FILE: &str = "regression/cases.toml";
+/// Where a plugin's stored references live, a folder a case.
+pub const REFS_DIR: &str = "regression/refs";
+
+#[derive(Deserialize)]
+struct CasesFile {
+    #[serde(default, rename = "case")]
+    cases: Vec<Case>,
+}
+
+/// One regression case, as a plugin's `cases.toml` declares it.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    pub name: String,
+    /// What the case guards: the faults it would catch.
+    pub guards: String,
+    /// The executable (a binary or an example of `package`), without suffix.
+    pub exe: String,
+    /// The package that builds it (for `render_regress exes`).
+    pub package: String,
+    /// Whether `exe` is an example (built into `<profile>/examples/`).
+    #[serde(default)]
+    pub example: bool,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Folders copied fresh into the run before it starts: `[from, to]`.
+    #[serde(default)]
+    pub fresh: Vec<[String; 2]>,
+    /// The run's limit in seconds (it is killed past it).
+    #[serde(default = "default_timeout")]
+    pub timeout_s: u64,
+    /// The runs a bless takes (the noise floor needs at least 3).
+    #[serde(default = "default_runs")]
+    pub runs: u32,
+    /// A reference other cases compare against (a path-traced image): run
+    /// only when named, and blessed without a noise floor.
+    #[serde(default)]
+    pub reference_only: bool,
+    /// Whether a run without names runs it (default true). A case whose
+    /// spread is not yet usable as a gate stays runnable by name, its
+    /// `guards` saying why.
+    #[serde(default = "default_gate")]
+    pub gate: bool,
+    #[serde(rename = "metric")]
+    pub metrics: Vec<Metric>,
+}
+
+fn default_timeout() -> u64 {
+    1800
+}
+
+fn default_gate() -> bool {
+    true
+}
+
+fn default_runs() -> u32 {
+    3
+}
+
+/// What a metric measures; each has one implementation (`metrics.rs`).
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricKind {
+    /// The frames' mean against the stored reference image.
+    Image,
+    /// The frames' mean against another case's stored image (a path tracer's).
+    PathTraced,
+    /// A burst's temporal measures: speckles, temporal deviation.
+    Temporal,
+    /// A number from the run's log (GPU times, frame statistics).
+    Log,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Metric {
+    #[serde(rename = "type")]
+    pub kind: MetricKind,
+    /// Its name in the stored values (and the stored image's file name).
+    #[serde(default)]
+    pub id: Option<String>,
+    /// The frames, relative to the run's folder (`*` in the file name).
+    #[serde(default)]
+    pub frames: Option<String>,
+    /// For `path_traced`: the case whose stored image is the reference.
+    #[serde(default)]
+    pub reference: Option<String>,
+    /// For `log`: the value is the number right after this text, on the
+    /// last line where one follows it.
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// For `log`: the value taken over the sum of these prefixes' numbers
+    /// (a share of a total).
+    #[serde(default)]
+    pub over: Vec<String>,
+    /// For `log`: this machine's numbers only (GPU times): reported with a
+    /// wide band, never failing.
+    #[serde(default)]
+    pub report_only: bool,
+    /// Bounds a value must keep whatever the reference (a designed gate,
+    /// such as the canopy's speckle gate): value name to its maximum.
+    #[serde(default)]
+    pub max: BTreeMap<String, f64>,
+}
+
+impl Metric {
+    pub fn id(&self) -> String {
+        self.id.clone().unwrap_or_else(|| match self.kind {
+            MetricKind::Image => "image".into(),
+            MetricKind::PathTraced => "path_traced".into(),
+            MetricKind::Temporal => "temporal".into(),
+            MetricKind::Log => "log".into(),
+        })
+    }
+}
+
+/// A case and the plugin folder that contributed it.
+#[derive(Clone)]
+pub struct Found {
+    pub case: Case,
+    pub plugin: PathBuf,
+}
+
+impl Found {
+    pub fn refs(&self) -> PathBuf {
+        self.plugin.join(REFS_DIR).join(&self.case.name)
+    }
+}
+
+/// Every case under `plugins/`: each folder holding a `pulsar-plugin.toml`
+/// and a `regression/cases.toml`, to four levels deep.
+pub fn discover(repo: &Path) -> Result<Vec<Found>> {
+    let mut found = Vec::new();
+    let mut folders = vec![(repo.join("plugins"), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        if virtual_fs::is_file(&folder.join("pulsar-plugin.toml")) {
+            let cases = folder.join(CASES_FILE);
+            if virtual_fs::is_file(&cases) {
+                let text = virtual_fs::read_to_string(&cases)?;
+                let file: CasesFile =
+                    toml::from_str(&text).map_err(|e| format!("{}: {e}", cases.display()))?;
+                found.extend(file.cases.into_iter().map(|case| Found {
+                    case,
+                    plugin: folder.clone(),
+                }));
+            }
+            continue;
+        }
+        if depth >= 4 {
+            continue;
+        }
+        let Ok(entries) = virtual_fs::list_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.into_iter().filter(|e| e.is_dir) {
+            if entry.name.starts_with('.') || entry.name == "target" {
+                continue;
+            }
+            folders.push((folder.join(&entry.name), depth + 1));
+        }
+    }
+    found.sort_by(|a, b| a.case.name.cmp(&b.case.name));
+    for pair in found.windows(2) {
+        if pair[0].case.name == pair[1].case.name {
+            return Err(format!("two cases are named {}", pair[0].case.name).into());
+        }
+    }
+    Ok(found)
+}
+
+/// The cases asked for by name (or prefix), or every gate case (not a
+/// reference, not `gate = false`) when none is named.
+pub fn select(all: &[Found], names: &[String]) -> Result<Vec<Found>> {
+    if names.is_empty() {
+        return Ok(all
+            .iter()
+            .filter(|f| f.case.gate && !f.case.reference_only)
+            .cloned()
+            .collect());
+    }
+    let mut picked = Vec::new();
+    for name in names {
+        let matches: Vec<&Found> = all
+            .iter()
+            .filter(|f| f.case.name == *name || f.case.name.starts_with(name.as_str()))
+            .collect();
+        if matches.is_empty() {
+            return Err(format!("no case named {name}").into());
+        }
+        for m in matches {
+            if !picked.iter().any(|p: &Found| p.case.name == m.case.name) {
+                picked.push(m.clone());
+            }
+        }
+    }
+    Ok(picked)
+}
