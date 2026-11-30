@@ -60,12 +60,28 @@ pub fn image(current: &Linear, reference: &Linear) -> Result<Vec<(&'static str, 
 /// channel over 1e-3), the ratio of the means (`ratio`) and the mean
 /// relative error (`mre`).
 pub fn path_traced(current: &Linear, reference: &Linear) -> Result<Vec<(&'static str, f64)>> {
+    path_traced_in(current, reference, None)
+}
+
+/// [`path_traced`] over the pixels `inside` holds (a region's mask, one
+/// flag a reduced pixel), or over every pixel.
+pub fn path_traced_in(
+    current: &Linear,
+    reference: &Linear,
+    inside: Option<&[bool]>,
+) -> Result<Vec<(&'static str, f64)>> {
     if current.width != reference.width || current.height != reference.height {
         return Err("the image and the path-traced reference differ in size".into());
     }
+    if inside.is_some_and(|m| m.len() != reference.rgb.len()) {
+        return Err("a region's mask and the path-traced reference differ in size".into());
+    }
     let value = |c: [f32; 3]| f64::from(c[0] + c[1] + c[2]) / 3.0;
     let (mut a, mut b, mut rel, mut n) = (0.0f64, 0.0f64, 0.0f64, 0u64);
-    for (x, r) in current.rgb.iter().zip(&reference.rgb) {
+    for (i, (x, r)) in current.rgb.iter().zip(&reference.rgb).enumerate() {
+        if inside.is_some_and(|m| !m[i]) {
+            continue;
+        }
         let (x, r) = (value(*x), value(*r));
         if r > 1e-3 {
             a += x;
@@ -75,9 +91,36 @@ pub fn path_traced(current: &Linear, reference: &Linear) -> Result<Vec<(&'static
         }
     }
     if n == 0 {
-        return Err("the path-traced reference has no lit pixels".into());
+        return Err("the path-traced reference has no lit pixels there".into());
     }
     Ok(vec![("ratio", a / b), ("mre", rel / n as f64)])
+}
+
+/// A region's mask from its mask image: the pixels whose `channel` (the
+/// largest, or one channel's excess over the other two: `Region`) is above
+/// `above` in linear light (or, `outside`, the others).
+pub fn region_mask(
+    mask: &Linear,
+    channel: Option<&str>,
+    above: f32,
+    outside: bool,
+) -> Result<Vec<bool>> {
+    let measure = |c: &[f32; 3]| -> Result<f32> {
+        let excess = |k: usize| c[k] - c[(k + 1) % 3].max(c[(k + 2) % 3]);
+        Ok(match channel.unwrap_or("max") {
+            "max" => c[0].max(c[1]).max(c[2]),
+            "r" => excess(0),
+            "g" => excess(1),
+            "b" => excess(2),
+            other => {
+                return Err(format!("a region's channel is max, r, g or b, not {other}").into())
+            }
+        })
+    };
+    mask.rgb
+        .iter()
+        .map(|c| Ok((measure(c)? > above) != outside))
+        .collect()
 }
 
 /// The temporal measures reported, not checked: means of the small,
@@ -276,6 +319,36 @@ mod tests {
 
     fn image_values(a: &Linear, b: &Linear) -> Vec<(&'static str, f64)> {
         image(a, b).expect("same size")
+    }
+
+    #[test]
+    fn a_region_measures_only_its_pixels() {
+        let image = |v: [f32; 4]| Linear {
+            width: 2,
+            height: 2,
+            rgb: v.iter().map(|x| [*x; 3]).collect(),
+        };
+        let reference = image([1.0, 1.0, 1.0, 1.0]);
+        let current = image([2.0, 2.0, 1.0, 1.0]);
+        let mask = region_mask(&image([0.0, 0.0, 0.5, 0.5]), None, 0.1, false).expect("max");
+        assert_eq!(mask, vec![false, false, true, true]);
+        let inside = path_traced_in(&current, &reference, Some(&mask)).expect("lit");
+        assert_eq!(inside, vec![("ratio", 1.0), ("mre", 0.0)]);
+        let outside = region_mask(&image([0.0, 0.0, 0.5, 0.5]), None, 0.1, true).expect("max");
+        let rest = path_traced_in(&current, &reference, Some(&outside)).expect("lit");
+        assert_eq!(rest, vec![("ratio", 2.0), ("mre", 1.0)]);
+    }
+
+    #[test]
+    fn a_channel_region_takes_its_excess_over_the_others() {
+        let mask = Linear {
+            width: 3,
+            height: 1,
+            rgb: vec![[0.1, 0.3, 0.1], [0.3, 0.3, 0.4], [0.0, 0.0, 0.0]],
+        };
+        let green = region_mask(&mask, Some("g"), 0.05, false).expect("g");
+        assert_eq!(green, vec![true, false, false]);
+        assert!(region_mask(&mask, Some("alpha"), 0.05, false).is_err());
     }
 
     #[test]

@@ -58,8 +58,8 @@ impl Outcome {
     }
 }
 
-/// The stored image a `path_traced` metric compares against: the
-/// referenced case's first image metric.
+/// The stored image a `path_traced` metric compares against (or a region's
+/// mask): the referenced case's first image metric.
 fn path_traced_reference(all: &[Found], name: &str) -> Result<PathBuf> {
     let found = all
         .iter()
@@ -123,6 +123,28 @@ pub fn measure(
                     let reference = frames::load_linear(&path_traced_reference(all, name)?)?;
                     for (value, v) in metrics::path_traced(&reduced, &reference)? {
                         m.values.push((format!("{id}.{value}"), v, false));
+                    }
+                    for region in &metric.regions {
+                        let mask = frames::load_linear(&path_traced_reference(all, &region.mask)?)?;
+                        let inside = metrics::region_mask(
+                            &mask,
+                            region.channel.as_deref(),
+                            region.above,
+                            region.outside,
+                        )?;
+                        let share = inside.iter().filter(|i| **i).count() as f64
+                            / inside.len().max(1) as f64;
+                        m.notes.push(format!(
+                            "{id}: region {} is {:.1}% of the image",
+                            region.name,
+                            100.0 * share
+                        ));
+                        for (value, v) in
+                            metrics::path_traced_in(&reduced, &reference, Some(&inside))?
+                        {
+                            m.values
+                                .push((format!("{id}.{}.{value}", region.name), v, false));
+                        }
                     }
                     m.path_traced.push((id, reduced));
                 } else {

@@ -117,6 +117,30 @@ pub struct Metric {
     /// such as the canopy's speckle gate): value name to its maximum.
     #[serde(default)]
     pub max: BTreeMap<String, f64>,
+    /// For `path_traced`: parts of the image measured on their own as well
+    /// (`<id>.<region>.ratio`, `<id>.<region>.mre`), each a mask another
+    /// case stores (a debug view of the same pose that marks them).
+    #[serde(default)]
+    pub regions: Vec<Region>,
+}
+
+/// A part of the image a `path_traced` metric also measures alone: the
+/// reduced pixels where the stored image of case `mask` (its first image
+/// metric, a reference case of the same view, such as a debug view that
+/// marks a kind of surface) is above `above` in linear light, or (`outside`)
+/// the others. `channel` says what is measured: `max` (default) the largest
+/// channel, `r`, `g` or `b` that channel's excess over the other two (a
+/// colour the mask view gives one kind of pixel and not another).
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    pub name: String,
+    pub mask: String,
+    pub above: f32,
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub outside: bool,
 }
 
 impl Metric {

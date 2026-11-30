@@ -8,7 +8,7 @@ the cases belong to the plugins.
 ## Where things are
 
 - **The cases:** each plugin's `regression/cases.toml`, beside its `pulsar-plugin.toml`
-  (today `plugins/vendor/gi` and `plugins/vendor/voxel`). A case names an executable the
+  (today `plugins/vendor/gi`, `lights`, `meshes` and `voxel`). A case names an executable the
   workspace builds (a bin or an example of a package), its arguments and environment
   (`{out}` the run's folder, `{cache}` a persistent working folder, `{repo}`, `{plugin}`),
   folders copied fresh before it runs, the frames it writes and the metrics taken from
@@ -115,3 +115,19 @@ Add a `[[case]]` to the plugin's `regression/cases.toml` (see the existing ones:
 says which fault it would catch), make its executable deterministic (a fixed frame step,
 the clock held or stepped by the frame, a fixed frame count), then bless it and check the
 noise column: a case whose noise is a large share of what a fault moves is not useful.
+A standalone example captures through Helio's `helio_capture::SurfaceCapture`
+(`HELIO_CAPTURE`, `_FRAME`, `_FRAMES`, `_EVERY`, `_TIMINGS`) and takes the reference path
+tracer's settings for a run through `helio_capture::reference_settings`
+(`HELIO_REFERENCE_MAX_DEPTH=1`: a direct-light reference for a lighting model's view 22).
+
+A `path_traced` metric can also measure parts of the image (`regions`): each region is a
+mask another case stores (a reference-only case capturing a debug view of the same pose that
+marks a kind of surface), the pixels above `above` in its largest channel or (`channel =
+"r" | "g" | "b"`) in that channel's excess over the others, or (`outside = true`) the rest;
+the values are `<id>.<region>.ratio` and `.mre`. `voxel_craft_pose0_direct` measures the
+canopy and the ground that way.
+
+`run <name>` runs every case whose name starts with it, references included: `run
+voxel_craft_pose0` also runs `voxel_craft_pose0_reference`, `_surfaces` and `_direct`. Name
+a family's variants so that one is not another's prefix where that matters
+(`lights_many_1k` and `lights_many_10k`, with references `lights_many_path_traced_1k`).

@@ -5162,6 +5162,7 @@ dependencies = [
  "helio",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -6101,6 +6102,17 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
+]
+
+[[package]]
+name = "helio-capture"
+version = "0.1.0"
+dependencies = [
+ "helio",
+ "helio-core",
+ "helio-pass-reference",
+ "image",
+ "wgpu",
 ]
 
 [[package]]
@@ -7493,9 +7505,11 @@ dependencies = [
 name = "helio-voxel-examples"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -8963,6 +8977,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-core",
  "helio-light-api",
  "helio-light-host",
@@ -8971,6 +8986,7 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-deferred-light",
  "helio-pass-forward-lit",
+ "helio-pass-reference",
  "image",
  "log",
  "pollster 0.4.0",
@@ -9612,6 +9628,7 @@ dependencies = [
  "helio-asset-compat",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-controls",
  "helio-core",
  "helio-feature-api",
@@ -9632,6 +9649,7 @@ dependencies = [
  "helio-pass-mesh-rays",
  "helio-pass-perf-overlay",
  "helio-pass-postprocess",
+ "helio-pass-reference",
  "helio-pass-sky",
  "helio-pass-transparent",
  "helio-pass-tsr",
