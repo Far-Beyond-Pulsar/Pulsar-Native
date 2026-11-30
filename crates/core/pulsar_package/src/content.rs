@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
-use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
+use pulsar_content::{
+    AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
+};
 
 use crate::{
     compile, cook, default_engine_assets, project_settings, PackageError, PackageOptions,
@@ -71,10 +73,40 @@ pub(crate) fn cook_content(
     // Cooked content names the game instance by its class id.
     settings.game_instance = game_instance;
     cook.add_project_settings(&mut settings, &startup);
+    cook.files.extend(engine_settings_files(project)?);
 
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
     cook.finish(registry_out, asset_bytes)
+}
+
+/// The settings saved from the editor's Project Settings
+/// ([`ENGINE_SETTINGS_DIR`]: the renderer's, its features'), content-relative,
+/// as the game loads them.
+fn engine_settings_files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
+    let failed = |rel: &str, e: &dyn std::fmt::Display| {
+        PackageError::Cook(format!("project settings {rel}: {e}"))
+    };
+    let mut files = Vec::new();
+    let mut dirs = vec![ENGINE_SETTINGS_DIR.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        let path = project.join(&dir);
+        if !virtual_fs::is_dir(&path) {
+            continue;
+        }
+        for entry in virtual_fs::list_dir(&path).map_err(|e| failed(&dir, &e))? {
+            let rel = format!("{dir}/{}", entry.name);
+            if entry.is_dir {
+                dirs.push(rel);
+            } else if entry.name.ends_with(".toml") {
+                let bytes =
+                    virtual_fs::read_file(&project.join(&rel)).map_err(|e| failed(&rel, &e))?;
+                files.push((rel, bytes));
+            }
+        }
+    }
+    files.sort_unstable();
+    Ok(files)
 }
 
 /// Compile the project's scripts; any error stops packaging, warnings go to
@@ -746,6 +778,37 @@ mod asset_dependency_tests {
     use super::*;
 
     static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn saved_project_settings_ship_and_nothing_else_of_dot_pulsar() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        assert!(engine_settings_files(project.path()).unwrap().is_empty());
+
+        let write = |rel: &str, text: &str| {
+            let path = project.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(".pulsar/project/voxels.toml", "sky_rays = 8");
+        write(".pulsar/project/group/nested.toml", "x = 1");
+        write(".pulsar/project/notes.txt", "no");
+        write(".pulsar/content.key", "secret");
+        write(".pulsar/plugin/rust.toml", "path = 'a'");
+
+        let files = engine_settings_files(project.path()).unwrap();
+        let names: Vec<&str> = files.iter().map(|(rel, _)| rel.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                ".pulsar/project/group/nested.toml",
+                ".pulsar/project/voxels.toml",
+            ]
+        );
+        assert_eq!(files[1].1, b"sky_rays = 8");
+    }
 
     #[test]
     fn dependency_walk_is_unbounded_iterative_and_cycle_safe() {
