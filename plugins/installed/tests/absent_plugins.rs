@@ -301,6 +301,11 @@ fn meshes_absent() {
                 "Shadow",
                 "IndirectDispatch",
                 "OcclusionCull",
+                // No emitter sampler: the frame's tree serves the lights'
+                // records alone.
+                "MeshEmitterRecords",
+                "MeshEmitterEvaluate",
+                "MeshEmitterDensity",
             ] {
                 assert!(!passes.contains(&name), "{preset}: {name} is in the graph");
             }
