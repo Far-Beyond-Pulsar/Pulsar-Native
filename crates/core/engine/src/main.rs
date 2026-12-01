@@ -306,9 +306,29 @@ fn prepare_process() {
 /// different instance with its own global state, so without this bridge the
 /// entire UI thread is invisible to the flamegraph.
 fn install_flamegraph_scope_hook() {
+    /// A window draw, which also ends a frame of the "Editor UI" stream.
+    struct UiFrame {
+        started: std::time::Instant,
+        _scope: profiling::ProfileScope,
+    }
+    impl Drop for UiFrame {
+        fn drop(&mut self) {
+            profiling::record_frame("Editor UI", self.started.elapsed().as_secs_f32() * 1000.0);
+        }
+    }
     gpui::render_stats::set_scope_hook(gpui::render_stats::ScopeHook {
         enabled: profiling::is_profiling_enabled,
-        begin: |name| Box::new(profiling::ProfileScope::new_static(name)),
+        begin: |name| {
+            let scope = profiling::ProfileScope::new_static(name);
+            if name == "wgpui: draw" {
+                Box::new(UiFrame {
+                    started: std::time::Instant::now(),
+                    _scope: scope,
+                })
+            } else {
+                Box::new(scope)
+            }
+        },
         begin_owned: |name| Box::new(profiling::ProfileScope::new(name)),
         record_elapsed: |name, elapsed| profiling::record_elapsed(name, elapsed),
     });

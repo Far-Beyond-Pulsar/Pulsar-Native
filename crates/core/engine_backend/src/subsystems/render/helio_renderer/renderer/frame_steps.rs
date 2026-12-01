@@ -126,6 +126,24 @@ impl HelioRenderer {
     ) -> PreparedFrame {
         let SurfaceSpec { width, height, .. } = req.surface;
         let crop = req.crop;
+        if let Some(view) = self.eye_view {
+            return inner.scene.prepare_frame(
+                &FrameView {
+                    eye: view.eye,
+                    coordinate_space: None,
+                    forward: view.forward,
+                    up: view.up,
+                    aspect: width as f32 / height.max(1) as f32,
+                    projection: FrameProjection::Eye {
+                        projection: view.projection,
+                        near: view.near,
+                        far: 10_000.0,
+                    },
+                    crop,
+                },
+                [width, height],
+            );
+        }
         let (forward, frame_up) = match self.active_view.axis_basis() {
             Some((forward, _, up)) => (forward, up),
             None => (self.cam.forward(), self.cam.frame_up()),
@@ -262,10 +280,12 @@ impl HelioRenderer {
                 self.camera_jitter_override
             });
             renderer.set_frame_clock_delta(if realtime { None } else { Some(0.0) });
+            let submitting = profiling::current_scope_id();
             match renderer.render(camera, req.view) {
                 Ok(()) => render_succeeded = true,
                 Err(e) => tracing::error!("Helio render error: {:?}", e),
             }
+            inner.scene.note_gpu_submit(submitting);
         }
         // The graph's own submission carries the frame. Only when Helio
         // submitted nothing (an error) fall back to an empty submit, which

@@ -1,11 +1,11 @@
-//! The one recorder: what the Flamegraph window's Record button and the
+//! The one recorder: what the profiler window's Record button and the
 //! `profile_start` / `profile_stop` MCP tools both drive.
 //!
-//! A recording is an [`InstrumentationCollector`] (this editor's own profiler
-//! queue, or another process through its shared-memory ring: a game launched by
-//! Build & Run, another editor) plus a SQLite file in the project's
-//! `.pulsar/profiling/flamegraph/` that receives every event when the recording
-//! stops (`profiling::database`). One recording runs at a time per editor
+//! A recording is a [`Collector`] (this editor's own profiler queue, or
+//! another process through its shared-memory ring: a game launched by Build &
+//! Run, another editor) streaming into a `.pprec` file in the project's
+//! `.pulsar/profiling/flamegraph/` as events arrive, so nothing is held in
+//! memory and nothing is lost to a cap. One recording runs at a time per editor
 //! (a target has one viewer, and the in-process profiler is one queue), so the
 //! state is one slot: whoever started it, the other can see and stop it.
 
@@ -16,7 +16,7 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use profiling::remote::{TargetConnection, TargetInfo};
 
-use crate::{InstrumentationCollector, TraceData};
+use crate::collector::{Collector, LiveStats, Options, Source};
 
 /// Who started the recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,16 +25,24 @@ pub enum Origin {
     Mcp,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BeginOptions {
+    /// Lift the target's frame-rate cap while recording.
+    pub uncap_frame_rate: bool,
+    /// Per-frame video memory: totals, owners and every allocation and free.
+    pub capture_memory: bool,
+}
+
 struct Active {
     id: u64,
-    collector: Arc<InstrumentationCollector>,
-    database: Option<(PathBuf, rusqlite::Connection)>,
+    collector: Arc<Collector>,
+    path: PathBuf,
     label: String,
     origin: Origin,
     started: Instant,
     pid: Option<u32>,
-    /// Stopped, its events being written: still the running recording until
-    /// the file is complete, so nobody reads it half written.
+    /// Stopped, its last chunks being written: still the running recording
+    /// until the file is complete, so nobody reads it half written.
     saving: bool,
 }
 
@@ -47,8 +55,8 @@ pub struct Started {
     /// Identifies this recording (for [`finish_if`]).
     pub id: u64,
     pub label: String,
-    /// The file the events are written to when it stops, if the project has one.
-    pub database: Option<PathBuf>,
+    /// The file being written.
+    pub path: PathBuf,
     pub remote: bool,
 }
 
@@ -56,10 +64,13 @@ pub struct Started {
 #[derive(Clone, Debug)]
 pub struct Finished {
     pub label: String,
-    pub database: Option<PathBuf>,
-    pub events: usize,
+    /// The finished file; `None` when writing it failed.
+    pub path: Option<PathBuf>,
+    pub events: u64,
+    /// Records known to be lost on the way.
+    pub lost: u64,
     pub seconds: f64,
-    /// Writing the events failed (the recording is lost).
+    /// Writing failed: the file holds only what reached the disk.
     pub save_error: Option<String>,
 }
 
@@ -70,11 +81,12 @@ pub struct Running {
     pub label: String,
     pub origin: Origin,
     pub seconds: f64,
-    pub database: Option<PathBuf>,
+    pub path: PathBuf,
     pub remote: bool,
     pub pid: Option<u32>,
     /// Stopped and being written to its file.
     pub saving: bool,
+    pub stats: LiveStats,
 }
 
 pub fn running() -> Option<Running> {
@@ -83,10 +95,11 @@ pub fn running() -> Option<Running> {
         label: a.label.clone(),
         origin: a.origin,
         seconds: a.started.elapsed().as_secs_f64(),
-        database: a.database.as_ref().map(|(p, _)| p.clone()),
+        path: a.path.clone(),
         remote: a.collector.is_remote(),
         pid: a.pid,
         saving: a.saving,
+        stats: a.collector.stats(),
     })
 }
 
@@ -94,65 +107,61 @@ pub fn running() -> Option<Running> {
 /// recording is already running or the target cannot be claimed.
 pub fn begin(
     target: Option<TargetInfo>,
-    uncap_frame_rate: bool,
+    options: BeginOptions,
     origin: Origin,
-    trace_data: Arc<TraceData>,
 ) -> Result<Started, String> {
     let mut slot = ACTIVE.lock();
     if let Some(active) = slot.as_ref() {
         return Err(format!(
             "a recording of {} is already running (started from {}, {:.0} s ago); stop it first",
             active.label,
-            if active.origin == Origin::Mcp { "MCP" } else { "the Flamegraph window" },
+            if active.origin == Origin::Mcp { "MCP" } else { "the Profiler window" },
             active.started.elapsed().as_secs_f64()
         ));
     }
-    tracing::trace!("[PROFILER] Starting instrumentation collector");
-    let (collector, label, pid) = match &target {
+    let (source, label, name, pid) = match &target {
         None => (
-            InstrumentationCollector::new(trace_data, 100),
+            Source::Local,
             "this editor".to_owned(),
+            "This editor".to_owned(),
             None,
         ),
         Some(target) => {
             let connection = TargetConnection::open(&target.path)
                 .map_err(|e| format!("cannot open {}: {e}", target.path.display()))?;
             (
-                InstrumentationCollector::remote(trace_data, 100, connection, uncap_frame_rate),
+                Source::Remote(connection),
                 format!("{} (pid {})", target.name, target.pid),
+                target.name.clone(),
                 Some(target.pid),
             )
         }
     };
-    collector.start()?;
-
-    let mut database = None;
-    if let Some(project) = engine_state::get_project_path() {
-        match profiling::database::ensure_profiling_dir(&project) {
-            Ok(dir) => {
-                let path = dir.join(profiling::database::generate_db_filename());
-                match profiling::database::create_database(&path) {
-                    Ok(conn) => {
-                        tracing::trace!("[PROFILER] Created database: {}", path.display());
-                        database = Some((path, conn));
-                    }
-                    Err(e) => tracing::error!("[PROFILER] Failed to create database: {e}"),
-                }
-            }
-            Err(e) => tracing::error!("[PROFILER] Failed to create profiling directory: {e}"),
-        }
-    }
+    let project = engine_state::get_project_path();
+    let path = crate::library::new_recording_path(project.as_deref())
+        .map_err(|e| format!("cannot create the recordings folder: {e}"))?;
+    let collector = Collector::start(
+        source,
+        &path,
+        Options {
+            uncap_frame_rate: options.uncap_frame_rate,
+            memory_capture: options.capture_memory,
+            process_name: name,
+            process_id: pid.unwrap_or_else(std::process::id),
+        },
+    )?;
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let started = Started {
         id,
         label: label.clone(),
-        database: database.as_ref().map(|(p, _)| p.clone()),
+        path: path.clone(),
         remote: collector.is_remote(),
     };
+    tracing::info!("profiler: recording {label} into {}", path.display());
     *slot = Some(Active {
         id,
         collector: Arc::new(collector),
-        database,
+        path,
         label,
         origin,
         started: Instant::now(),
@@ -171,9 +180,10 @@ pub fn finish_if(id: u64) -> Option<Finished> {
     finish().ok()
 }
 
-/// Stop the running recording and write its events to the project's database.
+/// Stop the running recording and complete its file. Waits for the recorder
+/// thread: call it off the UI thread.
 pub fn finish() -> Result<Finished, String> {
-    let (collector, database, label, started) = {
+    let (collector, path, label, started) = {
         let mut slot = ACTIVE.lock();
         let active = slot
             .as_mut()
@@ -182,46 +192,97 @@ pub fn finish() -> Result<Finished, String> {
         active.saving = true;
         (
             Arc::clone(&active.collector),
-            active.database.take(),
+            active.path.clone(),
             active.label.clone(),
             active.started,
         )
     };
-    collector.stop();
-    // Restore the normal frame-rate cap before anything slow (the save below).
+    // Restore the normal frame-rate cap before anything slow.
     profiling::set_uncap_frame_rate(false);
     gpui::render_stats::set_uncapped_presentation(false);
-
     let seconds = started.elapsed().as_secs_f64();
-    let mut events = 0;
-    let mut save_error = None;
-    let mut path = None;
-    if let Some((db_path, conn)) = &database {
-        let recorded = if collector.is_remote() {
-            collector.session_events()
-        } else {
-            profiling::get_all_events()
-        };
-        events = recorded.len();
-        match profiling::database::save_events(conn, &recorded) {
-            Ok(()) => {
-                tracing::trace!("[PROFILER] Saved {events} events to {}", db_path.display());
-                path = Some(db_path.clone());
-            }
-            Err(e) => {
-                tracing::error!("[PROFILER] Failed to save events to database: {e}");
-                save_error = Some(e.to_string());
-            }
-        }
-    }
+    let result = collector.finish();
     // Only now is the recording over: its file is complete.
     *ACTIVE.lock() = None;
-    tracing::trace!("[PROFILER] Instrumentation profiling stopped");
+    let (events, lost, path, save_error) = match result {
+        Ok(stats) => {
+            tracing::info!(
+                "profiler: saved {} events ({} lost) to {}",
+                stats.events,
+                stats.lost,
+                path.display()
+            );
+            (stats.events, stats.lost, Some(path), None)
+        }
+        Err(e) => {
+            tracing::error!("profiler: the recording could not be completed: {e}");
+            // What reached the disk still opens (recovered by its blocks).
+            let stats = collector.stats().written;
+            let kept = path.exists().then_some(path);
+            (stats.events, stats.lost, kept, Some(e))
+        }
+    };
     Ok(Finished {
         label,
-        database: path,
+        path,
         events,
+        lost,
         seconds,
         save_error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use profiling::remote::{self, TargetDescription};
+    use std::time::Duration;
+
+    /// A recording of another target through shared memory ends as a file
+    /// with its spans and frame stream.
+    #[test]
+    fn a_remote_target_is_recorded_to_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let publisher = remote::serve_in(
+            dir.path(),
+            TargetDescription {
+                kind: "game".into(),
+                name: "g".into(),
+                project: String::new(),
+            },
+            1 << 20,
+            remote::std_thread,
+        )
+        .unwrap();
+        let target = remote::list_targets_in(dir.path()).pop().expect("listed");
+        assert!(target.is_current_process());
+        let started = begin(Some(target), BeginOptions::default(), Origin::Mcp).unwrap();
+        assert!(started.remote);
+        assert!(begin(None, BeginOptions::default(), Origin::Window)
+            .unwrap_err()
+            .contains("already running"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while running().is_some_and(|r| r.stats.written.frames < 20) {
+            assert!(Instant::now() < deadline, "no frames arrived");
+            for _ in 0..4 {
+                {
+                    profiling::profile_scope!("remote_frame");
+                    profiling::profile_scope!("remote_work");
+                    std::hint::black_box((0..100u64).sum::<u64>());
+                }
+                profiling::record_frame("Game", 2.0);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let finished = finish().unwrap();
+        assert!(finished.save_error.is_none() && finished.events > 40);
+        assert!(running().is_none());
+        drop(publisher);
+        let recording =
+            profiling_store::Recording::open(finished.path.as_deref().unwrap()).unwrap();
+        assert!(!recording.recovered);
+        assert_eq!(recording.string(recording.streams[0].name), "Game");
+        assert!(recording.strings.iter().any(|s| &**s == "remote_work"));
+        let _ = std::fs::remove_file(finished.path.unwrap());
+    }
 }

@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VR Frame Profiler (mockup)</title>
+<style>
+:root{
+  --bg:#0a0a0a;--fg:#fafafa;--border:#262626;--muted-bg:#262626;--muted:#8a8a8a;
+  --secondary:#171717;--head:#171717cc;--primary:#fafafa;--primary-fg:#171717;
+  --list-active:#1e40af33;--list-active-border:#1d4ed8;
+  --good:#22c55e;--warn:#eab308;--bad:#ef4444;--radius:6px;
+  --s-record:#3987e5;--s-gpu:#d95926;--s-mirror:#199e70;--s-xr:#9085e9;--s-editor:#d55181;--s-lock:#c98500;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--fg);font:13px/1.35 "Inter","Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
+#app{display:flex;flex-direction:column;height:100%}
+.titlebar{height:34px;display:flex;align-items:center;gap:10px;padding:0 0 0 12px;border-bottom:1px solid var(--border);flex:none}
+.titlebar b{font-weight:600}
+.titlebar .sub{color:var(--muted)}
+.titlebar .win{margin-left:auto;display:flex}
+.titlebar .win span{width:44px;height:33px;display:grid;place-items:center;color:var(--muted)}
+.mock{border:1px dashed var(--warn);color:var(--warn);border-radius:var(--radius);padding:1px 8px;font-size:11px}
+.bar{display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);flex:none;flex-wrap:wrap}
+button{background:transparent;color:var(--fg);border:1px solid var(--border);border-radius:var(--radius);padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}
+button:hover{background:var(--secondary)}
+button.on{background:var(--muted-bg);border-color:#404040}
+button.primary{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+.sep{width:1px;height:18px;background:var(--border);margin:0 4px}
+.meta{margin-left:auto;color:var(--muted);font-size:12px;display:flex;gap:14px}
+.meta i{font-style:normal;color:var(--fg)}
+#stripwrap{height:100px;flex:none;position:relative;border-bottom:1px solid var(--border)}
+#strip{width:100%;height:100%;display:block;cursor:crosshair}
+.legend{display:flex;gap:14px;align-items:center;padding:4px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--border);flex:none;flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:5px}
+.sw{width:10px;height:10px;border-radius:2px;display:inline-block}
+.hatch{background:repeating-linear-gradient(45deg,#737373 0 2px,transparent 2px 5px);border:1px solid #525252}
+.main{flex:1;display:flex;min-height:0}
+.center{flex:1;display:flex;flex-direction:column;min-width:0}
+#lanes{flex:1;min-height:0;position:relative;overflow:hidden}
+#tl{width:100%;height:100%;display:block;cursor:grab}
+#tl.drag{cursor:grabbing}
+.split{width:5px;cursor:col-resize;border-left:1px solid var(--border);flex:none}
+.split:hover{background:var(--list-active-border)}
+#side{width:300px;flex:none;overflow-y:auto}
+.main:not(.picked) #side,.main:not(.picked) .split{display:none}
+.sec{border-bottom:1px solid var(--border);padding:8px 12px 10px}
+.sec h3{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+.sec h3 em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:400}
+.row{display:flex;justify-content:space-between;gap:8px;min-height:22px;align-items:center;font-size:12px}
+.row .l{color:var(--muted)}
+.row .r{font-variant-numeric:tabular-nums;text-align:right}
+.status{height:24px;flex:none;border-top:1px solid var(--border);display:flex;align-items:center;gap:16px;padding:0 12px;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden}
+#tip{position:fixed;pointer-events:none;background:#0f0f0f;border:1px solid #333;border-radius:var(--radius);padding:6px 9px;font-size:12px;display:none;z-index:10;max-width:320px;box-shadow:0 6px 18px #000a}
+#tip .m{color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="titlebar">
+    <b>VR Frame Profiler</b><span class="sub">session 2026-11-30 15:04:10 · Level viewport</span>
+    <span class="mock">MOCKUP · generated sample data, not a capture</span>
+    <div class="win"><span>&#8211;</span><span>&#9633;</span><span>&#10005;</span></div>
+  </div>
+
+  <div class="bar">
+    <button id="prev" title="Previous frame (Left arrow)">&#9664;</button>
+    <button id="next" title="Next frame (Right arrow)">&#9654;</button>
+    <button id="fit">Fit frame</button>
+    <span class="sep"></span>
+    <button id="tSync" class="on">Sync arrows</button>
+    <div class="meta"><span id="frameInfo"></span><span><i>120 Hz</i> · 8.33 ms</span></div>
+  </div>
+
+  <div id="stripwrap"><canvas id="strip"></canvas></div>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--s-record)"></i>CPU record</span>
+    <span><i class="sw" style="background:var(--s-gpu)"></i>GPU eyes</span>
+    <span><i class="sw" style="background:var(--s-mirror)"></i>Mirror</span>
+    <span><i class="sw" style="background:var(--s-xr)"></i>OpenXR call / runtime</span>
+    <span><i class="sw" style="background:var(--s-editor)"></i>Editor (UI, viewports)</span>
+    <span><i class="sw" style="background:var(--s-lock)"></i>Lock wait</span>
+    <span><i class="sw" style="background:#2b2b2b;border:1px solid #404040"></i>Idle wait</span>
+    <span><i class="sw hatch"></i>Estimated, not measured</span>
+    <span style="margin-left:auto">Frames: <i class="sw" style="background:var(--good)"></i>&#10003; on time <i class="sw" style="background:var(--warn)"></i>&#9650; 1 refresh missed <i class="sw" style="background:var(--bad)"></i>&#10005; 2+ missed</span>
+  </div>
+
+  <div class="main">
+    <div class="center">
+      <div id="lanes"><canvas id="tl"></canvas></div>
+    </div>
+    <div class="split" id="split"></div>
+    <div id="side">
+      <div class="sec" id="selSec"></div>
+    </div>
+  </div>
+  <div class="status"><span id="stSel"></span><span id="stView"></span><span style="margin-left:auto">Wheel: zoom · drag: pan · click a span: follow its dependencies · &#8592; &#8594;: frames · F: fit</span></div>
+</div>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const P = 1000/120;                       // ms per refresh
+const C = {record:'#3987e5',gpu:'#d95926',mirror:'#199e70',xr:'#9085e9',editor:'#d55181',lock:'#c98500',idle:'#2b2b2b',est:'#737373'};
+const ROW=26, GUT=170;
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const jit=(a,s)=>a+(rnd()-.5)*2*s;
+
+const LANES=[
+ {id:'g1',group:'Pulsar editor · CPU'},
+ {id:'hmd',name:'Headset thread',src:'Measured',rows:2},
+ {id:'rt',name:'Helio Runtimes',src:'Measured',rows:1},
+ {id:'ui',name:'UI thread',src:'Measured',rows:1},
+ {id:'g2',group:'GPU · RTX 4090'},
+ {id:'gq',name:'Graphics queue',src:'Measured',rows:2},
+ {id:'g3',group:'OpenXR runtime · other process'},
+ {id:'comp',name:'Compositor',src:'Runtime',rows:1},
+ {id:'g4',group:'Headset link',link:true},
+ {id:'enc',name:'Video encode',src:'Estimated',rows:1,link:true},
+ {id:'net',name:'USB / Wi-Fi transfer',src:'Estimated',rows:1,link:true},
+ {id:'dec',name:'Headset decode',src:'No data',rows:1,link:true},
+ {id:'disp',name:'Display refresh',src:'Runtime',rows:1,link:false},
+];
+
+/* ---------- sample session ---------- */
+const spans=[], arrows=[], frames=[]; let sid=0;
+function S(f,lane,row,t0,dur,name,kind,o={}){const s=Object.assign({id:sid++,f,lane,row,t0,t1:t0+dur,name,kind},o);spans.push(s);return s;}
+function A(a,b,label){arrows.push({a,b,label});}
+const PASSES=[['Shadow',1.9],['GBuffer',1.4],['MeshHitSurfaces gi_reflections',1.9],['GIReflectLight',1.2],['DenoiseRadiance',1.0],['Atmosphere',.7],['Other passes',1.3]];
+
+(function build(){
+  let t=0, prevEnd=null;
+  for(let i=0;i<180;i++){
+    const hitch = (i===47||i===118);
+    const heavy = hitch?2.3 : (i%23<4?1.18:1) * jit(.9,.08);
+    const start=t, list=spans.length;
+    const lock=hitch?jit(4.2,.5):jit(.2,.08);
+    const begin=jit(.12,.03), recL=jit(2.9,.35), recR=jit(2.7,.3), mir=jit(.35,.08), rel=jit(.08,.02), endc=jit(.09,.02);
+    let c=start;
+    const lk=S(i,'hmd',0,c,lock,'wait: drawing turn + submit gate','lock',{why:hitch?'Held by Helio Runtimes (pipeline rebuild)':'Shared with viewports and UI'}); c+=lock;
+    const bg=S(i,'hmd',0,c,begin,'xrBeginFrame','xr'); c+=begin;
+    const rl=S(i,'hmd',0,c,recL,'Record left eye','record'); c+=recL;
+    const subL=c;
+    const rr=S(i,'hmd',0,c,recR,'Record right eye','record'); c+=recR;
+    const subR=c;
+    const mr=S(i,'hmd',0,c,mir,'Record mirror','mirror'); c+=mir;
+    const rs=S(i,'hmd',0,c,rel,'xrReleaseSwapchainImage','xr'); c+=rel;
+    const en=S(i,'hmd',0,c,endc,'xrEndFrame','xr'); c+=endc;
+    S(i,'hmd',1,rl.t0+.1,recL*.55,'cull + encode passes','record',{sub:1});
+    S(i,'hmd',1,rr.t0+.1,recR*.55,'cull + encode passes','record',{sub:1});
+
+    let g=Math.max(subL+.15, prevEnd||0);
+    const eye=(label,from)=>{
+      const parts=PASSES.map(([n,d])=>[n,Math.max(.15,d*heavy*jit(1,.12))]);
+      const total=parts.reduce((a,p)=>a+p[1],0);
+      const e=S(i,'gq',0,from,total,'GPU '+label+' eye','gpu',{passes:parts});
+      let x=from; for(const [n,d] of parts){S(i,'gq',1,x,d,n,'gpu',{sub:1,eye:label});x+=d;}
+      return e;
+    };
+    const gl=eye('left',g);
+    const gr=eye('right',Math.max(gl.t1+.08,subR+.15));
+    const gm=S(i,'gq',0,gr.t1+.05,jit(.4,.1),'Mirror blit','mirror');
+    prevEnd=gm.t1;
+    A(rl,gl,'submit left'); A(rr,gr,'submit right');
+
+    // runtime picks the image up on the first refresh after the GPU finishes
+    const vsync=Math.ceil((gr.t1+1.6)/P)*P;
+    const compT=vsync-1.7;
+    const cp=S(i,'comp',0,compT,jit(1.25,.15),'Compose + timewarp','xr',{why:'Duration as the runtime reports it'});
+    A(gr,cp,'eye images ready');
+    const ec=S(i,'enc',0,cp.t1+.1,jit(3.1,.4),'Encode','xr',{est:1});
+    const nt=S(i,'net',0,ec.t0+1.4,jit(3.8,.9),'Transfer','editor',{est:1});
+    const dc=S(i,'dec',0,nt.t1+.1,2.6,'Decode (assumed)','mirror',{est:1});
+    A(cp,ec,'frame to encoder'); A(ec,nt,'bitstream'); A(nt,dc,'received');
+
+    // other editor work
+    const uiAt=start+jit(5,2.5);
+    const ui=S(i,'ui',0,uiAt,jit(1.1,.4),'UI layout + paint','editor');
+    S(i,'gq',0,Math.max(gm.t1+.05,ui.t1),jit(.5,.15),'UI submit','editor');
+    if(hitch) S(i,'rt',0,start-1.2,lock+1.25,'Rebuild render pipeline (holds the turn)','editor');
+    else if(i%4===0) S(i,'rt',0,subR+mir+.4,jit(1.3,.3),'Viewport mirror (33 ms pace)','mirror');
+    if(hitch) A(spans[spans.length-1],lk,'releases lock');
+
+    // next xrWaitFrame returns on a refresh boundary after the GPU is done
+    const end=Math.ceil((Math.max(c,gm.t1-4.6))/P)*P;
+    const wt=S(i,'hmd',0,c,Math.max(.05,end-c),'xrWaitFrame','idle',{why:'The runtime paces the next frame'});
+    A(gm,wt,'GPU caught up');
+    const dur=end-start, missed=Math.max(0,Math.round(dur/P)-1);
+    frames.push({i,start,end,dur,missed,cpu:en.t1-start-lock,lock,gpuL:gl.t1-gl.t0,gpuR:gr.t1-gr.t0,wait:wt.t1-wt.t0,photon:dc.t1+2.1-start,spans:spans.slice(list),gl,gr,lk});
+    t=end;
+  }
+  // display refreshes: new picture or the old one reprojected
+  const ready=frames.map(f=>({f,at:f.spans.find(s=>s.lane==='dec').t1})).sort((a,b)=>a.at-b.at);
+  let k=0;
+  for(let n=2;n*P<t+30;n++){
+    const at=n*P; let fresh=null;
+    while(k<ready.length&&ready[k].at<=at){fresh=ready[k++].f;}
+    S(fresh?fresh.i:-1,'disp',0,at+.15,P-.3,fresh?'Frame '+fresh.i+' shown':'reprojected',fresh?'fresh':'stale');
+  }
+})();
+
+/* ---------- state ---------- */
+let sel=40, selSpan=null, v0=0, v1=60, hover=null, hits=[], tab='waits';
+const show={sync:true,vs:true,est:true};
+const $=id=>document.getElementById(id);
+const tl=$('tl'), strip=$('strip');
+const ms=v=>v.toFixed(v<1?2:1)+' ms';
+const sev=f=>f.missed===0?['good','✓','on time']:f.missed===1?['warn','▲','1 refresh missed']:['bad','✕',f.missed+' refreshes missed'];
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();
+
+function fitCanvas(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=Math.max(1,r.width*d);c.height=Math.max(1,r.height*d);const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return [x,r.width,r.height];}
+function fitFrame(){const f=frames[sel];v0=f.start-P*.5;v1=Math.max(f.end,f.start+f.photon)+P*.5;}
+
+/* ---------- frame strip ---------- */
+const stripMax=45;
+function drawStrip(){
+  const [x,w,h]=fitCanvas(strip); x.clearRect(0,0,w,h);
+  const bw=(w-GUT)/frames.length, y=v=>h-4-(Math.min(v,stripMax)/stripMax)*(h-14);
+  x.font='11px Inter,Segoe UI,sans-serif';
+  x.fillStyle='#8a8a8a'; x.fillText('Frame time',12,18); x.fillText('last '+frames.length+' frames',12,34);
+  frames.forEach(f=>{const s=sev(f)[0];x.globalAlpha=f.i===sel?1:.75;x.fillStyle=cssv(s);const top=y(f.dur);x.fillRect(GUT+f.i*bw,top,Math.max(1,bw-1.5),h-4-top);});
+  x.globalAlpha=1;
+  for(const [v,l] of [[P,'8.3 ms · 120'],[2*P,'16.7 · 60'],[3*P,'25 · 40']]){
+    x.strokeStyle='#ffffff40';x.setLineDash([3,4]);x.beginPath();x.moveTo(GUT,y(v));x.lineTo(w,y(v));x.stroke();x.setLineDash([]);
+    x.fillStyle='#8a8a8a';x.textAlign='right';x.fillText(l,GUT-8,y(v)+4);x.textAlign='left';
+  }
+  const a=frames.findIndex(f=>f.end>v0); let b=frames.findIndex(f=>f.start>v1); if(b<0)b=frames.length;
+  x.fillStyle='hsla(205,90%,74%,.20)';x.strokeStyle='hsla(205,85%,70%,.6)';
+  x.fillRect(GUT+a*bw,1,(b-a)*bw,h-2);x.strokeRect(GUT+a*bw+.5,1.5,(b-a)*bw,h-3);
+  x.strokeStyle='#fafafa';x.strokeRect(GUT+sel*bw-.5,y(frames[sel].dur)-1.5,bw,h-2-y(frames[sel].dur));
+}
+
+/* ---------- lanes ---------- */
+function layout(){
+  let y=24; const m={};
+  const ls=LANES.filter(l=>show.est||!l.link);
+  for(const l of ls){ if(l.group){m[l.id]={l,y,h:20};y+=20;} else {const h=l.rows*ROW+10;m[l.id]={l,y,h};y+=h;} }
+  return {m,total:y,ls};
+}
+function hatch(x,color){const p=document.createElement('canvas');p.width=p.height=6;const g=p.getContext('2d');g.strokeStyle=color;g.lineWidth=1.6;g.beginPath();g.moveTo(-1,7);g.lineTo(7,-1);g.moveTo(-1,1);g.lineTo(1,-1);g.moveTo(5,7);g.lineTo(7,5);g.stroke();return x.createPattern(p,'repeat');}
+function related(s){const set=new Set([s.id]),links=[];
+  let grew=true;const up=[s.id],down=[s.id];
+  while(grew){grew=false;for(const a of arrows){if(a.a.f!==s.f&&a.b.f!==s.f)continue;
+    if(up.includes(a.b.id)&&!up.includes(a.a.id)){up.push(a.a.id);grew=true;}
+    if(down.includes(a.a.id)&&!down.includes(a.b.id)){down.push(a.b.id);grew=true;}}}
+  for(const a of arrows) if((up.includes(a.a.id)&&up.includes(a.b.id))||(down.includes(a.a.id)&&down.includes(a.b.id))) links.push(a);
+  [...up,...down].forEach(i=>set.add(i));return {set,links:new Set(links)};
+}
+
+function drawLanes(){
+  const [x,w,h]=fitCanvas(tl); x.clearRect(0,0,w,h);
+  const {m,total,ls}=layout();
+  const scale=Math.min(1,h/total); const Y=v=>v*scale;
+  const X=t=>GUT+(t-v0)/(v1-v0)*(w-GUT);
+  const T=v=>v*scale;
+  const rel=selSpan?related(selSpan):null;
+  const f=frames[sel]; hits=[];
+  x.font='11px Inter,Segoe UI,sans-serif'; x.textBaseline='middle';
+  // selected frame tint
+  x.fillStyle='#ffffff08';x.fillRect(Math.max(GUT,X(f.start)),0,Math.max(0,X(f.end)-Math.max(GUT,X(f.start))),h);
+  // ruler and refresh lines
+  x.save();x.beginPath();x.rect(GUT,0,w-GUT,h);x.clip();
+  const n0=Math.ceil(v0/P), n1=Math.floor(v1/P), every=Math.max(1,Math.ceil((n1-n0)/14));
+  for(let n=n0;n<=n1;n++){const px=X(n*P)+.5;
+    if(show.vs){x.strokeStyle='#ffffff1c';x.beginPath();x.moveTo(px,T(22));x.lineTo(px,h);x.stroke();}
+    if(n%every===0){x.fillStyle='#8a8a8a';x.fillText('+'+(n*P-f.start).toFixed(1),px+3,T(12));}
+  }
+  // frame boundaries and deadline
+  for(const [t,c,l] of [[f.start,'#fafafa','frame '+f.i+' starts'],[f.start+2*P,'#eab308','predicted display time'],[f.end,'#fafafa','next frame']]){
+    const px=X(t)+.5;x.strokeStyle=c;x.globalAlpha=.55;x.setLineDash(c==='#eab308'?[5,4]:[]);x.beginPath();x.moveTo(px,T(22));x.lineTo(px,h);x.stroke();x.setLineDash([]);x.globalAlpha=1;x.fillStyle=c;x.fillText(l,px+4,h-9);
+  }
+  // spans
+  const pos=new Map(), hp={};
+  for(const s of spans){
+    if(s.t1<v0||s.t0>v1||!m[s.lane])continue;
+    const L=m[s.lane], rx=X(s.t0), rw=Math.max(1.5,X(s.t1)-rx-1), ry=T(L.y+5+s.row*ROW), rh=T(ROW-3);
+    let col=C[s.kind]||C.idle;
+    x.globalAlpha=rel?(rel.set.has(s.id)?1:.22):(s.f===sel||s.f<0?1:.42);
+    x.beginPath();x.roundRect(rx,ry,rw,rh,Math.min(3,rw/2));
+    if(s.kind==='fresh'){x.fillStyle='#22c55e30';x.fill();x.strokeStyle='#22c55e';x.stroke();}
+    else if(s.kind==='stale'){x.fillStyle='#ef444422';x.fill();x.strokeStyle='#ef4444';x.setLineDash([3,3]);x.stroke();x.setLineDash([]);}
+    else if(s.est){x.fillStyle=col+'26';x.fill();x.fillStyle=hp[col]||(hp[col]=hatch(x,col+'99'));x.fill();x.strokeStyle=col;x.setLineDash([4,3]);x.stroke();x.setLineDash([]);}
+    else{x.fillStyle=s.sub?col+'66':col;x.fill();if(s.kind==='idle'){x.strokeStyle='#404040';x.stroke();}}
+    if(selSpan===s||hover===s){x.strokeStyle='#fafafa';x.lineWidth=1.5;x.stroke();x.lineWidth=1;}
+    if(rw>34){let label=s.kind==='stale'?'✕ reprojected':s.kind==='fresh'?'✓ '+s.name:s.name+'  '+ms(s.t1-s.t0);
+      if(x.measureText(label).width>rw-8)label=s.name;
+      x.save();x.beginPath();x.rect(rx,ry,rw,rh);x.clip();
+      x.fillStyle=(s.sub||s.est||s.kind==='idle'||s.kind==='fresh'||s.kind==='stale')?'#fafafa':'#0a0a0a';
+      x.fillText(label,Math.max(rx,GUT)+4,ry+rh/2+.5);x.restore();}
+    x.globalAlpha=1;
+    pos.set(s.id,{rx,rw,ry,rh});hits.push({s,rx,rw,ry,rh});
+  }
+  // sync arrows
+  if(show.sync){
+    for(const a of arrows){
+      const hot=rel?rel.links.has(a):(a.a.f===sel&&a.b.lane!=='hmd')||(a.b.f===sel&&a.a.lane==='rt');
+      if(!hot)continue;
+      const p=pos.get(a.a.id),q=pos.get(a.b.id);if(!p||!q)continue;
+      const back=a.b.lane==='hmd';
+      const sx=back?p.rx+p.rw:(a.a.lane==='hmd'?p.rx+p.rw:p.rx+p.rw-1), sy=p.ry+p.rh/2;
+      let ex=back?q.rx+q.rw-2:q.rx, ey=q.ry+q.rh/2;
+      if(back)ey=q.ry+q.rh;
+      const bow=Math.max(28,Math.min(90,Math.abs(ey-sy)*.45));
+      const c1=[sx+bow,sy], c2=back?[ex,ey+bow*.7]:[ex-bow,ey];
+      x.strokeStyle=x.fillStyle=a.a.lane==='rt'?'#eab308':'#e5e5e5';x.lineWidth=1.4;x.globalAlpha=a.b.lane==='enc'||a.b.lane==='net'||a.b.lane==='dec'?.55:.9;
+      x.beginPath();x.moveTo(sx,sy);x.bezierCurveTo(...c1,...c2,ex,ey);x.stroke();
+      const an=Math.atan2(ey-c2[1],ex-c2[0]);
+      x.beginPath();x.moveTo(ex,ey);x.lineTo(ex-9*Math.cos(an-.36),ey-9*Math.sin(an-.36));x.lineTo(ex-9*Math.cos(an+.36),ey-9*Math.sin(an+.36));x.fill();
+      x.beginPath();x.arc(sx,sy,2.5,0,7);x.fill();
+      if(rel){x.globalAlpha=1;const tx=(sx+ex)/2,ty=(sy+ey)/2,tw=x.measureText(a.label).width+10;x.fillStyle='#0a0a0ae6';x.fillRect(tx-tw/2,ty-8,tw,16);x.fillStyle='#fafafa';x.fillText(a.label,tx-tw/2+5,ty+.5);}
+      x.globalAlpha=1;x.lineWidth=1;
+    }
+  }
+  x.restore();
+  // gutter
+  x.fillStyle='#0a0a0a';x.fillRect(0,0,GUT,h);
+  x.fillStyle='#8a8a8a';x.fillText('ms from frame '+f.i,12,T(12));
+  for(const l of ls){const L=m[l.id];
+    if(l.group){x.fillStyle='#171717';x.fillRect(0,T(L.y),w,T(L.h));x.fillStyle='#a3a3a3';x.font='600 11px Inter,Segoe UI,sans-serif';x.fillText(l.group,12,T(L.y+10));x.font='11px Inter,Segoe UI,sans-serif';}
+    else{const tall=T(L.h)>=30;x.fillStyle='#fafafa';x.fillText(l.name,12,T(L.y+(tall?12:L.h/2)));
+      if(tall){x.fillStyle=l.src==='Measured'?'#22c55e':l.src==='Runtime'?'#9085e9':l.src==='Estimated'?'#eab308':'#8a8a8a';
+        x.fillText({Measured:'● measured by Pulsar',Runtime:'◆ reported by runtime',Estimated:'◌ estimated','No data':'○ no data (assumed)'}[l.src],12,T(L.y+26));}
+      x.strokeStyle='#262626';x.beginPath();x.moveTo(0,T(L.y+L.h)+.5);x.lineTo(w,T(L.y+L.h)+.5);x.stroke();}
+  }
+  x.strokeStyle='#262626';x.beginPath();x.moveTo(GUT+.5,0);x.lineTo(GUT+.5,h);x.stroke();
+}
+
+/* ---------- panels ---------- */
+const row=(l,r)=>`<div class="row"><span class="l">${l}</span><span class="r">${r}</span></div>`;
+const laneName=id=>(LANES.find(l=>l.id===id)||{}).name;
+function side(){
+  const f=frames[sel];
+  if(selSpan){const s=selSpan, up=arrows.filter(a=>a.b===s), dn=arrows.filter(a=>a.a===s), l=LANES.find(q=>q.id===s.lane);
+    $('selSec').innerHTML=`<h3>Selected span <span class="badge">${l.src}</span></h3><div style="font-weight:600;margin-bottom:4px">${s.name}</div>`
+    +row('Lane',l.name)+row('Frame',s.f<0?'none new':s.f)+row('Starts','+'+ms(s.t0-f.start))+row('Duration',ms(s.t1-s.t0))+row('Of an 8.3 ms refresh',((s.t1-s.t0)/P*100).toFixed(0)+'%')
+    +(s.why?row('Note',s.why):'')
+    +up.map(a=>row('Waited on',`${laneName(a.a.lane)} · gap ${ms(Math.max(0,s.t0-a.a.t1))}`)).join('')
+    +dn.map(a=>row('Unblocks',`${a.b.name}`)).join('')
+    +(s.passes?s.passes.map(p=>row(p[0],ms(p[1]))).join(''):'');
+  }
+
+  $('stSel').textContent=`Frame ${sel} of ${frames.length-1} · ${ms(f.dur)} · ${sev(f)[2]}`;
+}
+function render(){document.querySelector('.main').classList.toggle('picked',!!selSpan);$('frameInfo').innerHTML=`Frame ${sel} · <i>${ms(frames[sel].dur)}</i> <span style="color:var(--${sev(frames[sel])[0]})">${sev(frames[sel])[1]}</span> ${sev(frames[sel])[2]}`;drawStrip();drawLanes();side();$('stView').textContent=`View ${(v1-v0).toFixed(1)} ms`;}
+function pick(i){sel=Math.max(0,Math.min(frames.length-1,i));selSpan=null;fitFrame();render();}
+
+/* ---------- input ---------- */
+const tip=$('tip');
+function tipAt(e,html){tip.innerHTML=html;tip.style.display='block';tip.style.left=Math.min(innerWidth-tip.offsetWidth-8,e.clientX+14)+'px';tip.style.top=Math.min(innerHeight-tip.offsetHeight-8,e.clientY+14)+'px';}
+let drag=null;
+tl.addEventListener('mousedown',e=>{drag={x:e.clientX,v0,v1,moved:false};});
+addEventListener('mouseup',e=>{if(drag&&!drag.moved&&e.target===tl){selSpan=hover;if(selSpan&&selSpan.f>=0&&selSpan.lane!=='disp'&&selSpan.lane!=='rt')sel=selSpan.f;render();}drag=null;sDrag=false;split=false;tl.classList.remove('drag');});
+tl.addEventListener('mousemove',e=>{
+  const r=tl.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  if(drag){const dx=e.clientX-drag.x;if(Math.abs(dx)>3)drag.moved=true;if(drag.moved){const d=-dx/(r.width-GUT)*(drag.v1-drag.v0);v0=drag.v0+d;v1=drag.v1+d;tl.classList.add('drag');tip.style.display='none';drawLanes();drawStrip();return;}}
+  let h=null;if(mx>GUT)for(const q of hits)if(mx>=q.rx&&mx<=q.rx+Math.max(q.rw,3)&&my>=q.ry&&my<=q.ry+q.rh)h=q.s;
+  if(h!==hover){hover=h;drawLanes();}
+  if(h)tipAt(e,`<b>${h.name}</b><br>${ms(h.t1-h.t0)} <span class="m">· ${laneName(h.lane)}${h.f>=0?' · frame '+h.f:''}</span><br><span class="m">${LANES.find(l=>l.id===h.lane).src}${h.why?' · '+h.why:''}</span>`);else tip.style.display='none';
+});
+tl.addEventListener('mouseleave',()=>{hover=null;tip.style.display='none';drawLanes();});
+tl.addEventListener('wheel',e=>{e.preventDefault();const r=tl.getBoundingClientRect(),q=Math.max(0,(e.clientX-r.left-GUT)/(r.width-GUT));zoom(Math.exp(e.deltaY*.0015),q);},{passive:false});
+function zoom(k,q=.5){const at=v0+(v1-v0)*q,span=Math.max(4,Math.min(250,(v1-v0)*k));v0=at-span*q;v1=v0+span;drawLanes();drawStrip();$('stView').textContent=`View ${span.toFixed(1)} ms`;}
+let sDrag=false;
+const stripFrame=e=>{const r=strip.getBoundingClientRect();return Math.floor((e.clientX-r.left-GUT)/((r.width-GUT)/frames.length));};
+strip.addEventListener('mousedown',e=>{const i=stripFrame(e);if(i>=0){sDrag=true;pick(i);}});
+strip.addEventListener('mousemove',e=>{const i=stripFrame(e),f=frames[i];if(sDrag&&f)pick(i);if(f){const s=sev(f);tipAt(e,`<b>Frame ${i}</b><br>${ms(f.dur)} <span style="color:var(--${s[0]})">${s[1]}</span> ${s[2]}<br><span class="m">GPU ${ms(f.gpuL+f.gpuR)} · CPU ${ms(f.cpu)} · lock ${ms(f.lock)}</span>`);}else tip.style.display='none';});
+strip.addEventListener('mouseleave',()=>tip.style.display='none');
+let split=false;$('split').addEventListener('mousedown',()=>split=true);
+addEventListener('mousemove',e=>{if(split){$('side').style.width=Math.max(260,Math.min(620,innerWidth-e.clientX-3))+'px';render();}});
+$('prev').onclick=()=>pick(sel-1);$('next').onclick=()=>pick(sel+1);
+$('fit').onclick=()=>{fitFrame();render();};
+$('tSync').onclick=e=>{show.sync=!show.sync;e.target.classList.toggle('on',show.sync);render();};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft')pick(sel-1);if(e.key==='ArrowRight')pick(sel+1);if(e.key==='f'){fitFrame();render();}if(e.key==='Escape'){selSpan=null;render();}});
+addEventListener('resize',render);
+pick(40);
+</script>
+</body>
+</html>

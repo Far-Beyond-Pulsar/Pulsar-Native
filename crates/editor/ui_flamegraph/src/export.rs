@@ -1,9 +1,12 @@
-//! Exporting a session: the statistics table as CSV, the whole trace as a
-//! Chrome trace (`chrome://tracing`, Perfetto, Speedscope all open it).
+//! Exporting a recording: the function statistics as CSV, the whole trace as
+//! a Chrome trace (`chrome://tracing`, Perfetto, Speedscope all open it).
+//! Both stream from the recording, so any size exports in bounded memory.
 
-use crate::analysis::{aggregate, compute_self_times, FunctionStats};
-use crate::trace_data::TraceFrame;
-use std::fmt::Write as _;
+use std::collections::BTreeMap;
+use std::io::{self, BufWriter, Write};
+use std::path::Path;
+
+use profiling_store::{NameAgg, Progress, Recording};
 
 fn csv_field(text: &str) -> String {
     if text.contains([',', '"', '\n', '\r']) {
@@ -17,31 +20,41 @@ fn ms(ns: u64) -> String {
     format!("{:.6}", ns as f64 / 1_000_000.0)
 }
 
-/// The statistics table, sorted by total time, as CSV.
-pub fn stats_csv(frame: &TraceFrame) -> String {
-    let self_ns = compute_self_times(frame);
-    let mut stats: Vec<FunctionStats> = aggregate(frame, &self_ns);
-    stats.sort_by(|a, b| {
-        b.total_ns
-            .cmp(&a.total_ns)
-            .then_with(|| a.name.cmp(&b.name))
-    });
-
-    let mut out = String::from("Function,Calls,Total (ms),Self (ms),Avg (ms),Min (ms),Max (ms)\n");
-    for stat in &stats {
-        let _ = writeln!(
-            out,
-            "{},{},{},{},{},{},{}",
-            csv_field(&stat.name),
-            stat.calls,
-            ms(stat.total_ns),
-            ms(stat.self_ns),
-            ms(stat.avg_ns()),
-            ms(stat.min_ns),
-            ms(stat.max_ns),
-        );
+/// The statistics table by name (over every lane), sorted by total time.
+pub fn stats_csv(recording: &Recording) -> io::Result<String> {
+    let totals = recording
+        .aggregate(0, u64::MAX, &Progress::default(), |_| true)?
+        .unwrap_or_default();
+    let mut by_name: BTreeMap<&str, NameAgg> = BTreeMap::new();
+    for t in &totals {
+        by_name
+            .entry(recording.string(t.agg.name))
+            .or_insert_with(|| NameAgg {
+                name: t.agg.name,
+                ..Default::default()
+            })
+            .merge(&t.agg);
     }
-    out
+    let mut rows: Vec<(&str, NameAgg)> = by_name.into_iter().collect();
+    rows.sort_by(|a, b| b.1.total_ns.cmp(&a.1.total_ns).then_with(|| a.0.cmp(b.0)));
+    let mut out = String::from("Function,Calls,Total (ms),Self (ms),Avg (ms),Min (ms),Max (ms)\n");
+    for (name, a) in rows {
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{}\n",
+            csv_field(name),
+            a.calls,
+            ms(a.total_ns),
+            ms(a.self_ns),
+            ms(a.total_ns / a.calls.max(1)),
+            ms(a.min_ns),
+            ms(a.max_ns),
+        ));
+    }
+    Ok(out)
+}
+
+pub fn write_stats_csv(recording: &Recording, path: &Path) -> io::Result<()> {
+    std::fs::write(path, stats_csv(recording)?)
 }
 
 fn json_string(text: &str) -> String {
@@ -49,91 +62,131 @@ fn json_string(text: &str) -> String {
 }
 
 /// The trace in Chrome's trace event format: one complete ("X") event per
-/// span, timestamps in microseconds from the start of the session, one track
-/// per thread, plus thread names and frame markers.
-pub fn chrome_trace(frame: &TraceFrame) -> String {
-    let mut out = String::with_capacity(frame.spans.len() * 96 + 256);
-    out.push_str("{\"displayTimeUnit\":\"ms\",\"traceEvents\":[");
+/// span, timestamps in microseconds from the start of the recording, one
+/// track per lane, thread names, frame markers and lost-data instants.
+pub fn chrome_trace(recording: &Recording, out: &mut impl Write) -> io::Result<()> {
+    out.write_all(b"{\"displayTimeUnit\":\"ms\",\"traceEvents\":[")?;
     let mut first = true;
-    let mut separator = |out: &mut String| {
+    let mut separator = |out: &mut dyn Write| -> io::Result<()> {
         if first {
             first = false;
+            Ok(())
         } else {
-            out.push(',');
+            out.write_all(b",")
         }
     };
-
-    let mut threads: Vec<_> = frame.threads.values().collect();
-    threads.sort_by_key(|thread| thread.id);
-    for thread in threads {
-        separator(&mut out);
-        let _ = write!(
+    // Trace viewers number threads; lanes are numbered here, so two logical
+    // tracks of one thread stay apart.
+    for (id, lane) in recording.lanes.iter().enumerate() {
+        separator(out)?;
+        write!(
             out,
-            "{{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":{},\"args\":{{\"name\":{}}}}}",
-            thread.id,
-            json_string(&thread.name)
-        );
+            "{{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":{},\"tid\":{},\"args\":{{\"name\":{}}}}}",
+            lane.process_id,
+            id,
+            json_string(&crate::view::layout::lane_title(recording, id as u32))
+        )?;
     }
-
-    let origin = frame.min_time_ns;
-    let micros = |ns: u64| ns as f64 / 1000.0;
-    for span in &frame.spans {
-        separator(&mut out);
-        let _ = write!(
+    let origin = recording.totals.t_min;
+    let micros = |ns: u64| ns.saturating_sub(origin) as f64 / 1000.0;
+    let mut failed = None;
+    recording.for_each_span(0, u64::MAX, &Progress::default(), |_| true, |track, chunk, r| {
+        if failed.is_some() {
+            return;
+        }
+        let lane = recording.tracks[track as usize].lane;
+        let result = separator(out).and_then(|()| {
+            write!(
+                out,
+                "{{\"name\":{},\"cat\":\"span\",\"ph\":\"X\",\"ts\":{:.3},\"dur\":{:.3},\"pid\":{},\"tid\":{},\
+                 \"args\":{{\"id\":{},\"parent\":{},\"location\":{},\"metadata\":{}}}}}",
+                json_string(recording.string(r.name)),
+                micros(r.start_ns),
+                r.duration_ns as f64 / 1000.0,
+                recording.lanes[lane as usize].process_id,
+                lane,
+                r.scope_id,
+                r.parent_scope_id,
+                json_string(recording.string(r.location)),
+                json_string(chunk.metadata_of(r).unwrap_or("")),
+            )
+        });
+        if let Err(e) = result {
+            failed = Some(e);
+        }
+    })?;
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    for stream in &recording.streams {
+        let name = recording.string(stream.name);
+        for (index, frame) in stream.frames.iter().enumerate() {
+            separator(out)?;
+            write!(
+                out,
+                "{{\"name\":{},\"cat\":\"frame\",\"ph\":\"i\",\"s\":\"g\",\"ts\":{:.3},\"pid\":{},\"tid\":0}}",
+                json_string(&format!("{name} {index}")),
+                micros(frame.start_ns),
+                frame.process_id
+            )?;
+        }
+    }
+    for gap in &recording.gaps {
+        separator(out)?;
+        write!(
             out,
-            "{{\"name\":{},\"cat\":\"span\",\"ph\":\"X\",\"ts\":{:.3},\"dur\":{:.3},\"pid\":1,\"tid\":{}}}",
-            json_string(&span.name),
-            micros(span.start_ns.saturating_sub(origin)),
-            micros(span.duration_ns),
-            span.thread_id
-        );
+            "{{\"name\":{},\"cat\":\"lost\",\"ph\":\"i\",\"s\":\"g\",\"ts\":{:.3},\"pid\":{},\"tid\":0}}",
+            json_string(&format!("lost {}: {}", gap.lost, recording.string(gap.what))),
+            micros(gap.start_ns),
+            gap.process_id
+        )?;
     }
+    out.write_all(b"]}")
+}
 
-    for (index, boundary) in frame.frame_boundaries_ns.iter().enumerate() {
-        separator(&mut out);
-        let _ = write!(
-            out,
-            "{{\"name\":\"Frame {}\",\"cat\":\"frame\",\"ph\":\"i\",\"s\":\"g\",\"ts\":{:.3},\"pid\":1,\"tid\":0}}",
-            index,
-            micros(boundary.saturating_sub(origin))
-        );
-    }
-    out.push_str("]}");
-    out
+pub fn write_chrome_trace(recording: &Recording, path: &Path) -> io::Result<()> {
+    let mut out = BufWriter::new(std::fs::File::create(path)?);
+    chrome_trace(recording, &mut out)?;
+    out.flush()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace_data::TraceSpan;
+    use profiling::ProfileEvent;
+    use profiling_store::Writer;
 
-    fn sample() -> TraceFrame {
-        let mut threads = std::collections::HashMap::new();
-        threads.insert(7u64, "Main, \"render\"".to_string());
-        let spans = vec![
-            TraceSpan {
-                name: "update".into(),
-                start_ns: 1_000_000,
-                duration_ns: 2_000_000,
-                depth: 0,
+    fn sample(path: &Path) {
+        let mut writer = Writer::create(path).unwrap();
+        for (id, parent, name, start, duration, depth) in [
+            (2, Some(1), "physics, step", 1_500_000u64, 500_000u64, 1u32),
+            (1, None, "update", 1_000_000, 2_000_000, 0),
+        ] {
+            writer.event(&ProfileEvent {
+                scope_id: id,
+                parent_scope_id: parent,
+                name: name.into(),
                 thread_id: 7,
-                color_index: 0,
-            },
-            TraceSpan {
-                name: "physics, step".into(),
-                start_ns: 1_500_000,
-                duration_ns: 500_000,
-                depth: 1,
-                thread_id: 7,
-                color_index: 0,
-            },
-        ];
-        TraceFrame::with_data(spans, threads)
+                thread_name: Some("Main, \"render\"".into()),
+                process_id: 1,
+                parent_name: None,
+                start_ns: start,
+                duration_ns: duration,
+                depth,
+                location: None,
+                metadata: None,
+                track_name: None,
+            });
+        }
+        writer.finish().unwrap();
     }
 
     #[test]
     fn csv_quotes_fields_and_reports_self_time() {
-        let csv = stats_csv(&sample());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.pprec");
+        sample(&path);
+        let csv = stats_csv(&Recording::open(&path).unwrap()).unwrap();
         let lines: Vec<&str> = csv.lines().collect();
         assert_eq!(
             lines[0],
@@ -148,14 +201,22 @@ mod tests {
 
     #[test]
     fn chrome_trace_is_valid_json_with_relative_microseconds() {
-        let trace = chrome_trace(&sample());
-        let value: serde_json::Value = serde_json::from_str(&trace).expect("valid json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.pprec");
+        sample(&path);
+        let mut out = Vec::new();
+        chrome_trace(&Recording::open(&path).unwrap(), &mut out).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&out).expect("valid json");
         let events = value["traceEvents"].as_array().expect("events");
         let name = events.iter().find(|e| e["ph"] == "M").expect("thread name");
         assert_eq!(name["args"]["name"], "Main, \"render\"");
         let update = events.iter().find(|e| e["name"] == "update").expect("span");
         assert_eq!(update["ts"].as_f64(), Some(0.0));
         assert_eq!(update["dur"].as_f64(), Some(2000.0));
-        assert_eq!(update["tid"], 7);
+        let child = events
+            .iter()
+            .find(|e| e["name"] == "physics, step")
+            .unwrap();
+        assert_eq!(child["args"]["parent"], 1);
     }
 }

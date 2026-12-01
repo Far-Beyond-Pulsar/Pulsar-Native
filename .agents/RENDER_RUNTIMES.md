@@ -65,6 +65,23 @@ scheduler when the compositor takes its frame, through wgpui's
 
 ## The scheduler
 
+Video memory (`render_runtimes/memory.rs`): a destroyed runtime's renderer has
+its GPU resources freed by the scheduler even while something else still holds
+the renderer, and a runtime whose output's device is lost frees its renderer
+and drops that output at once, hidden or not. Every 30 s, and after freeing,
+`engine.log` gets a `GPU memory:` line: allocated and reserved on the live
+devices, how many renderers exist, the runtimes and the largest owners. A lost
+device is not in it; compare with the process's total (Task Manager).
+
+While a headset draws (`claim_for_headset`, `render_runtimes/headset.rs`), the
+viewport it was entered from shows a copy of one eye at about 30 a second and
+every other runtime waits, building nothing (`.agents/VR_EDITOR.md`).
+
+A panic while drawing or building one runtime does not stop the others: the
+scheduler catches it, clears the renderer's poisoned lock, frees its GPU
+resources and leaves the runtime failed until it gets a new output. Before
+this, one "Out of Memory" from a dying GPU ended every viewport for good.
+
 One persistent task, **Helio runtimes** (role Render), draws every runtime:
 each pass it takes the runtimes in priority order and draws each that is
 running, wants frames (its mode and visibility), is due at its output's pace and

@@ -17,6 +17,9 @@ ui.workspace = true
 
 # UI crates
 ui_common.workspace = true
+# VR in the editors: the level editor's panels as VR panels, and its viewport's
+# VR preview.
+ui_vr = { workspace = true }
 plugin_manager = { workspace = true }
 ui_types_common.workspace = true
 window_manager.workspace = true

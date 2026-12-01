@@ -1,0 +1,32 @@
+[package]
+name = "ui_vr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "VR in the editors: any panel as a VR panel, the pointer that works it, and the desktop preview"
+
+[dependencies]
+pulsar_vr = { workspace = true }
+pulsar_vr_runtime = { workspace = true }
+anyhow = { workspace = true }
+pulsar_vr_overlay = { workspace = true }
+ui_common = { workspace = true }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+engine_backend = { workspace = true }
+# The dominant hand is an editor setting.
+engine_state = { workspace = true }
+tracing = { workspace = true }
+helio-feature-api = { workspace = true }
+# The overlay pass joins the engine's render features as the engine's own.
+pulsar_plugins = { workspace = true }
+inventory = { workspace = true }
+glam = { workspace = true }
+
+[dev-dependencies]
+# The headless GPU renderer (`gpui::headless`) the panel export is tested on.
+gpui-ce = { workspace = true, features = ["test-support"] }
+wgpu = { workspace = true }
+
+[lints]
+workspace = true

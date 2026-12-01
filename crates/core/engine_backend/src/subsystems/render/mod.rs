@@ -3,6 +3,7 @@
 
 pub mod handle_utils;
 pub mod helio_renderer;
+pub mod picture_blit;
 
 pub use handle_utils::{handle_to_usize, usize_to_handle};
 pub use helio_renderer::{
@@ -14,7 +15,7 @@ pub use helio_renderer::{
     PipelineBuildMode, RenderSpikeLogConfig, SceneRenderer, SceneRendererOptions, StaticDragWarning,
     ToolRay,
     ViewKind, ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView,
-    ViewportEdit,
+    ViewportEdit, EyeView, RayAction,
     CAMERA_PIVOT_DISTANCE,
 };
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};

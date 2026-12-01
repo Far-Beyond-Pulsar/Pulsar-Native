@@ -95,6 +95,8 @@ glam.workspace = true
 bytemuck = { version = "1.14", optional = true }
 
 wgpu = { workspace = true, optional = true }
+# `services::gpu_clock` enables VK_EXT_calibrated_timestamps.
+ash = "0.38"
 # Play-In-Editor embedding: load a game project cdylib and drive it (issue #243)
 pulsar_pie_abi = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
@@ -134,8 +136,10 @@ pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:crossbeam-channel", "
 shader-hot-reload = ["helio?/shader-hot-reload"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media"] }
+# `services::gpu_clock` reads a DX12 queue's clock calibration.
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12"] }
 winapi = { workspace = true, features = ["winuser"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ash = "0.38"
+# `services::gpu_clock` reads CLOCK_MONOTONIC.
+libc = "0.2"

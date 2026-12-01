@@ -21,7 +21,6 @@ use serde_json::{json, Value};
 
 use crate::profile_db::{self as db, TopParams};
 use crate::recorder::{self, Origin};
-use crate::TraceData;
 
 fn args(arguments: &str) -> Value {
     serde_json::from_str(arguments).unwrap_or_else(|_| json!({}))
@@ -78,7 +77,10 @@ fn running_json() -> Value {
             "seconds": r.seconds,
             "saving": r.saving,
             "pid": r.pid,
-            "writes_to": r.database.map(|p| p.display().to_string()),
+            "writes_to": r.path.display().to_string(),
+            "events_written": r.stats.written.events,
+            "bytes_written": r.stats.written.bytes,
+            "records_lost": r.stats.written.lost,
         }),
         None => Value::Null,
     }
@@ -129,7 +131,11 @@ fn start(arguments: &str) -> ToolResult {
     };
     let seconds = num(&a, "duration_seconds").unwrap_or(10.0).clamp(0.0, 600.0);
     let uncap = a.get("uncap_frame_rate").and_then(Value::as_bool).unwrap_or(false);
-    let started = match recorder::begin(target, uncap, Origin::Mcp, std::sync::Arc::new(TraceData::new())) {
+    let options = recorder::BeginOptions {
+        uncap_frame_rate: uncap,
+        capture_memory: a.get("capture_memory").and_then(Value::as_bool).unwrap_or(false),
+    };
+    let started = match recorder::begin(target, options, Origin::Mcp) {
         Ok(s) => s,
         Err(e) => return ToolResult::error(e),
     };
@@ -157,21 +163,21 @@ fn start(arguments: &str) -> ToolResult {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        return summarize(started.database.as_deref());
+        return summarize(Some(&started.path));
     }
     ToolResult::json(&json!({
         "recording_id": started.id,
         "target": started.label,
         "remote_process": started.remote,
         "duration_seconds": seconds,
-        "will_be_saved_to": started.database.map(|p| p.display().to_string()),
+        "recording_to": started.path.display().to_string(),
         "next": if seconds > 0.0 { "The recording stops by itself; read it then, or profile_stop to end it early. Drive the game now." } else { "Runs until profile_stop. Drive the game now." },
     }))
 }
 
 fn summarize(path: Option<&std::path::Path>) -> ToolResult {
     let Some(path) = path else {
-        return ToolResult::error("the recording was not saved: the project has no .pulsar/profiling folder (is a project open?)");
+        return ToolResult::error("the recording was not saved (see the log)");
     };
     match db::open_read_only(path).and_then(|conn| {
         Ok(json!({
@@ -191,9 +197,12 @@ fn stop(_: &str) -> ToolResult {
     match recorder::finish() {
         Ok(done) => {
             if let Some(e) = done.save_error {
-                return ToolResult::error(format!("the recording ended but could not be saved: {e}"));
+                let kept = done.path.map_or(String::new(), |p| {
+                    format!("; what reached the disk is in {}", p.display())
+                });
+                return ToolResult::error(format!("the recording ended but could not be completed: {e}{kept}"));
             }
-            summarize(done.database.as_deref())
+            summarize(done.path.as_deref())
         }
         Err(e) => ToolResult::error(e),
     }
@@ -308,10 +317,30 @@ fn export(arguments: &str) -> ToolResult {
     };
     match db::export_chrome_trace(&conn, &path) {
         Ok(trace) => ToolResult::json(&json!({
-            "recording_sqlite": path.display().to_string(),
+            "recording_file": path.display().to_string(),
             "chrome_trace": trace.display().to_string(),
-            "open_with": "chrome://tracing, https://ui.perfetto.dev or speedscope; the .db is the full-fidelity export (any SQLite tool)",
+            "open_with": "chrome://tracing, https://ui.perfetto.dev or speedscope; the recording file itself is full fidelity (profile_query_sql reads it)",
         })),
+        Err(e) => ToolResult::error(e),
+    }
+}
+
+fn memory(arguments: &str) -> ToolResult {
+    let a = args(arguments);
+    let path = match db::resolve(project().as_deref(), text(&a, "recording")) {
+        Ok(p) => p,
+        Err(e) => return ToolResult::error(e),
+    };
+    if crate::library::is_legacy(&path) {
+        return ToolResult::error("this recording is the earlier SQLite form, which holds no memory data");
+    }
+    let answer = db::open_recording(&path)
+        .and_then(|r| db::memory(&r, text(&a, "stream"), uint(&a, "frame")));
+    match answer {
+        Ok(mut v) => {
+            v["recording"] = json!(path.file_stem().and_then(|s| s.to_str()));
+            ToolResult::json(&v)
+        }
         Err(e) => ToolResult::error(e),
     }
 }
@@ -358,8 +387,8 @@ tool!(
 tool!(
     "profile_start",
     "Start a profiler recording",
-    "Start the profiler's recorder (the Flamegraph window's Record button) on target: game (the running packaged game; Build & Run publishes it), editor (this editor), auto (the game if one runs, else the editor) or a pid. It stops by itself after duration_seconds (default 10, 0 = until profile_stop) and is written to a SQLite file in <project>/.pulsar/profiling/flamegraph/. wait true blocks until it ends and returns the overview and top scopes; otherwise it returns at once and you drive the game meanwhile (walk, turn, jump). One recording at a time. A game recording keeps up to 1,000,000 events (about 20 s of a busy game).",
-    r#"{"type":"object","properties":{"target":{"type":"string","description":"game, editor, auto or a pid (default auto)."},"duration_seconds":{"type":"number","description":"Default 10; 0 records until profile_stop."},"wait":{"type":"boolean","description":"Block until it ends and return a summary (default false)."},"uncap_frame_rate":{"type":"boolean","description":"Lift the target's frame cap while recording (default false: measure what the player gets)."}}}"#,
+    "Start the profiler's recorder (the Flamegraph window's Record button) on target: game (the running packaged game; Build & Run publishes it), editor (this editor), auto (the game if one runs, else the editor) or a pid. It stops by itself after duration_seconds (default 10, 0 = until profile_stop) and is streamed to a recording file in <project>/.pulsar/profiling/flamegraph/ as it runs. wait true blocks until it ends and returns the overview and top scopes; otherwise it returns at once and you drive the game meanwhile (walk, turn, jump). One recording at a time. Nothing is capped; anything lost on the way is counted (records_lost). capture_memory also records video memory per frame with every allocation and free.",
+    r#"{"type":"object","properties":{"target":{"type":"string","description":"game, editor, auto or a pid (default auto)."},"duration_seconds":{"type":"number","description":"Default 10; 0 records until profile_stop."},"wait":{"type":"boolean","description":"Block until it ends and return a summary (default false)."},"uncap_frame_rate":{"type":"boolean","description":"Lift the target's frame cap while recording (default false: measure what the player gets)."},"capture_memory":{"type":"boolean","description":"Record video memory per frame: totals, owners, allocations and frees (default false)."}}}"#,
     Annotations::WRITES,
     start
 );
@@ -385,7 +414,7 @@ tool!(
 tool!(
     "profile_query_sql",
     "SQL over a recording",
-    "Run one read-only SQL statement against a recording's SQLite file (table profile_events, one row per finished scope: scope_id, parent_scope_id, name, thread_id, thread_name, start_ns, duration_ns, depth, location, metadata, track_name; table session_metadata). Without sql it returns the schema, what every column means and example queries. At most limit rows (default 200, 5000 max). Writes are refused by the connection itself.",
+    "Run one read-only SQL statement against a recording (table profile_events, one row per finished scope: scope_id, parent_scope_id, name, thread_id, thread_name, start_ns, duration_ns, depth, location, metadata, track_name, and self_ns in new recordings, where frame marks appear as __FRAME_MARKER__ rows; table session_metadata). A filter on start_ns, name or thread_id skips most of a large recording; a query without one reads all of it. Without sql it returns the schema, what every column means and example queries. At most limit rows (default 200, 5000 max). Writes are refused by the connection itself.",
     concat!(r#"{"type":"object","properties":{"sql":{"type":"string","description":"One SELECT (or WITH ... SELECT); omit for the schema."},"limit":{"type":"integer","description":"Row limit (default 200)."},"#, recording_prop!(), r#"}}"#),
     Annotations::READ_ONLY,
     query_sql
@@ -464,9 +493,18 @@ tool!(
 );
 
 tool!(
+    "profile_memory",
+    "Memory per frame",
+    "Memory over a recording and at one frame: video allocated, driver-reserved and the process's private bytes (first, last, peak), and for a frame (default: the one after the largest step) video memory by owner with the change against the previous frame, and the allocations and frees around it. Video detail needs a recording made with capture_memory.",
+    concat!(r#"{"type":"object","properties":{"stream":{"type":"string","description":"Which frame stream (default: the one with most frames)."},"frame":{"type":"integer","description":"Frame index in that stream."},"#, recording_prop!(), r#"}}"#),
+    Annotations::READ_ONLY,
+    memory
+);
+
+tool!(
     "profile_export",
     "Export a recording as a Chrome trace",
-    "Write the recording as a Chrome trace (chrome://tracing, Perfetto, speedscope) next to it in <recordings>/exports/ and return the path. The SQLite file is the full-fidelity export.",
+    "Write the recording as a Chrome trace (chrome://tracing, Perfetto, speedscope) next to it in <recordings>/exports/ and return the path.",
     concat!(r#"{"type":"object","properties":{"#, recording_prop!(), r#"}}"#),
     Annotations::WRITES,
     export
@@ -487,7 +525,7 @@ mod tests {
             assert_eq!(v["type"], "object", "{}", r.name);
             found += 1;
         }
-        assert_eq!(found, 14);
+        assert_eq!(found, 15);
     }
 
     /// A reading tool names a recording, runs its query and answers JSON; a

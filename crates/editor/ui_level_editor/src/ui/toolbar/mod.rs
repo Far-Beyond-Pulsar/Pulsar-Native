@@ -81,6 +81,8 @@ impl ToolbarPanel {
                         ))
                 })
                 .child(div().flex_1())
+                // Shows nothing until a VR runtime runs.
+                .child(ui_vr::toolbar_button(gpu_engine.clone()))
                 .child(self.render_viewport_split_buttons())
                 .child(self.render_separator(cx))
                 .child({

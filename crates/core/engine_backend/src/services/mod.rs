@@ -8,11 +8,13 @@ pub mod core_project_builder;
 mod git_pins;
 #[cfg(feature = "render")]
 pub mod device_loss;
+pub mod gpu_clock;
 #[cfg(feature = "render")]
 pub mod gpu_renderer;
 pub mod memory_owners;
 pub mod scene_directory;
 pub mod vram;
+pub mod vram_capture;
 pub mod native_scripts;
 #[cfg(feature = "pie")]
 pub mod pie_blit;

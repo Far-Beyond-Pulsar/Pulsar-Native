@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::headset::Share;
 use super::runtime::Runtime;
 use super::{global, FrameTarget, RenderRuntimes, RuntimeState, UpdateMode};
 
@@ -41,6 +42,11 @@ impl Drop for FineTimerResolution {
     }
 }
 
+/// How often a headset's viewport shows its picture.
+const MIRROR_EVERY: Duration = Duration::from_millis(33);
+/// How often a runtime waiting on a headset looks again.
+const HEADSET_CHECK: Duration = Duration::from_millis(100);
+
 /// The scheduler's longest sleep when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
 impl RenderRuntimes {
@@ -49,6 +55,7 @@ impl RenderRuntimes {
         profiling::set_thread_name("Helio Runtimes");
         let _timer = FineTimerResolution::acquire();
         let mut plugin_generation = pulsar_plugins::generation();
+        let mut memory = super::memory::Reporting::default();
         while !self.stop.load(Ordering::Acquire) {
             ctx.heartbeat();
             let generation = pulsar_plugins::generation();
@@ -69,6 +76,8 @@ impl RenderRuntimes {
                     .priority
             });
             let now = Instant::now();
+            self.free_retired(&mut memory);
+            self.report_memory(&mut memory, now);
             let mut next = now + IDLE_WAIT;
             let mut drew = false;
             for runtime in &runtimes {
@@ -156,12 +165,23 @@ impl RenderRuntimes {
             return Step::Idle;
         };
         if output.is_lost() {
+            // Nothing made on that device works again, and holding it keeps
+            // the dead device and all it allocated. A hidden viewport would
+            // otherwise keep them until it next drew.
+            if !super::memory::free(&runtime.renderer) {
+                return Step::DueAt(now + HEADSET_CHECK);
+            }
+            crate::services::gpu_clock::forget(&output.device());
             if runtime.state() != RuntimeState::Lost {
                 runtime
                     .task
                     .context()
                     .error("the output's GPU device was lost");
                 runtime.set_state(RuntimeState::Lost);
+            }
+            let mut held = runtime.output.lock().unwrap_or_else(|e| e.into_inner());
+            if held.as_ref().is_some_and(|now| Arc::ptr_eq(now, &output)) {
+                *held = None;
             }
             return Step::Idle;
         }
@@ -174,6 +194,12 @@ impl RenderRuntimes {
         let (width, height) = output.size();
         if width == 0 || height == 0 {
             return Step::Idle;
+        }
+        // While a headset draws, only its viewport shows anything, and that
+        // is the headset's picture: nothing else draws or builds.
+        let share = self.headset_share(&runtime.renderer);
+        if matches!(share, Share::Wait) {
+            return Step::DueAt(now + HEADSET_CHECK);
         }
         // A build in flight holds the renderer: nothing to do until it is done.
         let Ok(needs_build) = runtime
@@ -229,7 +255,25 @@ impl RenderRuntimes {
             // retry only bounds an output that has none.
             return Step::DueAt(now + interval / 4);
         }
-        self.draw(runtime, &output, now);
+        // This thread draws every runtime: one that panics (a GPU dying under
+        // it, a faulty pass) must not take the others with it.
+        let mirrored = match share {
+            Share::Mirror(picture) => Some(picture),
+            _ => None,
+        };
+        let mirroring = mirrored.is_some();
+        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.draw(runtime, &output, now, mirrored);
+        }));
+        if drawn.is_err() {
+            after_panic(runtime, &output, "drawing a frame panicked");
+            return Step::Idle;
+        }
+        if mirroring {
+            // Its own steady pace, focused or not: the pointer events a
+            // headset's controllers send are taken in these frames.
+            return Step::Drew(now + MIRROR_EVERY.max(output.frame_interval()));
+        }
         // Next due one frame on, at the pace the frame just drawn decided.
         let interval = if windowed {
             match super::pacing::current().pace(base, runtime.presence(), runtime.frame_kind()) {
@@ -303,9 +347,13 @@ impl RenderRuntimes {
                     // says so and a new output builds it again.
                     Ok(false) if output.is_lost() => Ok(()),
                     Ok(false) => Err("the renderer could not be built".to_string()),
-                    Err(_) => Err("building the renderer panicked".to_string()),
+                    Err(_) => {
+                        let reason = "building the renderer panicked";
+                        after_panic(&runtime, &output, reason);
+                        Err(reason.to_string())
+                    }
                 };
-                if let Err(reason) = &result {
+                if let (Err(reason), Ok(_)) = (&result, &built) {
                     runtime.task.context().error(reason);
                     runtime.set_state(RuntimeState::Failed(reason.clone()));
                 }
@@ -316,7 +364,13 @@ impl RenderRuntimes {
         );
     }
 
-    fn draw(&self, runtime: &Arc<Runtime>, output: &Arc<dyn FrameTarget>, now: Instant) {
+    fn draw(
+        &self,
+        runtime: &Arc<Runtime>,
+        output: &Arc<dyn FrameTarget>,
+        now: Instant,
+        mirrored: Option<super::Picture>,
+    ) {
         *runtime.last_frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
         // The renderer's own logs while it draws belong to this runtime's task.
         let _span = runtime.task.context().span().entered();
@@ -326,6 +380,7 @@ impl RenderRuntimes {
         };
         let started = Instant::now();
         tracing::trace!(target: "render_runtimes", runtime = runtime.id, "draw: renderer locked");
+        renderer.set_stand_in(mirrored);
         if runtime.reset_history.swap(false, Ordering::AcqRel) {
             renderer.reset_taa();
         }
@@ -343,6 +398,8 @@ impl RenderRuntimes {
         tracing::trace!(target: "render_runtimes", runtime = runtime.id, "draw: input latched");
         let (device, queue, format) = (output.device(), output.queue(), output.format());
         let (width, height) = output.size();
+        // No renderer draws on another thread meanwhile.
+        let _drawing = global().drawing();
         // A pipeline swap or project-setting rebuild happens here, at a frame
         // boundary, before the frame takes the output's submit permission.
         if !renderer.prepare_for_render(&device, &queue, width, height, format) {
@@ -388,6 +445,39 @@ impl RenderRuntimes {
             }
         }
     }
+}
+
+/// A runtime whose renderer panicked, made able to draw again: its lock
+/// usable and its half-done GPU resources gone, so the next build starts
+/// clean. It stays failed until it is given another output (which the window
+/// system does on replacing a lost device).
+fn after_panic(runtime: &Arc<Runtime>, output: &Arc<dyn FrameTarget>, reason: &str) {
+    runtime.task.context().error(reason);
+    // A panic left the lock marked broken, which would refuse the owner and
+    // every later frame.
+    runtime.renderer.clear_poison();
+    // On a dead device, freeing may panic too.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Ok(mut renderer) = runtime.renderer.lock() {
+            renderer.release_gpu_resources();
+        }
+    }));
+    runtime.renderer.clear_poison();
+    let replaced = runtime
+        .output
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|now| !Arc::ptr_eq(now, output));
+    runtime.set_state(if replaced {
+        // The new output arrived while this one was failing.
+        RuntimeState::Starting
+    } else if output.is_lost() {
+        RuntimeState::Lost
+    } else {
+        RuntimeState::Failed(reason.to_string())
+    });
+    runtime.publish_details();
 }
 
 enum Step {

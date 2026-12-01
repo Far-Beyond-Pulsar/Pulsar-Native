@@ -65,7 +65,18 @@ impl EventEmitter<PanelEvent> for HierarchyPanelWrapper {}
 ui_common::panel_boilerplate!(HierarchyPanelWrapper);
 
 impl Render for HierarchyPanelWrapper {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_content(window, cx);
+        ui_vr::panels::exportable(crate::ui::vr::HIERARCHY, content, window, cx)
+    }
+}
+
+impl HierarchyPanelWrapper {
+    fn render_content(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         gpui::render_stats::count("hierarchy panel: render");
         let _t = gpui::render_stats::scope("hierarchy panel: render");
 

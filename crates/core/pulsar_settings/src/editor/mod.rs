@@ -14,6 +14,7 @@ pub mod radial_menu;
 pub mod renderer;
 pub mod source_control;
 pub mod viewport;
+pub mod vr;
 
 use pulsar_config::ConfigManager;
 
@@ -29,6 +30,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     navigation::register(cfg);
     renderer::register(cfg);
     viewport::register(cfg);
+    vr::register(cfg);
     advanced::register(cfg);
     radial_menu::register(cfg);
     debugger::register(cfg);

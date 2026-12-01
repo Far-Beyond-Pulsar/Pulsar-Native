@@ -1,38 +1,23 @@
-//! Flamegraph Tracing UI
+//! The profiler: one tool for every kind of profiling (editor, game, VR).
 //!
-//! High-performance flamegraph visualization with instrumentation-based profiling
+//! - [`recorder`] streams a running capture into a recording file;
+//! - [`view`] is the session screen over a recording, however large;
+//! - [`mcp`] and [`profile_db`] are the same for AI agents.
+//!
+//! See `.agents/PROFILER.md`.
 
 // Initialize translations
 rust_i18n::i18n!("locales", fallback = "en");
 
-mod analysis;
+mod collector;
+mod export;
+pub mod library;
 pub mod mcp;
 mod profile_db;
 mod recorder;
-mod export;
-mod flamegraph_view;
-mod format;
-mod panels;
-mod sample_data;
-mod trace_data;
+pub mod view;
 pub mod window;
 
-// Core modules
-mod colors;
-mod components;
-mod constants;
-mod coordinates;
-mod lod_tree;
-mod rendering;
-mod state;
-
-// Profiling module
-mod profiler;
-
-pub use flamegraph_view::FlamegraphView;
-pub use panels::{CallstackPanel, FlamegraphPanel, ScriptsPanel, StatisticsPanel};
-pub use profiler::{convert_profile_events_to_trace, InstrumentationCollector};
-pub use trace_data::{ThreadInfo, TraceData, TraceFrame, TraceSpan};
 pub use window::FlamegraphWindow;
 
 /// Get current locale
@@ -45,7 +30,7 @@ pub fn set_locale(locale: &str) {
     rust_i18n::set_locale(locale);
 }
 
-// The flamegraph's status-bar button and Tools menu entry
+// The profiler's status-bar button and Tools menu entry
 // (`ui_common::editor_tools`): the editor binary links this crate, the shell
 // names none of it.
 inventory::submit! {

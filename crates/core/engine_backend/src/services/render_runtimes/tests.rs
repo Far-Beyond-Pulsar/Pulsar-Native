@@ -87,6 +87,320 @@ fn a_paused_driven_runtime_draws_nothing() {
     assert!(task.beats >= 1, "a frame is a heartbeat");
 }
 
+/// An output whose first frame panics, as drawing on a dying GPU can.
+struct PanicsOnce {
+    inner: OffscreenTarget,
+    panicked: std::sync::atomic::AtomicBool,
+}
+
+impl FrameTarget for PanicsOnce {
+    fn device(&self) -> wgpu::Device {
+        self.inner.device()
+    }
+    fn queue(&self) -> wgpu::Queue {
+        self.inner.queue()
+    }
+    fn format(&self) -> wgpu::TextureFormat {
+        self.inner.format()
+    }
+    fn size(&self) -> (u32, u32) {
+        self.inner.size()
+    }
+    fn is_lost(&self) -> bool {
+        false
+    }
+    fn ready(&self) -> bool {
+        true
+    }
+    fn frame_interval(&self) -> Duration {
+        self.inner.frame_interval()
+    }
+    fn draw(
+        &self,
+        draw: &mut dyn FnMut(&wgpu::TextureView, u32, u32) -> Option<wgpu::SubmissionIndex>,
+    ) -> bool {
+        if !self
+            .panicked
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            panic!("the output died while drawing");
+        }
+        self.inner.draw(draw)
+    }
+}
+
+#[test]
+fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
+    let (Some(first), Some(second)) = (OffscreenTarget::new(32, 32), OffscreenTarget::new(32, 32))
+    else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let first = Arc::new(PanicsOnce {
+        inner: first,
+        panicked: Default::default(),
+    });
+    let handle = global().create(description("unit: panic", UpdateMode::Always), renderer());
+    handle.set_output(first);
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !matches!(handle.state(), RuntimeState::Failed(_)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        matches!(handle.state(), RuntimeState::Failed(_)),
+        "{:?}",
+        handle.state()
+    );
+    // The owner can still use its renderer.
+    assert!(handle.renderer().lock().is_ok());
+
+    // The same scheduler thread draws the runtime on a new output.
+    let drawn = handle.frames();
+    handle.set_output(Arc::new(second));
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while handle.frames() == drawn && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(handle.frames() > drawn, "{:?}", handle.state());
+}
+
+/// The next frame `target` reads back that `wanted` accepts, showing
+/// `picture` as a headset session does while waiting.
+fn frame_like(
+    target: &OffscreenTarget,
+    claim: &HeadsetClaim,
+    picture: &Picture,
+    wanted: impl Fn(&[u8]) -> bool,
+) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        claim.show(picture.clone());
+        if target.take_image().is_some_and(|image| wanted(&image)) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+#[test]
+fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
+    let (Some(shown), Some(other)) = (OffscreenTarget::new(32, 32), OffscreenTarget::new(32, 32))
+    else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let (shown, other) = (Arc::new(shown), Arc::new(other));
+    let viewport = global().create(description("unit: vr viewport", UpdateMode::Always), renderer());
+    let split = global().create(description("unit: vr other", UpdateMode::Always), renderer());
+    viewport.set_output(shown.clone());
+    split.set_output(other.clone());
+    let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_until("both draw", &|| viewport.frames() > 0 && split.frames() > 0);
+
+    // A red eye.
+    let (device, queue) = (shown.device(), shown.queue());
+    let size = wgpu::Extent3d {
+        width: 4,
+        height: 4,
+        depth_or_array_layers: 1,
+    };
+    let eye = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("a red eye"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        eye.as_image_copy(),
+        &[255, 0, 0, 255].repeat(16),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(16),
+            rows_per_image: Some(4),
+        },
+        size,
+    );
+    let picture = Picture {
+        view: eye.create_view(&Default::default()),
+        size: [4, 4],
+    };
+    let claim = global().claim_for_headset(&viewport.renderer());
+    // Whichever of red and blue the target stores first, one is full and the
+    // other and green empty.
+    let red = |image: &[u8]| {
+        image
+            .chunks(4)
+            .all(|p| p[1] == 0 && p[0].max(p[2]) == 255 && p[0].min(p[2]) == 0)
+    };
+    assert!(
+        frame_like(&shown, &claim, &picture, red),
+        "the viewport shows the eye"
+    );
+    // The other waits: no frame of its own while the headset keeps drawing.
+    claim.show(picture.clone());
+    std::thread::sleep(Duration::from_millis(150));
+    let waiting = split.frames();
+    let mirrored = viewport.frames();
+    for _ in 0..40 {
+        claim.show(picture.clone());
+        // It has a reason to draw, and still must not.
+        split.reset_history();
+        // Offscreen outputs wait for their frame to be taken.
+        let _ = (shown.take_image(), other.take_image());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(split.frames(), waiting, "the other viewport drew");
+    assert!(viewport.frames() > mirrored, "the mirror stopped");
+
+    // The session ends: both draw again.
+    drop(claim);
+    let after = viewport.frames();
+    wait_until("both draw again", &|| {
+        // A viewport with nothing new to show draws nothing: give each a
+        // reason.
+        split.reset_history();
+        viewport.reset_history();
+        // Offscreen outputs wait for their frame to be taken.
+        let _ = (shown.take_image(), other.take_image());
+        split.frames() > waiting && viewport.frames() > after
+    });
+}
+
+/// An offscreen output whose device can be declared lost.
+struct CanBeLost {
+    inner: OffscreenTarget,
+    lost: std::sync::atomic::AtomicBool,
+}
+
+impl FrameTarget for CanBeLost {
+    fn device(&self) -> wgpu::Device {
+        self.inner.device()
+    }
+    fn queue(&self) -> wgpu::Queue {
+        self.inner.queue()
+    }
+    fn format(&self) -> wgpu::TextureFormat {
+        self.inner.format()
+    }
+    fn size(&self) -> (u32, u32) {
+        self.inner.size()
+    }
+    fn is_lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::Acquire)
+    }
+    fn ready(&self) -> bool {
+        self.inner.ready()
+    }
+    fn frame_interval(&self) -> Duration {
+        self.inner.frame_interval()
+    }
+    fn draw(
+        &self,
+        draw: &mut dyn FnMut(&wgpu::TextureView, u32, u32) -> Option<wgpu::SubmissionIndex>,
+    ) -> bool {
+        self.inner.draw(draw)
+    }
+}
+
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn is_built(renderer: &SharedRenderer) -> bool {
+    renderer.lock().is_ok_and(|renderer| renderer.is_initialized())
+}
+
+/// A closed viewport's runtime is destroyed while views may still hold its
+/// renderer: its GPU resources go anyway.
+#[test]
+fn a_destroyed_runtime_frees_its_renderer_even_while_it_is_still_held() {
+    let Some(target) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let target = Arc::new(target);
+    let handle = global().create(
+        description("unit: closed viewport", UpdateMode::Always),
+        renderer(),
+    );
+    handle.set_output(target.clone());
+    eventually("it draws", || handle.frames() > 0);
+    // As a view that outlives its tab would.
+    let lingering = handle.renderer().clone();
+    assert!(is_built(&lingering));
+    drop(handle);
+    eventually("its GPU resources are freed", || !is_built(&lingering));
+}
+
+/// A lost device is let go of at once, drawn or not: the renderer is freed and
+/// the dead output dropped.
+#[test]
+fn a_lost_output_frees_the_renderer_and_is_let_go() {
+    let (Some(first), Some(second)) = (OffscreenTarget::new(32, 32), OffscreenTarget::new(32, 32))
+    else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let first = Arc::new(CanBeLost {
+        inner: first,
+        lost: Default::default(),
+    });
+    let handle = global().create(
+        description("unit: lost and freed", UpdateMode::Always),
+        renderer(),
+    );
+    handle.set_output(first.clone());
+    eventually("it draws", || handle.frames() > 0);
+    // Hidden: it draws no more, and must still let go.
+    handle.set_visible(false);
+    handle.set_mode(UpdateMode::WhenVisible);
+    first.lost.store(true, std::sync::atomic::Ordering::Release);
+    global().wake();
+    eventually("the renderer is freed and the output dropped", || {
+        handle.state() == RuntimeState::Lost
+            && !is_built(handle.renderer())
+            && Arc::strong_count(&first) == 1
+    });
+    // A replacement draws again.
+    let drawn = handle.frames();
+    handle.set_mode(UpdateMode::Always);
+    handle.set_output(Arc::new(second));
+    eventually("it draws on the replacement", || handle.frames() > drawn);
+}
+
+/// After a lost GPU the window offers its new lock; work gated by the engine
+/// has to take that one.
+#[test]
+fn the_latest_submit_gate_is_the_one_used() {
+    let used = Arc::new(Mutex::new(Vec::new()));
+    for name in ["the first window's", "the replacement's"] {
+        let used = used.clone();
+        global().offer_submit_gate(Arc::new(move |_, work| {
+            used.lock().unwrap().push(name);
+            work();
+        }));
+    }
+    let mut ran = false;
+    global().submit_gate()(true, &mut || ran = true);
+    assert!(ran);
+    assert_eq!(*used.lock().unwrap(), ["the replacement's"]);
+}
+
 /// The scheduler draws an offscreen runtime on the engine's device and its
 /// readback arrives without blocking; stopping frees the renderer and
 /// resuming builds it again.

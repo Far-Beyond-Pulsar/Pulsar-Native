@@ -26,6 +26,7 @@ pulsar_dialog_embed = { workspace = true }
 
 # Engine crates
 engine_backend.workspace = true
+pulsar_vr_runtime.workspace = true
 engine_state.workspace = true
 engine_fs = { workspace = true }
 pulsar_auth.workspace = true

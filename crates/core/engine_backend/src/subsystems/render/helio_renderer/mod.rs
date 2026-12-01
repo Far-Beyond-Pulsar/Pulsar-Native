@@ -6,6 +6,7 @@ pub mod core;
 pub mod fly_camera;
 mod gizmo_geometry;
 mod gpu_trace;
+mod gpu_trace_calibrated;
 pub mod host_parts;
 mod interaction;
 pub mod pad_control;
@@ -34,7 +35,7 @@ pub use render_features::{
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, HelioEditorMailbox, HelioRenderer,
     PendingPointerEvent, RendererCommand, StaticDragWarning, ToolRay, ViewKind, ViewPayload,
-    ViewportEdit,
+    ViewportEdit, EyeView, RayAction,
     ViewportDebugLegend, ViewportDebugView, CAMERA_PIVOT_DISTANCE,
 };
 pub use scene_renderer::{

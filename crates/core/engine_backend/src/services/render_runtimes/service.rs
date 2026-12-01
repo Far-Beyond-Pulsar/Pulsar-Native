@@ -10,6 +10,10 @@ use super::{
     RuntimeDescription, RuntimeHandle, RuntimeState, SharedRenderer, UpdateMode, RUNTIME_CATEGORY,
 };
 
+/// Runs GPU work under the window's permission to submit: shared with the
+/// viewports (`false`), or with the queue to itself among them (`true`).
+pub type SubmitGate = Arc<dyn Fn(bool, &mut dyn FnMut()) + Send + Sync>;
+
 /// The service: every runtime and the scheduler that draws them.
 pub struct RenderRuntimes {
     pub(super) runtimes: Mutex<Vec<Arc<Runtime>>>,
@@ -19,6 +23,13 @@ pub struct RenderRuntimes {
     scheduler: Mutex<Option<editor_task_queue::ServiceHandle<()>>>,
     pub(super) stop: AtomicBool,
     device: Mutex<Option<(wgpu::Device, wgpu::Queue)>>,
+    submit_gate: Mutex<Option<SubmitGate>>,
+    /// Renderers of destroyed runtimes, to free on the scheduler's thread.
+    pub(super) retired: parking_lot::Mutex<Vec<SharedRenderer>>,
+    /// A running headset session's claim (`headset`).
+    pub(super) headset: parking_lot::Mutex<Option<super::headset::Claim<super::Picture>>>,
+    /// Held while a renderer draws a frame ([`Self::drawing`]).
+    drawing: parking_lot::Mutex<()>,
     /// A renderer build is running. Builds go one at a time: each compiles
     /// many pipelines synchronously in the driver, and several at once (a
     /// split layout's viewports) only contend.
@@ -37,6 +48,10 @@ pub fn global() -> &'static RenderRuntimes {
         scheduler: Mutex::new(None),
         stop: AtomicBool::new(false),
         device: Mutex::new(None),
+        submit_gate: Mutex::new(None),
+        retired: parking_lot::Mutex::new(Vec::new()),
+        drawing: parking_lot::Mutex::new(()),
+        headset: parking_lot::Mutex::new(None),
         building: AtomicBool::new(false),
     })
 }
@@ -44,12 +59,43 @@ pub fn global() -> &'static RenderRuntimes {
 impl RenderRuntimes {
     /// Use `device` for the engine's GPU work that has no output of its own
     /// (thumbnails, the render graph pin probe): the editor offers its
-    /// window's, the game its own. Only the first offer counts.
+    /// window's, the game its own. The latest offer counts: another device
+    /// means the earlier one was replaced, and keeping hold of a lost one
+    /// both hands out a dead device and keeps it, with what it holds, from
+    /// being freed.
     pub fn offer_device(&self, device: wgpu::Device, queue: wgpu::Queue) {
         let mut slot = self.device.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_none() {
+        if slot.as_ref().is_none_or(|(held, _)| *held != device) {
             *slot = Some((device, queue));
         }
+    }
+
+    /// Use `gate` for GPU work on the engine's device with no output of its
+    /// own that must not run while the window reconfigures: the editor offers
+    /// its window's. The latest offer counts: a window moved to a new device
+    /// (its own was lost) has a new lock, and holding the old one excludes
+    /// nobody.
+    pub fn offer_submit_gate(&self, gate: SubmitGate) {
+        *self.submit_gate.lock().unwrap_or_else(|e| e.into_inner()) = Some(gate);
+    }
+
+    /// The offered gate; without a window, one that just runs the work.
+    pub fn submit_gate(&self) -> SubmitGate {
+        self.submit_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| Arc::new(|_, work| work()))
+    }
+
+    /// One renderer draws at a time: renderers of one scene share its GPU
+    /// copy, and are written for one thread to draw them in turn. The
+    /// scheduler holds this for each runtime's frame; whoever draws a
+    /// renderer on another thread (a headset's eyes) holds it too. Take it
+    /// before the [`SubmitGate`], and never wait for a renderer's own lock
+    /// while holding it.
+    pub fn drawing(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.drawing.lock()
     }
 
     /// The engine's device: the one offered, else one made for this process
@@ -151,6 +197,9 @@ impl RenderRuntimes {
             // Its task ends with its last handle, not when the scheduler,
             // mid-step, lets go of it.
             runtime.task.finish();
+            // Freed by the scheduler: this may be the UI thread, and the
+            // renderer may be drawing or building.
+            self.retired.lock().push(runtime.renderer.clone());
         }
         self.wake();
     }

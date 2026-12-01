@@ -32,6 +32,18 @@ pub fn request_engine_device(
     adapter: &wgpu::Adapter,
     host: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+    // With calibrated GPU timestamps where the adapter has them, so profiler
+    // recordings place GPU passes instead of estimating.
+    crate::services::gpu_clock::request_device(adapter, &engine_device_descriptor(adapter, host))
+}
+
+/// The engine's device on `adapter`: what the `host` window asks for, with
+/// Helio's features and limits on top. For a host that makes the device some
+/// other way than [`request_engine_device`] (through OpenXR).
+pub fn engine_device_descriptor<'a>(
+    adapter: &wgpu::Adapter,
+    host: &wgpu::DeviceDescriptor<'a>,
+) -> wgpu::DeviceDescriptor<'a> {
     // SceneDB names itself the owner of what it allocates on any engine device
     // (`services::vram`; wgpu's allocation owners).
     pulsar_scenedb::gpu::set_owner_hook(|| {
@@ -98,12 +110,12 @@ pub fn request_engine_device(
              without ray tracing"
         );
     }
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    wgpu::DeviceDescriptor {
         label: host.label,
         required_features: features,
         required_limits,
         experimental_features,
         memory_hints: host.memory_hints.clone(),
         trace: host.trace.clone(),
-    }))
+    }
 }

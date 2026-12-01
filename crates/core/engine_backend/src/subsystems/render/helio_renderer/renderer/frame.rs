@@ -83,6 +83,15 @@ impl HelioRenderer {
         self.process_pending_pointer_events(req.crop.is_some());
         phases.mark("pointer");
 
+        // A headset is drawing the level: this viewport shows its picture. A
+        // screenshot is still of the level.
+        if req.crop.is_none() {
+            if let Some(shown) = self.show_stand_in(&req) {
+                self.viewport_size = previous_viewport_size;
+                return shown;
+            }
+        }
+
         let needs_resize = self.poll_camera_input(req.crop.is_some())?;
         frame_diagnostic!((self.frame_count, width, height));
 
@@ -190,6 +199,10 @@ impl HelioRenderer {
             PendingPointerEvent::LeftRelease => {
                 profiling::profile_scope!("helio_handle_left_release");
                 self.handle_left_release();
+            }
+            PendingPointerEvent::Ray(action) => {
+                profiling::profile_scope!("helio_handle_ray_action");
+                self.handle_ray_action(action);
             }
             PendingPointerEvent::Controller(action) => {
                 profiling::profile_scope!("helio_handle_controller_button");

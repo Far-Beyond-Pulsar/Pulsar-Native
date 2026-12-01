@@ -10,6 +10,8 @@ ui_shell = { workspace = true }
 pulsar_plugins = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
+# The per-frame heartbeat (`frame_pump`) names its polls for the profiler.
+profiling = { workspace = true }
 ui.workspace = true
 window_manager.workspace = true
 serde = { workspace = true, features = ["derive"] }

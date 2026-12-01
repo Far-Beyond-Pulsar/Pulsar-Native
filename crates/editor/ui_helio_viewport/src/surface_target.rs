@@ -43,6 +43,20 @@ impl SurfaceTarget {
         // own (the render graph pin probe) runs on it, not on a second one.
         engine_backend::services::render_runtimes::global()
             .offer_device(surface.device().clone(), surface.queue().clone());
+        // So is its submit permission, for GPU work with no surface of its
+        // own (a headset's frames).
+        let lock = surface.submit_lock();
+        engine_backend::services::render_runtimes::global().offer_submit_gate(Arc::new(
+            move |exclusive, work| {
+                if exclusive {
+                    let _guard = lock.write();
+                    work();
+                } else {
+                    let _guard = lock.read();
+                    work();
+                }
+            },
+        ));
         Self {
             surface,
             frames_published,

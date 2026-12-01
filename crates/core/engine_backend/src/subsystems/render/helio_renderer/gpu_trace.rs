@@ -1,25 +1,70 @@
 //! Bridge delayed Helio GPU durations into Pulsar's saved instrumentation trace.
 
 use super::core::GpuProfilerData;
+use super::gpu_trace_calibrated::{visit_calibrated, PlacedFrame, Placement};
 
-pub(super) fn emit_helio_gpu_passes(data: &GpuProfilerData, profiler_id: u64) {
-    if !profiling::is_profiling_enabled() {
-        return;
+/// Sends GPU events to the running recording. Each labelled view (an eye, a
+/// second viewport) gets its own GPU lane, so two views' passes are told apart
+/// and never share a row.
+fn submitter(view: Option<&str>) -> impl FnMut(profiling::ProfileEvent) {
+    let profiler = profiling::init_profiler();
+    let track: Option<String> = view.map(|view| format!("GPU · {view}"));
+    move |mut event: profiling::ProfileEvent| {
+        if let Some(track) = &track {
+            event.track_name = Some(track.clone());
+        }
+        profiler.submit_event(event);
     }
+}
+
+/// Publish GPU frame `gpu_frame` into the running recording, its passes placed
+/// by their own timestamps on a device whose clock was calibrated.
+pub(super) fn emit_calibrated_frame(
+    data: &GpuProfilerData,
+    gpu_frame: u64,
+    profiler_id: u64,
+    view: Option<&str>,
+    placement: &Placement<'_>,
+) -> Option<PlacedFrame> {
+    visit_calibrated(
+        data,
+        gpu_frame,
+        placement,
+        profiler_id,
+        profiling::init_profiler().get_process_id(),
+        profiling::allocate_scope_id,
+        submitter(view),
+    )
+}
+
+/// Publish the newest GPU frame of an uncalibrated device: only its passes'
+/// durations are known, so where it is drawn is an estimate from when the
+/// readback arrived. Returns the frame scope's id.
+pub(super) fn emit_estimated_frame(
+    data: &GpuProfilerData,
+    profiler_id: u64,
+    view: Option<&str>,
+) -> Option<u64> {
+    let profiler = profiling::init_profiler();
+    let mut submit = submitter(view);
     let now_ns = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos() as u64)
         .unwrap_or(0);
-    let profiler = profiling::init_profiler();
+    let mut root = None;
     visit_gpu_events(
         data,
         profiler_id,
         now_ns,
         profiler.get_process_id(),
         |event| {
-            profiler.submit_event(event);
+            if event.depth == 0 {
+                root = Some(event.scope_id);
+            }
+            submit(event);
         },
     );
+    root
 }
 
 /// Only durations and source-frame IDs are available from this snapshot.

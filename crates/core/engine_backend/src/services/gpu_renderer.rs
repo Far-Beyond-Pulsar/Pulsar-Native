@@ -45,6 +45,7 @@ impl GpuRendererBuilder {
             .scene_store
             .unwrap_or_else(|| Arc::new(RwLock::new(crate::scene::new_scene())));
         GpuRenderer {
+            _alive: Alive::new(),
             helio_renderer: Some({
                 let mut renderer = HelioRenderer::new(scene_store);
                 if let Some(pump) = self.construct_pump {
@@ -64,6 +65,24 @@ impl GpuRendererBuilder {
             findings: super::renderer_findings::RendererFindings::default(),
             frame_budget_ms: None,
         }
+    }
+}
+
+/// How many renderers exist: one that outlives its viewport shows up here.
+static ALIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct Alive;
+
+impl Alive {
+    fn new() -> Self {
+        ALIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Alive {
+    fn drop(&mut self) {
+        ALIVE.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -147,6 +166,8 @@ const GPU_MEMORY_REFRESH: std::time::Duration = std::time::Duration::from_secs(1
 /// This is the **only** public interface to the renderer subsystem.
 /// Callers must not access `helio_renderer` directly; use the methods below.
 pub struct GpuRenderer {
+    /// Counts this renderer while it exists.
+    _alive: Alive,
     helio_renderer: Option<HelioRenderer>,
     frame_count: u64,
     // Rolling-window frame rate. Frames over the process's age would be a
@@ -172,6 +193,11 @@ pub struct GpuRenderer {
 const FPS_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl GpuRenderer {
+    /// How many renderers exist in this process.
+    pub fn alive() -> usize {
+        ALIVE.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Prepare Helio's graph before acquiring a surface submit guard. This is
     /// the expensive first-frame path and can compile many pipelines.
     pub fn prepare_for_render(
@@ -491,6 +517,75 @@ impl GpuRenderer {
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
     }
 
+    /// The point of the first object under a normalized viewport pixel, and
+    /// `None` over empty space (`HelioRenderer::editor_surface_hit`).
+    pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.editor_surface_hit(norm_x, norm_y))
+    }
+
+    /// Name this renderer's work as one view of someone else's profiler frames
+    /// (`HelioRenderer::set_profiler_part`).
+    pub fn set_profiler_part(&mut self, view: &str, stream: &str) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_profiler_part(view, stream);
+        }
+    }
+
+    /// Draw from a headset's eye (`HelioRenderer::set_eye_view`).
+    pub fn set_eye_view(&mut self, view: Option<crate::subsystems::render::EyeView>) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_eye_view(view);
+        }
+    }
+
+    /// The first object a ray hits (`HelioRenderer::editor_ray_hit`).
+    pub fn editor_ray_hit(
+        &self,
+        origin: glam::DVec3,
+        direction: glam::Vec3,
+    ) -> Option<glam::DVec3> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.editor_ray_hit(origin, direction))
+    }
+
+    /// Show a headset's picture instead of drawing the level
+    /// (`HelioRenderer::set_stand_in`).
+    pub fn set_stand_in(&mut self, picture: Option<crate::services::render_runtimes::Picture>) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_stand_in(picture);
+        }
+    }
+
+    /// The latest measured frame's GPU milliseconds, in total and by pass
+    /// (`HelioRenderer::gpu_timings`).
+    pub fn gpu_timings(&self) -> Option<(f32, Vec<(&'static str, f32)>)> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.gpu_timings())
+    }
+
+    /// Whether the renderer is built, on `device`.
+    pub fn draws_on(&self, device: &wgpu::Device) -> bool {
+        self.helio_renderer
+            .as_ref()
+            .is_some_and(|renderer| renderer.draws_on(device))
+    }
+
+    /// The scene this renderer draws.
+    pub fn shared_scene(&self) -> Option<crate::scene::SharedScene> {
+        self.helio_renderer.as_ref().map(|r| r.shared_scene())
+    }
+
+    /// The render pipeline the level asks for.
+    pub fn render_pipeline_id(&self) -> Option<String> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.render_pipeline_id())
+    }
+
     /// Draw every frame while `keep` (`HelioRenderer::set_keep_rendering`).
     pub fn set_keep_rendering(&mut self, keep: bool) {
         if let Some(r) = &mut self.helio_renderer {
@@ -677,7 +772,8 @@ mod tests {
             }
             PendingPointerEvent::LeftRelease
             | PendingPointerEvent::BoxSelect { .. }
-            | PendingPointerEvent::Controller(_) => {
+            | PendingPointerEvent::Controller(_)
+            | PendingPointerEvent::Ray(_) => {
                 panic!("expected LeftClick first")
             }
         }

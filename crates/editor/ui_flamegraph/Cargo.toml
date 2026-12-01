@@ -17,30 +17,31 @@ ui_common.workspace = true
 window_manager.workspace = true
 engine_backend = { workspace = true }
 
-# GPU rendering
-wgpu.workspace = true
-bytemuck = "1"
-
 # Profiling - instrumentation-based (Unreal Insights style)
 profiling = { workspace = true }
+# The indexed recording format (`.pprec`).
+profiling_store = { workspace = true }
 # The `profile_*` MCP tools (`mcp.rs`).
 pulsar_mcp = { workspace = true }
-crossbeam-queue = { workspace = true }
-arc-swap = { workspace = true }
 parking_lot = { workspace = true }
 rusqlite = { workspace = true, features = ["bundled"] }
 engine_state = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-rand = { workspace = true }
+
 rfd = { workspace = true }
+# The timeline draws itself into a GPU surface (`view::gpu`).
+wgpu = { workspace = true }
+bytemuck = { workspace = true }
 rust-i18n.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }
-rand = { workspace = true }
-gpui-ce = { workspace = true, features = ["test-support"] }
+# The profiler_window example saves pictures of itself.
+image = { workspace = true, features = ["png"] }
+# The timeline shader is validated in a test.
+naga = { version = "30", features = ["wgsl-in"] }
 
 [lints]
 workspace = true

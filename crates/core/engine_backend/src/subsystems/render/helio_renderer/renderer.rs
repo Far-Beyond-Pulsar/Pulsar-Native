@@ -10,7 +10,6 @@ use crate::scene::{GizmoType, SceneWorldExt};
 
 use super::camera_ground::{altitude_speed_scale, CameraGround};
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
-use super::gpu_trace::emit_helio_gpu_passes;
 use super::interaction::SceneInteraction;
 use super::pad_control::{PadAction, PadInput};
 #[cfg(test)]
@@ -217,8 +216,12 @@ mod camera_move;
 mod frame;
 mod frame_report;
 mod frame_steps;
+mod headset;
+mod stand_in;
 mod pad_move;
 mod prepare;
+
+pub use headset::{EyeView, RayAction};
 
 // ── Compatibility types retained for existing UI wiring ───────────────────────
 
@@ -409,6 +412,8 @@ pub enum PendingPointerEvent {
     LeftRelease,
     /// A game controller button, acting at the middle of the view.
     Controller(PadAction),
+    /// A headset controller acting along a ray from the hand.
+    Ray(RayAction),
     /// A box dragged over the viewport with Shift held, then released:
     /// select the objects inside it (normalized viewport corners, either
     /// first). A box too small to be a drag adds or removes the object under
@@ -766,6 +771,11 @@ pub struct HelioRenderer {
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
     /// The game controller's state between frames.
     pad: pad_move::PadControl,
+    /// A headset's eye this renderer draws from, instead of its camera.
+    eye_view: Option<EyeView>,
+    /// A picture shown instead of the level, and what draws it.
+    stand_in: Option<crate::services::render_runtimes::Picture>,
+    blit: Option<crate::subsystems::render::picture_blit::PictureBlit>,
 
     // ── Host parts ──
     /// Applied to the plugins' render-host parts of every scene renderer
@@ -814,6 +824,9 @@ pub struct HelioRenderer {
     // ── Metrics ──
     pub metrics: Arc<Mutex<RenderMetrics>>,
     pub gpu_profiler: GpuProfilerData,
+    /// How profiler recordings name this renderer's work
+    /// ([`Self::set_profiler_part`]).
+    profiler_names: frame_report::ProfilerNames,
     gpu_profiler_instance: u64,
     last_frame: Instant,
     frame_count: u64,
@@ -1015,6 +1028,9 @@ impl HelioRenderer {
             static_drag_warning: Arc::new(Mutex::new(None)),
             edits: Arc::new(Mutex::new(Vec::new())),
             pad: Default::default(),
+            eye_view: None,
+            stand_in: None,
+            blit: None,
             host_part_setups: Vec::new(),
             reset_taa_next_frame: false,
             device_loss: None,
@@ -1035,6 +1051,7 @@ impl HelioRenderer {
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
             gpu_profiler_instance: 0,
+            profiler_names: Default::default(),
             last_frame: Instant::now(),
             frame_count: 0,
             frame_budget: None,
@@ -1428,6 +1445,10 @@ impl HelioRenderer {
     /// [`prepare_for_render`](Self::prepare_for_render) builds it again.
     pub fn release_gpu_resources(&mut self) {
         self.inner = None;
+        // Each also holds the device or something on it.
+        self.stand_in = None;
+        self.blit = None;
+        self.device_loss = None;
         self.applied_graph_settings = None;
         self.applied_pipeline = None;
         self.reset_taa_next_frame = true;
@@ -1673,6 +1694,18 @@ impl HelioRenderer {
             + right * ((norm_x * 2.0 - 1.0) * tan * aspect)
             + up * ((1.0 - norm_y * 2.0) * tan);
         (self.cam.position, direction.normalize_or_zero())
+    }
+
+    /// The point of the first object under a normalized viewport pixel;
+    /// `None` over empty space.
+    pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
+        let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
+        let inner = self.inner.as_ref()?;
+        let scene = self.scene_store.read();
+        inner
+            .interaction
+            .placement_point(&scene.world, origin, direction, None)
+            .map(|point| point.to_array())
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).

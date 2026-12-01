@@ -45,6 +45,8 @@
 
 mod device;
 mod driven;
+mod headset;
+mod memory;
 mod offscreen;
 mod pacing;
 mod runtime;
@@ -54,12 +56,13 @@ mod service;
 mod tests;
 mod types;
 
-pub use device::request_engine_device;
+pub use device::{engine_device_descriptor, request_engine_device};
 pub use driven::{DrivenFrame, DrivenRuntime};
+pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use runtime::RuntimeHandle;
-pub use service::{global, RenderRuntimes};
+pub use service::{global, RenderRuntimes, SubmitGate};
 pub use types::{FrameTarget, RuntimeDescription, RuntimeState, SharedRenderer, UpdateMode};
 
 /// Who a runtime's origin is, as the Renderers view names it.

@@ -203,7 +203,7 @@ impl GameWindow {
         // The scene's renderer, built as the editor viewport's with the
         // project's settings. `pulsar_game` owns its device (unlike the
         // editor's wgpui-hosted viewport, which shares GPUI's device).
-        let renderer = SceneRenderer::new(
+        let mut renderer = SceneRenderer::new(
             device.clone(),
             queue.clone(),
             scene_store,
@@ -217,6 +217,8 @@ impl GameWindow {
                 ..SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode)
             },
         );
+        // Its GPU work belongs to the "Game" frames marked below.
+        renderer.set_profiler_stream("Game");
         // The game's device is the engine's: GPU work with no window of its own
         // (the render graph pin probe) uses it, not a second one.
         engine_backend::services::render_runtimes::global()
@@ -1182,7 +1184,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // Frame markers drive the profiler's frame-time graph.
                 let now = Instant::now();
                 if let Some(last) = self.last_redraw.replace(now) {
-                    profiling::record_frame_time(now.duration_since(last).as_secs_f32() * 1000.0);
+                    profiling::record_frame("Game", now.duration_since(last).as_secs_f32() * 1000.0);
+                    // Video memory at this frame, while a recording asks for it.
+                    engine_backend::services::vram_capture::sample_frame();
                 }
                 // The frame acquires its surface first (the wait for the
                 // display), then `sample` runs: it advances the shared world's

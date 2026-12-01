@@ -72,6 +72,9 @@ The heart of the engine.
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
 | `pulsar_script_conformance` | Runs modules interpreted and as generated Rust and compares everything observable (`just conformance`) |
 | `pulsar_std` | Blueprint standard library (kind-neutral domains; a kind's script API is its component methods) |
+| `pulsar_vr` | VR rules, glam only: poses, hands, panels, the hand dock, pointers, controller bindings (`.agents/VR_EDITOR.md`) |
+| `pulsar_vr_overlay` | What VR draws in the scene, and the Helio pass that draws it |
+| `pulsar_vr_runtime` | The headset: the GPU made through OpenXR, runtime detection, the session that draws both eyes and reads the controllers |
 | `pulsar-multiplayer-core` | Multiplayer protocol and state |
 | `pulsar-relay` | Relay server client |
 | `scene_inventory` | Scene-data closure ledger (the engine's rows; each plugin's in its `ledger.toml`) and architecture checks (`cargo test -p scene_inventory`); a host |
@@ -169,7 +172,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_entry` | Window entry creation and setup |
 | `ui_fab_search` | Sketchfab Viewer — discovery and account library (a tool) |
 | `ui_file_manager` | File tree and project browser |
-| `ui_flamegraph` | CPU/GPU flamegraph viewer (a tool) |
+| `ui_flamegraph` | The profiler (a tool): recorder, session screen, MCP tools; `.agents/PROFILER.md` |
 | `ui_friends` | Friends list |
 | `ui_git_manager` | Git integration (a tool: status-bar button, title-bar sync state, Git Settings, hook sync on load) |
 | `ui_level_editor` | Level / scene editor |
@@ -179,6 +182,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_multiplayer` | Multiplayer session UI and its network side (`net`: the relay client, the file sync) |
 | `ui_multiuser_status` | Presence indicators |
 | `ui_plugin_manager` | Plugin browser |
+| `ui_vr` | VR in the editors: any panel as a VR panel, the desktop preview, the editor side of the headset and the toolbar controls (`.agents/VR_EDITOR.md`) |
 | `ui_problems` | Errors / warnings panel |
 | `ui_settings` | The Project Settings and Editor Settings windows (`SETTINGS.md`) |
 | `ui_type_debugger` | Runtime type inspector |

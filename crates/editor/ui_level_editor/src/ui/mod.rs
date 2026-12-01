@@ -3,7 +3,8 @@
 
 mod actions;
 mod environment_config_window;
-pub(crate) mod frame_pump;
+pub(crate) use ui_common::frame_pump;
+pub(crate) mod vr;
 pub(crate) mod hierarchy;
 mod high_res_screenshot_window;
 pub(crate) mod mode_widgets;

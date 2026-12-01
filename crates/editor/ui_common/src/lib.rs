@@ -33,6 +33,7 @@ pub mod command_palette;
 pub mod composite_editor;
 pub mod composite_model;
 pub mod file_utils;
+pub mod frame_pump;
 pub mod generic_window;
 pub mod in_task;
 mod input_mode_editor;

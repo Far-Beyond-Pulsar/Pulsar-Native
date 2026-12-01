@@ -1,36 +1,59 @@
-use crate::{FlamegraphView, TraceData};
+//! The profiler window: the start screen, the running recording, opening a
+//! recording, and the session screen ([`crate::view`]).
+//!
+//! Opening, converting, finishing and exporting run as editor tasks; the UI
+//! thread only shows their progress.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use profiling::remote::TargetInfo;
+use profiling_store::{Progress, Recording};
 use rust_i18n::t;
-use std::sync::Arc;
-use ui::{
-    button::Button, checkbox::Checkbox, h_flex, v_flex, ActiveTheme, Icon, IconName, TitleBar,
-};
+use ui::{button::Button, checkbox::Checkbox, h_flex, v_flex, ActiveTheme, IconName, TitleBar};
+use ui_common::in_task::InTask as _;
 
-mod session;
+use crate::recorder;
+use crate::view::{SessionEvent, SessionView};
+
 mod start_screen;
-
-use session::SessionUi;
 
 use start_screen::{KindFilter, SessionFile};
 
+/// How often the start screen re-lists profilable processes, and the record
+/// screen refreshes its numbers.
+const TARGET_REFRESH: Duration = Duration::from_secs(1);
+const RECORDING_REFRESH: Duration = Duration::from_millis(250);
+
+/// A recording being opened.
+struct Opening {
+    path: PathBuf,
+    progress: Arc<Progress>,
+    _task: Task<()>,
+}
+
 pub struct FlamegraphWindow {
-    view: Entity<FlamegraphView>,
+    /// The loaded session, when there is one.
+    session: Option<(Entity<SessionView>, Subscription)>,
+    opening: Option<Opening>,
+    /// A recording this window started or sees running.
+    is_profiling: bool,
+    /// A recording that was opened, whose view the next render makes (a view
+    /// needs the window).
+    pending_session: Option<Arc<Recording>>,
+    /// Writing the recording's last chunks and index.
+    saving: Option<Task<()>>,
     /// The running recording records another process.
     remote_recording: bool,
-    trace_data: Arc<TraceData>,
-    is_profiling: bool,
-    current_db_path: Option<std::path::PathBuf>,
-    /// The docked session layout, built when a session first has data.
-    session_ui: Option<SessionUi>,
-    /// Pending debounced save of the dock layout.
-    layout_save: Option<Task<()>>,
-    /// Outcome of the last export, shown in the toolbar.
-    export_status: Option<String>,
     /// "Uncap frame rate while recording": lifts the engine's frame-rate target and
     /// vsync for the duration of the next recording.
     uncap_frame_rate: bool,
+    /// "Capture video memory": per-frame video totals and every allocation.
+    capture_memory: bool,
     /// Other profilable processes on this machine (games, other editors),
     /// refreshed every second (`profiling::remote`).
     targets: Vec<TargetInfo>,
@@ -38,8 +61,10 @@ pub struct FlamegraphWindow {
     selected_target: Option<u32>,
     /// What the current (or last) recording records.
     recording_label: String,
-    /// Why the last start failed.
+    /// Why the last start, open or export failed.
     start_error: Option<String>,
+    /// Outcome of the last export.
+    export_status: Option<String>,
     /// Start screen: filters the target list by name, project or pid.
     search: Entity<ui::input::InputState>,
     /// Start screen: which kinds of target are listed.
@@ -55,9 +80,6 @@ pub struct FlamegraphWindow {
     _refresh_targets: Task<()>,
 }
 
-/// How often the start screen re-lists profilable processes.
-const TARGET_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
-
 impl Drop for FlamegraphWindow {
     fn drop(&mut self) {
         // Closing the window mid-recording must not leave the engine uncapped.
@@ -67,14 +89,18 @@ impl Drop for FlamegraphWindow {
 }
 
 impl FlamegraphWindow {
-    pub fn new(trace_data: Arc<TraceData>, window: &mut Window, cx: &mut App) -> Entity<Self> {
-        // Clone the Arc so window and view share the same TraceData
-        let view_trace_data = Arc::clone(&trace_data);
-        let view = cx.new(move |_cx| FlamegraphView::new((*view_trace_data).clone()));
-
+    pub fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let refresh = cx.spawn(async move |this, cx| loop {
-                cx.background_executor().timer(TARGET_REFRESH).await;
+                let busy = this
+                    .update(cx, |window: &mut FlamegraphWindow, _| window.is_profiling)
+                    .unwrap_or(false);
+                let wait = if busy {
+                    RECORDING_REFRESH
+                } else {
+                    TARGET_REFRESH
+                };
+                cx.background_executor().timer(wait).await;
                 let listing = cx
                     .background_executor()
                     .spawn(async { start_screen::scan() })
@@ -93,30 +119,31 @@ impl FlamegraphWindow {
                     .placeholder(t!("Flamegraph.SearchTargets").to_string())
             });
             cx.observe(&search, |_, _, cx| cx.notify()).detach();
-            let (targets, recent_sessions) = start_screen::scan();
 
-            Self {
-                view,
+            let mut this = Self {
+                session: None,
+                pending_session: None,
+                opening: None,
+                is_profiling: recorder::running().is_some(),
+                saving: None,
                 remote_recording: false,
-                trace_data,
-                is_profiling: false,
-                current_db_path: None,
-                session_ui: None,
-                layout_save: None,
-                export_status: None,
                 uncap_frame_rate: false,
-                targets,
+                capture_memory: false,
+                targets: Vec::new(),
                 selected_target: None,
                 recording_label: String::new(),
                 start_error: None,
+                export_status: None,
                 search,
                 kind_filter: KindFilter::All,
                 auto_stop_secs: None,
-                recent_sessions,
+                recent_sessions: Vec::new(),
                 last_refresh: std::time::Instant::now(),
                 recording_session: 0,
                 _refresh_targets: refresh,
-            }
+            };
+            this.refresh_now(cx);
+            this
         })
     }
 
@@ -137,22 +164,34 @@ impl FlamegraphWindow {
         (targets, sessions): (Vec<TargetInfo>, Vec<SessionFile>),
         cx: &mut Context<Self>,
     ) {
-        // A recording the MCP tools stopped (or that ended) is over here too.
-        if self.is_profiling && crate::recorder::running().is_none() {
+        let running = recorder::running();
+        if self.is_profiling && running.is_none() && self.saving.is_none() {
+            // A recording the MCP tools stopped is over here too.
             self.is_profiling = false;
             profiling::set_uncap_frame_rate(false);
             gpui::render_stats::set_uncapped_presentation(false);
+        } else if !self.is_profiling {
+            // One the MCP tools started shows here.
+            if let Some(r) = &running {
+                self.is_profiling = true;
+                self.recording_label = r.label.clone();
+                self.remote_recording = r.remote;
+            }
         }
         self.recent_sessions = sessions;
         self.last_refresh = std::time::Instant::now();
         self.set_targets(targets, cx);
+        cx.notify();
     }
 
     /// Re-list targets and sessions now (the refresh button).
     fn refresh_now(&mut self, cx: &mut Context<Self>) {
-        let listing = start_screen::scan();
-        self.apply_scan(listing, cx);
-        cx.notify();
+        cx.in_task(
+            TaskDescription::new("List profiling targets", "profiler", TaskDuration::Short),
+            |_| start_screen::scan(),
+            |this: &mut Self, listing, cx| this.apply_scan(listing, cx),
+        )
+        .detach();
     }
 
     fn set_targets(&mut self, targets: Vec<TargetInfo>, cx: &mut Context<Self>) {
@@ -163,9 +202,7 @@ impl FlamegraphWindow {
                 self.selected_target = None;
             }
         }
-        if !self.is_profiling {
-            cx.notify();
-        }
+        cx.notify();
     }
 
     fn selected_target(&self) -> Option<&TargetInfo> {
@@ -180,38 +217,41 @@ impl FlamegraphWindow {
         }
     }
 
-    fn start_profiling(&mut self, _cx: &mut Context<Self>) {
+    fn start_profiling(&mut self, cx: &mut Context<Self>) {
         if self.is_profiling {
             return;
         }
-
         self.start_error = None;
+        self.export_status = None;
         // This editor records in-process; any other target through its
         // shared-memory ring. The recorder is shared with the MCP tools.
-        let started = match crate::recorder::begin(
+        let options = recorder::BeginOptions {
+            uncap_frame_rate: self.uncap_frame_rate,
+            capture_memory: self.capture_memory,
+        };
+        let started = match recorder::begin(
             self.selected_target().cloned(),
-            self.uncap_frame_rate,
-            crate::recorder::Origin::Window,
-            Arc::clone(&self.trace_data),
+            options,
+            recorder::Origin::Window,
         ) {
             Ok(started) => started,
             Err(error) => {
                 self.start_error = Some(t!("Flamegraph.StartFailed", error => error).to_string());
-                _cx.notify();
+                cx.notify();
                 return;
             }
         };
         self.recording_label = self.selected_label();
         self.remote_recording = started.remote;
-        self.current_db_path = started.database;
         self.is_profiling = true;
+        self.session = None;
         self.apply_frame_rate_cap();
         self.recording_session += 1;
         if let Some(secs) = self.auto_stop_secs {
             let session = self.recording_session;
-            _cx.spawn(async move |this, cx| {
+            cx.spawn(async move |this, cx| {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_secs(secs))
+                    .timer(Duration::from_secs(secs))
                     .await;
                 let _ = this.update(cx, |window: &mut FlamegraphWindow, cx| {
                     if window.is_profiling && window.recording_session == session {
@@ -221,430 +261,463 @@ impl FlamegraphWindow {
             })
             .detach();
         }
-
-        tracing::trace!("[PROFILER] Instrumentation profiling started");
-        _cx.notify();
+        cx.notify();
     }
 
-    fn stop_profiling(&mut self, _cx: &mut Context<Self>) {
-        if !self.is_profiling {
+    fn stop_profiling(&mut self, cx: &mut Context<Self>) {
+        if !self.is_profiling || self.saving.is_some() {
             return;
         }
-
-        // Stops the collector, restores the frame-rate cap and saves the
-        // events to the project database (see `recorder::finish`).
-        if let Err(error) = crate::recorder::finish() {
-            tracing::debug!("[PROFILER] {error}");
-        }
-
-        self.is_profiling = false;
-
-        tracing::trace!("[PROFILER] Instrumentation profiling stopped");
-        _cx.notify();
+        self.saving = Some(cx.in_task(
+            TaskDescription::new("Finish profile recording", "profiler", TaskDuration::Short),
+            |_| recorder::finish(),
+            |this: &mut Self, result, cx| {
+                this.saving = None;
+                this.is_profiling = false;
+                match result {
+                    Ok(done) => {
+                        tracing::info!(
+                            "profiler: recorded {} for {:.0} s: {} events",
+                            done.label,
+                            done.seconds,
+                            done.events
+                        );
+                        if done.lost > 0 {
+                            this.start_error = Some(format!(
+                                "{} records were lost while recording: the timeline marks where",
+                                crate::view::count(done.lost)
+                            ));
+                        }
+                        if let Some(e) = done.save_error {
+                            this.start_error = Some(format!("The recording is incomplete: {e}"));
+                        }
+                        if let Some(path) = done.path {
+                            this.open_recording(path, cx);
+                        }
+                    }
+                    Err(e) => tracing::debug!("profiler: {e}"),
+                }
+                cx.notify();
+            },
+        ));
+        cx.notify();
     }
 
-    fn open_database_picker(&mut self, cx: &mut Context<Self>) {
-        // Stop current profiling if active
-        if self.is_profiling {
-            self.stop_profiling(cx);
-        }
-
-        // Open file picker for .db files using rfd
-        let file_dialog = rfd::AsyncFileDialog::new()
-            .set_title("Select Profiling Database")
-            .add_filter("Database", &["db"])
-            .set_directory(
-                engine_state::get_project_path()
-                    .and_then(|p| {
-                        let dir = std::path::PathBuf::from(p).join(".pulsar/profiling/flamegraph");
-                        // Seeds a native dialog: a real-machine path.
-                        engine_fs::FsProvider::canonicalize(
-                            &engine_fs::LocalFsProvider::new(),
-                            &dir,
-                        )
-                        .ok()
-                    })
-                    .unwrap_or_else(|| std::env::current_dir().unwrap_or_default()),
-            );
-
+    fn open_picker(&mut self, cx: &mut Context<Self>) {
+        let directory =
+            engine_state::get_project_path().map(|p| crate::library::recordings_dir(&p));
         cx.spawn(async move |this, cx| {
-            if let Some(file) = file_dialog.pick_file().await {
-                let db_path = file.path().to_path_buf();
-                cx.update(|cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.load_from_database(db_path, cx);
-                    });
-                });
+            let mut dialog = rfd::AsyncFileDialog::new()
+                .set_title("Open profiling recording")
+                .add_filter(
+                    "Profiling recording",
+                    &[profiling_store::EXTENSION, crate::library::LEGACY_EXTENSION],
+                );
+            if let Some(directory) = directory.filter(|d| d.is_dir()) {
+                dialog = dialog.set_directory(directory);
+            }
+            if let Some(file) = dialog.pick_file().await {
+                let path = file.path().to_path_buf();
+                let _ = this.update(cx, |this, cx| this.open_recording(path, cx));
             }
         })
         .detach();
     }
 
-    fn load_from_database(&mut self, db_path: std::path::PathBuf, _cx: &mut Context<Self>) {
-        let load_started = std::time::Instant::now();
-        tracing::warn!(
-            target: "flamegraph.workload",
-            path = %db_path.display(),
-            "beginning flamegraph database load"
-        );
-        match rusqlite::Connection::open(&db_path) {
-            Ok(conn) => {
-                match profiling::database::load_events(&conn) {
-                    Ok(events) => {
-                        let event_count = events.len();
-                        tracing::trace!(
-                            "[PROFILER] Loaded {} events from {}",
-                            event_count,
-                            db_path.display()
-                        );
-
-                        // Convert to TraceData format
-                        if let Err(e) = crate::profiler::convert_profile_events_to_trace(
-                            &events,
-                            &self.trace_data,
-                        ) {
-                            tracing::error!("[PROFILER] Failed to convert events: {}", e);
-                        }
-
-                        self.current_db_path = Some(db_path);
-                        tracing::warn!(
-                            target: "flamegraph.workload",
-                            events = event_count,
-                            total_ms = load_started.elapsed().as_secs_f64() * 1000.0,
-                            trace_stats = ?self.trace_data.debug_stats(),
-                            "completed flamegraph database load"
-                        );
-                        _cx.notify();
+    /// Open a recording in the background, converting an SQLite one first.
+    pub fn open_recording(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if let Some(opening) = &self.opening {
+            opening
+                .progress
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let progress = Arc::new(Progress::default());
+        let title = if crate::library::is_legacy(&path) {
+            "Convert profiling recording"
+        } else {
+            "Open profiling recording"
+        };
+        let work = {
+            let path = path.clone();
+            let progress = Arc::clone(&progress);
+            move |_: &editor_task_queue::TaskContext| crate::library::open(&path, &progress)
+        };
+        let task = cx.in_task(
+            TaskDescription::new(title, "profiler", TaskDuration::Long),
+            work,
+            |this: &mut Self, result: Result<Option<Arc<Recording>>, String>, cx| {
+                this.opening = None;
+                match result {
+                    Ok(Some(recording)) => {
+                        this.start_error = None;
+                        this.show(recording, cx);
                     }
+                    Ok(None) => {}
                     Err(e) => {
-                        tracing::error!("[PROFILER] Failed to load events from database: {}", e);
+                        tracing::error!("profiler: {e}");
+                        this.start_error = Some(e);
                     }
                 }
-            }
-            Err(e) => {
-                tracing::error!("[PROFILER] Failed to open database: {}", e);
-            }
-        }
+                cx.notify();
+            },
+        );
+        self.opening = Some(Opening {
+            path,
+            progress,
+            _task: task,
+        });
+        cx.notify();
     }
 
-    fn render_profiling_overlay(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let frame = self.trace_data.get_frame();
-        let span_count = frame.spans.len();
-        let thread_count = frame.threads.len();
+    fn show(&mut self, recording: Arc<Recording>, cx: &mut Context<Self>) {
+        self.session = None;
+        self.pending_session = Some(recording);
+        cx.notify();
+    }
 
+    fn session_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
+        match event {
+            SessionEvent::NewRecording => {
+                self.session = None;
+                self.export_status = None;
+                self.refresh_now(cx);
+            }
+            SessionEvent::Open => self.open_picker(cx),
+            SessionEvent::ExportCsv => self.export(ExportKind::StatsCsv, cx),
+            SessionEvent::ExportChromeTrace => self.export(ExportKind::ChromeTrace, cx),
+        }
+        cx.notify();
+    }
+
+    fn export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
+        let Some((view, _)) = &self.session else {
+            return;
+        };
+        let recording = Arc::clone(view.read(cx).recording());
+        let dialog = match kind {
+            ExportKind::StatsCsv => rfd::AsyncFileDialog::new()
+                .set_title("Export function statistics")
+                .add_filter("CSV", &["csv"])
+                .set_file_name("profile-statistics.csv"),
+            ExportKind::ChromeTrace => rfd::AsyncFileDialog::new()
+                .set_title("Export Chrome trace")
+                .add_filter("Chrome trace", &["json"])
+                .set_file_name("profile-trace.json"),
+        };
+        cx.spawn(async move |this, cx| {
+            let Some(file) = dialog.save_file().await else {
+                return;
+            };
+            let path = file.path().to_path_buf();
+            let _ = this.update(cx, |this: &mut Self, cx| {
+                this.export_status = Some("Exporting…".into());
+                cx.in_task(
+                    TaskDescription::new("Export profile", "profiler", TaskDuration::Long),
+                    move |_| {
+                        let result = match kind {
+                            ExportKind::StatsCsv => {
+                                crate::export::write_stats_csv(&recording, &path)
+                            }
+                            ExportKind::ChromeTrace => {
+                                crate::export::write_chrome_trace(&recording, &path)
+                            }
+                        };
+                        match result {
+                            Ok(()) => format!("Exported to {}", path.display()),
+                            Err(e) => {
+                                tracing::error!("profiler export to {}: {e}", path.display());
+                                format!("Export failed: {e}")
+                            }
+                        }
+                    },
+                    |this: &mut Self, status, cx| {
+                        this.export_status = Some(status);
+                        cx.notify();
+                    },
+                )
+                .detach();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_recording(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let running = recorder::running();
+        let stats = running
+            .as_ref()
+            .map(|r| r.stats.clone())
+            .unwrap_or_default();
+        let saving = self.saving.is_some() || running.as_ref().is_some_and(|r| r.saving);
+        let row = |label: String, value: String| {
+            h_flex()
+                .justify_between()
+                .gap_6()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(value),
+                )
+        };
+        let written = stats.written;
+        let panel = v_flex()
+            .w(px(380.0))
+            .gap_3()
+            .px_8()
+            .py_6()
+            .rounded(theme.radius)
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border)
+            .shadow_xl()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().size(px(10.0)).rounded_full().bg(theme.danger))
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.danger)
+                            .child(if saving {
+                                "Writing the recording…".to_string()
+                            } else {
+                                t!("Flamegraph.CollectingData").to_string()
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(self.recording_label.clone()),
+            )
+            .child(row(
+                "Time".into(),
+                format!("{:.0} s", running.as_ref().map_or(0.0, |r| r.seconds)),
+            ))
+            .child(row(
+                t!("Flamegraph.SpansCollected").to_string(),
+                crate::view::count(written.events),
+            ))
+            .child(row("Frames".into(), crate::view::count(written.frames)))
+            .child(row(
+                t!("Flamegraph.Threads").to_string(),
+                written.lanes.to_string(),
+            ))
+            .child(row(
+                "On disk".into(),
+                crate::view::time::bytes(written.bytes),
+            ))
+            .when(written.allocations > 0, |panel| {
+                panel.child(row(
+                    "Video allocation records".into(),
+                    crate::view::count(written.allocations),
+                ))
+            })
+            .when(written.lost > 0, |panel| {
+                panel.child(div().text_sm().text_color(theme.danger).child(format!(
+                    "⚠ {} records lost: the recorder is not keeping up",
+                    crate::view::count(written.lost)
+                )))
+            })
+            .when(stats.target_lost, |panel| {
+                panel.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.warning)
+                        .child("The recorded process stopped responding."),
+                )
+            })
+            .when_some(stats.error.clone(), |panel, error| {
+                panel.child(div().text_sm().text_color(theme.danger).child(error))
+            })
+            .when(!saving, |panel| {
+                panel.child(
+                    Button::new("stop-recording-btn")
+                        .w_full()
+                        .label(t!("Flamegraph.StopRecording").to_string())
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_profiling(cx))),
+                )
+            });
         div()
-            .absolute()
-            .top_0()
-            .left_0()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme.background.opacity(0.85))
-            .child(
-                v_flex().gap_6().items_center().child(
+            .child(panel)
+            .into_any_element()
+    }
+
+    fn render_opening(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let opening = self.opening.as_ref()?;
+        let theme = cx.theme();
+        let fraction = opening.progress.fraction();
+        let name = opening
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let converting = crate::library::is_legacy(&opening.path);
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(theme.background.opacity(0.85))
+                .occlude()
+                .child(
                     v_flex()
-                        .items_center()
-                        .gap_4()
-                        .px_8()
-                        .py_6()
-                        .rounded(px(16.0))
+                        .w(px(420.0))
+                        .gap_3()
+                        .p_6()
+                        .rounded(theme.radius)
                         .bg(theme.popover)
                         .border_1()
                         .border_color(theme.border)
-                        .shadow_xl()
                         .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .px_4()
-                                .py_2()
-                                .rounded(px(8.0))
-                                .bg(gpui::red().opacity(0.1))
-                                .border_1()
-                                .border_color(gpui::red().opacity(0.25))
-                                .child(div().size(px(10.0)).rounded(px(5.0)).bg(gpui::red()))
-                                .child(
-                                    div()
-                                        .text_lg()
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .text_color(gpui::red())
-                                        .child(t!("Flamegraph.CollectingData").to_string()),
-                                ),
+                                .text_sm()
+                                .text_color(theme.foreground)
+                                .child(if converting {
+                                    format!("Converting {name} to the indexed format (once)…")
+                                } else {
+                                    format!("Opening {name}…")
+                                }),
                         )
+                        .when(converting, |panel| {
+                            panel.child(
+                                div()
+                                    .w_full()
+                                    .h(px(6.0))
+                                    .rounded(px(3.0))
+                                    .bg(theme.secondary)
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(fraction.clamp(0.0, 1.0)))
+                                            .rounded(px(3.0))
+                                            .bg(theme.progress_bar),
+                                    ),
+                            )
+                        })
                         .child(
-                            v_flex()
-                                .gap_3()
-                                .w(px(300.0))
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .text_color(theme.muted_foreground)
-                                                .child(t!("Flamegraph.SpansCollected").to_string()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .text_color(theme.foreground)
-                                                .child(format!("{}", span_count)),
-                                        ),
-                                )
-                                .child(
-                                    h_flex()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .text_color(theme.muted_foreground)
-                                                .child(t!("Flamegraph.Threads").to_string()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_base()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .text_color(theme.foreground)
-                                                .child(format!("{}", thread_count)),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            Button::new("stop-recording-btn")
-                                .w_full()
-                                .label(t!("Flamegraph.StopRecording").to_string())
-                                .on_click(cx.listener(|this, _event, _window, cx| {
-                                    this.stop_profiling(cx);
+                            Button::new("cancel-open")
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(opening) = this.opening.take() {
+                                        opening
+                                            .progress
+                                            .cancel
+                                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                    cx.notify();
                                 })),
                         ),
-                ),
-            )
+                )
+                .into_any_element(),
+        )
     }
+}
+
+#[derive(Clone, Copy)]
+enum ExportKind {
+    StatsCsv,
+    ChromeTrace,
 }
 
 impl Render for FlamegraphWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_profiling = self.is_profiling;
-        let frame = self.trace_data.get_frame();
-        // Only show data when NOT profiling - during profiling, data is being collected but not displayed
-        let has_data = !is_profiling && !frame.spans.is_empty();
-
-        // Build the docked layout the first time a session has data.
-        if has_data && self.session_ui.is_none() {
-            self.build_session_ui(window, cx);
+        if let Some(recording) = self.pending_session.take() {
+            let view = cx.new(|cx| SessionView::new(recording, window, cx));
+            let events = cx.subscribe(&view, |this: &mut Self, _, event: &SessionEvent, cx| {
+                this.session_event(*event, cx)
+            });
+            window.focus(&view.focus_handle(cx), cx);
+            self.session = Some((view, events));
         }
-        let toolbar = has_data.then(|| self.render_session_toolbar(cx));
-
-        let theme = cx.theme();
-        let summary_bar = if is_profiling {
-            Some(
-                div()
-                    .w_full()
-                    .px_4()
-                    .py_2()
-                    .gap_2()
-                    .flex()
-                    .items_center()
-                    .bg(theme.sidebar.opacity(0.9))
-                    .border_b_1()
-                    .border_color(theme.border.opacity(0.8))
-                    .shadow_sm()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .px_2p5()
-                            .py_1()
-                            .rounded(px(6.0))
-                            .bg(if is_profiling {
-                                gpui::red().opacity(0.15)
-                            } else {
-                                theme.accent.opacity(0.12)
-                            })
-                            .border_1()
-                            .border_color(if is_profiling {
-                                gpui::red().opacity(0.25)
-                            } else {
-                                theme.accent.opacity(0.2)
-                            })
-                            .child(div().size(px(8.0)).rounded_full().bg(if is_profiling {
-                                gpui::red()
-                            } else {
-                                theme.accent
-                            }))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(if is_profiling {
-                                        gpui::red()
-                                    } else {
-                                        theme.accent
-                                    })
-                                    .child(if is_profiling {
-                                        t!("Flamegraph.Recording").to_string()
-                                    } else {
-                                        "Session Ready".to_string()
-                                    }),
-                            ),
-                    )
-                    .child(self.summary_chip(
-                        "Spans",
-                        format!("{}", frame.spans.len()),
-                        theme.foreground,
-                        &theme,
-                    ))
-                    .child(self.summary_chip(
-                        "Threads",
-                        format!("{}", frame.threads.len()),
-                        theme.foreground,
-                        &theme,
-                    ))
-                    .child(self.summary_chip(
-                        "Frames",
-                        format!("{}", frame.frame_times_ms.len()),
-                        theme.foreground,
-                        &theme,
-                    ))
-                    .child(self.summary_chip(
-                        "Duration",
-                        format!("{:.2}ms", frame.duration_ns() as f64 / 1_000_000.0),
-                        theme.foreground,
-                        &theme,
-                    ))
-                    .when(self.current_db_path.is_some(), |this| {
-                        this.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_2p5()
-                                .py_1()
-                                .rounded(px(6.0))
-                                .bg(theme.accent.opacity(0.08))
-                                .border_1()
-                                .border_color(theme.accent.opacity(0.16))
-                                .child(Icon::new(IconName::Database).size(px(12.0)))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.foreground)
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child(
-                                            self.current_db_path
-                                                .as_ref()
-                                                .and_then(|p| p.file_name())
-                                                .and_then(|n| n.to_str())
-                                                .unwrap_or("Unknown")
-                                                .to_string(),
-                                        ),
-                                ),
-                        )
-                    }),
-            )
+        let body: AnyElement = if self.is_profiling {
+            self.render_recording(cx)
+        } else if let Some((view, _)) = &self.session {
+            view.clone().into_any_element()
         } else {
-            None
+            self.render_start_screen(cx)
         };
-
+        let opening = self.render_opening(cx);
+        let theme = cx.theme();
+        let subtitle = self.session.as_ref().and_then(|(v, _)| {
+            let view = v.read(cx);
+            let recording = view.recording();
+            let totals = &recording.totals;
+            let name = recording.path().file_name()?.to_string_lossy();
+            Some(format!(
+                "{name} · {} events · {:.1} s",
+                crate::view::tables::count(totals.events),
+                (totals.t_max - totals.t_min) as f64 / 1.0e9
+            ))
+        });
+        let notice = self
+            .export_status
+            .clone()
+            .or_else(|| self.session.as_ref().and(self.start_error.clone()));
         v_flex()
+            .id("profiler-window")
             .size_full()
             .bg(theme.background)
             .child(
                 TitleBar::new().child(
-                    h_flex().gap_4().items_center().flex_1().child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(
+                    h_flex()
+                        .gap_2p5()
+                        .items_baseline()
+                        .flex_1()
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.foreground)
+                                .child("Profiler"),
+                        )
+                        .when_some(subtitle, |bar, subtitle| {
+                            bar.child(
                                 div()
-                                    .flex()
-                                    .gap_2()
-                                    .items_baseline()
-                                    .child(
-                                        div()
-                                            .text_size(px(14.0))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(theme.foreground)
-                                            .child("Flamegraph Profiler"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(theme.muted_foreground)
-                                            .child("• Instrumentation-Based"),
-                                    ),
+                                    .text_size(px(13.0))
+                                    .text_color(theme.muted_foreground)
+                                    .child(subtitle),
                             )
-                            .child(div().flex_1()),
-                    ),
+                        })
+                        .child(div().flex_1())
+                        .when_some(notice, |bar, notice| {
+                            bar.child(
+                                div()
+                                    .mr_3()
+                                    .text_size(px(11.0))
+                                    .text_color(theme.muted_foreground)
+                                    .child(notice),
+                            )
+                        }),
                 ),
             )
-            .when_some(summary_bar, |this, bar| this.child(bar))
-            .when_some(toolbar, |this, bar| this.child(bar))
             .child(
                 div()
                     .flex_1()
+                    .min_h_0()
                     .overflow_hidden()
                     .relative()
-                    .when(!has_data && !is_profiling, |this| {
-                        // Empty state - no data and not profiling
-                        this.child(self.render_start_screen(cx))
-                    })
-                    .when(is_profiling, |this| {
-                        // Show overlay when profiling (whether or not there's data from previous sessions)
-                        this.child(self.render_profiling_overlay(cx))
-                    })
-                    .when_some(
-                        self.session_ui
-                            .as_ref()
-                            .filter(|_| has_data && !is_profiling),
-                        |this, ui| {
-                            this.child(
-                                v_flex()
-                                    .size_full()
-                                    .child(div().flex_1().min_h_0().child(ui.dock.clone()))
-                                    .child(ui.status_bar.clone()),
-                            )
-                        },
-                    ),
-            )
-    }
-}
-
-impl FlamegraphWindow {
-    fn summary_chip(
-        &self,
-        label: &str,
-        value: String,
-        value_color: Hsla,
-        theme: &ui::theme::Theme,
-    ) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_1()
-            .rounded(px(6.0))
-            .bg(theme.background.opacity(0.45))
-            .border_1()
-            .border_color(theme.border.opacity(0.5))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(label.to_string()),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(value_color)
-                    .child(value),
+                    .child(body)
+                    .when_some(opening, |area, opening| area.child(opening)),
             )
     }
 }
@@ -658,10 +731,10 @@ impl window_manager::PulsarWindow for FlamegraphWindow {
     }
 
     fn window_options(_: &()) -> gpui::WindowOptions {
-        window_manager::default_window_options(1200.0, 800.0)
+        window_manager::default_window_options(1500.0, 950.0)
     }
 
     fn build(_: (), window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Self> {
-        FlamegraphWindow::new(std::sync::Arc::new(crate::TraceData::new()), window, cx)
+        FlamegraphWindow::new(window, cx)
     }
 }

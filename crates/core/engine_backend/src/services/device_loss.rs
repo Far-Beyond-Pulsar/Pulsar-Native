@@ -169,6 +169,15 @@ impl DeviceLoss {
         }
     }
 
+    /// The watcher already on `device`, taking nothing of the device's
+    /// own: for a caller that must not be the first to watch it.
+    pub fn existing(device: &wgpu::Device) -> Option<Self> {
+        watched()
+            .iter()
+            .find(|entry| &entry.device == device)
+            .and_then(Entry::loss)
+    }
+
     pub fn is_lost(&self) -> bool {
         self.lost.load(Ordering::Acquire)
     }

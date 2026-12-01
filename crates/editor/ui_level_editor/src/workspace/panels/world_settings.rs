@@ -69,6 +69,17 @@ ui_common::panel_boilerplate!(WorldSettingsPanel);
 
 impl Render for WorldSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_content(window, cx);
+        ui_vr::panels::exportable(crate::ui::vr::WORLD_SETTINGS, content, window, cx)
+    }
+}
+
+impl WorldSettingsPanel {
+    fn render_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         gpui::render_stats::count("world settings panel: render");
         let _t = gpui::render_stats::scope("world settings panel: render");
 

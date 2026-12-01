@@ -607,7 +607,7 @@ web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 webpki-roots = { version = "=1.0.12", default-features = false, features = [] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
-wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
+wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "counters", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
 wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = [] }
 wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "std", "web"] }
 wgpui-base = { path = "../../crates/ui/wgpui-base", default-features = false, features = ["editor-core"] }
@@ -1709,7 +1709,7 @@ web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 webpki-roots = { version = "=1.0.12", default-features = false, features = [] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
-wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
+wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "counters", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
 wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = [] }
 wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "std", "web"] }
 wgpui-base = { path = "../../crates/ui/wgpui-base", default-features = false, features = ["editor-core"] }

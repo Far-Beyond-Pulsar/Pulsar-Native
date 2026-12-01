@@ -3894,6 +3894,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "inventory",
+ "libc",
  "libloading 0.9.0",
  "parking_lot",
  "parking_lot_core",
@@ -13076,6 +13077,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "profiling_store"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "profiling_api",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "prometheus"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13450,6 +13461,7 @@ dependencies = [
  "pulsar_language",
  "pulsar_package",
  "pulsar_std",
+ "pulsar_vr_runtime",
  "pulsar_workspace_hack",
  "reflection_dylib",
  "reqwest 0.13.4",
@@ -13979,6 +13991,50 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "pulsar_vr"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+]
+
+[[package]]
+name = "pulsar_vr_overlay"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "naga",
+ "pollster 0.4.0",
+ "pulsar_vr",
+ "wgpu",
+]
+
+[[package]]
+name = "pulsar_vr_runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "editor_task_queue",
+ "engine_backend",
+ "engine_state",
+ "glam 0.33.5",
+ "helio-xr",
+ "openxr",
+ "parking_lot",
+ "profiling_api",
+ "pulsar_plugins",
+ "pulsar_vr",
+ "pulsar_vr_overlay",
+ "sysinfo",
+ "tracing",
+ "tracing-subscriber",
+ "wgpu",
 ]
 
 [[package]]
@@ -19575,6 +19631,7 @@ dependencies = [
  "open",
  "parking_lot",
  "plugin_editor_api",
+ "profiling_api",
  "pulsar_auth",
  "pulsar_language",
  "pulsar_plugins",
@@ -19770,20 +19827,20 @@ dependencies = [
 name = "ui_flamegraph"
 version = "0.1.0"
 dependencies = [
- "arc-swap",
  "bytemuck",
- "crossbeam-queue",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
  "gpui-ce",
+ "image",
  "inventory",
+ "naga",
  "parking_lot",
  "profiling_api",
+ "profiling_store",
  "pulsar_mcp",
  "pulsar_plugins",
- "rand 0.10.2",
  "rfd",
  "rusqlite",
  "rust-i18n",
@@ -19947,6 +20004,7 @@ dependencies = [
  "ui_common",
  "ui_helio_viewport",
  "ui_types_common",
+ "ui_vr",
  "ureq 2.12.1",
  "wayland-backend",
  "wayland-client",
@@ -20200,6 +20258,27 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "ui_vr"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "engine_backend",
+ "engine_state",
+ "glam 0.33.5",
+ "gpui-ce",
+ "helio-feature-api",
+ "inventory",
+ "pulsar_plugins",
+ "pulsar_vr",
+ "pulsar_vr_overlay",
+ "pulsar_vr_runtime",
+ "tracing",
+ "ui",
+ "ui_common",
+ "wgpu",
 ]
 
 [[package]]

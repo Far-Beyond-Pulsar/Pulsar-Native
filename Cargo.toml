@@ -11,6 +11,8 @@ members = [
     # The profiler's implementation library (its repository: Pulsar-Profiling). Nothing depends on it; the
     # public API, profiling_api, loads it at run time.
     "crates/external/pulsar-profiling/crates/profiling_impl",
+    # The profiler's recording format: written while recording, read a range at a time.
+    "crates/external/pulsar-profiling/crates/profiling_store",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
@@ -398,6 +400,7 @@ ui-macros    = { path = "crates/ui/wgpui-component/crates/ui-macros" }
 # Its one home is the public Pulsar-Profiling repository (submodule): Helio
 # and SceneDB pin it by git rev, patched onto this copy below.
 profiling                          = { package = "profiling_api", path = "crates/external/pulsar-profiling/crates/profiling_api" }
+profiling_store                    = { path = "crates/external/pulsar-profiling/crates/profiling_store" }
 crossbeam-queue                    = "0.3"
 arc-swap                           = "1.9"
 # Tracy frontend: crates.io `profiling` v1, kept separate from the custom
@@ -649,6 +652,11 @@ helio-pass-tsr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-tsr
 helio-pass-billboard = { path = "plugins/vendor/view_icons/feature" }
 view-icons-api = { path = "plugins/vendor/view_icons/api" }
 view_icons_plugin = { path = "plugins/vendor/view_icons" }
+# VR, part of the engine and editor so editors and plugins build on it.
+pulsar_vr = { path = "crates/core/pulsar_vr" }
+pulsar_vr_overlay = { path = "crates/core/pulsar_vr_overlay" }
+pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
+ui_vr = { path = "crates/editor/ui_vr" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
@@ -717,7 +725,9 @@ rustup = { git = "https://github.com/tristanpoland/rustup", default-features = f
 # ---------- Graphics ----------
 # DX12 compiles shaders with DXC, linked statically: wgpu's fallback, FXC,
 # takes minutes on the renderer's pipelines (and is unmaintained).
-wgpu = { version = "30", features = ["static-dxc"] }
+# `counters`: byte and object counts per device, which the profiler's video
+# memory capture watches (`services::vram_capture`).
+wgpu = { version = "30", features = ["static-dxc", "counters"] }
 
 # ---------- crates.io ----------
 anyhow = "1.0.100"

@@ -61,8 +61,20 @@ fn ms3(ns: i64) -> f64 {
     round3(ms(ns))
 }
 
+/// A recording in the indexed format, read within a small cache budget.
+pub fn open_recording(path: &Path) -> Res<std::sync::Arc<profiling_store::Recording>> {
+    profiling_store::Recording::open_with(path, 64 << 20)
+        .map(std::sync::Arc::new)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))
+}
+
 /// Open a recording that cannot be written to.
 pub fn open_read_only(path: &Path) -> Res<Connection> {
+    if !crate::library::is_legacy(path) {
+        // The indexed format answers the same SQL through a read-only table.
+        let recording = open_recording(path)?;
+        return sql(profiling_store::sql::open(recording));
+    }
     let conn = sql(Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -87,7 +99,7 @@ pub fn open_read_only(path: &Path) -> Res<Connection> {
 
 /// The recording files of a project, newest first.
 pub fn recordings(project: &str) -> Vec<PathBuf> {
-    profiling::database::list_profiling_sessions(project).unwrap_or_default()
+    crate::library::recordings(project)
 }
 
 /// `latest`, a file stem (`flamegraph_2026-11-25_10-00-00`), a file name or a
@@ -126,15 +138,43 @@ pub fn describe(path: &Path) -> Value {
         "path": path.display().to_string(),
         "bytes": std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
     });
-    match open_read_only(path) {
-        Ok(conn) => {
-            if let Ok(o) = overview(&conn) {
-                v["overview"] = o;
-            }
-        }
+    let overview = if crate::library::is_legacy(path) {
+        open_read_only(path).and_then(|conn| overview(&conn))
+    } else {
+        // From the index: a multi-gigabyte recording is not scanned to be
+        // listed.
+        open_recording(path).map(|r| indexed_overview(&r))
+    };
+    match overview {
+        Ok(o) => v["overview"] = o,
         Err(e) => v["error"] = json!(e),
     }
     v
+}
+
+/// [`overview`] for the indexed format, without reading its spans. The frame
+/// stream is the one with most frames.
+pub fn indexed_overview(recording: &profiling_store::Recording) -> Value {
+    let stream = recording.streams.iter().max_by_key(|s| s.frames.len());
+    let costs: Vec<i64> = stream
+        .map(|s| s.frames.iter().map(|f| f.duration_ns as i64).collect())
+        .unwrap_or_default();
+    let threads: std::collections::BTreeSet<(u32, u64)> = recording
+        .lanes
+        .iter()
+        .map(|l| (l.process_id, l.thread_id))
+        .collect();
+    json!({
+        "events": recording.totals.events,
+        "window_ms": ms3(recording.totals.t_max.saturating_sub(recording.totals.t_min) as i64),
+        "threads": threads.len(),
+        "frame_scope": stream.map(|s| recording.string(s.name)),
+        "frames": stream.map_or(0, |s| s.frames.len()),
+        "frame_cost_ms": Summary::of_ns(&costs).json(),
+        "frame_streams": recording.streams.iter().map(|s| json!({ "stream": recording.string(s.name), "frames": s.frames.len() })).collect::<Vec<_>>(),
+        "records_lost": recording.totals.lost,
+        "recovered_unfinished": recording.recovered,
+    })
 }
 
 // ---- frames ------------------------------------------------------------------------
@@ -797,9 +837,13 @@ pub const LATENCY_TRACK: &str = "Input latency";
 pub const LATENCY_ROOT: &str = "Latency::input_to_present";
 
 pub fn latency(conn: &Connection) -> Res<Value> {
+    // The parents are read once into a table SQLite can index, and CROSS JOIN
+    // keeps it the inner side: a plain self-join over a recording's table
+    // would scan it once per row.
     let mut stmt = sql(conn.prepare(
-        "SELECT e.name, e.duration_ns, e.start_ns - p.start_ns FROM profile_events e \
-         JOIN profile_events p ON p.scope_id = e.parent_scope_id WHERE e.track_name = ?1",
+        "WITH p AS MATERIALIZED (SELECT scope_id, start_ns FROM profile_events WHERE track_name = ?1) \
+         SELECT e.name, e.duration_ns, e.start_ns - p.start_ns FROM profile_events e \
+         CROSS JOIN p ON p.scope_id = e.parent_scope_id WHERE e.track_name = ?1",
     ))?;
     let mut stages: BTreeMap<String, (Vec<i64>, i64)> = BTreeMap::new();
     for row in sql(stmt.query_map([LATENCY_TRACK], |r| {
@@ -992,6 +1036,86 @@ pub fn schema(conn: &Connection) -> Res<Value> {
     }))
 }
 
+// ---- memory -----------------------------------------------------------------------------------------
+
+/// Memory over the recording and at one frame (the indexed format only).
+pub fn memory(recording: &profiling_store::Recording, stream: Option<&str>, frame: Option<usize>) -> Res<Value> {
+    use crate::view::queries;
+    if recording.memory.is_empty() {
+        return Ok(json!({ "available": false, "reason": "the recording holds no memory samples" }));
+    }
+    let at = match stream {
+        Some(name) => recording
+            .streams
+            .iter()
+            .position(|s| recording.string(s.name) == name)
+            .ok_or_else(|| format!("no frame stream {name:?}"))?,
+        None => (0..recording.streams.len())
+            .max_by_key(|&i| recording.streams[i].frames.len())
+            .ok_or("the recording has no frame stream")?,
+    };
+    let frames = &recording.streams[at].frames;
+    let mut series = Vec::new();
+    // (size of the step, the frame it happened in)
+    let mut largest_step: (u64, usize) = (0, 0);
+    for s in &recording.memory {
+        let field = |get: fn(&profiling_store::MemoryPoint) -> Option<u64>| {
+            let values: Vec<u64> = s.points.iter().filter_map(get).collect();
+            values.first().map(|&first| {
+                json!({ "first_bytes": first, "last_bytes": values.last(), "peak_bytes": values.iter().max() })
+            })
+        };
+        series.push(json!({
+            "process_id": s.process_id,
+            "video_allocated": field(|p| p.video_allocated),
+            "video_reserved": field(|p| p.video_reserved),
+            "process_private": field(|p| p.process_private),
+        }));
+        let mut previous: Option<u64> = None;
+        for p in &s.points {
+            let Some(v) = p.video_allocated.or(p.process_private) else {
+                continue;
+            };
+            if let Some(before) = previous {
+                if before.abs_diff(v) > largest_step.0 {
+                    largest_step = (before.abs_diff(v), recording.streams[at].frame_at(p.t_ns).unwrap_or(0));
+                }
+            }
+            previous = Some(v);
+        }
+    }
+    let frame = frame.unwrap_or(largest_step.1).min(frames.len().saturating_sub(1));
+    let io = |e: std::io::Error| e.to_string();
+    let detail = queries::memory_details(recording, at, frame, frame).map_err(io)?;
+    let (changes, cut) = queries::memory_changes(recording, at, frame, frame).map_err(io)?;
+    let totals: Vec<Value> = queries::memory_at(recording, at, frame, frame)
+        .iter()
+        .map(|m| {
+            json!({
+                "process_id": m.process_id,
+                "video_allocated_bytes": m.video,
+                "video_reserved_bytes": m.reserved,
+                "process_private_bytes": m.process,
+                "video_change_bytes": m.video_delta,
+                "process_change_bytes": m.process_delta,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "available": true,
+        "stream": recording.string(recording.streams[at].name),
+        "series": series,
+        "frame": frame,
+        "at_frame": totals,
+        "video_by_owner": detail.owners.iter().take(40).map(|o| json!({ "owner": &*o.owner, "bytes": o.bytes, "change_bytes": o.delta, "allocations": o.allocations })).collect::<Vec<_>>(),
+        "owner_source": if detail.from_allocations { "allocation records" } else { "sampled owner totals" },
+        "changes_near_frame": changes.iter().take(100).map(|c| json!({ "frame": c.frame, "owner": &*c.owner, "label": &*c.label, "bytes": c.delta })).collect::<Vec<_>>(),
+        "changes_truncated": cut || changes.len() > 100,
+        "records_lost": recording.totals.lost,
+        "note": "video memory is what the engine's GPU devices allocated; an allocation made and freed between two samples is not seen. Process memory is private committed bytes, not the heap.",
+    }))
+}
+
 // ---- export ----------------------------------------------------------------------------------------------------------------
 
 /// Write the recording as a Chrome trace (chrome://tracing, Perfetto, speedscope)
@@ -1001,6 +1125,12 @@ pub fn export_chrome_trace(conn: &Connection, recording: &Path) -> Res<PathBuf> 
     let dir = recording.parent().unwrap_or(Path::new(".")).join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let out = dir.join(format!("{}.trace.json", recording.file_stem().and_then(|s| s.to_str()).unwrap_or("recording")));
+    if !crate::library::is_legacy(recording) {
+        let indexed = open_recording(recording)?;
+        crate::export::write_chrome_trace(&indexed, &out)
+            .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+        return Ok(out);
+    }
     let file = std::fs::File::create(&out).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     let mut w = std::io::BufWriter::new(file);
     let origin: i64 = sql(conn.query_row("SELECT COALESCE(MIN(start_ns), 0) FROM profile_events", [], |r| r.get(0)))?;

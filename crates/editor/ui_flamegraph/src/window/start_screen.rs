@@ -12,7 +12,7 @@ use super::*;
 use std::path::PathBuf;
 use std::time::SystemTime;
 use ui::{
-    button::ButtonVariants, input::TextInput, scroll::ScrollbarAxis, Disableable, Selectable,
+    button::ButtonVariants, input::TextInput, scroll::ScrollbarAxis, Disableable, Icon, Selectable,
     Sizable, StyledExt,
 };
 
@@ -64,13 +64,13 @@ pub(super) fn scan() -> (Vec<TargetInfo>, Vec<SessionFile>) {
         .filter(|t| !t.is_current_process())
         .collect();
     let sessions = engine_state::get_project_path()
-        .and_then(|project| profiling::database::list_profiling_sessions(&project).ok())
+        .map(|project| crate::library::recordings(&project))
         .unwrap_or_default()
         .into_iter()
         .take(MAX_RECENT)
         .map(|path| {
-            // Profiling sessions are SQLite files on the real machine (the profiler opens
-            // them by path), so ask the local disk, not the project provider.
+            // Recordings are files on the real machine (the profiler opens them by
+            // path), so ask the local disk, not the project provider.
             let meta =
                 engine_fs::FsProvider::metadata(&engine_fs::LocalFsProvider::new(), &path).ok();
             SessionFile {
@@ -164,11 +164,7 @@ fn ago(time: Option<SystemTime>) -> String {
 }
 
 fn file_size(bytes: u64) -> String {
-    match bytes {
-        0..=1023 => format!("{bytes} B"),
-        1024..=1_048_575 => format!("{:.1} KB", bytes as f64 / 1024.0),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
-    }
+    crate::view::time::bytes(bytes)
 }
 
 fn kind_icon(kind: &str) -> IconName {
@@ -256,7 +252,7 @@ impl FlamegraphWindow {
                     .label(t!("Flamegraph.OpenSession").to_string())
                     .small()
                     .outline()
-                    .on_click(cx.listener(|this, _, _, cx| this.open_database_picker(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx))),
             )
             .into_any_element()
     }
@@ -758,6 +754,7 @@ impl FlamegraphWindow {
                     .child(
                         v_flex()
                             .flex_1()
+                            .min_w_0()
                             .gap_0p5()
                             .child(
                                 div()
@@ -770,6 +767,37 @@ impl FlamegraphWindow {
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(t!("Flamegraph.UncapFrameRateShort").to_string()),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_start()
+                    .child(
+                        Checkbox::new("capture-memory")
+                            .checked(self.capture_memory)
+                            .on_click(cx.listener(|this, checked: &bool, _window, cx| {
+                                this.capture_memory = *checked;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.foreground)
+                                    .child(t!("Flamegraph.CaptureMemory").to_string()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(t!("Flamegraph.CaptureMemoryShort").to_string()),
                             ),
                     ),
             )
@@ -836,9 +864,7 @@ impl FlamegraphWindow {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.accent.opacity(0.08)))
                     .on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.load_from_database(path.clone(), cx)
-                        }),
+                        cx.listener(move |this, _, _, cx| this.open_recording(path.clone(), cx)),
                     )
                     .child(
                         Icon::new(IconName::Database)
