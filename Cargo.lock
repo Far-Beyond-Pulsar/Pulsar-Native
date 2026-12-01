@@ -6611,6 +6611,7 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-denoise",
  "helio-pass-light-sampler",
+ "helio-pass-light-tree",
  "helio-pass-mesh-rays",
  "helio-presets",
  "helio-settings",
@@ -6727,8 +6728,21 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-pass-light-tree",
  "pollster 0.4.0",
  "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-light-tree"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
  "wgpu",
 ]
 
@@ -7368,6 +7382,7 @@ dependencies = [
  "helio-pass-denoise",
  "helio-pass-fxaa",
  "helio-pass-hiz",
+ "helio-pass-light-tree",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -14271,6 +14286,7 @@ dependencies = [
  "helio-pass-fxaa",
  "helio-pass-history",
  "helio-pass-hiz",
+ "helio-pass-light-tree",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",

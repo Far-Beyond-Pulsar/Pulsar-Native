@@ -578,8 +578,9 @@ Each was seen in a recording of the packaged game on the Bistro level (`profile_
     (`helio-scene-join/src/row_join.rs`, the `signature` of owners, generations, hidden, `transforms`...): an atmosphere row
     placed by its owner's transform is rewritten whenever any transform in the world moves. Passes that key work on that
     generation (the sky did) rebuild for nothing. Consumers found: the sky (fixed, issue 12); the lights' shadow pass (handles
-    it: it re-solves only); the light sampler, HLFS and light cull rebuild their grids and lists (LightSamples 0.06 ms,
-    LightCull 0.13 ms of GPU, and their finish costs) on every frame anything moves; VgBvh refits its six passes every frame
+    it: it re-solves only); HLFS and light cull rebuild their grids and lists (LightCull 0.13 ms of GPU, and their finish
+    costs) and the lights' records pass rewrites and compares its records (the frame's light tree then refits only the
+    records that differ, none here) on every frame anything moves; VgBvh refits its six passes every frame
     (0.2 to 0.27 ms of GPU, 0.38 ms of finish thread) because the virtual-geometry instance rows' generation moves with a
     walking character, which is not in the BVH. The CPU sees one counter per buffer, so the honest fix is in the join or in
     SceneDB: a per-table change bit computed on the GPU and used as the sky now uses its plan (indirect arguments of zero),
