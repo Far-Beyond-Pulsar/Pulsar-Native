@@ -210,6 +210,26 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 // spine's unlit stand-in builds only without one.
                 assert!(passes.iter().all(|(pass, _)| pass.pass != "Unlit"));
             }
+            // With no emitter in the scene, the emissive meshes' sampler adds
+            // no pass to the frame (its passes dormant); with no light a ray
+            // can meet (a shaped light, a sun's disc), neither does the
+            // lights' tracer (`helio_pass_light_sampler::tracer`). A scene
+            // with point and spot lights alone keeps it dormant: the lights'
+            // tracer test checks that on a device (`light_rays_gpu`).
+            for (pass, member) in &passes {
+                let name = pass.pass;
+                if name.starts_with("MeshEmitter")
+                    || name.starts_with("LightRays ")
+                    || name.starts_with("LightRaySurfaces ")
+                    || name.starts_with("LightRayDensities ")
+                {
+                    assert!(
+                        !member,
+                        "{} / {config_name}: {name} is scheduled without content",
+                        preset.name()
+                    );
+                }
+            }
             writeln!(text, "### {} / {config_name}", preset.name()).unwrap();
             let mut inputs = graph.external_input_names();
             inputs.sort_unstable();
