@@ -310,6 +310,8 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
                         grab: asked.grab,
                         scroll: asked.scroll,
                         moving: shared::is_moving(asked.fly, asked.rise),
+                        menu: asked.menu,
+                        menu_stick: asked.menu_stick,
                     },
                     &asked,
                 );
@@ -321,7 +323,7 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
                             .acquire_image()
                             .context("taking the headset's image")?
                     };
-                    let overlay = shared::overlay().map(|overlay| overlay.place_hands(&hands));
+                    let overlay = shared::overlay().map(|overlay| overlay.place_tracked(&hands, head));
                     let layer = |eye| {
                         swapchain
                             .layer_view(image, eye)

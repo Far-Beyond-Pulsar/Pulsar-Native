@@ -10,6 +10,7 @@
 //! One of these lives for as long as the editor, in a global, so the panel
 //! placements chosen for one session are there for the next.
 
+mod clicks;
 mod grab;
 mod reconnect;
 
@@ -32,7 +33,9 @@ use crate::draw::Scene;
 use crate::forward::{Forwarder, Held};
 use crate::hover::Hover;
 use crate::publish::Publisher;
+use crate::quick::{QuickAction, QuickMenu, QuickRun};
 use crate::workspace::Workspace;
+use clicks::Clicks;
 use grab::{GrabStep, RayGrab};
 use reconnect::{Reconnect, Retries, Wait};
 
@@ -75,7 +78,12 @@ pub(crate) struct Headset {
     handedness: Handedness,
     pointer: Pointer,
     forwarder: Forwarder,
+    clicks: Clicks,
     publisher: Publisher,
+    /// The editor's quick menu, and its picture.
+    quick: QuickMenu,
+    quick_art: crate::quick_art::Art,
+    quick_actions: Arc<[QuickAction]>,
     hover: Hover<(DVec3, DVec3)>,
     grab: RayGrab,
     trigger_was: bool,
@@ -106,7 +114,11 @@ pub(crate) fn headset(cx: &mut App) -> Entity<Headset> {
         handedness,
         pointer: Pointer::new(handedness.dominant()),
         forwarder: Forwarder::default(),
+        clicks: Clicks::default(),
         publisher: Publisher::default(),
+        quick: QuickMenu::default(),
+        quick_art: Default::default(),
+        quick_actions: Arc::from([]),
         hover: Hover::default(),
         grab: RayGrab::default(),
         trigger_was: false,
@@ -121,9 +133,11 @@ pub(crate) fn headset(cx: &mut App) -> Entity<Headset> {
     headset
 }
 
-/// Put the user in the headset, looking from `gpu`'s editor camera.
+/// Put the user in the headset, looking from `gpu`'s editor camera, with the
+/// editor's `quick_actions` in the quick menu.
 pub(crate) fn enter(
     gpu: Arc<Mutex<GpuRenderer>>,
+    quick_actions: Arc<[QuickAction]>,
     window: &mut Window,
     cx: &mut App,
 ) -> anyhow::Result<()> {
@@ -144,6 +158,7 @@ pub(crate) fn enter(
         headset.retries = Retries::default();
         headset.set_reconnect(None);
         headset.last_head = None;
+        headset.quick_actions = quick_actions;
         headset.session += 1;
         anyhow::Ok(headset.session)
     })?;
@@ -190,6 +205,7 @@ impl Headset {
         self.viewport = Some(Viewport { gpu, events });
         self.publisher.forget();
         self.grab = RayGrab::default();
+        self.quick = QuickMenu::default();
         self.trigger_was = false;
         self.last_step = Instant::now();
         self.retries.entered(Instant::now());
@@ -290,6 +306,8 @@ impl Headset {
         self.workspace.release();
         pulsar_vr_runtime::set_overlay(None);
         ACTIVE.store(false, Ordering::Release);
+        // What was drawn only for VR goes away.
+        cx.refresh_windows();
         cx.notify();
     }
 
@@ -300,10 +318,17 @@ impl Headset {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        for event in events {
+            let panel = self.workspace.panels.get(event.panel);
+            if let (PanelEventKind::Down, Some(panel)) = (event.kind, panel) {
+                self.clicks
+                    .down(event.panel, event.uv * panel.size, Instant::now());
+            }
+        }
         let held = Held {
             down,
             modifiers: Default::default(),
-            click_count: 1,
+            click_count: self.clicks.count(),
         };
         self.forwarder
             .send_events(&self.workspace, events, held, window, cx);
@@ -358,6 +383,7 @@ impl Headset {
                     }));
                 }
             }
+            VrAction::Back if self.quick.is_held() => self.quick.cancel(),
             VrAction::Back => {
                 // Cancels the move in progress, else clears the selection.
                 viewport.queue(PendingPointerEvent::Controller(PadAction::Back));
@@ -425,21 +451,38 @@ impl Headset {
             grab,
             scroll,
             moving,
+            menu,
+            menu_stick,
         } = tracking;
         let dominant = self.handedness.dominant();
         self.workspace.sync(head, self.handedness.off_hand(), cx);
         let ray = hands.get(dominant).map(|pose| pose.ray());
+        let actions = self.quick_actions.clone();
+        let chosen = self
+            .quick
+            .update(menu, ray, menu_stick, head.position, actions.len());
         for action in pulsar_vr_runtime::take_actions() {
             self.act(action, ray, cx);
         }
-
-        let object = self.object_along(ray);
+        if let Some(action) = chosen.and_then(|index| actions.get(index)) {
+            match &action.run {
+                QuickRun::Call(run) => run(cx),
+                QuickRun::ToggleInView(panel) => self.toggle_in_view(*panel, cx),
+            }
+        }
+        // While the menu is held the hand works nothing else.
+        let in_menu = self.quick.is_held();
+        let object = if in_menu {
+            None
+        } else {
+            self.object_along(ray)
+        };
         let result = self.pointer.update(
             &self.workspace.panels,
             &hands,
             Aim {
                 trigger,
-                busy: self.grab.is_holding(),
+                busy: self.grab.is_holding() || in_menu,
                 object,
             },
         );
@@ -455,15 +498,22 @@ impl Headset {
             }
         }
         self.send(&panels, trigger, window, cx);
-        let on_panel = matches!(result.target, PointerTarget::Panel { .. });
-        self.scroll(scroll, result.target, dt, window, cx);
+        // Pointing into the menu, the pointer's own line and cursor give way
+        // to the menu's.
+        let target = if in_menu {
+            PointerTarget::Hand
+        } else {
+            result.target
+        };
+        let on_panel = matches!(target, PointerTarget::Panel { .. });
+        self.scroll(scroll, target, dt, window, cx);
 
         // The trigger away from panels selects what the ray hits; over empty
         // space that clears the selection. Not while flying.
         let pulled = trigger && !std::mem::replace(&mut self.trigger_was, trigger);
         let step = self.grab.update(grab, !on_panel, ray, object);
         if let (Some(viewport), Some(ray)) = (&self.viewport, ray) {
-            if pulled && !on_panel && !moving && !self.grab.is_holding() {
+            if pulled && !on_panel && !moving && !in_menu && !self.grab.is_holding() {
                 viewport.queue(PendingPointerEvent::Ray(RayAction::Select {
                     origin: ray.origin,
                     direction: ray.direction.as_vec3(),
@@ -477,23 +527,53 @@ impl Headset {
             }));
         }
 
+        let view = Follows::Head;
         let follows = [
             Follows::Hand(pulsar_vr::Hand::Left),
             Follows::Hand(pulsar_vr::Hand::Right),
         ];
+        let quick_menu = self.quick.open().and_then(|open| {
+            let texture = self.quick_art.picture(&actions, open.picked, window)?;
+            Some(crate::draw::Menu {
+                panel: pulsar_vr_overlay::OverlayPanel {
+                    corners: open.place.corners(),
+                    texture: Some(texture),
+                    follows: Follows::World,
+                    translucent: true,
+                },
+                cursor: ray
+                    .and_then(|ray| open.place.crossed_by(ray))
+                    .map(|offset| open.place.at(offset)),
+            })
+        });
         let overlay = self.publisher.changed(
             &self.workspace,
             Scene {
                 hands,
                 dominant,
-                target: result.target,
+                target,
                 head,
                 follows,
+                view,
             },
+            quick_menu,
         );
         if let Some(overlay) = overlay {
             pulsar_vr_runtime::set_overlay(Some(overlay));
         }
+    }
+
+    fn toggle_in_view(&mut self, panel: crate::PanelKind, cx: &mut Context<Self>) {
+        // It may never have been drawn.
+        crate::panels::declare(panel, cx);
+        self.workspace.list_new(cx);
+        let placement = match self.workspace.placement_of(panel) {
+            crate::Placement::View => crate::Placement::Off,
+            _ => crate::Placement::View,
+        };
+        self.workspace.place(panel, placement);
+        cx.refresh_windows();
+        cx.notify();
     }
 
     /// The panel placed where the toolbar's menu asks.

@@ -189,7 +189,7 @@ fn ancestors(state: &LevelEditorState, id: &str) -> Vec<String> {
 /// The selected objects a move or group applies to, in tree order: objects
 /// under another selected object travel with it, and class-generated
 /// children and level-instance members (owned by something else) stay put.
-fn selection_roots(state: &LevelEditorState) -> Vec<String> {
+pub(crate) fn selection_roots(state: &LevelEditorState) -> Vec<String> {
     let picked = state.scene.selected_objects();
     let order = visible_order(state);
     let mut roots: Vec<String> = picked

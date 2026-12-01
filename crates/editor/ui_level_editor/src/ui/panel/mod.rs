@@ -7,6 +7,8 @@
 
 mod camera;
 mod handlers;
+// The undo and redo every part of the editor shares.
+pub(crate) use handlers::step_history;
 mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;

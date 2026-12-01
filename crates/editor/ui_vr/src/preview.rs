@@ -90,6 +90,12 @@ impl VrPreview {
                 cx.stop_propagation();
             }
         });
+        // What was drawn only for the preview goes away with it.
+        cx.on_release(|preview, cx| {
+            preview.workspace.release();
+            cx.refresh_windows();
+        })
+        .detach();
         let handedness = crate::settings::handedness();
         Self {
             gpu,
@@ -280,6 +286,7 @@ impl VrPreview {
                     // Both rest before the camera: drawn against the view of
                     // each frame, they never trail it.
                     follows: [Follows::View; 2],
+                    view: Follows::View,
                 },
             );
         }

@@ -128,6 +128,12 @@ glam = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 image = { workspace = true }
+# The headset cost benchmark (tests/vr_stereo_bench.rs): eyes as the VR
+# session draws them, recorded and read back as the profiler does.
+helio-xr = { workspace = true }
+openxr = { version = "0.21", features = [] }
+profiling = { workspace = true }
+profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
 # The ray-traced tier's acceptance (tests/ray_tier_acceptance.rs): material

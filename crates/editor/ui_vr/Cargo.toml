@@ -22,11 +22,12 @@ helio-feature-api = { workspace = true }
 pulsar_plugins = { workspace = true }
 inventory = { workspace = true }
 glam = { workspace = true }
+# The quick menu's picture.
+wgpu = { workspace = true }
 
 [dev-dependencies]
 # The headless GPU renderer (`gpui::headless`) the panel export is tested on.
 gpui-ce = { workspace = true, features = ["test-support"] }
-wgpu = { workspace = true }
 
 [lints]
 workspace = true

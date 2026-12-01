@@ -1,11 +1,14 @@
 //! The user's VR workspace: which panels are where, and the panels as they
 //! stand in space this frame. A panel in hand is part of the off hand's dock:
-//! a preview above the hand, and the main display when it is the shown one.
+//! a preview above the hand, and the main display when it is the shown one. A
+//! panel in view is held at the bottom of it, sliding up as it first shows.
+
+use std::time::Instant;
 
 use glam::{DVec2, DVec3};
 use gpui::App;
 use pulsar_vr::dock::{self, fit, PREVIEW_BOX};
-use pulsar_vr::{Anchor, Dock, Hand, Panel, PanelId, Panels, Pose};
+use pulsar_vr::{view, Anchor, Dock, Hand, Panel, PanelId, Panels, Pose};
 
 use crate::panels::{self, PanelKind, PanelSurface, Placement};
 
@@ -22,6 +25,9 @@ struct Slot {
     surface: Option<PanelSurface>,
     /// Where a floating panel stands, once placed.
     stands: Option<Pose>,
+    /// When a panel in view first had something to show: it slides up from
+    /// then.
+    rose: Option<Instant>,
 }
 
 /// A panel's height over its width, once it has been seen.
@@ -48,6 +54,7 @@ impl Workspace {
                 placement: kind.placement,
                 surface: None,
                 stands: None,
+                rose: None,
             }));
     }
 
@@ -68,11 +75,23 @@ impl Workspace {
         let slot = &mut self.slots[at];
         slot.placement = placement;
         slot.stands = None;
+        slot.rose = None;
         if placement == Placement::Off {
             slot.surface = None;
         }
         let id = PanelId(at as u32);
         self.panels.remove(id);
+        if placement == Placement::View {
+            // There is room for one: the last asked for.
+            for (other, slot) in self.slots.iter_mut().enumerate() {
+                if other != at && slot.placement == Placement::View {
+                    slot.placement = Placement::Off;
+                    slot.surface = None;
+                    slot.rose = None;
+                    self.panels.remove(PanelId(other as u32));
+                }
+            }
+        }
         if placement == Placement::Hand {
             // It may not be in the dock until the next step.
             let mut items = self.dock.items().to_vec();
@@ -90,8 +109,26 @@ impl Workspace {
         for slot in &mut self.slots {
             slot.surface = None;
             slot.stands = None;
+            slot.rose = None;
         }
         self.panels.clear();
+    }
+
+    /// Where `kind` is asked to be.
+    pub(crate) fn placement_of(&self, kind: PanelKind) -> Placement {
+        self.slots
+            .iter()
+            .find(|slot| slot.kind.id == kind.id)
+            .map_or(Placement::Off, |slot| slot.placement)
+    }
+
+    /// Whether `panel` is held in the view.
+    pub(crate) fn is_in_view(&self, panel: PanelId) -> bool {
+        !panel.is_preview()
+            && self
+                .slots
+                .get(panel.0 as usize)
+                .is_some_and(|slot| slot.placement == Placement::View)
     }
 
     pub(crate) fn surface_of(&self, id: PanelId) -> Option<PanelSurface> {
@@ -109,7 +146,7 @@ impl Workspace {
             .enumerate()
             .filter(|(at, slot)| match slot.placement {
                 Placement::Off => false,
-                Placement::Floating => true,
+                Placement::Floating | Placement::View => true,
                 Placement::Hand => self.dock.active() == Some(PanelId(*at as u32)),
             })
             .filter(|(_, slot)| {
@@ -142,6 +179,7 @@ impl Workspace {
 
         let mut wanted = self.floating(head, off_hand);
         wanted.extend(self.docked(off_hand));
+        wanted.extend(self.in_view(head, Instant::now()));
         let gone: Vec<PanelId> = self
             .panels
             .iter()
@@ -185,6 +223,24 @@ impl Workspace {
             });
         }
         placed
+    }
+
+    /// The panel held at the bottom of the view, once it has been seen: placed
+    /// about `head` as it is now, so a ray meets it where it is drawn.
+    fn in_view(&mut self, head: Pose, now: Instant) -> Option<Panel> {
+        let (at, slot) = self
+            .slots
+            .iter_mut()
+            .enumerate()
+            .find(|(_, slot)| slot.placement == Placement::View)?;
+        let aspect = slot.surface.as_ref().and_then(aspect)?;
+        let rose = *slot.rose.get_or_insert(now);
+        let pose = head.then(view::bottom(now.duration_since(rose).as_secs_f64()));
+        Some(Panel {
+            id: PanelId(at as u32),
+            anchor: Anchor::World(pose),
+            size: fit(aspect, view::BOX),
+        })
     }
 
     /// The dock: the previews, and the main display once its panel has been

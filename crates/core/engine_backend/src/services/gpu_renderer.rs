@@ -533,6 +533,16 @@ impl GpuRenderer {
         }
     }
 
+    /// Where the render pipeline builds. A renderer made here builds it in the
+    /// background, so a UI never waits; a tool that measures or reads back
+    /// frames builds it blocking, so every frame after a change draws the new
+    /// pipeline. Set before it first draws.
+    pub fn set_pipeline_build(&mut self, mode: crate::subsystems::render::PipelineBuildMode) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_pipeline_build(mode);
+        }
+    }
+
     /// Draw from a headset's eye (`HelioRenderer::set_eye_view`).
     pub fn set_eye_view(&mut self, view: Option<crate::subsystems::render::EyeView>) {
         if let Some(renderer) = self.helio_renderer.as_mut() {

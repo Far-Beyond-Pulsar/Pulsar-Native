@@ -22,9 +22,12 @@ pub(crate) struct Publisher {
     at: Option<Instant>,
 }
 
-/// What `panel` keeps its place against: its hand's, held in one; else the
-/// world.
+/// What `panel` keeps its place against: its hand's, held in one; the view,
+/// held in it; else the world.
 fn follows(workspace: &Workspace, panel: PanelId, scene: &Scene) -> Follows {
+    if workspace.is_in_view(panel) {
+        return scene.view;
+    }
     match workspace.panels.get(panel).map(|panel| panel.anchor) {
         Some(Anchor::Hand { hand, .. }) => scene.follows(hand),
         _ => Follows::World,
@@ -52,6 +55,7 @@ fn quads(workspace: &Workspace, scene: &Scene) -> (Vec<OverlayPanel>, Vec<u64>) 
                     corners,
                     texture: image.map(|image| image.view),
                     follows: follows(workspace, panel.id, scene),
+                    translucent: false,
                 },
             ))
         })
@@ -93,7 +97,7 @@ impl Publisher {
         workspace: &Workspace,
         scene: Scene,
     ) {
-        if let Some(frame) = self.changed(workspace, scene) {
+        if let Some(frame) = self.changed(workspace, scene, None) {
             mailbox.set_view_payload(VR_OVERLAY.key(), Some(frame));
         }
     }
@@ -103,6 +107,7 @@ impl Publisher {
         &mut self,
         workspace: &Workspace,
         scene: Scene,
+        menu: Option<crate::draw::Menu>,
     ) -> Option<Arc<OverlayFrame>> {
         let (panels, versions) = quads(workspace, &scene);
         let outlines = outlines(workspace, &scene);
@@ -117,7 +122,11 @@ impl Publisher {
                 }),
             _ => None,
         };
-        let frame = crate::draw::frame(panels, &outlines, &scene, pointed);
+        let mut frame = crate::draw::frame(panels, &outlines, &scene, pointed);
+        if let Some(menu) = menu {
+            let hand = scene.hands.get(scene.dominant).map(|pose| pose.position);
+            crate::draw::add_menu(&mut frame, menu, hand);
+        }
         let moved = self.published.as_deref() != Some(&frame);
         let repainted =
             versions != self.versions && self.at.is_none_or(|at| at.elapsed() >= CONTENT_REFRESH);

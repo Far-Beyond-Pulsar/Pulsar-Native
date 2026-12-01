@@ -39,6 +39,8 @@ pub enum Placement {
     /// In the off hand's dock.
     Hand,
     Floating,
+    /// Held at the bottom centre of the view, wherever the head turns.
+    View,
 }
 
 /// A panel VR can show.
@@ -65,6 +67,10 @@ impl PanelKind {
         self
     }
 }
+
+/// The editor's content drawer. The editor window docks it, exportable, while
+/// VR asks for it ([`is_wanted`]).
+pub const CONTENT_DRAWER: PanelKind = PanelKind::new("editor.content_drawer", "Content Drawer");
 
 struct Shared {
     export: TextureExport,
@@ -121,6 +127,27 @@ pub fn known(cx: &App) -> Vec<PanelKind> {
         .map_or_else(Vec::new, |registry| {
             registry.0.iter().map(|entry| entry.kind).collect()
         })
+}
+
+/// List `kind` as a panel VR can show, before it is first drawn: for one that
+/// is only drawn while VR asks for it.
+pub fn declare(kind: PanelKind, cx: &mut App) {
+    // Called from a render: the global is written only the first time, as a
+    // write tells whatever watches globals that one changed.
+    if !known(cx).iter().any(|known| known.id == kind.id) {
+        cx.default_global::<Registry>().entry(kind);
+    }
+}
+
+/// Whether VR asks for `kind` now. A panel that is not otherwise on screen is
+/// to be drawn then; the windows are refreshed when the answer changes.
+pub fn is_wanted(kind: PanelKind, cx: &App) -> bool {
+    cx.try_global::<Registry>().is_some_and(|registry| {
+        registry
+            .0
+            .iter()
+            .any(|entry| entry.kind.id == kind.id && entry.held.strong_count() > 0)
+    })
 }
 
 /// Ask for `kind`'s texture. It arrives once the panel is drawn on screen.

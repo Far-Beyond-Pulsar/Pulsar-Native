@@ -50,6 +50,7 @@ pub(crate) fn row(
         (Placement::Off, "Off"),
         (Placement::Hand, "In hand"),
         (Placement::Floating, "Float"),
+        (Placement::View, "In view"),
     ];
     div()
         .flex()
@@ -142,7 +143,8 @@ impl Render for VrPreview {
                             entity.update(cx, |preview, cx| {
                                 preview.workspace.place(panel, placement);
                                 cx.notify();
-                            })
+                            });
+                            cx.refresh_windows();
                         })
                     }),
             )

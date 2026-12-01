@@ -3,7 +3,7 @@ use crate::LevelEditorState;
 
 /// Undo, or with `redo` redo, the level's last edit, as the keys and the
 /// viewport's controller both do. Whether anything changed.
-pub(in crate::ui::panel) fn step_history(state: &mut LevelEditorState, redo: bool) -> bool {
+pub(crate) fn step_history(state: &mut LevelEditorState, redo: bool) -> bool {
     let stepped = if redo {
         state.scene.redo()
     } else {

@@ -16,6 +16,7 @@
 //! | `draw` | The pointer's state as the overlay to draw |
 //! | `controls` | The preview's card, which an editor viewport shows |
 //! | `headset` | The editor in the headset (`pulsar_vr_runtime` draws it) |
+//! | `quick`, `quick_art` | The quick menu: an editor's actions in a ring in the scene |
 //! | `toolbar` | VR in an editor's toolbar ([`toolbar_button`]) |
 
 mod controls;
@@ -26,6 +27,8 @@ mod hover;
 pub mod panels;
 mod preview;
 mod publish;
+mod quick;
+mod quick_art;
 pub mod settings;
 mod toolbar;
 mod workspace;
@@ -33,6 +36,7 @@ mod workspace;
 use engine_backend::subsystems::render::RenderFeatureRegistration;
 
 pub use controls::preview_card;
+pub use quick::{QuickAction, QuickRun};
 pub use toolbar::toolbar_button;
 pub use panels::{PanelKind, PanelSurface, Placement};
 

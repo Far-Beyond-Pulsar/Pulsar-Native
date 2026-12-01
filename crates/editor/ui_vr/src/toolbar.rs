@@ -16,36 +16,51 @@ use ui::{notification::Notification, ActiveTheme as _, ContextModal as _, Sizabl
 
 use crate::controls::{hand_row, row};
 use crate::headset;
+use crate::quick::QuickAction;
 
 /// The VR controls for the toolbar of an editor whose viewport `gpu` draws:
-/// that level is what the headset shows.
-pub fn toolbar_button(gpu: Arc<Mutex<GpuRenderer>>) -> impl IntoElement {
-    Controls { gpu }
+/// that level is what the headset shows, and `quick_actions` are what its
+/// quick menu offers there, clockwise from the top (none: no menu).
+pub fn toolbar_button(
+    gpu: Arc<Mutex<GpuRenderer>>,
+    quick_actions: Vec<QuickAction>,
+) -> impl IntoElement {
+    Controls {
+        gpu,
+        quick_actions: quick_actions.into(),
+    }
 }
 
 #[derive(gpui::IntoElement)]
 struct Controls {
     gpu: Arc<Mutex<GpuRenderer>>,
+    quick_actions: Arc<[QuickAction]>,
 }
 
 impl RenderOnce for Controls {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let gpu = self.gpu.clone();
+        let quick_actions = self.quick_actions.clone();
         let state = window.use_keyed_state("vr-toolbar", cx, move |_, _| ToolbarVr {
             gpu: self.gpu,
+            quick_actions: self.quick_actions,
             status: pulsar_vr_runtime::status(),
             reconnecting: false,
             pump_started: false,
         });
         // The state may have been made for another level's toolbar: VR shows
         // the level of the one being drawn.
-        state.update(cx, |toolbar, _| toolbar.gpu = gpu);
+        state.update(cx, |toolbar, _| {
+            toolbar.gpu = gpu;
+            toolbar.quick_actions = quick_actions;
+        });
         state
     }
 }
 
 struct ToolbarVr {
     gpu: Arc<Mutex<GpuRenderer>>,
+    quick_actions: Arc<[QuickAction]>,
     status: Status,
     reconnecting: bool,
     pump_started: bool,
@@ -105,13 +120,16 @@ impl ToolbarVr {
 
     fn enter_button(&self, label: &'static str, tooltip: SharedString) -> Button {
         let gpu = self.gpu.clone();
+        let quick_actions = self.quick_actions.clone();
         Button::new("toolbar_vr_enter")
             .label(label)
             .small()
             .primary()
             .tooltip(tooltip)
             .on_click(move |_, window, cx| {
-                if let Err(error) = headset::enter(gpu.clone(), window, cx) {
+                if let Err(error) =
+                    headset::enter(gpu.clone(), quick_actions.clone(), window, cx)
+                {
                     tracing::error!("Could not enter VR: {error:#}");
                     let message = Notification::error("VR").message(format!("{error:#}"));
                     notify(window, cx, message);

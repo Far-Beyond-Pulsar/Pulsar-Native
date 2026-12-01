@@ -10,7 +10,9 @@ pub mod desktop;
 pub mod dock;
 pub mod panel;
 pub mod pointer;
+pub mod radial;
 pub mod space;
+pub mod view;
 
 pub use dock::Dock;
 pub use panel::{Anchor, Panel, PanelHit, PanelId, Panels};

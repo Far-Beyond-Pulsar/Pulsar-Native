@@ -25,7 +25,8 @@ pub struct Vertex {
     pub along: f32,
     pub uv: [f32; 2],
     pub color: [f32; 4],
-    /// One to sample the panel's texture, zero for plain colour.
+    /// One to sample the panel's texture, two to blend by its alpha too, zero
+    /// for plain colour.
     pub textured: f32,
     pub flags: u32,
 }
@@ -71,7 +72,7 @@ fn near(position: DVec3, follows: Follows, origin: DVec3) -> Option<(Vec3, bool)
     match follows {
         Follows::World => Some(((position - origin).as_vec3(), false)),
         Follows::View => Some((position.as_vec3(), true)),
-        Follows::Hand(_) => None,
+        Follows::Hand(_) | Follows::Head => None,
     }
 }
 
@@ -93,6 +94,7 @@ fn push_panel(vertices: &mut Vec<Vertex>, panel: &OverlayPanel, origin: DVec3) -
     for corner in [0, 2, 1, 1, 2, 3] {
         let (position, in_view) = near(panel.corners[corner], panel.follows, origin)?;
         let (textured, color) = match panel.texture {
+            Some(_) if panel.translucent => (2.0, [1.0; 4]),
             Some(_) => (1.0, [1.0; 4]),
             None => (0.0, BLANK),
         };

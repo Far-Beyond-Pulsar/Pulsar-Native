@@ -22,6 +22,10 @@ pub struct Tracking {
     pub scroll: f64,
     /// Flying, so nothing is being pointed at on purpose.
     pub moving: bool,
+    /// The quick menu is held open (`VrInput::menu`), with the dominant
+    /// stick while it is.
+    pub menu: bool,
+    pub menu_stick: DVec2,
 }
 
 #[derive(Default)]

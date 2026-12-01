@@ -167,8 +167,9 @@ Automatic).
 | Control | Action |
 |---|---|
 | Dominant trigger | Use a panel; select what the pointer is on; over empty space, clear the selection |
-| Dominant A / X | Add or remove the pointed-at object |
-| Dominant B / Y | Cancel the move; without one, clear the selection |
+| Dominant A / X, on release | Add or remove the pointed-at object |
+| Dominant A / X + grip, held | The quick menu (below) |
+| Dominant B / Y | Close the quick menu; else cancel the move; without one, clear the selection |
 | Dominant grip | Move the selection, held where the pointer was: moving or turning the hand carries it. One undo step |
 | Dominant stick | Up and down scrolls a panel (over the previews, steps through them); left and right snap-turns 30 degrees |
 | Off hand stick | Fly where you look, 4 m/s |
@@ -176,6 +177,40 @@ Automatic).
 | Off hand stick click | Show the next panel in the dock |
 | Off hand X / A | Undo |
 | Off hand Y / B | Redo |
+
+**The quick menu** (`pulsar_vr::radial`, `ui_vr::quick`). Holding the dominant
+A / X and grip together, pressed in either order, opens a ring 55 cm along the
+hand's ray, facing the head, where it stays. Point into a slice, or push the
+dominant stick toward it, and let go of either button to do it. Let go with the
+hand on the middle, or press B / Y, to do nothing. While it is held, and until
+both buttons are up, the trigger, grip, stick and A / X do nothing else (a move
+the grip had started ends as its own undo step). The level editor offers,
+clockwise from the top: Duplicate, Turn right 45°, Bigger, Delete, Content
+Drawer, Undo, Smaller, Turn left 45° (`ui_level_editor/src/ui/vr.rs`; Redo is
+the off hand's B / Y); turns and sizes are
+about each selected object's own origin, one undo step an object. Another
+editor passes its own actions to `ui_vr::toolbar_button`. The picture is
+painted once for each highlighted slice with the editor's font and shown as a
+translucent overlay panel. It is placed and highlighted once a window frame,
+like the panels.
+
+**A panel in view** (`Placement::View`, `pulsar_vr::view`) is held low in the
+middle of the view wherever the head turns, and slides up from below it when it
+first shows. It is drawn with `Follows::Head`, which the session places with the
+newest head pose each headset frame, once for both eyes; the pointer meets it
+where the head was at the last window frame. The slide moves once a window
+frame. One panel at a time can be there; any panel can ("In view" in VR options
+and the preview card), and a quick menu entry can toggle one
+(`QuickAction::toggle_in_view`).
+
+**The content drawer** (`ui_vr::panels::CONTENT_DRAWER`) is not otherwise on
+screen, so `ui_core` declares it, and while VR asks for it
+(`ui_vr::panels::is_wanted`) the editor window draws it docked under the editor
+area at 1100 × 440 logical pixels, wrapped with `exportable`. It is docked so
+that nothing overlaps it or the other exported panels, it replaces the desktop
+drawer (floating or docked) meanwhile, and the saved layout is not changed.
+In the headset, two trigger pulls in one place within half a second are a
+double-click. Dragging from the drawer into the scene is not built.
 
 **How a frame goes.** The session thread ("VR headset" in the Tasks window) is
 paced by the headset. It locates the eyes and controllers, moves the rig,

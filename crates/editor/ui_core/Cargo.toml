@@ -21,6 +21,8 @@ ui.workspace = true
 ui_common.workspace = true
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
+# The content drawer is a VR panel.
+ui_vr = { workspace = true }
 ui_multiplayer.workspace = true
 ui_problems.workspace = true
 # The actions of findings in the Problems panel.

@@ -4,7 +4,8 @@
 //! | Control | Action |
 //! |---|---|
 //! | Dominant trigger | click a panel; select what the pointer is on |
-//! | Dominant A / X | add or remove the pointed-at object from the selection |
+//! | Dominant A / X, on release | add or remove the pointed-at object from the selection |
+//! | Dominant A / X + grip, held | the quick menu: point or push the stick, let go to choose |
 //! | Dominant B / Y | cancel the move; without one, clear the selection |
 //! | Dominant grip | grab the selection and move it |
 //! | Dominant stick | up and down scrolls a panel; left and right snap-turns |
@@ -58,6 +59,11 @@ pub struct VrInput {
     pub fly: DVec2,
     /// Rise, -1..=1.
     pub rise: f64,
+    /// The quick menu is held open: the dominant A / X and grip together.
+    /// While it is, the dominant trigger, grip and stick do nothing else.
+    pub menu: bool,
+    /// The dominant stick while the quick menu is open, right and up.
+    pub menu_stick: DVec2,
     /// A snap turn this frame: -1 left, 1 right.
     pub snap_turn: i8,
     /// Scrolling for a pointed-at panel, -1..=1, positive away from the user.
@@ -92,9 +98,13 @@ pub struct Bindings {
     grab: bool,
     rise: bool,
     flicked: bool,
-    /// Dominant primary and secondary, off primary, secondary and stick
-    /// click.
-    buttons: [bool; 5],
+    /// Dominant secondary, off primary, secondary and stick click.
+    buttons: [bool; 4],
+    /// The dominant A / X is down.
+    primary: bool,
+    /// A / X and grip were held together, and both are not yet let go: until
+    /// then neither does anything of its own.
+    chord: bool,
 }
 
 impl Bindings {
@@ -106,30 +116,48 @@ impl Bindings {
         self.grab = held(dominant.grip, self.grab);
         self.rise = held(off.grip, self.rise);
 
+        let menu = dominant.primary && self.grab;
+        // A / X acts on release, so that pressing it to open the menu does
+        // not also change the selection.
+        let toggled = self.primary && !dominant.primary && !self.chord;
+        self.chord |= menu;
+        self.primary = dominant.primary;
+        let grab = self.grab && !self.chord;
+        if !dominant.primary && !self.grab {
+            self.chord = false;
+        }
+
         let now = [
-            dominant.primary,
             dominant.secondary,
             off.primary,
             off.secondary,
             off.stick_click,
         ];
         let meaning = [
-            VrAction::ToggleSelect,
             VrAction::Back,
             VrAction::Undo,
             VrAction::Redo,
             VrAction::NextPanel,
         ];
-        let actions = (0..now.len())
-            .filter(|index| now[*index] && !self.buttons[*index])
-            .map(|index| meaning[index])
+        let actions = toggled
+            .then_some(VrAction::ToggleSelect)
+            .into_iter()
+            .chain(
+                (0..now.len())
+                    .filter(|index| now[*index] && !self.buttons[*index])
+                    .map(|index| meaning[index]),
+            )
             .collect();
         self.buttons = now;
 
         let turn = dominant.stick.x;
         let mut snap_turn = 0;
-        // A mostly forward push scrolls and does not turn.
-        if !self.flicked && turn.abs() > FLICK.0 && turn.abs() > dominant.stick.y.abs() {
+        if menu {
+            // The stick picks in the menu: still pushed as it closes, it does
+            // not turn.
+            self.flicked = true;
+        } else if !self.flicked && turn.abs() > FLICK.0 && turn.abs() > dominant.stick.y.abs() {
+            // A mostly forward push scrolls and does not turn.
             self.flicked = true;
             snap_turn = if turn > 0.0 { 1 } else { -1 };
         } else if turn.abs() < FLICK.1 {
@@ -138,8 +166,10 @@ impl Bindings {
         let stick = dead_zone(off.stick);
         let scroll = dead_zone(DVec2::new(0.0, dominant.stick.y)).y;
         VrInput {
-            trigger: self.trigger,
-            grab: self.grab,
+            trigger: self.trigger && !menu,
+            grab,
+            menu,
+            menu_stick: if menu { dominant.stick } else { DVec2::ZERO },
             actions,
             fly: if self.rise {
                 DVec2::new(stick.x, 0.0)
@@ -148,7 +178,7 @@ impl Bindings {
             },
             rise: if self.rise { stick.y } else { 0.0 },
             snap_turn,
-            scroll: if self.flicked { 0.0 } else { scroll },
+            scroll: if self.flicked || menu { 0.0 } else { scroll },
         }
     }
 
@@ -198,6 +228,61 @@ mod tests {
         assert!(bindings.update(at(0.7), mode).trigger);
         assert!(bindings.update(at(0.5), mode).trigger);
         assert!(!bindings.update(at(0.3), mode).trigger);
+    }
+
+    #[test]
+    fn select_toggles_when_a_is_let_go() {
+        let mut bindings = Bindings::default();
+        let mode = Handedness::Right;
+        let a = with(Hand::Right, |c| c.primary = true);
+        assert!(bindings.update(a, mode).actions.is_empty());
+        let released = bindings.update([Controller::default(); 2], mode);
+        assert_eq!(released.actions, [VrAction::ToggleSelect]);
+    }
+
+    #[test]
+    fn a_and_grip_open_the_menu_in_either_order_and_do_nothing_else() {
+        let chord = |primary: bool, grip: f64, stick: DVec2| {
+            with(Hand::Right, move |c| {
+                c.primary = primary;
+                c.grip = grip;
+                c.stick = stick;
+                c.trigger = 1.0;
+            })
+        };
+        let mode = Handedness::Right;
+        for (first, then) in [((true, 0.0), (true, 1.0)), ((false, 1.0), (true, 1.0))] {
+            for (last_primary, last_grip) in [(true, 0.0), (false, 1.0)] {
+                let mut bindings = Bindings::default();
+                bindings.update(chord(first.0, first.1, DVec2::ZERO), mode);
+                let open = bindings.update(chord(then.0, then.1, DVec2::new(1.0, 0.0)), mode);
+                assert!(open.menu && !open.grab && !open.trigger, "{first:?}");
+                assert_eq!(open.menu_stick, DVec2::new(1.0, 0.0));
+                assert_eq!((open.snap_turn, open.scroll), (0, 0.0));
+                // One let go: the menu closes, and what is still held does
+                // nothing, the stick still pushed included.
+                let closing =
+                    bindings.update(chord(last_primary, last_grip, DVec2::new(1.0, 0.0)), mode);
+                assert!(!closing.menu && !closing.grab, "{closing:?}");
+                assert!(closing.actions.is_empty() && closing.snap_turn == 0);
+                let closed = bindings.update([Controller::default(); 2], mode);
+                assert!(closed.actions.is_empty(), "{closed:?}");
+                // Both let go: they work on their own again.
+                let grabbing = bindings.update(chord(false, 1.0, DVec2::ZERO), mode);
+                assert!(grabbing.grab && !grabbing.menu);
+            }
+        }
+    }
+
+    #[test]
+    fn the_menu_chord_follows_the_dominant_hand() {
+        let mut bindings = Bindings::default();
+        let hold = |c: &mut Controller| {
+            c.primary = true;
+            c.grip = 1.0;
+        };
+        assert!(!bindings.update(with(Hand::Right, hold), Handedness::Left).menu);
+        assert!(bindings.update(with(Hand::Left, hold), Handedness::Left).menu);
     }
 
     #[test]

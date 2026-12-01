@@ -66,6 +66,9 @@ fn vs_main(vertex: VertexIn) -> VertexOut {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Sampled in uniform control flow, whatever the vertex asked for.
     let texel = textureSample(panel_texture, panel_sampler, in.uv);
+    if in.textured > 1.5 {
+        return vec4<f32>(texel.rgb, texel.a * in.color.a);
+    }
     if in.textured > 0.5 {
         return vec4<f32>(texel.rgb, in.color.a);
     }

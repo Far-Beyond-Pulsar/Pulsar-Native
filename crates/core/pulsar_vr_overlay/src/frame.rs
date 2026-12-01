@@ -24,6 +24,12 @@ pub enum Follows {
     /// fresher poses than the publisher places these each headset frame
     /// ([`OverlayFrame::place_hands`]); the pass draws none left unplaced.
     Hand(Hand),
+    /// The tracked head: the point is relative to it, so it holds its place
+    /// in the view. Unlike [`Follows::View`] it is one place for both eyes,
+    /// which keeps its depth; a headset session places it each headset frame
+    /// ([`OverlayFrame::place_tracked`]), and the pass draws none left
+    /// unplaced.
+    Head,
 }
 
 /// The viewport payload the overlay pass draws.
@@ -39,6 +45,10 @@ pub struct OverlayPanel {
     /// `None` for a blank panel, one with nothing to show yet.
     pub texture: Option<wgpu::TextureView>,
     pub follows: Follows,
+    /// The texture's alpha (straight) shapes the panel, a round menu say.
+    /// Off, the panel is opaque whatever its alpha holds, as copied UI panels
+    /// need.
+    pub translucent: bool,
 }
 
 /// A straight line facing the camera.
@@ -124,14 +134,19 @@ impl OverlayFrame {
         }
     }
 
-    /// This frame with everything following a hand put where `hands` has it
-    /// now, in the world. What follows a hand that is not tracked is left
-    /// out.
-    pub fn place_hands(&self, hands: &Hands) -> OverlayFrame {
+    /// This frame with everything following a hand or the head put where
+    /// `hands` and `head` are now, in the world. What follows a hand that is
+    /// not tracked is left out.
+    pub fn place_tracked(&self, hands: &Hands, head: Pose) -> OverlayFrame {
+        let tracked = |follows: Follows| match follows {
+            Follows::Hand(hand) => hands.get(hand),
+            Follows::Head => Some(head),
+            Follows::World | Follows::View => None,
+        };
         let place = |follows: Follows, point: DVec3| match follows {
-            Follows::Hand(hand) => hands
-                .get(hand)
-                .map(|pose| (Follows::World, pose.transform_point(point))),
+            Follows::Hand(_) | Follows::Head => {
+                tracked(follows).map(|pose| (Follows::World, pose.transform_point(point)))
+            }
             other => Some((other, point)),
         };
         let panel = |panel: &OverlayPanel| {
@@ -154,7 +169,7 @@ impl OverlayFrame {
         let ring = |ring: &OverlayRing| {
             let (follows, center) = place(ring.follows, ring.center)?;
             let normal = match ring.follows {
-                Follows::Hand(hand) => hands.get(hand)?.rotation * ring.normal,
+                Follows::Hand(_) | Follows::Head => tracked(ring.follows)?.rotation * ring.normal,
                 _ => ring.normal,
             };
             Some(OverlayRing {
@@ -205,12 +220,26 @@ mod tests {
         assert_eq!(composed.lines[0].to, DVec3::new(5.0, 2.0, 0.0));
         let mut hands = Hands::default();
         hands.set(Hand::Right, Some(pose(DVec3::new(1.0, 1.0, 4.0))));
-        let placed = composed.place_hands(&hands);
+        let head = pose(DVec3::ZERO);
+        let placed = composed.place_tracked(&hands, head);
         assert!(placed.lines[0].from.abs_diff_eq(DVec3::new(1.0, 2.0, 4.0), 1e-9));
         assert_eq!(placed.lines[0].to, DVec3::new(5.0, 2.0, 0.0));
         assert_eq!(placed.lines[0].follows, [Follows::World; 2]);
         // An untracked hand's things are not drawn.
-        assert!(composed.place_hands(&Hands::default()).is_empty());
+        assert!(composed.place_tracked(&Hands::default(), head).is_empty());
+    }
+
+    #[test]
+    fn what_follows_the_head_goes_where_the_head_is_now() {
+        let mut composed = frame();
+        composed.lines[0].follows = [Follows::Head; 2];
+        let before = pose(DVec3::new(1.0, 1.0, 1.0));
+        composed.localize(|_| Some(before));
+        let after = pose(DVec3::new(1.0, 1.0, 6.0));
+        let placed = composed.place_tracked(&Hands::default(), after);
+        assert!(placed.lines[0].from.abs_diff_eq(DVec3::new(1.0, 2.0, 6.0), 1e-9));
+        assert!(placed.lines[0].to.abs_diff_eq(DVec3::new(5.0, 2.0, 5.0), 1e-9));
+        assert_eq!(placed.lines[0].follows, [Follows::World; 2]);
     }
 
     #[test]

@@ -29,6 +29,9 @@ pub(crate) struct Scene {
     /// on a monitor, where the hands rest before the camera; the hand itself
     /// in a headset.
     pub follows: [Follows; 2],
+    /// What a panel held in the view keeps its place against: the view on a
+    /// monitor, the tracked head in a headset.
+    pub view: Follows,
 }
 
 impl Scene {
@@ -93,6 +96,47 @@ pub(crate) struct Pointed {
     pub follows: Follows,
 }
 
+/// The open quick menu as drawn: its picture, and where the dominant hand's
+/// ray crosses it.
+pub(crate) struct Menu {
+    pub panel: OverlayPanel,
+    pub cursor: Option<DVec3>,
+}
+
+/// Draw `menu` over everything composed so far, with the hand's line to where
+/// it points on it. Its points stay in the world, where the menu is.
+pub(crate) fn add_menu(frame: &mut OverlayFrame, menu: Menu, hand: Option<DVec3>) {
+    let normal = {
+        let [top_left, top_right, bottom_left, _] = menu.panel.corners;
+        (top_right - top_left)
+            .cross(top_left - bottom_left)
+            .normalize_or(DVec3::Z)
+    };
+    frame.panels.push(menu.panel);
+    let Some((cursor, from)) = menu.cursor.zip(hand) else {
+        return;
+    };
+    frame.lines.push(OverlayLine {
+        from,
+        to: cursor,
+        width: [0.0022, 0.0022],
+        color: BLUE,
+        dash: None,
+        length_hint: (cursor - from).length() as f32,
+        follows: [Follows::World; 2],
+    });
+    for (radius, thickness, color) in [(0.0065, 0.002, BLUE), (0.0028, 0.0028, WHITE)] {
+        frame.rings.push(OverlayRing {
+            center: cursor,
+            normal,
+            radius,
+            thickness,
+            color,
+            follows: Follows::World,
+        });
+    }
+}
+
 /// The frame for `panels` (farthest first), composed in the world and then
 /// handed over relative to what each thing follows.
 pub(crate) fn frame(
@@ -104,7 +148,7 @@ pub(crate) fn frame(
     let mut frame = compose(panels, outlines, scene, pointed);
     frame.localize(|follows| match follows {
         Follows::World => None,
-        Follows::View => Some(scene.head),
+        Follows::View | Follows::Head => Some(scene.head),
         Follows::Hand(hand) => scene.hands.get(hand),
     });
     frame
