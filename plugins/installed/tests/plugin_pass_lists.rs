@@ -109,7 +109,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
     let scene_db = mirror(&device, &queue);
     let features = render_features::plugin_features();
     // Helio's shipped presets, then the pipelines the plugins' lighting
-    // models bring (the lights' HLFS pipelines among them).
+    // models bring (none of the installed plugins brings one today).
     let registry = helio_presets::graphs::registry_with(&features);
     let presets: Vec<Preset> = Preset::ALL
         .into_iter()
@@ -119,10 +119,6 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 .flat_map(|model| model.pipelines.iter().copied().map(Preset::Model)),
         )
         .collect();
-    assert!(
-        presets.len() > Preset::ALL.len(),
-        "the lights bring their HLFS pipelines"
-    );
     let mut text = String::new();
     for (config_name, config) in configs() {
         for &preset in &presets {

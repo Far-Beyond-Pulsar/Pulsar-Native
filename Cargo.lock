@@ -6262,12 +6262,9 @@ dependencies = [
  "helio",
  "helio-core",
  "helio-feature-api",
- "helio-frame-api",
  "helio-light-api",
  "helio-pass-billboard",
  "helio-pass-deferred-light",
- "helio-pass-fxaa",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
@@ -6322,7 +6319,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
- "half",
  "helio",
  "helio-asset-compat",
  "helio-components",
@@ -6335,7 +6331,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-forward-lit",
  "helio-pass-gbuffer",
- "helio-pass-hlfs",
  "helio-pass-materials",
  "helio-pass-mesh-rays",
  "helio-pass-object-batch",
@@ -6345,10 +6340,7 @@ dependencies = [
  "helio-pass-vg",
  "helio-presets",
  "helio-vg-stream",
- "image",
  "log",
- "naga",
- "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6644,26 +6636,6 @@ dependencies = [
  "helio-core",
  "helio-frame-api",
  "log",
- "wgpu",
-]
-
-[[package]]
-name = "helio-pass-hlfs"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "half",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "helio-light-api",
- "helio-mats",
- "helio-settings",
- "image",
- "naga",
- "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -9027,7 +8999,6 @@ dependencies = [
  "helio-feature-api",
  "helio-light-api",
  "helio-pass-deferred-light",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
@@ -9666,7 +9637,6 @@ dependencies = [
  "helio-pass-fxaa",
  "helio-pass-gbuffer",
  "helio-pass-gi",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
  "helio-pass-mesh-rays",
  "helio-pass-perf-overlay",

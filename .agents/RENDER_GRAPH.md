@@ -88,9 +88,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | Plugin | Node (kind) | Title | Default placement |
 |---|---|---|---|
 | lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 |
-| lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 (nothing under light-field) |
+| lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 |
 | lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point |
-| lights | `hlfs` | Lighting: HLFS | `lighting.model.light_field` point |
 | lights | `billboard` | Overlay: Billboards | `Overlay` drawer 50 |
 | sky | `atmosphere` | Sky: Atmosphere Tables | `Prepare` 0 |
 | sky | `cloud_trace` | Sky: Cloud Trace | `LightingInputs` 10 |
@@ -323,7 +322,9 @@ It serves them through an `engine_fs::FileProvider` at
 | `Deferred.rendergraph` | deferred model; TSR when the project enables it, FXAA otherwise (the anti-aliasing node) | `helio.deferred` (the old engine default), `helio.deferred_graph` |
 | `DeferredFxaa.rendergraph` | deferred model with FXAA | `helio.fxaa` |
 | `Forward.rendergraph` | forward model, no G-buffer | `helio.forward_opaque`, `helio.forward_only` |
-| `<label>.rendergraph` | each pipeline a registered lighting model brings (the lights' `HLFS.rendergraph`, `HLFS_FXAA.rendergraph`) | the model pipeline's id (`helio.hlfs`, ...) |
+| `<label>.rendergraph` | each pipeline a registered lighting model brings (none today) | the model pipeline's id |
+
+The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `HLFS` and `HLFS_FXAA`) were deleted with HLFS in r6; their ids and files migrate to `Deferred` and `DeferredFxaa`.
 
 - **Made for the enabled plugins.** Each file is `helio_presets::graphs::graph_asset`
   over the node registry of the plugins the project enables, so it names every pass
@@ -506,8 +507,8 @@ coordinate level loading, thumbnails, and viewport input (issue 1419).
 
 A built-in preset chooses a lighting model by id (`Preset::Deferred` is
 `deferred`, `Preset::Forward` is `forward`, a model's own pipeline is
-`Preset::Model(..)`, e.g. HLFS as `helio_light_host::HLFS`). The lights plugin
-registers those models. When no installed plugin registered the chosen id (the
+`Preset::Model(..)`). The lights plugin registers the deferred and forward
+models. When no installed plugin registered the chosen id (the
 lights plugin is disabled), `resolve_model` falls back to the spine's `unlit`
 model: its `UnlitPass` draws albedo + emissive over the background, so Forward
 and Deferred show their surfaces unlit instead of black or broken. Forward
@@ -573,7 +574,7 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - `render_bps::model::registry()` keeps its first snapshot of the node registry for the
   process, so the editor's palette does not follow a plugin set that changes after it
   opens (the engine's `graph_node_registry` does).
-- Forward, HLFS and simple pipelines are still legacy builders; their passes are not
+- Forward and simple pipelines are still legacy builders; their passes are not
   all nodes yet (`forward_lit` is).
 - Pass construction still hands buffers between passes through `find_pass`. Making
   them resources the graph owns and sizes from the pins is the next step.

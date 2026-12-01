@@ -1,6 +1,6 @@
-//! Bakes the Helio HLFS cathedral demo into level data.
+//! Bakes the meshes examples' cathedral demo into level data.
 //!
-//! The demo builds its scene procedurally (`indoor_cathedral_hlfs.rs` +
+//! The demo builds its scene procedurally (`drone_flight.rs` +
 //! `cathedral_detail.rs`). This module reruns that exact geometry code once and
 //! writes the result out as data: one `.mesh` per material batch under
 //! `assets/meshes/cathedral/` and the level itself as `assets/default.level`.
@@ -393,7 +393,7 @@ fn default_level_loads_the_cathedral() {
 }
 
 /// A `StaticMeshComponent` data payload carrying every texture slot the
-/// current class requires, for the HLFS demo scene builder.
+/// current class requires, for the cathedral demo scene builder.
 /// Empty paths mean "slot unassigned".
 fn static_mesh_component_json(mesh_asset: &str) -> Value {
     serde_json::json!({

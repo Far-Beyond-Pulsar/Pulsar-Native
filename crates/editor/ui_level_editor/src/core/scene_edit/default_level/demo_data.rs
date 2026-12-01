@@ -1,5 +1,5 @@
-//! Constants and `box_mesh`, copied verbatim from the Helio HLFS cathedral demo
-//! (`indoor_cathedral_hlfs.rs` and `v3_demo_common.rs`).
+//! Constants and `box_mesh`, copied verbatim from the meshes examples'
+//! cathedral demo (`drone_flight.rs` and `v3_demo_common.rs`).
 use glam::Vec3;
 use installed_plugins::meshes_plugin::helio_mesh_api::{MeshUpload, PackedVertex};
 
