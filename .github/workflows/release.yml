@@ -270,8 +270,8 @@ jobs:
         run: |
           profile=()
           if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
-          cargo build "${profile[@]}" --workspace --exclude '*-examples' --features scenedb_impl/telemetry --all-targets --locked
-          cargo nextest run "${profile[@]}" --profile ci --workspace --exclude '*-examples' --features scenedb_impl/telemetry --locked --no-fail-fast
+          cargo build "${profile[@]}" --workspace --exclude '*-examples' --features scenedb_impl/gpu --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --workspace --exclude '*-examples' --features scenedb_impl/gpu --locked --no-fail-fast
 
       - name: Free the linked test binaries
         if: ${{ !cancelled() && runner.os == 'Linux' }}
@@ -284,8 +284,8 @@ jobs:
         run: |
           profile=()
           if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
-          cargo build "${profile[@]}" --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --all-targets --locked
-          cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --locked --no-fail-fast
+          cargo build "${profile[@]}" --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --locked --no-fail-fast
 
   check-lockfile:
     needs: [check-version, lint-and-test]

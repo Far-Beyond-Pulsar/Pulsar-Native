@@ -443,8 +443,8 @@ jobs:
         # Built first: tests load the implementation libraries at run time, which `cargo test`
         # does not build.
         run: |
-          cargo build --workspace --exclude '*-examples' --features scenedb_impl/telemetry --all-targets
-          cargo nextest run --profile ci --workspace --exclude '*-examples' --features scenedb_impl/telemetry --no-fail-fast
+          cargo build --workspace --exclude '*-examples' --features scenedb_impl/gpu --all-targets
+          cargo nextest run --profile ci --workspace --exclude '*-examples' --features scenedb_impl/gpu --no-fail-fast
 
       # Keep the compiled libraries (so nothing recompiles), drop the linked
       # executables. Proc-macro .so files stay: the next build loads them.
@@ -461,8 +461,8 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
-          cargo build --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --all-targets
-          cargo nextest run --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --no-fail-fast
+          cargo build --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --all-targets
+          cargo nextest run --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --no-fail-fast
 
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a

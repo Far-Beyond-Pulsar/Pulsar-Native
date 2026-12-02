@@ -129,9 +129,9 @@ fn default_object_type_is_empty() {
     assert_eq!(world.get::<ObjectType>(entity), Some(&ObjectType::Empty));
 }
 
-// `telemetry_snapshot_metadata` exists when the SceneDB inspector bridge (a `render`
-// dependency) enables SceneDB's `telemetry` feature.
-#[cfg(feature = "render")]
+// `telemetry_snapshot_metadata` exists when the SceneDB inspector bridge enables SceneDB's
+// `telemetry` feature.
+#[cfg(feature = "scenedb-inspector")]
 #[test]
 fn an_object_spawns_in_a_single_archetype() {
     let mut world = World::new();
