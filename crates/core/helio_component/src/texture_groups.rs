@@ -1,7 +1,7 @@
 //! Texture groups and quality presets: what size, floor, bias and first-load
 //! size a texture gets, decided by the group it belongs to.
 //!
-//! A **group** is a named set of four values ([`GroupValues`]). Three are
+//! A **group** is a named set of values ([`GroupValues`]). Three are
 //! built in and keyed by how a texture is sampled ([`TextureUse`]): `color`,
 //! `normal` and `data`. A plugin that owns images registers its own with a
 //! [`TextureGroupRegistration`] from its root crate (like a
@@ -24,6 +24,7 @@
 //! | `min_resident_mip_size` | the demand never holds a texture below the mip whose longest side is this ([`crate::texture_demand`]'s floor) | no |
 //! | `mip_bias` | levels dropped for this group on top of the video memory budget's bias | no |
 //! | `coarse_size` | largest side of the first, small version a texture streams in as (0: load in one step) | no (the small version is its own cook of that size) |
+//! | `normal_format` | `bc7` (default) or `bc5`: the compressed format the group's normal maps are cooked in ([`NormalFormat`]); applies under every preset | the cook's format is in the key, so BC7 and BC5 cooks of one source coexist |
 //!
 //! # Which values a texture gets
 //!
@@ -77,7 +78,7 @@ use engine_state::settings::{
 };
 use serde::Deserialize;
 
-use crate::cooked_texture::{CookFormat, TextureUse};
+use crate::cooked_texture::{CookFormat, NormalFormat, TextureUse};
 
 /// The project settings owner of the Texture Quality page.
 pub const OWNER: &str = "texture_quality";
@@ -106,6 +107,12 @@ pub struct GroupValues {
     /// Largest side of the first version of a texture that loads coarse
     /// first; 0 loads in one step.
     pub coarse_size: u32,
+    /// The compressed format this group's normal maps are cooked in where the
+    /// device can sample it ([`CookFormat::best_for_use`]). BC7 unless the
+    /// project opts the group in to BC5. Applies under every preset: it is a
+    /// choice of format, not a quality level. In the cook key through the
+    /// format the cook is made in, not as a value.
+    pub normal_format: NormalFormat,
 }
 
 impl GroupValues {
@@ -117,6 +124,7 @@ impl GroupValues {
             min_resident_mip_size: coarse_size,
             mip_bias: 0,
             coarse_size,
+            normal_format: NormalFormat::Bc7,
         }
     }
 
@@ -134,6 +142,12 @@ impl GroupValues {
             min_resident_mip_size: self.min_resident_mip_size.max(other.min_resident_mip_size),
             mip_bias: self.mip_bias.min(other.mip_bias),
             coarse_size: self.coarse_size.max(other.coarse_size),
+            // BC5 has no alpha: one texture two groups claim keeps BC7 unless both opt in.
+            normal_format: if self.normal_format == other.normal_format {
+                self.normal_format
+            } else {
+                NormalFormat::Bc7
+            },
         }
     }
 }
@@ -183,6 +197,7 @@ const fn values(max_size: u32, min_resident: u32, mip_bias: u32, coarse: u32) ->
         min_resident_mip_size: min_resident,
         mip_bias,
         coarse_size: coarse,
+        normal_format: NormalFormat::Bc7,
     }
 }
 
@@ -402,6 +417,7 @@ struct CustomKeys {
     min_resident_mip_size: Option<u32>,
     mip_bias: Option<u32>,
     coarse_size: Option<u32>,
+    normal_format: Option<NormalFormat>,
 }
 
 /// The settings, read once and kept until a setting changes.
@@ -457,6 +473,10 @@ impl Quality {
                     min_resident_mip_size: key("min_resident_mip_size", 4096),
                     mip_bias: key("mip_bias", LARGEST_BIAS),
                     coarse_size: key("coarse_size", 4096),
+                    normal_format: match cfg.get(NS_PROJECT, OWNER, &format!("{}_normal_format", group.id)) {
+                        Ok(ConfigValue::String(text)) => NormalFormat::parse(&text),
+                        _ => None,
+                    },
                 },
             );
         }
@@ -491,7 +511,8 @@ impl Quality {
         let Some(group) = self.group(id).or_else(|| self.group("color")) else {
             return self.legacy;
         };
-        match self.preset().index() {
+        let keys = self.custom.get(group.id).copied().unwrap_or_default();
+        let mut values = match self.preset().index() {
             Some(index) => group.presets[index],
             None => {
                 // Custom: the project's keys, `-1` falling back to what the
@@ -501,7 +522,6 @@ impl Quality {
                 } else {
                     self.legacy
                 };
-                let keys = self.custom.get(group.id).copied().unwrap_or_default();
                 GroupValues {
                     max_size: keys.max_size.unwrap_or(fallback.max_size),
                     min_resident_mip_size: keys
@@ -509,9 +529,15 @@ impl Quality {
                         .unwrap_or(fallback.min_resident_mip_size),
                     mip_bias: keys.mip_bias.unwrap_or(fallback.mip_bias),
                     coarse_size: keys.coarse_size.unwrap_or(fallback.coarse_size),
+                    normal_format: fallback.normal_format,
                 }
             }
+        };
+        // The format is the project's choice under every preset.
+        if let Some(format) = keys.normal_format {
+            values.normal_format = format;
         }
+        values
     }
 
     /// The group a texture sampled as `usage` belongs to when nothing says
@@ -976,33 +1002,146 @@ pub(crate) fn note_claims_changed() {
     crate::texture_detail::bump_generation();
 }
 
-fn stale_sources() -> &'static Mutex<std::collections::BTreeSet<String>> {
-    // Static: noted from the frame thread's registry, drained by the host.
-    static STALE: std::sync::OnceLock<Mutex<std::collections::BTreeSet<String>>> =
-        std::sync::OnceLock::new();
+fn stale_log() -> &'static Mutex<StaleLog> {
+    // Static: noted from the frame thread's registry, read by every world's pump.
+    static STALE: std::sync::OnceLock<Mutex<StaleLog>> = std::sync::OnceLock::new();
     STALE.get_or_init(Default::default)
 }
 
-/// A bound texture was loaded at a size that is no longer the one its groups
-/// ask for (a second component claimed a larger group, or the overrides file or
-/// the preset changed): its source needs loading again.
-pub(crate) fn note_stale_source(source: &str) {
-    if let Ok(mut stale) = stale_sources().lock() {
-        stale.insert(source.to_string());
+/// The sources whose loaded size no longer matches, in the order they were
+/// noted, for every reader that registered a [`StaleCursor`].
+#[derive(Default)]
+struct StaleLog {
+    /// The epoch of the newest entry.
+    epoch: u64,
+    /// source -> epoch it was last noted at.
+    by_source: HashMap<String, u64>,
+    /// epoch -> source.
+    by_epoch: BTreeMap<u64, String>,
+    /// reader id -> the epoch it has read up to.
+    cursors: HashMap<u64, u64>,
+    next_cursor: u64,
+}
+
+impl StaleLog {
+    /// Forget what every reader has passed.
+    fn prune(&mut self) {
+        let Some(&floor) = self.cursors.values().min() else {
+            self.by_source.clear();
+            self.by_epoch.clear();
+            return;
+        };
+        let keep = self.by_epoch.split_off(&(floor + 1));
+        for (_, source) in std::mem::replace(&mut self.by_epoch, keep) {
+            self.by_source.remove(&source);
+        }
     }
 }
 
-/// The sources of textures loaded at a size their groups no longer ask for,
-/// drained. The size is part of the cook, so these textures upgrade (or shrink)
-/// when they are loaded again: a host that owns the world calls
-/// `World::asset_source_changed(source)` for each (the files themselves did not
-/// change, so nothing else does). Floor, bias and first-version size apply to
-/// bound textures with no reload.
-pub fn take_stale_sources() -> Vec<String> {
-    stale_sources()
-        .lock()
-        .map(|mut stale| std::mem::take(&mut *stale).into_iter().collect())
-        .unwrap_or_default()
+/// How many times a texture has been noted stale: a reader whose cursor is
+/// at this number has nothing to read (one atomic load).
+static STALE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// A bound texture was loaded at a size that is no longer the one its groups
+/// ask for (a second component claimed a larger group, a claim was retracted,
+/// or the overrides file or the preset changed): its source needs loading
+/// again. Kept only while a reader ([`StaleCursor`]) has not passed it; with no
+/// reader (a process with no world) nothing is kept.
+pub fn note_stale_source(source: &str) {
+    let Ok(mut log) = stale_log().lock() else {
+        return;
+    };
+    if log.cursors.is_empty() {
+        return;
+    }
+    log.epoch += 1;
+    let epoch = log.epoch;
+    if let Some(old) = log.by_source.insert(source.to_string(), epoch) {
+        log.by_epoch.remove(&old);
+    }
+    log.by_epoch.insert(epoch, source.to_string());
+    STALE_EPOCH.store(epoch, Ordering::Release);
+}
+
+/// One world's place in the list of sources whose texture is loaded at a size
+/// its groups no longer ask for. The size is part of the cook, so such a
+/// texture upgrades (or shrinks) when it is loaded again: the host that owns
+/// the world calls `World::asset_source_changed(source)` for each source it
+/// reads here (the files did not change, so nothing else does). Floor, bias
+/// and first-version size apply to bound textures with no reload.
+///
+/// Every world has its own cursor, so every world that shows the texture
+/// reloads it, and a world that reads late still gets what it missed. Dropping
+/// the cursor stops the log keeping entries for it.
+pub struct StaleCursor {
+    id: u64,
+}
+
+impl StaleCursor {
+    /// A reader that starts now: what a world loads from here on already uses
+    /// the sizes in force, so only later changes concern it.
+    pub fn new() -> Self {
+        let mut log = stale_log().lock().unwrap_or_else(|p| p.into_inner());
+        let id = log.next_cursor;
+        log.next_cursor += 1;
+        let now = log.epoch;
+        log.cursors.insert(id, now);
+        Self { id }
+    }
+
+    /// Whether anything was noted that this reader has not read: one atomic
+    /// load and a short lock, so a frame loop may ask every frame.
+    pub fn has_unread(&self) -> bool {
+        let epoch = STALE_EPOCH.load(Ordering::Acquire);
+        epoch != 0
+            && stale_log()
+                .lock()
+                .map(|log| log.cursors.get(&self.id).is_some_and(|&seen| seen < epoch))
+                .unwrap_or(false)
+    }
+
+    /// The next at most `limit` sources not yet read, oldest first; the rest
+    /// stay for the next call, so a long list is spread over frames.
+    pub fn read(&self, limit: usize) -> Vec<String> {
+        let Ok(mut log) = stale_log().lock() else {
+            return Vec::new();
+        };
+        let Some(&seen) = log.cursors.get(&self.id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut last = seen;
+        for (&epoch, source) in log.by_epoch.range(seen + 1..) {
+            if out.len() >= limit {
+                break;
+            }
+            out.push(source.clone());
+            last = epoch;
+        }
+        if out.len() < limit {
+            // Everything was read, including epochs that were replaced by a
+            // newer note of the same source.
+            last = log.epoch;
+        }
+        log.cursors.insert(self.id, last);
+        log.prune();
+        out
+    }
+}
+
+impl Default for StaleCursor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for StaleCursor {
+    fn drop(&mut self) {
+        if let Ok(mut log) = stale_log().lock() {
+            log.cursors.remove(&self.id);
+            log.prune();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1263,6 +1402,22 @@ pub fn register_settings(cfg: &'static ConfigManager) {
             64.0,
             4096,
         );
+        entries.push((
+            format!("{}_normal_format", group.id),
+            SchemaEntry::new(
+                "The compressed format normal maps of this group are cooked in on a device that can sample it. BC7 keeps the mean-normal length in alpha (specular anti-aliasing) and is the default; BC5 stores two channels with their own endpoints, rebuilds the third in the shader, has no alpha, and is the same size as BC7. Applies under every preset.",
+                NormalFormat::default().label(),
+            )
+            .label(format!("{} Normal Map Format", group.label))
+            .page(group.label)
+            .field_type(FieldType::Dropdown {
+                options: [("BC7 (default)", "bc7"), ("BC5 (two channels)", "bc5")]
+                    .into_iter()
+                    .map(|(label, value)| engine_state::settings::DropdownOption::new(label, value))
+                    .collect(),
+            })
+            .validator(Validator::string_one_of(NormalFormat::ALL.map(NormalFormat::label))),
+        ));
         for (name, entry) in entries {
             schema = schema.setting(name, entry);
         }
@@ -1323,6 +1478,54 @@ mod tests {
     }
 
     #[test]
+    fn normal_format_is_bc7_by_default_under_every_preset_and_the_project_can_opt_a_group_in() {
+        for index in 0..4 {
+            for group in ["color", "normal", "data"] {
+                assert_eq!(preset_values(group, index).normal_format, NormalFormat::Bc7);
+            }
+        }
+        // No key written: BC7, in custom and under a preset.
+        for preset in [None, Some("medium")] {
+            let set: Vec<_> = preset.map(|p| (OWNER, "preset", text(p))).into_iter().collect();
+            let quality = quality(&set);
+            for group in ["color", "normal", "data"] {
+                assert_eq!(quality.values(group).normal_format, NormalFormat::Bc7, "{group}");
+            }
+        }
+        // A group opts in; the others do not, and a preset does not undo it.
+        let quality = quality(&[
+            (OWNER, "preset", text("high")),
+            (OWNER, "normal_normal_format", text("bc5")),
+        ]);
+        assert_eq!(quality.values("normal").normal_format, NormalFormat::Bc5);
+        assert_eq!(quality.values("color").normal_format, NormalFormat::Bc7);
+        assert_eq!(resolve_plain(&quality, "a_n.png", TextureUse::Normal).normal_format, NormalFormat::Bc5);
+        assert_eq!(resolve_plain(&quality, "a.png", TextureUse::Color).normal_format, NormalFormat::Bc7);
+        // Two groups claiming one texture keep BC7 (it has alpha) unless both opt in.
+        let (bc5, bc7) = (GroupValues { normal_format: NormalFormat::Bc5, ..GroupValues::legacy(1, 1) }, GroupValues::legacy(1, 1));
+        assert_eq!(bc5.finest(bc7).normal_format, NormalFormat::Bc7);
+        assert_eq!(bc5.finest(bc5).normal_format, NormalFormat::Bc5);
+        // A value that is not a format is refused by the setting.
+        let cfg = config(&[]);
+        let handle = cfg.owner_handle(NS_PROJECT, OWNER).expect("registered");
+        assert!(handle.set("normal_normal_format", text("bc6")).is_err());
+        assert!(handle.set("normal_normal_format", text("bc5")).is_ok());
+    }
+
+    #[test]
+    fn bc7_and_bc5_cooks_of_one_source_have_their_own_cache_keys() {
+        let normal = TextureUse::Normal;
+        let (bc7, bc5, rgba) = (
+            cook_settings(2048, CookFormat::Bc7, normal),
+            cook_settings(2048, CookFormat::Bc5, normal),
+            cook_settings(2048, CookFormat::Rgba8, normal),
+        );
+        assert_ne!(bc7, bc5);
+        assert_ne!(rgba, bc5);
+        assert_eq!(bc7, "cap=2048;format=bc7;use=normal", "the BC7 key is what it was");
+    }
+
+    #[test]
     fn a_project_without_texture_quality_behaves_as_it_did_and_nothing_is_written() {
         // No texture_quality values at all; the old keys are what the project had.
         let quality = quality(&[
@@ -1335,6 +1538,7 @@ mod tests {
             min_resident_mip_size: 64,
             mip_bias: 0,
             coarse_size: 64,
+            normal_format: NormalFormat::Bc7,
         };
         for usage in [TextureUse::Color, TextureUse::Normal, TextureUse::Data] {
             assert_eq!(resolve_plain(&quality, "a.png", usage), was, "{usage:?}");
@@ -1823,5 +2027,55 @@ mod tests {
             .set("max_texture_size", int(512))
             .unwrap();
         assert_eq!(color(after).max_size, 512, "still from Streaming, not frozen");
+    }
+
+    // --- Sources whose size changed -----------------------------------------
+
+    #[test]
+    fn every_reader_gets_every_stale_source_once_oldest_first_and_a_limit_spreads_them() {
+        let _lock = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let editor = StaleCursor::new();
+        let preview = StaleCursor::new();
+        for name in ["a", "b", "c", "a"] {
+            note_stale_source(&format!("stale_test/{name}"));
+        }
+        // Two worlds, two readings: neither takes the other's.
+        assert!(editor.has_unread());
+        assert_eq!(editor.read(2), ["stale_test/b", "stale_test/c"]);
+        assert_eq!(editor.read(8), ["stale_test/a"], "a again: the later note wins");
+        assert!(editor.read(8).is_empty());
+        assert_eq!(preview.read(usize::MAX), ["stale_test/b", "stale_test/c", "stale_test/a"]);
+        assert!(!preview.has_unread());
+        // A reader that starts later starts at now: it sees only what follows.
+        let late = StaleCursor::new();
+        assert!(late.read(8).is_empty());
+        note_stale_source("stale_test/d");
+        assert_eq!(late.read(8), ["stale_test/d"]);
+        assert_eq!(editor.read(8), ["stale_test/d"]);
+    }
+
+    #[test]
+    fn the_log_keeps_nothing_once_every_reader_passed_it_or_none_exists() {
+        let _lock = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        {
+            let reader = StaleCursor::new();
+            note_stale_source("stale_test/kept");
+            drop(reader);
+        }
+        let log = stale_log().lock().unwrap();
+        assert!(log.cursors.is_empty() && log.by_source.is_empty() && log.by_epoch.is_empty());
+        drop(log);
+        // With no reader, a note is not stored (nobody could take it).
+        note_stale_source("stale_test/nobody");
+        assert!(stale_log().lock().unwrap().by_source.is_empty());
+        let reader = StaleCursor::new();
+        note_stale_source("stale_test/x");
+        assert_eq!(reader.read(8), ["stale_test/x"]);
+        let log = stale_log().lock().unwrap();
+        assert!(log.by_source.is_empty() && log.by_epoch.is_empty(), "read entries are forgotten");
     }
 }

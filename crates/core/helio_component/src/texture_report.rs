@@ -113,6 +113,9 @@ pub struct Demanded {
     pub level: u32,
     /// Milliseconds since a request last named the texture.
     pub age_ms: u64,
+    /// The level is finer than any view measured: it is asked for in advance
+    /// (`streaming.texture_demand_prediction`).
+    pub predicted: bool,
 }
 
 /// An upload in flight for a texture's slot.
@@ -148,10 +151,14 @@ pub struct TextureRow {
     pub native_bytes: u64,
     pub resident_bytes: u64,
     pub pending: Option<PendingUpload>,
-    /// The lowest slot a texture store shows it at, and how many slots (stores)
-    /// show it.
-    pub slot: Option<u32>,
-    pub slot_count: u32,
+    /// The lowest virtual id a texture store shows it at (the id of the handle its
+    /// rows hold), and how many stores show it. A texture keeps its id through
+    /// eviction and revival.
+    pub id: Option<u32>,
+    /// The lowest physical slot of a texture table it is bound at; `None` while no
+    /// store has it in video memory (vacated, or its first upload is not whole).
+    pub physical: Option<u32>,
+    pub store_count: u32,
     /// Which device, numbered in the order the table lists them.
     pub device: u32,
     pub demand: Option<Demanded>,
@@ -280,6 +287,33 @@ struct SlotCopy {
     owner: Option<Arc<RwLock<TextureStore>>>,
 }
 
+/// The physical slot each copy's handle is bound at in its store, `None` while the
+/// id holds none (vacated, or its first upload is not whole) or the store is being
+/// written: one try-lock per store, never one per texture.
+fn physical_slots(copies: &[SlotCopy]) -> Vec<Option<u32>> {
+    let mut out = vec![None; copies.len()];
+    let mut by_store: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (position, copy) in copies.iter().enumerate() {
+        by_store.entry(copy.store).or_default().push(position);
+    }
+    for positions in by_store.values() {
+        let Some(owner) = copies[positions[0]].owner.as_ref() else {
+            continue;
+        };
+        let Ok(guard) = owner.try_read() else {
+            continue;
+        };
+        for &position in positions {
+            let id = pulsar_scenedb::gpu::texture_entry::handle_id(copies[position].slot);
+            out[position] = guard
+                .entry(id)
+                .map(|entry| entry.physical)
+                .filter(|physical| *physical != 0);
+        }
+    }
+    out
+}
+
 /// The table's part: SceneDB's global table is locked only to copy the few
 /// numbers each entry has (acquire, trim and residency wait meanwhile), and
 /// the rows are built after it is released. No paths, no demand.
@@ -361,8 +395,9 @@ fn collect() -> TextureSnapshot {
             native_bytes: shared.native_bytes,
             resident_bytes: shared.resident_bytes,
             pending: None,
-            slot: None,
-            slot_count: 0,
+            id: None,
+            physical: None,
+            store_count: 0,
             device: number,
             demand: None,
         });
@@ -376,19 +411,17 @@ fn collect() -> TextureSnapshot {
     // per (asset, variant).
     let mut vacated_of: HashMap<(AssetId, u64), usize> = HashMap::new();
     let mut stores_seen: HashMap<usize, ()> = HashMap::new();
-    for copy in &slots {
+    // The physical slot each handle is bound at, read with one lock per store.
+    let physicals = physical_slots(&slots);
+    for (position, copy) in slots.iter().enumerate() {
         let (store, asset, variant) = (copy.store, copy.asset, copy.variant);
         if stores_seen.insert(store, ()).is_none() {
             if let Some(owner) = &copy.owner {
                 match owner.try_read() {
                     Ok(guard) => {
-                        let reserved = guard.reserved;
                         out.totals.stores += 1;
-                        out.totals.slots_in_use += guard
-                            .next
-                            .saturating_sub(reserved)
-                            .saturating_sub(guard.free.len() as u32);
-                        out.totals.slots_capacity += guard.max_slots.saturating_sub(reserved);
+                        out.totals.slots_in_use += guard.slots_in_use();
+                        out.totals.slots_capacity += guard.slot_capacity();
                     }
                     Err(_) => out.totals.stores_skipped += 1,
                 }
@@ -416,8 +449,9 @@ fn collect() -> TextureSnapshot {
                     native_bytes: 0,
                     resident_bytes: 0,
                     pending: None,
-                    slot: None,
-                    slot_count: 0,
+                    id: None,
+                    physical: None,
+                    store_count: 0,
                     device: 0,
                     demand: None,
                 });
@@ -426,8 +460,12 @@ fn collect() -> TextureSnapshot {
             }),
         };
         let row = &mut out.rows[index];
-        row.slot = Some(row.slot.map_or(copy.slot, |slot| slot.min(copy.slot)));
-        row.slot_count += 1;
+        let id = pulsar_scenedb::gpu::texture_entry::handle_id(copy.slot);
+        row.id = Some(row.id.map_or(id, |known| known.min(id)));
+        if let Some(physical) = physicals[position] {
+            row.physical = Some(row.physical.map_or(physical, |known| known.min(physical)));
+        }
+        row.store_count += 1;
         if let Some((first_level, bytes)) = copy.pending {
             let replaces = row
                 .pending
@@ -496,8 +534,9 @@ mod tests {
             native_bytes: 0,
             resident_bytes: resident,
             pending: None,
-            slot: None,
-            slot_count: 0,
+            id: None,
+            physical: None,
+            store_count: 0,
             device: 0,
             demand,
         }
@@ -509,6 +548,7 @@ mod tests {
             Some(Demanded {
                 level,
                 age_ms: 10,
+                predicted: false,
             })
         };
         assert!(row(Some(0), 10, ask(2)).is_over_resident());
@@ -596,7 +636,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         let image = decode_image_file(&png(dir.path(), "report.png", 64)).expect("decodes");
         let id = AssetId::declare(TEXTURE_ASSET_KIND, "report-test/each-use.png");
-        let (scene, _textures) = scene(&ctx, 16);
+        let (scene, textures) = scene(&ctx, 16);
 
         let colour = resident_slot(id, 1, &image, TextureUse::Color, &scene).expect("colour");
         let data = resident_slot(id, 1, &image, TextureUse::Data, &scene).expect("data");
@@ -614,8 +654,14 @@ mod tests {
                 Some("report-test/each-use.png"),
                 "{usage:?}"
             );
-            assert_eq!(row.slot, Some(slot), "{usage:?}");
-            assert_eq!(row.slot_count, 1);
+            // A row names the texture by its virtual id, and says which physical slot of the
+            // table it is bound at: two different numbers.
+            let id = pulsar_scenedb::gpu::texture_entry::handle_id(slot);
+            assert_eq!(row.id, Some(id), "{usage:?}");
+            let bound = textures.read().unwrap().entry(id).expect("an entry").physical;
+            assert_ne!(bound, 0, "{usage:?} is bound");
+            assert_eq!(row.physical, Some(bound), "{usage:?}");
+            assert_eq!(row.store_count, 1);
             assert!(row.first_level.is_some() && !row.is_vacated());
             assert_eq!(row.total_levels, 7, "64 texels: 64..1");
             assert!(row.resident_bytes > 0 && row.resident_bytes <= row.native_bytes);
@@ -644,7 +690,10 @@ mod tests {
         let by_use: u64 = snapshot.totals.resident_by_use.iter().sum();
         assert_eq!(by_use, snapshot.totals.resident_bytes);
         assert!(snapshot.totals.slots_in_use >= 3);
-        assert!(snapshot.totals.slots_capacity >= 16);
+        // A store of 16 physical slots binds 15 textures: slot 0 is the fallback.
+        let capacity = textures.read().unwrap().slot_capacity();
+        assert_eq!(capacity, 15, "slot 0 of the table is the fallback");
+        assert!(snapshot.totals.slots_capacity >= capacity);
     }
 
     #[test]
@@ -666,7 +715,7 @@ mod tests {
         let shared = snapshot();
         let rows: Vec<_> = shared.rows.iter().filter(|row| row.asset == id).collect();
         assert_eq!(rows.len(), 1, "one device texture, one row");
-        assert_eq!(rows[0].slot_count, 2, "shown by both scenes");
+        assert_eq!(rows[0].store_count, 2, "shown by both scenes");
 
         // Evicting from one scene keeps the other showing it.
         shared_textures::evict(&scene_a, id);
@@ -684,7 +733,7 @@ mod tests {
         assert!(rows[0].is_vacated());
         assert_eq!(rows[0].resident_bytes, 0);
         assert_eq!(rows[0].first_level, None);
-        assert_eq!(rows[0].slot_count, 2);
+        assert_eq!(rows[0].store_count, 2);
         assert!(after_both.totals.vacated >= 1);
         assert!(rows[0].format_name().contains("vacated"));
     }
@@ -706,6 +755,7 @@ mod tests {
         let wanted = Demanded {
             level: 3,
             age_ms: 1500,
+            predicted: false,
         };
         let seen = snapshot_with(&|asset, _| (asset == id).then_some(wanted));
         let row = find(&seen, id, ReportUse::Color).expect("a row for a staged upload");

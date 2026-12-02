@@ -4,16 +4,16 @@
 //! materials' host part, the kinds' feedback passes, the readback ring, the
 //! engine's decode and `helio_component::texture_demand::submit`, which trims
 //! a texture the views do not need in its own slot. The test shows the result
-//! the whole way down: the textures' resident bytes fall below what they take
-//! at full detail, with the detail bias untouched (the budget is far off), so
-//! only demand can have done it.
+//! the whole way down: textures a view named are held from a level past the
+//! budget's detail bias (the texture table's own rows, `helio_component::texture_report`),
+//! so only demand can have done it.
 //!
 //! It needs a project with textured meshes: `FEEDBACK_PROJECT` and
 //! `FEEDBACK_LEVEL` (a level file), else the voxel reference project's Coin
 //! Town level when it is on this machine, else it skips. `FEEDBACK_SECONDS`
 //! (default 40) is how long it runs. It also prints the frame times
 //! (`FEEDBACK_FRAMES median ... mean ...`), which an A/B between builds
-//! compares (`helio_mats::feedback::PERIOD`).
+//! compares (`FEEDBACK_OFF=1` runs it with the feedback passes off, `texture_feedback.enabled`).
 
 use installed_plugins as _;
 use std::path::{Path, PathBuf};
@@ -71,6 +71,17 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
     let (device, queue) = (Arc::new(device), Arc::new(queue));
 
     engine_state::EngineContext::new().set_global();
+    // `FEEDBACK_OFF=1`: the project's `texture_feedback.enabled` is off, for the A/B of the
+    // passes' cost on a real scene (the demand then never arrives, so nothing is trimmed).
+    if std::env::var("FEEDBACK_OFF").as_deref() == Ok("1") {
+        let config = engine_state::settings::global_config();
+        pulsar_settings::project::rendering::register(config);
+        config
+            .owner_handle(engine_state::settings::NS_PROJECT, "texture_feedback")
+            .expect("the texture feedback settings are registered")
+            .set("enabled", false)
+            .expect("set");
+    }
     engine_state::set_project_path(project.display().to_string());
     let prepared = RuntimeLevel::prepare_for_project(Path::new(&level)).expect("level prepares");
     let camera = prepared.editor_camera();
@@ -134,6 +145,19 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
         }
     }
     let end = totals();
+    // The last third of the run: the scene has loaded, and (feedback on) the textures have
+    // been trimmed, so this is the steady state an A/B compares.
+    let mut late: Vec<f32> = times[times.len() * 2 / 3..].to_vec();
+    late.sort_by(f32::total_cmp);
+    if !late.is_empty() {
+        eprintln!(
+            "FEEDBACK_LATE median={:.3} p99={:.3} mean={:.3} frames={}",
+            late[late.len() / 2],
+            late[(late.len() * 99 / 100).min(late.len() - 1)],
+            late.iter().sum::<f32>() / late.len() as f32,
+            late.len()
+        );
+    }
     let warm = times.len().min(60);
     let mut steady: Vec<f32> = times[warm..].to_vec();
     steady.sort_by(f32::total_cmp);
@@ -150,10 +174,20 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
     );
     assert_eq!(errors.load(std::sync::atomic::Ordering::Relaxed), 0, "wgpu errors while rendering");
     assert!(end.native_bytes > 0, "the level holds textures");
-    assert!(
-        end.resident_bytes < end.native_bytes,
-        "demand trimmed nothing: resident {} of native {}",
-        end.resident_bytes,
-        end.native_bytes
-    );
+    if std::env::var("FEEDBACK_OFF").as_deref() == Ok("1") {
+        eprintln!("FEEDBACK_OFF: nothing is measured, so nothing is trimmed (resident {} of native {})", end.resident_bytes, end.native_bytes);
+        return;
+    }
+    // The totals are not comparable here (native bytes are counted as the cook's format
+    // at the base level, resident bytes as the GPU texture with its chain), so the check
+    // is the table's own: a texture some view named is held from a level past the first.
+    let report = helio_component::texture_report::snapshot();
+    let demanded = report.rows.iter().filter(|row| row.demand.is_some()).count();
+    // Strict: the budget's detail bias drops the same levels from every texture; a texture
+    // held from a level past it was trimmed by what a view needs.
+    let bias = helio_component::texture_detail::detail_bias();
+    let trimmed = report.rows.iter().filter(|row| row.first_level.unwrap_or(0) > bias).count();
+    eprintln!("FEEDBACK_TABLE textures={} demanded={demanded} trimmed_past_the_bias={trimmed} bias={bias}", report.rows.len());
+    assert!(demanded > 0, "no texture was named by a view: the feedback measured nothing");
+    assert!(trimmed > 0, "demand named {demanded} textures and trimmed none of them");
 }

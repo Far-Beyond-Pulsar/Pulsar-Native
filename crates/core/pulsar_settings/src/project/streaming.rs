@@ -1,4 +1,4 @@
-use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
 
 pub const NS: &str = "project";
 pub const OWNER: &str = "streaming";
@@ -175,10 +175,67 @@ pub mod defaults {
     pub const OVERRIDES_CHECK_MS: u64 = 1_000;
     pub const LOAD_RETRIES: u32 = 3;
     pub const READ_AHEAD: usize = 8;
+    /// Predicted demand is off: a saved project that has none of the keys asks
+    /// for exactly what the views measured.
+    pub const DEMAND_PREDICTION: super::DemandPrediction = super::DemandPrediction::Off;
+    /// How far ahead, in ms of feedback time, the trend of a texture's demanded
+    /// level is extrapolated (the horizon); a prediction also lives this long.
+    pub const PREDICT_LEAD_MS: u64 = 500;
+    /// The most levels finer than measured a prediction asks for.
+    pub const PREDICT_MAX_LEVELS: u32 = 2;
+    /// The extrapolated finer-ward drop, in hundredths of a level, a trend must
+    /// reach before it asks for anything (the hysteresis against noise).
+    pub const PREDICT_HYSTERESIS_PCT: u32 = 50;
+}
+
+/// Which predicted demand a project asks for (`streaming.texture_demand_prediction`).
+/// A prediction asks for a finer level than the views measured before they need it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DemandPrediction {
+    /// Only what the views measured.
+    #[default]
+    Off,
+    /// Extrapolate the trend of each texture's measured level (cheap: no extra
+    /// rendering; covers a camera or an object moving, not a turn before it starts).
+    MipTrend,
+    /// The trend, and the levels an extrapolated feedback view needs (a second,
+    /// low-resolution visibility pass in the renderer).
+    MipTrendAndView,
+    /// Only the levels an extrapolated feedback view needs.
+    CameraView,
+}
+
+impl DemandPrediction {
+    pub const ALL: [Self; 4] = [Self::Off, Self::MipTrend, Self::MipTrendAndView, Self::CameraView];
+
+    /// The value stored in the settings database.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::MipTrend => "mip_trend",
+            Self::MipTrendAndView => "mip_trend_and_view",
+            Self::CameraView => "camera_view",
+        }
+    }
+
+    /// The mode a stored value names; `None` for text that is none of them.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.key() == key)
+    }
+
+    /// The mode takes an extrapolated feedback view's entries
+    /// (`helio_component::texture_demand::submit_predicted`).
+    pub fn takes_view(self) -> bool {
+        matches!(self, Self::MipTrendAndView | Self::CameraView)
+    }
 }
 
 /// The keys of the policy, by what they are called in the settings database.
 pub mod keys {
+    pub const DEMAND_PREDICTION: &str = "texture_demand_prediction";
+    pub const PREDICT_LEAD_MS: &str = "texture_demand_predict_lead_ms";
+    pub const PREDICT_MAX_LEVELS: &str = "texture_demand_predict_max_levels";
+    pub const PREDICT_HYSTERESIS_PCT: &str = "texture_demand_predict_hysteresis_pct";
     pub const TEXTURE_VRAM_BUDGET_MB: &str = "texture_vram_budget_mb";
     pub const ASSET_BIND_BUDGET_MS: &str = "asset_bind_budget_ms";
     pub const ASSET_BIND_MAX_PER_FRAME: &str = "asset_bind_max_per_frame";
@@ -226,6 +283,9 @@ pub mod ranges {
     pub const OVERRIDES_CHECK_MS: (i64, i64) = (100, 3_600_000);
     pub const LOAD_RETRIES: (i64, i64) = (1, 100);
     pub const READ_AHEAD: (i64, i64) = (1, 1_024);
+    pub const PREDICT_LEAD_MS: (i64, i64) = (100, 4_000);
+    pub const PREDICT_MAX_LEVELS: (i64, i64) = (0, 4);
+    pub const PREDICT_HYSTERESIS_PCT: (i64, i64) = (0, 400);
 }
 
 /// The values of the texture streaming settings, typed. Read once from the
@@ -262,6 +322,11 @@ pub struct StreamingPolicy {
     pub overrides_check_ms: u64,
     pub load_retries: u32,
     pub read_ahead: usize,
+    /// Predicted demand (`streaming.texture_demand_prediction`).
+    pub demand_prediction: DemandPrediction,
+    pub predict_lead_ms: u64,
+    pub predict_max_levels: u32,
+    pub predict_hysteresis_pct: u32,
 }
 
 impl Default for StreamingPolicy {
@@ -289,6 +354,10 @@ impl Default for StreamingPolicy {
             overrides_check_ms: OVERRIDES_CHECK_MS,
             load_retries: LOAD_RETRIES,
             read_ahead: READ_AHEAD,
+            demand_prediction: DEMAND_PREDICTION,
+            predict_lead_ms: PREDICT_LEAD_MS,
+            predict_max_levels: PREDICT_MAX_LEVELS,
+            predict_hysteresis_pct: PREDICT_HYSTERESIS_PCT,
         }
     }
 }
@@ -402,6 +471,27 @@ impl StreamingPolicy {
                 r::LOAD_RETRIES,
             ) as u32,
             read_ahead: int(keys::READ_AHEAD, d::READ_AHEAD as i64, r::READ_AHEAD) as usize,
+            demand_prediction: match cfg.get(NS, OWNER, keys::DEMAND_PREDICTION) {
+                Ok(pulsar_config::ConfigValue::String(text)) => {
+                    DemandPrediction::from_key(&text).unwrap_or(d::DEMAND_PREDICTION)
+                }
+                _ => d::DEMAND_PREDICTION,
+            },
+            predict_lead_ms: int(
+                keys::PREDICT_LEAD_MS,
+                d::PREDICT_LEAD_MS as i64,
+                r::PREDICT_LEAD_MS,
+            ) as u64,
+            predict_max_levels: int(
+                keys::PREDICT_MAX_LEVELS,
+                i64::from(d::PREDICT_MAX_LEVELS),
+                r::PREDICT_MAX_LEVELS,
+            ) as u32,
+            predict_hysteresis_pct: int(
+                keys::PREDICT_HYSTERESIS_PCT,
+                i64::from(d::PREDICT_HYSTERESIS_PCT),
+                r::PREDICT_HYSTERESIS_PCT,
+            ) as u32,
         }
     }
 }
@@ -409,6 +499,12 @@ impl StreamingPolicy {
 /// The tag that greys a setting while `key` (a switch of this owner) is off.
 fn needs(key: &str) -> String {
     format!("{}{key}=true", super::ENABLED_WHEN_PREFIX)
+}
+
+/// The tag that greys a setting unless `key` (a dropdown of this owner) has one
+/// of `values`.
+fn needs_one_of(key: &str, values: &[&str]) -> String {
+    format!("{}{key}={}", super::ENABLED_WHEN_PREFIX, values.join("|"))
 }
 
 /// A whole-number setting of the texture policy.
@@ -451,6 +547,16 @@ fn texture_policy_settings(schema: NamespaceSchema) -> NamespaceSchema {
     const ADVANCED: &str = "Texture Advanced";
     let demand_on = needs(keys::DEMAND_ENABLED);
     let evict_on = needs(keys::EVICT_UNSEEN);
+    // The trend knobs are used by every mode but `off` (the two view modes
+    // behave as the trend until the renderer provides the view).
+    let predicting = needs_one_of(
+        keys::DEMAND_PREDICTION,
+        &[
+            DemandPrediction::MipTrend.key(),
+            DemandPrediction::MipTrendAndView.key(),
+            DemandPrediction::CameraView.key(),
+        ],
+    );
     schema
         .setting(
             keys::DEMAND_ENABLED,
@@ -472,6 +578,69 @@ fn texture_policy_settings(schema: NamespaceSchema) -> NamespaceSchema {
                 1.0,
             )
             .tag(demand_on.clone()),
+        )
+        .setting(
+            keys::DEMAND_PREDICTION,
+            SchemaEntry::new(
+                "Ask for a finer mip level than the views measured, before a view needs it. It costs video memory (up to the levels below finer, four times the memory of that texture per level, for textures that may never get that close) and buys fewer visible pops while the camera or an object moves. Off: exactly the measured level. Mip Trend: extrapolates each texture's measured level (no extra rendering; does not see a camera turn before it starts). Mip Trend and View: also takes the levels an extrapolated low-resolution feedback view needs, a second visibility pass in the renderer. Camera View: only that view. The two view modes behave as Mip Trend until the renderer provides the view. A prediction never raises a texture past the video memory budget, the group's largest size or the floor, and never makes memory drop sooner",
+                d::DEMAND_PREDICTION.key(),
+            )
+            .label("Predicted Demand")
+            .page(DEMAND)
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Off", DemandPrediction::Off.key()),
+                    DropdownOption::new("Mip Trend", DemandPrediction::MipTrend.key()),
+                    DropdownOption::new(
+                        "Mip Trend and Extrapolated View",
+                        DemandPrediction::MipTrendAndView.key(),
+                    ),
+                    DropdownOption::new("Extrapolated Camera View", DemandPrediction::CameraView.key()),
+                ],
+            })
+            .validator(Validator::string_one_of(
+                DemandPrediction::ALL.map(DemandPrediction::key),
+            ))
+            .tag(demand_on.clone()),
+        )
+        .setting(
+            keys::PREDICT_LEAD_MS,
+            number(
+                "How far ahead, in ms of feedback time, the trend of a texture's measured level is extrapolated; a prediction also lasts this long unless the trend renews it. Used by every mode but Off",
+                d::PREDICT_LEAD_MS as i64,
+                "Prediction Horizon (ms)",
+                DEMAND,
+                r::PREDICT_LEAD_MS,
+                50.0,
+            )
+            .tag(demand_on.clone())
+            .tag(predicting.clone()),
+        )
+        .setting(
+            keys::PREDICT_MAX_LEVELS,
+            number(
+                "The most mip levels finer than measured a prediction asks for (0 = no prediction); each level is four times the memory of that texture",
+                i64::from(d::PREDICT_MAX_LEVELS),
+                "Prediction Largest Boost (levels)",
+                DEMAND,
+                r::PREDICT_MAX_LEVELS,
+                1.0,
+            )
+            .tag(demand_on.clone())
+            .tag(predicting.clone()),
+        )
+        .setting(
+            keys::PREDICT_HYSTERESIS_PCT,
+            number(
+                "How much finer than now, in hundredths of a level, the extrapolated level must be before anything is asked for, so noise in the measurement predicts nothing (50 = half a level; 0 = any trend)",
+                i64::from(d::PREDICT_HYSTERESIS_PCT),
+                "Prediction Hysteresis (% of a level)",
+                DEMAND,
+                r::PREDICT_HYSTERESIS_PCT,
+                10.0,
+            )
+            .tag(demand_on.clone())
+            .tag(predicting),
         )
         .setting(
             keys::DEMAND_SHRINK_DELAY_MS,
@@ -697,6 +866,10 @@ mod tests {
             (keys::OVERRIDES_CHECK_MS, 2500_i64.into(), |p| p.overrides_check_ms),
             (keys::LOAD_RETRIES, 6_i64.into(), |p| u64::from(p.load_retries)),
             (keys::READ_AHEAD, 32_i64.into(), |p| p.read_ahead as u64),
+            (keys::DEMAND_PREDICTION, "mip_trend".into(), |p| p.demand_prediction as u64),
+            (keys::PREDICT_LEAD_MS, 1_500_i64.into(), |p| p.predict_lead_ms),
+            (keys::PREDICT_MAX_LEVELS, 3_i64.into(), |p| u64::from(p.predict_max_levels)),
+            (keys::PREDICT_HYSTERESIS_PCT, 120_i64.into(), |p| u64::from(p.predict_hysteresis_pct)),
         ]
     }
 
@@ -751,6 +924,16 @@ mod tests {
             (1024, 1_000)
         );
         assert_eq!((policy.load_retries, policy.read_ahead), (3, 8));
+        assert_eq!(
+            (
+                policy.demand_prediction,
+                policy.predict_lead_ms,
+                policy.predict_max_levels,
+                policy.predict_hysteresis_pct
+            ),
+            (DemandPrediction::Off, 500, 2, 50),
+            "prediction is off: a project with none of the keys asks for what was measured"
+        );
         // And a database with nothing registered is the same.
         let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
         assert_eq!(StreamingPolicy::from_config(bare), StreamingPolicy::default());
@@ -763,6 +946,8 @@ mod tests {
         let value = |key: &str| match manager.get(NS, OWNER, key) {
             Ok(ConfigValue::Int(value)) => value,
             Ok(ConfigValue::Bool(value)) => i64::from(value),
+            Ok(ConfigValue::String(text)) => DemandPrediction::from_key(&text)
+                .unwrap_or_else(|| panic!("{key}: {text}")) as i64,
             other => panic!("{key}: {other:?}"),
         };
         for (key, _, field) in cases() {
@@ -840,6 +1025,9 @@ mod tests {
             (keys::OVERRIDES_CHECK_MS, ranges::OVERRIDES_CHECK_MS),
             (keys::LOAD_RETRIES, ranges::LOAD_RETRIES),
             (keys::READ_AHEAD, ranges::READ_AHEAD),
+            (keys::PREDICT_LEAD_MS, ranges::PREDICT_LEAD_MS),
+            (keys::PREDICT_MAX_LEVELS, ranges::PREDICT_MAX_LEVELS),
+            (keys::PREDICT_HYSTERESIS_PCT, ranges::PREDICT_HYSTERESIS_PCT),
             (keys::TEXTURE_VRAM_BUDGET_MB, ranges::TEXTURE_VRAM_BUDGET_MB),
             (keys::ASSET_BIND_BUDGET_MS, ranges::ASSET_BIND_BUDGET_MS),
             (keys::ASSET_BIND_MAX_PER_FRAME, ranges::ASSET_BIND_MAX_PER_FRAME),
@@ -885,6 +1073,68 @@ mod tests {
             enabled_by_siblings(&tags_of(keys::SLOTS_WARN_PERCENT), read(false, false)),
             "slot reporting does not depend on demand"
         );
+    }
+
+    #[test]
+    fn the_prediction_knobs_are_greyed_unless_a_mode_that_uses_them_is_chosen() {
+        use crate::project::enabled_by_siblings;
+        let manager = registered();
+        let tags_of = |key: &str| {
+            manager
+                .list_settings(NS, OWNER)
+                .unwrap()
+                .into_iter()
+                .find(|info| info.key == key)
+                .unwrap_or_else(|| panic!("{key}"))
+                .tags
+        };
+        let read = |mode: &'static str| {
+            move |key: &str| match key {
+                keys::DEMAND_PREDICTION => Some(mode.to_string()),
+                keys::DEMAND_ENABLED => Some("true".to_string()),
+                _ => None,
+            }
+        };
+        for key in [keys::PREDICT_LEAD_MS, keys::PREDICT_MAX_LEVELS, keys::PREDICT_HYSTERESIS_PCT] {
+            let tags = tags_of(key);
+            assert!(!enabled_by_siblings(&tags, read("off")), "{key} is greyed while off");
+            for mode in ["mip_trend", "mip_trend_and_view", "camera_view"] {
+                assert!(enabled_by_siblings(&tags, read(mode)), "{key} in {mode}");
+            }
+        }
+        // The dropdown itself is editable with prediction off (it is how it is turned on).
+        assert!(enabled_by_siblings(&tags_of(keys::DEMAND_PREDICTION), read("off")));
+    }
+
+    #[test]
+    fn the_prediction_dropdown_defaults_to_off_and_every_mode_is_a_distinct_policy() {
+        let manager = registered();
+        assert_eq!(StreamingPolicy::from_config(manager).demand_prediction, DemandPrediction::Off);
+        let mut seen = vec![DemandPrediction::Off];
+        for mode in DemandPrediction::ALL {
+            assert_eq!(DemandPrediction::from_key(mode.key()), Some(mode));
+            set(manager, keys::DEMAND_PREDICTION, mode.key());
+            let policy = StreamingPolicy::from_config(manager);
+            assert_eq!(policy.demand_prediction, mode);
+            if mode != DemandPrediction::Off {
+                assert!(!seen.contains(&mode));
+                seen.push(mode);
+            }
+        }
+        let handle = manager.owner_handle(NS, OWNER).unwrap();
+        assert!(handle.set(keys::DEMAND_PREDICTION, "velocity").is_err(), "not a mode");
+        // A hand-written value that is no mode is the default, not a crash.
+        let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
+        bare.register(
+            NS,
+            OWNER,
+            NamespaceSchema::new("Streaming", "")
+                .setting(keys::DEMAND_PREDICTION, SchemaEntry::new("x", "velocity")),
+        )
+        .unwrap();
+        assert_eq!(StreamingPolicy::from_config(bare).demand_prediction, DemandPrediction::Off);
+        assert!(!DemandPrediction::Off.takes_view() && !DemandPrediction::MipTrend.takes_view());
+        assert!(DemandPrediction::MipTrendAndView.takes_view() && DemandPrediction::CameraView.takes_view());
     }
 
     #[test]

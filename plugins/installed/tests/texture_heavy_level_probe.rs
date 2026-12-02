@@ -219,21 +219,27 @@ fn report(scene: &engine_backend::scene::SharedScene, frames: u64, elapsed: Dura
         }
     }
     let store = mirror.as_ref().and_then(|m| m.texture_store());
+    // Ids held (what rows name; not scarce) and the physical slots in use (what the
+    // table binds; scarce), and how many ids hold a texture in video memory.
+    let ids = store
+        .as_ref()
+        .map(|s| s.read().unwrap().ids_in_use())
+        .unwrap_or(0);
     let slots = store
         .as_ref()
-        .map(|s| s.read().unwrap().slot_count())
+        .map(|s| s.read().unwrap().slots_in_use())
         .unwrap_or(0);
     let held = store
         .as_ref()
         .map(|s| {
             let s = s.read().unwrap();
-            (0..s.slot_count())
-                .filter(|i| s.texture(*i).is_some())
+            (1..s.id_count())
+                .filter(|id| s.handle_of(*id).is_some_and(|handle| s.texture(handle).is_some()))
                 .count()
         })
         .unwrap_or(0);
     eprintln!(
-        "PROBE t={:.0}s frames={frames} instances={total} graph_instances={graphs} bound={bound} resolve_custom={custom} resolve_other={fallback} errors={} slots={slots} held={held} bias={}",
+        "PROBE t={:.0}s frames={frames} instances={total} graph_instances={graphs} bound={bound} resolve_custom={custom} resolve_other={fallback} errors={} ids={ids} slots={slots} held={held} bias={}",
         elapsed.as_secs_f32(),
         errors.len(),
         helio_component::texture_detail::detail_bias(),

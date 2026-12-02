@@ -176,6 +176,20 @@ Phases 2 and 3 edit `texture_assets.rs` and `texture_detail.rs`, so they start o
 - **P4-8: `tests/cook_cache.rs` builds the key `cap=..;format=bc7` without `;use=color`**, so its pre-poisoned entry is not the real key (pre-existing).
 - **P6-1 (resolved):** `texture_assets::demands()` and `texture_report::snapshot()` now pass the real demand lookup (test added).
 
+- **B-1 (phase B, SceneDB, 2026-12-02; ABI 9 to 10): a physical slot is held from the moment an upload is staged**, not taken at completion (the design said completion). A finished upload then can never find the table full, so nothing is dropped silently; the cost is that an in-flight upload holds one physical slot early. `PhysicalSlotsExhausted` surfaces from `register_mips_staged` and from `shared_textures::begin` (before `produce`), which closes P2-5 for the physical table.
+- **B-2: `slot_count()` is kept as the old name of `id_count()`** and `slots_in_use()` / `slot_capacity()` are new accessors (physical slots held and usable), so `helio_component`'s `texture_report`/`texture_slots` compile. A consumer that loops `0..slot_count()` calling `texture(slot)` finds only handles of generation 0 and sizes its table by ids: the materials table update (`materials/feature/src/lib.rs`) and `texture_demand_feedback.rs` must move to `changes_since` / `texture_at` / `id_count` in phase C; until then a released and reused id is not shown by that loop.
+- **B-3: physical slot 0 is always reserved**, so `TextureStore::new(n)` binds `n - 1` textures and `with_reserved_slots(n, r)` binds `n - max(r, 1)`. `helio_component/tests/cooked_texture_gpu.rs` (`TextureStore::new(1)`) and the tests that sized a store by a texture count need one more slot.
+- **B-4: the journal holds 65 536 ops** (`JOURNAL_CAPACITY`); a renderer that skips more than that, or a new one, resyncs from `entries()` and `texture_at(0..physical_extent())`. Not measured with several renderers at editor scale.
+- **B-5: the 8 bit generation wraps after 256 reuses of one id** (N6 stands); `generations_wrap_after_256_reuses_of_one_id` pins it.
+- **B-6: the id quarantine is counted in `advance_uploads` calls** (default 8). The owner must raise it above its readback ring (`set_id_quarantine`) when the ring depth setting is raised; nothing does that yet (phase C).
+- **B-7: the shared `target` DLLs (`scenedb_api.dll` and friends have hash-less names) are rewritten by any engineer's build of another selection**, which turned a full test run into `STATUS_ENTRYPOINT_NOT_FOUND` mid-run. Phase B's runs were taken from a copy of the DLLs and test executables made right after a build.
+
+- **V-1 (built 2026-12-02, voxel terrain routed; resolves the voxel part of F2 and P3-3's voxel line that was lost):** the terrain notes the mip it reads of each scene texture like every other kind. `helio.pass.voxel_feedback` ("Feedback: Voxel Textures", `Slot::Feedback` 30, owned by the voxel plugin) builds `VoxelFeedbackPass` in the primary view. It owns nothing: it reads the primary graph's `ChunkWorld` from the frame (`VOXEL_WORLD_RESOURCE`, the mechanism the capture views use) and the materials' table's demand buffer, and calls `ChunkWorld::record_scene_demand`, one compute dispatch a volume over its pixel rectangle. The kernel is `scene_demand` in `chunk_draw.wgsl`: one thread a 4x4 block of pixels (the pixel `sky_pixel` picks that frame, 16 frames visit all), reads that pixel's hit (cell, face, material, distance, and the shading normal, zero where a mesh is in front) and calls `voxel_scene_demand` (`scene_materials.wgsl`), which notes each texture of the face at the level `voxel_scene_surface` reads it at (unclamped). The face and its texture coordinate come from one function, `voxel_scene_face`, shared by the shading and the demand, so they cannot disagree (the shading's maths is unchanged). `texture_demand` is group 3 binding 1 of the scene module, a layout of its own beside the shore uniform; naga's per-entry usage is a test (only `scene_demand` reaches it). Cost scales with the pixels the terrain covers: no chunk is visited. Files: `plugins/vendor/voxel/feature/{shaders/chunk_draw.wgsl,shaders/scene_materials.wgsl,src/chunks/{scene,volumes,mod,pass}.rs,src/feature.rs,src/engine.rs}`, tests `tests/scene_demand.rs` and `scene_demand_notes_the_terrain_textures_at_the_level_the_nearest_pixel_reads_them` in `tests/chunks.rs` (GPU, binding arrays; 1024-texel slot noted at level 5 where the hits' finest is 5; the unused slot and the fallback slot stay unseen).
+- **V-2: what the terrain does not note.** The ray streams' `Full` surfaces (GI's probes, reflections: `voxel_surface` at a ray's footprint) and the capture views (`VoxelCapturePass`: planar reflections) read the same textures and are not noted, so a texture only they read is not promoted. Noting them from a ray would promote what is only reflected or bounced, which the other kinds do not do either (the feedback measures the camera's frame); decide with the ray-hit readers (`helio-pass-mesh-rays`, which records directly).
+- **V-3: the shading and the demand entry share one module** (the scene materials' publish module), where the other kinds write one program and strip the recording from the shading role (`helio_mats::without_texture_demand`). Here the shading entries (`publish`, the ray surfaces) never reference the buffer, which the test above proves by naga's usage, and a second module would double the draw bundle's compile (the load-in's bound). Listed under the trade-offs.
+- **V-4: numbers (this machine, release, the default backend, 2026-12-02; the GPU timings are one process each).** GPU cost of one `record_scene_demand`: 8.5 to 11.8 us over an empty compute pass at 320x180, 480x270 and 640x360 (`scene_demand_cost`, ignored, 64 records in one submission; the three sizes are within noise, as the work is a sixteenth of the pixels). Pipelines of a world with the scene materials (`tests/scene_pipelines.rs`, ignored, `ChunkWorld::of_planet` waiting for every pipeline): with this change first 5.70 s, median of five 5.36 s; without it, three runs: first 5.19, 5.16, 6.04 s, medians 5.49, 5.64, 5.65 s: no measurable change (the spread of the baseline is the size of the difference). The editor's load-in against `engine.log` was not measured (no editor session): the added entry is one more kernel of the draw module and no bundle or task. Render regression (`just render-regress run voxel`, no GPU lock script exists in the tree, other sessions were running): `voxel_craft_pose12`, `voxel_flight_earth`, `voxel_flight_moon` pass; `voxel_craft_pose0` fails only `temporal.speckle_px` (5.0, 4.07, 6.29 in three runs against 1.643 +-1; 3.57 in one run without this change; its lit values pass in every run) and `voxel_editor_planet` fails lit and indirect (lit.mad 0.00260, 0.00260, 0.00262 with this change and 0.00261 without it, against 0.00029; lit.lum_ratio 0.99588 to 0.99621 and 0.99612 without): both fail identically at the baseline voxel plugin, so the drift against the stored references is the tree's (submodules off their pins: scenedb, psgc, default_pipelines, others), not this change's. No reference was refreshed.
+- **V-5: tests found failing and what they were.** Fixed (code or test): `sprites/tests/graph_node.rs` counted `RenderGraph::pass_count`, which counts the frame's members only, and a sprite pass is a member only while the scene holds a sprite (`is_member`), so the compiled graph of an empty scene had none; it now lists `build_order_declarations` (members and dormant) and asserts the batchers are dormant while no sprite row is live. `sprites/feature/cull/tests/sprite_instance_shaders.rs` resolved `sprite_scene.wgsl` without the demand snippet (dev-dependency `helio-mats`). `helio-pass-decal` `pipelines_compile_on_every_available_backend` (GL): the collect pass reads six sampled inputs where `helio_core::TEXTURE_TABLE_RESERVE` leaves five, so on a stage of 16 sampled textures its layout was 17 and the pass could not be made at all; it now takes the table's first `limit - 6` slots there (a test pins it; see the trade-offs). `voxel/tests/voxel_kept_chunks.rs` ran a renderer with no project open, so no pipeline was assigned (status `None`), and waited a fixed 4000 frames for a world built on its own thread; it now opens a project, assigns the default pipeline and waits by time. Not caused by this change (each reproduced with the voxel plugin's changes stashed): `edited_chunks_come_back_by_copy` (86 restored, 23 generated against its 4:1 bound; fails either assertion across runs), `moon_pole_rays_end_on_chunks` (1 of 360000 hits, passes on rerun), `a_plane_traces_stream_rays` and `plane_views_match_canonical_cpu_ray_casts` (residency did not settle in 4000 frames: they fail alike with and without this change at this time and passed in an earlier run; frame counts, not time, bound them). SceneDB's own `scenedb_api --test world_state` (`process_wide_state_goes_through_the_runtime`, `unlisted_state_is_reported`) and the release-only `classify_with_undrained_transitions_panics_in_debug` fail in code another engineer is changing. `plugins/installed/tests` (`default_pipelines.rs` lists the nodes the deferred file holds; `voxel_feedback` is not in its list, which only checks presence) were not run: the installed set does not link (dylib name collisions).
+
 ## Trade-offs needing confirmation
 
 - **Phase 6 readouts: where the demand comes from (P6-1).** (a) `texture_assets.rs` gets a small `pub(crate)` accessor for the registry's demands and `texture_report::snapshot()` calls it (smallest; `texture_assets.rs` owns the registry, so it is the owner's edit); (b) `texture_assets.rs` registers a reader with `texture_report` at startup (no import from `texture_report` into `texture_assets`, but a second global); (c) move the report into `texture_assets.rs` as a child module (reads the private registry directly, makes a 4000-line file bigger). Chosen for now: none, the view shows "none" and says so; (a) recommended.
@@ -184,7 +198,11 @@ Phases 2 and 3 edit `texture_assets.rs` and `texture_detail.rs`, so they start o
 - **`auto` preset.** Added beside the five presets so the platform tier is real (it only picks a preset).
 
 - **P2 evict_variant (SceneDB, 2026-12-01; ABI 8 to 9).** Added `shared_textures::evict_variant(mirror, asset, variant) -> usize`: vacates only that variant's slot in that store (same cancel of an upload in flight as `evict`, store taken off that variant's device record only), 0 on a poisoned lock or when nothing is held. `evict(asset)` is unchanged and remains the whole-asset call. Resolves the review point that a colour variant was lost when only the data variant was unseen. The ABI bump is because `GpuSharedTexturesFreeFns` gained a field.
-- **Late claims (P4-5).** A component that claims a larger group after its texture loaded changes the resolved `max_size`, and the size is part of the cook: a texture of another size is another cook, a different chain length and so a different shape in SceneDB (`total_levels`), which cannot be swapped in the same slot by `trim`/`acquire`. Built: one resolution function for every caller, the entry follows the bound image, and `texture_groups::take_stale_sources()` lists sources loaded at a size their groups no longer ask for; the host calls `World::asset_source_changed` for them (not wired: the pump is in `engine_backend`, outside this wave). Alternative: SceneDB accepts a changed `total_levels` for one revision (an in-place size change), which needs a SceneDB change. Claims are never retracted (a claim lives for the process).
+- **Late claims (P4-5).** A component that claims a larger group after its texture loaded changes the resolved `max_size`, and the size is part of the cook: a texture of another size is another cook, a different chain length and so a different shape in SceneDB (`total_levels`), which cannot be swapped in the same slot by `trim`/`acquire`. Built: one resolution function for every caller, the entry follows the bound image, and `texture_groups::take_stale_sources()` lists sources loaded at a size their groups no longer ask for; the host calls `World::asset_source_changed` for them (not wired: the pump is in `engine_backend`, outside this wave). Alternative: SceneDB accepts a changed `total_levels` for one revision (an in-place size change), which needs a SceneDB change. Claims are never retracted (a claim lives for the process). **(RESOLVED 2026-12-02: the host is wired and claims are retractable; see "Late claims, as built" below.)**
+- **Multiview feedback: where the eye's camera comes from (M-1).** A feedback pass in a two-layer frame needs the camera of the eye it measures, and none exists: every drawer's shader reads `cameras[0]`, no pass selects by `view_index`, and the buffer's second camera cannot be bound at an offset (400-byte stride). (a) Leave the skip (chosen; a headset session draws each eye with its own renderer, which measures, and Helio's single-pass stereo is run by no host). (b) Each drawer's feedback entry takes the camera from an override constant (`cameras[FEEDBACK_EYE]`, one pipeline per eye, a few hundred bytes of pipeline state each) while the shading passes keep `cameras[0]`: it builds eye selection into three kinds for a path no frame takes, and the shading passes would still draw eye 1 wrongly. (c) Make the shading passes pick `cameras[view_index]` first (a change in every kind's shaders and in Helio's presets, the real cost of single-pass stereo), then the feedback follows with the clock and layer view already built (`advance_eyes`, `eye_depth_view`). (c) is the scalable end state and is not this wave's; (b) is the quick one and double-builds what (c) removes.
+- **Overlay surfaces in the guard (M-5, H-5).** (a) Left: a surface under an opaque overlay is held finer than needed, never coarser (chosen). (b) Move `Slot::Feedback` after the overlay phase: the guard sees water's depth, but the feedback then runs behind lighting and the overlay's draws (a preset-order change in Helio core; whether overlay draws write the frame depth was not checked). (c) A second depth read per feedback pass for the overlay's depth: more bandwidth for every fragment of every kind, for a texture or two.
+- **Voxel feedback (V-1 to V-3), three items to confirm.** (1) *One module for shading and demand.* The kinds write one program and strip the recording from the shading role; the terrain's module also holds the demand entry, which only `scene_demand` reaches (naga usage asserted). Chosen: it keeps the draw bundle's compile as it was (V-4). Alternative: a second module compiled with the demand stripped for the shading entries, which doubles the module the load-in compiles. (2) *The terrain's reflections and bounced light are not noted (V-2)*: a texture only a reflection or the GI shows is not promoted; matches the other kinds, which measure the camera's frame. Alternative: note ray-stream surfaces at the ray's footprint (promotes what is only reflected). (3) *The feedback pass reaches the terrain through the frame (`VOXEL_WORLD_RESOURCE`), as the capture views do,* instead of a link the chunk pass fills each frame (the sprites' `SharedCulling`): no new shared state, but the pass needs the chunk pass in the same graph (it is: one node set, builds nothing without `VoxelSettings`).
+- **Decals on devices that bind 16 sampled textures per stage (V-5).** The collect pass reads six sampled inputs and Helio's table reserve is five (`helio_core::TEXTURE_TABLE_RESERVE`), so the pass could not be made on GL or baseline WebGPU. Chosen (in the decals plugin): the pass takes the table's first `limit - 6` slots there, so a decal's texture in the last slot reads as the fallback on those devices. Alternatives: raise the reserve to six in Helio (every kind loses one table slot on those devices; not mine to edit), or have the collect pass read its G-buffer from fewer textures. With binding arrays nothing changes.
 
 ## Texture feedback pass (as built, 2026-12-01)
 
@@ -198,9 +216,9 @@ its group). Each kind that shades in a fragment stage adds a **feedback pass** i
 draws and material programs at `1/DECIMATE` (4) of the resolution on each axis, into no colour target, with a fragment entry
 that evaluates the material (its texture reads note, `texture_demand.wgsl`), behind `texture_feedback_visible` (the frame's
 depth sampled at the texel the pixel stands for, `texture_feedback.wgsl`). A pixel of the pass stands for one texel of its
-4 x 4 block; the texel rotates (Bayer order) over the runs, so every pixel is sampled within `DECIMATE^2 * PERIOD` frames. The
+4 x 4 block; the texel rotates (Bayer order) over the runs, so every pixel is sampled within `divisor^2 + 1` runs (see "Feedback hardening", 2026-12-02). The
 footprint override `TEXTURE_DEMAND_FOOTPRINT = 1/4` keeps the recorded level exact. Compute readers (ray hits, the visibility
-buffer's shade, decals) have no early depth to lose and keep recording directly. The pass runs every `PERIOD` (2) frames
+buffer's shade, decals) have no early depth to lose and keep recording directly. The pass runs every `period_frames` (default 1) renders
 (`helio_mats::feedback`); the port counts the frames that did (`TextureDemandPort::measurements`) so the host copies and resets
 the buffer once per measurement and never reads an idle frame as "nothing needed". Owner: `plugins/vendor/materials/api`
 (`feedback.rs`, the two snippets, the binding helpers); each kind owns its feedback pass.
@@ -228,7 +246,7 @@ a one-pixel surface is sampled by exactly one frame of 16.
 
 ## Feedback pass settings (spec for the materials plugin)
 
-Status: specified 2026-12-01, not built. The owner is `plugins/vendor/materials` (another engineer was
+Status: **built 2026-12-02** (`helio_pass_materials::TEXTURE_FEEDBACK_SETTINGS`, `.agents/SETTINGS.md`, "`project.texture_feedback`"; it is a `helio_settings::Group` rather than a `ProjectSettingsRegistration` plus `RendererOwnerRegistration`: the group already says which keys rebuild the graph and which are live, so no key rebuilds that need not, and the table below is the spec it was built from; the divergences are in "Feedback hardening"). Specified 2026-12-01. The owner is `plugins/vendor/materials` (another engineer was
 editing it for the feedback redesign, so the settings engineer left it alone and wrote this). Everything else
 about texture streaming settings is built and listed in `.agents/SETTINGS.md`, "Texture streaming settings".
 The host side (`engine_backend::scene::texture_demand_feedback`) gained the one accessor this needs:
@@ -248,8 +266,8 @@ a key that is baked into the render graph rebuilds it. The core `streaming` owne
 | Key | Type | Default | Range | What reads it | Applies |
 |---|---|---|---|---|---|
 | `enabled` | switch | true | n/a | the feature's `configure` (whether the kinds register their feedback pass in `Slot::Feedback`); off: no pass, no measurements, nothing is submitted, so every texture stays at the level the budget's bias gives it (the host's "a texture nobody named is not touched" rule) | rebuilds the graph |
-| `period_frames` | integer | `helio_mats::feedback::PERIOD` (1 in the working tree on 2026-12-01; the section above says 2 and is out of date) | 1 to 64 | `feedback::origin_of_frame` (replace the const by the value held by the table; it is a modulo of the frame counter) | live (Watch), no rebuild |
-| `resolution_divisor` | dropdown 1, 2, 4, 8, 16 | 4 (`DECIMATE`) | those | `feedback::viewport`, `TextureFeedbackParams::decimate`, `fragment_constants()` (`TEXTURE_DEMAND_FOOTPRINT = 1/divisor` is a pipeline-overridable constant), the pass's attachment size | rebuilds the graph (constants and sizes) |
+| `period_frames` | integer | `helio_mats::feedback::PERIOD` (1) | 1 to 64 | `feedback::origin_of_frame` (replace the const by the value held by the table; it is a modulo of the frame counter) | live (Watch), no rebuild |
+| `resolution_divisor` | dropdown 1, 2, 4, 8, 16 | 4 (`DECIMATE`) | those | `feedback::viewport_for`, `TextureFeedbackParams::decimate`, `fragment_constants_for` (`TEXTURE_DEMAND_FOOTPRINT = 1/divisor` is a pipeline-overridable constant), the pass's attachment size | rebuilds the graph (constants and sizes) |
 | `sample_pattern` | dropdown `bayer`, `raster` | `bayer` (the table in `feedback::origin`) | n/a | `feedback::origin`: which texel of each block is sampled in a run; `bayer` generalises to any divisor by bit-interleaving (the 4 x 4 table is its instance; drop the `DECIMATE == 4` assertion); `raster` walks the block row by row (cheap to reason about, shows the sweep) | live (Watch) |
 | `depth_epsilon` | float | 1.0e-5 (`TEXTURE_FEEDBACK_DEPTH_EPSILON`) | 1.0e-7 to 1.0e-3 | `texture_feedback.wgsl` `texture_feedback_visible`: relative depth tolerance of "the same surface"; move it from a `const` into `TextureFeedbackParams` (the struct has one `_pad`; add a second field and keep the size a multiple of 16 bytes, update the Rust `Pod` and the WGSL together) | live (a uniform), no rebuild |
 | `depth_slope_scale` | float | 0.5 (the `slope * 0.5` of the same function) | 0.0 to 4.0 | same function and struct | live |
@@ -317,3 +335,290 @@ behind a `Watch`, `Watch::is_changed`, `TextureDemandFeedback::with_ring_depth`.
   would be three keys over a guess; a real VRAM figure from the adapter has to come first.
 - **Settings read by `engine_backend` per frame (S-3)** stay as they are until the owner of `scene/mod.rs`
   takes the four-line change.
+
+### Phase D1a issues (BC5 cook)
+
+- D1-1 `texture_assets.rs::texture_request` packs `variant = use | format << 2 | size_drop << 3`: one bit for the format.
+  `CookFormat::Bc5` (code 2) would collide with `size_drop`. Nothing reaches it yet (the upload choice is not wired), so a
+  `debug_assert!(format_code < 2)` guards it; phase D1b must move the packing and `texture_report::decode_variant` together.
+- D1-2 `normal_format` has a setting and a reader (`Quality::values` -> `GroupValues::normal_format` ->
+  `CookFormat::best_for_use`), but `texture_assets.rs::upload_format` still calls `CookFormat::best_for`: choosing `bc5` in a
+  project changes nothing until D1b passes the usage and the group value there and the sampler rebuilds z. Deliberate: wiring
+  it earlier would render BC5 normals with z = 0.
+- D1-3 `COOK_VERSION` is not bumped (the plan said 3 to 4): BC7 and RGBA8 bytes are unchanged and BC5 has its own key
+  (`format=bc5`), so every existing derived cache stays valid; a bump would recook every texture of every project once.
+- D1-4 `CookedTexture::from_bytes_expecting` now guards the derived-cache read (`cook_from_source`): BC5 and BC7 blocks are the same
+  size, so length checks cannot tell them apart; the format and use must equal the request or it is a miss and a recook.
+- D1-5 `Override` (per-texture JSON) has no `normal_format`; the format is per group only, as asked.
+- D1-6 `GroupValues` gained a field: every struct literal outside `texture_groups.rs` (four in `texture_assets.rs` tests, one in
+  `engine_backend/tests/texture_resize.rs`) got `normal_format: Default::default()`.
+
+### Shader graph nodes (preview-program sweep)
+
+- **N-1 (resolved 2026-12-02): neutral defaults for unset inputs.** `divide` and `modulo` take `b` = 1, `pow` takes
+  `exponent` = 1, `normalize` takes `v` = (0, 0, 1): `materials_component::graph_nodes::input_defaults` (the same
+  table a texture transform's unit scale uses; a placed node starts with them and every compile fills them in
+  through `graph::prepare` where the graph stores none). A value the user sets, zero included, is kept; a
+  connection always wins. Behaviour change: a saved graph whose `divide.b`, `modulo.b` or `pow.exponent` is neither
+  set nor connected used to divide by zero, take a modulus of zero or raise to the power 0; it now divides by 1,
+  and so on. Those graphs were degenerate (a bare node with both sides constant did not compile at all).
+- **N-2 (resolved 2026-12-02): a constant `f32` argument is written `f32(...)`** by PSGC's node codegen
+  (`wgsl_codegen.rs`), so a node over constants (`mix(0.0, 1.0, 0.5)`) has a concrete type; the generated text of
+  every node over a constant differs (`(8)` is `(f32(8))`), the values do not. `fragment_output` pins are
+  unchanged (their text is asserted by `defaults_and_explicit_zero_are_distinct`).
+- **N-3 (resolved 2026-12-02): `rotator` never compiled** (its source was four statements inside an expression);
+  found by the extended sweep, now one `mat2x2` expression.
+- **N-4: the preview program's `view_position` is the origin**, so `camera_vector` in the graph editor's preview and
+  the mesh viewer points at the origin. A drawer passes the real view position (`cameras[0].position_near`). The
+  fix is an `eye` field in `PreviewUniforms` / `ViewerUniforms`, whose host buffer `asset_viewer`
+  (`panel_render.rs`) writes itself, so it is a change in two repositories.
+- **N-5: what the sweep does not cover.** Nodes only reach the output alone with their inputs at defaults:
+  matrix-typed params and a texture's real contents are not exercised; a multi-output node is checked through its
+  first output. Value correctness is checked on the GPU only for the nodes in `material_graph_rendering.rs`
+  (divide, modulo, pow, lerp, smoothstep, camera_vector, rotator).
+- **N-6: `object_position` has no data.** `MaterialInput` carries no object transform, so the graph function binds
+  `object_pos` to the world origin (it used to read `uniforms.model`, which a material program does not have, so
+  the node never compiled). The proper source is a field of `MaterialInput` (`api/shaders/material_row.wgsl`)
+  that each drawer fills from its instance transform (`meshes` forward, G-buffer, rays and transparent entries,
+  the preview program): an ABI change across `api/` and the meshes plugin, left for confirmation.
+
+## Feedback hardening (2026-12-02)
+
+What the review of the first feedback pass found, and what was done (materials `api`, `feature` and root; the
+meshes' three drawers; `engine_backend::scene::texture_demand_feedback`). Numbers and runs are in the final report of
+that pass; the decisions that need a person are under "Trade-offs needing confirmation" there and in H-1 to H-3 below.
+
+1. **Viewport origin.** `feedback::viewport_for` never starts before the attachment's corner nor ends past its far edge
+   (WebGPU: `x, y >= 0`, inside the attachment); the sub-texel shift is the guard's `texture_feedback_texel` (a pixel's
+   index moves back by one for the block's texels past its middle, and the texel it then names can lie before the frame:
+   it draws nothing). Test: every origin of every divisor, odd, tiny and VR-eye frame sizes, `x >= 0`, `x + w <= width`,
+   and the pixel centres still land on the texel centres where the frame is large enough not to clamp.
+2. **A frame is measured only when a pass drew.** `FeedbackFrame::note_drawn` is called by a drawer after it encodes a
+   draw; `TextureDemandPort::measurements` is that count; the materials derivation copies, resets and (a frame later)
+   submits only when it moved. A render with no pass, a pipeline still compiling, nothing to draw, or the feedback off
+   copies nothing, so `texture_demand::submit` is never called for it and the feedback clock does not run.
+3. **No `discard` before the material's derivatives.** The feedback entries (G-buffer, portal occurrences, forward) set
+   `texture_demand_live` from the guard (and from the view clip and the portal chain) and evaluate the material on
+   every lane; only the note is gated. A shading program has the variable too (`without_texture_demand`). Test: quads
+   straddling a nearer surface's edge record the exact level, at divisors 2, 4 and 8, both orders.
+4. **Alpha cut-outs.** The feedback entries keep a cut-out fragment (`mesh_keeps_cut_out`) and note everything the
+   material reads for any fragment the guard accepts: the rule cannot lose demand. It can over-ask: a hole in a card in
+   front of a visible surface notes the card's textures, which the card shows elsewhere anyway (see H-4).
+5. **Cadence.** The table counts its own renders (`FeedbackClock`), not the host's frame number. The gate cycles over
+   `8 * period + 1` renders and the sweep over `divisor^2 + 1` runs (the extra run repeats the block's middle texel), so a
+   stream that sees every `k`th render (an eye of two, three or four) is never pinned to a parity: tested for 1 to 4
+   streams, every divisor and both orders, and with a stepped and a skipped host counter (the clock does not read it).
+6. **Period spike.** The default is 1 (every render, the same cost every render). Spreading a period over frames needs a
+   GPU thinning pass (below, H-3); not built.
+7. **Guard and passes.** The guard's tolerance is the visible surface's own slope (the smaller one-sided difference of
+   the frame's depth per axis), not the fragment's `fwidth(z)`, so a hidden grazing fragment does not get a large
+   tolerance; a frame depth of 0 (no surface: the sky) accepts any fragment in front of it, on purpose, for a
+   transparent surface over the sky; a pass that does not run this render opens no render pass (`render_pass_descriptor`
+   returns `None` through `feedback::skips`); a frame whose depth is a two-layer array (multiview, VR) is skipped
+   (H-2); the bind group no longer rebuilds when two views alternate (`feedback::DepthGroups`, four depths, dropped when
+   the table version or the material rows' epoch moves, so a replaced texture is not kept alive). A depth larger than
+   the frame (dynamic resolution) is read inside the frame's own size (the viewport and the bound check).
+8. **Loud rewrites.** `without_texture_demand` and `explicit_gradients` panic naming the text they did not find
+   (`try_*` return `ShaderPatternError`); a shipped preset without a `slot.feedback` pass fails
+   `plugins/installed/tests/plugin_pass_lists.rs`.
+9. **Settings.** `project.texture_feedback` (`.agents/SETTINGS.md`).
+
+### Issues found (H-)
+
+- **H-1: kinds that have not adopted `FeedbackLayout`** (cables, sprites, ui_editor, and whatever else draws a feedback
+  pass of its own: voxel, decals, the virtual-geometry shade record directly) draw at `DECIMATE` (4), keep their own
+  `is_active` check, open a render pass in a render the pass does not run in, and bind the depth of a multiview frame.
+  At the default divisor nothing differs. With `resolution_divisor` other than 4 their viewport and footprint do not
+  match the guard (the guard reads `decimate` from the table): `feedback::note_drawn` logs an error once, and their
+  measurements are wrong until each takes `BuildEnv::setting::<helio_mats::FeedbackLayout>()` (`fragment_constants_for`,
+  `viewport_for`, `note_drawn_at`, `skips`: four calls, as in the meshes' drawers). They are other engineers' files.
+- **H-2: no feedback in a multiview (two-layer depth) frame.** Skipped, still; see M-1 to M-4 below for what a VR session really does (each eye is a renderer of its own and measures) and what a single-pass stereo frame still lacks.
+- **H-3: the cadence spike is not spread.** `period_frames` > 1 runs the whole pass on the renders it runs in
+  (+0.556 ms every second frame in the 2.1 million triangle case, bench below). Flat cost at a period of N needs the
+  pass to draw 1/N of the geometry each render: a GPU pass that copies each segment's indirect records with their
+  instance range thinned by the phase (a new pass per kind and an indirect buffer), or a coarse proxy (virtual
+  geometry's cluster cut). At the default of 1 the cost is flat and equals the pass's cost.
+- **H-4: cut-outs over-ask** (see 4), and no scene measured how much.
+- **H-5: overlay-phase surfaces are not in the guard's depth** (the pass runs in `Slot::Feedback`, before
+  `Phase::Overlay`): a surface hidden by water or a media-phase draw is noted as visible. Decided 2026-12-02 (M-5): left, it only over-asks.
+- **H-6: the coverage guarantee is `divisor^2 + 1` runs** (one more than the texels: the sweep's repeated middle texel),
+  where it was `divisor^2`.
+- **H-7: a change of the readback ring depth drops the copies in flight** (the next run measures again).
+- **H-8: `tests/texture_feedback.rs` `frame_path` drives the real table, ring, decode and residency over the test's own
+  pass shader, not a kind's drawer;** the drawers' passes are exercised by `plugins/installed/tests/texture_feedback_end_to_end.rs`.
+
+### Measured (2026-12-02, RTX 4090, Vulkan, 1080p, `tests/texture_feedback_bench.rs`, alternating rounds)
+
+The pass costs what it cost (the table above, re-run: 12 layers +0.039 ms, 2 layers +0.023, 1 layer +0.065, 131k
+triangles +0.045, 2.1 million triangles +0.557 over the 0.555 ms of the shading pass). The new cadence rows run the
+pass every frame against every second frame, as per-frame GPU times (mean, standard deviation, p99, max in ms):
+
+| scene | every frame | every second frame |
+|---|---|---|
+| 12 layers | 0.061, 0.005, 0.077, 0.083 | 0.041, 0.021, 0.076, 0.077 |
+| 131k triangles | 0.086, 0.002, 0.093, 0.097 | 0.063, 0.023, 0.090, 0.092 |
+| 2.1 million triangles | 1.195, 0.192, 1.669, 2.958 | 0.869, 0.329, 1.669, 1.725 |
+
+Every second frame lowers the mean by about the pass's half and raises the standard deviation 1.7 to 10 times: the
+spike (the pass's whole cost, on the frames it runs in). Every frame is flat. A pass spread over two frames (H-3, not built) is estimated to cost the every-second-frame mean with the every-frame
+standard deviation; that is a projection from these rows, not a measurement.
+
+### Render regression (2026-12-02, `just render-regress`, RTX 4090, the machine busy with other sessions' builds, a local one-run-at-a-time lock)
+
+Six gate cases (gi, voxel), against stored references blessed before the feedback existed. First run: `voxel_craft_pose12`
+and `voxel_flight_earth` pass; `voxel_craft_pose0` failed (speckles, new cache cells, `lit.mad` 0.00119 against 0.00098,
+`lit.tile_max` 0.0046) and **passed on the second run** (timing: the young-histories cases move with the machine's load,
+`.agents/RENDER_REGRESSION.md`); `gi_outdoor_default` fails `lit.tile_max` alone (0.0067 and 0.0084 against a tolerance of
+0.0039; the documented busy-machine reading is 0.008 to 0.010, 0.001 alone) and `voxel_flight_moon` fails the same value
+marginally (0.00395 against 0.00392); `voxel_editor_planet` fails `lit.mad` (0.00261 against 0.00098), `lit.lum_ratio`
+(0.9963 against 1.000 ± 0.002), `lit.tile_max` and the indirect view's two, with the same numbers in every run.
+**That drift is not the feedback's:** the same case with the project's `texture_demand_enabled` off (nothing measured,
+nothing trimmed) and with `texture_feedback.enabled` off gave the same values (0.00261, 0.9966, 0.01752), and the case
+draws no mesh (the G-buffer feedback passes are not in its graph; only the voxels' own). The tree carries other sessions'
+voxel and GI changes (`+changes` in the report); the references were not blessed. Frame GPU times are a third of the stored
+ones (the references were blessed on another build and machine state; they are only reported).
+
+## Multiview feedback (2026-12-02)
+
+**What was asked:** feedback in a multiview (VR) frame, at a mono view's cost, the eyes swept like the texels.
+**What was found (read from the code, `crates/renderer/helio`):**
+
+- A VR session does not produce a multiview frame. The headset session draws **each eye with a renderer of its own** (`.agents/VR_EDITOR.md`, "How a frame goes"): one-layer depth, its own materials table, port, feedback clock and demand copy. Those passes measure exactly as a mono view's do. Helio's `render_xr` (single-pass stereo) also draws an eye at a time into the one-layer depth (`submit_frame(.., false)` per eye); `submit_frame(.., true)` (the only producer of a two-layer `depth_texture`) and `RenderGraph::with_xr_mode(true)` (the only producer of array graph textures) have no caller.
+- A two-layer frame could not be drawn right anyway: every shader in the G-buffer, forward and transparent drawers reads `cameras[0]` and nothing in the tree selects a camera by `view_index`; the camera buffer holds both eyes (`upload_stereo_camera`), 400 bytes apart, which a storage binding cannot offset to (256-byte alignment). A feedback pass that draws eye 1 needs that camera, so it needs the shading passes' answer first.
+
+**Built (materials api; consumed by no drawer yet, on purpose, see M-1):**
+
+- `FeedbackClock::advance_eyes(layout, config, eyes) -> (origin, eye)`: the run counter walks `(divisor^2 + 1) * eyes` positions; position `p` samples texel `p / eyes` and names eye `(p % eyes + s + s / eyes + s / eyes^2) % eyes` with `s = p / eyes`. Every (eye, texel) pair comes once per cycle; each group of `eyes` runs names every eye once (an eye is measured within `2 * eyes - 1` runs); a consumer of every second to fourth run is not pinned to one eye. With one eye it is `advance`'s sweep exactly (tested).
+- `feedback::eye_depth_view(depth, eye)`: a D2 view of one layer, the pass's attachment (a non-multiview pass over one layer) and the guard's binding: no WGSL change.
+- Tests (`plugins/vendor/materials/tests/texture_feedback.rs`): `both_eyes_feed_one_union_and_a_texture_one_eye_sees_is_demanded` (two layers over one demand buffer and one parameter buffer; a texture only eye 1 draws is demanded; a texture both draw names the finer level; eye 1's texture is under eye 0's nearer surface in layer 0, so the test fails if the wrong layer is read), `the_clocks_eyes_measure_every_eye_within_the_bound`, and the clock's unit tests in `feedback.rs`.
+
+### Issues (M-)
+
+- **M-1: the drawers still skip a two-layer frame** (`feedback::skips`), and the reason is now written there. Turning it on needs a per-eye camera in every drawer's feedback entry (see "Trade-offs needing confirmation", multiview).
+- **M-2: the multiview GPU test runs the test's own pass shader over the real material program** (as `frame_path` does, H-8): it proves the guard, the layer view, the union and the clock's eyes, not a kind's drawer in a two-layer frame, which cannot be drawn today.
+- **M-3: in the headset session each eye's demand is its own copy** (`texture_demand::submit` per renderer); `texture_demand` merges per device texture (P3a-8: the finest any scene needs), so two eyes cost two measurements a frame, not one. Whether that merge reads a stalled eye as "unseen" was not checked (host files).
+- **M-4: an eye renderer's feedback clock is its own, so both eyes sweep the same texel on the same frame** (each starts at 0 and runs every render). Nothing is missed (each covers every texel in `divisor^2 + 1` runs), but both eyes sample the same block texel at once; offsetting one eye's clock would spread the coverage over the eyes for a thin surface. Not built (the table has no notion of which eye its renderer draws).
+- **M-5: H-5 decided: overlay surfaces stay out of the guard's depth** (note in `feedback.rs`). A covered texture is noted visible, so it is held finer than needed and never coarser than seen; water and other overlay kinds are translucent and show what is below them. The correct guard needs the overlay's depth: the feedback slot after the overlay phase (a preset-order change in Helio core that also moves the feedback behind lighting), or a second depth read per pass.
+- **M-6: dynamic resolution** is tested now (`a_depth_larger_than_the_frame_is_read_inside_the_frames_size`: depths of 128 and 69 pixels under a 64 pixel frame give the same words as a depth of the frame's own size, at every sample, divisor and pattern, in both binding modes). A drawer takes `ctx.width/height` as the frame's size; whether Helio hands a drawer the internal size under dynamic resolution was not traced.
+
+## Late claims, as built (2026-12-02)
+
+- **Stale sources are a log with per-world cursors**, not a drained list: `texture_groups::StaleCursor` (`take_stale_sources` is deleted). Each world's cursor reads its own unread sources, oldest first, at most `limit` at a time; the log keeps an entry only until every cursor passed it and keeps nothing when no cursor exists. `has_unread` is one atomic load while nothing was ever noted.
+- **Host wiring:** `engine_backend::scene::texture_resize` holds one cursor per scene (a side table keyed by the scene's address, dead scenes forgotten on registering a new one); `scene::pump_assets` asks `pending(scene)` after `reconcile_detail`, and reads at most `min(streaming.asset_bind_max_per_frame, 1024)` sources into `World::asset_source_changed`, so the reload goes through the frame's asset budget and never blocks the frame thread. A texture marked resizing skips the coarse tier on its reload (no pop to 128 texels and back).
+- **Claims have owners:** `claim_texture_group(owner, source, usage, group)` is idempotent per (owner, group); `release_texture_claim(owner, source, group)` and `release_texture_claims(owner)` give it back; the last owner of a group going changes the resolution (`note_claims_changed`) and the size falls back through the same reload. `needed_texture_in_group` is the permanent (ownerless) claim and is unchanged.
+- **Tests:** `helio_component` `a_released_claim_lets_the_size_fall_back_and_the_last_owner_decides`, `a_claim_that_arrives_later_makes_one_resolution_...` (now reads through a `StaleCursor`), `texture_groups::tests::{every_reader_gets_every_stale_source_once_oldest_first_and_a_limit_spreads_them, the_log_keeps_nothing_once_every_reader_passed_it_or_none_exists}`; `engine_backend/tests/texture_resize.rs` (two worlds showing one 2300 px texture in a data group: a claim of a no-limit group upgrades both to 2300, two owners, releasing one changes nothing, the last release returns both to the first size).
+
+### Issues (X-, 2026-12-02)
+
+- **X-1: the claim is not yet made by any component.** `claim_texture_group`/`release_texture_claim` exist and are tested; no plugin component calls them (the materials and sprites components use `needed_texture`), so a component's removal does not yet retract anything. The plugin owners wire `claim_texture_group` in their handle collectors and `release_texture_claims` in their removal path.
+- **X-2: the end-to-end test notes the stale source by hand** (`note_stale_source`), because detection (`refresh_group_values`) runs over the bound registry, which needs a GPU texture store. `helio_component` covers detection with a GPU test (`a_claim_that_arrives_later...`); the pair together cover the chain, no single test does.
+- **X-3: the `resizing` mark clears on the next change of the groups' generation**, not at the reload, so a later load of that source (after eviction) may skip the coarse tier once. Harmless (slower first sight).
+- **X-4: `a_released_texture_is_not_brought_back_and_one_whose_image_is_gone_is_rebuilt` predated the group floors** (a 64 px texture is under the colour floor of 128, so a bias trims nothing); it now uses 256 px images.
+- **X-5: the shared `D:\cargo-target\pulsar` directory was rebuilt by concurrent edits** (SceneDB, `helio_component` `normal_format`) while these tests ran; every build here waited for a consistent tree.
+
+### Template-Blank "names a pipeline no provider offers" (2026-12-02)
+
+Cause (from the code and the session 2026-12-01_23-13-00 log; not reproduced by running the editor): the default pipelines plugin's folder is made on its first listing, and `Pipelines::refresh` set `made_for` before it wrote the files and released its lock, so a second thread listing the folder at that moment (the file tree reads `plugins/` at the same time the engine registers the project's render graphs) saw it half made. `ensure_project_pipelines` registered what it listed, latched the project, and only then started the watcher, so the files' change events were missed: no `.rendergraph` of the plugin was registered and the level's migrated id `plugins/Default Pipelines/default/Deferred.rendergraph` was `NotFound` until a file changed. The 21-25-18 session of the same template won the race. Not the level file (Template-Blank names no pipeline: it migrates `helio.deferred`), not the catalog order or a plugin set (every plugin was enabled in both). Fixed in two places: the plugin holds a re-entrant lock for the whole making, files written included (`plugins/vendor/default_pipelines`), and the engine subscribes before the first registration and names the project first, so a folder that fills itself afterwards is registered again, one pass for the whole burst. Test added, not run: `plugins/installed/tests/default_pipelines.rs` `listers_that_meet_the_folder_being_made_wait_for_all_its_files`.
+
+### Running the baseline-selection release tests (2026-12-02)
+
+The libraries behind SceneDB and the profiler (`scenedb_impl.dll`, `profiling_impl.dll`) have fixed names, so what is in `release/deps` is whatever built last. Reproduced "implementation library ... did not load: LoadLibraryExW failed": `cargo build` with the selection, then `cargo test --lib --test x` with the same `-p` set rebuilt `scenedb_api.dll` (the test build unifies the dev-dependencies' features, the plain build does not) and left `scenedb_impl.dll` linked to the old one. Green command (from the repository root; both steps with the identical selection, first with `--all-targets`, never `--lib`/`--test`):
+
+```
+export CARGO_TARGET_DIR='D:\cargo-target\pulsar' PULSAR_REQUIRE_GPU=1
+SEL="--release -p helio-mats -p materials_component -p materials_plugin -p scenedb_api -p scenedb_impl -p profiling_impl --features scenedb_api/gpu,scenedb_impl/gpu"
+cargo build --all-targets $SEL && cargo test $SEL --no-fail-fast
+```
+
+Result of that run: 83 test binaries, 989 passed, 5 failed, 1 ignored, no "did not load". The 5 failures are not loader failures: `materials_component` `a_graph_whose_texture_gets_no_slot_names_the_texture_and_the_full_table` (PhysicalSlotsExhausted), `materials_plugin` `gpu_divide_defaults_to_a_divisor_of_one_and_keeps_a_set_divisor`, `scenedb_api --test world_state` (2: `process_wide_state_goes_through_the_runtime`, `unlisted_state_is_reported`), `scenedb_impl` `gpu::grid::tests::classify_with_undrained_transitions_panics_in_debug` (the known release-only `should_panic`). Another engineer's concurrent build of a different selection into the same directory, or a running test holding the dll, produces the same error; wait for it or use a pool slot of your own. `engine_backend` is not in this selection: its all-targets build needs `scenedb_impl/telemetry` (`world_store_regressions` calls a telemetry method), so its tests use `SEL="--release -p engine_backend -p helio_component -p materials_component -p asset_import -p pulsar_workspace_hack -p profiling_impl -p scenedb_impl --features scenedb_impl/gpu,scenedb_impl/telemetry"`, build then test, the same way.
+
+### Phase D3 (predicted demand, 2026-12-02): issues
+
+- **D3-1: the plan names two trend knobs, the task three.** NEXT plan 5.2 names `texture_demand_predict_lead_ms` (500, 100 to 4000) and `texture_demand_predict_max_levels` (2, 0 to 4). The brief's "horizon, gain, hysteresis" has no gain or hysteresis in the plan. Built: horizon = `lead_ms`, gain = `max_levels` (the cap on the boost, the only gain the design has), and a third, new knob `texture_demand_predict_hysteresis_pct` (50, 0 to 400). The smoothing is not a knob: the predictor keeps raw samples, no filter.
+- **D3-2: the predictor is a four-sample ring, not the plan's exponentially smoothed rate.** The brief asked for "a few samples on the feedback clock" and a ring with no allocation; the plan's EMA would need a rate field and gives no way to tell a flicker from a trend. A prediction needs at least three samples inside 2 s that never rise (a texture flickering between two levels predicts nothing), the drop is extrapolated over the horizon. Constants (not settings): 4 samples, 200 ms between samples, 2000 ms window.
+- **D3-3: a predicted level is held beside the measured one, not in place of it.** `Demand.target` stays the measured level (every existing test and rule about it is unchanged); `Demand::level()` is what the policy asks for (`min(target, ahead)`); `ahead` carries an expiry on the feedback clock, `min(lead_ms, shrink delay)`, renewed while the trend lasts. A prediction touches neither `last_met` nor `last_seen`, so it cannot keep a measured level alive nor keep a texture from being found unseen. It lapses by `expire_ahead` in `scan_demand` (polled) or on the next measurement, and is dropped at once when the mode goes `off`.
+- **D3-4: `enabled_when` took one value.** The knobs must be greyed only while the mode is `off`, so `project::enabled_by_siblings` now accepts `a|b|c` alternatives (backward compatible; one test). The file is outside the brief's list.
+- **D3-5: the hook is a second function, `texture_demand::submit_predicted`,** not a field on `DemandEntry` (a new field would break every struct literal in materials and engine_backend, which another engineer is editing). Nothing calls it. In `mip_trend_and_view` and `camera_view` a device that has never been fed by it gets the trend and one `info` log line; once fed, `camera_view` stops running the trend on that device (`mip_trend_and_view` keeps both).
+- **D3-6: not measured.** The resident-bytes cost of prediction along a camera path (NEXT plan 5.2) needs the editor and a path; the tests assert levels, not megabytes. The per-record cost is 20 bytes of ring plus a 24-byte `Ahead` option.
+- Phase C owns, and these are not D3's: `a_full_table_is_counted_once_per_image_and_is_one_finding_each`, `a_full_texture_table_is_an_error_that_says_so` and `an_unseen_variant_gives_its_memory_back_under_pressure_and_binds_again_at_its_last_level` fail from phase B's table-capacity change.
+
+### A real scene and the whole path (2026-12-02)
+
+- **`plugins/vendor/materials/tests/texture_feedback.rs`, `frame_path`:** the real table (port, clock, parameters), a pass
+  over a depth prepass, the engine's ring and decode, SceneDB's slot states and `texture_demand::submit` on a device: a
+  near texture is measured at level 0, a far one at level 6, one nothing draws is not named, and after the delay the far
+  texture is held at the coarse tier (128 texels) in its own slot while the others keep 512 (810 frames).
+- **`plugins/installed/tests/texture_feedback_end_to_end.rs`** (Coin Town, 960 x 960, the real `HelioRenderer`, 60 to 90 s,
+  runs alternated; `FEEDBACK_OFF=1` turns the passes off through the project's settings): 481 to 503 of 565 textures
+  named by a view, 104 to 150 held from a level past the budget's detail bias (the test now fails otherwise; before it
+  compared resident bytes with native bytes, which count different things: the cook's format against the GPU texture
+  with its chain), resident 1.3 to 1.4 GB against 2.06 GB with the feedback off (8.3 GB at the peak while the scene
+  loads, then trimmed). Frame time of the last third of a 90 s run, median / mean / p99 in ms: feedback on 9.01 / 10.50 /
+  18.06 and 8.81 / 9.34 / 15.48; off 9.19 / 9.13 / 11.97 and 7.29 / 7.43 / 9.43. The two off runs differ by more than on
+  from off (other sessions were building on the machine), so no cost is claimed or excluded; p99 is higher with the
+  feedback on (texture swaps).
+- `plugins/installed/tests/plugin_pass_lists.rs` (358 s): every shipped preset has a feedback pass in four configs, and none
+  of the meshes' passes in a config with the feedback off.
+
+### Trade-offs needing confirmation (feedback hardening)
+
+1. **No feedback in VR (H-2).** The passes skip a multiview frame; a VR session never measures and its textures stay at the
+   budget's level. (a) leave; (b) a per-eye, non-multiview pass over layer 0's depth (a second low-resolution pass,
+   measures the first eye only); (c) one pass per eye (twice the cost). Needs the frame to offer the layer's view.
+2. **Flat cost at a period above 1 (H-3).** Built: period 1 (flat, the pass's whole cost every render: +0.557 ms in the
+   2.1 million triangle case, +0.02 to 0.07 ms elsewhere); a period of 2 spikes (std dev 0.33 against 0.19 ms there).
+   Spreading it needs a GPU thinning pass that rewrites each segment's indirect records (a new compute pass and
+   an indirect buffer in every kind that draws a feedback pass), or a proxy (virtual geometry's cluster cut).
+3. **The sweep covers every texel within `divisor^2 + 1` runs** (was `divisor^2`): the extra run repeats the block's middle
+   texel, to keep a stream that sees every second or third render from being pinned. Alternative: exact `divisor^2` and a
+   per-view stream (the passes learn their view; the parameters become one buffer per view).
+4. **`without_texture_demand` and `explicit_gradients` panic on a source they do not understand** (a plugin kind with a
+   shader whose text differs fails when its pipeline is built; `try_*` return the error). Alternative: return the error
+   through every kind's pipeline compile.
+5. **`resolution_divisor` needs every kind to adopt `FeedbackLayout` (H-1).** Until the other kinds do, `fragment_constants()`,
+   `viewport()` and `note_drawn()` stay for them (the "no leftovers" rule is not met): delete them when the last kind has
+   adopted.
+6. **The settings are a `helio_settings::Group`** (which marks each key rebuild or live), not the spec's project owner plus
+   `RendererOwnerRegistration` (any key of an owner rebuilds the graph, so `period_frames` would have rebuilt it).
+
+### Phase A (one table-read function, 2026-12-02): issues
+
+- **A-0: H-1 is closed.** Cables, sprites, ui_editor and voxel take `FeedbackLayout` (`BuildEnv::setting`): they register no pass when the feedback is off, open no render pass in a render the pass does not run in (`feedback::skips`), draw at `viewport_for(layout, ..)` with `fragment_constants_for(layout)` (ui_editor; cables and sprites note explicit levels and need no footprint) and report `note_drawn_at(.., divisor)`. `feedback::fragment_constants()`, `viewport()` and `note_drawn()` are deleted (trade-off 5 above is met). The voxel terrain's `scene_demand` takes its block side from the table (`TextureFeedbackParams::decimate`, bound in its group 3, binding 2): one thread a `divisor` x `divisor` block, the block's pixel in `sky_pixel`'s order generalised to `divisor^2` (identical at 4). Following the table's own sweep (`origin`, Bayer) was tried first; `voxel_craft_pose0` then read speckle_px 6 to 7 against a stored 1.64, and one run with `sky_pixel`'s order read within tolerance, but three later runs with that same order read 6.0, 6.3 and 6.8 (one 2.9): the case's speckle count is unstable on this tree and machine and the A/B settles nothing (see A-11). The voxel kernel keeps its own order so the default behaviour is the old one; the table's sweep pattern does not reach it (period and `skips` do).
+- **A-1: the expanded (no binding arrays) path reads with derivatives now.** The expanded `sample_texture` was `textureSampleLevel(.., 0.0)` (mip 0 only) while an expanded graph read took `textureSampleGrad` with the implicit derivatives. One read function cannot differ by caller: `scene_texture_read` on the expanded table is the graph's form (derivatives first, then `textureSampleGrad` in the switch), so expanded material textures are mip-mapped. Bindless is unchanged text for text. Decision for the user: trade-off 1 in the phase A report.
+- **A-2: declared table size is the layout's.** Sprites, decals, cables and ui_editor declared `binding_array<texture_2d<f32>, 256>` against layouts of up to 4096; the generated declaration is `max_textures` (what the materials' programs already did through `compose`). The NEXT plan's "not read" item (section 13) is closed by construction.
+- **A-3: the voxel terrain's shading entries read through `scene_texture_read*` (no note).** Its `publish` and `scene_demand` entries share one module, and a recording read in a shading entry would reach the demand buffer (`tests/scene_demand.rs`: only `scene_demand` may). `scene_texture_read*` is the only "read without noting" in the API; `scene_demand` calls `texture_demand_note_level` itself.
+- **A-4: `material_graph_sample*` stay as the graph compiler's names**, now three one-line calls of `scene_texture_sample*`. The compiler still emits `scene_textures[i]` as the texture operand it hands to PSGC (the token `route_graph_texture_samples` recognises); no read of the table is left in any other text but `scene_texture_table.wgsl`.
+- **A-5: `bind_graph_texture_samplers` deleted** (it renamed a sampler the helper ignored).
+- **A-6: feedback entries of sprites, cables and the ui read what they note** (`_ = sample_..(..)`, the result unused): the note moved inside the read so a kind cannot forget; the texture fetch is dead code the driver removes, the atomics stay.
+- **A-7: the virtual geometry's alpha masks read through the shared function** (`vga_sample_*`, `vga_tex_size`, `vga_demand*` deleted: `bindings_wgsl` now emits the demand and table snippets with generated declarations). Its old `min(i, n - 1)` clamps are `scene_texture_valid`.
+- **A-8: the entry fetch's cost** (`tests/texture_table_read_bench.rs`, RTX 4090, Vulkan, 1080p, four textures a pixel, mean of 8 round medians of 12 frames): in the engine's shape (a prepass, the shading pass shades the visible layer: ~0.02 ms) the entry fetch costs +0.001 ms = +5.0 percent, one timestamp tick: the measurement cannot resolve it; with every one of 12 layers shaded (0.170 ms) it is +0.0042 ms = +2.49 percent (gate 5 percent: met); one layer -0.64 percent. The sampler switch (phase D2) costs +21.4 percent there (+0.0365 ms): see the report's design change.
+- **A-9: `plugins/vendor/materials/tests/texture_feedback_bench.rs` keeps its own shader** (it measures the recording strategies with local text, not the engine's read); it is the one file besides the snippet that spells `scene_textures[`.
+- **A-10: `appearance_edit_is_visible_in_one_frame_without_rebuilding_residency` (voxel) failed once under load** (`ChunkPass::settled()`), passed alone and is not touched by this phase.
+- **A-11: render regression after phase A** (RTX 4090, quiet machine for the retries, tree carrying other engineers' uncommitted SceneDB, helio_component and GI changes; no baseline executable was kept, so numbers are compared with the 2026-12-02 feedback-hardening run recorded above). `voxel_craft_pose12`, `voxel_flight_earth`, `voxel_flight_moon` pass. `voxel_editor_planet` (already failing, untouched): lit.mad 0.00261 / 0.00260, lum_ratio 0.9960, tile_max 0.0173 to 0.0176, indirect.mad 0.00128 to 0.00130, indirect.lum_ratio 1.003: the same values as before (0.00261, 0.9966, 0.01752, 0.00129). `gi_outdoor_default` fails `lit.tile_max` alone (0.0096, 0.0081, 0.0082 against 0.0039; first run also lit.mad 0.00102), the busy-machine reading documented in `RENDER_REGRESSION.md`. `voxel_craft_pose0` fails `temporal.speckle_px` (6.0 to 7.0 in six runs, 2.9 in one, against a stored 1.64 with noise 0; lit.mad, lum_ratio and tile_max pass; the earlier run failed lit.mad and tile_max and passed on a second run): not attributed; a one-run A/B with the old pixel order passed and three further runs with it did not. It needs a baseline executable built before phase A on this tree to settle.
+
+### Phase C (integration of the virtual ids, 2026-12-02): issues
+
+Built as `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17. Issues, with the ones that are the user's to decide in "Trade-offs needing confirmation (phase C)" below.
+
+- **C-1: one more storage buffer a stage.** The entry buffer is a read-only storage binding in every group that binds the table. The G-buffer's fragment stage already declared 13 read-only storage buffers (P3-9) against WebGPU's default 8, so it already needs the adapter's own limits; it is 14 now. A baseline-WebGPU device (8 per stage) was not checked in a browser. Trade-off 1.
+- **C-2: the entry buffer is one per renderer** (8 bytes an id, a power of two of ids, 8 KB to start), as the design chose; a store with 300 000 ids costs each renderer 4 MB. It is capped at what `max_storage_buffer_binding_size` holds (16.7 million ids fit the 128 MiB default exactly); a handle past the cap reads the fallback and the log says so once.
+- **C-3: the first sync of a new table, and a growth of the entry buffer, write every entry once** (one `write_buffer`, not a per-entry loop). The demand buffer grows with it and is published to the port again, so the measurement in flight in the old one is lost (rare: growth is geometric).
+- **C-4: `valid` means "the id exists".** The voxel terrain's and the virtual geometry's `scene_texture_valid` guards only skipped a read that would have been out of the table; an evicted or released texture is valid and reads white. A row naming a texture that was released reads white until its owner binds again, as before; the difference is that a released id is no longer silently re-read as the next texture that got the slot.
+- **C-5: physical-slot eviction under pressure has no re-eviction hysteresis** (the design's `MIN_RESIDENT_MS`, 2 s). A candidate has already been unseen for `texture_evict_unseen_seconds` (300 by default), which is the hysteresis; with a table of 11 slots and a short unseen time it could thrash. Not built; the number would be a guess without a device that thrashes.
+- **C-6: the report shows `id @physical`** (Memory Explorer, `texture_view.rs`: two renamed fields and the column title; a hand edit outside the file list, minimal). The window's other columns are untouched.
+- **C-7: the quarantine covers the readback latency, not a stalled one.** A word is attributed to an id; the owner raises the store's quarantine to `period + ring depth + 4` frames. If every ring slot stays in flight longer than that (a GPU stall), the buffer keeps accumulating and an id released and reused in the meantime could receive its predecessor's word once: a wrong level request for one cycle, corrected by the next measurement. It cannot read another texture's texels.
+- **C-8: `a_groups_smallest_mip_is_the_floor_of_the_demand_and_its_bias_lowers_what_it_holds` (passed in a full run, failed alone with 128 instead of 64): root cause found.** The test handed ad-hoc `GroupValues` to the decode (`decode_in_group`), which the registry does not say for that source. `refresh_group_values` rereads every bound entry's values from the registry when the groups' generation differs from the one it last applied (`GROUPS_APPLIED`, a process-wide static starting at 0), and the generation moves when the first bind of a process notes the device tier (`texture_groups::note_device`) and starts the policy's settings watch (`texture_policy::current`), both of which `note_bound` does lazily. So the first reconcile of a process replaced the test's floor of 64 with the default group's 128; in a full run an earlier test had already bound a texture and applied the generation, so the replacement had happened before this test bound. An order dependence on process-wide state, hidden by the test's own invented values; production never has values that disagree with the registry, so the code is right. Registering real groups and claiming them was tried first and does not work (a claim only raises: the default colour group is always one of the groups a colour texture is held under, and the finest value wins, so a floor of 64 cannot be claimed). Fixed in the test: it notes the device, starts the watch, reads the settings and applies the generation before anything is bound (the comment says why), and it passes alone and in the full run.
+- **C-9: tests that failed on phase B's capacity change, and what each asserts now.** `a_full_texture_table_is_an_error_that_says_so`: the helper `scene_with(slots)` documented a store of `slots` textures but built `TextureStore::new(slots)`, which binds `slots - 1` since slot 0 is the fallback; it builds `new(slots + 1)` now, the message says "all 16 physical slots" (SceneDB reports `slot_capacity()`, the usable count, in `SharedTextureError::Store`), and the refused attempts are asserted to have taken nothing: 16 slots in use of 16, 16 ids in use, 17 ids counted with the fallback. `a_full_table_is_counted_once_per_image_and_is_one_finding_each` follows from the same helper and the finding text now says "physical slots" (`16 of 16 physical slots`). `an_unseen_variant_gives_its_memory_back_under_pressure_and_binds_again_at_its_last_level`: the old assertion ("the slots are kept, `slot_count` 13") described a table whose ids were its slots; now the ids are kept (13 ids in use), the physical slots are given back (2 in use, 11 free), the evicted entry shows physical 0 and its handle is live, and the revive by id binds it again under the same handle in a physical slot that holds exactly that texture. `texture_report::each_use_is_a_row_with_its_levels_bytes_slot_and_path` (`slots_capacity >= 16`): a store of 16 physical slots has capacity 15, asserted as such (the totals add up over every store the process has made), and a row now has `id` (the handle's id) and `physical` (the entry's slot) asserted separately. `cooked_texture_gpu` already built `TextureStore::new(2)`.
+- **C-10: the `ui_log_viewer` text of `texture_view.rs` tests** names the new column `id @ physical slot`.
+- **C-11: meshes examples built stores for textures whose slot 0 does not exist now** (`hlfs_capture` `new(1)`, `one_million_cubes` `new(2)`, `architectural_materials` `new(12)`): one more slot each (they compile either way and would have refused a texture at run time).
+- **C-12: the minimal edits outside the named files, by repository.** Materials: `component/src/preview_program.rs`. Meshes: `feature/{forward,gbuffer,rays,transparent,vg-shade}/src`, `feature/vg-dense/src/nonrt.rs`, their tests, the three examples. Voxel: `feature/src/chunks/{mod,scene}.rs`, `feature/shaders/scene_materials.wgsl`, `feature/tests/chunks.rs`. Sprites, ui_editor, cables, decals: the one extra argument at each `append_bind_group_entries`, decals' `cull_tests.rs`. `ui_log_viewer`: `utils/texture_view.rs`.
+- **C-13: `tests/texture_table_read_bench.rs` runs against the real function** (candidate 2 is the entry fetch of phase C; 3 to 5 keep their hand-written reads of the same buffer); the numbers are in the report of this phase.
+- **C-14: tests that fail for a reason outside the change, or only for timing** (full-selection run, RTX 4090, this machine busy with other sessions): `installed_plugins` `a_disabled_plugin_is_absent` read a black frame after 6 frames (pipelines compile off the frame); it passes after 120 frames, so the test renders until the cube is drawn within a deadline now (readiness, not a count). `texture_feedback_end_to_end` is a 40 second run on the Town level; this run loaded the level in about 35 seconds and the demand had not trimmed anything yet (`demanded=524 trimmed=0`); with `FEEDBACK_SECONDS=120` it passes (565 textures, 483 demanded, 133 held past the bias, resident 8.2 GB to 1.3 GB). The `render_acceptance` / `virtual_geometry_acceptance` / `runtime_render_parity` failures of the first parallel run were `wgpu error: Out of Memory` from device creation in parallel on a busy GPU (`device_loss.rs`); the ones rerun alone pass. Not touched and not mine: `absent_plugins`-style catalog tests (`catalog`, `traits`, `languages`: undeclared trait definitions, a marker count), `api_statics` (`LOGGED`, `OWN_GRAPHS` statics in the materials api), `ui_widgets`, `ui_log_viewer large_alloc_tracking`, SceneDB `world_state` (two unlisted statics in `gpu/vram.rs`) and `gpu::grid` `classify_with_undrained_transitions_panics_in_debug` (a debug-only `should_panic` in a release run).
+
+### Trade-offs needing confirmation (phase C)
+
+1. **The entry buffer is one more storage buffer a stage, and the transparent pass was exactly at WebGPU's default of 8.** `meshes/feature/transparent` `both_passes_build_at_the_default_limits` and two `reactivity_tests` in `helio-pass-transparent` fail (`StorageBuffers ... limit: 8, count: 9`): on a device limited to the WebGPU defaults the transparent pass does not build. Every other drawer is under 8 (forward 7 shading, 6 feedback; the G-buffer already needed the adapter's own limits, C-1). Options: (a) accept it: the transparent pass needs 9, the baseline tier loses it (a browser device, or any adapter limited to the defaults, draws no transparency) and the test's limit becomes 9; (b) free one storage buffer in the transparent pass (the meshes owner merges two of its bindings; the pass layout is theirs); (c) read the entries from a sampled texture (`texture_2d<vec2<u32>>`, `textureLoad`, two words an id, rows of 8192 ids) instead of a storage buffer: no storage buffer, but one sampled-texture binding, which on the expanded path is one fewer physical slot (11 to 10 on a 16 texture device) and a texture upload path instead of `write_buffer`. Nothing was chosen; the failing tests stay failing until this is.
+2. **`helio_core::texture_table_capacity` loses one binding on the expanded path** (`- 3` became `- 4`: the entry buffer is a table binding). It only binds where `max_bindings_per_bind_group` is the limit (a device of 22 bindings in the test); a hand edit of a Helio core file outside the file list, with its test. Confirm or revert with trade-off 1 (a texture would take a sampled-texture slot instead).
+3. **Physical eviction without hysteresis** (C-5), and the quarantine covering readback latency but not a stall (C-7): both bounded as described; a 2 s `MIN_RESIDENT_MS` is a guess without a device that thrashes.
+4. **`scene_texture_valid` is "the id exists"** (C-4) and **id 0 records no demand** (the fallback is not a texture to ask a level of).
+5. **The per-renderer entry buffer's cap is the device's storage binding** (16.7 million ids at the default 128 MiB: the id space itself), with the fallback past it, rather than splitting the entries over several buffers.

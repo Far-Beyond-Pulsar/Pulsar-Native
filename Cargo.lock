@@ -3708,6 +3708,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "editor_task_queue",
+ "engine_fs",
  "engine_state",
  "futures",
  "gpui-ce",
@@ -6019,6 +6020,7 @@ name = "helio-asset-compat"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_fs",
  "glam 0.33.5",
  "helio",
  "helio-light-api",
@@ -7027,6 +7029,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
+ "helio-mats",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -15972,6 +15975,7 @@ name = "rust_plugin"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "engine_fs",
  "flate2",
  "plugin_editor_api",
  "pulsar-config",

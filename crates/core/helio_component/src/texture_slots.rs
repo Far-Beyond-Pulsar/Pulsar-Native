@@ -1,13 +1,15 @@
 //! How much of a scene's texture table is taken, and what happened to the
 //! images that got no slot.
 //!
-//! A scene's textures live in one table of slots (4096 on a bindless device,
-//! far fewer elsewhere). A texture that finds the table full is drawn without
+//! A scene's bound textures live in one table of physical slots (4096 on a bindless
+//! device, far fewer elsewhere); what a material row holds is a virtual id, which
+//! is not scarce (16 million). A texture that finds the table full is drawn without
 //! its image, which is a quiet failure: the material shows its fallback and
 //! nothing says why. This module counts it:
 //!
-//! - **slot use**: slots taken and the table's capacity, per scene, read from
-//!   the store itself (a slot whose texture gave its memory back is still taken);
+//! - **slot use**: physical slots taken and the table's capacity, and beside them
+//!   the ids held, per scene, read from the store itself (a texture that gave its
+//!   memory back holds its id but no physical slot);
 //! - **exhaustion**: which images went without a slot (the last [`RECENT`], each
 //!   with its attempts; the rest only counted). An image stops being one when it
 //!   binds, or when nothing holds it any more (its object or asset was
@@ -72,9 +74,14 @@ struct Ledger {
 pub struct SlotUse {
     /// The scene's texture store (its address): what tells two scenes apart.
     pub store: usize,
-    /// Slots held (a texture whose memory was given back still holds its).
+    /// Physical slots held (a texture whose memory was given back holds none, an
+    /// upload in flight holds its).
     pub in_use: u32,
+    /// Physical slots a texture can hold.
     pub capacity: u32,
+    /// Virtual ids held, evicted textures included. Ids do not run out in practice;
+    /// this is what the report shows beside the slots.
+    pub ids: u32,
     /// Images with no slot right now.
     pub unbound: usize,
     /// Up to [`RECENT`] of them, with the attempts each made: `(path, attempts)`.
@@ -189,17 +196,12 @@ pub(crate) fn note_bound(store_address: usize, source: &str) {
     recount(&ledgers);
 }
 
-/// `(slots held, slots the table has)` of a store, as the store itself counts
-/// them (reserved slots excluded; a slot whose texture gave its memory back is
-/// still held). `None` while the frame thread is writing the store.
-fn table_use(store: &Arc<RwLock<TextureStore>>) -> Option<(u32, u32)> {
+/// `(physical slots held, physical slots the table has, ids held)` of a store, as the
+/// store itself counts them (reserved slots excluded; a texture that gave its memory
+/// back holds an id and no slot). `None` while the frame thread is writing the store.
+fn table_use(store: &Arc<RwLock<TextureStore>>) -> Option<(u32, u32, u32)> {
     let guard = store.try_read().ok()?;
-    let reserved = guard.reserved;
-    let in_use = guard
-        .next
-        .saturating_sub(reserved)
-        .saturating_sub(guard.free.len() as u32);
-    Some((in_use, guard.max_slots.saturating_sub(reserved)))
+    Some((guard.slots_in_use(), guard.slot_capacity(), guard.ids_in_use()))
 }
 
 fn percent(in_use: u32, capacity: u32) -> u32 {
@@ -239,13 +241,14 @@ pub fn slot_use() -> Vec<SlotUse> {
         let Some(store) = ledger.store.upgrade() else {
             continue;
         };
-        let Some((in_use, capacity)) = table_use(&store) else {
+        let Some((in_use, capacity, ids)) = table_use(&store) else {
             continue;
         };
         let use_ = SlotUse {
             store: *key,
             in_use,
             capacity,
+            ids,
             unbound: ledger.unbound.len(),
             recent: ledger
                 .recent
@@ -262,13 +265,13 @@ pub fn slot_use() -> Vec<SlotUse> {
         if level != ledger.level {
             match level {
                 Level::NearlyFull => tracing::warn!(
-                    "a scene's texture table is {} percent full ({} of {} slots)",
+                    "a scene's texture table is {} percent full ({} of {} physical slots)",
                     percent(use_.in_use, use_.capacity),
                     use_.in_use,
                     use_.capacity
                 ),
                 Level::Fine => tracing::info!(
-                    "a scene's texture table has room again ({} of {} slots)",
+                    "a scene's texture table has room again ({} of {} physical slots)",
                     use_.in_use,
                     use_.capacity
                 ),
@@ -302,6 +305,7 @@ pub fn findings_for(uses: &[SlotUse], warn_percent: u32) -> Vec<Finding> {
     };
     for use_ in uses {
         let table = format!("{} / {} slots", use_.in_use, use_.capacity);
+        let ids = use_.ids;
         if use_.unbound > 0 {
             for (path, attempts) in use_.recent.iter().rev() {
                 let name = file_name(path);
@@ -313,12 +317,14 @@ pub fn findings_for(uses: &[SlotUse], warn_percent: u32) -> Vec<Finding> {
                         format!("No texture slot for {name}: it is drawn without its image"),
                     )
                     .detail(format!(
-                        "The scene's texture table is full ({} of {} slots), so this image got no \
-                         slot ({attempts} attempts) and every material that uses it shows its \
+                        "The scene's texture table is full ({} of {} physical slots; {ids} texture \
+                         ids are held, and ids are not what runs out), so this image got no slot \
+                         ({attempts} attempts) and every material that uses it shows its \
                          fallback surface. Show fewer different images at once: share one image \
                          between materials, pack small ones into an atlas, or stream the level's \
                          parts in and out. A texture nobody has looked at for a long time gives \
-                         its video memory back, but keeps its slot until its asset is unloaded.",
+                         its video memory and its slot back, and comes back, keeping its id, \
+                         when a view names it again.",
                         use_.in_use, use_.capacity
                     ))
                     .subject(name)
@@ -360,8 +366,8 @@ pub fn findings_for(uses: &[SlotUse], warn_percent: u32) -> Vec<Finding> {
                     "The texture table is nearly full",
                 )
                 .detail(format!(
-                    "{} of {} slots are taken. When the table is full, the next images are drawn \
-                     without their texture. Show fewer different images at once: share one \
+                    "{} of {} physical slots are taken ({ids} texture ids are held). When the \
+                     table is full, the next images are drawn without their texture. Show fewer different images at once: share one \
                      image between materials, pack small ones into an atlas, or stream the \
                      level's parts in and out.",
                     use_.in_use, use_.capacity
@@ -399,6 +405,7 @@ mod tests {
             store: 1,
             in_use,
             capacity,
+            ids: in_use,
             unbound: 0,
             recent: Vec::new(),
         }
@@ -426,7 +433,7 @@ mod tests {
         let b = &findings[0];
         assert_eq!(b.key, "texture-no-slot:C:/p/b.png");
         assert_eq!(b.subject.as_deref(), Some("b.png"));
-        assert!(b.detail.contains("16 of 16 slots") && b.detail.contains("2 attempts"));
+        assert!(b.detail.contains("16 of 16 physical slots") && b.detail.contains("2 attempts"));
         assert_eq!(b.metric.as_deref(), Some("16 / 16 slots"));
         assert!(!b.actions.is_empty(), "it says what to do");
     }

@@ -787,6 +787,16 @@ test = "plugins/installed/tests/asset_reload.rs (a_game_world_reloads_a_reimport
 status = "verified"
 
 [[site]]
+pattern = "asset-reload"
+file = "crates/core/engine_backend/src/scene/texture_resize.rs"
+count = 1
+owner = "engine_backend::scene::texture_resize (reload)"
+disposition = "keep: the host half of a texture whose size changed. A texture's size is part of its cook; when the groups that claim it ask for another size than it was loaded at (a late claim, a released claim, a preset or overrides change) helio_component::texture_groups::StaleCursor lists the source, and each world reads its own cursor in pump_assets and queues the reload, under the frame's asset budget, so the texture upgrades or shrinks without a restart"
+target_contract = "SceneDB#84; 07-assets-and-runtime-lifecycle.md"
+test = "crates/core/engine_backend/tests/texture_resize.rs (a_late_claim_upgrades_the_loaded_texture_and_a_released_one_shrinks_it)"
+status = "verified"
+
+[[site]]
 pattern = "asset-pump"
 file = "crates/core/engine_backend/src/scene/mod.rs"
 count = 2

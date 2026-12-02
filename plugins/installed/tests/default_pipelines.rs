@@ -662,3 +662,37 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
         }
     }
 }
+
+#[test]
+fn listers_that_meet_the_folder_being_made_wait_for_all_its_files() {
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    // A plugin set no earlier test used, so the folder is made again, and made
+    // while several threads list the project at once (the file tree, the file
+    // index and the engine's registration do).
+    let project = open_project("[plugins]\n\"pulsar.fog\" = false\n");
+    let root = project.path().to_path_buf();
+    let counts: Vec<usize> = (0..6)
+        .map(|_| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                engine_fs::virtual_fs::find_by_extension(&root, "rendergraph")
+                    .into_iter()
+                    .filter(|path| path.to_string_lossy().contains("Default Pipelines"))
+                    .count()
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    assert!(counts[0] >= 3, "{counts:?}");
+    assert!(
+        counts.iter().all(|count| *count == counts[0]),
+        "a listing met the folder half made: {counts:?}"
+    );
+    // The project's registration read the whole folder too.
+    assert!(matches!(
+        pipelines::pipeline_state(Some(DEFERRED)),
+        pipelines::PipelineState::Assigned { .. }
+    ));
+}

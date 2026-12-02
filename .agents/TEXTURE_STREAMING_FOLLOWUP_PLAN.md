@@ -154,3 +154,26 @@ These were made inside the build because the brief said to take the conservative
 | F4 (resolved 2026-12-01: the shadow pass records nothing) | The shadow pass feeds demand at shadow-map texel density, which can ask for finer mips than the camera needs | Tuning unless it measures badly; options keep it or skip it in `depth_material.wgsl` |
 | F5 | Anisotropy is not modelled in the demand level (isotropic footprint, one level finer on the host) | Tuning; reported |
 | F6 | Resident first level is a stub (0) in the feedback consumer until `helio_component::slot_first_level` exists | Implementation gap, routed to the integration engineer; not a decision |
+
+## Decisions confirmed by the user (2026-12-02)
+
+| Item | Decision |
+|---|---|
+| G5 slot limit, G5.3 weak devices | **Yes: virtual texture ids plus a GPU indirection table** (no fixed cap; a SceneDB allocator and ABI change, every kind's texture reads, one extra small read per sample). Accepts D8 (ABI bump, pins move together). |
+| G1 and G4 tiled residency | **Opt-in per texture group, keeping both paths** (whole-level stays the default; accepts the two-sampling-path cost). Built in stages: measure on the Bistro and voxel projects first, then the page cache and tables, then tile feedback. |
+| G6.2 normal maps | **BC5 for normal maps** (half the memory, better quality; a normal-specific sampling expression in the shared sampling function). |
+| G6.3 anisotropy | **Per texture group** (several samplers; each texture slot names its sampler; one extra indexed read per sample). |
+| G3.1 velocity prediction | **Yes, as a setting.** Default off (it costs resident memory and adds camera motion as a residency input); the user can turn it on. |
+| D4 mesh LOD to texture link | **Confirmed: demand decides, no LOD link.** |
+| G2.2 spare texture pool, G3.2 shallower ring | Not implemented (recommended against; no trade-off taken). |
+| F1, F2 | Accepted: the feedback passes bind the demand buffer per kind; every kind (voxel included) is being routed through demand. |
+
+### Corrections and further decisions (2026-12-02, after the design document)
+
+| Item | Decision |
+|---|---|
+| G6.2 normal maps (replaces the earlier BC5 decision, which rested on a wrong claim: BC5 does not save memory over BC7, both are 16 bytes per 4x4 block) | **Keep BC7; BC5 is opt-in per texture group** (constant spread on a BC5 group). |
+| N2 devices without binding arrays | **Tiled residency is the only path on those devices** (a single page cache binding). |
+| N3 anisotropy mechanism | **Six samplers everywhere** (accepts the larger shader compile on devices without binding arrays). |
+| G3.1 / N7 prediction | **A dropdown setting with several modes**: off (default), mip-trend, mip-trend plus an extrapolated feedback view, camera extrapolation only. The modes that render an extrapolated view add a second view in Helio terms; they are opt-in. |
+| N4, N5, N6 (taken as defaults, not asked: tell me to change) | N4: tiled anisotropy is capped by the 4 texel border and the setting text says so. N5: the physical table follows the device limit. N6: 24-bit id plus 8-bit generation. |

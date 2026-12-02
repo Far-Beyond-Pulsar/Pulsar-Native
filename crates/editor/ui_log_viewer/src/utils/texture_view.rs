@@ -232,10 +232,23 @@ pub fn fmt_level(row: &TextureRow) -> String {
     }
 }
 
+/// The demanded level; a level only a prediction asks for (`streaming.texture_demand_prediction`)
+/// carries a marker: `2~`.
 pub fn fmt_demanded(row: &TextureRow) -> String {
-    row.demand
-        .map_or_else(|| "none".into(), |d| d.level.to_string())
+    row.demand.map_or_else(
+        || "none".into(),
+        |d| {
+            if d.predicted {
+                format!("{}{PREDICTED_MARK}", d.level)
+            } else {
+                d.level.to_string()
+            }
+        },
+    )
 }
+
+/// Follows a demanded level that is a prediction.
+pub const PREDICTED_MARK: char = '~';
 
 pub fn fmt_demand_age(row: &TextureRow) -> String {
     row.demand
@@ -323,7 +336,7 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "| texture | use | format | size | level (resident / chain) | resident | native | demanded | age | slot |\n|---|---|---|---|---|---:|---:|---:|---:|---:|"
+        "| texture | use | format | size | level (resident / chain) | resident | native | demanded | age | id @ physical slot |\n|---|---|---|---|---|---:|---:|---:|---:|---:|"
     );
     for &index in listed.iter().take(shown) {
         let row = &snapshot.rows[index as usize];
@@ -339,12 +352,18 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
             fmt_bytes(row.native_bytes),
             fmt_demanded(row),
             fmt_demand_age(row),
-            row.slot.map_or_else(
+            // The texture's virtual id (what its material rows hold), the physical slot of
+            // the bound table it is in now (`-`: none, it gave its video memory back), and
+            // how many more stores show it.
+            row.id.map_or_else(
                 || "-".into(),
-                |slot| if row.slot_count > 1 {
-                    format!("{slot} (+{})", row.slot_count - 1)
-                } else {
-                    slot.to_string()
+                |id| {
+                    let physical =
+                        row.physical.map_or_else(|| "-".to_string(), |slot| slot.to_string());
+                    match row.store_count {
+                        0 | 1 => format!("{id} @{physical}"),
+                        more => format!("{id} @{physical} (+{})", more - 1),
+                    }
                 }
             ),
         );
@@ -417,10 +436,11 @@ mod tests {
             native_bytes: resident_mb * MB * 4,
             resident_bytes: resident_mb * MB,
             pending: None,
-            slot: Some(3),
-            slot_count: 1,
+            id: Some(3),
+            physical: Some(3),
+            store_count: 1,
             device: 0,
-            demand: demand.map(|(level, age_ms)| Demanded { level, age_ms }),
+            demand: demand.map(|(level, age_ms)| Demanded { level, age_ms, predicted: false }),
         }
     }
 
@@ -592,7 +612,7 @@ mod tests {
             "| detail bias | 1 levels |",
             "| slots in use / capacity | 4 / 16 (1 stores) |",
             "| color | 22.0 MiB |",
-            "| a.png | color | BC7 sRGB | 1024×1024 | 0 / 11 | 16.0 MiB | 64.0 MiB | 3 | 9.0 s | 3 |",
+            "| a.png | color | BC7 sRGB | 1024×1024 | 0 / 11 | 16.0 MiB | 64.0 MiB | 3 | 9.0 s | 3 @3 |",
             "1 are resident finer than demanded",
         ] {
             assert!(section.contains(expected), "missing {expected:?}\n{section}");

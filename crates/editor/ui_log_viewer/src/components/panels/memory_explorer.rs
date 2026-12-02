@@ -1015,6 +1015,19 @@ impl MemoryExplorerPanel {
                         )),
                 )
         }));
+        let any_predicted = snapshot
+            .rows
+            .iter()
+            .any(|row| row.demand.is_some_and(|demand| demand.predicted));
+        let legend = legend.children(any_predicted.then(|| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(format!(
+                    "{} in Demanded: asked for in advance (predicted demand), finer than any view measured",
+                    texture_view::PREDICTED_MARK
+                ))
+        }));
 
         let filters = h_flex()
             .gap_2()

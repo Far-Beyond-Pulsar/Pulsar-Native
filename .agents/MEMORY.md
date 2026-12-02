@@ -48,6 +48,10 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    size is a multiple of 4, otherwise RGBA8. One blob per format (`PTX2`
    container), validated on read. A 2048² image: 16 MiB RGBA8 one level,
    21.3 MiB RGBA8 with mips, 5.3 MiB BC7 with mips.
+   BC5 (code 2 in the same `PTX2` container, normal maps only: red and green, no alpha, 5.3 MiB, the
+   same as BC7) is a per-group opt-in (`<group>_normal_format = bc5`, default bc7); the cook (phase D1a)
+   exists and is validated on read (a BC5 entry read as BC7 or the reverse is a miss, `CookedTexture::from_bytes_expecting`),
+   but nothing samples it yet: phase D1b wires the upload choice and the shader.
 4. **The upload understands mips and blocks.** `TextureStore::register_mips`
    checks every level's byte length against the format's block layout *before*
    taking a slot, then writes each level (small levels round up to a block).
@@ -143,8 +147,8 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   bound before the total crossed the budget stayed at full size (fixed: see Detail budget).
 - **Texture use decides the format.** `TextureUse` (Color / Data / Normal) is part
   of the cook key and the per-device share key; the material graph's
-  `texture_uses` assigns it. Data and normals are linear BC7 (not BC5: BC5 would
-  need a different sampling expression per normal map).
+  `texture_uses` assigns it. Data and normals are linear BC7 by default (BC5 is an opt-in per group, `normal_format`, and
+  needs the sampling expression of phase D1b; it is the same size as BC7).
 - **Default material sampler** (`helio_renderer/material_sampler.rs`): trilinear,
   8x anisotropy, repeat, from `streaming.texture_filter` / `texture_anisotropy` /
   `texture_wrap`; installed after the renderer is built.
@@ -160,22 +164,28 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
     `streaming.texture_vram_budget_mb` (default 3072, 0 = unlimited): it rises when the total passes
     100% and falls only below 85%, so a total that moves around the budget changes it once. The
     finest level a texture may hold is `bias + levels its max_size removes`.
-  - *Demand lowers resident bytes below that, never above.* `texture_demand::submit(mirror, &[(slot,
-    generation, needed_mip)])` names textures by slot and `slot_generation`; the wanted level is
+  - *Demand lowers resident bytes below that, never above.* `texture_demand::submit(mirror, &[DemandEntry { id, needed_mip }])` names textures by virtual id (the low 24 bits of the handle a row holds), with the level counted in the texture's whole chain; the wanted level is
     `needed_mip - 1`, between the budget's floor and the coarse tier (the level whose longest side is
     `streaming.coarse_texture_size`). Finer than held grows at once; coarser is dropped only after
     `SHRINK_DELAY` (4 s) without a request for the held level or finer, and a texture no request names
     for that long falls to the coarse tier. A texture nothing ever submitted is left at the budget's
     level.
   - *Over scenes and over time.* One demand serves a device texture for every scene that shows it: the held level is the finest any scene needs (a preview cannot coarsen the editor's texture), and a texture drops only to the finest level the scenes still asking want. The timers run on a feedback clock that advances only while feedback arrives (`texture_demand::submit` or `delivered`, at most 500 ms per delivery), so a hidden viewport freezes demand instead of coarsening the scene.
+  - *A size change is a reload (2026-12-02).* `max_size` is part of the cook, so it is not a range change: a late
+    claim of a larger group (`claim_texture_group`), a released claim (`release_texture_claim`, the size falls back)
+    or a changed preset/overrides file makes `refresh_group_values` note the source stale; each world's
+    `StaleCursor` (`engine_backend::scene::texture_resize`, read in `scene::pump_assets`) queues
+    `World::asset_source_changed` for it under the asset budget, and the reload skips the coarse tier. See
+    `LEVEL_LOADING.md`, "Size changes".
   - *Applying it.* `texture_assets::reconcile_detail(mirror)` (called each pump from
     `scene::pump_assets`, and by `submit`) turns the difference into SceneDB calls, a few per frame
     (`asset_bind_max_per_frame`, `asset_bind_budget_ms`, only while the staged backlog is under one
     frame of `texture_upload_budget_kb`): a rise is `trim` (GPU copy, no cooked form needed), a fall
-    is a staged grow in the same slot (levels already resident are copied on the GPU, the new ones
+    is a staged grow under the same handle (levels already resident are copied on the GPU, the new ones
     uploaded; the cooked form is read on a loader thread if it was evicted). A texture whose upload
     is in flight is left until whole. Idle cost: a few atomic loads while nothing changed and no
     demand timer is due (every `SCAN_INTERVAL`, 500 ms, while any texture has a demand).
+  - *Virtual ids, a physical table (2026-12-02, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17).* What a material row holds is a handle (id 24 bits, generation 8), never a position in the bound array; the id is stable while the texture is held and not scarce (`TextureStore::ids_in_use`). The bound table is `physical_capacity` slots (slot 0 the white fallback); a texture is in it only while it has video memory. Eviction (`evict_unseen`) therefore gives the *physical slot* back as well as the memory, and runs under either pressure: the texture budget, or the table `streaming.texture_slots_warn_percent` full, coldest first. A view that still names an evicted texture revives it by id (the shader writes the word `TEXTURE_DEMAND_VACANT_NAMED` for a named id with no physical slot), and it is bound again in whatever slot is free, with no row touched. The Memory Explorer and the Problems finding show physical slots in use / capacity and ids separately.
   - *Not done:* the bias still follows native totals, which move only when a texture is published, not when
     scenes close; nothing measures demand yet (the GPU feedback is phase 3); a grow cooks the whole
     requested range (the resident levels are copied, not read, but they are made).

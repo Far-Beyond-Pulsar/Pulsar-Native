@@ -53,6 +53,8 @@ pub use component_events::{
 // and Helio's scene join over the authored rows.
 pub mod helio_bridge;
 pub mod sublevel_display;
+// Textures loaded again because the size their groups ask for changed.
+pub mod texture_resize;
 #[cfg(feature = "render")]
 pub mod sublevels;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
@@ -139,9 +141,10 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// upload by every render loop (the editor viewport's, and the game's
 /// windowed and embedded ones), and at the end of every game tick, which
 /// also covers headless runs. See [`frame_asset_budget`].
-pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+    let resized;
     {
-        let scene = scene.read();
+        let scene = shared.read();
         // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
         // creates no asset work by itself: queue the textures already bound at the
         // old bias for a staged upload at the new one, which makes work for the
@@ -149,13 +152,19 @@ pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         if let Some(mirror) = scene.world.gpu_mirror() {
             helio_component::texture_assets::reconcile_detail(mirror);
         }
-        if !scene.world.asset_work_pending() {
+        // A texture loaded at a size its groups no longer ask for is loaded
+        // again (`texture_resize`): that makes the asset work below.
+        resized = texture_resize::pending(shared);
+        if !resized && !scene.world.asset_work_pending() {
             return pulsar_scenedb::AssetPumpReport::default();
         }
     }
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
-    let mut scene = scene.write();
+    let mut scene = shared.write();
+    if resized {
+        texture_resize::reload(shared, &mut scene.world, budget.max_assets);
+    }
     let report = scene.world.pump_assets_within(budget);
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.

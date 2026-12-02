@@ -27,6 +27,7 @@ use crate::cooked_texture::{
 use crate::texture_demand::{DemandEntry, DemandReport};
 use crate::texture_groups::GroupValues;
 use crate::texture_options::TextureOptions;
+use pulsar_settings::project::streaming::DemandPrediction;
 use pulsar_settings::project::StreamingPolicy;
 
 /// The SceneDB asset kind of image files. A texture asset's source is the
@@ -70,7 +71,7 @@ struct Held {
     /// asked for. A device wants one format; a second device may want the
     /// other; and the same image can be a colour in one material and data in
     /// another, which are different bytes on the GPU.
-    cooked: [[std::sync::OnceLock<pulsar_scenedb::Residency<CookedTexture>>; 3]; 2],
+    cooked: [[std::sync::OnceLock<pulsar_scenedb::Residency<CookedTexture>>; 3]; 3],
     /// The cooked form the loader made, held until the frame thread has
     /// uploaded it ([`Self::unpin`]): the residency cache is a budgeted
     /// LRU and a bind that waits behind many others would find it evicted and
@@ -90,7 +91,7 @@ impl LoadedTexture {
     /// The format to cook for a request of `format`: BC7 needs a width and
     /// height divisible by 4, so other sizes are cooked uncompressed.
     fn effective_format(&self, format: CookFormat) -> CookFormat {
-        if format == CookFormat::Bc7 && (self.width % 4 != 0 || self.height % 4 != 0) {
+        if format.is_block_compressed() && (self.width % 4 != 0 || self.height % 4 != 0) {
             CookFormat::Rgba8
         } else {
             format
@@ -103,10 +104,7 @@ impl LoadedTexture {
         usage: TextureUse,
     ) -> &pulsar_scenedb::Residency<CookedTexture> {
         let format = self.effective_format(format);
-        let row = match format {
-            CookFormat::Rgba8 => 0,
-            CookFormat::Bc7 => 1,
-        };
+        let row = format.code() as usize;
         let column = match usage {
             TextureUse::Color => 0,
             TextureUse::Data => 1,
@@ -220,10 +218,7 @@ impl LoadedTexture {
     /// a scene needs to upload it. Forms nobody has asked for are left alone,
     /// and so are forms already in memory.
     pub fn warm(&self) {
-        let row = match self.effective_format(preferred_cook_format()) {
-            CookFormat::Rgba8 => 0,
-            CookFormat::Bc7 => 1,
-        };
+        let row = self.effective_format(preferred_cook_format()).code() as usize;
         for cell in &self.held.cooked[row] {
             if let Some(residency) = cell.get() {
                 if !residency.is_resident() {
@@ -252,16 +247,14 @@ static PREFERRED_FORMAT: std::sync::atomic::AtomicU8 = std::sync::atomic::Atomic
 /// for one: the engine sets it from its device's features. A device that wants
 /// the other format still gets it, cooked on first use.
 pub fn set_preferred_cook_format(format: CookFormat) {
-    let code = match format {
-        CookFormat::Rgba8 => 0,
-        CookFormat::Bc7 => 1,
-    };
+    let code = format.code() as u8;
     PREFERRED_FORMAT.store(code, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn preferred_cook_format() -> CookFormat {
     match PREFERRED_FORMAT.load(std::sync::atomic::Ordering::Relaxed) {
         1 => CookFormat::Bc7,
+        2 => CookFormat::Bc5,
         _ => CookFormat::Rgba8,
     }
 }
@@ -492,10 +485,14 @@ fn source_values_with(source: &str, extra: Option<TextureUse>) -> GroupValues {
             uses.push(extra);
         }
     }
-    let claimed = claimed_groups()
+    let claimed: Vec<String> = claimed_groups()
         .lock()
         .ok()
-        .and_then(|claimed| claimed.get(source).cloned())
+        .and_then(|claimed| {
+            claimed
+                .get(source)
+                .map(|claims| claims.iter().map(|claim| claim.group.clone()).collect())
+        })
         .unwrap_or_default();
     crate::texture_groups::values_for(source, &uses, &claimed)
 }
@@ -509,7 +506,10 @@ fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     let path = std::path::Path::new(source);
     let values = texture_source_values(source);
     let (full_cap, coarse) = (values.max_size, values.coarse_size);
-    if tier == 0 && coarse > 0 {
+    // A texture loaded again for a new size is already on screen: it goes
+    // straight to the full size instead of dropping to the coarse version first.
+    let resized = tier == 0 && is_resizing(source);
+    if tier == 0 && coarse > 0 && !resized {
         let (width, height) = image_dimensions(path)?;
         let (full_w, full_h) = capped_dimensions(width, height, full_cap);
         if full_w.max(full_h) > coarse {
@@ -526,6 +526,24 @@ fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     })
 }
 
+/// Sources whose bound texture is being loaded again at another size.
+fn resizing() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    // Static: noted by the registry, read by loader threads.
+    static RESIZING: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    RESIZING.get_or_init(Default::default)
+}
+
+/// Whether `source` is marked for a resize (every world that reloads it skips
+/// the coarse version; the mark goes when the groups agree with the loaded
+/// size again).
+fn is_resizing(source: &str) -> bool {
+    resizing()
+        .lock()
+        .map(|set| set.contains(source))
+        .unwrap_or(false)
+}
+
 /// The uses each source has been asked for, so the loader prepares those and
 /// no others: a map that is only a normal map is not also encoded as a
 /// colour. A use missing here costs nothing but time: whoever binds it
@@ -539,12 +557,24 @@ fn wanted_uses() -> &'static std::sync::Mutex<std::collections::HashMap<String, 
     WANTED.get_or_init(Default::default)
 }
 
-/// The groups components claimed for each source ([`needed_texture_in_group`]).
-fn claimed_groups() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<String>>> {
+/// One group claimed for a source, and who holds the claim.
+struct GroupClaim {
+    group: String,
+    /// The owners (components) holding it; [`PERMANENT_CLAIM`] is never released.
+    owners: Vec<u64>,
+}
+
+/// The owner of a claim made with [`needed_texture_in_group`], which names none:
+/// it lives for the process.
+pub const PERMANENT_CLAIM: u64 = 0;
+
+/// The groups components claimed for each source ([`claim_texture_group`]).
+fn claimed_groups() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<GroupClaim>>>
+{
     // Static: noted from loader threads and writers with no context, and read
     // by loaders.
     static CLAIMED: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+        std::sync::Mutex<std::collections::HashMap<String, Vec<GroupClaim>>>,
     > = std::sync::OnceLock::new();
     CLAIMED.get_or_init(Default::default)
 }
@@ -595,18 +625,89 @@ pub fn needed_texture(source: &str, usage: TextureUse) -> AssetId {
 /// group `group` (a [`crate::texture_groups::TextureGroupRegistration`] id):
 /// where two components want one image in different groups it is one texture,
 /// at the larger size, unless `.pulsar/texture_groups.json` says otherwise.
+///
+/// The claim names no owner and lives for the process; a component that goes
+/// away uses [`claim_texture_group`] and [`release_texture_claim`] instead.
 pub fn needed_texture_in_group(source: &str, usage: TextureUse, group: &str) -> AssetId {
+    claim_texture_group(PERMANENT_CLAIM, source, usage, group)
+}
+
+/// [`needed_texture_in_group`] for the component `owner` (any number that is
+/// the component's own, such as its entity's bits; not [`PERMANENT_CLAIM`]).
+/// Claiming again is free, so a collector may call it on every write.
+/// [`release_texture_claim`] gives the claim back when the component goes: the
+/// texture's size falls back to what the groups still held ask for, and the
+/// loaded texture shrinks at the next reload (`StaleCursor`).
+pub fn claim_texture_group(owner: u64, source: &str, usage: TextureUse, group: &str) -> AssetId {
     if let Ok(mut claimed) = claimed_groups().lock() {
-        let groups = claimed.entry(source.to_string()).or_default();
-        if !groups.iter().any(|known| known == group) {
-            groups.push(group.to_string());
-            // A new claim can change what the texture is held as.
-            crate::texture_groups::note_claims_changed();
+        let claims = claimed.entry(source.to_string()).or_default();
+        match claims.iter_mut().find(|claim| claim.group == group) {
+            Some(claim) if claim.owners.contains(&owner) => {}
+            Some(claim) => {
+                // A group already claimed changes nothing a texture is held as.
+                claim.owners.push(owner);
+            }
+            None => {
+                claims.push(GroupClaim {
+                    group: group.to_string(),
+                    owners: vec![owner],
+                });
+                // A new group can change what the texture is held as.
+                crate::texture_groups::note_claims_changed();
+            }
         }
     }
     needed_texture(source, usage)
 }
 
+/// Give back the claim `owner` made of `group` for the texture at `source`. When
+/// no owner holds the group any more it no longer counts, and the texture is
+/// held as the groups still claimed say. Free when `owner` holds no such claim.
+pub fn release_texture_claim(owner: u64, source: &str, group: &str) {
+    let Ok(mut claimed) = claimed_groups().lock() else {
+        return;
+    };
+    let Some(claims) = claimed.get_mut(source) else {
+        return;
+    };
+    let before = claims.len();
+    for claim in claims.iter_mut().filter(|claim| claim.group == group) {
+        claim.owners.retain(|held| *held != owner);
+    }
+    claims.retain(|claim| !claim.owners.is_empty());
+    let emptied = claims.is_empty();
+    let changed = claims.len() != before;
+    if emptied {
+        claimed.remove(source);
+    }
+    drop(claimed);
+    if changed {
+        crate::texture_groups::note_claims_changed();
+    }
+}
+
+/// Give back every claim `owner` holds (the component was released). One
+/// pass over the sources that have claims, so it suits a component's removal,
+/// not a frame loop.
+pub fn release_texture_claims(owner: u64) {
+    let Ok(mut claimed) = claimed_groups().lock() else {
+        return;
+    };
+    let mut changed = false;
+    claimed.retain(|_, claims| {
+        for claim in claims.iter_mut() {
+            claim.owners.retain(|held| *held != owner);
+        }
+        let before = claims.len();
+        claims.retain(|claim| !claim.owners.is_empty());
+        changed |= claims.len() != before;
+        !claims.is_empty()
+    });
+    drop(claimed);
+    if changed {
+        crate::texture_groups::note_claims_changed();
+    }
+}
 /// Load the image file at `path`: read its size, and cook it now, on this
 /// loader thread, in the format the engine prefers. A file that cannot be
 /// decoded fails the load here, and the derived-data cache is warm before any
@@ -693,7 +794,7 @@ fn cook_from_source(
     };
     let bytes =
         pulsar_scenedb::derive_cached(&request, || cook_now().map(|cooked| cooked.to_bytes()))?;
-    match CookedTexture::from_bytes(&bytes) {
+    match CookedTexture::from_bytes_expecting(&bytes, format, usage) {
         Ok(cooked) => Ok(cooked),
         Err(error) => {
             tracing::warn!(
@@ -706,7 +807,7 @@ fn cook_from_source(
             let bytes = pulsar_scenedb::derive_cached(&request, || {
                 cook_now().map(|cooked| cooked.to_bytes())
             })?;
-            CookedTexture::from_bytes(&bytes)
+            CookedTexture::from_bytes_expecting(&bytes, format, usage)
         }
     }
 }
@@ -911,10 +1012,9 @@ fn texture_request(
         TextureUse::Data => 1,
         TextureUse::Normal => 2,
     };
-    let format_code = match format {
-        CookFormat::Rgba8 => 0,
-        CookFormat::Bc7 => 1,
-    };
+    let format_code = u64::from(format.code());
+    // The packing has one bit for the format: phase D1b moves it when the sampler takes BC5.
+    debug_assert!(format_code < 2, "texture_request: BC5 needs the variant packing of phase D1b");
     let size_drop = u64::from(options.levels_to_drop(width, height));
     TextureRequest {
         asset: id,
@@ -1022,7 +1122,9 @@ fn resident_slot_at(
         };
         let mut exhausted = false;
         if let SharedTextureError::Store {
-            error: pulsar_scenedb::gpu::TextureError::SlotsExhausted,
+            error:
+                pulsar_scenedb::gpu::TextureError::PhysicalSlotsExhausted
+                | pulsar_scenedb::gpu::TextureError::SlotsExhausted,
             ..
         } = &error
         {
@@ -1147,14 +1249,116 @@ fn store_is_idle(address: usize) -> bool {
         .unwrap_or(true)
 }
 
+/// Samples of a texture's measured level a [`Trend`] keeps.
+const TREND_SAMPLES: usize = 4;
+/// The least feedback time between two samples of a [`Trend`]: requests that
+/// arrive closer (several scenes showing the texture, several frames) merge,
+/// the finest winning, so the ring spans about `TREND_SAMPLES * TREND_GAP_MS`.
+const TREND_GAP_MS: u64 = 200;
+/// Samples older than this, in feedback ms, are not part of a trend.
+const TREND_WINDOW_MS: u64 = 2_000;
+
+/// The numbers a trend prediction is made with (`streaming.texture_demand_predict_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Predict {
+    /// How far ahead the trend is extrapolated, and how long a prediction lives.
+    lead_ms: u64,
+    /// The most levels finer than measured it asks for.
+    max_levels: u32,
+    /// The extrapolated drop, in hundredths of a level, below which nothing is asked.
+    hysteresis_pct: u32,
+}
+
+/// One sample of a texture's measured level: when (feedback ms, wrapping) and
+/// which first level.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct TrendSample {
+    at: u32,
+    level: u8,
+}
+
+/// A fixed ring (no allocation, 20 bytes) of the last few levels a texture was
+/// measured at, oldest first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Trend {
+    samples: [TrendSample; TREND_SAMPLES],
+    len: u8,
+}
+
+impl Trend {
+    fn age(at: u32, now: u64) -> u64 {
+        u64::from((now as u32).wrapping_sub(at))
+    }
+
+    /// Note that the texture was measured at first level `level` at `now`.
+    fn push(&mut self, level: u32, now: u64) {
+        let level = level.min(u32::from(u8::MAX)) as u8;
+        let len = usize::from(self.len);
+        if len > 0 && Self::age(self.samples[len - 1].at, now) < TREND_GAP_MS {
+            let newest = &mut self.samples[len - 1];
+            newest.level = newest.level.min(level);
+            return;
+        }
+        if len == TREND_SAMPLES {
+            self.samples.copy_within(1.., 0);
+            self.len -= 1;
+        }
+        self.samples[usize::from(self.len)] = TrendSample { at: now as u32, level };
+        self.len += 1;
+    }
+
+    /// How many levels finer than measured to ask for, `lead_ms` ahead. The
+    /// recent samples must fall (never rise: a level that flickers between two
+    /// predicts nothing), at least three of them, within the window; the drop
+    /// is extrapolated over the horizon and must reach the hysteresis.
+    fn extra(&self, now: u64, predict: &Predict) -> u32 {
+        let samples = &self.samples[..usize::from(self.len)];
+        let first = samples
+            .iter()
+            .position(|sample| Self::age(sample.at, now) <= TREND_WINDOW_MS)
+            .unwrap_or(samples.len());
+        let samples = &samples[first..];
+        if samples.len() < 3 || predict.max_levels == 0 {
+            return 0;
+        }
+        if samples.windows(2).any(|pair| pair[1].level > pair[0].level) {
+            return 0;
+        }
+        let (oldest, newest) = (samples[0], samples[samples.len() - 1]);
+        let drop = u64::from(oldest.level - newest.level);
+        let span = u64::from(newest.at.wrapping_sub(oldest.at));
+        if drop == 0 || span == 0 {
+            return 0;
+        }
+        let ahead = drop * predict.lead_ms;
+        // Hundredths of a level the trend reaches within the horizon.
+        if ahead * 100 / span < u64::from(predict.hysteresis_pct).max(1) {
+            return 0;
+        }
+        (ahead.div_ceil(span) as u32).min(predict.max_levels)
+    }
+}
+
+/// A finer level than measured that is asked for in advance, and until when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Ahead {
+    level: u32,
+    /// Feedback ms after which the prediction lapses unless something renews it.
+    until: u64,
+}
+
 /// What the views asked of one device texture, and when, on the device's
 /// feedback clock. The level is the *demand* part of what the texture holds:
 /// the budget's floor ([`wanted_level`]) is applied on top. One record serves
 /// every scene that shows the texture: a scene that needs it finer keeps it
 /// finer for the others.
+///
+/// `target` is the level the measurements hold the texture at; [`Self::level`]
+/// is what the policy asks for, which is finer while a prediction (`ahead`) is
+/// alive. With prediction off `ahead` is never set and the two are one number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Demand {
-    /// The first level the demand wants the texture to hold.
+    /// The first level the measured demand wants the texture to hold.
     target: u32,
     /// The finest of the coarser levels asked for since a request last met
     /// `target`.
@@ -1163,6 +1367,10 @@ struct Demand {
     last_met: u64,
     /// The last time (feedback ms) any request named the texture.
     last_seen: u64,
+    /// The recent measured levels (filled only while a mode predicts).
+    trend: Trend,
+    /// A predicted finer level, while it lives.
+    ahead: Option<Ahead>,
 }
 
 impl Demand {
@@ -1173,7 +1381,20 @@ impl Demand {
             coarser: None,
             last_met: now,
             last_seen: now,
+            trend: Trend::default(),
+            ahead: None,
         }
+    }
+
+    /// The first level the policy asks for: the measured one, or the finer one
+    /// a live prediction asks for.
+    fn level(&self) -> u32 {
+        self.ahead.map_or(self.target, |ahead| ahead.level.min(self.target))
+    }
+
+    /// The level is finer than measured because of a prediction.
+    fn is_predicted(&self) -> bool {
+        self.ahead.is_some_and(|ahead| ahead.level < self.target)
     }
 
     /// A request for first level `want` (already clamped): finer than held
@@ -1188,6 +1409,42 @@ impl Demand {
         } else {
             self.coarser = Some(self.coarser.map_or(want, |level| level.min(want)));
         }
+    }
+
+    /// [`Self::observe`], and the trend of what is measured: ask `extra` levels
+    /// finer for `predict.lead_ms` when the recent samples fall.
+    fn observe_trending(&mut self, want: u32, now: u64, predict: &Predict, ttl_ms: u64) {
+        self.observe(want, now);
+        self.trend.push(want, now);
+        let extra = self.trend.extra(now, predict);
+        if extra > 0 {
+            self.note_ahead(want.saturating_sub(extra), now, ttl_ms);
+        }
+    }
+
+    /// Ask for `level` in advance for `ttl_ms` more feedback ms (the finest of
+    /// the predictions still alive wins). Neither refreshes `last_seen`
+    /// (a prediction is not a sighting: it must not keep a texture from being
+    /// found unseen) nor `last_met` (it must not keep the measured level alive).
+    fn note_ahead(&mut self, level: u32, now: u64, ttl_ms: u64) {
+        let level = match self.ahead {
+            Some(ahead) if now < ahead.until => ahead.level.min(level),
+            _ => level,
+        };
+        self.ahead = Some(Ahead {
+            level,
+            until: now.saturating_add(ttl_ms),
+        });
+    }
+
+    /// Forget a prediction that lapsed, or (`keep` false: the mode is off) any.
+    /// True when [`Self::level`] changed.
+    fn expire_ahead(&mut self, now: u64, keep: bool) -> bool {
+        let before = self.level();
+        if self.ahead.is_some_and(|ahead| !keep || now >= ahead.until) {
+            self.ahead = None;
+        }
+        self.level() != before
     }
 
     /// Drop to a coarser level when no request has met the held one for
@@ -1265,9 +1522,10 @@ struct BoundEntry {
     /// The first level the texture was last known to hold (a real level of
     /// the texture: [`levels_dropped_for`] already applied).
     level: u32,
-    slot: u32,
-    /// Tells the texture at this slot from the one before or after it.
-    generation: u32,
+    /// The texture's handle in its store (SceneDB `texture_entry`): what rows hold. Its
+    /// id names the texture to a demand, and its generation tells it from another
+    /// texture the id may name later.
+    handle: u32,
     /// Errors since it last changed.
     failures: u8,
     /// It is in its store's work queue.
@@ -1354,10 +1612,9 @@ struct StoreState {
     /// result until the texture takes it, so a small residency budget cannot
     /// evict it first.
     reading: std::collections::HashMap<BoundKey, pulsar_scenedb::Prefetch<CookedTexture>>,
-    /// The texture bound at each slot.
-    slots: std::collections::HashMap<u32, BoundKey>,
-    /// How many different textures each slot has held: the slot's generation.
-    slot_generations: std::collections::HashMap<u32, u32>,
+    /// The texture each virtual id of the store names: where a demand, which arrives
+    /// by id, finds its texture.
+    ids: std::collections::HashMap<u32, BoundKey>,
 }
 
 #[derive(Default)]
@@ -1368,6 +1625,9 @@ struct BoundRegistry {
     demands: std::collections::HashMap<DeviceKey, DeviceDemand>,
     /// The feedback clock of each device.
     clocks: std::collections::HashMap<usize, FeedbackClock>,
+    /// The devices an extrapolated feedback view has submitted for
+    /// ([`submit_predicted`]): there the view modes use it, not the trend.
+    view_feeds: std::collections::HashSet<usize>,
     binds: u32,
 }
 
@@ -1379,7 +1639,7 @@ impl BoundRegistry {
     /// The first level the demand for `key`'s device texture holds it at.
     fn demand_target_of(&self, key: &BoundKey) -> Option<u32> {
         let device_key = self.device_key(key)?;
-        self.demands.get(&device_key).map(|d| d.demand.target)
+        self.demands.get(&device_key).map(|d| d.demand.level())
     }
 
     /// Recompute which stores have a demand's textures: their timers are polled.
@@ -1440,8 +1700,9 @@ impl BoundRegistry {
             }
             if let Some(state) = self.stores.get_mut(&key.0) {
                 state.reading.remove(&key);
-                if state.slots.get(&entry.slot) == Some(&key) {
-                    state.slots.remove(&entry.slot);
+                let id = pulsar_scenedb::gpu::texture_entry::handle_id(entry.handle);
+                if state.ids.get(&id) == Some(&key) {
+                    state.ids.remove(&id);
                 }
             }
         }
@@ -1488,9 +1749,11 @@ impl BoundRegistry {
         for state in self.stores.values_mut() {
             state.work.retain(|key| entries.contains_key(key));
             state.reading.retain(|key, _| entries.contains_key(key));
-            state
-                .slots
-                .retain(|slot, key| entries.get(key).is_some_and(|entry| entry.slot == *slot));
+            state.ids.retain(|id, key| {
+                entries.get(key).is_some_and(|entry| {
+                    pulsar_scenedb::gpu::texture_entry::handle_id(entry.handle) == *id
+                })
+            });
         }
         for demand in self.demands.values_mut() {
             demand.members.retain(|key| entries.contains_key(key));
@@ -1551,7 +1814,7 @@ fn demand_target(
     registry
         .demands
         .get(&(device, id, variant))
-        .map(|demand| demand.demand.target)
+        .map(|demand| demand.demand.level())
 }
 
 /// Record that `image` holds `slot` in `mirror`'s texture store, requested as
@@ -1564,9 +1827,10 @@ fn note_bound(
     image: &LoadedTexture,
     usage: TextureUse,
     options: TextureOptions,
-    slot: u32,
+    handle: u32,
     started_generation: u64,
 ) {
+    use pulsar_scenedb::gpu::texture_entry::handle_id;
     use std::collections::hash_map::Entry;
     let Some(store) = mirror.texture_store() else {
         return;
@@ -1603,8 +1867,7 @@ fn note_bound(
             generation: crate::texture_detail::bias_generation(),
             work: Default::default(),
             reading: Default::default(),
-            slots: Default::default(),
-            slot_generations: Default::default(),
+            ids: Default::default(),
         }
     });
     if crate::texture_detail::bias_generation() != started_generation {
@@ -1617,19 +1880,20 @@ fn note_bound(
     match registry.entries.entry(key) {
         Entry::Occupied(mut occupied) => {
             let entry = occupied.get_mut();
-            if entry.slot != slot {
-                // SceneDB keeps a variant's slot for as long as the store holds
-                // it; if it ever differs, it is another texture to the readers.
-                tracing::error!(
-                    "texture {:032x} changed slot from {} to {}",
+            if entry.handle != handle {
+                // SceneDB keeps a variant's handle for as long as the store holds
+                // it, through trim, grow, eviction and revival; if it ever differs, the
+                // texture was released and made again, and the old id is another
+                // texture's to the demand.
+                tracing::warn!(
+                    "texture {:032x} changed handle from {:#x} to {:#x}",
                     request.asset.0,
-                    entry.slot,
-                    slot
+                    entry.handle,
+                    handle
                 );
-                state.slots.remove(&entry.slot);
-                entry.generation = bump_generation(state, slot);
-                entry.slot = slot;
-                state.slots.insert(slot, key);
+                state.ids.remove(&handle_id(entry.handle));
+                entry.handle = handle;
+                state.ids.insert(handle_id(handle), key);
             }
             entry.image = Arc::downgrade(&image.held);
             // What the image now bound is (a coarse first version replaced by
@@ -1658,8 +1922,7 @@ fn note_bound(
         }
         Entry::Vacant(vacant) => {
             is_new = true;
-            let generation = bump_generation(state, slot);
-            state.slots.insert(slot, key);
+            state.ids.insert(handle_id(handle), key);
             vacant.insert(BoundEntry {
                 image: Arc::downgrade(&image.held),
                 source: image.held.source.clone(),
@@ -1672,8 +1935,7 @@ fn note_bound(
                 usage,
                 options,
                 level: request.first_level,
-                slot,
-                generation,
+                handle,
                 failures: 0,
                 queued: false,
                 vacancy: RESIDENT,
@@ -1696,12 +1958,6 @@ fn note_bound(
     if registry.binds % PRUNE_EVERY == 0 {
         registry.prune();
     }
-}
-
-fn bump_generation(state: &mut StoreState, slot: u32) -> u32 {
-    let generation = state.slot_generations.entry(slot).or_insert(0);
-    *generation = generation.wrapping_add(1);
-    *generation
 }
 
 /// What one [`reconcile_detail_within`] call may spend.
@@ -2222,7 +2478,8 @@ fn scan_demand(
     let device = state.device;
     let feedback_ms = registry.clocks.get(&device).map_or(0, |clock| clock.ms);
     let mut changed = Vec::new();
-    let mut unseen = Vec::new();
+    // (feedback time a request last named it, key): the coldest are given back first.
+    let mut unseen: Vec<(u64, BoundKey)> = Vec::new();
     for (device_key, demand) in registry.demands.iter_mut() {
         if device_key.0 != device || !demand.members.iter().any(|key| key.0 == address) {
             continue;
@@ -2230,13 +2487,19 @@ fn scan_demand(
         if policy.evict_unseen
             && feedback_ms.saturating_sub(demand.demand.last_seen) >= timing.unseen
         {
-            unseen.extend(demand.members.iter().filter(|key| {
-                key.0 == address
-                    && registry
-                        .entries
-                        .get(key)
-                        .is_some_and(|entry| entry.vacancy == RESIDENT)
-            }));
+            unseen.extend(
+                demand
+                    .members
+                    .iter()
+                    .filter(|key| {
+                        key.0 == address
+                            && registry
+                                .entries
+                                .get(key)
+                                .is_some_and(|entry| entry.vacancy == RESIDENT)
+                    })
+                    .map(|key| (demand.demand.last_seen, *key)),
+            );
         }
         let Some(entry) = demand
             .members
@@ -2246,9 +2509,16 @@ fn scan_demand(
             continue;
         };
         let level = coarse_level(entry.width, entry.height, entry.values.min_resident_mip_size);
+        // A prediction lapses on its own (sooner than a measured level does),
+        // or at once when the mode was turned off.
+        let lapsed = demand.demand.expire_ahead(
+            feedback_ms,
+            policy.demand_prediction != DemandPrediction::Off,
+        );
         if demand
             .demand
             .expire(level, feedback_ms, delay)
+            || lapsed
         {
             changed.push(*device_key);
         }
@@ -2256,7 +2526,8 @@ fn scan_demand(
     for device_key in changed {
         registry.push_members(device_key);
     }
-    unseen
+    unseen.sort_by_key(|(last_seen, _)| *last_seen);
+    unseen.into_iter().map(|(_, key)| key).collect()
 }
 
 /// What the views have asked of every texture that has a demand: the finest
@@ -2272,11 +2543,19 @@ pub(crate) fn demands() -> std::collections::HashMap<(AssetId, u64), crate::text
     for ((device, asset, variant), record) in &registry.demands {
         let now = registry.clocks.get(device).map_or(0, |clock| clock.ms);
         let seen = crate::texture_report::Demanded {
-            level: record.demand.target,
+            level: record.demand.level(),
             age_ms: now.saturating_sub(record.demand.last_seen),
+            predicted: record.demand.is_predicted(),
         };
         out.entry((*asset, *variant))
             .and_modify(|known| {
+                // The finest level wins; it is a prediction only while no
+                // device holds that level through a measurement.
+                known.predicted = match seen.level.cmp(&known.level) {
+                    std::cmp::Ordering::Less => seen.predicted,
+                    std::cmp::Ordering::Equal => known.predicted && seen.predicted,
+                    std::cmp::Ordering::Greater => known.predicted,
+                };
                 known.level = known.level.min(seen.level);
                 known.age_ms = known.age_ms.min(seen.age_ms);
             })
@@ -2299,30 +2578,40 @@ fn under_pressure(native: u64, budget: u64, percent: u32) -> bool {
     budget != 0 && u128::from(native) * 100 >= u128::from(budget) * u128::from(percent)
 }
 
-/// Give the video memory of the unseen variants `candidates` back, one variant
-/// at a time (`evict_variant`: the same image sampled as another use is judged
-/// on its own). The slot ids stay with the textures: eviction relieves video
-/// memory, not the slot table (the table is only reported, see
-/// [`crate::texture_slots`]; freeing ids is a planned SceneDB change). A texture
-/// is marked vacant only when SceneDB actually vacated a slot; a view naming it
-/// again brings it back into the same slot.
+/// Give the video memory of the unseen variants `candidates` (coldest first) back,
+/// one variant at a time (`evict_variant`: the same image sampled as another use is
+/// judged on its own). A vacated texture frees its **physical slot** at once, for
+/// another texture to take, and keeps its virtual id: rows holding its handle read the
+/// fallback until a view names it again, which revives it (a physical slot is taken
+/// then, maybe another) with no row touched. A texture is marked vacant only when
+/// SceneDB actually vacated one.
 ///
-/// Textures that would take `streaming.texture_evict_budget_percent` (75) of
-/// `streaming.texture_vram_budget_mb` in full are pressure: only then do unseen
-/// textures give their memory back. With no budget (0) nothing is.
+/// Two pressures call for it, either one enough:
+///
+/// - video memory: textures that would take `streaming.texture_evict_budget_percent`
+///   (75) of `streaming.texture_vram_budget_mb` in full (no budget, no such pressure);
+/// - the physical table: it is `streaming.texture_slots_warn_percent` full
+///   ([`physical_pressure`]). Ids are not scarce, bound textures are, and eviction is
+///   what gives a slot back, so it runs whether or not video memory is short; it stops
+///   once the table is below the warning line again.
 fn evict_unseen(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
     candidates: &[BoundKey],
     policy: &StreamingPolicy,
 ) {
-    let budget = policy.texture_vram_budget_mb * 1024 * 1024;
-    if !policy.evict_unseen || budget == 0 {
+    if !policy.evict_unseen {
         return;
     }
+    let budget = policy.texture_vram_budget_mb * 1024 * 1024;
     // What the textures would take in full (the number the detail bias follows):
     // demand already holds the far ones coarse, so resident bytes say little.
-    let native = shared_textures::totals().native_bytes;
-    if !under_pressure(native, budget, policy.evict_budget_percent) {
+    let memory_pressure = budget != 0
+        && under_pressure(
+            shared_textures::totals().native_bytes,
+            budget,
+            policy.evict_budget_percent,
+        );
+    if !memory_pressure && !physical_pressure(mirror, policy.slots_warn_percent) {
         return;
     }
     for key in candidates {
@@ -2330,7 +2619,7 @@ fn evict_unseen(
             continue;
         }
         tracing::debug!(
-            "texture {:032x} unseen for a long time: its video memory is given back",
+            "texture {:032x} unseen for a long time: its video memory and physical slot are given back",
             key.1 .0
         );
         if let Ok(mut registry) = bound_registry().lock() {
@@ -2338,7 +2627,25 @@ fn evict_unseen(
                 entry.vacancy = VACANT;
             }
         }
+        if !memory_pressure && !physical_pressure(mirror, policy.slots_warn_percent) {
+            break;
+        }
     }
+}
+
+/// Whether `mirror`'s store has `warn_percent` or more of its physical slots taken
+/// (a slot held for an upload in flight counts, a vacated texture's does not). A
+/// store being written right now (the frame thread holds it) reads as no pressure:
+/// the next frame asks again.
+fn physical_pressure(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, warn_percent: u32) -> bool {
+    let Some(store) = mirror.texture_store() else {
+        return false;
+    };
+    let Ok(store) = store.try_read() else {
+        return false;
+    };
+    let capacity = u64::from(store.slot_capacity());
+    capacity > 0 && u64::from(store.slots_in_use()) * 100 >= capacity * u64::from(warn_percent)
 }
 
 /// The texture groups' generation the bound entries' values were read at.
@@ -2349,7 +2656,7 @@ static GROUPS_APPLIED: AtomicU64 = AtomicU64::new(0);
 /// bias are read again, only for entries whose resolved values changed. The
 /// settings are read with no registry lock held. A texture's size is what it
 /// was loaded at: when the groups now ask for another, the source is reported
-/// stale ([`crate::texture_groups::take_stale_sources`]) for the host to reload.
+/// stale ([`crate::texture_groups::StaleCursor`]) for the host to reload.
 fn refresh_group_values() {
     let generation = crate::texture_groups::generation();
     if GROUPS_APPLIED.swap(generation, AtomicOrdering::AcqRel) == generation {
@@ -2380,6 +2687,13 @@ fn refresh_group_values() {
         let now = resolved[source.as_str()];
         if now.max_size != entry.values.max_size {
             crate::texture_groups::note_stale_source(source);
+            if let Ok(mut set) = resizing().lock() {
+                set.insert(source.clone());
+            }
+        } else if let Ok(mut set) = resizing().lock() {
+            if !set.is_empty() {
+                set.remove(source);
+            }
         }
         let next = GroupValues {
             max_size: entry.values.max_size,
@@ -2388,74 +2702,6 @@ fn refresh_group_values() {
         if next != entry.values {
             entry.values = next;
         }
-    }
-}
-
-/// The generation of the texture bound at `slot` in `mirror`'s texture store
-/// ([`crate::texture_demand::slot_generation`]).
-pub(crate) fn slot_generation(
-    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
-    slot: u32,
-) -> Option<u32> {
-    let store = mirror.texture_store()?;
-    let registry = bound_registry().lock().ok()?;
-    let state = registry.stores.get(&store_address(&store))?;
-    state.slots.get(&slot)?;
-    state.slot_generations.get(&slot).copied()
-}
-
-/// [`crate::texture_demand::slot_states`].
-///
-/// The registry is read first and released, then SceneDB's table: the two locks
-/// are never held together, and the table's is taken once for all the slots.
-pub(crate) fn slot_states(
-    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
-    slots: impl IntoIterator<Item = u32>,
-    out: &mut Vec<Option<crate::texture_demand::SlotState>>,
-) {
-    use crate::texture_demand::SlotState;
-    out.clear();
-    let Some(store) = mirror.texture_store() else {
-        out.extend(slots.into_iter().map(|_| None));
-        return;
-    };
-    let address = store_address(&store);
-    // (key, generation, the level last asked for) of each slot's texture.
-    let known: Vec<Option<(BoundKey, u32, u32)>> = {
-        let Ok(registry) = bound_registry().lock() else {
-            out.extend(slots.into_iter().map(|_| None));
-            return;
-        };
-        let state = registry.stores.get(&address);
-        slots
-            .into_iter()
-            .map(|slot| {
-                let state = state?;
-                let key = *state.slots.get(&slot)?;
-                let entry = registry.entries.get(&key)?;
-                let generation = *state.slot_generations.get(&slot)?;
-                Some((key, generation, entry.level))
-            })
-            .collect()
-    };
-    let table = shared_textures::table().ok();
-    for found in known {
-        out.push(found.map(|(key, generation, last_level)| {
-            // What the slot shows right now. A slot with no texture of its
-            // revision (vacated, or its first upload not whole) shows the
-            // fallback: it is not resident, and the level it will come back at
-            // is the last one asked for.
-            let shown = table
-                .as_ref()
-                .and_then(|table| table.slots.get(&key))
-                .map(|held| held.first_level)
-                .filter(|&level| level != shared_textures::NOT_RESIDENT);
-            SlotState {
-                generation,
-                first_level: shown.unwrap_or(last_level),
-                resident: shown.is_some(),
-            }
-        }));
     }
 }
 
@@ -2476,16 +2722,58 @@ pub(crate) fn feedback_delivered(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) 
     }
 }
 
+/// The trend predictor's numbers for a device, or `None` when no trend is
+/// asked for there: prediction off, a boost of 0 levels, or `camera_view` on a
+/// device an extrapolated view feeds (the view replaces the trend). The view
+/// modes behave as `mip_trend` until the view exists.
+fn trend_params(policy: &StreamingPolicy, view_feed: bool) -> Option<Predict> {
+    let on = match policy.demand_prediction {
+        DemandPrediction::Off => false,
+        DemandPrediction::MipTrend | DemandPrediction::MipTrendAndView => true,
+        DemandPrediction::CameraView => !view_feed,
+    };
+    (on && policy.predict_max_levels > 0).then_some(Predict {
+        lead_ms: policy.predict_lead_ms,
+        max_levels: policy.predict_max_levels,
+        hysteresis_pct: policy.predict_hysteresis_pct,
+    })
+}
+
 /// [`crate::texture_demand::submit`].
 pub(crate) fn submit_demand(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
     entries: &[DemandEntry],
+) -> DemandReport {
+    submit_entries(mirror, entries, false)
+}
+
+/// [`crate::texture_demand::submit_predicted`]: levels an extrapolated view
+/// needs. Taken only by the modes that use such a view.
+pub(crate) fn submit_predicted(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    entries: &[DemandEntry],
+) -> DemandReport {
+    submit_entries(mirror, entries, true)
+}
+
+/// Set once the first time a view mode is on and no view has fed a device, so
+/// the log says that part of the mode is missing once, not per frame.
+static VIEW_MISSING_NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn submit_entries(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    entries: &[DemandEntry],
+    predicted: bool,
 ) -> DemandReport {
     let mut report = DemandReport::default();
     let policy = crate::texture_policy::current();
     if !policy.demand_enabled {
         // Demand streaming is off: nothing is measured into a level, only the
         // budget's bias decides (`streaming.texture_demand_enabled`).
+        return report;
+    }
+    if predicted && !policy.demand_prediction.takes_view() {
+        // No mode asks for an extrapolated view: its entries are not taken.
         return report;
     }
     let Some(store) = mirror.texture_store() else {
@@ -2496,27 +2784,50 @@ pub(crate) fn submit_demand(
     let device = device_address(mirror);
     let features = mirror.store().device_arc().features();
     let bias = crate::texture_detail::detail_bias();
+    // A prediction lives for the horizon, but never longer than a measured
+    // level does: predicted demand expires faster.
+    let ttl_ms = policy.predict_lead_ms.min(demand_timing(&policy).delay);
     {
         let Ok(mut guard) = bound_registry().lock() else {
             report.ignored_stale = entries.len();
             return report;
         };
         let registry = &mut *guard;
-        // A submit is a frame of feedback.
-        let now = registry
-            .clocks
-            .entry(device)
-            .or_default()
-            .tick(std::time::Instant::now(), policy.feedback_max_step_ms);
+        if predicted {
+            registry.view_feeds.insert(device);
+        } else if policy.demand_prediction.takes_view()
+            && !registry.view_feeds.contains(&device)
+            && !VIEW_MISSING_NOTED.swap(true, AtomicOrdering::Relaxed)
+        {
+            tracing::info!(
+                "texture demand prediction '{}': no extrapolated feedback view feeds this device yet, \
+                 so it predicts from the trend of the measured levels only (as 'mip_trend')",
+                policy.demand_prediction.key()
+            );
+        }
+        let predict = trend_params(&policy, registry.view_feeds.contains(&device));
+        let predicting = policy.demand_prediction != DemandPrediction::Off;
+        // A measured submit is a frame of feedback; a predicted one rides on
+        // the measured clock (a stream that stopped freezes both).
+        let clock = registry.clocks.entry(device).or_default();
+        let now = if predicted {
+            clock.ms
+        } else {
+            clock.tick(std::time::Instant::now(), policy.feedback_max_step_ms)
+        };
         let mut changed_devices: Vec<DeviceKey> = Vec::new();
         let mut changed_entries: Vec<BoundKey> = Vec::new();
         let mut revived: Vec<BoundKey> = Vec::new();
         for demand in entries {
-            let live = registry.stores.get(&address).and_then(|state| {
-                let key = *state.slots.get(&demand.slot)?;
-                (state.slot_generations.get(&demand.slot) == Some(&demand.generation))
-                    .then_some(key)
-            });
+            // The id names the store's texture: an id nobody holds (released, or
+            // never allocated) is stale. A reused id is not told apart here: SceneDB
+            // keeps a released id out of use for longer than a measurement is in
+            // flight (`TextureStore::set_id_quarantine`, which the feedback's owner
+            // raises over its ring), and a read of a stale handle records nothing.
+            let live = registry
+                .stores
+                .get(&address)
+                .and_then(|state| state.ids.get(&demand.id).copied());
             let Some((key, entry)) =
                 live.and_then(|key| registry.entries.get(&key).map(|entry| (key, entry.clone())))
             else {
@@ -2549,11 +2860,23 @@ pub(crate) fn submit_demand(
                 registry.refresh_demanded();
             }
             let record = registry.demands.get_mut(&device_key).expect("made above");
-            let before = record.demand.target;
-            record.demand.observe(want, now);
-            let moved = record.demand.target != before;
+            let before = record.demand.level();
+            if predicted {
+                // A level the extrapolated view needs: ahead of the measured
+                // one, never a sighting.
+                record.demand.note_ahead(want, now, ttl_ms);
+            } else {
+                // A lapsed prediction (or any, with the mode off) goes first,
+                // so a texture is never asked finer than its mode allows.
+                record.demand.expire_ahead(now, predicting);
+                match &predict {
+                    Some(predict) => record.demand.observe_trending(want, now, predict, ttl_ms),
+                    None => record.demand.observe(want, now),
+                }
+            }
+            let moved = record.demand.level() != before;
             report.applied += 1;
-            let wanted = wanted_level(&entry, bias, features, Some(record.demand.target));
+            let wanted = wanted_level(&entry, bias, features, Some(record.demand.level()));
             match wanted.cmp(&entry.level) {
                 std::cmp::Ordering::Less => report.queued_grow += 1,
                 std::cmp::Ordering::Greater => report.queued_trim += 1,
@@ -2602,9 +2925,13 @@ fn texture_error(error: SharedTextureError, what: &str) -> String {
         SharedTextureError::Poisoned => "SceneDB texture lock poisoned".to_string(),
         SharedTextureError::Produce(error) => error,
         SharedTextureError::Store {
-            error: TextureError::SlotsExhausted,
+            error: TextureError::PhysicalSlotsExhausted,
             slots,
-        } => format!("{what}: the scene's texture table is full (all {slots} slots are in use)"),
+        } => format!("{what}: the scene's texture table is full (all {slots} physical slots are in use)"),
+        SharedTextureError::Store {
+            error: TextureError::SlotsExhausted,
+            ..
+        } => format!("{what}: the scene's texture store has no id left to give"),
         SharedTextureError::Store { error, .. } => format!("{what}: {error:?}"),
     }
 }
@@ -2846,7 +3173,8 @@ mod shared_upload_tests {
         scene_with(ctx, 16)
     }
 
-    /// A scene's mirror whose texture store holds `slots` textures.
+    /// A scene's mirror whose texture store binds `slots` textures: its physical table
+    /// has one more slot, because slot 0 is the white fallback and is never given out.
     fn scene_with(
         ctx: &EngineGpuContext,
         slots: u32,
@@ -2859,7 +3187,7 @@ mod shared_upload_tests {
                 max_cells_metadata: 0,
             },
         ));
-        let textures = Arc::new(RwLock::new(TextureStore::new(slots)));
+        let textures = Arc::new(RwLock::new(TextureStore::new(slots + 1)));
         let handle = GpuMirrorHandle::new(store, Arc::clone(ctx.queue()))
             .with_texture_store(Arc::clone(&textures))
             .expect("a texture store on the mirror's device");
@@ -3082,7 +3410,7 @@ mod shared_upload_tests {
         let id = AssetId::of(TEXTURE_ASSET_KIND, "full-table-overflow");
         let error = resident_slot(id, 1, &image, TextureUse::Color, &scene).unwrap_err();
         assert!(
-            error.contains("the scene's texture table is full (all 16 slots are in use)"),
+            error.contains("the scene's texture table is full (all 16 physical slots are in use)"),
             "{error}"
         );
         let (other_scene, _) = scene_with(&ctx, 0);
@@ -3092,7 +3420,14 @@ mod shared_upload_tests {
             error.contains("could not share a texture: the scene's texture table is full"),
             "{error}"
         );
-        assert_eq!(textures.read().unwrap().slot_count(), 16);
+        // The refused attempts took nothing: sixteen physical slots in use of sixteen, and
+        // sixteen ids (a texture the table has no room for is not given an id either, so
+        // ids do not leak while the table is full).
+        let store = textures.read().unwrap();
+        assert_eq!((store.slots_in_use(), store.slot_capacity()), (16, 16));
+        assert_eq!(store.physical_free(), 0);
+        assert_eq!(store.ids_in_use(), 16);
+        assert_eq!(store.id_count(), 17, "id 0 is the fallback");
     }
 
     // --- Textures already bound follow the detail bias ---------------------
@@ -3419,7 +3754,8 @@ mod shared_upload_tests {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
-        let mut bound = images(dir.path(), "gone", 2, 64);
+        // 256 texels: the colour group's floor is 128, and a texture already at or below the floor loses nothing.
+        let mut bound = images(dir.path(), "gone", 2, 256);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
         crate::texture_detail::set_detail_bias(0);
@@ -3447,7 +3783,7 @@ mod shared_upload_tests {
         assert!(!shared_textures::holds_asset(&scene, released_id));
         assert_eq!(
             textures.read().unwrap().texture(slots[1]).unwrap().width(),
-            32,
+            128,
             "trimmed in its own slot, with nothing holding its image"
         );
 
@@ -3457,7 +3793,7 @@ mod shared_upload_tests {
         assert_eq!(done.grown, 1, "{done:?}");
         assert_eq!(
             textures.read().unwrap().texture(slots[1]).unwrap().width(),
-            64,
+            256,
             "rebuilt from its source, in its own slot"
         );
         drop(bound);
@@ -3708,13 +4044,35 @@ mod shared_upload_tests {
         }
     }
 
-    fn demand_for(mirror: &GpuMirrorHandle, slot: u32, needed_mip: u8) -> DemandEntry {
+    /// The demand a view's measurement of the texture `handle` names makes: the id the
+    /// shader's word is indexed by, and the level in the texture's whole chain.
+    fn demand_for(handle: u32, needed_mip: u8) -> DemandEntry {
         DemandEntry {
-            slot,
-            generation: crate::texture_demand::slot_generation(mirror, slot)
-                .expect("a texture is bound at the slot"),
+            id: pulsar_scenedb::gpu::texture_entry::handle_id(handle),
             needed_mip,
         }
+    }
+
+    /// The first level of the full chain the texture of `handle` holds, as its entry
+    /// says (what the shader adds to a level counted from the bound view).
+    fn first_level_of(textures: &Arc<RwLock<TextureStore>>, handle: u32) -> Option<u32> {
+        let store = textures.read().unwrap();
+        store
+            .entry(pulsar_scenedb::gpu::texture_entry::handle_id(handle))
+            .filter(|entry| entry.physical != 0)
+            .map(|entry| entry.first_level)
+    }
+
+    /// The first level the residency last asked the texture of `handle` to hold, from
+    /// what it knows of it (not from the texture, which an evicted one has not).
+    fn bound_level(textures: &Arc<RwLock<TextureStore>>, handle: u32) -> Option<u32> {
+        let address = store_address(textures);
+        let registry = bound_registry().lock().unwrap();
+        registry
+            .entries
+            .iter()
+            .find(|(key, entry)| key.0 == address && entry.handle == handle)
+            .map(|(_, entry)| entry.level)
     }
 
     fn width_at(textures: &Arc<RwLock<TextureStore>>, slot: u32) -> u32 {
@@ -3749,7 +4107,7 @@ mod shared_upload_tests {
         // A view needs level 0 of the near texture and level 6 of the far one.
         // Nothing drops at once: a level goes only after the delay.
         let entries =
-            |scene: &GpuMirrorHandle| [demand_for(scene, near, 0), demand_for(scene, far, 6)];
+            |_scene: &GpuMirrorHandle| [demand_for(near, 0), demand_for(far, 6)];
         let first = crate::texture_demand::submit(&scene, &entries(&scene));
         assert_eq!(
             (
@@ -3773,15 +4131,10 @@ mod shared_upload_tests {
             finish_uploads(&ctx, &textures);
         }
         assert_eq!(width_at(&textures, far), 128, "level 2, the coarse tier");
-        let mut states = Vec::new();
-        crate::texture_demand::slot_states(&scene, [near, far, 14], &mut states);
         assert_eq!(
-            states
-                .iter()
-                .map(|state| state.map(|s| s.first_level))
-                .collect::<Vec<_>>(),
+            [near, far, 14].map(|handle| first_level_of(&textures, handle)),
             [Some(0), Some(2), None],
-            "the level each slot holds, counted from the full chain"
+            "the level each texture holds, counted from the full chain, as its entry says"
         );
         assert_eq!(
             width_at(&textures, near),
@@ -3800,20 +4153,31 @@ mod shared_upload_tests {
         );
 
         // The far texture comes close: it grows at once, in the same slot.
-        let generation = crate::texture_demand::slot_generation(&scene, far).unwrap();
+        let generation = textures
+            .read()
+            .unwrap()
+            .entry(pulsar_scenedb::gpu::texture_entry::handle_id(far))
+            .unwrap()
+            .generation;
         let rising = crate::texture_demand::submit(
             &scene,
-            &[demand_for(&scene, far, 0), demand_for(&scene, near, 0)],
+            &[demand_for(far, 0), demand_for(near, 0)],
         );
         assert_eq!((rising.applied, rising.queued_grow), (2, 1), "{rising:?}");
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         finish_uploads(&ctx, &textures);
         assert_eq!(width_at(&textures, far), 512, "grown in its own slot");
+        let store = textures.read().unwrap();
+        assert!(store.is_live(far));
         assert_eq!(
-            crate::texture_demand::slot_generation(&scene, far),
-            Some(generation),
-            "the same texture keeps its generation"
+            store
+                .entry(pulsar_scenedb::gpu::texture_entry::handle_id(far))
+                .unwrap()
+                .generation,
+            generation,
+            "the same texture keeps its id and its generation"
         );
+        drop(store);
         assert_eq!(resident_bytes(&textures, &slots), all_full);
     }
 
@@ -3843,7 +4207,7 @@ mod shared_upload_tests {
         let end = std::time::Instant::now() + std::time::Duration::from_millis(600);
         let mut needed = 1;
         while std::time::Instant::now() < end {
-            let report = crate::texture_demand::submit(&scene, &[demand_for(&scene, slot, needed)]);
+            let report = crate::texture_demand::submit(&scene, &[demand_for(slot, needed)]);
             changes += report.queued_grow + report.queued_trim;
             finish_uploads(&ctx, &textures);
             assert_eq!(width_at(&textures, slot), 512, "never let go");
@@ -3857,7 +4221,7 @@ mod shared_upload_tests {
         let mut widths = vec![width_at(&textures, slot)];
         let end = std::time::Instant::now() + std::time::Duration::from_millis(900);
         while std::time::Instant::now() < end {
-            crate::texture_demand::submit(&scene, &[demand_for(&scene, slot, 2)]);
+            crate::texture_demand::submit(&scene, &[demand_for(slot, 2)]);
             finish_uploads(&ctx, &textures);
             let width = width_at(&textures, slot);
             if widths.last() != Some(&width) {
@@ -3895,7 +4259,7 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, slots[0]), 512 >> bias);
 
         // The view needs the finest level, but the budget's floor holds.
-        let report = crate::texture_demand::submit(&scene, &[demand_for(&scene, slots[0], 0)]);
+        let report = crate::texture_demand::submit(&scene, &[demand_for(slots[0], 0)]);
         assert_eq!(
             (report.applied, report.queued_grow, report.busy),
             (1, 0, 0),
@@ -3908,49 +4272,46 @@ mod shared_upload_tests {
             "demand never raises a texture above what the budget allows"
         );
 
-        // A measurement of a slot's earlier texture, a slot nothing is bound at.
-        let generation = crate::texture_demand::slot_generation(&scene, slots[0]).unwrap();
+        // A measurement of an id nobody holds: one never allocated, and the one no
+        // handle names.
         let stale = crate::texture_demand::submit(
             &scene,
             &[
+                DemandEntry { id: 15, needed_mip: 0 },
                 DemandEntry {
-                    slot: slots[0],
-                    generation: generation.wrapping_add(1),
-                    needed_mip: 0,
-                },
-                DemandEntry {
-                    slot: 15,
-                    generation: 1,
+                    id: pulsar_scenedb::gpu::texture_entry::handle_id(
+                        pulsar_scenedb::gpu::texture_entry::NONE_HANDLE,
+                    ),
                     needed_mip: 0,
                 },
             ],
         );
         assert_eq!((stale.applied, stale.ignored_stale), (0, 2), "{stale:?}");
 
-        // A slot given to another texture: the generation tells.
-        let before = crate::texture_demand::slot_generation(&scene, slots[3]).unwrap();
+        // An id released with its asset names nothing, and is not given to another
+        // texture while a measurement of it may still be in flight (the store's
+        // quarantine): a late word of the old texture is never read as the new one's.
+        let released = pulsar_scenedb::gpu::texture_entry::handle_id(slots[3]);
         assert_eq!(shared_textures::release(&scene, bound[3].0), 1);
         bound_registry().lock().unwrap().prune();
-        assert_eq!(
-            crate::texture_demand::slot_generation(&scene, slots[3]),
-            None
-        );
+        assert!(!textures.read().unwrap().is_live(slots[3]), "the handle is stale now");
+        assert!(textures.read().unwrap().texture(slots[3]).is_none());
         let other = images(dir.path(), "demand-other", 1, 512);
         let (id, image) = &other[0];
         let again = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
-        let after = crate::texture_demand::slot_generation(&scene, again).unwrap();
-        if again == slots[3] {
-            assert_ne!(after, before, "the slot holds another texture now");
-            let late = crate::texture_demand::submit(
-                &scene,
-                &[DemandEntry {
-                    slot: again,
-                    generation: before,
-                    needed_mip: 0,
-                }],
-            );
-            assert_eq!((late.applied, late.ignored_stale), (0, 1), "{late:?}");
-        }
+        assert_ne!(
+            pulsar_scenedb::gpu::texture_entry::handle_id(again),
+            released,
+            "the released id waits out its quarantine"
+        );
+        let late = crate::texture_demand::submit(
+            &scene,
+            &[DemandEntry {
+                id: released,
+                needed_mip: 0,
+            }],
+        );
+        assert_eq!((late.applied, late.ignored_stale), (0, 1), "{late:?}");
         set_budget_mb(0);
         crate::texture_detail::set_detail_bias(0);
         finish_uploads(&ctx, &textures);
@@ -4116,6 +4477,145 @@ mod shared_upload_tests {
         assert_eq!(demand.target, 2);
     }
 
+    fn predict(lead_ms: u64, max_levels: u32, hysteresis_pct: u32) -> Predict {
+        Predict {
+            lead_ms,
+            max_levels,
+            hysteresis_pct,
+        }
+    }
+
+    /// Measure `levels` one per `step_ms`, from `from`, as the trend predictor sees them.
+    fn measure(demand: &mut Demand, levels: &[u32], from: u64, step_ms: u64, p: &Predict) -> u64 {
+        let mut now = from;
+        for level in levels {
+            demand.observe_trending(*level, now, p, p.lead_ms);
+            now += step_ms;
+        }
+        now - step_ms
+    }
+
+    #[test]
+    fn a_level_that_falls_a_level_a_second_predicts_two_finer_with_a_two_second_horizon() {
+        let p = predict(2_000, 4, 50);
+        let mut demand = Demand::new(6, 0);
+        let now = measure(&mut demand, &[6, 5, 4, 3], 0, 1_000, &p);
+        assert_eq!(demand.target, 3, "measured");
+        assert_eq!(demand.level(), 1, "3 asked 2 levels ahead");
+        assert!(demand.is_predicted());
+        let _ = now;
+    }
+
+    #[test]
+    fn a_rising_or_flat_level_and_a_flicker_predict_nothing() {
+        let p = predict(2_000, 4, 50);
+        for levels in [[2, 3, 4, 5], [3, 3, 3, 3], [3, 2, 3, 2], [4, 3, 4, 3]] {
+            let mut demand = Demand::new(6, 0);
+            measure(&mut demand, &levels, 0, 300, &p);
+            assert!(!demand.is_predicted(), "{levels:?}");
+            assert_eq!(demand.level(), demand.target, "{levels:?}");
+        }
+        // Fewer than three samples is no trend.
+        let mut demand = Demand::new(6, 0);
+        measure(&mut demand, &[5, 2], 0, 300, &p);
+        assert!(!demand.is_predicted());
+    }
+
+    #[test]
+    fn the_boost_is_clamped_and_the_hysteresis_holds_back_a_slow_trend() {
+        // 3 levels in 600 ms: 5 a second; 500 ms ahead is 2.5 levels: 3, clamped to 2.
+        let mut demand = Demand::new(9, 0);
+        measure(&mut demand, &[8, 7, 6, 5], 0, 200, &predict(500, 2, 50));
+        assert_eq!(demand.target, 5);
+        assert_eq!(demand.level(), 3, "at most 2 finer");
+        // Max 0 levels: never.
+        let mut demand = Demand::new(9, 0);
+        measure(&mut demand, &[8, 7, 6, 5], 0, 200, &predict(500, 0, 50));
+        assert!(!demand.is_predicted());
+        // One level over 2 s, 500 ms ahead: a quarter of a level, under 50 percent.
+        let mut demand = Demand::new(9, 0);
+        measure(&mut demand, &[6, 6, 5], 0, 1_000, &predict(500, 4, 50));
+        assert!(!demand.is_predicted(), "a quarter level is under the hysteresis");
+        // The same trend with no hysteresis predicts.
+        let mut demand = Demand::new(9, 0);
+        measure(&mut demand, &[6, 6, 5], 0, 1_000, &predict(500, 4, 0));
+        assert_eq!(demand.level(), 4);
+        // The floor holds: a measured 1 predicts 0 and no lower.
+        let mut demand = Demand::new(9, 0);
+        measure(&mut demand, &[3, 2, 1, 1], 0, 200, &predict(2_000, 4, 0));
+        assert_eq!(demand.level(), 0);
+    }
+
+    #[test]
+    fn a_prediction_lapses_on_its_own_timer_and_never_renews_the_measured_level() {
+        let p = predict(500, 2, 50);
+        let mut demand = Demand::new(9, 0);
+        let now = measure(&mut demand, &[8, 7, 6, 5], 0, 200, &p);
+        assert!(demand.is_predicted());
+        let (last_met, last_seen) = (demand.last_met, demand.last_seen);
+        assert_eq!((last_met, last_seen), (now, now), "the measurement renewed them");
+        // Half a second later it has lapsed: the measured level is what remains.
+        assert!(!demand.expire_ahead(now + 499, true));
+        assert!(demand.expire_ahead(now + 500, true), "level moved coarser");
+        assert!(!demand.is_predicted());
+        assert_eq!(demand.level(), 5);
+        // A view's entry is ahead of the measured level and is not a sighting.
+        demand.note_ahead(2, now + 600, 500);
+        assert_eq!(demand.level(), 2);
+        assert_eq!((demand.last_met, demand.last_seen), (now, now));
+        // The finest live prediction wins; turning the mode off drops them at once.
+        demand.note_ahead(4, now + 700, 500);
+        assert_eq!(demand.level(), 2);
+        assert!(demand.expire_ahead(now + 700, false));
+        assert_eq!(demand.level(), 5);
+    }
+
+    #[test]
+    fn with_prediction_off_the_demand_is_exactly_the_measured_one() {
+        // The same requests with and without the trend path: only the
+        // prediction's fields differ, and with the mode off they are never set.
+        let mut plain = Demand::new(0, 0);
+        let mut off = Demand::new(0, 0);
+        for (now, want) in [(0, 4), (150, 3), (400, 2), (900, 1), (1_300, 0), (5_000, 3)] {
+            plain.observe(want, now);
+            off.expire_ahead(now, false);
+            off.observe(want, now);
+            assert_eq!(plain, off);
+            assert_eq!(off.level(), off.target);
+        }
+        assert_eq!(off.trend, Trend::default(), "off keeps no history");
+    }
+
+    #[test]
+    fn requests_of_one_moment_merge_into_one_sample_the_finest_winning() {
+        let mut trend = Trend::default();
+        trend.push(5, 0);
+        trend.push(3, 50);
+        trend.push(4, 100);
+        assert_eq!((trend.len, trend.samples[0].level), (1, 3));
+        for step in 1..10 {
+            trend.push(2, step * 300);
+        }
+        assert_eq!(usize::from(trend.len), TREND_SAMPLES, "a fixed ring, never more");
+    }
+
+    #[test]
+    fn the_policy_asks_for_the_trend_in_the_modes_that_use_it() {
+        let mut policy = StreamingPolicy::default();
+        assert_eq!(trend_params(&policy, false), None, "off by default");
+        assert_eq!(trend_params(&policy, true), None);
+        policy.demand_prediction = DemandPrediction::MipTrend;
+        assert_eq!(trend_params(&policy, false), Some(predict(500, 2, 50)));
+        policy.demand_prediction = DemandPrediction::MipTrendAndView;
+        assert!(trend_params(&policy, false).is_some() && trend_params(&policy, true).is_some());
+        policy.demand_prediction = DemandPrediction::CameraView;
+        assert!(trend_params(&policy, false).is_some(), "no view yet: as mip_trend");
+        assert_eq!(trend_params(&policy, true), None, "a view feeds the device: no trend");
+        policy.predict_max_levels = 0;
+        policy.demand_prediction = DemandPrediction::MipTrend;
+        assert_eq!(trend_params(&policy, false), None);
+    }
+
     #[test]
     fn the_feedback_clock_stops_with_the_stream() {
         let start = std::time::Instant::now();
@@ -4183,8 +4683,8 @@ mod shared_upload_tests {
         // level 6 (the coarse tier). Both keep asking for 400 ms (three delays).
         let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
         while std::time::Instant::now() < end {
-            crate::texture_demand::submit(&scene_a, &[demand_for(&scene_a, slot_a, 0)]);
-            crate::texture_demand::submit(&scene_b, &[demand_for(&scene_b, slot_b, 6)]);
+            crate::texture_demand::submit(&scene_a, &[demand_for(slot_a, 0)]);
+            crate::texture_demand::submit(&scene_b, &[demand_for(slot_b, 6)]);
             finish_uploads(&ctx, &textures_a);
             finish_uploads(&ctx, &textures_b);
             assert_eq!(
@@ -4200,7 +4700,7 @@ mod shared_upload_tests {
         let mut widths = vec![width_at(&textures_b, slot_b)];
         let end = std::time::Instant::now() + std::time::Duration::from_millis(900);
         while std::time::Instant::now() < end {
-            crate::texture_demand::submit(&scene_b, &[demand_for(&scene_b, slot_b, 6)]);
+            crate::texture_demand::submit(&scene_b, &[demand_for(slot_b, 6)]);
             reconcile_detail_within(&scene_a, UNLIMITED);
             finish_uploads(&ctx, &textures_a);
             finish_uploads(&ctx, &textures_b);
@@ -4218,9 +4718,9 @@ mod shared_upload_tests {
         );
 
         // The editor comes back needing level 0: the texture grows, in both slots.
-        crate::texture_demand::submit(&scene_a, &[demand_for(&scene_a, slot_a, 0)]);
+        crate::texture_demand::submit(&scene_a, &[demand_for(slot_a, 0)]);
         for _ in 0..3 {
-            crate::texture_demand::submit(&scene_b, &[demand_for(&scene_b, slot_b, 6)]);
+            crate::texture_demand::submit(&scene_b, &[demand_for(slot_b, 6)]);
             reconcile_detail_within(&scene_a, UNLIMITED);
             finish_uploads(&ctx, &textures_a);
             finish_uploads(&ctx, &textures_b);
@@ -4253,7 +4753,7 @@ mod shared_upload_tests {
 
         // One measurement says level 6 is enough; then the stream stops (a
         // hidden viewport): nothing is submitted, though frames keep running.
-        crate::texture_demand::submit(&scene, &[demand_for(&scene, slot, 6)]);
+        crate::texture_demand::submit(&scene, &[demand_for(slot, 6)]);
         let end = std::time::Instant::now() + std::time::Duration::from_millis(800);
         while std::time::Instant::now() < end {
             reconcile_detail(&scene);
@@ -4394,7 +4894,7 @@ mod shared_upload_tests {
             .map(|(id, image)| resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap())
             .collect();
         finish_uploads(&ctx, &textures);
-        crate::texture_demand::submit(&scene, &[demand_for(&scene, slots[0], 1)]);
+        crate::texture_demand::submit(&scene, &[demand_for(slots[0], 1)]);
         let snapshot = crate::texture_report::snapshot();
         let of = |id: AssetId| {
             snapshot
@@ -4435,9 +4935,10 @@ mod shared_upload_tests {
         let over = images(dir.path(), "slots-over", 2, 8);
         let (scene, textures) = scene(&ctx);
         for (index, (id, image)) in fill.iter().enumerate() {
+            // Handles count from id 1 (id 0 is the fallback) at generation 0.
             assert_eq!(
                 resident_slot(*id, 1, image, TextureUse::Color, &scene),
-                Ok(index as u32)
+                Ok(pulsar_scenedb::gpu::texture_entry::pack_handle(index as u32 + 1, 0))
             );
         }
         let use_ = slot_use_of(&textures);
@@ -4468,6 +4969,7 @@ mod shared_upload_tests {
             "{findings:?}"
         );
         assert!(findings.iter().all(|f| f.metric.as_deref() == Some("16 / 16 slots")));
+        assert!(findings.iter().all(|f| f.detail.contains("16 texture ids are held")));
 
         // A slot comes back (an asset is unloaded) and the image binds: it is
         // no longer one that went without.
@@ -4573,6 +5075,93 @@ mod shared_upload_tests {
         }
     }
 
+    /// The Demanded row of `id`, when the registry has one.
+    fn demanded_of(id: AssetId) -> Option<crate::texture_report::Demanded> {
+        demands().into_iter().find(|((asset, _), _)| *asset == id).map(|(_, seen)| seen)
+    }
+
+    #[test]
+    fn predicted_demand_follows_the_dropdown_live_and_is_marked_as_predicted() {
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let _timers = FastTimers::new(120);
+        let dir = tempfile::tempdir().unwrap();
+        let bound = images(dir.path(), "predict-live", 2, 1024);
+        let (scene, textures) = scene(&ctx);
+        set_budget_mb(0);
+        crate::texture_detail::set_detail_bias(0);
+        let _margin = Setting::set("texture_demand_margin_levels", 0_i64);
+        let _off = Setting::set("texture_demand_prediction", "off");
+        let _lead = Setting::set("texture_demand_predict_lead_ms", 1_000_i64);
+        let slots: Vec<u32> = bound
+            .iter()
+            .map(|(id, image)| {
+                resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap()
+            })
+            .collect();
+        finish_uploads(&ctx, &textures);
+        let (held, other) = (slots[0], slots[1]);
+        // Both textures settle at their coarse tier (level 3, 128 texels).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while (width_at(&textures, held) != 128 || width_at(&textures, other) != 128)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            crate::texture_demand::submit(
+                &scene,
+                &[demand_for(held, 3), demand_for(other, 3)],
+            );
+            finish_uploads(&ctx, &textures);
+        }
+        assert_eq!(width_at(&textures, other), 128);
+        // A view that comes closer: levels 3, 3, 2, a request every 250 ms.
+        let approach = |slot: u32| {
+            for needed in [3_u8, 3, 2] {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                crate::texture_demand::submit(&scene, &[demand_for(slot, needed)]);
+            }
+        };
+
+        // Off (the default): exactly the measured level.
+        approach(other);
+        let seen = demanded_of(bound[1].0).expect("a demand");
+        assert_eq!((seen.level, seen.predicted), (2, false), "off asks for what was measured");
+
+        // The dropdown changed live: the same approach is predicted, two levels
+        // finer (the boost clamp), and marked.
+        let mode = Setting::set("texture_demand_prediction", "mip_trend");
+        assert!(crate::texture_policy::changed(), "the idle check sees the change");
+        approach(held);
+        let seen = demanded_of(bound[0].0).expect("a demand");
+        assert_eq!((seen.level, seen.predicted), (0, true), "measured 2, predicted 0");
+
+        // A view mode with no extrapolated view behaves as the trend.
+        let view = Setting::set("texture_demand_prediction", "mip_trend_and_view");
+        let _ = crate::texture_policy::current();
+        approach(other);
+        assert!(demanded_of(bound[1].0).expect("a demand").predicted, "as mip_trend");
+        drop(view);
+
+        // Back to off: the prediction is dropped by the next timer check, the
+        // measured level stays.
+        drop(mode);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while bound.iter().any(|(id, _)| demanded_of(*id).is_some_and(|seen| seen.predicted))
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            crate::texture_demand::delivered(&scene);
+            reconcile_detail(&scene);
+        }
+        let seen = demanded_of(bound[0].0).expect("a demand");
+        assert!(!seen.predicted && seen.level >= 2, "off again: at most the measured level (it may have timed out coarser): {seen:?}");
+    }
+
     #[test]
     fn a_change_of_a_setting_reaches_a_finished_store_and_the_idle_frame_reads_no_database() {
         let _detail = crate::texture_detail::TEST_LOCK
@@ -4600,7 +5189,7 @@ mod shared_upload_tests {
         let (held, other) = (slots[0], slots[1]);
         // Level 2 is measured: with no margin the texture ends at level 2, which
         // is its 128 texel coarse tier (a margin of 1 would hold level 1: 256).
-        let named = |scene: &GpuMirrorHandle| [demand_for(scene, held, 2), demand_for(scene, other, 0)];
+        let named = |_scene: &GpuMirrorHandle| [demand_for(held, 2), demand_for(other, 0)];
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while width_at(&textures, held) == 512 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
@@ -4766,10 +5355,10 @@ mod shared_upload_tests {
         // Every view names every texture once; then only texture 0 and the data
         // variant of texture 2 are named.
         let mut all: Vec<DemandEntry> =
-            slots.iter().map(|&slot| demand_for(&scene, slot, 0)).collect();
-        all.push(demand_for(&scene, data_slot, 0));
+            slots.iter().map(|&slot| demand_for(slot, 0)).collect();
+        all.push(demand_for(data_slot, 0));
         crate::texture_demand::submit(&scene, &all);
-        let seen = [demand_for(&scene, slots[0], 0), demand_for(&scene, data_slot, 0)];
+        let seen = [demand_for(slots[0], 0), demand_for(data_slot, 0)];
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while resident(slots[1]) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -4784,29 +5373,30 @@ mod shared_upload_tests {
             !resident(slots[2]),
             "the colour variant of the same image nobody names is judged on its own"
         );
-        assert_eq!(
-            textures.read().unwrap().slot_count(),
-            13,
-            "the slots are kept: rows read the fallback, no other texture takes the id"
-        );
-        // What the slot reports to the measurement: not resident, and the level
-        // it comes back at is the last one it had (the coarse floor), not 0.
-        let mut states = Vec::new();
-        crate::texture_demand::slot_states(&scene, [slots[1], slots[0]], &mut states);
-        let gone = states[0].expect("the slot is still a known texture");
-        assert!(!gone.resident && gone.first_level >= 2, "{gone:?}");
-        assert!(states[1].unwrap().resident);
+        {
+            // The ids are kept (rows holding the handles read the fallback, and no other
+            // texture takes them), the physical slots are not: only the two textures a view
+            // names are bound, so eleven slots are free for other textures.
+            let store = textures.read().unwrap();
+            assert_eq!(store.ids_in_use(), 13, "every texture keeps its id");
+            assert_eq!(store.slots_in_use(), 2, "eviction gives the physical slots back");
+            assert_eq!(store.physical_free(), store.slot_capacity() - 2);
+            let gone = store.entry(pulsar_scenedb::gpu::texture_entry::handle_id(slots[1])).unwrap();
+            assert_eq!(gone.physical, 0, "an evicted texture is bound nowhere: it reads the fallback");
+            assert!(store.is_live(slots[1]), "and its handle is still its own");
+        }
+        // The level it comes back at is the last one it had (the coarse floor), not 0.
+        let gone_level = bound_level(&textures, slots[1]).expect("the residency still knows the texture");
+        assert!(gone_level >= 2, "{gone_level}");
+        let id = pulsar_scenedb::gpu::texture_entry::handle_id(slots[1]);
+        let generation = textures.read().unwrap().entry(id).unwrap().generation;
 
-        // A view still names it (the measurement of a slot that shows the
-        // fallback says only that): it binds again in its own slot at the level
-        // it had, and does not grow and shrink while the views keep naming it.
-        let generation = crate::texture_demand::slot_generation(&scene, slots[1]);
-        let last_width = 512 >> gone.first_level;
-        let named = [DemandEntry {
-            slot: slots[1],
-            generation: generation.unwrap(),
-            needed_mip: u8::MAX,
-        }];
+        // A view still names it (the measurement of an id that shows the fallback says
+        // only that, and it arrives by id, though the texture holds no physical slot): it
+        // binds again under the same handle at the level it had, and does not grow and
+        // shrink while the views keep naming it.
+        let last_width = 512 >> gone_level;
+        let named = [demand_for(slots[1], u8::MAX)];
         crate::texture_demand::submit(&scene, &named);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while !resident(slots[1]) && std::time::Instant::now() < deadline {
@@ -4826,8 +5416,17 @@ mod shared_upload_tests {
             assert_eq!(width_at(&textures, slots[1]), last_width, "no restaging loop");
         }
         assert_eq!(changes, 0, "no grow and no trim once it is back");
-        assert_eq!(crate::texture_demand::slot_generation(&scene, slots[1]), generation);
-        assert_eq!(textures.read().unwrap().slot_count(), 13);
+        let store = textures.read().unwrap();
+        let back = store.entry(id).unwrap();
+        assert_eq!(back.generation, generation, "the same texture, the same handle: no row was touched");
+        assert_ne!(back.physical, 0, "bound again, in a physical slot of the table");
+        assert!(
+            store.texture_at(back.physical).is_some_and(|bound| Some(bound) == store.texture(slots[1])),
+            "the physical slot holds the texture the handle names"
+        );
+        assert_eq!(store.ids_in_use(), 13);
+        assert_eq!(store.slots_in_use(), 3);
+        drop(store);
         set_budget_mb(0);
         crate::texture_detail::set_detail_bias(0);
     }
@@ -4844,6 +5443,7 @@ mod shared_upload_tests {
                 min_resident_mip_size: 64,
                 mip_bias: 0,
                 coarse_size: 0,
+                normal_format: crate::cooked_texture::NormalFormat::Bc7,
             }; 4],
         }
     }
@@ -4866,7 +5466,7 @@ mod shared_upload_tests {
         let (scene, textures) = scene_with(&ctx, 8);
         set_budget_mb(0);
         crate::texture_detail::set_detail_bias(0);
-        crate::texture_groups::take_stale_sources();
+        let cursor = crate::texture_groups::StaleCursor::new();
 
         // The first component wants it as data: the data group's size (2048 here).
         needed_texture(&source, TextureUse::Data);
@@ -4895,7 +5495,7 @@ mod shared_upload_tests {
         // host to load again (the claim reaches it on the next pump).
         reconcile_detail_within(&scene, UNLIMITED);
         assert!(
-            crate::texture_groups::take_stale_sources().contains(&source),
+            cursor.read(usize::MAX).contains(&source),
             "a texture loaded at another size than its groups now ask for is reported"
         );
 
@@ -4919,6 +5519,48 @@ mod shared_upload_tests {
         crate::texture_detail::set_detail_bias(0);
     }
 
+    #[test]
+    fn a_released_claim_lets_the_size_fall_back_and_the_last_owner_decides() {
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let source = "/claims_test/pic.png";
+        let plain = texture_source_values(source);
+        claim_texture_group(1, source, TextureUse::Color, "tests_unlimited");
+        assert_eq!(texture_source_values(source).max_size, 0);
+        // Claiming again, or by a second owner, is free and changes nothing.
+        let owners = || -> Vec<u64> {
+            claimed_groups()
+                .lock()
+                .unwrap()
+                .get(source)
+                .map(|claims| claims.iter().flat_map(|claim| claim.owners.clone()).collect())
+                .unwrap_or_default()
+        };
+        claim_texture_group(1, source, TextureUse::Color, "tests_unlimited");
+        claim_texture_group(2, source, TextureUse::Color, "tests_unlimited");
+        assert_eq!(owners(), [1, 2], "one group, two owners, once each");
+        // Releasing what nobody holds is free too.
+        release_texture_claim(9, source, "tests_unlimited");
+        release_texture_claim(1, source, "no_such_group");
+        assert_eq!(owners(), [1, 2]);
+        // One owner left: the group stays. The last one goes: the size falls back.
+        release_texture_claim(1, source, "tests_unlimited");
+        assert_eq!(owners(), [2]);
+        assert_eq!(texture_source_values(source).max_size, 0);
+        release_texture_claim(2, source, "tests_unlimited");
+        assert_eq!(texture_source_values(source), plain);
+        assert!(owners().is_empty());
+        // A component that goes away gives back everything it claimed; a
+        // permanent claim (no owner) outlives it.
+        let other = "/claims_test/other.png";
+        claim_texture_group(5, source, TextureUse::Color, "tests_unlimited");
+        claim_texture_group(5, other, TextureUse::Color, "tests_unlimited");
+        needed_texture_in_group(other, TextureUse::Color, "tests_unlimited");
+        release_texture_claims(5);
+        assert_eq!(texture_source_values(source), plain);
+        assert_eq!(texture_source_values(other).max_size, 0, "the permanent claim stays");
+    }
     // --- Texture groups: the floor and the bias of a group ---------------------
 
     /// Decode `path` as the group `values` say, as a loader does.
@@ -4939,6 +5581,7 @@ mod shared_upload_tests {
             min_resident_mip_size: floor,
             mip_bias: bias,
             coarse_size: 128,
+            normal_format: Default::default(),
         }
     }
 
@@ -4965,6 +5608,20 @@ mod shared_upload_tests {
         crate::texture_detail::set_detail_bias(0);
 
         // Two textures in two groups: the floor is 256 texels for one, 64 for the other.
+        // These values are the test's own, not the registry's, and `refresh_group_values`
+        // rereads every bound entry's values from the registry whenever the groups'
+        // generation moved since it last ran (process-wide state). The first read of the
+        // settings, the policy watch and the device tier (`note_device`, which the first bind
+        // of a process notes) move that generation too, so in a process that has not done
+        // those yet (this test run alone) the first reconcile replaced the test's floor of
+        // 64 with the default group's 128; after any other test had bound a texture it did
+        // not. Doing them and applying the generation now, with nothing bound, makes the
+        // test the same in either order.
+        let device = scene.store().device_arc();
+        let _ = crate::texture_policy::current();
+        crate::texture_groups::note_device(device.features(), &device.limits());
+        let _ = texture_source_values("settings-and-overrides-are-read");
+        refresh_group_values();
         let high_floor = decode_in_group(&save("floor-high.png"), group(0, 256, 0));
         let low_floor = decode_in_group(&save("floor-low.png"), group(0, 64, 0));
         let (id_a, id_b) = (
@@ -4977,7 +5634,7 @@ mod shared_upload_tests {
         assert_eq!((width_at(&textures, slot_a), width_at(&textures, slot_b)), (512, 512));
 
         // Both are far away (level 6 measured): demand drops each to its floor.
-        let entries = [demand_for(&scene, slot_a, 6), demand_for(&scene, slot_b, 6)];
+        let entries = [demand_for(slot_a, 6), demand_for(slot_b, 6)];
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while width_at(&textures, slot_b) > 64 && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(15));
@@ -5042,6 +5699,7 @@ mod shared_upload_tests {
                 min_resident_mip_size: 512,
                 mip_bias: 3,
                 coarse_size: 32,
+                normal_format: Default::default(),
             },
         );
         assert_eq!((other.width, other.height), (256, 128));

@@ -125,7 +125,7 @@ The project settings page of texture groups and presets (`helio_component::textu
 registers it with the engine's origin, so it is a top-level page, not a plugin's). `preset` is
 auto (by device tier), low, medium, high, ultra or custom; each registered group (`color`, `normal`,
 `data`, and any a plugin registers with `TextureGroupRegistration`) has four keys, `<group>_max_size`,
-`_min_resident_mip_size`, `_mip_bias`, `_coarse_size`. They are editable only while the preset is Custom: a
+`_min_resident_mip_size`, `_mip_bias`, `_coarse_size`, and a fifth, `<group>_normal_format` (`bc7`, the default, or `bc5`: the compressed format that group's normal maps are cooked in, `helio_component::cooked_texture::NormalFormat`), which applies under every preset (it is a format choice, not a quality level) and is not tagged Custom-only. The four sizes are editable only while the preset is Custom: a
 setting tagged `enabled_when:preset=custom` (`pulsar_settings::project::ENABLED_WHEN_PREFIX`) is shown as
 text by the window otherwise (it shows the value the project wrote for Custom, not the active preset's:
 the window cannot show a derived value; the preset's description lists each preset's numbers). `-1` in a
@@ -162,7 +162,7 @@ listener sets one atomic). The per-frame idle check of `texture_assets::reconcil
 generation, so every store looks at its bound textures again and a setting applies within a frame to
 textures already bound. `texture_policy::database_reads()` counts the reads (a test asserts 20 000
 idle frames make none). A setting's switch greys its dependants with `enabled_when:<key>=true` (the
-window shows the value as text meanwhile; search still finds them).
+window shows the value as text meanwhile; search still finds them). A dependant of a dropdown lists the values that enable it joined by `|` (`enabled_when:texture_demand_prediction=mip_trend|camera_view`; `pulsar_settings::project::enabled_by_siblings`).
 
 ### `project.streaming` (engine-owned; pages Textures, Asset Loading, Caches, Texture Demand, Texture Eviction, Texture Slots, Texture Advanced)
 
@@ -173,6 +173,10 @@ window shows the value as text meanwhile; search still finds them).
 | `texture_upload_budget_kb`, `texture_upload_budget_ms` | 4096, 1 | 0 to 262144, 0 to 50 | reconcile's upload backlog limit, `engine_backend::scene::frame_upload_budget` | live |
 | `texture_demand_enabled` | true | switch | `submit_demand`, `feedback_delivered`, `reconcile_detail_within` (clears demands and revives vacated textures when it turns off), `scan_demand` | live. Off = the budget's bias decides alone, phase 1 behaviour |
 | `texture_demand_margin_levels` | 1 | 0 to 8 | `texture_assets::demand_want` | live (next measurement) |
+| `texture_demand_prediction` | `off` | dropdown: `off`, `mip_trend`, `mip_trend_and_view`, `camera_view` | `texture_assets::trend_params` (`submit_entries`, `scan_demand`), `texture_demand::submit_predicted` | live. `off` = exactly the measured level (the saved project with no key). `mip_trend` extrapolates each texture's measured level; the two view modes also take an extrapolated feedback view's entries and act as `mip_trend` (one log line) until the renderer feeds the view |
+| `texture_demand_predict_lead_ms` | 500 | 100 to 4000 | `Predict` -> `Trend::extra`; the lifetime of a prediction (at most the shrink delay) | live; greyed (`enabled_when:texture_demand_prediction=mip_trend\|mip_trend_and_view\|camera_view`) while the mode is `off` |
+| `texture_demand_predict_max_levels` | 2 | 0 to 4 (0 = no prediction) | `Trend::extra` clamp | live; greyed with the mode `off` |
+| `texture_demand_predict_hysteresis_pct` | 50 | 0 to 400 (hundredths of a level) | `Trend::extra`: the extrapolated drop that must be reached | live; greyed with the mode `off` |
 | `texture_demand_shrink_delay_ms` | 4000 | 0 to 3 600 000 | `demand_timing` -> `Demand::expire` | live |
 | `texture_demand_scan_interval_ms` | 500 | 10 to 60 000 | `demand_timing` -> `scan_demand` | live |
 | `texture_feedback_max_step_ms` | 500 | 1 to 60 000 | `FeedbackClock::tick` | live |
@@ -193,9 +197,36 @@ window shows the value as text meanwhile; search still finds them).
 Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation
 factor with no effect a person can see), the Memory Explorer's give-up time for a refresh task (a fail
 safe), its row height (layout), and `BIAS_CEILING` of 15 (the length of a 16K chain, so no setting can
-ask for more levels than a texture has). The readback ring depth of `engine_backend` (`DEMAND_RING`, 3)
-and the settings of the GPU feedback pass itself belong to the materials plugin and are specified in
-`TEXTURE_STREAMING_PLAN.md`, "Feedback pass settings (spec for the materials plugin)".
+ask for more levels than a texture has). The GPU feedback pass's own settings are the materials plugin's
+(`texture_feedback`, below); the host's `DEMAND_RING` is the default of one of them.
+
+### `project.texture_feedback` (the materials plugin)
+
+The settings of the GPU texture feedback pass (`plugins/vendor/materials`, `.agents/TEXTURE_STREAMING_PLAN.md`,
+"Texture feedback pass"). A `helio_settings::Group` (`helio_pass_materials::TEXTURE_FEEDBACK_SETTINGS`,
+registered by the plugin root with `SettingsGroupRegistration`, so the Project Settings window lists it under
+the plugin and a key marked rebuild rebuilds the graph while a live one does not), read as three typed values:
+`FeedbackLayout` (what the graph is built with, `helio_mats::FeedbackLayout`, put in the renderer config by the
+root's `configure_renderer` and read by every kind's feedback node with `BuildEnv::setting`),
+`FeedbackConfig` (the live values, `helio_mats::FeedbackConfig`, handed to the table through
+`TextureDemandPort::set_config` by the host part, which holds a `pulsar_settings::project::Watch` on the owner:
+one atomic load a frame, a read of the database only after a change) and the host's ring depth. Each default is the
+constant the pass was built with (`helio_mats::feedback::{DECIMATE, PERIOD, DEPTH_EPSILON, DEPTH_SLOPE_SCALE}`,
+`engine_backend::scene::texture_demand_feedback::DEMAND_RING`); tests assert the numbers, that every key changes
+exactly the reader it names, and which keys rebuild.
+
+| Key | Default | Range | Read by | Applies |
+|---|---|---|---|---|
+| `enabled` | true | switch | `texture_feedback_layout`: the kinds' nodes register no feedback pass, the table never runs one (no measurement, nothing submitted, every texture stays at the level the budget gives it) | rebuilds the graph |
+| `resolution_divisor` | 4 | 1, 2, 4, 8, 16 | `texture_feedback_layout`: the pass's viewport, `TextureFeedbackParams::decimate`, the pipelines' `TEXTURE_DEMAND_FOOTPRINT = 1/divisor` | rebuilds the graph |
+| `period_frames` | 1 | 1 to 64 | `FeedbackClock::advance` (the table counts its own renders; see "the clock" in `feedback.rs`) | live |
+| `sample_pattern` | `bayer` | `bayer`, `raster` | `feedback::origin`: which texel of each block a run samples | live |
+| `depth_epsilon` | 1e-5 | 1e-7 to 1e-3 | `TextureFeedbackParams`, read by `texture_feedback_visible`: relative tolerance of "the same surface" | live (a uniform) |
+| `depth_slope_scale` | 0.5 | 0 to 4 | the same: the share of the visible surface's own depth change across a pixel the guard allows | live (a uniform) |
+| `readback_ring_depth` | 3 | 1 to 16 | the host part: `TextureDemandFeedback::with_ring_depth` (a new ring when it changes; the copies in flight in the old one are dropped) | live |
+
+A kind that has not adopted `FeedbackLayout` draws at the default divisor and logs an error once when the
+settings ask for another (`feedback::note_drawn`): see the plan's Issues log (H-1).
 
 ### `project.texture_quality`
 

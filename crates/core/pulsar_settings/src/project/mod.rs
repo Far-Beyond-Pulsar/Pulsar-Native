@@ -89,7 +89,8 @@ pub fn owner_origin(owner: &str) -> Option<&'static str> {
 
 /// A tag on a setting that makes its control editable only while a sibling
 /// setting of the same owner has a value: `enabled_when:<key>=<value>`
-/// (`enabled_when:preset=custom`). The settings window shows the value as text
+/// (`enabled_when:preset=custom`); several values joined by `|` are alternatives
+/// (`enabled_when:mode=a|b`). The settings window shows the value as text
 /// otherwise. A setting with no such tag is always editable.
 pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
 
@@ -101,7 +102,7 @@ pub fn enabled_by_siblings(tags: &[String], read: impl Fn(&str) -> Option<String
     tags.iter()
         .filter_map(|tag| tag.strip_prefix(ENABLED_WHEN_PREFIX))
         .filter_map(|condition| condition.split_once('='))
-        .all(|(key, wanted)| read(key).is_none_or(|value| value == wanted))
+        .all(|(key, wanted)| read(key).is_none_or(|value| wanted.split('|').any(|one| one == value)))
 }
 
 #[cfg(test)]
@@ -118,6 +119,16 @@ mod tests {
         assert!(!enabled_by_siblings(&tags, with("high")));
         assert!(enabled_by_siblings(&[], with("high")), "no tag, always editable");
         assert!(enabled_by_siblings(&tags, |_| None), "an unreadable sibling disables nothing");
+    }
+
+    #[test]
+    fn alternatives_joined_by_a_bar_enable_on_any_of_them() {
+        let tags = vec![format!("{ENABLED_WHEN_PREFIX}mode=a|b")];
+        let with = |mode: &'static str| move |key: &str| (key == "mode").then(|| mode.to_string());
+        assert!(enabled_by_siblings(&tags, with("a")));
+        assert!(enabled_by_siblings(&tags, with("b")));
+        assert!(!enabled_by_siblings(&tags, with("c")));
+        assert!(!enabled_by_siblings(&tags, with("a|b")), "the bar is syntax, not part of a value");
     }
 
     #[test]
