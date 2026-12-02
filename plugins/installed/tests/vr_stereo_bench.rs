@@ -461,9 +461,14 @@ fn analyse(recording: &Recording, stream: &str, stats: &mut Stats) {
         }
         let ms = covered(&mut spans);
         block.push(ms);
-        stats.cpu.push(found.frames[*frame].duration_ns as f64 / 1.0e6);
+        stats
+            .cpu
+            .push(found.frames[*frame].duration_ns as f64 / 1.0e6);
     }
-    assert!(!block.is_empty(), "{stream}: no frame with both eyes' passes");
+    assert!(
+        !block.is_empty(),
+        "{stream}: no frame with both eyes' passes"
+    );
     for wanted in REQUIRED_PASSES {
         assert!(
             stats.passes.keys().any(|name| name.starts_with(wanted)),
@@ -528,15 +533,13 @@ fn stereo_cost_of_a_real_level() {
     let Some(project) = std::env::var_os("PULSAR_BENCH_PROJECT").map(PathBuf::from) else {
         panic!("set PULSAR_BENCH_PROJECT to a project folder");
     };
-    let level_filter = std::env::var("RUST_LOG").map_or(tracing::Level::WARN, |v| {
-        v.parse().expect("a log level")
-    });
+    let level_filter =
+        std::env::var("RUST_LOG").map_or(tracing::Level::WARN, |v| v.parse().expect("a log level"));
     let _ = tracing_subscriber::fmt()
         .with_max_level(level_filter)
         .try_init();
-    let level = project.join(
-        std::env::var("PULSAR_BENCH_LEVEL").unwrap_or_else(|_| "scene/zeroday.level".into()),
-    );
+    let level = project
+        .join(std::env::var("PULSAR_BENCH_LEVEL").unwrap_or_else(|_| "scene/zeroday.level".into()));
     let configs = parse_configs(
         &std::env::var("PULSAR_BENCH_CONFIGS").unwrap_or_else(|_| "base|base_again".into()),
     );
@@ -571,10 +574,11 @@ fn stereo_cost_of_a_real_level() {
     let scene: SharedScene = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
     let extras =
         RuntimeLevel::load_into(&level, &mut scene.write().world).expect("the level loads");
-    let (origin, yaw) = extras.editor_camera.map_or(
-        (DVec3::new(8.0, 1.7, 12.0), -0.5),
-        |c| (DVec3::from_array(c.position), c.yaw),
-    );
+    let (origin, yaw) = extras
+        .editor_camera
+        .map_or((DVec3::new(8.0, 1.7, 12.0), -0.5), |c| {
+            (DVec3::from_array(c.position), c.yaw)
+        });
     println!("head at {origin:?}, yaw {yaw}");
 
     let targets: [wgpu::Texture; 2] = std::array::from_fn(|_| {

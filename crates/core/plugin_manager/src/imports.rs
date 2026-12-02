@@ -16,7 +16,12 @@ use std::path::Path;
 /// The names of the libraries `pe` imports (a Portable Executable image), or `None` when it is
 /// not one this reads.
 pub fn imported_libraries(pe: &[u8]) -> Option<Vec<String>> {
-    Some(import_slots(pe)?.into_iter().map(|(name, _)| name).collect())
+    Some(
+        import_slots(pe)?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect(),
+    )
 }
 
 /// The parts of a Portable Executable image this reads: where its sections are and its data
@@ -42,7 +47,13 @@ impl<'a> Image<'a> {
         if bytes.get(..2)? != b"MZ" {
             return None;
         }
-        let mut image = Image { bytes, sections: 0, table: 0, directories: 0, wide: true };
+        let mut image = Image {
+            bytes,
+            sections: 0,
+            table: 0,
+            directories: 0,
+            wide: true,
+        };
         let header = image.u32_at(0x3c)?;
         if bytes.get(header..header + 4)? != b"PE\0\0" {
             return None;
@@ -65,7 +76,10 @@ impl<'a> Image<'a> {
 
     /// The RVA and size of data directory `index` (0 exports, 1 imports).
     fn directory(&self, index: usize) -> Option<(usize, usize)> {
-        Some((self.u32_at(self.directories + index * 8)?, self.u32_at(self.directories + index * 8 + 4)?))
+        Some((
+            self.u32_at(self.directories + index * 8)?,
+            self.u32_at(self.directories + index * 8 + 4)?,
+        ))
     }
 
     fn offset(&self, rva: usize) -> Option<usize> {
@@ -216,7 +230,10 @@ pub fn diagnose(bytes: &[u8], places: &[std::path::PathBuf]) -> (Vec<String>, Ve
         return (absent, stale);
     };
     for library in libraries {
-        let found = places.iter().map(|dir| dir.join(&library.name)).find(|file| file.is_file());
+        let found = places
+            .iter()
+            .map(|dir| dir.join(&library.name))
+            .find(|file| file.is_file());
         let Some(file) = found else {
             if !is_system_library(&library.name) {
                 absent.push(library.name);
@@ -229,7 +246,11 @@ pub fn diagnose(bytes: &[u8], places: &[std::path::PathBuf]) -> (Vec<String>, Ve
         let Some(exports) = std::fs::read(&file).ok().and_then(|b| exported_names(&b)) else {
             continue;
         };
-        let missing: Vec<&String> = library.symbols.iter().filter(|s| !exports.contains(*s)).collect();
+        let missing: Vec<&String> = library
+            .symbols
+            .iter()
+            .filter(|s| !exports.contains(*s))
+            .collect();
         if !missing.is_empty() {
             stale.push(MissingSymbols {
                 library: library.name.clone(),
@@ -253,9 +274,16 @@ pub fn explain(path: &Path, os_message: &str) -> String {
 pub fn explain_load(original: &Path, loaded: &Path, os_message: &str) -> String {
     let mut places: Vec<std::path::PathBuf> = Vec::new();
     places.extend(original.parent().map(Path::to_path_buf));
-    places.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)));
+    places.extend(
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+    );
     let bytes = std::fs::read(loaded).ok();
-    let (absent, stale) = bytes.as_deref().map(|b| diagnose(b, &places)).unwrap_or_default();
+    let (absent, stale) = bytes
+        .as_deref()
+        .map(|b| diagnose(b, &places))
+        .unwrap_or_default();
     explain_with(original, loaded, os_message, &absent, &stale)
 }
 
@@ -266,7 +294,10 @@ fn explain_with(
     absent: &[String],
     stale: &[MissingSymbols],
 ) -> String {
-    let plugin = original.file_name().map_or_else(|| original.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let plugin = original.file_name().map_or_else(
+        || original.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
     let advice = "The plugin was built against other shared libraries than the ones installed with this engine. Those are rebuilt whenever their code or dependency graph changes, not only when the plugin API does, so plugins and engine must be built together: run `just plugins` (or `cargo run -p plugin_builder -- --release --out <repository root>`: a bare `cargo run -p plugin_builder --release` builds only the tool, which then builds the plugins in debug), then start the editor from the repository root as target/release/pulsar_engine.exe (a plain `cargo run` rebuilds it with another feature set that the plugin libraries no longer match), or reinstall the plugins from the Hub. An editor built with every plugin linked (`just build-linked`, `--features link-plugins`) needs no plugin libraries for the plugins it links, and skips their libraries; only a plugin that exists as a library alone needs rebuilding.";
     let mut out = format!("{os_message}.");
     for library in stale {
@@ -281,7 +312,10 @@ fn explain_with(
         ));
     }
     if !absent.is_empty() {
-        out.push_str(&format!(" The plugin imports {} which is not installed beside the engine.", absent.join(", ")));
+        out.push_str(&format!(
+            " The plugin imports {} which is not installed beside the engine.",
+            absent.join(", ")
+        ));
     }
     if loaded != original {
         out.push_str(&format!(
@@ -306,17 +340,24 @@ fn explain_with(
 
 /// The stem of a hash-named library (`scenedb_api` of `scenedb_api-0123456789abcdef.dll`).
 pub fn hashed_stem(name: &str) -> Option<&str> {
-    let base = name.strip_suffix(".dll").or_else(|| name.strip_suffix(".DLL"))?;
+    let base = name
+        .strip_suffix(".dll")
+        .or_else(|| name.strip_suffix(".DLL"))?;
     let (stem, hash) = base.rsplit_once('-')?;
-    (hash.len() == 16 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) && !stem.is_empty())
-        .then_some(stem)
+    (hash.len() == 16
+        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && !stem.is_empty())
+    .then_some(stem)
 }
 
 /// The stem of a library file name, hashed or not (`scenedb_api` of `scenedb_api.dll` and of
 /// `scenedb_api-0123456789abcdef.dll`), so a plugin built against a hash-named library meets the
 /// stable name the library has now.
 fn library_stem(name: &str) -> Option<&str> {
-    hashed_stem(name).or_else(|| name.strip_suffix(".dll").or_else(|| name.strip_suffix(".DLL")))
+    hashed_stem(name).or_else(|| {
+        name.strip_suffix(".dll")
+            .or_else(|| name.strip_suffix(".DLL"))
+    })
 }
 
 /// One rename the renamer made.
@@ -334,8 +375,13 @@ pub fn rename_hashed_imports(bytes: &[u8], available: &[String]) -> Option<(Vec<
     let mut patched = bytes.to_vec();
     let mut renames = Vec::new();
     for (name, at) in slots {
-        let Some(stem) = hashed_stem(&name) else { continue };
-        if available.iter().any(|have| have.eq_ignore_ascii_case(&name)) {
+        let Some(stem) = hashed_stem(&name) else {
+            continue;
+        };
+        if available
+            .iter()
+            .any(|have| have.eq_ignore_ascii_case(&name))
+        {
             continue;
         }
         let Some(to) = available
@@ -371,7 +417,9 @@ fn host_imports() -> Vec<String> {
 /// is installed beside it (file name, size, modification time): what a renamed copy of a plugin
 /// depends on besides the plugin.
 pub fn host_fingerprint() -> [u8; 32] {
-    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
     libraries_fingerprint(exe_dir.as_deref(), &host_imports())
 }
 
@@ -424,10 +472,17 @@ pub fn compat_copy(path: &Path, bytes: &[u8], cache_dir: &Path) -> Option<Compat
         key.update(rename.to.as_bytes());
     }
     key.update(host_fingerprint());
-    let folder: String = key.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let folder: String = key
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let dir = cache_dir.join(folder);
     let target = dir.join(path.file_name()?);
-    let fresh = std::fs::read(&target).map(|have| have == patched).unwrap_or(false);
+    let fresh = std::fs::read(&target)
+        .map(|have| have == patched)
+        .unwrap_or(false);
     if !fresh {
         std::fs::create_dir_all(&dir).ok()?;
         std::fs::write(&target, &patched).ok()?;
@@ -454,7 +509,9 @@ mod tests {
         let bytes = std::fs::read(exe).unwrap();
         if cfg!(windows) {
             let imports = imported_libraries(&bytes).expect("a PE image");
-            assert!(imports.iter().any(|n| n.eq_ignore_ascii_case("kernel32.dll")));
+            assert!(imports
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case("kernel32.dll")));
         } else {
             assert!(imported_libraries(&bytes).is_none());
         }
@@ -472,7 +529,10 @@ mod renamer_tests {
 
     #[test]
     fn a_hashed_name_has_a_stem() {
-        assert_eq!(hashed_stem("scenedb_api-286559dd0edfd722.dll"), Some("scenedb_api"));
+        assert_eq!(
+            hashed_stem("scenedb_api-286559dd0edfd722.dll"),
+            Some("scenedb_api")
+        );
         assert_eq!(hashed_stem("helio_dylib.dll"), None);
         assert_eq!(hashed_stem("a-b-0123456789abcdef.dll"), Some("a-b"));
         assert_eq!(hashed_stem("x-0123456789abcdeg.dll"), None);
@@ -481,7 +541,10 @@ mod renamer_tests {
     #[test]
     fn an_old_hashed_import_meets_the_stable_name() {
         assert_eq!(library_stem("scenedb_api.dll"), Some("scenedb_api"));
-        assert_eq!(library_stem("scenedb_api-286559dd0edfd722.dll"), Some("scenedb_api"));
+        assert_eq!(
+            library_stem("scenedb_api-286559dd0edfd722.dll"),
+            Some("scenedb_api")
+        );
         assert_ne!(library_stem("helio_dylib.dll"), Some("scenedb_api"));
     }
 }
@@ -567,7 +630,8 @@ mod symbol_tests {
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("pulsar_imports_{name}_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pulsar_imports_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -575,14 +639,22 @@ mod symbol_tests {
 
     #[test]
     fn imports_are_read_by_symbol_and_exports_by_name() {
-        let plugin = fake_pe(&[], &[("helio_dylib.dll", &["alpha", "beta"]), ("kernel32.dll", &["Sleep"])]);
+        let plugin = fake_pe(
+            &[],
+            &[
+                ("helio_dylib.dll", &["alpha", "beta"]),
+                ("kernel32.dll", &["Sleep"]),
+            ],
+        );
         let libs = imported_symbols(&plugin).unwrap();
         assert_eq!(libs.len(), 2);
         assert_eq!(libs[0].name, "helio_dylib.dll");
         assert_eq!(libs[0].symbols, ["alpha", "beta"]);
         let library = fake_pe(&["alpha", "gamma"], &[]);
         let exports = exported_names(&library).unwrap();
-        assert!(exports.contains("alpha") && exports.contains("gamma") && !exports.contains("beta"));
+        assert!(
+            exports.contains("alpha") && exports.contains("gamma") && !exports.contains("beta")
+        );
         assert!(exported_names(&fake_pe(&[], &[])).unwrap().is_empty());
         assert!(exported_names(b"not an image").is_none());
     }
@@ -591,7 +663,13 @@ mod symbol_tests {
     fn a_symbol_the_installed_library_no_longer_exports_is_named() {
         let dir = scratch("missing");
         std::fs::write(dir.join("helio_dylib.dll"), fake_pe(&["alpha"], &[])).unwrap();
-        let plugin = fake_pe(&[], &[("helio_dylib.dll", &["alpha", "beta", "gamma"]), ("gone_dylib.dll", &["x"])]);
+        let plugin = fake_pe(
+            &[],
+            &[
+                ("helio_dylib.dll", &["alpha", "beta", "gamma"]),
+                ("gone_dylib.dll", &["x"]),
+            ],
+        );
         let (absent, stale) = diagnose(&plugin, &[dir.clone()]);
         assert_eq!(absent, ["gone_dylib.dll"]);
         assert_eq!(stale.len(), 1);
@@ -615,7 +693,13 @@ mod symbol_tests {
 
     #[test]
     fn a_renamed_copy_is_named_in_the_message() {
-        let text = explain_with(Path::new("a/p.dll"), Path::new("cache/ab/p.dll"), "failed", &[], &[]);
+        let text = explain_with(
+            Path::new("a/p.dll"),
+            Path::new("cache/ab/p.dll"),
+            "failed",
+            &[],
+            &[],
+        );
         assert!(text.contains("renamed copy"), "{text}");
     }
 
@@ -627,7 +711,11 @@ mod symbol_tests {
         let first = libraries_fingerprint(Some(&dir), &names);
         assert_eq!(first, libraries_fingerprint(Some(&dir), &names));
         std::fs::write(dir.join("helio_dylib.dll"), b"longer than one").unwrap();
-        assert_ne!(first, libraries_fingerprint(Some(&dir), &names), "size changed");
+        assert_ne!(
+            first,
+            libraries_fingerprint(Some(&dir), &names),
+            "size changed"
+        );
         let other = vec!["helio_dylib.dll".to_string(), "ui_dylib.dll".to_string()];
         assert_ne!(
             libraries_fingerprint(Some(&dir), &names),
@@ -649,12 +737,16 @@ mod installed_check {
     #[test]
     #[ignore = "reads an installed engine and plugins: set PULSAR_PLUGIN_DIR and PULSAR_ENGINE_DIR"]
     fn installed_plugins_resolve_their_imports() {
-        let (Some(plugins), Some(engine)) =
-            (std::env::var_os("PULSAR_PLUGIN_DIR"), std::env::var_os("PULSAR_ENGINE_DIR"))
-        else {
+        let (Some(plugins), Some(engine)) = (
+            std::env::var_os("PULSAR_PLUGIN_DIR"),
+            std::env::var_os("PULSAR_ENGINE_DIR"),
+        ) else {
             panic!("set PULSAR_PLUGIN_DIR and PULSAR_ENGINE_DIR");
         };
-        let places = vec![std::path::PathBuf::from(&plugins), std::path::PathBuf::from(&engine)];
+        let places = vec![
+            std::path::PathBuf::from(&plugins),
+            std::path::PathBuf::from(&engine),
+        ];
         let (mut checked, mut broken) = (0, Vec::new());
         for entry in std::fs::read_dir(&plugins).unwrap().flatten() {
             let path = entry.path();
@@ -669,6 +761,11 @@ mod installed_check {
             }
         }
         println!("{checked} plugin libraries checked");
-        assert!(broken.is_empty(), "{} of {checked} do not resolve:\n{}", broken.len(), broken.join("\n"));
+        assert!(
+            broken.is_empty(),
+            "{} of {checked} do not resolve:\n{}",
+            broken.len(),
+            broken.join("\n")
+        );
     }
 }

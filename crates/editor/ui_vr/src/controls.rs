@@ -133,21 +133,16 @@ impl Render for VrPreview {
                     ),
             )
             .child(hand_row(self.handedness))
-            .children(
-                self.workspace
-                    .listed()
-                    .into_iter()
-                    .map(|(panel, current)| {
-                        let entity = entity.clone();
-                        row(panel, current, move |panel, placement, cx| {
-                            entity.update(cx, |preview, cx| {
-                                preview.workspace.place(panel, placement);
-                                cx.notify();
-                            });
-                            cx.refresh_windows();
-                        })
-                    }),
-            )
+            .children(self.workspace.listed().into_iter().map(|(panel, current)| {
+                let entity = entity.clone();
+                row(panel, current, move |panel, placement, cx| {
+                    entity.update(cx, |preview, cx| {
+                        preview.workspace.place(panel, placement);
+                        cx.notify();
+                    });
+                    cx.refresh_windows();
+                })
+            }))
             .children((!missing.is_empty()).then(|| {
                 div()
                     .text_xs()

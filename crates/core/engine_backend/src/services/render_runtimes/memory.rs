@@ -118,10 +118,7 @@ impl RenderRuntimes {
             ),
             move |_| {
                 let renderers = crate::services::gpu_renderer::GpuRenderer::alive();
-                tracing::info!(
-                    "{}",
-                    describe(&vram::snapshot(false), renderers, &runtimes)
-                );
+                tracing::info!("{}", describe(&vram::snapshot(false), renderers, &runtimes));
                 Ok::<(), String>(())
             },
         );
@@ -203,7 +200,10 @@ mod tests {
             ..Default::default()
         };
         let line = describe(&snapshot, 3, &["Level viewport (Running)".into()]);
-        assert!(line.contains("6.00 GB allocated, 8.00 GB reserved"), "{line}");
+        assert!(
+            line.contains("6.00 GB allocated, 8.00 GB reserved"),
+            "{line}"
+        );
         assert!(line.contains("3 renderer(s) exist"), "{line}");
         assert!(
             line.contains("Helio/GI 3.00, SceneDB 2.00, no owner 0.50"),

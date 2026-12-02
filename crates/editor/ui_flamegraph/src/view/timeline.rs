@@ -135,23 +135,16 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
         if let Some((a, b)) = scene.selection.map(|s| s.bounds()) {
             let x0 = x_of(a).max(plot_left);
             let x1 = x_of(b).min(left + width);
-            g.fill_rect(x0,
+            g.fill_rect(
+                x0,
                 lanes_top,
                 x1 - x0,
                 height - RULER,
                 p.foreground.opacity(0.031),
             );
         }
-        draw_frame_edges(scene, g, plot_left,
-            plot_width,
-            lanes_top,
-            height - RULER,
-        );
-        draw_refresh_lines(scene, g, plot_left,
-            plot_width,
-            lanes_top,
-            height - RULER,
-        );
+        draw_frame_edges(scene, g, plot_left, plot_width, lanes_top, height - RULER);
+        draw_refresh_lines(scene, g, plot_left, plot_width, lanes_top, height - RULER);
 
         let content_top = lanes_top - scene.scroll_y;
         let visible = scene
@@ -194,8 +187,9 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
                             let end = x_of(item.end_ns).min(left + width + 2.0);
                             let w = (end - x - 1.0).max(1.0);
                             let whole = x_of(item.end_ns) - x_of(item.start_ns) - 1.0;
-                            draw_item(scene, g, item, *domain, *folded, *unplaced, depth, x, y,
-                                w, whole, plot_left,
+                            draw_item(
+                                scene, g, item, *domain, *folded, *unplaced, depth, x, y, w, whole,
+                                plot_left,
                             );
                             if !item.is_loading() {
                                 painted.hits.push(Hit {
@@ -215,7 +209,10 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
                     }
                 }
                 RowKind::Counter { series, video, .. } => {
-                    draw_counter(scene, g, row,
+                    draw_counter(
+                        scene,
+                        g,
+                        row,
                         content_top,
                         *series,
                         *video,
@@ -224,7 +221,10 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
                     );
                 }
                 RowKind::Refreshes { process_id } => {
-                    draw_refreshes(scene, g, row,
+                    draw_refreshes(
+                        scene,
+                        g,
+                        row,
                         content_top,
                         *process_id,
                         plot_left,
@@ -234,7 +234,10 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
                 RowKind::Value {
                     process_id, name, ..
                 } => {
-                    draw_values(scene, g, row,
+                    draw_values(
+                        scene,
+                        g,
+                        row,
                         content_top,
                         *process_id,
                         *name,
@@ -253,12 +256,7 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
             }
             let x0 = x_of(gap.start_ns.max(t0));
             let x1 = x_of(gap.end_ns.min(t1)).max(x0 + 2.0);
-            g.fill_rect(x0,
-                lanes_top,
-                x1 - x0,
-                height - RULER,
-                p.bad.opacity(0.14),
-            );
+            g.fill_rect(x0, lanes_top, x1 - x0, height - RULER, p.bad.opacity(0.14));
             g.fill_rect(x0, lanes_top, 1.0, height - RULER, p.bad);
             let label = format!("lost {}: {}", gap.lost, recording.string(gap.what));
             g.text(&label, x0 + 4.0, lanes_top + 4.0, p.bad, true);
@@ -268,69 +266,62 @@ pub fn paint(scene: &Scene, bounds: Bounds<Pixels>, g: &mut DrawList) -> (Painte
     });
 
     // The lane names.
-    g.fill_rect(left,
-        lanes_top,
-        GUTTER,
-        height - RULER,
-        p.background,
-    );
+    g.fill_rect(left, lanes_top, GUTTER, height - RULER, p.background);
     let gutter_clip = rect(left, lanes_top, width, height - RULER);
     g.clip(gutter_clip, |g| {
-            let content_top = lanes_top - scene.scroll_y;
-            for row in scene
-                .layout
-                .visible(scene.scroll_y, scene.scroll_y + height - RULER)
-            {
-                let y = content_top + row.y;
-                match &row.kind {
-                    RowKind::Group { title } => {
-                        g.fill_rect(left, y, width, row.height, p.secondary);
-                        let arrow = if row.fold.is_some_and(|_| next_is_group(&scene.layout, row)) {
-                            "▸"
-                        } else {
-                            "▾"
-                        };
-                        g.text(&format!("{arrow} {title}"),
-                            left + 10.0,
-                            y + 2.5,
-                            p.subtle,
-                            true,
-                        );
+        let content_top = lanes_top - scene.scroll_y;
+        for row in scene
+            .layout
+            .visible(scene.scroll_y, scene.scroll_y + height - RULER)
+        {
+            let y = content_top + row.y;
+            match &row.kind {
+                RowKind::Group { title } => {
+                    g.fill_rect(left, y, width, row.height, p.secondary);
+                    let arrow = if row.fold.is_some_and(|_| next_is_group(&scene.layout, row)) {
+                        "▸"
+                    } else {
+                        "▾"
+                    };
+                    g.text(
+                        &format!("{arrow} {title}"),
+                        left + 10.0,
+                        y + 2.5,
+                        p.subtle,
+                        true,
+                    );
+                }
+                RowKind::Lane {
+                    title,
+                    folded,
+                    hidden,
+                    ..
+                } => {
+                    let arrow = if *folded { "▸" } else { "▾" };
+                    gutter_label(
+                        g,
+                        &format!("{arrow} {title}"),
+                        left + 16.0,
+                        y + 7.0,
+                        p.foreground,
+                    );
+                    if *hidden > 0 {
+                        let more = format!("+{hidden} rows");
+                        g.text(&more, left + 30.0, y + 24.0, p.muted, false);
                     }
-                    RowKind::Lane {
-                        title,
-                        folded,
-                        hidden,
-                        ..
-                    } => {
-                        let arrow = if *folded { "▸" } else { "▾" };
-                        gutter_label(g, &format!("{arrow} {title}"),
-                            left + 16.0,
-                            y + 7.0,
-                            p.foreground,
-                        );
-                        if *hidden > 0 {
-                            let more = format!("+{hidden} rows");
-                            g.text(&more, left + 30.0, y + 24.0, p.muted, false);
-                        }
-                        g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
-                    }
-                    RowKind::Counter { title, .. } | RowKind::Value { title, .. } => {
-                        gutter_label(g, title, left + 24.0, y + 6.0, p.foreground);
-                        g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
-                    }
-                    RowKind::Refreshes { .. } => {
-                        gutter_label(g, "Display refresh",
-                            left + 24.0,
-                            y + 7.0,
-                            p.foreground,
-                        );
-                        g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
-                    }
+                    g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
+                }
+                RowKind::Counter { title, .. } | RowKind::Value { title, .. } => {
+                    gutter_label(g, title, left + 24.0, y + 6.0, p.foreground);
+                    g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
+                }
+                RowKind::Refreshes { .. } => {
+                    gutter_label(g, "Display refresh", left + 24.0, y + 7.0, p.foreground);
+                    g.fill_rect(left, y + row.height - 1.0, width, 1.0, p.border);
                 }
             }
-        },
-    );
+        }
+    });
 
     draw_ruler(scene, g, left, top, width, plot_left, plot_width);
     g.fill_rect(left + GUTTER, top, 1.0, height, p.border);
@@ -379,12 +370,7 @@ fn draw_item(
     let p = scene.palette;
     let height = ROW - 2.0;
     if item.is_loading() {
-        g.fill_rect(x,
-            y + height / 2.0 - 1.0,
-            width,
-            2.0,
-            p.muted.opacity(0.4),
-        );
+        g.fill_rect(x, y + height / 2.0 - 1.0, width, 2.0, p.muted.opacity(0.4));
         return;
     }
     let name = scene.recording.string(item.name);
@@ -479,12 +465,7 @@ fn draw_item(
         let clip = rect(x, y, width, height);
         g.clip(clip, |g| {
             // A span running off the left keeps its name in view.
-            g.text(&shown,
-                x.max(plot_left) + 4.0,
-                y + 2.0,
-                ink,
-                false,
-            );
+            g.text(&shown, x.max(plot_left) + 4.0, y + 2.0, ink, false);
         });
     }
 }
@@ -555,7 +536,8 @@ fn draw_counter(
             y: y_of(v),
         })
     }));
-    g.step_curve(&runs,
+    g.step_curve(
+        &runs,
         y + row.height - 1.0,
         Some(color.opacity(0.149)),
         color,
@@ -570,7 +552,8 @@ fn draw_counter(
             let ink = if delta > 0 { p.warn } else { p.good };
             if x > last_label + 64.0 {
                 let arrow = if delta > 0 { "▲ " } else { "▼ " };
-                g.text(&format!("{arrow}{}", time::delta_bytes(delta)),
+                g.text(
+                    &format!("{arrow}{}", time::delta_bytes(delta)),
                     x + 3.0,
                     y + 2.0,
                     ink,
@@ -587,7 +570,8 @@ fn draw_counter(
     if let Some(v) = end {
         let label = format!("{} at frame {}", time::bytes(v), scene.selected_frames.1);
         let w = g.text_width(&label);
-        g.text(&label,
+        g.text(
+            &label,
             left + width - w - 8.0,
             y + row.height - 17.0,
             p.muted,
@@ -633,14 +617,16 @@ fn draw_values(
     for (i, value) in column.iter().enumerate() {
         let Some(value) = value else { continue };
         let h = (value / high) as f32 * (row.height - 14.0);
-        g.fill_rect(left + i as f32,
+        g.fill_rect(
+            left + i as f32,
             y + row.height - 2.0 - h,
             2.0,
             h.max(1.0),
             p.video.opacity(0.8),
         );
     }
-    g.text(&format!("max {high:.2}"),
+    g.text(
+        &format!("max {high:.2}"),
         left + width - 90.0,
         y + 2.0,
         p.muted,
@@ -710,9 +696,8 @@ fn draw_refreshes(
                 let shown = if w > 120.0 { label.as_str() } else { name };
                 let ink = p.foreground.opacity(alpha);
                 g.clip(rect(x, y, w, height), |g| {
-                        g.text(shown, x.max(left) + 4.0, y + 3.0, ink, false);
-                    },
-                );
+                    g.text(shown, x.max(left) + 4.0, y + 3.0, ink, false);
+                });
             }
         }
     }
@@ -760,7 +745,12 @@ fn draw_arrows(scene: &Scene, g: &mut DrawList, placed: &HashMap<u64, Placed>) {
         let to = (ex, ey);
         stroke_curve(
             g,
-            [from, (c1.x.as_f32(), c1.y.as_f32()), (c2.x.as_f32(), c2.y.as_f32()), to],
+            [
+                from,
+                (c1.x.as_f32(), c1.y.as_f32()),
+                (c2.x.as_f32(), c2.y.as_f32()),
+                to,
+            ],
             color,
             inferred,
         );
@@ -789,18 +779,8 @@ fn draw_arrows(scene: &Scene, g: &mut DrawList, placed: &HashMap<u64, Placed>) {
             };
             let w = g.text_width(&label) + 10.0;
             let (lx, ly) = ((sx + ex) / 2.0, (sy + ey) / 2.0);
-            g.fill_rect(lx - w / 2.0,
-                ly - 8.0,
-                w,
-                16.0,
-                p.background.opacity(0.9),
-            );
-            g.text(&label,
-                lx - w / 2.0 + 5.0,
-                ly - 7.0,
-                p.foreground,
-                false,
-            );
+            g.fill_rect(lx - w / 2.0, ly - 8.0, w, 16.0, p.background.opacity(0.9));
+            g.text(&label, lx - w / 2.0 + 5.0, ly - 7.0, p.foreground, false);
         }
     }
 }
@@ -848,7 +828,8 @@ fn draw_ruler(
         .map_or(scene.recording.totals.t_min, |s| s.cpu.0) as f64;
     let view = scene.window;
     let step = ruler_step(view.len(), plot_width);
-    g.text(&format!("ms from frame {}", scene.selected_frames.0),
+    g.text(
+        &format!("ms from frame {}", scene.selected_frames.0),
         left + 10.0,
         top + 4.0,
         p.muted,
@@ -871,7 +852,8 @@ fn draw_ruler(
         if x > plot_left {
             let ms = t / 1.0e6;
             let sign = if ms > 0.0 { "+" } else { "" };
-            g.text(&format!("{sign}{ms:.decimals$}"),
+            g.text(
+                &format!("{sign}{ms:.decimals$}"),
                 x + 3.0,
                 top + 4.0,
                 p.muted,
@@ -881,11 +863,7 @@ fn draw_ruler(
         t += step;
     }
     g.fill_rect(left, top + SCALE - 1.0, width, 1.0, p.border);
-    draw_frame_row(scene, g, left,
-        top + SCALE,
-        plot_left,
-        plot_width,
-    );
+    draw_frame_row(scene, g, left, top + SCALE, plot_left, plot_width);
     g.fill_rect(left, top + RULER - 1.0, width, 1.0, p.border);
 }
 
@@ -948,14 +926,7 @@ fn gpu_frame_of(scene: &Scene, item: &Item, domain: Domain, depth: u32) -> Optio
 /// quieter one where it ends, so the gaps between frames stay visible. Left
 /// out once frames are too narrow to tell apart (the frame row still shows
 /// them).
-fn draw_frame_edges(
-    scene: &Scene,
-    g: &mut DrawList,
-    left: f32,
-    width: f32,
-    top: f32,
-    height: f32,
-) {
+fn draw_frame_edges(scene: &Scene, g: &mut DrawList, left: f32, width: f32, top: f32, height: f32) {
     let (t0, t1) = scene.window.range_ns();
     let most = (width / 8.0) as usize;
     if frames_in(scene, t0, t1).nth(most).is_some() {
@@ -1033,7 +1004,13 @@ fn draw_frame_row(
                 let from = x_at(from).max(x0);
                 let to = x_at(to).min(x0 + w);
                 let ink = p.of(SpanKind::Gpu);
-                g.fill_rect(from, top + FRAME_TRACK - 5.0, (to - from).max(0.0), 3.0, ink);
+                g.fill_rect(
+                    from,
+                    top + FRAME_TRACK - 5.0,
+                    (to - from).max(0.0),
+                    3.0,
+                    ink,
+                );
             }
             if w < 18.0 {
                 continue;

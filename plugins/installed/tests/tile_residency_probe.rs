@@ -225,7 +225,15 @@ fn build_tex(native: (u32, u32), cap: u32, coarse_size: u32) -> Tex {
             tiles.push((0, 0));
         }
     }
-    Tex { levels, chain, coarse, tiles, tile_offset, tile_total: total, tbase: 0 }
+    Tex {
+        levels,
+        chain,
+        coarse,
+        tiles,
+        tile_offset,
+        tile_total: total,
+        tbase: 0,
+    }
 }
 
 struct DrawRec {
@@ -284,7 +292,9 @@ fn gather(project: &Path, level: &Path) -> (Gathered, Option<engine_backend::sce
         if world.get::<Visibility>(owner).is_some_and(|v| !v.visible) {
             continue;
         }
-        let Some(matrix) = hierarchy_transform::world_matrix_of(world, owner) else { continue };
+        let Some(matrix) = hierarchy_transform::world_matrix_of(world, owner) else {
+            continue;
+        };
         let model = Mat4::from_cols_array(&matrix.to_cols_array().map(|v| v as f32));
         let asset = comp.mesh_asset.as_str().to_string();
         if asset.is_empty() {
@@ -298,19 +308,33 @@ fn gather(project: &Path, level: &Path) -> (Gathered, Option<engine_backend::sce
             };
             let vertex_base = (g.verts.len() / 5) as i32;
             for v in &upload.geometry.vertices {
-                g.verts.extend_from_slice(&[v.position[0], v.position[1], v.position[2], v.tex_coords0[0], v.tex_coords0[1]]);
+                g.verts.extend_from_slice(&[
+                    v.position[0],
+                    v.position[1],
+                    v.position[2],
+                    v.tex_coords0[0],
+                    v.tex_coords0[1],
+                ]);
             }
             let index_base = g.indices.len() as u32;
             g.indices.extend_from_slice(&upload.geometry.indices);
             let sections = if upload.sections.is_empty() {
                 vec![(index_base, upload.geometry.indices.len() as u32, 0)]
             } else {
-                upload.sections.iter().map(|s| (index_base + s.first_index, s.index_count, s.material_slot)).collect()
+                upload
+                    .sections
+                    .iter()
+                    .map(|s| (index_base + s.first_index, s.index_count, s.material_slot))
+                    .collect()
             };
             g.meshes.push(MeshRec {
                 vertex_base,
                 sections,
-                default_materials: upload.material_slots.iter().map(|s| s.material_asset.clone()).collect(),
+                default_materials: upload
+                    .material_slots
+                    .iter()
+                    .map(|s| s.material_asset.clone())
+                    .collect(),
             });
             Some(g.meshes.len() - 1)
         });
@@ -326,27 +350,51 @@ fn gather(project: &Path, level: &Path) -> (Gathered, Option<engine_backend::sce
                 .get(slot as usize)
                 .map(|s| s.effective_material_asset().to_string())
                 .filter(|m| !m.trim().is_empty())
-                .or_else(|| g.meshes[mesh].default_materials.get(slot as usize).cloned().filter(|m| !m.trim().is_empty()));
+                .or_else(|| {
+                    g.meshes[mesh]
+                        .default_materials
+                        .get(slot as usize)
+                        .cloned()
+                        .filter(|m| !m.trim().is_empty())
+                });
             let mut tids = Vec::new();
             if let Some(material) = slot_material {
                 if !material_tids.contains_key(&material) {
                     let mut found = Vec::new();
                     let path = helio_component::subsystems::resolve_asset_path(project, &material);
-                    let file = if path.is_dir() { path.join(helio_mats::asset::SHADER_GRAPH_FILE) } else { path };
+                    let file = if path.is_dir() {
+                        path.join(helio_mats::asset::SHADER_GRAPH_FILE)
+                    } else {
+                        path
+                    };
                     if let Ok(text) = std::fs::read_to_string(&file) {
                         if let Some(start) = text.find('{') {
-                            if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text[start..]) {
-                                if let Some(graph) = doc.get("main_graph").and_then(|v| serde_json::from_value::<psgc::GraphDescription>(v.clone()).ok()) {
+                            if let Ok(doc) =
+                                serde_json::from_str::<serde_json::Value>(&text[start..])
+                            {
+                                if let Some(graph) = doc.get("main_graph").and_then(|v| {
+                                    serde_json::from_value::<psgc::GraphDescription>(v.clone()).ok()
+                                }) {
                                     let uses = material_graph::texture_uses(&graph);
                                     for connection in &graph.connections {
-                                        if connection.target_pin == "uv" || connection.target_pin == "uvs" {
-                                            let kind = graph.nodes.get(&connection.source_node).map(|n| n.node_type.clone()).unwrap_or_default();
+                                        if connection.target_pin == "uv"
+                                            || connection.target_pin == "uvs"
+                                        {
+                                            let kind = graph
+                                                .nodes
+                                                .get(&connection.source_node)
+                                                .map(|n| n.node_type.clone())
+                                                .unwrap_or_default();
                                             *uv_sources.entry(kind).or_default() += 1;
                                         }
                                     }
-                                    for asset in material_graph::texture_assets(&graph).unwrap_or_default() {
-                                        let tpath = material_graph::texture_path(&asset, Some(project));
-                                        let use_ = uses.get(&asset).copied().unwrap_or(TextureUse::Color);
+                                    for asset in
+                                        material_graph::texture_assets(&graph).unwrap_or_default()
+                                    {
+                                        let tpath =
+                                            material_graph::texture_path(&asset, Some(project));
+                                        let use_ =
+                                            uses.get(&asset).copied().unwrap_or(TextureUse::Color);
                                         let tid = match tex_ids.get(&tpath) {
                                             Some(&t) => {
                                                 let entry = &mut g.textures[t as usize];
@@ -384,7 +432,12 @@ fn gather(project: &Path, level: &Path) -> (Gathered, Option<engine_backend::sce
                 }
                 tids = material_tids[&material].clone();
             }
-            g.draws.push(DrawRec { model, mesh, section: (first, count), tids });
+            g.draws.push(DrawRec {
+                model,
+                mesh,
+                section: (first, count),
+                tids,
+            });
         }
     }
     if g.instances > 0 {
@@ -416,8 +469,17 @@ fn synthetic_quad(width: u32, height: u32, fov: f32) -> Gathered {
         textures: vec![(PathBuf::new(), TextureUse::Color, (4096, 4096))],
         verts,
         indices: vec![0, 1, 2, 0, 2, 3],
-        meshes: vec![MeshRec { vertex_base: 0, sections: vec![(0, 6, 0)], default_materials: Vec::new() }],
-        draws: vec![DrawRec { model: Mat4::IDENTITY, mesh: 0, section: (0, 6), tids: vec![0] }],
+        meshes: vec![MeshRec {
+            vertex_base: 0,
+            sections: vec![(0, 6, 0)],
+            default_materials: Vec::new(),
+        }],
+        draws: vec![DrawRec {
+            model: Mat4::IDENTITY,
+            mesh: 0,
+            section: (0, 6),
+            tids: vec![0],
+        }],
         instances: 1,
         centroid: Vec3::ZERO,
         notes: Vec::new(),
@@ -428,7 +490,13 @@ fn synthetic_quad(width: u32, height: u32, fov: f32) -> Gathered {
 // Camera path
 // ---------------------------------------------------------------------------
 
-fn pose(kind: &str, t: f32, start: ([f64; 3], f32, f32), toward: Vec3, speed: f32) -> (Vec3, f32, f32) {
+fn pose(
+    kind: &str,
+    t: f32,
+    start: ([f64; 3], f32, f32),
+    toward: Vec3,
+    speed: f32,
+) -> (Vec3, f32, f32) {
     let (p, yaw0, pitch0) = start;
     let eye0 = Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
     let tau = std::f32::consts::TAU;
@@ -436,7 +504,11 @@ fn pose(kind: &str, t: f32, start: ([f64; 3], f32, f32), toward: Vec3, speed: f3
         // Worst case for a hold window: stand still and turn 90 degrees a second.
         "spin" => (eye0, yaw0 + tau * t / 4.0, pitch0 * 0.5),
         // Stand where the author left the editor camera and look all the way round.
-        "orbit" => (eye0, yaw0 + tau * t / 60.0, pitch0 * 0.5 + 0.12 * (tau * t / 17.0).sin()),
+        "orbit" => (
+            eye0,
+            yaw0 + tau * t / 60.0,
+            pitch0 * 0.5 + 0.12 * (tau * t / 17.0).sin(),
+        ),
         // Walk to the scene's centroid, looking about.
         "toward" => {
             let mut dir = toward - eye0;
@@ -446,13 +518,21 @@ fn pose(kind: &str, t: f32, start: ([f64; 3], f32, f32), toward: Vec3, speed: f3
             let heading = dir.x.atan2(-dir.z);
             // Arrive after 45 s, then stand at the centroid and keep looking about.
             let eye = eye0 + dir * (distance * (t / 45.0).min(1.0));
-            (eye, heading + 0.6 * (tau * t / 20.0).sin(), -0.05 + 0.12 * (tau * t / 13.0).sin())
+            (
+                eye,
+                heading + 0.6 * (tau * t / 20.0).sin(),
+                -0.05 + 0.12 * (tau * t / 13.0).sin(),
+            )
         }
         // Walk (`TILE_SPEED`, 1.2 m/s) along the editor camera's heading, looking about.
         _ => {
             let dir = Vec3::new(yaw0.sin(), 0.0, -yaw0.cos());
             let eye = eye0 + dir * (speed * t);
-            (eye, yaw0 + 0.7 * (tau * t / 20.0).sin(), pitch0 * 0.4 + 0.15 * (tau * t / 13.0).sin())
+            (
+                eye,
+                yaw0 + 0.7 * (tau * t / 20.0).sin(),
+                pitch0 * 0.4 + 0.15 * (tau * t / 13.0).sin(),
+            )
         }
     }
 }
@@ -478,7 +558,11 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 fn summary(series: &[f64]) -> (f64, f64, f64) {
     let mut s = series.to_vec();
     s.sort_by(f64::total_cmp);
-    (percentile(&s, 0.5), percentile(&s, 0.95), *s.last().unwrap_or(&0.0))
+    (
+        percentile(&s, 0.5),
+        percentile(&s, 0.95),
+        *s.last().unwrap_or(&0.0),
+    )
 }
 
 fn mb(bytes: f64) -> f64 {
@@ -507,7 +591,13 @@ const NEVER: i64 = i64::MIN;
 
 impl Held {
     fn new(tiles: usize, ntex: usize, hold: usize) -> Self {
-        Self { hold, last: vec![NEVER; tiles], lists: VecDeque::new(), per_tex: vec![0; ntex], ever: vec![false; tiles] }
+        Self {
+            hold,
+            last: vec![NEVER; tiles],
+            lists: VecDeque::new(),
+            per_tex: vec![0; ntex],
+            ever: vec![false; tiles],
+        }
     }
     fn step(&mut self, frame: i64, touched: Vec<u32>, tex_of: &dyn Fn(u32) -> usize) {
         self.lists.push_back(touched);
@@ -565,9 +655,17 @@ fn tile_residency_probe() {
             return;
         }
     };
-    let env_f = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(d);
+    let env_f = |k: &str, d: f64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(d)
+    };
     let env_s = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
-    let (width, height) = (env_f("TILE_W", 1920.0) as u32, env_f("TILE_H", 1080.0) as u32);
+    let (width, height) = (
+        env_f("TILE_W", 1920.0) as u32,
+        env_f("TILE_H", 1080.0) as u32,
+    );
     let seconds = env_f("TILE_SECONDS", 60.0) as f32;
     let hz = env_f("TILE_HZ", 10.0) as f32;
     let hold_s = env_f("TILE_HOLD_S", 4.0);
@@ -582,7 +680,9 @@ fn tile_residency_probe() {
         "ultra" => [0, 0, 0],
         _ => [4096, 4096, 2048],
     };
-    let coarse_size = helio_component::texture_groups::group_values("color").coarse_size.max(1);
+    let coarse_size = helio_component::texture_groups::group_values("color")
+        .coarse_size
+        .max(1);
 
     let project_dir = PathBuf::from(&project);
     let t0 = std::time::Instant::now();
@@ -633,7 +733,10 @@ fn tile_residency_probe() {
     // GPU.
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        assert!(std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"), "no adapter");
+        assert!(
+            std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"),
+            "no adapter"
+        );
         eprintln!("no adapter; skipping");
         return;
     };
@@ -667,10 +770,26 @@ fn tile_residency_probe() {
     });
     let need_size = (ntex.max(1) * 8) as u64;
     let bits_size = (SETS * total_words * 4) as u64;
-    let storage_rw = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST;
-    let need_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("need"), size: need_size, usage: storage_rw, mapped_at_creation: false });
-    let bits_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("bits"), size: bits_size, usage: storage_rw, mapped_at_creation: false });
-    let stats_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("stats"), size: 16, usage: storage_rw, mapped_at_creation: false });
+    let storage_rw =
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST;
+    let need_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("need"),
+        size: need_size,
+        usage: storage_rw,
+        mapped_at_creation: false,
+    });
+    let bits_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("bits"),
+        size: bits_size,
+        usage: storage_rw,
+        mapped_at_creation: false,
+    });
+    let stats_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("stats"),
+        size: 16,
+        usage: storage_rw,
+        mapped_at_creation: false,
+    });
     let readback_size = need_size + bits_size + 16;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("readback"),
@@ -713,7 +832,11 @@ fn tile_residency_probe() {
     });
     let depth = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("depth"),
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -733,13 +856,21 @@ fn tile_residency_probe() {
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
         ],
@@ -747,7 +878,11 @@ fn tile_residency_probe() {
     let storage = |binding: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None },
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
         count: None,
     };
     let bgl1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -769,8 +904,16 @@ fn tile_residency_probe() {
             },
         ],
     });
-    let layout_pre = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl0)], immediate_size: 0 });
-    let layout_note = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl0), Some(&bgl1)], immediate_size: 0 });
+    let layout_pre = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(&bgl0)],
+        immediate_size: 0,
+    });
+    let layout_note = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: None,
+        bind_group_layouts: &[Some(&bgl0), Some(&bgl1)],
+        immediate_size: 0,
+    });
     let vertex_layouts = [Some(wgpu::VertexBufferLayout {
         array_stride: 20,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -782,7 +925,10 @@ fn tile_residency_probe() {
         compilation_options: Default::default(),
         buffers: &vertex_layouts,
     };
-    let primitive = wgpu::PrimitiveState { cull_mode: None, ..Default::default() };
+    let primitive = wgpu::PrimitiveState {
+        cull_mode: None,
+        ..Default::default()
+    };
     let prepass = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("prepass"),
         layout: Some(&layout_pre),
@@ -826,26 +972,49 @@ fn tile_residency_probe() {
         label: None,
         layout: &bgl0,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: frame_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: draws_buf.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: frame_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: draws_buf.as_entire_binding(),
+            },
         ],
     });
     let group1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &bgl1,
         entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: info_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: need_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: bits_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: stats_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&depth_view) },
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: info_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: need_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: bits_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: stats_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(&depth_view),
+            },
         ],
     });
 
     // Host state.
     let frames = if selftest { 3 } else { (seconds * hz) as usize };
     let hold = (hold_s * f64::from(hz)).round().max(1.0) as usize;
-    let start = editor_camera.map(|c| (c.position, c.yaw, c.pitch)).unwrap_or(([0.0, 2.0, 0.0], 0.0, 0.0));
+    let start = editor_camera
+        .map(|c| (c.position, c.yaw, c.pitch))
+        .unwrap_or(([0.0, 2.0, 0.0], 0.0, 0.0));
     eprintln!(
         "TILE camera start={:?} path={path_kind} frames={frames} hz={hz} hold={hold} frames ({hold_s}s) preset={preset} caps={caps:?} coarse={coarse_size} {width}x{height} fov={:.0}deg",
         start,
@@ -860,7 +1029,14 @@ fn tile_residency_probe() {
     let hold_values = [1usize, hold];
     let mut held: Vec<[Held; 4]> = hold_values
         .iter()
-        .map(|&h| [Held::new(total_tiles, ntex, h), Held::new(total_tiles, ntex, h), Held::new(total_tiles, ntex, h), Held::new(total_tiles, ntex, h)])
+        .map(|&h| {
+            [
+                Held::new(total_tiles, ntex, h),
+                Held::new(total_tiles, ntex, h),
+                Held::new(total_tiles, ntex, h),
+                Held::new(total_tiles, ntex, h),
+            ]
+        })
         .collect();
     let mut want_hist: VecDeque<Vec<u8>> = VecDeque::new();
     let mut want_a_hist: VecDeque<Vec<u8>> = VecDeque::new();
@@ -872,7 +1048,11 @@ fn tile_residency_probe() {
 
     for f in 0..frames {
         let t = f as f32 / hz;
-        let (eye, yaw, pitch) = if selftest { (Vec3::ZERO, 0.0, 0.0) } else { pose(&path_kind, t, start, g.centroid, walk_speed) };
+        let (eye, yaw, pitch) = if selftest {
+            (Vec3::ZERO, 0.0, 0.0)
+        } else {
+            pose(&path_kind, t, start, g.centroid, walk_speed)
+        };
         let forward = direction(yaw, pitch);
         // glam 0.3x deprecates these two in favour of `camera::rh`; the matrices are the same.
         #[allow(deprecated)]
@@ -894,7 +1074,10 @@ fn tile_residency_probe() {
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(helio_core::depth::CLEAR), store: wgpu::StoreOp::Store }),
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(helio_core::depth::CLEAR),
+                        store: wgpu::StoreOp::Store,
+                    }),
                     stencil_ops: None,
                 }),
                 timestamp_writes: None,
@@ -907,14 +1090,22 @@ fn tile_residency_probe() {
             pass.set_index_buffer(index_buf.slice(..), wgpu::IndexFormat::Uint32);
             for (i, d) in g.draws.iter().enumerate() {
                 let mesh = &g.meshes[d.mesh];
-                pass.draw_indexed(d.section.0..d.section.0 + d.section.1, mesh.vertex_base, i as u32..i as u32 + 1);
+                pass.draw_indexed(
+                    d.section.0..d.section.0 + d.section.1,
+                    mesh.vertex_base,
+                    i as u32..i as u32 + 1,
+                );
             }
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("note"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &depth_view, depth_ops: None, stencil_ops: None }),
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: None,
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
@@ -926,18 +1117,26 @@ fn tile_residency_probe() {
             pass.set_index_buffer(index_buf.slice(..), wgpu::IndexFormat::Uint32);
             for (i, d) in g.draws.iter().enumerate() {
                 let mesh = &g.meshes[d.mesh];
-                pass.draw_indexed(d.section.0..d.section.0 + d.section.1, mesh.vertex_base, i as u32..i as u32 + 1);
+                pass.draw_indexed(
+                    d.section.0..d.section.0 + d.section.1,
+                    mesh.vertex_base,
+                    i as u32..i as u32 + 1,
+                );
             }
         }
         encoder.copy_buffer_to_buffer(&need_buf, 0, &readback, 0, need_size);
         encoder.copy_buffer_to_buffer(&bits_buf, 0, &readback, need_size, bits_size);
         encoder.copy_buffer_to_buffer(&stats_buf, 0, &readback, need_size + bits_size, 16);
         queue.submit([encoder.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let data: Vec<u32> = {
             let view = readback.slice(..).get_mapped_range().unwrap();
-            view.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+            view.chunks_exact(4)
+                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
         };
         readback.unmap();
         let need_words = 2 * ntex.max(1);
@@ -953,7 +1152,12 @@ fn tile_residency_probe() {
                 let mut text = String::from("path,needed_mip,needed_aniso\n");
                 for (i, (file, _, _)) in g.textures.iter().enumerate() {
                     let show = |w: u32| if w == u32::MAX { -1 } else { i64::from(w) };
-                    text.push_str(&format!("{},{},{}\n", file.display().to_string().replace(',', ";"), show(need[i]), show(need_a[i])));
+                    text.push_str(&format!(
+                        "{},{},{}\n",
+                        file.display().to_string().replace(',', ";"),
+                        show(need[i]),
+                        show(need_a[i])
+                    ));
                 }
                 std::fs::write(path, text).expect("dump written");
             }
@@ -989,7 +1193,12 @@ fn tile_residency_probe() {
         let word = |set: usize, w: usize| bits[set * total_words + w];
         let mut lists: [Vec<u32>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         for w in 0..total_words {
-            let (fine, main, coarse, aniso) = (word(SET_FINE, w), word(SET_MAIN, w), word(SET_COARSE, w), word(SET_ANISO, w));
+            let (fine, main, coarse, aniso) = (
+                word(SET_FINE, w),
+                word(SET_MAIN, w),
+                word(SET_COARSE, w),
+                word(SET_ANISO, w),
+            );
             let variants = [main | coarse, fine | main | coarse, main, aniso];
             for (v, mut m) in variants.into_iter().enumerate() {
                 while m != 0 {
@@ -1064,7 +1273,14 @@ fn tile_residency_probe() {
             }
             csv.push_str(&format!(
                 "{f},{h},{whole_all},{whole_big},{},{},{},{},{},{},{},{}\n",
-                tile_all[0], tile_big[0], tile_all[1], tile_big[1], tile_all[2], tile_big[2], pages_big[0], pages_all[0]
+                tile_all[0],
+                tile_big[0],
+                tile_all[1],
+                tile_big[1],
+                tile_all[2],
+                tile_big[2],
+                pages_big[0],
+                pages_all[0]
             ));
         }
         if f % 100 == 0 {
@@ -1080,21 +1296,38 @@ fn tile_residency_probe() {
     // ------------------------------------------------------------------ report
     let pixels = f64::from(width) * f64::from(height);
     let visible: Vec<f64> = stats_px.iter().map(|s| s.0 / pixels).collect();
-    let textured: Vec<f64> = stats_px.iter().map(|s| if s.0 > 0.0 { s.1 / s.0 } else { 0.0 }).collect();
+    let textured: Vec<f64> = stats_px
+        .iter()
+        .map(|s| if s.0 > 0.0 { s.1 / s.0 } else { 0.0 })
+        .collect();
     let (vp50, vp5, _) = summary(&visible);
     let (tp50, _, _) = summary(&textured);
-    let all_tiles_bytes: u64 = textures.iter().map(|t| u64::from(t.tile_total) * PAGE_BORDERED).sum();
+    let all_tiles_bytes: u64 = textures
+        .iter()
+        .map(|t| u64::from(t.tile_total) * PAGE_BORDERED)
+        .sum();
     let table_entries: u64 = textures.iter().map(|t| u64::from(t.tile_total)).sum();
-    let table_big: u64 = textures.iter().filter(|t| big(t)).map(|t| u64::from(t.tile_total)).sum();
+    let table_big: u64 = textures
+        .iter()
+        .filter(|t| big(t))
+        .map(|t| u64::from(t.tile_total))
+        .sum();
     let edge_waste: f64 = {
         let (mut stored, mut texels) = (0u64, 0u64);
         for t in textures.iter().filter(|t| big(t)) {
             for l in 0..t.coarse {
-                stored += u64::from(t.tiles[l].0) * u64::from(t.tiles[l].1) * u64::from(TILE) * u64::from(TILE);
+                stored += u64::from(t.tiles[l].0)
+                    * u64::from(t.tiles[l].1)
+                    * u64::from(TILE)
+                    * u64::from(TILE);
                 texels += u64::from(t.levels[l].0) * u64::from(t.levels[l].1);
             }
         }
-        if texels == 0 { 0.0 } else { stored as f64 / texels as f64 - 1.0 }
+        if texels == 0 {
+            0.0
+        } else {
+            stored as f64 / texels as f64 - 1.0
+        }
     };
     let mut by_class: BTreeMap<u32, (usize, u64)> = BTreeMap::new();
     for t in &textures {
@@ -1104,23 +1337,54 @@ fn tile_residency_probe() {
     }
     eprintln!("TILE ===== RESULT project={project} level={level} path={path_kind} preset={preset}");
     eprintln!("TILE textures={ntex} native_BC7_MB={:.1} (>=2048: {big_count} textures, {:.1} MB = {:.0}%)", mb(bytes_native as f64), mb(big_bytes as f64), 100.0 * big_bytes as f64 / bytes_native.max(1) as f64);
-    eprintln!("TILE by base side (side: count, MB): {:?}", by_class.iter().map(|(k, v)| format!("{k}: {}, {:.1}", v.0, mb(v.1 as f64))).collect::<Vec<_>>());
+    eprintln!(
+        "TILE by base side (side: count, MB): {:?}",
+        by_class
+            .iter()
+            .map(|(k, v)| format!("{k}: {}, {:.1}", v.0, mb(v.1 as f64)))
+            .collect::<Vec<_>>()
+    );
     let covered = visible.iter().filter(|v| **v > 0.5).count();
     eprintln!("TILE visible geometry share of pixels p50={vp50:.3} p95={vp5:.3}; frames with geometry on >50% of pixels: {covered}/{} ; textured share of visible px p50={tp50:.3}; scene centroid {:?}", visible.len(), g.centroid);
     eprintln!("TILE page-table entries total={table_entries} ({:.2} MB at 4 B), >=2048: {table_big} ({:.2} MB); all tiled levels as bordered pages={:.1} MB", mb(table_entries as f64 * 4.0), mb(table_big as f64 * 4.0), mb(all_tiles_bytes as f64));
     eprintln!("TILE edge-tile waste (>=2048, tiled levels, stored page texels over real texels) = {:.1}%; border overhead = {:.1}%", 100.0 * edge_waste, 100.0 * (PAGE_BORDERED as f64 / PAGE_PAYLOAD as f64 - 1.0));
-    let names = ["A trilinear iso (main+coarse)", "B trilinear iso + 1 finer (margin 1)", "C finest level only", "D trilinear aniso 8x (sampler)"];
+    let names = [
+        "A trilinear iso (main+coarse)",
+        "B trilinear iso + 1 finer (margin 1)",
+        "C finest level only",
+        "D trilinear aniso 8x (sampler)",
+    ];
     for (hi, &h) in hold_values.iter().enumerate() {
         let s = &series[hi];
-        let skip = if h > 1 { hold.min(s.whole_all.len() / 2) } else { 0 };
+        let skip = if h > 1 {
+            hold.min(s.whole_all.len() / 2)
+        } else {
+            0
+        };
         let cut = |v: &Vec<f64>| v[skip..].to_vec();
-        let label = if h == 1 { "instant (hold 1 frame)".to_string() } else { format!("hold {hold_s}s") };
+        let label = if h == 1 {
+            "instant (hold 1 frame)".to_string()
+        } else {
+            format!("hold {hold_s}s")
+        };
         eprintln!("TILE --- {label}, frames {}..{}", skip, s.whole_all.len());
-        let rows: [(&str, &Vec<f64>, &Vec<f64>); 2] = [("all", &s.whole_all, &s.whole_all), (">=2048", &s.whole_big, &s.whole_big)];
+        let rows: [(&str, &Vec<f64>, &Vec<f64>); 2] = [
+            ("all", &s.whole_all, &s.whole_all),
+            (">=2048", &s.whole_big, &s.whole_big),
+        ];
         for (cls, whole, _) in rows {
             let (w50, w95, wmax) = summary(&cut(whole));
-            eprintln!("TILE whole[{cls}] MB p50={:.1} p95={:.1} max={:.1}", mb(w50), mb(w95), mb(wmax));
-            let whole_a = if cls == "all" { &s.whole_a_all } else { &s.whole_a_big };
+            eprintln!(
+                "TILE whole[{cls}] MB p50={:.1} p95={:.1} max={:.1}",
+                mb(w50),
+                mb(w95),
+                mb(wmax)
+            );
+            let whole_a = if cls == "all" {
+                &s.whole_a_all
+            } else {
+                &s.whole_a_big
+            };
             let (a50, a95, amax) = summary(&cut(whole_a));
             eprintln!("TILE whole[{cls}] if demand were the aniso sampler footprint: MB p50={:.1} p95={:.1} max={:.1}", mb(a50), mb(a95), mb(amax));
             // The frames at or above the whole path p95, paired frame by frame.
@@ -1129,9 +1393,21 @@ fn tile_residency_probe() {
             sorted.sort_by(f64::total_cmp);
             let threshold = percentile(&sorted, 0.95);
             for v in 0..4 {
-                let tile = if cls == "all" { &s.tile_all[v] } else { &s.tile_big[v] };
-                let tilep = if cls == "all" { &s.tilep_all[v] } else { &s.tilep_big[v] };
-                let pages = if cls == "all" { &s.pages_all[v] } else { &s.pages_big[v] };
+                let tile = if cls == "all" {
+                    &s.tile_all[v]
+                } else {
+                    &s.tile_big[v]
+                };
+                let tilep = if cls == "all" {
+                    &s.tilep_all[v]
+                } else {
+                    &s.tilep_big[v]
+                };
+                let pages = if cls == "all" {
+                    &s.pages_all[v]
+                } else {
+                    &s.pages_big[v]
+                };
                 let (t50, t95, tmax) = summary(&cut(tile));
                 let (_, p95, _) = summary(&cut(tilep));
                 let (g50, g95, _) = summary(&cut(pages));
@@ -1155,19 +1431,40 @@ fn tile_residency_probe() {
         }
         // Session union of touched tiles (variant A) over all tiles of the >= 2048 textures.
         let ever: usize = held[hi][0].ever.iter().filter(|b| **b).count();
-        let ever_big: usize = textures.iter().filter(|t| big(t)).map(|t| held[hi][0].ever[t.tbase as usize..(t.tbase + t.tile_total) as usize].iter().filter(|b| **b).count()).sum();
+        let ever_big: usize = textures
+            .iter()
+            .filter(|t| big(t))
+            .map(|t| {
+                held[hi][0].ever[t.tbase as usize..(t.tbase + t.tile_total) as usize]
+                    .iter()
+                    .filter(|b| **b)
+                    .count()
+            })
+            .sum();
         eprintln!("TILE session union of touched tiles (A): {ever} of {table_entries} ({:.1}%); >=2048: {ever_big} of {table_big} ({:.1}%)", 100.0 * ever as f64 / table_entries.max(1) as f64, 100.0 * ever_big as f64 / table_big.max(1) as f64);
     }
     if selftest {
         // 4096 square on a 1920 x 1080 frame: rho = max(4096/1920, 4096/1080) = 3.79, level 1
         // (2048, 16 x 16 tiles) and level 2 (1024, 8 x 8); the margin level 0 is 32 x 32.
         let last = |v: usize| *series[0].pages_all[v].last().unwrap() as u64;
-        eprintln!("TILE selftest pages A={} B={} C={} D={}", last(0), last(1), last(2), last(3));
+        eprintln!(
+            "TILE selftest pages A={} B={} C={} D={}",
+            last(0),
+            last(1),
+            last(2),
+            last(3)
+        );
         assert_eq!(last(0), 256 + 64, "A: levels 1 and 2");
         assert_eq!(last(2), 256, "C: level 1");
         assert_eq!(last(1), 1024 + 256 + 64, "B: levels 0, 1, 2");
-        assert_eq!(last(3), 256 + 64, "D: aniso 1.78 rounds up to 2 taps, level 1 and 2");
-        assert!(stats_px.iter().all(|s| s.0 >= pixels_f(width, height) && s.0 <= pixels_f(width, height) * 1.001));
+        assert_eq!(
+            last(3),
+            256 + 64,
+            "D: aniso 1.78 rounds up to 2 taps, level 1 and 2"
+        );
+        assert!(stats_px
+            .iter()
+            .all(|s| s.0 >= pixels_f(width, height) && s.0 <= pixels_f(width, height) * 1.001));
     }
     if let Ok(out) = std::env::var("TILE_CSV") {
         std::fs::write(out, csv).unwrap();

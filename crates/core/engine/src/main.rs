@@ -44,11 +44,11 @@ use linked_plugins as _;
 #[cfg(feature = "shared-dylibs")]
 use helio_dylib as _;
 #[cfg(feature = "shared-dylibs")]
-use ui_dylib as _;
-#[cfg(feature = "shared-dylibs")]
 use reflection_dylib as _;
 #[cfg(feature = "shared-dylibs")]
 use scenedb_api as _;
+#[cfg(feature = "shared-dylibs")]
+use ui_dylib as _;
 #[cfg(feature = "shared-dylibs")]
 use wgpui_dylib as _;
 // The content packer the build's pack step uses (`pulsar_content::ContentPacker`).
@@ -58,9 +58,9 @@ use pulsar_package as _;
 // registrations (`ui_common::editor_tools`). The chat's AI providers are the `pulsar.ai` plugin.
 use ui_fab_search as _;
 use ui_flamegraph as _;
-use ui_vram_map as _;
-use ui_scene_inspector as _;
 use ui_git_manager as _;
+use ui_scene_inspector as _;
+use ui_vram_map as _;
 
 #[cfg(not(feature = "dhat-heap"))]
 #[global_allocator]

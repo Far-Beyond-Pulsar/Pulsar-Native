@@ -52,7 +52,9 @@ pub fn handle(body: &str) -> Reply {
     let value: Value = match serde_json::from_str(body) {
         Ok(value) => value,
         Err(parse) => {
-            return Reply::Json(error(Value::Null, PARSE_ERROR, format!("not JSON: {parse}")).to_string());
+            return Reply::Json(
+                error(Value::Null, PARSE_ERROR, format!("not JSON: {parse}")).to_string(),
+            );
         }
     };
     match value {
@@ -74,7 +76,11 @@ pub fn handle(body: &str) -> Reply {
 /// One message; `None` for a notification or a client's response.
 fn handle_one(message: &Value) -> Option<Value> {
     let Some(object) = message.as_object() else {
-        return Some(error(Value::Null, INVALID_REQUEST, "a message is a JSON object"));
+        return Some(error(
+            Value::Null,
+            INVALID_REQUEST,
+            "a message is a JSON object",
+        ));
     };
     let method = object.get("method").and_then(Value::as_str);
     let id = object.get("id").cloned();
@@ -83,7 +89,11 @@ fn handle_one(message: &Value) -> Option<Value> {
         return if id.is_some() && (object.contains_key("result") || object.contains_key("error")) {
             None
         } else {
-            Some(error(id.unwrap_or(Value::Null), INVALID_REQUEST, "no `method`"))
+            Some(error(
+                id.unwrap_or(Value::Null),
+                INVALID_REQUEST,
+                "no `method`",
+            ))
         };
     };
     // No id: a notification, which gets no answer whatever it is.
@@ -92,7 +102,10 @@ fn handle_one(message: &Value) -> Option<Value> {
     Some(match method {
         "initialize" => ok(id, initialize(&params)),
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, json!({ "tools": catalog::list().iter().map(|t| t.to_json()).collect::<Vec<_>>() })),
+        "tools/list" => ok(
+            id,
+            json!({ "tools": catalog::list().iter().map(|t| t.to_json()).collect::<Vec<_>>() }),
+        ),
         "tools/call" => match call_tool(&params) {
             Ok(result) => ok(id, result.to_json()),
             Err(message) => error(id, INVALID_PARAMS, message),
@@ -178,28 +191,43 @@ mod tests {
         assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
         assert!(answer["result"]["capabilities"]["tools"].is_object());
         // An unknown revision is answered with the newest the server speaks.
-        let answer = reply(r#"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#);
+        let answer = reply(
+            r#"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#,
+        );
         assert_eq!(answer["result"]["protocolVersion"], SUPPORTED_VERSIONS[0]);
         assert_eq!(answer["id"], "a");
     }
 
     #[test]
     fn notifications_and_responses_get_no_answer() {
-        assert_eq!(handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), Reply::None);
-        assert_eq!(handle(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#), Reply::None);
+        assert_eq!(
+            handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
+            Reply::None
+        );
+        assert_eq!(
+            handle(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#),
+            Reply::None
+        );
     }
 
     #[test]
     fn malformed_messages_are_protocol_errors() {
         assert_eq!(reply("not json")["error"]["code"], PARSE_ERROR);
         assert_eq!(reply("[]")["error"]["code"], INVALID_REQUEST);
-        assert_eq!(reply(r#"{"jsonrpc":"2.0","id":1,"method":"nope"}"#)["error"]["code"], METHOD_NOT_FOUND);
         assert_eq!(
-            reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"no_such_tool"}}"#)["error"]["code"],
+            reply(r#"{"jsonrpc":"2.0","id":1,"method":"nope"}"#)["error"]["code"],
+            METHOD_NOT_FOUND
+        );
+        assert_eq!(
+            reply(
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"no_such_tool"}}"#
+            )["error"]["code"],
             INVALID_PARAMS
         );
         assert_eq!(
-            reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":[1]}}"#)["error"]["code"],
+            reply(
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":[1]}}"#
+            )["error"]["code"],
             INVALID_PARAMS
         );
     }
@@ -216,9 +244,16 @@ mod tests {
 
     #[test]
     fn missing_required_names_the_first_absent_argument() {
-        let schema = json!({"type":"object","properties":{"a":{"description":"x"}},"required":["a","b"]});
-        assert_eq!(missing_required(&schema, &json!({"a": 1})), Some("b".into()));
-        assert_eq!(missing_required(&schema, &json!({"a": 1, "b": null})), Some("b".into()));
+        let schema =
+            json!({"type":"object","properties":{"a":{"description":"x"}},"required":["a","b"]});
+        assert_eq!(
+            missing_required(&schema, &json!({"a": 1})),
+            Some("b".into())
+        );
+        assert_eq!(
+            missing_required(&schema, &json!({"a": 1, "b": null})),
+            Some("b".into())
+        );
         assert_eq!(missing_required(&schema, &json!({"a": 1, "b": 2})), None);
     }
 }

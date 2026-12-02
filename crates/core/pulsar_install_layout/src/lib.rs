@@ -110,7 +110,10 @@ impl InstallLayout {
             .as_ref()
             .is_some_and(|dir| dir.components().any(|part| part.as_os_str() == "target"));
         if developing {
-            if let Some(cwd) = cwd.as_ref().filter(|cwd| Self::new(cwd).plugins_dir().is_dir()) {
+            if let Some(cwd) = cwd
+                .as_ref()
+                .filter(|cwd| Self::new(cwd).plugins_dir().is_dir())
+            {
                 return Self::new(cwd);
             }
         }

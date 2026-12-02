@@ -421,7 +421,11 @@ impl SceneRenderer {
     /// published, or publishing the very payload already shown, changes
     /// nothing and must not wake the frame policy (an overlay that is hidden
     /// withdraws its payloads on every UI frame).
-    pub fn set_view_payload(&mut self, key: &'static str, payload: Option<super::ViewPayload>) -> bool {
+    pub fn set_view_payload(
+        &mut self,
+        key: &'static str,
+        payload: Option<super::ViewPayload>,
+    ) -> bool {
         let shown = self
             .view_payloads
             .iter()

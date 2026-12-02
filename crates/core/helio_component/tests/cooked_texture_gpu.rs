@@ -4,7 +4,7 @@
 //!
 //! Needs a GPU adapter; skips without one (BC7 also needs BC support).
 
-use helio_component::cooked_texture::{cook, CookFormat, CookedTexture};
+use helio_component::cooked_texture::{CookFormat, CookedTexture, cook};
 use pulsar_scenedb::gpu::TextureStore;
 
 struct Gpu {
@@ -337,7 +337,7 @@ fn a_bc5_normal_map_samples_back_its_two_channels_down_the_chain() {
         eprintln!("adapter has no TEXTURE_COMPRESSION_BC; skipping");
         return;
     }
-    use helio_component::cooked_texture::{cook_as, TextureUse};
+    use helio_component::cooked_texture::{TextureUse, cook_as};
     let cooked = cook_as(
         &solid(8, 8, NORMAL_TEXEL),
         8,

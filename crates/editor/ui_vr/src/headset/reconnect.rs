@@ -55,7 +55,10 @@ impl Retries {
 pub(crate) enum Wait {
     Longer,
     /// Enter now, at the eye and heading the user had.
-    Enter { eye: DVec3, yaw: f64 },
+    Enter {
+        eye: DVec3,
+        yaw: f64,
+    },
     GiveUp,
 }
 

@@ -12,7 +12,9 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(width: f32) -> Self {
-        Self { width: width.max(CELL) }
+        Self {
+            width: width.max(CELL),
+        }
     }
 
     pub fn columns(&self) -> usize {
@@ -41,7 +43,10 @@ impl Grid {
         if x < 0.0 || y < 0.0 {
             return None;
         }
-        let (col, row) = ((x / (CELL + GAP)).floor() as usize, (y / (CELL + GAP)).floor() as usize);
+        let (col, row) = (
+            (x / (CELL + GAP)).floor() as usize,
+            (y / (CELL + GAP)).floor() as usize,
+        );
         // The gap between two swatches is not either.
         if x - col as f32 * (CELL + GAP) > CELL || y - row as f32 * (CELL + GAP) > CELL {
             return None;

@@ -47,7 +47,11 @@ struct Package {
 fn repo_root() -> PathBuf {
     // tools/hack_gen -> the repository root, without `..` or a verbatim prefix: cargo prints plain paths.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    manifest.parent().and_then(Path::parent).unwrap_or(manifest).to_path_buf()
+    manifest
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or(manifest)
+        .to_path_buf()
 }
 
 /// The roots of the plugins that build as libraries.
@@ -94,7 +98,14 @@ fn parse_line(line: &str) -> Option<(Package, Vec<String>)> {
         .filter(|feature| !feature.is_empty())
         .map(str::to_owned)
         .collect();
-    Some((Package { name, version, source }, features))
+    Some((
+        Package {
+            name,
+            version,
+            source,
+        },
+        features,
+    ))
 }
 
 /// The platforms the engine and its plugins are released for. A dependency only some of them need goes in that
@@ -111,12 +122,24 @@ const TARGETS: &[&str] = &[
 fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package, Vec<String>)>> {
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .current_dir(root)
-        .args(["tree", "--target", target, "-e", "normal,build", "--prefix", "none"])
+        .args([
+            "tree",
+            "--target",
+            target,
+            "-e",
+            "normal,build",
+            "--prefix",
+            "none",
+        ])
         .args(["-f", "{p}|{f}"])
         .args(args)
         .output()?;
     if !output.status.success() {
-        return Err(format!("cargo tree failed:\n{}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!(
+            "cargo tree failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     Ok(String::from_utf8(output.stdout)?
         .lines()
@@ -131,24 +154,42 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
 fn closure_under(root: &Path, target: &str, root_name: &str) -> Result<BTreeSet<(String, String)>> {
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .current_dir(root)
-        .args(["metadata", "--format-version", "1", "--filter-platform", target])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            target,
+        ])
         .output()?;
     if !output.status.success() {
-        return Err(format!("cargo metadata failed:
-{}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!(
+            "cargo metadata failed:
+{}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     let mut package_of: BTreeMap<&str, (String, String)> = BTreeMap::new();
     for package in metadata["packages"].as_array().into_iter().flatten() {
-        if let (Some(id), Some(name), Some(version)) =
-            (package["id"].as_str(), package["name"].as_str(), package["version"].as_str())
-        {
+        if let (Some(id), Some(name), Some(version)) = (
+            package["id"].as_str(),
+            package["name"].as_str(),
+            package["version"].as_str(),
+        ) {
             package_of.insert(id, (name.to_owned(), version.to_owned()));
         }
     }
     let mut deps_of: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for node in metadata["resolve"]["nodes"].as_array().into_iter().flatten() {
-        let Some(id) = node["id"].as_str() else { continue };
+    for node in metadata["resolve"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = node["id"].as_str() else {
+            continue;
+        };
         let out = deps_of.entry(id).or_default();
         for dep in node["deps"].as_array().into_iter().flatten() {
             let wanted = dep["dep_kinds"]
@@ -175,16 +216,34 @@ fn closure_under(root: &Path, target: &str, root_name: &str) -> Result<BTreeSet<
             stack.extend(deps_of.get(id).into_iter().flatten());
         }
     }
-    Ok(seen.into_iter().filter_map(|id| package_of.get(id).cloned()).collect())
+    Ok(seen
+        .into_iter()
+        .filter_map(|id| package_of.get(id).cloned())
+        .collect())
 }
 
 /// The dependency specification of `package` with its pinned features.
-fn dependency(package: &Package, features: &BTreeSet<String>, root: &Path, renamed: bool) -> String {
+fn dependency(
+    package: &Package,
+    features: &BTreeSet<String>,
+    root: &Path,
+    renamed: bool,
+) -> String {
     let features: Vec<String> = features.iter().map(|f| format!("\"{f}\"")).collect();
-    let rename = if renamed { format!("package = \"{}\", ", package.name) } else { String::new() };
-    let features = format!("default-features = false, features = [{}]", features.join(", "));
+    let rename = if renamed {
+        format!("package = \"{}\", ", package.name)
+    } else {
+        String::new()
+    };
+    let features = format!(
+        "default-features = false, features = [{}]",
+        features.join(", ")
+    );
     match package.source.as_deref() {
-        None => format!("{{ {rename}version = \"={}\", {features} }}", package.version),
+        None => format!(
+            "{{ {rename}version = \"={}\", {features} }}",
+            package.version
+        ),
         Some(source) if source.starts_with("http") || source.starts_with("git+") => {
             let source = source.trim_start_matches("git+");
             let (url, reference) = match source.split_once('#') {
@@ -226,8 +285,17 @@ fn generate(root: &Path) -> Result<String> {
     // Membership per platform comes from `cargo metadata --filter-platform`, which lists no crate a platform does
     // not build; `cargo tree` over-reports those (a Windows-only crate reached through an optional dependency), and
     // pinning one would compile it where it cannot build.
-    let skip: Vec<&str> = libraries.iter().map(String::as_str).chain(["sdk_roots", "pulsar_workspace_hack"]).collect();
-    let mut union_args: Vec<String> = vec!["-p".into(), "sdk_roots".into(), "-p".into(), "pulsar_engine".into()];
+    let skip: Vec<&str> = libraries
+        .iter()
+        .map(String::as_str)
+        .chain(["sdk_roots", "pulsar_workspace_hack"])
+        .collect();
+    let mut union_args: Vec<String> = vec![
+        "-p".into(),
+        "sdk_roots".into(),
+        "-p".into(),
+        "pulsar_engine".into(),
+    ];
     for root_crate in &roots {
         union_args.extend(["-p".into(), root_crate.clone()]);
     }
@@ -264,13 +332,17 @@ fn generate(root: &Path) -> Result<String> {
     let mut common: BTreeMap<Package, BTreeSet<String>> = BTreeMap::new();
     let mut specific: BTreeMap<&str, BTreeMap<Package, BTreeSet<String>>> = BTreeMap::new();
     for package in &all {
-        let sets: Vec<Option<&BTreeSet<String>>> = TARGETS.iter().map(|t| per_target[t].get(package)).collect();
+        let sets: Vec<Option<&BTreeSet<String>>> =
+            TARGETS.iter().map(|t| per_target[t].get(package)).collect();
         if sets.iter().all(|s| s.is_some() && *s == sets[0]) {
             common.insert(package.clone(), sets[0].cloned().unwrap_or_default());
         } else {
             for target in TARGETS {
                 if let Some(features) = per_target[target].get(package) {
-                    specific.entry(target).or_default().insert(package.clone(), features.clone());
+                    specific
+                        .entry(target)
+                        .or_default()
+                        .insert(package.clone(), features.clone());
                 }
             }
         }
@@ -284,7 +356,13 @@ fn generate(root: &Path) -> Result<String> {
     let key_of = |package: &Package| -> (String, bool) {
         let renamed = keys[&package.name].len() > 1;
         let key = if renamed {
-            format!("{}-{}", package.name, package.version.replace(|c: char| !c.is_ascii_alphanumeric(), "_"))
+            format!(
+                "{}-{}",
+                package.name,
+                package
+                    .version
+                    .replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+            )
         } else {
             package.name.clone()
         };
@@ -307,13 +385,24 @@ fn generate(root: &Path) -> Result<String> {
     // it) changes from one cargo invocation to the next.
     let mut body = table(&common);
     for (target, pinned) in &specific {
-        body.push_str(&format!("\n[target.{target}.dependencies]\n{}", table(pinned)));
+        body.push_str(&format!(
+            "\n[target.{target}.dependencies]\n{}",
+            table(pinned)
+        ));
     }
     body.push_str(&format!("\n[build-dependencies]\n{}", table(&common)));
     for (target, pinned) in &specific {
-        body.push_str(&format!("\n[target.{target}.build-dependencies]\n{}", table(pinned)));
+        body.push_str(&format!(
+            "\n[target.{target}.build-dependencies]\n{}",
+            table(pinned)
+        ));
     }
-    let header = virtual_fs::read_to_string(&root.join("tools").join("workspace_hack").join("Cargo.toml.head"))?;
+    let header = virtual_fs::read_to_string(
+        &root
+            .join("tools")
+            .join("workspace_hack")
+            .join("Cargo.toml.head"),
+    )?;
     Ok(format!("{header}{body}"))
 }
 
@@ -324,7 +413,12 @@ fn main() -> Result<()> {
     // The engine depends on the hack, so resolving with the current hack would feed its own pins (every
     // platform's) back into the answer: resolve with it empty, and put the file back if only checking.
     let current = virtual_fs::read_to_string(&manifest).ok();
-    let header = virtual_fs::read_to_string(&root.join("tools").join("workspace_hack").join("Cargo.toml.head"))?;
+    let header = virtual_fs::read_to_string(
+        &root
+            .join("tools")
+            .join("workspace_hack")
+            .join("Cargo.toml.head"),
+    )?;
     virtual_fs::write_file(&manifest, header.as_bytes())?;
     let generated = generate(&root);
     if check || generated.is_err() {

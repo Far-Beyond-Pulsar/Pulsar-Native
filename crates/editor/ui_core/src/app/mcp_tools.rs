@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use ui::dock::TabPanel;
 
 /// Where an opened file's editor goes: the main window's center tab area. Set
@@ -30,13 +30,17 @@ pub(super) fn set_open_target(tabs: Entity<TabPanel>, window: AnyWindowHandle, c
 fn open_file(arguments: &str) -> ToolResult {
     let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
     let Some(path) = arguments.get("path").and_then(Value::as_str) else {
-        return ToolResult::error("`path` is required: a file path, absolute or relative to the project");
+        return ToolResult::error(
+            "`path` is required: a file path, absolute or relative to the project",
+        );
     };
     let mut path = PathBuf::from(path);
     if path.is_relative() {
         match engine_state::get_project_path() {
             Some(root) => path = PathBuf::from(root).join(path),
-            None => return ToolResult::error("no project is open to resolve a relative path against"),
+            None => {
+                return ToolResult::error("no project is open to resolve a relative path against")
+            }
         }
     }
     // A plugin's mounted class (`plugins/Gameplay/...`) is virtual: it exists to the

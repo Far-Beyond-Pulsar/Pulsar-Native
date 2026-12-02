@@ -558,7 +558,11 @@ mod tests {
             .iter()
             .find(|page| page.title == "Streaming")
             .expect("Streaming is an engine page");
-        let titles: Vec<&str> = streaming.sections.iter().map(|s| s.title.as_str()).collect();
+        let titles: Vec<&str> = streaming
+            .sections
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect();
         for wanted in [
             "Textures",
             "Asset Loading",
@@ -568,7 +572,10 @@ mod tests {
             "Texture Slots",
             "Texture Advanced",
         ] {
-            assert!(titles.contains(&wanted), "{wanted} is a section: {titles:?}");
+            assert!(
+                titles.contains(&wanted),
+                "{wanted} is a section: {titles:?}"
+            );
         }
         let editor = build_pages(WindowKind::Editor);
         let explorer = editor
@@ -585,14 +592,25 @@ mod tests {
                 for setting in &section.settings {
                     let found = |query: &str| {
                         filter_pages(pages, &query.to_lowercase()).iter().any(|p| {
-                            p.sections.iter().any(|s| s.settings.iter().any(|i| i.key == setting.key))
+                            p.sections
+                                .iter()
+                                .any(|s| s.settings.iter().any(|i| i.key == setting.key))
                         })
                     };
                     let label = setting.label.clone().expect("a label");
                     assert!(found(&label), "{} by label {label}", setting.key);
                     assert!(found(&setting.key), "{}", setting.key);
-                    let word = setting.description.split_whitespace().nth(3).unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric());
-                    assert!(found(word), "{} by a word of its description: {word}", setting.key);
+                    let word = setting
+                        .description
+                        .split_whitespace()
+                        .nth(3)
+                        .unwrap_or("")
+                        .trim_matches(|c: char| !c.is_alphanumeric());
+                    assert!(
+                        found(word),
+                        "{} by a word of its description: {word}",
+                        setting.key
+                    );
                 }
             }
         }
@@ -603,7 +621,10 @@ mod tests {
             .find(|info| info.key == "texture_evict_unseen_seconds")
             .expect("registered");
         let off = |key: &str| (key == "texture_evict_unseen").then(|| "false".to_string());
-        assert!(!pulsar_settings::project::enabled_by_siblings(&demand.tags, off));
+        assert!(!pulsar_settings::project::enabled_by_siblings(
+            &demand.tags,
+            off
+        ));
     }
 
     #[test]

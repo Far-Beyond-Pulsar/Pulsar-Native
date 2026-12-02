@@ -10,7 +10,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::dispatch::{get_component_property, set_component_property};
 use pulsar_world_registry::instances::resolve_instance;
 use serde_json::json;
-use sprite_format::{io::SheetLayout, playback, Sprite};
+use sprite_format::{Sprite, io::SheetLayout, playback};
 
 /// The class name scripts and level files use.
 pub const ANIMATOR_CLASS_NAME: &str = "SpriteAnimatorComponent";

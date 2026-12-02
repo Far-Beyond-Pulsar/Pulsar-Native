@@ -52,20 +52,33 @@ pub fn onion_frames(doc: &Document, opts: &ViewOptions) -> Vec<(usize, [f32; 4])
 
 /// Puts the frames the canvas shows into the surface's picture slots: the
 /// current frame in slot 0, the onion skins after it.
-pub fn upload_pictures(pictures: &mut Pictures, doc: &Document, opts: &ViewOptions, onion: &[(usize, [f32; 4])]) {
+pub fn upload_pictures(
+    pictures: &mut Pictures,
+    doc: &Document,
+    opts: &ViewOptions,
+    onion: &[(usize, [f32; 4])],
+) {
     let s = &doc.sprite;
     let flat = FlattenOptions {
         include_hidden: false,
         include_reference: opts.show_reference,
     };
     let (w, h) = (s.width, s.height);
-    pictures.set(0, key((doc.revision(), doc.frame, opts.show_reference)), w, h, || {
-        flatten_with(s, doc.frame, flat)
-    });
+    pictures.set(
+        0,
+        key((doc.revision(), doc.frame, opts.show_reference)),
+        w,
+        h,
+        || flatten_with(s, doc.frame, flat),
+    );
     for (i, (frame, _)) in onion.iter().enumerate() {
-        pictures.set(1 + i, key((doc.revision(), *frame, opts.show_reference, 1u8)), w, h, || {
-            flatten_with(s, *frame, flat)
-        });
+        pictures.set(
+            1 + i,
+            key((doc.revision(), *frame, opts.show_reference, 1u8)),
+            w,
+            h,
+            || flatten_with(s, *frame, flat),
+        );
     }
     pictures.truncate(1 + onion.len());
 }
@@ -100,7 +113,13 @@ impl CanvasScene<'_> {
         (v[0] / scale, v[1] / scale)
     }
 
-    pub fn paint(&self, list: &mut DrawList, pictures: &Pictures, mask: &MaskPicture, size: (f32, f32)) {
+    pub fn paint(
+        &self,
+        list: &mut DrawList,
+        pictures: &Pictures,
+        mask: &MaskPicture,
+        size: (f32, f32),
+    ) {
         let scale = list.scale();
         let s: &Sprite = &self.doc.sprite;
         let z = self.view.zoom / scale;
@@ -131,7 +150,12 @@ impl CanvasScene<'_> {
             let current = pictures.source(0);
             for dy in -reps..=reps {
                 for dx in -reps..=reps {
-                    let into = Rect::new(sprite.x + dx as f32 * sprite.w, sprite.y + dy as f32 * sprite.h, sprite.w, sprite.h);
+                    let into = Rect::new(
+                        sprite.x + dx as f32 * sprite.w,
+                        sprite.y + dy as f32 * sprite.h,
+                        sprite.w,
+                        sprite.h,
+                    );
                     let centre = dx == 0 && dy == 0;
                     for (i, (_, tint)) in self.onion.iter().enumerate() {
                         if centre {
@@ -151,13 +175,24 @@ impl CanvasScene<'_> {
 
             // The canvas border, a device pixel outside the pixels.
             list.outline(
-                Rect::new(sprite.x - device, sprite.y - device, sprite.w + 2.0 * device, sprite.h + 2.0 * device),
+                Rect::new(
+                    sprite.x - device,
+                    sprite.y - device,
+                    sprite.w + 2.0 * device,
+                    sprite.h + 2.0 * device,
+                ),
                 hsla(255, 255, 255, 0.24),
             );
 
             list.clip(sprite, |list| {
                 if self.opts.pixel_grid && self.view.zoom >= 6.0 {
-                    list.grid(sprite, (z, z), (sprite.x, sprite.y), device, hsla(255, 255, 255, 0.14));
+                    list.grid(
+                        sprite,
+                        (z, z),
+                        (sprite.x, sprite.y),
+                        device,
+                        hsla(255, 255, 255, 0.14),
+                    );
                 }
                 if self.opts.user_grid && self.view.zoom >= 2.0 {
                     let g = s.grid;
@@ -255,7 +290,13 @@ impl CanvasScene<'_> {
     fn cursor(&self, list: &mut DrawList, scale: f32) {
         let ghost = matches!(
             self.doc.tool,
-            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Fill | Tool::Eyedropper
+            Tool::Pencil
+                | Tool::Eraser
+                | Tool::Line
+                | Tool::Rect
+                | Tool::Ellipse
+                | Tool::Fill
+                | Tool::Eyedropper
         );
         let (Some(p), true, false) = (self.hover, ghost, self.panning) else {
             return;
@@ -263,10 +304,16 @@ impl CanvasScene<'_> {
         let brush = self.doc.settings.brush_size.max(1) as i32;
         let lo = -((brush - 1) / 2);
         let a = self.at(scale, [(p.0 + lo) as f32, (p.1 + lo) as f32]);
-        let b = self.at(scale, [(p.0 + lo + brush) as f32, (p.1 + lo + brush) as f32]);
+        let b = self.at(
+            scale,
+            [(p.0 + lo + brush) as f32, (p.1 + lo + brush) as f32],
+        );
         let r = Rect::new(a.0, a.1, b.0 - a.0, b.1 - a.1);
         let d = 1.0 / scale;
-        list.outline(Rect::new(r.x - d, r.y - d, r.w + 2.0 * d, r.h + 2.0 * d), self.fg.opacity(0.9));
+        list.outline(
+            Rect::new(r.x - d, r.y - d, r.w + 2.0 * d, r.h + 2.0 * d),
+            self.fg.opacity(0.9),
+        );
         list.outline(r, hsla(255, 255, 255, 0.9));
     }
 }
@@ -274,7 +321,11 @@ impl CanvasScene<'_> {
 impl SpriteEditor {
     /// The canvas element: a surface the editor's renderer draws the sprite
     /// into, and the pointer handlers' place.
-    pub(crate) fn canvas_element(&mut self, window: &mut Window, cx: &mut Cx) -> Stateful<gpui::Div> {
+    pub(crate) fn canvas_element(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Cx,
+    ) -> Stateful<gpui::Div> {
         let scale = Self::device_scale(window);
         let size = self.canvas_size.get();
         if !self.fitted && size[0] > 0.0 && size[1] > 0.0 {
@@ -285,32 +336,37 @@ impl SpriteEditor {
         let entity = cx.entity();
         let id = cx.entity_id();
         let _ = scale;
-        surface_element("sprite-canvas", &self.gpu.canvas.clone(), window, move |g: &mut GpuView, bounds: Bounds<Pixels>, window, cx| {
-            let o = [f32::from(bounds.origin.x), f32::from(bounds.origin.y)];
-            let s = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
-            origin.set(o);
-            if size_cell.get() != s {
-                size_cell.set(s);
-                cx.notify(id);
-            }
-            let ed = entity.read(cx);
-            let theme = ui::ActiveTheme::theme(cx);
-            let background = theme.background;
-            let scene = CanvasScene {
-                doc: &ed.doc,
-                view: ed.view,
-                opts: ed.opts,
-                hover: ed.hover,
-                panning: ed.pan_from.is_some(),
-                fg: color(ed.doc.fg),
-                onion: onion_frames(&ed.doc, &ed.opts),
-            };
-            upload_pictures(&mut g.pictures, &scene.doc, &scene.opts, &scene.onion);
-            upload_mask(&mut g.mask, scene.doc);
-            g.draw(window, background, |list, pictures, mask| {
-                scene.paint(list, pictures, mask, (s[0], s[1]));
-            })
-        })
+        surface_element(
+            "sprite-canvas",
+            &self.gpu.canvas.clone(),
+            window,
+            move |g: &mut GpuView, bounds: Bounds<Pixels>, window, cx| {
+                let o = [f32::from(bounds.origin.x), f32::from(bounds.origin.y)];
+                let s = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
+                origin.set(o);
+                if size_cell.get() != s {
+                    size_cell.set(s);
+                    cx.notify(id);
+                }
+                let ed = entity.read(cx);
+                let theme = ui::ActiveTheme::theme(cx);
+                let background = theme.background;
+                let scene = CanvasScene {
+                    doc: &ed.doc,
+                    view: ed.view,
+                    opts: ed.opts,
+                    hover: ed.hover,
+                    panning: ed.pan_from.is_some(),
+                    fg: color(ed.doc.fg),
+                    onion: onion_frames(&ed.doc, &ed.opts),
+                };
+                upload_pictures(&mut g.pictures, &scene.doc, &scene.opts, &scene.onion);
+                upload_mask(&mut g.mask, scene.doc);
+                g.draw(window, background, |list, pictures, mask| {
+                    scene.paint(list, pictures, mask, (s[0], s[1]));
+                })
+            },
+        )
         .size_full()
         .absolute()
         .inset_0()

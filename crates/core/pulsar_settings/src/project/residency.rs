@@ -54,9 +54,13 @@ mod tests {
         let mut schema = NamespaceSchema::new("Texture Quality", "");
         for group in ["color", "normal", "data"] {
             schema = schema.setting(key(group), SchemaEntry::new("residency", WHOLE));
-            schema = schema.setting(format!("{group}_max_size"), SchemaEntry::new("size", -1_i64));
+            schema = schema.setting(
+                format!("{group}_max_size"),
+                SchemaEntry::new("size", -1_i64),
+            );
         }
-        cfg.register(super::super::streaming::NS, OWNER, schema).expect("registers");
+        cfg.register(super::super::streaming::NS, OWNER, schema)
+            .expect("registers");
         for (name, value) in keys {
             cfg.owner_handle(super::super::streaming::NS, OWNER)
                 .expect("registered")
@@ -70,10 +74,19 @@ mod tests {
     fn a_project_with_no_residency_key_needs_the_tiled_read_only_without_binding_arrays() {
         let cfg = config(&[]);
         assert!(!any_group_tiled(cfg));
-        assert!(!tiled_read_needed(true, cfg), "a device that binds arrays reads whole textures, as it always did");
-        assert!(tiled_read_needed(false, cfg), "a device that cannot tiles every texture that can be");
+        assert!(
+            !tiled_read_needed(true, cfg),
+            "a device that binds arrays reads whole textures, as it always did"
+        );
+        assert!(
+            tiled_read_needed(false, cfg),
+            "a device that cannot tiles every texture that can be"
+        );
         let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
-        assert!(!any_group_tiled(bare), "no owner registered: nothing is tiled");
+        assert!(
+            !any_group_tiled(bare),
+            "no owner registered: nothing is tiled"
+        );
     }
 
     #[test]

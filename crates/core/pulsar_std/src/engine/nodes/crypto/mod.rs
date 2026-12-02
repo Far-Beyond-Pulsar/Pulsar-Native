@@ -29,8 +29,7 @@ use std::hash::{BuildHasher, Hash, Hasher};
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hash_string(text: String) -> String {
     let state = RandomState::new();
-    
-    
+
     format!("{:x}", state.hash_one(&text))
 }
 
@@ -47,8 +46,7 @@ pub fn hash_string(text: String) -> String {
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn hash_int(value: i64) -> String {
     let state = RandomState::new();
-    
-    
+
     format!("{:x}", state.hash_one(&value))
 }
 
@@ -113,9 +111,11 @@ pub fn generate_uuid() -> String {
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn generate_short_id() -> String {
     let state = RandomState::new();
-    
-    
-    format!("{:08x}", (state.hash_one(&std::time::SystemTime::now()) as u32))
+
+    format!(
+        "{:08x}",
+        (state.hash_one(&std::time::SystemTime::now()) as u32)
+    )
 }
 
 /// Generate a numeric ID from timestamp.
@@ -253,8 +253,7 @@ pub fn checksum(text: String) -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Crypto", color: "#8E44AD")]
 pub fn crc_checksum(text: String) -> i64 {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&text) & 0xFFFFFFFF) as i64
 }
 

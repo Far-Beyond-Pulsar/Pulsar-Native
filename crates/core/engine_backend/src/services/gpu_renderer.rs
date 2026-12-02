@@ -52,7 +52,8 @@ impl GpuRendererBuilder {
                     renderer.set_construct_pump(pump);
                 }
                 // The editor's viewport: the UI must not wait for a pipeline.
-                renderer.set_pipeline_build(crate::subsystems::render::PipelineBuildMode::Background);
+                renderer
+                    .set_pipeline_build(crate::subsystems::render::PipelineBuildMode::Background);
                 renderer
             }),
             frame_count: 0,
@@ -352,7 +353,10 @@ impl GpuRenderer {
                         .collect()
                 }),
         };
-        let health = self.helio_renderer.as_ref().and_then(|renderer| renderer.health());
+        let health = self
+            .helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.health());
         self.findings.update(
             details.profiler.as_ref(),
             &details.warnings,
@@ -417,7 +421,9 @@ impl GpuRenderer {
     pub fn frame_kind(&self) -> super::render_runtimes::FrameKind {
         self.helio_renderer
             .as_ref()
-            .map_or(super::render_runtimes::FrameKind::Interactive, |r| r.frame_kind())
+            .map_or(super::render_runtimes::FrameKind::Interactive, |r| {
+                r.frame_kind()
+            })
     }
 
     pub fn is_initialized(&self) -> bool {

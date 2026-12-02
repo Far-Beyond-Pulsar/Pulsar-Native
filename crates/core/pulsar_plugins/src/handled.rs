@@ -54,7 +54,10 @@ impl Handled {
         if self.generation.load(Ordering::Acquire) == generation {
             return Vec::new();
         }
-        let mut seen = self.seen.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let seen = seen.get_or_insert_with(HashSet::new);
         let fresh = list()
             .filter(|registration| {

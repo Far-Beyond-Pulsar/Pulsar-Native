@@ -146,7 +146,12 @@ impl<'a> OwnerLevel<'a> {
                 .iter()
                 .map(|&size| Node::leaf(label.to_owned(), size, used, tint.clone()))
                 .collect();
-            Node::group(format!("{label} ×{}", sizes.len()), tint.clone(), false, parts)
+            Node::group(
+                format!("{label} ×{}", sizes.len()),
+                tint.clone(),
+                false,
+                parts,
+            )
         }));
         children
     }
@@ -172,7 +177,12 @@ fn by_owner(device: &VramDevice, uses: &HashMap<&str, NameUse>) -> Vec<Node> {
         .map(|b| b.size.saturating_sub(b.allocated()))
         .sum();
     if free > 0 {
-        children.push(Node::leaf(FREE_IN_BLOCKS.into(), free, Some(0.0), Tint::Free));
+        children.push(Node::leaf(
+            FREE_IN_BLOCKS.into(),
+            free,
+            Some(0.0),
+            Tint::Free,
+        ));
     }
     children
 }
@@ -187,10 +197,17 @@ fn by_block(device: &VramDevice, uses: &HashMap<&str, NameUse>) -> Vec<Node> {
             let mut at = 0u64;
             for allocation in &block.allocations {
                 if allocation.offset > at {
-                    parts.push(Node::leaf("free".into(), allocation.offset - at, Some(0.0), Tint::Free));
+                    parts.push(Node::leaf(
+                        "free".into(),
+                        allocation.offset - at,
+                        Some(0.0),
+                        Tint::Free,
+                    ));
                 }
                 let owner = VramSnapshot::owner_of(allocation, uses);
-                let used = uses.get(allocation.name.as_str()).and_then(|u| u.used_fraction);
+                let used = uses
+                    .get(allocation.name.as_str())
+                    .and_then(|u| u.used_fraction);
                 parts.push(Node::leaf(
                     allocation.name.clone(),
                     allocation.size,
@@ -200,7 +217,12 @@ fn by_block(device: &VramDevice, uses: &HashMap<&str, NameUse>) -> Vec<Node> {
                 at = at.max(allocation.offset + allocation.size);
             }
             if block.size > at {
-                parts.push(Node::leaf("free".into(), block.size - at, Some(0.0), Tint::Free));
+                parts.push(Node::leaf(
+                    "free".into(),
+                    block.size - at,
+                    Some(0.0),
+                    Tint::Free,
+                ));
             }
             Node::group(format!("Block {index}"), Tint::Frame, true, parts)
         })
@@ -343,7 +365,17 @@ mod tests {
         let block = &tree.children[0];
         assert!(block.ordered);
         let labels: Vec<&str> = block.children.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Scene Texture", "Scene Texture", "atlas", "pool", "stray", "free"]);
+        assert_eq!(
+            labels,
+            [
+                "Scene Texture",
+                "Scene Texture",
+                "atlas",
+                "pool",
+                "stray",
+                "free"
+            ]
+        );
         assert_eq!(block.children[2].tint, Tint::Owner("Helio/shadow".into()));
         assert_eq!(block.children[4].tint, Tint::Owner(UNSCOPED.into()));
         assert_eq!(block.bytes, 256 * MB);
@@ -356,10 +388,15 @@ mod tests {
         for p in &placed {
             if let Some(parent) = p.parent {
                 let outer = placed[parent].rect;
-                assert!(p.rect.x >= outer.x - 1e-3 && p.rect.x + p.rect.w <= outer.x + outer.w + 1e-3);
+                assert!(
+                    p.rect.x >= outer.x - 1e-3 && p.rect.x + p.rect.w <= outer.x + outer.w + 1e-3
+                );
             }
         }
-        let leaf = placed.iter().position(|p| p.leaf && p.label == "pool").unwrap();
+        let leaf = placed
+            .iter()
+            .position(|p| p.leaf && p.label == "pool")
+            .unwrap();
         let r = placed[leaf].rect;
         assert_eq!(hit(&placed, r.x + r.w / 2.0, r.y + r.h / 2.0), Some(leaf));
     }

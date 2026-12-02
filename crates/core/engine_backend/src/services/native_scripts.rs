@@ -353,7 +353,11 @@ mod tests {
 
         let custom = project(empty);
         std::fs::create_dir_all(custom.path().join("src")).unwrap();
-        std::fs::write(custom.path().join("src/engine_main.rs"), "pub fn setup() {}").unwrap();
+        std::fs::write(
+            custom.path().join("src/engine_main.rs"),
+            "pub fn setup() {}",
+        )
+        .unwrap();
         assert!(native_gameplay(custom.path()).is_some());
     }
 

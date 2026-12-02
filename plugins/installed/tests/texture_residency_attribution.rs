@@ -46,7 +46,10 @@ fn project() -> Option<(PathBuf, PathBuf)> {
 }
 
 fn env_u64(key: &str, default: u64) -> u64 {
-    std::env::var(key).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
 }
 
 fn mib(bytes: u64) -> f64 {
@@ -66,7 +69,9 @@ fn level_bytes(width: u32, height: u32, level: u32, bc7: bool) -> u64 {
 
 /// Bytes of levels `from..to` of the chain.
 fn range_bytes(row: &TextureRow, from: u32, to: u32, bc7: bool) -> u64 {
-    (from..to.max(from)).map(|l| level_bytes(row.native_size.0, row.native_size.1, l, bc7)).sum()
+    (from..to.max(from))
+        .map(|l| level_bytes(row.native_size.0, row.native_size.1, l, bc7))
+        .sum()
 }
 
 /// The level whose longest side is the floor size (the same rule as the policy's floor).
@@ -119,13 +124,19 @@ fn attribute(snapshot: &TextureSnapshot, coarse: u32, margin: u32, delay_ms: u64
         sizes: Default::default(),
     };
     for row in &snapshot.rows {
-        let Some(first) = row.first_level else { continue };
+        let Some(first) = row.first_level else {
+            continue;
+        };
         if row.resident_bytes == 0 {
             continue;
         }
         let total = row.total_levels;
         let floor = floor_level(row, coarse);
-        let real_bc7 = row.bc7 || matches!(row.format, Some(wgpu::TextureFormat::Bc7RgbaUnorm | wgpu::TextureFormat::Bc7RgbaUnormSrgb));
+        let real_bc7 = row.bc7
+            || matches!(
+                row.format,
+                Some(wgpu::TextureFormat::Bc7RgbaUnorm | wgpu::TextureFormat::Bc7RgbaUnormSrgb)
+            );
         for (buckets, bc7) in [(&mut out.actual, real_bc7), (&mut out.bc7, true)] {
             let b = |from: u32, to: u32| range_bytes(row, from, to, bc7);
             buckets.tail += b(first.max(floor), total);
@@ -151,7 +162,10 @@ fn attribute(snapshot: &TextureSnapshot, coarse: u32, margin: u32, delay_ms: u64
             None => out.unnamed += 1,
             Some(demand) => {
                 out.named += 1;
-                if first < demand.level.min(floor) && row.pending.is_none() && demand.age_ms >= 2 * delay_ms {
+                if first < demand.level.min(floor)
+                    && row.pending.is_none()
+                    && demand.age_ms >= 2 * delay_ms
+                {
                     out.stale += 1;
                 }
             }
@@ -190,7 +204,10 @@ fn residency_attribution_and_settle_time() {
     };
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        assert!(std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"), "no adapter");
+        assert!(
+            std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"),
+            "no adapter"
+        );
         eprintln!("no adapter; skipping");
         return;
     };
@@ -199,7 +216,10 @@ fn residency_attribution_and_settle_time() {
         // The editor's device asks for BC (`render_runtimes/device.rs`); the feedback test's does not.
         features |= adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
     }
-    eprintln!("RES_DEVICE bc={}", features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
+    eprintln!(
+        "RES_DEVICE bc={}",
+        features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+    );
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("residency attribution"),
         required_features: features,
@@ -225,7 +245,9 @@ fn residency_attribution_and_settle_time() {
         pulsar_settings::project::streaming::register(config);
         if let Ok(spec) = std::env::var("RES_SET") {
             for item in spec.split(';').filter(|s| !s.trim().is_empty()) {
-                let (key, value) = item.split_once('=').expect("RES_SET item is owner.key=value");
+                let (key, value) = item
+                    .split_once('=')
+                    .expect("RES_SET item is owner.key=value");
                 let (owner, key) = key.trim().split_once('.').expect("owner.key");
                 let handle = config
                     .owner_handle(engine_state::settings::NS_PROJECT, owner)
@@ -257,11 +279,19 @@ fn residency_attribution_and_settle_time() {
     let t1 = Instant::now();
     RuntimeLevel::apply_prepared(prepared, &mut scene.write().world).expect("level applies");
     let t_apply = t1.elapsed();
-    eprintln!("RES_LOAD prepare={:.2}s apply={:.2}s", t_prepare.as_secs_f32(), t_apply.as_secs_f32());
+    eprintln!(
+        "RES_LOAD prepare={:.2}s apply={:.2}s",
+        t_prepare.as_secs_f32(),
+        t_apply.as_secs_f32()
+    );
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("residency target"),
-        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -275,7 +305,10 @@ fn residency_attribution_and_settle_time() {
         use engine_backend::subsystems::render::helio_renderer::pipelines;
         renderer
             .editor_mailbox()
-            .set_render_pipeline(Some(pipelines::migrate_pipeline_id(std::env::var("RES_PIPELINE").unwrap_or_else(|_| pipelines::LEGACY_DEFAULT_PIPELINE.to_string()))));
+            .set_render_pipeline(Some(pipelines::migrate_pipeline_id(
+                std::env::var("RES_PIPELINE")
+                    .unwrap_or_else(|_| pipelines::LEGACY_DEFAULT_PIPELINE.to_string()),
+            )));
     }
     if let Some(camera) = camera {
         renderer.set_editor_camera_state(EditorCameraState {
@@ -339,9 +372,16 @@ fn residency_attribution_and_settle_time() {
             let full = helio_component::texture_report::snapshot();
             let (mut grows, mut trims, mut grown) = (0usize, 0usize, 0u64);
             for row in &full.rows {
-                let Some(l) = row.first_level.filter(|_| row.resident_bytes > 0) else { continue };
+                let Some(l) = row.first_level.filter(|_| row.resident_bytes > 0) else {
+                    continue;
+                };
                 if let Some(old) = prev_levels.insert((row.asset.0, row.variant), l) {
-                    if l < old { grows += 1; grown += row.resident_bytes; } else if l > old { trims += 1; }
+                    if l < old {
+                        grows += 1;
+                        grown += row.resident_bytes;
+                    } else if l > old {
+                        trims += 1;
+                    }
                 }
             }
             churn.push((t, grows, trims, grown));
@@ -368,7 +408,13 @@ fn residency_attribution_and_settle_time() {
             next_attr = t + every;
             let snapshot = helio_component::texture_report::snapshot();
             let a = attribute(&snapshot, coarse, margin, delay);
-            eprintln!("RES_AT t={t}s textures={} named={} unnamed={} stale={}", snapshot.rows.len(), a.named, a.unnamed, a.stale);
+            eprintln!(
+                "RES_AT t={t}s textures={} named={} unnamed={} stale={}",
+                snapshot.rows.len(),
+                a.named,
+                a.unnamed,
+                a.stale
+            );
             print_buckets("actual", &a.actual);
             print_buckets("in-BC7", &a.bc7);
         }
@@ -379,12 +425,40 @@ fn residency_attribution_and_settle_time() {
         for (window, sums) in sums.iter().enumerate() {
             let mut list: Vec<_> = sums.iter().collect();
             list.sort_by_key(|(_, v)| std::cmp::Reverse(v.0));
-            eprintln!("RES_PROFILE window={} (scopes by total time; ms total, calls, max ms)", if window == 0 { "load" } else { "steady" });
+            eprintln!(
+                "RES_PROFILE window={} (scopes by total time; ms total, calls, max ms)",
+                if window == 0 { "load" } else { "steady" }
+            );
             for (name, (total, calls, max)) in list.iter().take(40) {
-                eprintln!("RES_PROFILE   {:>10.1} {:>8} {:>8.2}  {name}", *total as f64 / 1e6, calls, *max as f64 / 1e6);
+                eprintln!(
+                    "RES_PROFILE   {:>10.1} {:>8} {:>8.2}  {name}",
+                    *total as f64 / 1e6,
+                    calls,
+                    *max as f64 / 1e6
+                );
             }
-            for (name, (total, calls, max)) in list.iter().skip(40).filter(|(n, _)| { let n = n.to_lowercase(); ["texture", "demand", "feedback", "reconcile", "journal", "entry", "upload", "pump_assets", "stage"].iter().any(|k| n.contains(k)) }) {
-                eprintln!("RES_PROFILE   {:>10.1} {:>8} {:>8.2}  {name}", *total as f64 / 1e6, calls, *max as f64 / 1e6);
+            for (name, (total, calls, max)) in list.iter().skip(40).filter(|(n, _)| {
+                let n = n.to_lowercase();
+                [
+                    "texture",
+                    "demand",
+                    "feedback",
+                    "reconcile",
+                    "journal",
+                    "entry",
+                    "upload",
+                    "pump_assets",
+                    "stage",
+                ]
+                .iter()
+                .any(|k| n.contains(k))
+            }) {
+                eprintln!(
+                    "RES_PROFILE   {:>10.1} {:>8} {:>8.2}  {name}",
+                    *total as f64 / 1e6,
+                    calls,
+                    *max as f64 / 1e6
+                );
             }
         }
     }
@@ -409,7 +483,11 @@ fn residency_attribution_and_settle_time() {
     // Calibration: the attribution's total against the report's resident bytes.
     eprintln!(
         "RES_CHECK attributed_actual={:.1} MiB report_resident={:.1} MiB",
-        mib(a.actual.tail + a.actual.unnamed + a.actual.needed + a.actual.margin + a.actual.above_demand),
+        mib(a.actual.tail
+            + a.actual.unnamed
+            + a.actual.needed
+            + a.actual.margin
+            + a.actual.above_demand),
         mib(totals.resident_bytes),
     );
     // The model's quantity: what the same demand would hold with no margin, no unnamed
@@ -426,7 +504,13 @@ fn residency_attribution_and_settle_time() {
     );
     eprintln!("RES_SIZES (native size: textures, resident actual MiB, resident in-BC7 MiB)");
     for (size, (count, actual, bc7)) in a.sizes.iter().rev() {
-        eprintln!("RES_SIZE {}x{}: {count} textures, {:.1} MiB, {:.1} MiB", size.0, size.1, mib(*actual), mib(*bc7));
+        eprintln!(
+            "RES_SIZE {}x{}: {count} textures, {:.1} MiB, {:.1} MiB",
+            size.0,
+            size.1,
+            mib(*actual),
+            mib(*bc7)
+        );
     }
     // Histogram of the resident level.
     let mut levels: std::collections::BTreeMap<u32, (usize, u64)> = Default::default();
@@ -438,10 +522,17 @@ fn residency_attribution_and_settle_time() {
         }
     }
     for (l, (n, bytes)) in &levels {
-        eprintln!("RES_LEVEL first_level={l}: {n} textures, {:.1} MiB", mib(*bytes));
+        eprintln!(
+            "RES_LEVEL first_level={l}: {n} textures, {:.1} MiB",
+            mib(*bytes)
+        );
     }
     // The demand's own age: how long ago the last request named each named texture.
-    let mut ages: Vec<u64> = snapshot.rows.iter().filter_map(|r| r.demand.map(|d| d.age_ms)).collect();
+    let mut ages: Vec<u64> = snapshot
+        .rows
+        .iter()
+        .filter_map(|r| r.demand.map(|d| d.age_ms))
+        .collect();
     ages.sort_unstable();
     if !ages.is_empty() {
         eprintln!(
@@ -454,7 +545,11 @@ fn residency_attribution_and_settle_time() {
         );
     }
     // Largest holders.
-    let mut rows: Vec<&TextureRow> = snapshot.rows.iter().filter(|r| r.resident_bytes > 0).collect();
+    let mut rows: Vec<&TextureRow> = snapshot
+        .rows
+        .iter()
+        .filter(|r| r.resident_bytes > 0)
+        .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.resident_bytes));
     for row in rows.iter().take(12) {
         eprintln!(
@@ -507,7 +602,11 @@ fn residency_attribution_and_settle_time() {
     // ---- settle analysis ----
     let final_resident = series.last().map_or(0, |s| s.2) as f64;
     let within = |r: u64| ((r as f64) - final_resident).abs() <= 0.05 * final_resident;
-    let t_settled = series.iter().enumerate().find(|(i, _)| series[*i..].iter().all(|s| within(s.2))).map(|(_, s)| s.0);
+    let t_settled = series
+        .iter()
+        .enumerate()
+        .find(|(i, _)| series[*i..].iter().all(|s| within(s.2)))
+        .map(|(_, s)| s.0);
     let t_assets_whole = series
         .iter()
         .enumerate()
@@ -518,7 +617,9 @@ fn residency_attribution_and_settle_time() {
         .enumerate()
         .find(|(i, _)| {
             let last = series.last().map_or(0, |s| s.1) as f64;
-            series[*i..].iter().all(|s| (s.1 as f64 - last).abs() <= 0.02 * last)
+            series[*i..]
+                .iter()
+                .all(|s| (s.1 as f64 - last).abs() <= 0.02 * last)
         })
         .map(|(_, s)| s.0);
     let peak = series.iter().map(|s| s.2).max().unwrap_or(0);
@@ -533,5 +634,9 @@ fn residency_attribution_and_settle_time() {
         mib(peak),
         mib(final_resident as u64),
     );
-    assert_eq!(errors.load(std::sync::atomic::Ordering::Relaxed), 0, "wgpu errors while rendering");
+    assert_eq!(
+        errors.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "wgpu errors while rendering"
+    );
 }

@@ -366,7 +366,13 @@ mod tests {
 
     #[test]
     fn a_flat_curve_is_one_step_and_a_hole_starts_a_new_run() {
-        let column = |x: f32, y| Some(Step { x0: x, x1: x + 1.0, y });
+        let column = |x: f32, y| {
+            Some(Step {
+                x0: x,
+                x1: x + 1.0,
+                y,
+            })
+        };
         let mut columns: Vec<_> = (0..500).map(|x| column(x as f32, 10.0)).collect();
         columns.extend((500..600).map(|x| column(x as f32, 4.0)));
         columns.push(None);
@@ -376,10 +382,25 @@ mod tests {
         assert_eq!(
             runs[0],
             [
-                Step { x0: 0.0, x1: 500.0, y: 10.0 },
-                Step { x0: 500.0, x1: 600.0, y: 4.0 },
+                Step {
+                    x0: 0.0,
+                    x1: 500.0,
+                    y: 10.0
+                },
+                Step {
+                    x0: 500.0,
+                    x1: 600.0,
+                    y: 4.0
+                },
             ]
         );
-        assert_eq!(runs[1], [Step { x0: 700.0, x1: 701.0, y: 4.0 }]);
+        assert_eq!(
+            runs[1],
+            [Step {
+                x0: 700.0,
+                x1: 701.0,
+                y: 4.0
+            }]
+        );
     }
 }

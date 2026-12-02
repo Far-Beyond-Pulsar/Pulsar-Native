@@ -21,14 +21,14 @@ use pulsar_scenedb::{AssetId, AssetView, TierLoad};
 use std::sync::Arc;
 
 use crate::cooked_texture::{
-    cook_as, levels_dropped_for, mip_level_count, CookFormat, CookedTexture, NormalFormat,
-    TextureUse, COOK_VERSION,
+    COOK_VERSION, CookFormat, CookedTexture, NormalFormat, TextureUse, cook_as, levels_dropped_for,
+    mip_level_count,
 };
 use crate::texture_demand::{DemandEntry, DemandReport};
 use crate::texture_groups::GroupValues;
 use crate::texture_options::TextureOptions;
-use pulsar_settings::project::streaming::DemandPrediction;
 use pulsar_settings::project::StreamingPolicy;
+use pulsar_settings::project::streaming::DemandPrediction;
 
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
@@ -240,7 +240,9 @@ impl LoadedTexture {
     /// and so are forms already in memory.
     pub fn warm(&self) {
         for usage in TextureUse::ALL {
-            let row = self.effective_format(self.preferred_format_for(usage)).code() as usize;
+            let row = self
+                .effective_format(self.preferred_format_for(usage))
+                .code() as usize;
             let column = Self::usage_column(usage);
             if let Some(residency) = self.held.cooked[row][column].get() {
                 if !residency.is_resident() {
@@ -526,7 +528,10 @@ pub fn texture_source_tiled(source: &str) -> bool {
     source_resolved_with(source, None).tiled
 }
 
-fn source_resolved_with(source: &str, extra: Option<TextureUse>) -> crate::texture_groups::Resolved {
+fn source_resolved_with(
+    source: &str,
+    extra: Option<TextureUse>,
+) -> crate::texture_groups::Resolved {
     let mut uses = wanted_uses()
         .lock()
         .ok()
@@ -1128,7 +1133,8 @@ pub(crate) fn decode_variant(variant: u64) -> VariantFields {
     VariantFields {
         usage_code: (variant & VARIANT_USE_MASK) as u8,
         format,
-        size_drop: ((variant >> VARIANT_SIZE_DROP_SHIFT) & ((1 << VARIANT_SIZE_DROP_BITS) - 1)) as u32,
+        size_drop: ((variant >> VARIANT_SIZE_DROP_SHIFT) & ((1 << VARIANT_SIZE_DROP_BITS) - 1))
+            as u32,
     }
 }
 
@@ -1182,8 +1188,12 @@ fn note_entry_sampler(
 }
 
 fn note_entry_mode(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, handle: u32, format: CookFormat) {
-    use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_NORMAL_RG, MODE_PLAIN};
-    let mode = if format == CookFormat::Bc5 { MODE_NORMAL_RG } else { MODE_PLAIN };
+    use pulsar_scenedb::gpu::texture_entry::{MODE_NORMAL_RG, MODE_PLAIN, handle_id};
+    let mode = if format == CookFormat::Bc5 {
+        MODE_NORMAL_RG
+    } else {
+        MODE_PLAIN
+    };
     let Some(store) = mirror.texture_store() else {
         return;
     };
@@ -1236,18 +1246,32 @@ fn resident_slot_at(
     if crate::texture_tiles::can_be_tiled(dimensions.0, dimensions.1) {
         let policy = crate::texture_policy::current();
         let requested = texture_source_tiled(&image.held.source.to_string_lossy());
-        if crate::texture_tiles::takes_tiled_path(features, requested, dimensions, policy.tiled_min_size) {
+        if crate::texture_tiles::takes_tiled_path(
+            features,
+            requested,
+            dimensions,
+            policy.tiled_min_size,
+        ) {
             match tiled_slot(id, version, image, usage, mirror, features) {
                 Ok(handle) => return Ok(handle),
                 // A device that binds arrays can still hold the texture whole; one that cannot has nothing else.
                 Err(error) if helio_core::texture_table_uses_binding_arrays(features) => {
-                    tracing::warn!("texture '{}' could not be held tiled, so it is held whole: {error}", image.held.source.display());
+                    tracing::warn!(
+                        "texture '{}' could not be held tiled, so it is held whole: {error}",
+                        image.held.source.display()
+                    );
                 }
                 Err(error) => return Err(SlotError::from(error)),
             }
         }
     }
-    let format = upload_format(features, dimensions, options, usage, image.held.values.normal_format);
+    let format = upload_format(
+        features,
+        dimensions,
+        options,
+        usage,
+        image.held.values.normal_format,
+    );
     let want = first_level.unwrap_or_else(|| {
         let allowed = crate::texture_detail::detail_bias()
             .saturating_add(image.held.values.mip_bias)
@@ -1324,7 +1348,11 @@ fn resident_slot_at(
     image.unpin(usage);
     note_entry_mode(mirror, slot, format);
     if let Some(store) = mirror.texture_store() {
-        note_entry_sampler(&store, slot, texture_source_sampler_class(&image.held.source.to_string_lossy()));
+        note_entry_sampler(
+            &store,
+            slot,
+            texture_source_sampler_class(&image.held.source.to_string_lossy()),
+        );
     }
     note_bound(
         mirror,
@@ -1351,20 +1379,35 @@ fn tiled_slot(
     features: wgpu::Features,
 ) -> Result<u32, String> {
     profiling::profile_scope!("Texture::tiled_slot");
-    let store = mirror.texture_store().ok_or("the scene has no texture store")?;
+    let store = mirror
+        .texture_store()
+        .ok_or("the scene has no texture store")?;
     let device = crate::texture_tiles::device_for(mirror)?;
     let format = crate::texture_tiles::pool_format(features);
-    let key = crate::texture_tiles::TiledKey { asset: id, variant: pack_variant(usage, format, 0) };
+    let key = crate::texture_tiles::TiledKey {
+        asset: id,
+        variant: pack_variant(usage, format, 0),
+    };
     {
-        let device = device.lock().map_err(|_| "the tile device is poisoned".to_string())?;
+        let device = device
+            .lock()
+            .map_err(|_| "the tile device is poisoned".to_string())?;
         if let Some(handle) = device.handle_of(&store, key, version) {
             return Ok(handle);
         }
     }
     // Made outside the device's lock: it reads the cooked file's header.
     let source = image.tile_source(format, usage)?;
-    let mut device = device.lock().map_err(|_| "the tile device is poisoned".to_string())?;
-    let (handle, _) = device.register(&store, key, version, source, crate::texture_tiles::clock_ms())?;
+    let mut device = device
+        .lock()
+        .map_err(|_| "the tile device is poisoned".to_string())?;
+    let (handle, _) = device.register(
+        &store,
+        key,
+        version,
+        source,
+        crate::texture_tiles::clock_ms(),
+    )?;
     Ok(handle)
 }
 
@@ -1513,7 +1556,10 @@ impl Trend {
             self.samples.copy_within(1.., 0);
             self.len -= 1;
         }
-        self.samples[usize::from(self.len)] = TrendSample { at: now as u32, level };
+        self.samples[usize::from(self.len)] = TrendSample {
+            at: now as u32,
+            level,
+        };
         self.len += 1;
     }
 
@@ -1599,7 +1645,8 @@ impl Demand {
     /// The first level the policy asks for: the measured one, or the finer one
     /// a live prediction asks for.
     fn level(&self) -> u32 {
-        self.ahead.map_or(self.target, |ahead| ahead.level.min(self.target))
+        self.ahead
+            .map_or(self.target, |ahead| ahead.level.min(self.target))
     }
 
     /// The level is finer than measured because of a prediction.
@@ -2437,7 +2484,7 @@ pub fn reconcile_detail_within(
         } else {
             tracing::warn!(
                 "texture {:032x} stays as it is after {retries} tries: {error}",
-                key.1 .0
+                key.1.0
             );
             registry.forget(key);
         }
@@ -2695,10 +2742,10 @@ fn scan_demand(
     if state.flags.next_scan_ms.load(AtomicOrdering::Relaxed) > now_ms {
         return Vec::new();
     }
-    state.flags.next_scan_ms.store(
-        now_ms + interval,
-        AtomicOrdering::Relaxed,
-    );
+    state
+        .flags
+        .next_scan_ms
+        .store(now_ms + interval, AtomicOrdering::Relaxed);
     let device = state.device;
     let feedback_ms = registry.clocks.get(&device).map_or(0, |clock| clock.ms);
     let mut changed = Vec::new();
@@ -2732,18 +2779,18 @@ fn scan_demand(
         else {
             continue;
         };
-        let level = coarse_level(entry.width, entry.height, entry.values.min_resident_mip_size);
+        let level = coarse_level(
+            entry.width,
+            entry.height,
+            entry.values.min_resident_mip_size,
+        );
         // A prediction lapses on its own (sooner than a measured level does),
         // or at once when the mode was turned off.
         let lapsed = demand.demand.expire_ahead(
             feedback_ms,
             policy.demand_prediction != DemandPrediction::Off,
         );
-        if demand
-            .demand
-            .expire(level, feedback_ms, delay)
-            || lapsed
-        {
+        if demand.demand.expire(level, feedback_ms, delay) || lapsed {
             changed.push(*device_key);
         }
     }
@@ -2758,7 +2805,8 @@ fn scan_demand(
 /// level any device's demand holds it at and the feedback time since a request
 /// last named it, by (asset, variant). One registry lock, taken and released
 /// before the caller does anything else (never with SceneDB's table held).
-pub(crate) fn demands() -> std::collections::HashMap<(AssetId, u64), crate::texture_report::Demanded> {
+pub(crate) fn demands() -> std::collections::HashMap<(AssetId, u64), crate::texture_report::Demanded>
+{
     let mut out: std::collections::HashMap<(AssetId, u64), crate::texture_report::Demanded> =
         std::collections::HashMap::new();
     let Ok(registry) = bound_registry().lock() else {
@@ -2844,7 +2892,7 @@ fn evict_unseen(
         }
         tracing::debug!(
             "texture {:032x} unseen for a long time: its video memory and physical slot are given back",
-            key.1 .0
+            key.1.0
         );
         if let Ok(mut registry) = bound_registry().lock() {
             if let Some(entry) = registry.entries.get_mut(key) {
@@ -2922,7 +2970,8 @@ fn refresh_group_values() {
         // Like its size, a texture's normal format is what it was loaded in: the
         // variant (so the handle) and the cook follow it. A group that now asks
         // for another reports the source stale, and the host loads it again.
-        if now.max_size != entry.values.max_size || now.normal_format != entry.values.normal_format {
+        if now.max_size != entry.values.max_size || now.normal_format != entry.values.normal_format
+        {
             crate::texture_groups::note_stale_source(source);
             if let Ok(mut set) = resizing().lock() {
                 set.insert(source.clone());
@@ -2959,10 +3008,11 @@ pub(crate) fn feedback_delivered(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) 
     }
     let device = device_address(mirror);
     if let Ok(mut registry) = bound_registry().lock() {
-        registry.clocks.entry(device).or_default().tick(
-            std::time::Instant::now(),
-            policy.feedback_max_step_ms,
-        );
+        registry
+            .clocks
+            .entry(device)
+            .or_default()
+            .tick(std::time::Instant::now(), policy.feedback_max_step_ms);
     }
 }
 
@@ -3002,7 +3052,8 @@ pub(crate) fn submit_predicted(
 
 /// Set once the first time a view mode is on and no view has fed a device, so
 /// the log says that part of the mode is missing once, not per frame.
-static VIEW_MISSING_NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static VIEW_MISSING_NOTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 fn submit_entries(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
@@ -3082,7 +3133,11 @@ fn submit_entries(
             let want = demand_want(
                 demand.needed_mip,
                 policy.demand_margin_levels,
-                coarse_level(entry.width, entry.height, entry.values.min_resident_mip_size),
+                coarse_level(
+                    entry.width,
+                    entry.height,
+                    entry.values.min_resident_mip_size,
+                ),
             );
             if !registry.demands.contains_key(&device_key) {
                 // The first request for this device texture: it covers the
@@ -3171,7 +3226,9 @@ fn texture_error(error: SharedTextureError, what: &str) -> String {
         SharedTextureError::Store {
             error: TextureError::PhysicalSlotsExhausted,
             slots,
-        } => format!("{what}: the scene's texture table is full (all {slots} physical slots are in use)"),
+        } => format!(
+            "{what}: the scene's texture table is full (all {slots} physical slots are in use)"
+        ),
         SharedTextureError::Store {
             error: TextureError::SlotsExhausted,
             ..
@@ -3217,7 +3274,13 @@ pub fn prefetch_missing<'a>(
     for (id, version, usage, image) in images {
         let options = TextureOptions::default();
         let dimensions = (image.width, image.height);
-        let format = upload_format(features, dimensions, options, usage, image.held.values.normal_format);
+        let format = upload_format(
+            features,
+            dimensions,
+            options,
+            usage,
+            image.held.values.normal_format,
+        );
         let want = bias
             .saturating_add(image.held.values.mip_bias)
             .saturating_add(options.levels_to_drop(image.width, image.height));
@@ -3370,26 +3433,53 @@ mod residency_tests {
     #[test]
     fn bc7_and_rgba8_variants_keep_their_numbers_and_bc5_has_its_own() {
         let old = |usage: u64, format: u64, drop: u64| usage | (format << 2) | (drop << 3);
-        let uses = [(TextureUse::Color, 0), (TextureUse::Data, 1), (TextureUse::Normal, 2)];
+        let uses = [
+            (TextureUse::Color, 0),
+            (TextureUse::Data, 1),
+            (TextureUse::Normal, 2),
+        ];
         let mut seen = std::collections::HashSet::new();
         for (usage, code) in uses {
             for drop in 0..16u32 {
                 for (format, format_code) in [(CookFormat::Rgba8, 0), (CookFormat::Bc7, 1)] {
                     let packed = pack_variant(usage, format, drop);
-                    assert_eq!(packed, old(code, format_code, u64::from(drop)), "{usage:?} {format:?} {drop}");
+                    assert_eq!(
+                        packed,
+                        old(code, format_code, u64::from(drop)),
+                        "{usage:?} {format:?} {drop}"
+                    );
                     assert!(seen.insert(packed));
                 }
                 let bc5 = pack_variant(usage, CookFormat::Bc5, drop);
-                assert!(seen.insert(bc5), "BC5 {usage:?} {drop} collides with another variant");
+                assert!(
+                    seen.insert(bc5),
+                    "BC5 {usage:?} {drop} collides with another variant"
+                );
                 let fields = decode_variant(bc5);
-                assert_eq!((fields.format, fields.size_drop, u64::from(fields.usage_code)), (CookFormat::Bc5, drop, code));
+                assert_eq!(
+                    (
+                        fields.format,
+                        fields.size_drop,
+                        u64::from(fields.usage_code)
+                    ),
+                    (CookFormat::Bc5, drop, code)
+                );
             }
         }
         // The derived-cache keys of BC7 and RGBA8 are the strings they always were.
         use crate::texture_groups::cook_settings;
-        assert_eq!(cook_settings(2048, CookFormat::Bc7, TextureUse::Normal), "cap=2048;format=bc7;use=normal");
-        assert_eq!(cook_settings(0, CookFormat::Rgba8, TextureUse::Color), "cap=0;format=rgba8;use=color");
-        assert_eq!(cook_settings(512, CookFormat::Bc7, TextureUse::Data), "cap=512;format=bc7;use=data");
+        assert_eq!(
+            cook_settings(2048, CookFormat::Bc7, TextureUse::Normal),
+            "cap=2048;format=bc7;use=normal"
+        );
+        assert_eq!(
+            cook_settings(0, CookFormat::Rgba8, TextureUse::Color),
+            "cap=0;format=rgba8;use=color"
+        );
+        assert_eq!(
+            cook_settings(512, CookFormat::Bc7, TextureUse::Data),
+            "cap=512;format=bc7;use=data"
+        );
     }
 
     #[test]
@@ -3397,13 +3487,39 @@ mod residency_tests {
         let bc = wgpu::Features::TEXTURE_COMPRESSION_BC;
         let on = TextureOptions::default();
         let pick = |features, size, usage, normal| upload_format(features, size, on, usage, normal);
-        assert_eq!(pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc7), CookFormat::Bc7);
-        assert_eq!(pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Bc5);
-        assert_eq!(pick(bc, (64, 64), TextureUse::Color, NormalFormat::Bc5), CookFormat::Bc7);
-        assert_eq!(pick(bc, (6, 8), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
-        assert_eq!(pick(wgpu::Features::empty(), (64, 64), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
-        let off = TextureOptions { compressed: false, ..on };
-        assert_eq!(upload_format(bc, (64, 64), off, TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
+        assert_eq!(
+            pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc7),
+            CookFormat::Bc7
+        );
+        assert_eq!(
+            pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Bc5
+        );
+        assert_eq!(
+            pick(bc, (64, 64), TextureUse::Color, NormalFormat::Bc5),
+            CookFormat::Bc7
+        );
+        assert_eq!(
+            pick(bc, (6, 8), TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Rgba8
+        );
+        assert_eq!(
+            pick(
+                wgpu::Features::empty(),
+                (64, 64),
+                TextureUse::Normal,
+                NormalFormat::Bc5
+            ),
+            CookFormat::Rgba8
+        );
+        let off = TextureOptions {
+            compressed: false,
+            ..on
+        };
+        assert_eq!(
+            upload_format(bc, (64, 64), off, TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Rgba8
+        );
     }
 }
 
@@ -3613,7 +3729,7 @@ mod shared_upload_tests {
     #[test]
     fn a_normal_map_uploads_as_bc5_only_where_its_group_chose_it() {
         use crate::cooked_texture::NormalFormat;
-        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_NORMAL_RG, MODE_PLAIN};
+        use pulsar_scenedb::gpu::texture_entry::{MODE_NORMAL_RG, MODE_PLAIN, handle_id};
         let _detail = crate::texture_detail::TEST_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -3633,13 +3749,22 @@ mod shared_upload_tests {
         }
         png.save(&path).unwrap();
         let odd = dir.path().join("odd_n.png");
-        image::RgbImage::from_pixel(6, 8, image::Rgb([128, 128, 255])).save(&odd).unwrap();
+        image::RgbImage::from_pixel(6, 8, image::Rgb([128, 128, 255]))
+            .save(&odd)
+            .unwrap();
 
         let source = texture_source_for_file(&path);
         let default_values = texture_source_values(&source);
-        assert_eq!(default_values.normal_format, NormalFormat::Bc7, "BC7 is the default");
+        assert_eq!(
+            default_values.normal_format,
+            NormalFormat::Bc7,
+            "BC7 is the default"
+        );
         let load = |path: &std::path::Path, normal_format| {
-            let values = GroupValues { normal_format, ..default_values };
+            let values = GroupValues {
+                normal_format,
+                ..default_values
+            };
             decode_image_file_at(path, values, values.max_size, TextureUse::Normal).unwrap()
         };
         let (scene, textures) = scene(&ctx);
@@ -3658,19 +3783,35 @@ mod shared_upload_tests {
         let (bc5_format, bc5_mode) = bind("bc5-upload-chosen", &bc5);
         let (odd_format, odd_mode) = bind("bc5-upload-odd", &load(&odd, NormalFormat::Bc5));
         if has_bc {
-            assert_eq!((bc7_format, bc7_mode), (wgpu::TextureFormat::Bc7RgbaUnorm, MODE_PLAIN));
-            assert_eq!((bc5_format, bc5_mode), (wgpu::TextureFormat::Bc5RgUnorm, MODE_NORMAL_RG));
+            assert_eq!(
+                (bc7_format, bc7_mode),
+                (wgpu::TextureFormat::Bc7RgbaUnorm, MODE_PLAIN)
+            );
+            assert_eq!(
+                (bc5_format, bc5_mode),
+                (wgpu::TextureFormat::Bc5RgUnorm, MODE_NORMAL_RG)
+            );
             // The default project's upload is byte for byte the BC7 cook of before.
             let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
-            let before = cook_as(&rgba, width, height, CookFormat::Bc7, TextureUse::Normal).unwrap();
+            let before =
+                cook_as(&rgba, width, height, CookFormat::Bc7, TextureUse::Normal).unwrap();
             let uploaded = bc7.cooked_for(CookFormat::Bc7, TextureUse::Normal).unwrap();
-            assert_eq!(*uploaded, before, "the default group's normal map is the BC7 cook");
+            assert_eq!(
+                *uploaded, before,
+                "the default group's normal map is the BC7 cook"
+            );
             assert_eq!(uploaded.to_bytes(), before.to_bytes());
             let two = bc5.cooked_for(CookFormat::Bc5, TextureUse::Normal).unwrap();
             assert_eq!(two.format, CookFormat::Bc5);
         } else {
-            assert_eq!((bc7_format, bc7_mode), (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN));
-            assert_eq!((bc5_format, bc5_mode), (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN));
+            assert_eq!(
+                (bc7_format, bc7_mode),
+                (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN)
+            );
+            assert_eq!(
+                (bc5_format, bc5_mode),
+                (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN)
+            );
         }
         assert_eq!(
             (odd_format, odd_mode),
@@ -3684,7 +3825,7 @@ mod shared_upload_tests {
     /// nothing keeps class 0.
     #[test]
     fn a_groups_anisotropy_reaches_the_entry_when_it_binds_and_when_it_changes() {
-        use engine_state::settings::{global_config, NS_PROJECT};
+        use engine_state::settings::{NS_PROJECT, global_config};
         use pulsar_scenedb::gpu::texture_entry::handle_id;
         let _detail = crate::texture_detail::TEST_LOCK
             .lock()
@@ -3768,8 +3909,8 @@ mod shared_upload_tests {
     /// always was.
     #[test]
     fn a_group_that_opts_in_holds_its_textures_tiled_and_every_other_texture_is_unchanged() {
-        use engine_state::settings::{global_config, NS_PROJECT};
-        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_PLAIN, MODE_TILED};
+        use engine_state::settings::{NS_PROJECT, global_config};
+        use pulsar_scenedb::gpu::texture_entry::{MODE_PLAIN, MODE_TILED, handle_id};
         let _detail = crate::texture_detail::TEST_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -3795,9 +3936,13 @@ mod shared_upload_tests {
         }
         png.save(&path).unwrap();
         let small = dir.path().join("small.png");
-        image::RgbImage::from_pixel(64, 64, image::Rgb([200, 100, 50])).save(&small).unwrap();
+        image::RgbImage::from_pixel(64, 64, image::Rgb([200, 100, 50]))
+            .save(&small)
+            .unwrap();
         let odd = dir.path().join("odd.png");
-        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 100, 50])).save(&odd).unwrap();
+        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 100, 50]))
+            .save(&odd)
+            .unwrap();
         let (scene, textures) = scene(&ctx);
         let device = scene.store().device_arc();
         let _ = crate::texture_policy::current();
@@ -3809,38 +3954,71 @@ mod shared_upload_tests {
             decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap()
         };
         let bind = |name: &str, image: &LoadedTexture| {
-            let handle = resident_slot(AssetId::of(TEXTURE_ASSET_KIND, name), 1, image, TextureUse::Color, &scene).unwrap();
+            let handle = resident_slot(
+                AssetId::of(TEXTURE_ASSET_KIND, name),
+                1,
+                image,
+                TextureUse::Color,
+                &scene,
+            )
+            .unwrap();
             let store = textures.read().unwrap();
             let entry = store.entry(handle_id(handle)).unwrap();
             (handle, entry.mode, store.has_physical(handle))
         };
         assert!(!texture_source_tiled(&source), "no key: whole");
         let (_, mode, physical) = bind("tiled-none", &load(&path));
-        assert_eq!((mode, physical), (MODE_PLAIN, true), "a project with no key is the whole-level upload");
+        assert_eq!(
+            (mode, physical),
+            (MODE_PLAIN, true),
+            "a project with no key is the whole-level upload"
+        );
 
         groups.set("color_residency", "tiled").unwrap();
         let _ = crate::texture_groups::quality();
         assert!(texture_source_tiled(&source));
         let policy = crate::texture_policy::current();
         let features = device.features();
-        let tiles = |image: &LoadedTexture| crate::texture_tiles::takes_tiled_path(features, true, (image.width, image.height), policy.tiled_min_size);
+        let tiles = |image: &LoadedTexture| {
+            crate::texture_tiles::takes_tiled_path(
+                features,
+                true,
+                (image.width, image.height),
+                policy.tiled_min_size,
+            )
+        };
         let big = load(&path);
         assert!(tiles(&big));
         let (handle, mode, physical) = bind("tiled-big", &big);
-        assert_eq!((mode, physical), (MODE_TILED, false), "an opted-in texture is tiled and owns no physical slot");
+        assert_eq!(
+            (mode, physical),
+            (MODE_TILED, false),
+            "an opted-in texture is tiled and owns no physical slot"
+        );
         // The same texture again is the same handle.
         assert_eq!(bind("tiled-big", &big).0, handle);
         // Under the minimum size, and a size with no tiled layout, stay whole whatever the group says.
         let (_, mode, physical) = bind("tiled-small", &load(&small));
-        assert_eq!((mode, physical), (MODE_PLAIN, true), "a 64 texel texture stays whole (below the minimum size)");
+        assert_eq!(
+            (mode, physical),
+            (MODE_PLAIN, true),
+            "a 64 texel texture stays whole (below the minimum size)"
+        );
         let (_, mode, physical) = bind("tiled-odd", &load(&odd));
-        assert_eq!((mode, physical), (MODE_PLAIN, true), "300 by 200 has no tiled layout");
+        assert_eq!(
+            (mode, physical),
+            (MODE_PLAIN, true),
+            "300 by 200 has no tiled layout"
+        );
 
         // A requested tile arrives on the next frame.
         let tile_device = crate::texture_tiles::device_for(&scene).unwrap();
-        let id = crate::texture_tiles::TiledId(pulsar_scenedb::gpu::texture_entry::unpack_tiled_word(
-            textures.read().unwrap().entries()[handle_id(handle) as usize][1],
-        ).1);
+        let id = crate::texture_tiles::TiledId(
+            pulsar_scenedb::gpu::texture_entry::unpack_tiled_word(
+                textures.read().unwrap().entries()[handle_id(handle) as usize][1],
+            )
+            .1,
+        );
         {
             let mut device = tile_device.lock().unwrap();
             assert_eq!(device.texture_count(), 1);
@@ -3850,7 +4028,11 @@ mod shared_upload_tests {
         crate::texture_tiles::advance(&scene);
         {
             let device = tile_device.lock().unwrap();
-            assert!(device.is_resident(id, 0, 0) && device.is_resident(id, 0, 3) && device.is_resident(id, 1, 0));
+            assert!(
+                device.is_resident(id, 0, 0)
+                    && device.is_resident(id, 0, 3)
+                    && device.is_resident(id, 1, 0)
+            );
             assert!(!device.is_resident(id, 0, 1));
         }
 
@@ -3865,7 +4047,7 @@ mod shared_upload_tests {
     /// key changes nothing there.
     #[test]
     fn a_device_without_binding_arrays_tiles_every_texture_that_can_be() {
-        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_PLAIN, MODE_TILED};
+        use pulsar_scenedb::gpu::texture_entry::{MODE_PLAIN, MODE_TILED, handle_id};
         let _detail = crate::texture_detail::TEST_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -3877,32 +4059,67 @@ mod shared_upload_tests {
             eprintln!("no GPU adapter; skipping");
             return;
         };
-        assert!(!helio_core::texture_table_uses_binding_arrays(ctx.device().features()));
+        assert!(!helio_core::texture_table_uses_binding_arrays(
+            ctx.device().features()
+        ));
         let _ = streaming_settings();
         let dir = tempfile::tempdir().unwrap();
-        let (big, small, odd) = (dir.path().join("big.png"), dir.path().join("small.png"), dir.path().join("odd.png"));
-        image::RgbImage::from_pixel(256, 256, image::Rgb([10, 200, 90])).save(&big).unwrap();
-        image::RgbImage::from_pixel(16, 16, image::Rgb([200, 20, 90])).save(&small).unwrap();
-        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 20, 190])).save(&odd).unwrap();
+        let (big, small, odd) = (
+            dir.path().join("big.png"),
+            dir.path().join("small.png"),
+            dir.path().join("odd.png"),
+        );
+        image::RgbImage::from_pixel(256, 256, image::Rgb([10, 200, 90]))
+            .save(&big)
+            .unwrap();
+        image::RgbImage::from_pixel(16, 16, image::Rgb([200, 20, 90]))
+            .save(&small)
+            .unwrap();
+        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 20, 190]))
+            .save(&odd)
+            .unwrap();
         let (scene, textures) = scene(&ctx);
         let device = scene.store().device_arc();
         let _ = crate::texture_policy::current();
         crate::texture_groups::note_device(device.features(), &device.limits());
         let bind = |name: &str, path: &std::path::Path| {
             let values = texture_source_values(&texture_source_for_file(path));
-            let image = decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap();
-            let handle = resident_slot(AssetId::of(TEXTURE_ASSET_KIND, name), 1, &image, TextureUse::Color, &scene).unwrap();
+            let image =
+                decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap();
+            let handle = resident_slot(
+                AssetId::of(TEXTURE_ASSET_KIND, name),
+                1,
+                &image,
+                TextureUse::Color,
+                &scene,
+            )
+            .unwrap();
             let store = textures.read().unwrap();
-            (store.entry(handle_id(handle)).unwrap().mode, store.has_physical(handle))
+            (
+                store.entry(handle_id(handle)).unwrap().mode,
+                store.has_physical(handle),
+            )
         };
         assert_eq!(bind("forced-big", &big), (MODE_TILED, false));
-        assert_eq!(bind("forced-small", &small), (MODE_TILED, false), "no minimum size where the device has no other way");
-        assert_eq!(bind("forced-odd", &odd), (MODE_PLAIN, true), "a size with no tiled layout is held whole");
+        assert_eq!(
+            bind("forced-small", &small),
+            (MODE_TILED, false),
+            "no minimum size where the device has no other way"
+        );
+        assert_eq!(
+            bind("forced-odd", &odd),
+            (MODE_PLAIN, true),
+            "a size with no tiled layout is held whole"
+        );
         // Sixty more textures cost no slot: the pool and its table are the two the store holds.
         for index in 0..60 {
             assert_eq!(bind(&format!("forced-many-{index}"), &big).0, MODE_TILED);
         }
-        assert_eq!(textures.read().unwrap().slots_in_use(), 3, "the pool, its table and the one whole texture");
+        assert_eq!(
+            textures.read().unwrap().slots_in_use(),
+            3,
+            "the pool, its table and the one whole texture"
+        );
     }
 
     #[test]
@@ -4030,7 +4247,7 @@ mod shared_upload_tests {
     /// schema once in this test binary (the engine does it at startup). A test
     /// that changes one puts it back.
     fn streaming_settings() -> &'static engine_state::settings::OwnerHandle {
-        use engine_state::settings::{global_config, NS_PROJECT};
+        use engine_state::settings::{NS_PROJECT, global_config};
         static HANDLE: std::sync::OnceLock<engine_state::settings::OwnerHandle> =
             std::sync::OnceLock::new();
         HANDLE.get_or_init(|| {
@@ -4044,7 +4261,9 @@ mod shared_upload_tests {
     /// Set `streaming.texture_vram_budget_mb`, which the detail bias follows
     /// each time a texture is published.
     fn set_budget_mb(megabytes: i64) {
-        streaming_settings().set("texture_vram_budget_mb", megabytes).unwrap();
+        streaming_settings()
+            .set("texture_vram_budget_mb", megabytes)
+            .unwrap();
     }
 
     /// Bytes `texture` takes on the GPU: every level, in blocks.
@@ -4700,8 +4919,7 @@ mod shared_upload_tests {
 
         // A view needs level 0 of the near texture and level 6 of the far one.
         // Nothing drops at once: a level goes only after the delay.
-        let entries =
-            |_scene: &GpuMirrorHandle| [demand_for(near, 0), demand_for(far, 6)];
+        let entries = |_scene: &GpuMirrorHandle| [demand_for(near, 0), demand_for(far, 6)];
         let first = crate::texture_demand::submit(&scene, &entries(&scene));
         assert_eq!(
             (
@@ -4753,10 +4971,8 @@ mod shared_upload_tests {
             .entry(pulsar_scenedb::gpu::texture_entry::handle_id(far))
             .unwrap()
             .generation;
-        let rising = crate::texture_demand::submit(
-            &scene,
-            &[demand_for(far, 0), demand_for(near, 0)],
-        );
+        let rising =
+            crate::texture_demand::submit(&scene, &[demand_for(far, 0), demand_for(near, 0)]);
         assert_eq!((rising.applied, rising.queued_grow), (2, 1), "{rising:?}");
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         finish_uploads(&ctx, &textures);
@@ -4871,7 +5087,10 @@ mod shared_upload_tests {
         let stale = crate::texture_demand::submit(
             &scene,
             &[
-                DemandEntry { id: 15, needed_mip: 0 },
+                DemandEntry {
+                    id: 15,
+                    needed_mip: 0,
+                },
                 DemandEntry {
                     id: pulsar_scenedb::gpu::texture_entry::handle_id(
                         pulsar_scenedb::gpu::texture_entry::NONE_HANDLE,
@@ -4888,7 +5107,10 @@ mod shared_upload_tests {
         let released = pulsar_scenedb::gpu::texture_entry::handle_id(slots[3]);
         assert_eq!(shared_textures::release(&scene, bound[3].0), 1);
         bound_registry().lock().unwrap().prune();
-        assert!(!textures.read().unwrap().is_live(slots[3]), "the handle is stale now");
+        assert!(
+            !textures.read().unwrap().is_live(slots[3]),
+            "the handle is stale now"
+        );
         assert!(textures.read().unwrap().texture(slots[3]).is_none());
         let other = images(dir.path(), "demand-other", 1, 512);
         let (id, image) = &other[0];
@@ -5129,7 +5351,10 @@ mod shared_upload_tests {
         // One level over 2 s, 500 ms ahead: a quarter of a level, under 50 percent.
         let mut demand = Demand::new(9, 0);
         measure(&mut demand, &[6, 6, 5], 0, 1_000, &predict(500, 4, 50));
-        assert!(!demand.is_predicted(), "a quarter level is under the hysteresis");
+        assert!(
+            !demand.is_predicted(),
+            "a quarter level is under the hysteresis"
+        );
         // The same trend with no hysteresis predicts.
         let mut demand = Demand::new(9, 0);
         measure(&mut demand, &[6, 6, 5], 0, 1_000, &predict(500, 4, 0));
@@ -5147,7 +5372,11 @@ mod shared_upload_tests {
         let now = measure(&mut demand, &[8, 7, 6, 5], 0, 200, &p);
         assert!(demand.is_predicted());
         let (last_met, last_seen) = (demand.last_met, demand.last_seen);
-        assert_eq!((last_met, last_seen), (now, now), "the measurement renewed them");
+        assert_eq!(
+            (last_met, last_seen),
+            (now, now),
+            "the measurement renewed them"
+        );
         // Half a second later it has lapsed: the measured level is what remains.
         assert!(!demand.expire_ahead(now + 499, true));
         assert!(demand.expire_ahead(now + 500, true), "level moved coarser");
@@ -5190,7 +5419,11 @@ mod shared_upload_tests {
         for step in 1..10 {
             trend.push(2, step * 300);
         }
-        assert_eq!(usize::from(trend.len), TREND_SAMPLES, "a fixed ring, never more");
+        assert_eq!(
+            usize::from(trend.len),
+            TREND_SAMPLES,
+            "a fixed ring, never more"
+        );
     }
 
     #[test]
@@ -5203,8 +5436,15 @@ mod shared_upload_tests {
         policy.demand_prediction = DemandPrediction::MipTrendAndView;
         assert!(trend_params(&policy, false).is_some() && trend_params(&policy, true).is_some());
         policy.demand_prediction = DemandPrediction::CameraView;
-        assert!(trend_params(&policy, false).is_some(), "no view yet: as mip_trend");
-        assert_eq!(trend_params(&policy, true), None, "a view feeds the device: no trend");
+        assert!(
+            trend_params(&policy, false).is_some(),
+            "no view yet: as mip_trend"
+        );
+        assert_eq!(
+            trend_params(&policy, true),
+            None,
+            "a view feeds the device: no trend"
+        );
         policy.predict_max_levels = 0;
         policy.demand_prediction = DemandPrediction::MipTrend;
         assert_eq!(trend_params(&policy, false), None);
@@ -5217,7 +5457,10 @@ mod shared_upload_tests {
         let step = pulsar_settings::project::streaming::defaults::FEEDBACK_MAX_STEP_MS;
         assert_eq!(step, 500);
         assert_eq!(clock.tick(start, step), 0);
-        assert_eq!(clock.tick(start + std::time::Duration::from_millis(16), step), 16);
+        assert_eq!(
+            clock.tick(start + std::time::Duration::from_millis(16), step),
+            16
+        );
         // Ten minutes without a delivery is half a second of feedback time.
         assert_eq!(
             clock.tick(start + std::time::Duration::from_secs(600), step),
@@ -5485,7 +5728,9 @@ mod shared_upload_tests {
         crate::texture_detail::set_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
-            .map(|(id, image)| resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap())
+            .map(|(id, image)| {
+                resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap()
+            })
             .collect();
         finish_uploads(&ctx, &textures);
         crate::texture_demand::submit(&scene, &[demand_for(slots[0], 1)]);
@@ -5498,7 +5743,11 @@ mod shared_upload_tests {
                 .expect("a row for the texture")
                 .demand
         };
-        assert_eq!(of(bound[0].0).map(|d| d.level), Some(0), "one finer than measured");
+        assert_eq!(
+            of(bound[0].0).map(|d| d.level),
+            Some(0),
+            "one finer than measured"
+        );
         assert_eq!(of(bound[1].0), None, "no view named it");
         set_budget_mb(0);
         crate::texture_detail::set_detail_bias(0);
@@ -5532,13 +5781,17 @@ mod shared_upload_tests {
             // Handles count from id 1 (id 0 is the fallback) at generation 0.
             assert_eq!(
                 resident_slot(*id, 1, image, TextureUse::Color, &scene),
-                Ok(pulsar_scenedb::gpu::texture_entry::pack_handle(index as u32 + 1, 0))
+                Ok(pulsar_scenedb::gpu::texture_entry::pack_handle(
+                    index as u32 + 1,
+                    0
+                ))
             );
         }
         let use_ = slot_use_of(&textures);
         assert_eq!((use_.in_use, use_.unbound), (16, 0));
         // Full, with nothing refused yet: the table is nearly full, a warning.
-        let findings = crate::texture_slots::findings_for(&[use_], crate::texture_slots::WARN_PERCENT);
+        let findings =
+            crate::texture_slots::findings_for(&[use_], crate::texture_slots::WARN_PERCENT);
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert_eq!(findings[0].severity, pulsar_findings::Severity::Warning);
 
@@ -5549,21 +5802,33 @@ mod shared_upload_tests {
         assert!(resident_slot(over[1].0, 1, &over[1].1, TextureUse::Color, &scene).is_err());
 
         let use_ = slot_use_of(&textures);
-        assert_eq!(
-            (use_.in_use, use_.capacity, use_.unbound),
-            (16, 16, 2)
-        );
+        assert_eq!((use_.in_use, use_.capacity, use_.unbound), (16, 16, 2));
         let counts: Vec<u64> = use_.recent.iter().map(|(_, attempts)| *attempts).collect();
         assert_eq!(counts, [3, 1], "oldest first, each with its own attempts");
-        let findings = crate::texture_slots::findings_for(std::slice::from_ref(&use_), crate::texture_slots::WARN_PERCENT);
+        let findings = crate::texture_slots::findings_for(
+            std::slice::from_ref(&use_),
+            crate::texture_slots::WARN_PERCENT,
+        );
         assert_eq!(findings.len(), 2, "one finding per image with no slot");
-        assert!(findings.iter().all(|f| f.severity == pulsar_findings::Severity::Error));
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.severity == pulsar_findings::Severity::Error)
+        );
         assert!(
             findings.iter().any(|f| f.detail.contains("(3 attempts)")),
             "{findings:?}"
         );
-        assert!(findings.iter().all(|f| f.metric.as_deref() == Some("16 / 16 slots")));
-        assert!(findings.iter().all(|f| f.detail.contains("16 texture ids are held")));
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.metric.as_deref() == Some("16 / 16 slots"))
+        );
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.detail.contains("16 texture ids are held"))
+        );
 
         // A slot comes back (an asset is unloaded) and the image binds: it is
         // no longer one that went without.
@@ -5571,7 +5836,10 @@ mod shared_upload_tests {
         assert!(resident_slot(over[0].0, 1, &over[0].1, TextureUse::Color, &scene).is_ok());
         let use_ = slot_use_of(&textures);
         assert_eq!(use_.unbound, 1);
-        assert_eq!(crate::texture_slots::findings_for(&[use_], crate::texture_slots::WARN_PERCENT).len(), 1);
+        assert_eq!(
+            crate::texture_slots::findings_for(&[use_], crate::texture_slots::WARN_PERCENT).len(),
+            1
+        );
     }
 
     // --- The settings the policy reads ---------------------------------------
@@ -5580,11 +5848,23 @@ mod shared_upload_tests {
     fn the_demand_numbers_are_the_settings_and_default_to_the_old_constants() {
         let policy = StreamingPolicy::default();
         // The numbers the code had before they were settings.
-        assert_eq!(crate::texture_demand::SHRINK_DELAY, std::time::Duration::from_secs(4));
-        assert_eq!(crate::texture_demand::SCAN_INTERVAL, std::time::Duration::from_millis(500));
-        assert_eq!(crate::texture_demand::MAX_FEEDBACK_STEP, std::time::Duration::from_millis(500));
+        assert_eq!(
+            crate::texture_demand::SHRINK_DELAY,
+            std::time::Duration::from_secs(4)
+        );
+        assert_eq!(
+            crate::texture_demand::SCAN_INTERVAL,
+            std::time::Duration::from_millis(500)
+        );
+        assert_eq!(
+            crate::texture_demand::MAX_FEEDBACK_STEP,
+            std::time::Duration::from_millis(500)
+        );
         let timing = demand_timing(&policy);
-        assert_eq!((timing.delay, timing.interval, timing.unseen), (4_000, 500, 15 * 4_000));
+        assert_eq!(
+            (timing.delay, timing.interval, timing.unseen),
+            (4_000, 500, 15 * 4_000)
+        );
 
         // The wanted level: one finer than measured, no coarser than the floor.
         for needed in 0..=u8::MAX {
@@ -5595,9 +5875,17 @@ mod shared_upload_tests {
                 );
             }
         }
-        assert_eq!(demand_want(5, 0, 12), 5, "no margin: exactly the measured level");
+        assert_eq!(
+            demand_want(5, 0, 12),
+            5,
+            "no margin: exactly the measured level"
+        );
         assert_eq!(demand_want(5, 3, 12), 2);
-        assert_eq!(demand_want(5, 8, 12), 0, "a margin past the chain asks for the top");
+        assert_eq!(
+            demand_want(5, 8, 12),
+            0,
+            "a margin past the chain asks for the top"
+        );
         assert_eq!(demand_want(200, 1, 4), 4, "the floor holds");
 
         // The timers follow the settings.
@@ -5608,7 +5896,10 @@ mod shared_upload_tests {
             ..policy
         };
         let timing = demand_timing(&tuned);
-        assert_eq!((timing.delay, timing.interval, timing.unseen), (9_000, 125, 300_000));
+        assert_eq!(
+            (timing.delay, timing.interval, timing.unseen),
+            (9_000, 125, 300_000)
+        );
 
         // The frame's budget: 8 binds and 2 ms; 0 lifts a limit.
         let budget = frame_budget(&policy);
@@ -5644,7 +5935,10 @@ mod shared_upload_tests {
         assert!(!under_pressure(49 * MB, 100 * MB, 50));
         assert!(under_pressure(1, 100 * MB, 0), "0: any use of a budget");
         assert!(!under_pressure(u64::MAX, 0, 0), "no budget is no pressure");
-        assert!(under_pressure(300 * MB, 100 * MB, 300), "a percentage above 100 asks for over-use");
+        assert!(
+            under_pressure(300 * MB, 100 * MB, 300),
+            "a percentage above 100 asks for over-use"
+        );
         assert!(!under_pressure(299 * MB, 100 * MB, 300));
     }
 
@@ -5671,7 +5965,10 @@ mod shared_upload_tests {
 
     /// The Demanded row of `id`, when the registry has one.
     fn demanded_of(id: AssetId) -> Option<crate::texture_report::Demanded> {
-        demands().into_iter().find(|((asset, _), _)| *asset == id).map(|(_, seen)| seen)
+        demands()
+            .into_iter()
+            .find(|((asset, _), _)| *asset == id)
+            .map(|(_, seen)| seen)
     }
 
     #[test]
@@ -5706,10 +6003,7 @@ mod shared_upload_tests {
             && std::time::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(15));
-            crate::texture_demand::submit(
-                &scene,
-                &[demand_for(held, 3), demand_for(other, 3)],
-            );
+            crate::texture_demand::submit(&scene, &[demand_for(held, 3), demand_for(other, 3)]);
             finish_uploads(&ctx, &textures);
         }
         assert_eq!(width_at(&textures, other), 128);
@@ -5724,28 +6018,44 @@ mod shared_upload_tests {
         // Off (the default): exactly the measured level.
         approach(other);
         let seen = demanded_of(bound[1].0).expect("a demand");
-        assert_eq!((seen.level, seen.predicted), (2, false), "off asks for what was measured");
+        assert_eq!(
+            (seen.level, seen.predicted),
+            (2, false),
+            "off asks for what was measured"
+        );
 
         // The dropdown changed live: the same approach is predicted, two levels
         // finer (the boost clamp), and marked.
         let mode = Setting::set("texture_demand_prediction", "mip_trend");
-        assert!(crate::texture_policy::changed(), "the idle check sees the change");
+        assert!(
+            crate::texture_policy::changed(),
+            "the idle check sees the change"
+        );
         approach(held);
         let seen = demanded_of(bound[0].0).expect("a demand");
-        assert_eq!((seen.level, seen.predicted), (0, true), "measured 2, predicted 0");
+        assert_eq!(
+            (seen.level, seen.predicted),
+            (0, true),
+            "measured 2, predicted 0"
+        );
 
         // A view mode with no extrapolated view behaves as the trend.
         let view = Setting::set("texture_demand_prediction", "mip_trend_and_view");
         let _ = crate::texture_policy::current();
         approach(other);
-        assert!(demanded_of(bound[1].0).expect("a demand").predicted, "as mip_trend");
+        assert!(
+            demanded_of(bound[1].0).expect("a demand").predicted,
+            "as mip_trend"
+        );
         drop(view);
 
         // Back to off: the prediction is dropped by the next timer check, the
         // measured level stays.
         drop(mode);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while bound.iter().any(|(id, _)| demanded_of(*id).is_some_and(|seen| seen.predicted))
+        while bound
+            .iter()
+            .any(|(id, _)| demanded_of(*id).is_some_and(|seen| seen.predicted))
             && std::time::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(60));
@@ -5753,7 +6063,10 @@ mod shared_upload_tests {
             reconcile_detail(&scene);
         }
         let seen = demanded_of(bound[0].0).expect("a demand");
-        assert!(!seen.predicted && seen.level >= 2, "off again: at most the measured level (it may have timed out coarser): {seen:?}");
+        assert!(
+            !seen.predicted && seen.level >= 2,
+            "off again: at most the measured level (it may have timed out coarser): {seen:?}"
+        );
     }
 
     #[test]
@@ -5790,7 +6103,11 @@ mod shared_upload_tests {
             crate::texture_demand::submit(&scene, &named(&scene));
             finish_uploads(&ctx, &textures);
         }
-        assert_eq!(width_at(&textures, held), 128, "margin 0: exactly the measured level 2");
+        assert_eq!(
+            width_at(&textures, held),
+            128,
+            "margin 0: exactly the measured level 2"
+        );
 
         // Settle the store, then count database reads over a lot of idle frames.
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
@@ -5811,7 +6128,10 @@ mod shared_upload_tests {
         // (level 0 = 512), with no restart and no rebind. The change reaches the
         // store through the idle check, and the next measurement uses it.
         let margin = Setting::set("texture_demand_margin_levels", 2_i64);
-        assert!(crate::texture_policy::changed(), "the idle check sees the change");
+        assert!(
+            crate::texture_policy::changed(),
+            "the idle check sees the change"
+        );
         crate::texture_demand::submit(&scene, &named(&scene));
         assert!(!crate::texture_policy::changed());
         assert_eq!(
@@ -5821,7 +6141,11 @@ mod shared_upload_tests {
         );
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         finish_uploads(&ctx, &textures);
-        assert_eq!(width_at(&textures, held), 512, "needed 2, margin 2: level 0");
+        assert_eq!(
+            width_at(&textures, held),
+            512,
+            "needed 2, margin 2: level 0"
+        );
         drop(margin);
 
         // The master switch, live: the demand that held a texture coarse goes and
@@ -5836,7 +6160,11 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, held), 128);
         let switch = Setting::set("texture_demand_enabled", false);
         let off = crate::texture_demand::submit(&scene, &named(&scene));
-        assert_eq!(off, DemandReport::default(), "off: a measurement changes nothing");
+        assert_eq!(
+            off,
+            DemandReport::default(),
+            "off: a measurement changes nothing"
+        );
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         finish_uploads(&ctx, &textures);
         assert_eq!(
@@ -5892,7 +6220,10 @@ mod shared_upload_tests {
         set_budget_mb((native_mb / 3) as i64);
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         let bias = crate::texture_detail::detail_bias();
-        assert!(bias >= 1, "the budget moved the bias with no publish: {bias}");
+        assert!(
+            bias >= 1,
+            "the budget moved the bias with no publish: {bias}"
+        );
         assert_eq!(width_at(&textures, slots[0]), 1024 >> bias);
 
         // The ceiling is a setting too: no level may be dropped, and the textures
@@ -5903,10 +6234,17 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, slots[0]), 1024);
         drop(_ceiling);
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
-        assert!(crate::texture_detail::detail_bias() >= 1, "the ceiling is back: so is the drop");
+        assert!(
+            crate::texture_detail::detail_bias() >= 1,
+            "the ceiling is back: so is the drop"
+        );
         set_budget_mb(0);
         reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
-        assert_eq!(crate::texture_detail::detail_bias(), 0, "no budget: all the detail");
+        assert_eq!(
+            crate::texture_detail::detail_bias(),
+            0,
+            "no budget: all the detail"
+        );
         assert_eq!(width_at(&textures, slots[0]), 1024);
     }
 
@@ -5943,13 +6281,15 @@ mod shared_upload_tests {
         const MB: u64 = 1024 * 1024;
         let native = shared_textures::totals().native_bytes;
         let megabytes = native.div_ceil(MB);
-        assert!(native * 4 >= megabytes * MB * 3, "{native} bytes of {megabytes} MB");
+        assert!(
+            native * 4 >= megabytes * MB * 3,
+            "{native} bytes of {megabytes} MB"
+        );
         set_budget_mb(megabytes as i64);
 
         // Every view names every texture once; then only texture 0 and the data
         // variant of texture 2 are named.
-        let mut all: Vec<DemandEntry> =
-            slots.iter().map(|&slot| demand_for(slot, 0)).collect();
+        let mut all: Vec<DemandEntry> = slots.iter().map(|&slot| demand_for(slot, 0)).collect();
         all.push(demand_for(data_slot, 0));
         crate::texture_demand::submit(&scene, &all);
         let seen = [demand_for(slots[0], 0), demand_for(data_slot, 0)];
@@ -5960,7 +6300,10 @@ mod shared_upload_tests {
             reconcile_detail_within(&scene, UNLIMITED);
             finish_uploads(&ctx, &textures);
         }
-        assert!(!resident(slots[1]), "unseen for a long time: its memory is given back");
+        assert!(
+            !resident(slots[1]),
+            "unseen for a long time: its memory is given back"
+        );
         assert!(resident(slots[0]), "the texture a view names stays");
         assert!(resident(data_slot), "the data variant a view names stays");
         assert!(
@@ -5973,14 +6316,24 @@ mod shared_upload_tests {
             // names are bound, so eleven slots are free for other textures.
             let store = textures.read().unwrap();
             assert_eq!(store.ids_in_use(), 13, "every texture keeps its id");
-            assert_eq!(store.slots_in_use(), 2, "eviction gives the physical slots back");
+            assert_eq!(
+                store.slots_in_use(),
+                2,
+                "eviction gives the physical slots back"
+            );
             assert_eq!(store.physical_free(), store.slot_capacity() - 2);
-            let gone = store.entry(pulsar_scenedb::gpu::texture_entry::handle_id(slots[1])).unwrap();
-            assert_eq!(gone.physical, 0, "an evicted texture is bound nowhere: it reads the fallback");
+            let gone = store
+                .entry(pulsar_scenedb::gpu::texture_entry::handle_id(slots[1]))
+                .unwrap();
+            assert_eq!(
+                gone.physical, 0,
+                "an evicted texture is bound nowhere: it reads the fallback"
+            );
             assert!(store.is_live(slots[1]), "and its handle is still its own");
         }
         // The level it comes back at is the last one it had (the coarse floor), not 0.
-        let gone_level = bound_level(&textures, slots[1]).expect("the residency still knows the texture");
+        let gone_level =
+            bound_level(&textures, slots[1]).expect("the residency still knows the texture");
         assert!(gone_level >= 2, "{gone_level}");
         let id = pulsar_scenedb::gpu::texture_entry::handle_id(slots[1]);
         let generation = textures.read().unwrap().entry(id).unwrap().generation;
@@ -5999,7 +6352,11 @@ mod shared_upload_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(resident(slots[1]), "bound again in its own slot");
-        assert_eq!(width_at(&textures, slots[1]), last_width, "no finer than it was");
+        assert_eq!(
+            width_at(&textures, slots[1]),
+            last_width,
+            "no finer than it was"
+        );
         let mut changes = 0;
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(15));
@@ -6007,15 +6364,27 @@ mod shared_upload_tests {
             changes += report.queued_grow + report.queued_trim;
             reconcile_detail_within(&scene, UNLIMITED);
             finish_uploads(&ctx, &textures);
-            assert_eq!(width_at(&textures, slots[1]), last_width, "no restaging loop");
+            assert_eq!(
+                width_at(&textures, slots[1]),
+                last_width,
+                "no restaging loop"
+            );
         }
         assert_eq!(changes, 0, "no grow and no trim once it is back");
         let store = textures.read().unwrap();
         let back = store.entry(id).unwrap();
-        assert_eq!(back.generation, generation, "the same texture, the same handle: no row was touched");
-        assert_ne!(back.physical, 0, "bound again, in a physical slot of the table");
+        assert_eq!(
+            back.generation, generation,
+            "the same texture, the same handle: no row was touched"
+        );
+        assert_ne!(
+            back.physical, 0,
+            "bound again, in a physical slot of the table"
+        );
         assert!(
-            store.texture_at(back.physical).is_some_and(|bound| Some(bound) == store.texture(slots[1])),
+            store
+                .texture_at(back.physical)
+                .is_some_and(|bound| Some(bound) == store.texture(slots[1])),
             "the physical slot holds the texture the handle names"
         );
         assert_eq!(store.ids_in_use(), 13);
@@ -6053,9 +6422,11 @@ mod shared_upload_tests {
         };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("claimed.png");
-        image::RgbImage::from_fn(2300, 2300, |x, y| image::Rgb([(x / 9) as u8, (y / 9) as u8, 3]))
-            .save(&path)
-            .unwrap();
+        image::RgbImage::from_fn(2300, 2300, |x, y| {
+            image::Rgb([(x / 9) as u8, (y / 9) as u8, 3])
+        })
+        .save(&path)
+        .unwrap();
         let source = texture_source_for_file(&path);
         let (scene, textures) = scene_with(&ctx, 8);
         set_budget_mb(0);
@@ -6077,11 +6448,18 @@ mod shared_upload_tests {
         let resolved = texture_source_values(&source);
         assert_eq!(resolved.max_size, 0, "no limit is the largest");
         let again = decode_image_file_for(&path, TextureUse::Data).unwrap();
-        assert_eq!(again.held.values, resolved, "the loader, the cook cap and the entry agree");
+        assert_eq!(
+            again.held.values, resolved,
+            "the loader, the cook cap and the entry agree"
+        );
         assert_eq!(again.held.cap, 0);
         assert_eq!(
             crate::texture_groups::cook_settings(again.held.cap, CookFormat::Bc7, TextureUse::Data),
-            crate::texture_groups::cook_settings(resolved.max_size, CookFormat::Bc7, TextureUse::Data),
+            crate::texture_groups::cook_settings(
+                resolved.max_size,
+                CookFormat::Bc7,
+                TextureUse::Data
+            ),
             "one cook key"
         );
 
@@ -6128,7 +6506,12 @@ mod shared_upload_tests {
                 .lock()
                 .unwrap()
                 .get(source)
-                .map(|claims| claims.iter().flat_map(|claim| claim.owners.clone()).collect())
+                .map(|claims| {
+                    claims
+                        .iter()
+                        .flat_map(|claim| claim.owners.clone())
+                        .collect()
+                })
                 .unwrap_or_default()
         };
         claim_texture_group(1, source, TextureUse::Color, "tests_unlimited");
@@ -6153,7 +6536,11 @@ mod shared_upload_tests {
         needed_texture_in_group(other, TextureUse::Color, "tests_unlimited");
         release_texture_claims(5);
         assert_eq!(texture_source_values(source), plain);
-        assert_eq!(texture_source_values(other).max_size, 0, "the permanent claim stays");
+        assert_eq!(
+            texture_source_values(other).max_size,
+            0,
+            "the permanent claim stays"
+        );
     }
     // --- Texture groups: the floor and the bias of a group ---------------------
 
@@ -6165,11 +6552,7 @@ mod shared_upload_tests {
         decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap()
     }
 
-    fn group(
-        max_size: u32,
-        floor: u32,
-        bias: u32,
-    ) -> crate::texture_groups::GroupValues {
+    fn group(max_size: u32, floor: u32, bias: u32) -> crate::texture_groups::GroupValues {
         crate::texture_groups::GroupValues {
             max_size,
             min_resident_mip_size: floor,
@@ -6225,7 +6608,10 @@ mod shared_upload_tests {
         let slot_a = resident_slot_staged(id_a, 1, &high_floor, TextureUse::Color, &scene).unwrap();
         let slot_b = resident_slot_staged(id_b, 1, &low_floor, TextureUse::Color, &scene).unwrap();
         finish_uploads(&ctx, &textures);
-        assert_eq!((width_at(&textures, slot_a), width_at(&textures, slot_b)), (512, 512));
+        assert_eq!(
+            (width_at(&textures, slot_a), width_at(&textures, slot_b)),
+            (512, 512)
+        );
 
         // Both are far away (level 6 measured): demand drops each to its floor.
         let entries = [demand_for(slot_a, 6), demand_for(slot_b, 6)];

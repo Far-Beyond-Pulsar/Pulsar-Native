@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use gpui::{px, SharedString, TextRun, Window};
-use ui::PixelsExt as _;
 use pulsar_vr::radial::{slice_direction, slice_toward, DEAD_ZONE, RADIUS};
+use ui::PixelsExt as _;
 
 use crate::quick::QuickAction;
 
@@ -49,8 +49,8 @@ fn disc(count: usize, picked: Option<usize>) -> Vec<u8> {
             // The distance across to the nearer edge between slices.
             let between = (0..2)
                 .map(|side| {
-                    let angle = std::f64::consts::TAU * (slice as f64 + side as f64 - 0.5)
-                        / count as f64;
+                    let angle =
+                        std::f64::consts::TAU * (slice as f64 + side as f64 - 0.5) / count as f64;
                     (x * angle.cos() - y * angle.sin()).abs()
                 })
                 .fold(f64::MAX, f64::min);
@@ -130,7 +130,13 @@ fn paint(actions: &[QuickAction], picked: Option<usize>, window: &Window) -> Vec
         let lines: Vec<&str> = action.label.split('\n').collect();
         let first = y - LINE_HEIGHT * (lines.len() as f32 - 1.0) / 2.0;
         for (row, line) in lines.into_iter().enumerate() {
-            write(&mut pixels, line, x, first + LINE_HEIGHT * row as f32, window);
+            write(
+                &mut pixels,
+                line,
+                x,
+                first + LINE_HEIGHT * row as f32,
+                window,
+            );
         }
     }
     write(&mut pixels, "Cancel", half, half, window);

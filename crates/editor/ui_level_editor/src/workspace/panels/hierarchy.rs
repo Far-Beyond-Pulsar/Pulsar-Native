@@ -72,11 +72,7 @@ impl Render for HierarchyPanelWrapper {
 }
 
 impl HierarchyPanelWrapper {
-    fn render_content(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_content(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         gpui::render_stats::count("hierarchy panel: render");
         let _t = gpui::render_stats::scope("hierarchy panel: render");
 

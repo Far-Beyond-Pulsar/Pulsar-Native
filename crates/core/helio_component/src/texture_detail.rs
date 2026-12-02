@@ -21,7 +21,7 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use pulsar_settings::project::streaming::{defaults, ranges, StreamingPolicy};
+use pulsar_settings::project::streaming::{StreamingPolicy, defaults, ranges};
 
 /// The most levels the budget drops when the project sets no other limit
 /// (`streaming.texture_budget_max_bias`), which divides every texture's bytes by
@@ -221,7 +221,11 @@ mod tests {
             2,
             "far under: back to what fits 85%"
         );
-        assert_eq!(next_bias(5, u64::MAX, 0, RULE), 0, "no limit: all the detail");
+        assert_eq!(
+            next_bias(5, u64::MAX, 0, RULE),
+            0,
+            "no limit: all the detail"
+        );
         assert_eq!(next_bias(0, u64::MAX, 1, RULE), MAX_BIAS);
     }
 
@@ -229,21 +233,52 @@ mod tests {
     fn the_rule_moves_the_dead_band_and_the_ceiling() {
         let budget = 100 * MB;
         let default_rule = BudgetRule::default();
-        assert_eq!(default_rule, RULE, "the default is what the code always did");
+        assert_eq!(
+            default_rule, RULE,
+            "the default is what the code always did"
+        );
         // 86 MB is inside the default 85 % dead band: the bias held stays.
         assert_eq!(next_bias(1, 86 * MB, budget, RULE), 1);
-        let eager = BudgetRule { restore_percent: 100, ..RULE };
-        assert_eq!(next_bias(1, 86 * MB, budget, eager), 0, "no dead band: back as soon as it fits");
-        let wide = BudgetRule { restore_percent: 50, ..RULE };
-        assert_eq!(next_bias(1, 80 * MB, budget, wide), 1, "a wider band holds longer");
+        let eager = BudgetRule {
+            restore_percent: 100,
+            ..RULE
+        };
+        assert_eq!(
+            next_bias(1, 86 * MB, budget, eager),
+            0,
+            "no dead band: back as soon as it fits"
+        );
+        let wide = BudgetRule {
+            restore_percent: 50,
+            ..RULE
+        };
+        assert_eq!(
+            next_bias(1, 80 * MB, budget, wide),
+            1,
+            "a wider band holds longer"
+        );
         // The ceiling: 100000 MB over a 1 MB budget needs 9 levels.
         let native = 100_000 * MB;
         assert_eq!(bias_for_budget(native, MB, RULE), 6);
-        let deep = BudgetRule { max_bias: 12, ..RULE };
+        let deep = BudgetRule {
+            max_bias: 12,
+            ..RULE
+        };
         assert_eq!(bias_for_budget(native, MB, deep), 9);
-        let none = BudgetRule { max_bias: 0, ..RULE };
-        assert_eq!(bias_for_budget(native, MB, none), 0, "no drop allowed: the budget is exceeded");
-        assert_eq!(next_bias(4, native, MB, none), 0, "a lowered ceiling brings detail back");
+        let none = BudgetRule {
+            max_bias: 0,
+            ..RULE
+        };
+        assert_eq!(
+            bias_for_budget(native, MB, none),
+            0,
+            "no drop allowed: the budget is exceeded"
+        );
+        assert_eq!(
+            next_bias(4, native, MB, none),
+            0,
+            "a lowered ceiling brings detail back"
+        );
     }
 
     #[test]

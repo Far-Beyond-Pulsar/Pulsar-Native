@@ -1,4 +1,6 @@
-use pulsar_config::{ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "project";
 pub const OWNER: &str = "streaming";
@@ -214,7 +216,12 @@ pub enum DemandPrediction {
 }
 
 impl DemandPrediction {
-    pub const ALL: [Self; 4] = [Self::Off, Self::MipTrend, Self::MipTrendAndView, Self::CameraView];
+    pub const ALL: [Self; 4] = [
+        Self::Off,
+        Self::MipTrend,
+        Self::MipTrendAndView,
+        Self::CameraView,
+    ];
 
     /// The value stored in the settings database.
     pub fn key(self) -> &'static str {
@@ -473,11 +480,7 @@ impl StreamingPolicy {
                 i64::from(d::SLOTS_WARN_PERCENT),
                 r::SLOTS_WARN_PERCENT,
             ) as u32,
-            slots_listed: int(
-                keys::SLOTS_LISTED,
-                d::SLOTS_LISTED as i64,
-                r::SLOTS_LISTED,
-            ) as usize,
+            slots_listed: int(keys::SLOTS_LISTED, d::SLOTS_LISTED as i64, r::SLOTS_LISTED) as usize,
             overrides_max_kb: int(
                 keys::OVERRIDES_MAX_KB,
                 d::OVERRIDES_MAX_KB as i64,
@@ -515,9 +518,21 @@ impl StreamingPolicy {
                 i64::from(d::PREDICT_HYSTERESIS_PCT),
                 r::PREDICT_HYSTERESIS_PCT,
             ) as u32,
-            tiled_pool_mb: int(keys::TILED_POOL_MB, d::TILED_POOL_MB as i64, r::TILED_POOL_MB) as u64,
-            tiled_hold_ms: int(keys::TILED_HOLD_MS, d::TILED_HOLD_MS as i64, r::TILED_HOLD_MS) as u64,
-            tiled_min_size: int(keys::TILED_MIN_SIZE, i64::from(d::TILED_MIN_SIZE), r::TILED_MIN_SIZE) as u32,
+            tiled_pool_mb: int(
+                keys::TILED_POOL_MB,
+                d::TILED_POOL_MB as i64,
+                r::TILED_POOL_MB,
+            ) as u64,
+            tiled_hold_ms: int(
+                keys::TILED_HOLD_MS,
+                d::TILED_HOLD_MS as i64,
+                r::TILED_HOLD_MS,
+            ) as u64,
+            tiled_min_size: int(
+                keys::TILED_MIN_SIZE,
+                i64::from(d::TILED_MIN_SIZE),
+                r::TILED_MIN_SIZE,
+            ) as u32,
         }
     }
 }
@@ -905,34 +920,82 @@ mod tests {
     #[allow(clippy::type_complexity)]
     fn cases() -> Vec<(&'static str, ConfigValue, fn(&StreamingPolicy) -> u64)> {
         vec![
-            (keys::TEXTURE_VRAM_BUDGET_MB, 1500_i64.into(), |p| p.texture_vram_budget_mb),
-            (keys::ASSET_BIND_BUDGET_MS, 7_i64.into(), |p| p.asset_bind_budget_ms),
-            (keys::ASSET_BIND_MAX_PER_FRAME, 33_i64.into(), |p| p.asset_bind_max_per_frame),
-            (keys::TEXTURE_UPLOAD_BUDGET_KB, 999_i64.into(), |p| p.texture_upload_budget_kb),
-            (keys::TEXTURE_UPLOAD_BUDGET_MS, 5_i64.into(), |p| p.texture_upload_budget_ms),
-            (keys::DEMAND_ENABLED, false.into(), |p| u64::from(p.demand_enabled)),
-            (keys::DEMAND_MARGIN_LEVELS, 3_i64.into(), |p| u64::from(p.demand_margin_levels)),
-            (keys::DEMAND_SHRINK_DELAY_MS, 9_000_i64.into(), |p| p.demand_shrink_delay_ms),
-            (keys::DEMAND_SCAN_INTERVAL_MS, 125_i64.into(), |p| p.demand_scan_interval_ms),
-            (keys::FEEDBACK_MAX_STEP_MS, 250_i64.into(), |p| p.feedback_max_step_ms),
-            (keys::BUDGET_RESTORE_PERCENT, 70_i64.into(), |p| u64::from(p.budget_restore_percent)),
-            (keys::BUDGET_MAX_BIAS, 9_i64.into(), |p| u64::from(p.budget_max_bias)),
-            (keys::EVICT_UNSEEN, false.into(), |p| u64::from(p.evict_unseen)),
-            (keys::EVICT_BUDGET_PERCENT, 50_i64.into(), |p| u64::from(p.evict_budget_percent)),
-            (keys::EVICT_UNSEEN_SECONDS, 300_i64.into(), |p| p.evict_unseen_seconds),
-            (keys::SLOTS_WARN_PERCENT, 80_i64.into(), |p| u64::from(p.slots_warn_percent)),
+            (keys::TEXTURE_VRAM_BUDGET_MB, 1500_i64.into(), |p| {
+                p.texture_vram_budget_mb
+            }),
+            (keys::ASSET_BIND_BUDGET_MS, 7_i64.into(), |p| {
+                p.asset_bind_budget_ms
+            }),
+            (keys::ASSET_BIND_MAX_PER_FRAME, 33_i64.into(), |p| {
+                p.asset_bind_max_per_frame
+            }),
+            (keys::TEXTURE_UPLOAD_BUDGET_KB, 999_i64.into(), |p| {
+                p.texture_upload_budget_kb
+            }),
+            (keys::TEXTURE_UPLOAD_BUDGET_MS, 5_i64.into(), |p| {
+                p.texture_upload_budget_ms
+            }),
+            (keys::DEMAND_ENABLED, false.into(), |p| {
+                u64::from(p.demand_enabled)
+            }),
+            (keys::DEMAND_MARGIN_LEVELS, 3_i64.into(), |p| {
+                u64::from(p.demand_margin_levels)
+            }),
+            (keys::DEMAND_SHRINK_DELAY_MS, 9_000_i64.into(), |p| {
+                p.demand_shrink_delay_ms
+            }),
+            (keys::DEMAND_SCAN_INTERVAL_MS, 125_i64.into(), |p| {
+                p.demand_scan_interval_ms
+            }),
+            (keys::FEEDBACK_MAX_STEP_MS, 250_i64.into(), |p| {
+                p.feedback_max_step_ms
+            }),
+            (keys::BUDGET_RESTORE_PERCENT, 70_i64.into(), |p| {
+                u64::from(p.budget_restore_percent)
+            }),
+            (keys::BUDGET_MAX_BIAS, 9_i64.into(), |p| {
+                u64::from(p.budget_max_bias)
+            }),
+            (keys::EVICT_UNSEEN, false.into(), |p| {
+                u64::from(p.evict_unseen)
+            }),
+            (keys::EVICT_BUDGET_PERCENT, 50_i64.into(), |p| {
+                u64::from(p.evict_budget_percent)
+            }),
+            (keys::EVICT_UNSEEN_SECONDS, 300_i64.into(), |p| {
+                p.evict_unseen_seconds
+            }),
+            (keys::SLOTS_WARN_PERCENT, 80_i64.into(), |p| {
+                u64::from(p.slots_warn_percent)
+            }),
             (keys::SLOTS_LISTED, 40_i64.into(), |p| p.slots_listed as u64),
-            (keys::OVERRIDES_MAX_KB, 8192_i64.into(), |p| p.overrides_max_kb),
-            (keys::OVERRIDES_CHECK_MS, 2500_i64.into(), |p| p.overrides_check_ms),
-            (keys::LOAD_RETRIES, 6_i64.into(), |p| u64::from(p.load_retries)),
+            (keys::OVERRIDES_MAX_KB, 8192_i64.into(), |p| {
+                p.overrides_max_kb
+            }),
+            (keys::OVERRIDES_CHECK_MS, 2500_i64.into(), |p| {
+                p.overrides_check_ms
+            }),
+            (keys::LOAD_RETRIES, 6_i64.into(), |p| {
+                u64::from(p.load_retries)
+            }),
             (keys::READ_AHEAD, 32_i64.into(), |p| p.read_ahead as u64),
-            (keys::DEMAND_PREDICTION, "mip_trend".into(), |p| p.demand_prediction as u64),
-            (keys::PREDICT_LEAD_MS, 1_500_i64.into(), |p| p.predict_lead_ms),
-            (keys::PREDICT_MAX_LEVELS, 3_i64.into(), |p| u64::from(p.predict_max_levels)),
-            (keys::PREDICT_HYSTERESIS_PCT, 120_i64.into(), |p| u64::from(p.predict_hysteresis_pct)),
+            (keys::DEMAND_PREDICTION, "mip_trend".into(), |p| {
+                p.demand_prediction as u64
+            }),
+            (keys::PREDICT_LEAD_MS, 1_500_i64.into(), |p| {
+                p.predict_lead_ms
+            }),
+            (keys::PREDICT_MAX_LEVELS, 3_i64.into(), |p| {
+                u64::from(p.predict_max_levels)
+            }),
+            (keys::PREDICT_HYSTERESIS_PCT, 120_i64.into(), |p| {
+                u64::from(p.predict_hysteresis_pct)
+            }),
             (keys::TILED_POOL_MB, 128_i64.into(), |p| p.tiled_pool_mb),
             (keys::TILED_HOLD_MS, 9_000_i64.into(), |p| p.tiled_hold_ms),
-            (keys::TILED_MIN_SIZE, 512_i64.into(), |p| u64::from(p.tiled_min_size)),
+            (keys::TILED_MIN_SIZE, 512_i64.into(), |p| {
+                u64::from(p.tiled_min_size)
+            }),
         ]
     }
 
@@ -977,7 +1040,11 @@ mod tests {
             (85, 6)
         );
         assert_eq!(
-            (policy.evict_unseen, policy.evict_budget_percent, policy.evict_unseen_seconds),
+            (
+                policy.evict_unseen,
+                policy.evict_budget_percent,
+                policy.evict_unseen_seconds
+            ),
             (true, 75, 60),
             "60 s is 15 delays of the default 4 s"
         );
@@ -998,13 +1065,20 @@ mod tests {
             "prediction is off: a project with none of the keys asks for what was measured"
         );
         assert_eq!(
-            (policy.tiled_pool_mb, policy.tiled_hold_ms, policy.tiled_min_size),
+            (
+                policy.tiled_pool_mb,
+                policy.tiled_hold_ms,
+                policy.tiled_min_size
+            ),
             (64, 4_000, 256),
             "the tiled path's numbers: the pool is the measured 1080p working set"
         );
         // And a database with nothing registered is the same.
         let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
-        assert_eq!(StreamingPolicy::from_config(bare), StreamingPolicy::default());
+        assert_eq!(
+            StreamingPolicy::from_config(bare),
+            StreamingPolicy::default()
+        );
     }
 
     #[test]
@@ -1014,8 +1088,9 @@ mod tests {
         let value = |key: &str| match manager.get(NS, OWNER, key) {
             Ok(ConfigValue::Int(value)) => value,
             Ok(ConfigValue::Bool(value)) => i64::from(value),
-            Ok(ConfigValue::String(text)) => DemandPrediction::from_key(&text)
-                .unwrap_or_else(|| panic!("{key}: {text}")) as i64,
+            Ok(ConfigValue::String(text)) => {
+                DemandPrediction::from_key(&text).unwrap_or_else(|| panic!("{key}: {text}")) as i64
+            }
             other => panic!("{key}: {other:?}"),
         };
         for (key, _, field) in cases() {
@@ -1035,7 +1110,11 @@ mod tests {
             // Every other field is as it was.
             for (other, _, other_field) in cases() {
                 if other != key {
-                    assert_eq!(other_field(&before), other_field(&after), "{key} moved {other}");
+                    assert_eq!(
+                        other_field(&before),
+                        other_field(&after),
+                        "{key} moved {other}"
+                    );
                 }
             }
         }
@@ -1053,7 +1132,10 @@ mod tests {
             );
         }
         for key in covered {
-            assert!(manager.get(NS, OWNER, key).is_ok(), "{key} is not registered");
+            assert!(
+                manager.get(NS, OWNER, key).is_ok(),
+                "{key} is not registered"
+            );
         }
     }
 
@@ -1071,7 +1153,11 @@ mod tests {
         let policy = StreamingPolicy::from_config(manager);
         assert_eq!(policy.slots_warn_percent, 100);
         assert_eq!(policy.demand_scan_interval_ms, 10);
-        assert_eq!(policy.demand_enabled, defaults::DEMAND_ENABLED, "another type is the default");
+        assert_eq!(
+            policy.demand_enabled,
+            defaults::DEMAND_ENABLED,
+            "another type is the default"
+        );
     }
 
     #[test]
@@ -1081,7 +1167,10 @@ mod tests {
         let ranges = [
             (keys::DEMAND_MARGIN_LEVELS, ranges::DEMAND_MARGIN_LEVELS),
             (keys::DEMAND_SHRINK_DELAY_MS, ranges::DEMAND_SHRINK_DELAY_MS),
-            (keys::DEMAND_SCAN_INTERVAL_MS, ranges::DEMAND_SCAN_INTERVAL_MS),
+            (
+                keys::DEMAND_SCAN_INTERVAL_MS,
+                ranges::DEMAND_SCAN_INTERVAL_MS,
+            ),
             (keys::FEEDBACK_MAX_STEP_MS, ranges::FEEDBACK_MAX_STEP_MS),
             (keys::BUDGET_RESTORE_PERCENT, ranges::BUDGET_RESTORE_PERCENT),
             (keys::BUDGET_MAX_BIAS, ranges::BUDGET_MAX_BIAS),
@@ -1101,9 +1190,18 @@ mod tests {
             (keys::TILED_MIN_SIZE, ranges::TILED_MIN_SIZE),
             (keys::TEXTURE_VRAM_BUDGET_MB, ranges::TEXTURE_VRAM_BUDGET_MB),
             (keys::ASSET_BIND_BUDGET_MS, ranges::ASSET_BIND_BUDGET_MS),
-            (keys::ASSET_BIND_MAX_PER_FRAME, ranges::ASSET_BIND_MAX_PER_FRAME),
-            (keys::TEXTURE_UPLOAD_BUDGET_KB, ranges::TEXTURE_UPLOAD_BUDGET_KB),
-            (keys::TEXTURE_UPLOAD_BUDGET_MS, ranges::TEXTURE_UPLOAD_BUDGET_MS),
+            (
+                keys::ASSET_BIND_MAX_PER_FRAME,
+                ranges::ASSET_BIND_MAX_PER_FRAME,
+            ),
+            (
+                keys::TEXTURE_UPLOAD_BUDGET_KB,
+                ranges::TEXTURE_UPLOAD_BUDGET_KB,
+            ),
+            (
+                keys::TEXTURE_UPLOAD_BUDGET_MS,
+                ranges::TEXTURE_UPLOAD_BUDGET_MS,
+            ),
         ];
         for (key, (min, max)) in ranges {
             assert!(handle.set(key, min).is_ok(), "{key} min");
@@ -1166,21 +1264,34 @@ mod tests {
                 _ => None,
             }
         };
-        for key in [keys::PREDICT_LEAD_MS, keys::PREDICT_MAX_LEVELS, keys::PREDICT_HYSTERESIS_PCT] {
+        for key in [
+            keys::PREDICT_LEAD_MS,
+            keys::PREDICT_MAX_LEVELS,
+            keys::PREDICT_HYSTERESIS_PCT,
+        ] {
             let tags = tags_of(key);
-            assert!(!enabled_by_siblings(&tags, read("off")), "{key} is greyed while off");
+            assert!(
+                !enabled_by_siblings(&tags, read("off")),
+                "{key} is greyed while off"
+            );
             for mode in ["mip_trend", "mip_trend_and_view", "camera_view"] {
                 assert!(enabled_by_siblings(&tags, read(mode)), "{key} in {mode}");
             }
         }
         // The dropdown itself is editable with prediction off (it is how it is turned on).
-        assert!(enabled_by_siblings(&tags_of(keys::DEMAND_PREDICTION), read("off")));
+        assert!(enabled_by_siblings(
+            &tags_of(keys::DEMAND_PREDICTION),
+            read("off")
+        ));
     }
 
     #[test]
     fn the_prediction_dropdown_defaults_to_off_and_every_mode_is_a_distinct_policy() {
         let manager = registered();
-        assert_eq!(StreamingPolicy::from_config(manager).demand_prediction, DemandPrediction::Off);
+        assert_eq!(
+            StreamingPolicy::from_config(manager).demand_prediction,
+            DemandPrediction::Off
+        );
         let mut seen = vec![DemandPrediction::Off];
         for mode in DemandPrediction::ALL {
             assert_eq!(DemandPrediction::from_key(mode.key()), Some(mode));
@@ -1193,7 +1304,10 @@ mod tests {
             }
         }
         let handle = manager.owner_handle(NS, OWNER).unwrap();
-        assert!(handle.set(keys::DEMAND_PREDICTION, "velocity").is_err(), "not a mode");
+        assert!(
+            handle.set(keys::DEMAND_PREDICTION, "velocity").is_err(),
+            "not a mode"
+        );
         // A hand-written value that is no mode is the default, not a crash.
         let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
         bare.register(
@@ -1203,9 +1317,15 @@ mod tests {
                 .setting(keys::DEMAND_PREDICTION, SchemaEntry::new("x", "velocity")),
         )
         .unwrap();
-        assert_eq!(StreamingPolicy::from_config(bare).demand_prediction, DemandPrediction::Off);
+        assert_eq!(
+            StreamingPolicy::from_config(bare).demand_prediction,
+            DemandPrediction::Off
+        );
         assert!(!DemandPrediction::Off.takes_view() && !DemandPrediction::MipTrend.takes_view());
-        assert!(DemandPrediction::MipTrendAndView.takes_view() && DemandPrediction::CameraView.takes_view());
+        assert!(
+            DemandPrediction::MipTrendAndView.takes_view()
+                && DemandPrediction::CameraView.takes_view()
+        );
     }
 
     #[test]
@@ -1217,7 +1337,11 @@ mod tests {
                 "{} has no label",
                 info.key
             );
-            assert!(info.page.as_deref().is_some_and(|page| !page.is_empty()), "{}", info.key);
+            assert!(
+                info.page.as_deref().is_some_and(|page| !page.is_empty()),
+                "{}",
+                info.key
+            );
             assert!(info.description.len() > 20, "{}", info.key);
         }
     }

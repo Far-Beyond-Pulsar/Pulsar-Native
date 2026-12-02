@@ -295,9 +295,16 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
         totals.pending,
         fmt_bytes(totals.pending_bytes)
     );
-    let over = snapshot.rows.iter().filter(|r| r.is_over_resident()).count();
+    let over = snapshot
+        .rows
+        .iter()
+        .filter(|r| r.is_over_resident())
+        .count();
     if totals.with_demand == 0 {
-        let _ = writeln!(out, "| demand | not reported (no demanded level or age below) |");
+        let _ = writeln!(
+            out,
+            "| demand | not reported (no demanded level or age below) |"
+        );
     } else {
         let _ = writeln!(
             out,
@@ -358,8 +365,9 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
             row.id.map_or_else(
                 || "-".into(),
                 |id| {
-                    let physical =
-                        row.physical.map_or_else(|| "-".to_string(), |slot| slot.to_string());
+                    let physical = row
+                        .physical
+                        .map_or_else(|| "-".to_string(), |slot| slot.to_string());
                     match row.store_count {
                         0 | 1 => format!("{id} @{physical}"),
                         more => format!("{id} @{physical} (+{})", more - 1),
@@ -394,8 +402,17 @@ mod tests {
         // Every column the setting offers is one the table has, in its own first direction.
         for (_, value) in pulsar_settings::editor::memory_explorer::SORT_COLUMNS {
             let key = SortKey::parse(value).unwrap_or_else(|| panic!("{value}"));
-            let view = TexturesView { sort: value.to_string(), ..TexturesView::default() };
-            assert_eq!(start_state(&view).0, SortSpec { key, descending: key.default_descending() });
+            let view = TexturesView {
+                sort: value.to_string(),
+                ..TexturesView::default()
+            };
+            assert_eq!(
+                start_state(&view).0,
+                SortSpec {
+                    key,
+                    descending: key.default_descending()
+                }
+            );
         }
         assert_eq!(SortKey::parse("sideways"), None);
         let view = TexturesView {
@@ -404,8 +421,19 @@ mod tests {
             ..TexturesView::default()
         };
         let (_, filter) = start_state(&view);
-        assert_eq!(filter, Filter { over_resident: true, pending: false, vacated: true });
-        assert_eq!((rows_listed(500), rows_listed(0)), (500, usize::MAX), "0 lists every texture");
+        assert_eq!(
+            filter,
+            Filter {
+                over_resident: true,
+                pending: false,
+                vacated: true
+            }
+        );
+        assert_eq!(
+            (rows_listed(500), rows_listed(0)),
+            (500, usize::MAX),
+            "0 lists every texture"
+        );
     }
 
     #[test]
@@ -414,14 +442,28 @@ mod tests {
             .map(|i| row(&format!("t{i:02}.png"), Some(0), i + 1, None))
             .collect();
         let snapshot = snapshot_of(rows);
-        let listed = |section: &str| section.lines().filter(|l| l.starts_with("| t") && l.contains(".png")).count();
+        let listed = |section: &str| {
+            section
+                .lines()
+                .filter(|l| l.starts_with("| t") && l.contains(".png"))
+                .count()
+        };
         assert_eq!(listed(&render_section(&snapshot, rows_listed(500))), 30);
         assert_eq!(listed(&render_section(&snapshot, rows_listed(10))), 10);
-        assert_eq!(listed(&render_section(&snapshot, rows_listed(0))), 30, "0: every texture");
+        assert_eq!(
+            listed(&render_section(&snapshot, rows_listed(0))),
+            30,
+            "0: every texture"
+        );
         assert_eq!(listed(&render_section(&snapshot, rows_listed(1))), 1);
     }
 
-    fn row(name: &str, level: Option<u32>, resident_mb: u64, demand: Option<(u32, u64)>) -> TextureRow {
+    fn row(
+        name: &str,
+        level: Option<u32>,
+        resident_mb: u64,
+        demand: Option<(u32, u64)>,
+    ) -> TextureRow {
         TextureRow {
             asset: AssetId(name.len() as u128),
             path: Some(name.into()),
@@ -440,7 +482,11 @@ mod tests {
             physical: Some(3),
             store_count: 1,
             device: 0,
-            demand: demand.map(|(level, age_ms)| Demanded { level, age_ms, predicted: false }),
+            demand: demand.map(|(level, age_ms)| Demanded {
+                level,
+                age_ms,
+                predicted: false,
+            }),
         }
     }
 
@@ -487,8 +533,14 @@ mod tests {
                 &order(&rows, SortSpec { key, descending }, Filter::default()),
             )
         };
-        assert_eq!(by(SortKey::Name, false), ["a.png", "b.png", "c.png", "d.png"]);
-        assert_eq!(by(SortKey::Name, true), ["d.png", "c.png", "b.png", "a.png"]);
+        assert_eq!(
+            by(SortKey::Name, false),
+            ["a.png", "b.png", "c.png", "d.png"]
+        );
+        assert_eq!(
+            by(SortKey::Name, true),
+            ["d.png", "c.png", "b.png", "a.png"]
+        );
         assert_eq!(
             by(SortKey::Level, false),
             ["a.png", "b.png", "d.png", "c.png"],

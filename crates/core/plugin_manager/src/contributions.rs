@@ -83,7 +83,10 @@ impl PluginManager {
                 let class = d.class.as_deref().unwrap_or("?");
                 match &d.location {
                     Some(location) => {
-                        format!("{}: [{class}] {} ({location})", language.display_name, d.message)
+                        format!(
+                            "{}: [{class}] {} ({location})",
+                            language.display_name, d.message
+                        )
                     }
                     None => format!("{}: [{class}] {}", language.display_name, d.message),
                 }

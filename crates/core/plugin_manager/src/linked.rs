@@ -48,7 +48,10 @@ pub fn linked_plugins() -> Vec<LinkedPlugin> {
                 root: plugin.root.to_owned(),
             }),
             Err(error) => {
-                tracing::error!("{}: a linked plugin's descriptor does not parse: {error}", plugin.root);
+                tracing::error!(
+                    "{}: a linked plugin's descriptor does not parse: {error}",
+                    plugin.root
+                );
                 None
             }
         })
@@ -109,7 +112,10 @@ fn linked_plugin_of<'a>(
     by_lock.or_else(|| {
         // The name: a plugin's library is `<root crate>.<ext>` (`lib` prefixed on Unix).
         let stem = path.file_stem()?.to_str()?;
-        let stem = stem.strip_prefix("lib").filter(|rest| linked.iter().any(|p| p.root == *rest)).unwrap_or(stem);
+        let stem = stem
+            .strip_prefix("lib")
+            .filter(|rest| linked.iter().any(|p| p.root == *rest))
+            .unwrap_or(stem);
         linked.iter().find(|plugin| plugin.root == stem)
     })
 }
@@ -118,7 +124,10 @@ fn linked_plugin_of<'a>(
 /// empty when `dir` is not an install's plugin directory or has no lock.
 pub(crate) fn lock_of(dir: &Path) -> PluginLock {
     if dir.file_name().is_some_and(|name| name == "editor")
-        && dir.parent().and_then(Path::file_name).is_some_and(|name| name == "plugins")
+        && dir
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "plugins")
     {
         if let Some(install) = dir.parent().and_then(Path::parent) {
             return pulsar_install_layout::InstallLayout::new(install).load_plugin_lock();
@@ -182,8 +191,14 @@ mod tests {
 
     fn linked() -> Vec<LinkedPlugin> {
         vec![
-            LinkedPlugin { id: "pulsar.alpha".into(), root: "alpha_plugin".into() },
-            LinkedPlugin { id: "pulsar.beta".into(), root: "beta_plugin".into() },
+            LinkedPlugin {
+                id: "pulsar.alpha".into(),
+                root: "alpha_plugin".into(),
+            },
+            LinkedPlugin {
+                id: "pulsar.beta".into(),
+                root: "beta_plugin".into(),
+            },
         ]
     }
 
@@ -203,7 +218,9 @@ mod tests {
     #[test]
     fn a_library_of_a_linked_plugin_is_skipped_by_its_id() {
         // A file whose name says nothing, recorded by the builder as the plugin's.
-        let lock = PluginLock { plugins: vec![record("renamed.dll", "local:pulsar.alpha")] };
+        let lock = PluginLock {
+            plugins: vec![record("renamed.dll", "local:pulsar.alpha")],
+        };
         let paths = vec![PathBuf::from("plugins/editor/renamed.dll")];
         let (load, skipped) = split_linked(paths, &lock, &linked());
         assert!(load.is_empty());
@@ -219,7 +236,9 @@ mod tests {
         let (load, skipped) = split_linked(paths, &PluginLock::default(), &linked());
         assert!(load.is_empty());
         assert_eq!(skipped.len(), 2);
-        assert!(skipped.iter().all(|library| library.plugin_id == "pulsar.beta"));
+        assert!(skipped
+            .iter()
+            .all(|library| library.plugin_id == "pulsar.beta"));
     }
 
     #[test]
@@ -249,9 +268,14 @@ mod tests {
         // `local:pulsar.gamma` is not linked; its library is named like a linked root only by chance
         // of the name rule, so the name rule decides: the lock never makes a library of a linked
         // plugin load, and never skips a library of one that is not linked.
-        let lock = PluginLock { plugins: vec![record("x.dll", "local:pulsar.gamma")] };
-        let (load, skipped) =
-            split_linked(vec![PathBuf::from("plugins/editor/x.dll")], &lock, &linked());
+        let lock = PluginLock {
+            plugins: vec![record("x.dll", "local:pulsar.gamma")],
+        };
+        let (load, skipped) = split_linked(
+            vec![PathBuf::from("plugins/editor/x.dll")],
+            &lock,
+            &linked(),
+        );
         assert_eq!(load.len(), 1);
         assert!(skipped.is_empty());
     }
@@ -270,13 +294,23 @@ mod tests {
         let plugins: Vec<FfiPlugin> = ids
             .iter()
             .map(|source| FfiPlugin {
-                descriptor: FfiStr { ptr: source.as_ptr(), len: source.len() },
-                root: FfiStr { ptr: "r".as_ptr(), len: 1 },
+                descriptor: FfiStr {
+                    ptr: source.as_ptr(),
+                    len: source.len(),
+                },
+                root: FfiStr {
+                    ptr: "r".as_ptr(),
+                    len: 1,
+                },
                 entries: std::ptr::null(),
                 len: 0,
             })
             .collect();
-        let library = FfiLibrary { abi: 1, plugins: plugins.as_ptr(), len: plugins.len() };
+        let library = FfiLibrary {
+            abi: 1,
+            plugins: plugins.as_ptr(),
+            len: plugins.len(),
+        };
         (plugins, library)
     }
 
@@ -294,7 +328,8 @@ mod tests {
         // SAFETY: as above.
         let kept = unsafe { std::slice::from_raw_parts(filtered.plugins, filtered.len) };
         // SAFETY: as above.
-        let descriptor = unsafe { std::slice::from_raw_parts(kept[0].descriptor.ptr, kept[0].descriptor.len) };
+        let descriptor =
+            unsafe { std::slice::from_raw_parts(kept[0].descriptor.ptr, kept[0].descriptor.len) };
         assert_eq!(descriptor, THIRD.as_bytes());
     }
 

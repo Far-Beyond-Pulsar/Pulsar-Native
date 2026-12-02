@@ -294,23 +294,19 @@ impl SessionView {
         let lane_title = self.lane_of(&span);
         let name = self.name_of(&span);
         let on_gpu = layout::is_gpu_track(self.recording.string(lane.track_name));
-        let frame = self
-            .recording
-            .streams
-            .get(self.stream)
-            .map(|s| {
-                // Only the frame the span is part of has a start to count from.
-                let inside = if on_gpu && s.has_gpu {
-                    s.gpu_frame_at(span.start_ns)
-                } else {
-                    s.frame_at(span.start_ns)
-                        .filter(|&i| span.start_ns <= s.frames[i].end_ns())
-                };
-                (
-                    time::frame_position(s, span.start_ns, on_gpu),
-                    inside.map(|i| s.frames[i].start_ns),
-                )
-            });
+        let frame = self.recording.streams.get(self.stream).map(|s| {
+            // Only the frame the span is part of has a start to count from.
+            let inside = if on_gpu && s.has_gpu {
+                s.gpu_frame_at(span.start_ns)
+            } else {
+                s.frame_at(span.start_ns)
+                    .filter(|&i| span.start_ns <= s.frames[i].end_ns())
+            };
+            (
+                time::frame_position(s, span.start_ns, on_gpu),
+                inside.map(|i| s.frames[i].start_ns),
+            )
+        });
         let domain = if layout::is_gpu_track(self.recording.string(lane.track_name))
             || lane.thread_id == 0
         {
@@ -343,9 +339,7 @@ impl SessionView {
         ));
         head.line(Line::new(
             "Frame",
-            frame
-                .as_ref()
-                .map_or("—".to_owned(), |f| f.0.clone()),
+            frame.as_ref().map_or("—".to_owned(), |f| f.0.clone()),
         ));
         if let Some(start) = frame.and_then(|f| f.1) {
             head.line(Line::new(

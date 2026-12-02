@@ -234,7 +234,10 @@ fn report(scene: &engine_backend::scene::SharedScene, frames: u64, elapsed: Dura
         .map(|s| {
             let s = s.read().unwrap();
             (1..s.id_count())
-                .filter(|id| s.handle_of(*id).is_some_and(|handle| s.texture(handle).is_some()))
+                .filter(|id| {
+                    s.handle_of(*id)
+                        .is_some_and(|handle| s.texture(handle).is_some())
+                })
                 .count()
         })
         .unwrap_or(0);

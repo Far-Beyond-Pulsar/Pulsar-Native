@@ -6,8 +6,6 @@ use std::collections::HashMap;
 
 use gpui::{Font, FontId, FontWeight, GlyphId, ShapedLine, SharedString, TextRun, Window};
 
-
-
 pub const SIZE: u32 = 2048;
 /// Shaped lines kept before the cache starts over.
 const MAX_LINES: usize = 30_000;

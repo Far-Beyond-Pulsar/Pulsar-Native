@@ -38,11 +38,11 @@
 //! size shifted back up by the first level: exact for power-of-two images, one
 //! texel off per odd level otherwise.
 
-use pulsar_scenedb::gpu::shared_textures;
 use pulsar_scenedb::AssetId;
+use pulsar_scenedb::gpu::TextureStore;
+use pulsar_scenedb::gpu::shared_textures;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use pulsar_scenedb::gpu::TextureStore;
 
 /// What a texture is sampled as: the use part of its variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -362,7 +362,9 @@ fn collect() -> TextureSnapshot {
                 asset,
                 variant,
                 slot: held.slot,
-                pending: held.pending.map(|pending| (pending.first_level, pending.bytes)),
+                pending: held
+                    .pending
+                    .map(|pending| (pending.first_level, pending.bytes)),
                 owner: held.owner.upgrade(),
             })
             .collect();
@@ -388,7 +390,10 @@ fn collect() -> TextureSnapshot {
             shared.size.0.checked_shl(first).unwrap_or(u32::MAX).max(1),
             shared.size.1.checked_shl(first).unwrap_or(u32::MAX).max(1),
         );
-        row_of.insert((shared.device, shared.asset, shared.variant), out.rows.len());
+        row_of.insert(
+            (shared.device, shared.asset, shared.variant),
+            out.rows.len(),
+        );
         out.rows.push(TextureRow {
             asset: shared.asset,
             path: None,
@@ -501,13 +506,13 @@ mod tests {
     use super::*;
     use crate::cooked_texture::TextureUse;
     use crate::texture_assets::{
-        decode_image_file, resident_slot, resident_slot_staged, TEXTURE_ASSET_KIND,
+        TEXTURE_ASSET_KIND, decode_image_file, resident_slot, resident_slot_staged,
     };
     use pulsar_scenedb::gpu::{
         EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, SceneGpuStore, TextureStore,
     };
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::RwLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn a_variant_decodes_to_its_use_format_and_size_drop() {
@@ -533,7 +538,10 @@ mod tests {
             3,
         ));
         assert_eq!(bc5.usage, ReportUse::Normal);
-        assert_eq!((bc5.format, bc5.bc7, bc5.size_drop), (crate::cooked_texture::CookFormat::Bc5, false, 3));
+        assert_eq!(
+            (bc5.format, bc5.bc7, bc5.size_drop),
+            (crate::cooked_texture::CookFormat::Bc5, false, 3)
+        );
     }
 
     fn row(first_level: Option<u32>, resident: u64, demand: Option<Demanded>) -> TextureRow {
@@ -590,7 +598,8 @@ mod tests {
                     // Block compression and arrays of textures where the adapter has them, as the
                     // editor's device: a device without arrays tiles every texture (`texture_tiles`).
                     let required_features = adapter.features()
-                        & (wgpu::Features::TEXTURE_COMPRESSION_BC | helio_core::TEXTURE_BINDING_ARRAYS);
+                        & (wgpu::Features::TEXTURE_COMPRESSION_BC
+                            | helio_core::TEXTURE_BINDING_ARRAYS);
                     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                         required_features,
                         ..Default::default()
@@ -677,7 +686,12 @@ mod tests {
             // table it is bound at: two different numbers.
             let id = pulsar_scenedb::gpu::texture_entry::handle_id(slot);
             assert_eq!(row.id, Some(id), "{usage:?}");
-            let bound = textures.read().unwrap().entry(id).expect("an entry").physical;
+            let bound = textures
+                .read()
+                .unwrap()
+                .entry(id)
+                .expect("an entry")
+                .physical;
             assert_ne!(bound, 0, "{usage:?} is bound");
             assert_eq!(row.physical, Some(bound), "{usage:?}");
             assert_eq!(row.store_count, 1);
@@ -838,7 +852,10 @@ mod tests {
         crate::texture_detail::set_detail_bias(2);
         let totals = snapshot().totals;
         assert_eq!(totals.bias, 2);
-        assert_eq!(totals.budget_bytes, crate::texture_detail::vram_budget_bytes());
+        assert_eq!(
+            totals.budget_bytes,
+            crate::texture_detail::vram_budget_bytes()
+        );
         crate::texture_detail::set_detail_bias(0);
     }
 }

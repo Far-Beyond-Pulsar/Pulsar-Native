@@ -117,7 +117,12 @@ pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
             schema: Arc::new(move || schema()),
         }
     });
-    sync_namespace(cfg, crate::editor::NS, groups, pulsar_plugins::origin_enabled)
+    sync_namespace(
+        cfg,
+        crate::editor::NS,
+        groups,
+        pulsar_plugins::origin_enabled,
+    )
 }
 
 /// A group whose saved values live under another owner path: the plugin took

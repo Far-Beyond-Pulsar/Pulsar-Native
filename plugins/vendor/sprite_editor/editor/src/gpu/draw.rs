@@ -97,7 +97,14 @@ impl<'a> DrawList<'a> {
         y * self.scale
     }
 
-    fn push(&mut self, kind: f32, rect: [f32; 4], color: [f32; 4], extra: [f32; 4], shape: [f32; 4]) {
+    fn push(
+        &mut self,
+        kind: f32,
+        rect: [f32; 4],
+        color: [f32; 4],
+        extra: [f32; 4],
+        shape: [f32; 4],
+    ) {
         let mut shape = shape;
         shape[2] = kind;
         self.out.push(Instance {
@@ -125,7 +132,10 @@ impl<'a> DrawList<'a> {
     }
 
     fn outside(&self, r: [f32; 4]) -> bool {
-        r[0] + r[2] < self.clip[0] || r[1] + r[3] < self.clip[1] || r[0] > self.clip[2] || r[1] > self.clip[3]
+        r[0] + r[2] < self.clip[0]
+            || r[1] + r[3] < self.clip[1]
+            || r[0] > self.clip[2]
+            || r[1] > self.clip[3]
     }
 
     fn device(&self, r: Rect) -> [f32; 4] {
@@ -143,12 +153,23 @@ impl<'a> DrawList<'a> {
     }
 
     /// A box with rounded corners and a border, dashed or solid.
-    pub fn quad(&mut self, r: Rect, radius: f32, fill: Hsla, border: f32, border_color: Hsla, dashed: bool) {
+    pub fn quad(
+        &mut self,
+        r: Rect,
+        radius: f32,
+        fill: Hsla,
+        border: f32,
+        border_color: Hsla,
+        dashed: bool,
+    ) {
         let d = self.device(r);
         if self.outside(d) {
             return;
         }
-        let radius = (radius * self.scale).min(d[2] / 2.0).min(d[3] / 2.0).max(0.0);
+        let radius = (radius * self.scale)
+            .min(d[2] / 2.0)
+            .min(d[3] / 2.0)
+            .max(0.0);
         self.push(
             if dashed { DASHED } else { BOX },
             d,
@@ -160,12 +181,25 @@ impl<'a> DrawList<'a> {
 
     /// A one-device-pixel outline just inside `r`.
     pub fn outline(&mut self, r: Rect, color: Hsla) {
-        self.quad(r, 0.0, gpui::transparent_black(), 1.0 / self.scale, color, false);
+        self.quad(
+            r,
+            0.0,
+            gpui::transparent_black(),
+            1.0 / self.scale,
+            color,
+            false,
+        );
     }
 
     pub fn segment(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Hsla) {
         let rect = [self.x(from.0), self.y(from.1), self.x(to.0), self.y(to.1)];
-        self.push(SEGMENT, rect, rgba(color), [0.0; 4], [0.0, width * self.scale, 0.0, 0.0]);
+        self.push(
+            SEGMENT,
+            rect,
+            rgba(color),
+            [0.0; 4],
+            [0.0, width * self.scale, 0.0, 0.0],
+        );
     }
 
     pub fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32), color: Hsla) {
@@ -181,7 +215,12 @@ impl<'a> DrawList<'a> {
         if d[2] <= 0.0 || d[3] <= 0.0 || self.outside(d) {
             return;
         }
-        let extra = [source[0] as f32, source[1] as f32, source[2] as f32, source[3] as f32];
+        let extra = [
+            source[0] as f32,
+            source[1] as f32,
+            source[2] as f32,
+            source[3] as f32,
+        ];
         self.push(IMAGE, d, tint, extra, [0.0; 4]);
     }
 
@@ -191,7 +230,13 @@ impl<'a> DrawList<'a> {
         if self.outside(d) {
             return;
         }
-        self.push(CHECKER, d, rgba(a), rgba(b), [cell * self.scale, 0.0, 0.0, 0.0]);
+        self.push(
+            CHECKER,
+            d,
+            rgba(a),
+            rgba(b),
+            [cell * self.scale, 0.0, 0.0, 0.0],
+        );
     }
 
     /// Lines every `cell` (w, h) logical pixels, one of whose crossings is at
@@ -201,8 +246,19 @@ impl<'a> DrawList<'a> {
         if self.outside(d) || cell.0 <= 0.0 || cell.1 <= 0.0 {
             return;
         }
-        let extra = [cell.0 * self.scale, cell.1 * self.scale, self.x(origin.0), self.y(origin.1)];
-        self.push(GRID, d, rgba(color), extra, [line.max(1.0 / self.scale) * self.scale, 0.0, 0.0, 0.0]);
+        let extra = [
+            cell.0 * self.scale,
+            cell.1 * self.scale,
+            self.x(origin.0),
+            self.y(origin.1),
+        ];
+        self.push(
+            GRID,
+            d,
+            rgba(color),
+            extra,
+            [line.max(1.0 / self.scale) * self.scale, 0.0, 0.0, 0.0],
+        );
     }
 
     /// The marching ants of a selection mask at `mask` (texel x, y, width,
@@ -213,8 +269,19 @@ impl<'a> DrawList<'a> {
         if self.outside(d) {
             return;
         }
-        let extra = [mask[0] as f32, mask[1] as f32, mask[2] as f32, mask[3] as f32];
-        self.push(ANTS, d, [1.0; 4], extra, [zoom * self.scale, 1.0 * self.scale, 0.0, phase]);
+        let extra = [
+            mask[0] as f32,
+            mask[1] as f32,
+            mask[2] as f32,
+            mask[3] as f32,
+        ];
+        self.push(
+            ANTS,
+            d,
+            [1.0; 4],
+            extra,
+            [zoom * self.scale, 1.0 * self.scale, 0.0, phase],
+        );
     }
 
     /// A dashed line along one axis (for guides and axes).
@@ -297,6 +364,12 @@ impl<'a> DrawList<'a> {
     /// `content` centred in `r`.
     pub fn text_centered(&mut self, content: &str, r: Rect, color: Hsla, bold: bool) {
         let w = self.text_width(content);
-        self.text(content, r.x + (r.w - w) / 2.0, r.y + (r.h - LINE_HEIGHT) / 2.0, color, bold);
+        self.text(
+            content,
+            r.x + (r.w - w) / 2.0,
+            r.y + (r.h - LINE_HEIGHT) / 2.0,
+            color,
+            bold,
+        );
     }
 }

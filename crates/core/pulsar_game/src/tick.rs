@@ -570,7 +570,10 @@ impl TickLoop {
     /// world yet, the level roles wait for one.
     pub fn start_game_instance(&mut self, class: &str) {
         let Some(driver) = self.scripts.clone() else {
-            tracing::error!(class, "The project has a game instance but scripting is not enabled");
+            tracing::error!(
+                class,
+                "The project has a game instance but scripting is not enabled"
+            );
             return;
         };
         {
@@ -619,7 +622,11 @@ impl TickLoop {
             // Inside its window, the moment the tick ends just before the next
             // frame reads the world; when due without a prediction.
             let now = std::time::Instant::now();
-            match self.pacer.as_ref().map(|pacer| pacer.next_start(due, target_dt, now)) {
+            match self
+                .pacer
+                .as_ref()
+                .map(|pacer| pacer.next_start(due, target_dt, now))
+            {
                 // A frame is coming: sleep to just before it and spin the last
                 // stretch, since the point is the phase.
                 Some(Some(at)) => crate::frame_pacer::sleep_until(at),

@@ -184,7 +184,10 @@ fn a_levels_roles_are_spawned_into_the_game_and_their_scripts_hear_it() {
     options.loose = true;
     options.skip_build = true;
     let packaged = package(&options).unwrap_or_else(|e| panic!("packaging failed: {e}"));
-    assert_eq!(packaged.startup_level.as_deref(), Some("scene/default.level"));
+    assert_eq!(
+        packaged.startup_level.as_deref(),
+        Some("scene/default.level")
+    );
     // The Gameplay plugin's class is the project's too: it is in the content.
     assert!(
         out.path()
@@ -207,7 +210,12 @@ fn a_levels_roles_are_spawned_into_the_game_and_their_scripts_hear_it() {
         [GAME_MODE, GAME_STATE, PLAYER_CONTROLLER, PLAYER_CHARACTER],
         "{roles} roles spawned"
     );
-    for class in ["RoleProbeMode", "RoleProbeState", "RoleProbePad", "PlayerCharacter"] {
+    for class in [
+        "RoleProbeMode",
+        "RoleProbeState",
+        "RoleProbePad",
+        "PlayerCharacter",
+    ] {
         assert!(
             report.instance_of(class).is_some(),
             "{class} is alive: {:?}",
@@ -216,8 +224,16 @@ fn a_levels_roles_are_spawned_into_the_game_and_their_scripts_hear_it() {
     }
 
     // The trait hooks, begin_play and tick reached the scripts.
-    assert_eq!(int(&report, "RoleProbeMode", "hooks"), 2, "on_game_start, on_player_joined");
-    assert_eq!(int(&report, "RoleProbeState", "hooks"), 2, "on_init, on_player_added");
+    assert_eq!(
+        int(&report, "RoleProbeMode", "hooks"),
+        2,
+        "on_game_start, on_player_joined"
+    );
+    assert_eq!(
+        int(&report, "RoleProbeState", "hooks"),
+        2,
+        "on_init, on_player_added"
+    );
     assert!(
         int(&report, "RoleProbePad", "hooks") >= 3,
         "on_possess, then on_input every frame: {}",

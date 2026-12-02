@@ -12,7 +12,11 @@ pub fn flip(pixels: &mut [u8], w: u32, h: u32, horizontal: bool, region: Option<
     let src = pixels.to_vec();
     for y in 0..rh {
         for x in 0..rw {
-            let (sx, sy) = if horizontal { (rw - 1 - x, y) } else { (x, rh - 1 - y) };
+            let (sx, sy) = if horizontal {
+                (rw - 1 - x, y)
+            } else {
+                (x, rh - 1 - y)
+            };
             let s = raster::get(&src, w, h, rx + sx, ry + sy);
             raster::put(pixels, w, h, rx + x, ry + y, s);
         }
@@ -41,7 +45,11 @@ pub fn rotate90(pixels: &[u8], w: u32, h: u32, clockwise: bool) -> Vec<u8> {
     let mut out = vec![0u8; pixels.len()];
     for y in 0..h {
         for x in 0..w {
-            let (nx, ny) = if clockwise { (h - 1 - y, x) } else { (y, w - 1 - x) };
+            let (nx, ny) = if clockwise {
+                (h - 1 - y, x)
+            } else {
+                (y, w - 1 - x)
+            };
             let s = raster::get(pixels, w, h, x as i32, y as i32);
             raster::put(&mut out, h, w, nx as i32, ny as i32, s);
         }
@@ -93,7 +101,9 @@ impl Anchor {
 
 fn check_dims(w: u32, h: u32) -> Result<()> {
     if w == 0 || h == 0 || w > MAX_DIM || h > MAX_DIM {
-        return Err(SpriteError::Invalid(format!("canvas {w}x{h} is outside 1..={MAX_DIM}")));
+        return Err(SpriteError::Invalid(format!(
+            "canvas {w}x{h} is outside 1..={MAX_DIM}"
+        )));
     }
     Ok(())
 }
@@ -214,7 +224,10 @@ pub fn scale_sprite(s: &mut Sprite, nw: u32, nh: u32) -> Result<()> {
             ((sl.rect[3] as f32 * ky).round() as i32).max(1),
         ];
         if let Some(p) = &mut sl.pivot {
-            *p = [(p[0] as f32 * kx).round() as i32, (p[1] as f32 * ky).round() as i32];
+            *p = [
+                (p[0] as f32 * kx).round() as i32,
+                (p[1] as f32 * ky).round() as i32,
+            ];
         }
     }
     s.pivot = [s.pivot[0] * kx, s.pivot[1] * ky];
@@ -239,10 +252,20 @@ pub fn rotate_sprite(s: &mut Sprite, clockwise: bool) {
         }
     };
     for sl in &mut s.slices {
-        let (x, y, rw, rh) = (sl.rect[0] as f32, sl.rect[1] as f32, sl.rect[2] as f32, sl.rect[3] as f32);
+        let (x, y, rw, rh) = (
+            sl.rect[0] as f32,
+            sl.rect[1] as f32,
+            sl.rect[2] as f32,
+            sl.rect[3] as f32,
+        );
         let (a, b) = rot(x, y);
         let (c, d) = rot(x + rw, y + rh);
-        sl.rect = [a.min(c) as i32, b.min(d) as i32, (a - c).abs() as i32, (b - d).abs() as i32];
+        sl.rect = [
+            a.min(c) as i32,
+            b.min(d) as i32,
+            (a - c).abs() as i32,
+            (b - d).abs() as i32,
+        ];
         sl.pivot = None;
     }
     s.pivot = {
@@ -273,7 +296,11 @@ pub enum Adjust {
 }
 
 pub fn rgb_to_hsl(c: Rgba) -> (f32, f32, f32) {
-    let (r, g, b) = (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0);
+    let (r, g, b) = (
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+    );
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
     let l = (max + min) / 2.0;
@@ -281,7 +308,11 @@ pub fn rgb_to_hsl(c: Rgba) -> (f32, f32, f32) {
         return (0.0, 0.0, l);
     }
     let d = max - min;
-    let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
     let h = if max == r {
         ((g - b) / d).rem_euclid(6.0)
     } else if max == g {
@@ -332,7 +363,9 @@ pub fn adjust_pixel(p: Rgba, how: Adjust) -> Rgba {
             [f(p[0]), f(p[1]), f(p[2]), p[3]]
         }
         Adjust::Contrast(k) => {
-            let f = |v: u8| (((v as f32 / 255.0 - 0.5) * k + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+            let f = |v: u8| {
+                (((v as f32 / 255.0 - 0.5) * k + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8
+            };
             [f(p[0]), f(p[1]), f(p[2]), p[3]]
         }
         Adjust::Posterize(n) => {
@@ -356,7 +389,14 @@ pub fn adjust(pixels: &mut [u8], w: u32, h: u32, how: Adjust, mask: Option<&Mask
 }
 
 /// Replaces every pixel within `tolerance` of `from` by `to`.
-pub fn replace_color(pixels: &mut [u8], from: Rgba, to: Rgba, tolerance: u8, mask: Option<&Mask>, w: u32) {
+pub fn replace_color(
+    pixels: &mut [u8],
+    from: Rgba,
+    to: Rgba,
+    tolerance: u8,
+    mask: Option<&Mask>,
+    w: u32,
+) {
     for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((i as u32 % w) as i32, (i as u32 / w) as i32);
         if mask.map_or(false, |m| !m.contains(x, y)) {
@@ -380,7 +420,10 @@ pub fn outline(pixels: &mut [u8], w: u32, h: u32, color: Rgba, diagonals: bool) 
             if diagonals {
                 dirs.extend([(1, 1), (-1, 1), (1, -1), (-1, -1)]);
             }
-            if dirs.iter().any(|(dx, dy)| raster::get(&src, w, h, x + dx, y + dy)[3] != 0) {
+            if dirs
+                .iter()
+                .any(|(dx, dy)| raster::get(&src, w, h, x + dx, y + dy)[3] != 0)
+            {
                 px_mut(pixels, (y as u32 * w + x as u32) as usize).copy_from_slice(&color);
             }
         }
@@ -459,8 +502,14 @@ mod tests {
         let (h, sat, l) = rgb_to_hsl(c);
         let back = hsl_to_rgb(h, sat, l, 255);
         assert!((0..3).all(|i| (back[i] as i32 - c[i] as i32).abs() <= 1));
-        assert_eq!(adjust_pixel([10, 20, 30, 255], Adjust::Invert), [245, 235, 225, 255]);
-        assert_eq!(adjust_pixel([10, 20, 30, 0], Adjust::Invert), [10, 20, 30, 0]);
+        assert_eq!(
+            adjust_pixel([10, 20, 30, 255], Adjust::Invert),
+            [245, 235, 225, 255]
+        );
+        assert_eq!(
+            adjust_pixel([10, 20, 30, 0], Adjust::Invert),
+            [10, 20, 30, 0]
+        );
     }
 
     #[test]

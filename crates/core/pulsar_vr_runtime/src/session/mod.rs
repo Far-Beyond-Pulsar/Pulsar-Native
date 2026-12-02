@@ -323,7 +323,8 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
                             .acquire_image()
                             .context("taking the headset's image")?
                     };
-                    let overlay = shared::overlay().map(|overlay| overlay.place_tracked(&hands, head));
+                    let overlay =
+                        shared::overlay().map(|overlay| overlay.place_tracked(&hands, head));
                     let layer = |eye| {
                         swapchain
                             .layer_view(image, eye)

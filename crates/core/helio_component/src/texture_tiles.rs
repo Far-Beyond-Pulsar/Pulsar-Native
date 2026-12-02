@@ -53,8 +53,8 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use pulsar_scenedb::gpu::texture_entry::TILED_BASE_UNIT;
 use pulsar_scenedb::gpu::tile_pool::{
-    micro_rect, PageRequest, PoolReport, TileLayout, TilePool, TilePoolConfig, TilePoolError, MICRO_MAX_SIDE, PAGE_TEXELS,
-    TILE_BORDER, TILE_CONTENT,
+    MICRO_MAX_SIDE, PAGE_TEXELS, PageRequest, PoolReport, TILE_BORDER, TILE_CONTENT, TileLayout,
+    TilePool, TilePoolConfig, TilePoolError, micro_rect,
 };
 use pulsar_scenedb::gpu::{GpuMirrorHandle, TextureError, TextureStore, UploadBudget};
 use pulsar_settings::project::StreamingPolicy;
@@ -65,11 +65,17 @@ use crate::cooked_texture::{CookFormat, CookedLayout, CookedTexture};
 ///
 /// `requested` is what its groups say (`Resolved::tiled`); `features` the device's, which decide
 /// the forced case; `min_size` is `streaming.texture_tiled_min_size`.
-pub fn takes_tiled_path(features: wgpu::Features, requested: bool, (width, height): (u32, u32), min_size: u32) -> bool {
+pub fn takes_tiled_path(
+    features: wgpu::Features,
+    requested: bool,
+    (width, height): (u32, u32),
+    min_size: u32,
+) -> bool {
     if !can_be_tiled(width, height) {
         return false;
     }
-    !helio_core::texture_table_uses_binding_arrays(features) || (requested && width.max(height) >= min_size)
+    !helio_core::texture_table_uses_binding_arrays(features)
+        || (requested && width.max(height) >= min_size)
 }
 
 /// Whether the texture's size has a tiled layout (a coarse tail to fall back on).
@@ -144,7 +150,10 @@ fn periodic_blocks(
     (first_x, first_y): (i64, i64),
     (nx, ny): (u32, u32),
 ) -> Result<Vec<u8>, String> {
-    let (bw, bh) = (i64::from(level_w.div_ceil(block.dim)), i64::from(level_h.div_ceil(block.dim)));
+    let (bw, bh) = (
+        i64::from(level_w.div_ceil(block.dim)),
+        i64::from(level_h.div_ceil(block.dim)),
+    );
     let mut ranges: Vec<(u64, usize)> = Vec::new();
     let mut index: HashMap<(u64, usize), usize> = HashMap::new();
     // (target row, target column, blocks, index into `ranges`)
@@ -155,7 +164,10 @@ fn periodic_blocks(
         while i < nx {
             let sx = (first_x + i64::from(i)).rem_euclid(bw);
             let run = (i64::from(nx - i)).min(bw - sx) as u32;
-            let range = (((sy * bw + sx) as u64) * block.bytes as u64, run as usize * block.bytes);
+            let range = (
+                ((sy * bw + sx) as u64) * block.bytes as u64,
+                run as usize * block.bytes,
+            );
             let at = *index.entry(range).or_insert_with(|| {
                 ranges.push(range);
                 ranges.len() - 1
@@ -169,7 +181,10 @@ fn periodic_blocks(
     for (row, column, run, at) in pieces {
         let target = (row as usize * nx as usize + column as usize) * block.bytes;
         let length = run as usize * block.bytes;
-        let part = data.get(at).filter(|part| part.len() == length).ok_or("a tile read came back short")?;
+        let part = data
+            .get(at)
+            .filter(|part| part.len() == length)
+            .ok_or("a tile read came back short")?;
         out[target..target + length].copy_from_slice(part);
     }
     Ok(out)
@@ -191,14 +206,21 @@ pub fn tile_page(
         block,
         level,
         layout.level_size(level),
-        (i64::from(tx * TILE_CONTENT / block.dim) - border, i64::from(ty * TILE_CONTENT / block.dim) - border),
+        (
+            i64::from(tx * TILE_CONTENT / block.dim) - border,
+            i64::from(ty * TILE_CONTENT / block.dim) - border,
+        ),
         (side, side),
     )
 }
 
 /// The micro page: every level of `layout` from its first micro level to its last, each in its
 /// rectangle ([`micro_rect`]) with its border.
-pub fn micro_page(reader: &dyn LevelReader, block: BlockFormat, layout: &TileLayout) -> Result<Vec<u8>, String> {
+pub fn micro_page(
+    reader: &dyn LevelReader,
+    block: BlockFormat,
+    layout: &TileLayout,
+) -> Result<Vec<u8>, String> {
     let side = block.page_blocks() as usize;
     let mut page = vec![0u8; side * side * block.bytes];
     let border = i64::from(TILE_BORDER / block.dim);
@@ -208,7 +230,14 @@ pub fn micro_page(reader: &dyn LevelReader, block: BlockFormat, layout: &TileLay
         debug_assert!(longest <= MICRO_MAX_SIDE);
         let (rx, ry, size) = micro_rect(longest).ok_or("a micro level has no rectangle")?;
         let blocks = size / block.dim;
-        let rect = periodic_blocks(reader, block, level, (w, h), (-border, -border), (blocks, blocks))?;
+        let rect = periodic_blocks(
+            reader,
+            block,
+            level,
+            (w, h),
+            (-border, -border),
+            (blocks, blocks),
+        )?;
         let (bx, by) = ((rx / block.dim) as usize, (ry / block.dim) as usize);
         for row in 0..blocks as usize {
             let from = row * blocks as usize * block.bytes;
@@ -249,7 +278,12 @@ impl LevelReader for MemorySource {
                 bytes
                     .get(offset as usize..offset as usize + length)
                     .map(<[u8]>::to_vec)
-                    .ok_or_else(|| format!("level {level} has no bytes {offset}..{}", offset as usize + length))
+                    .ok_or_else(|| {
+                        format!(
+                            "level {level} has no bytes {offset}..{}",
+                            offset as usize + length
+                        )
+                    })
             })
             .collect()
     }
@@ -296,21 +330,35 @@ impl DerivedSource {
         ensure: Box<dyn Fn() -> Result<(), String> + Send + Sync>,
     ) -> Result<Self, String> {
         let read = |ranges: &[(u64, usize)]| {
-            let request = pulsar_scenedb::DerivedRequest { kind, source: &source, settings: &settings, version };
+            let request = pulsar_scenedb::DerivedRequest {
+                kind,
+                source: &source,
+                settings: &settings,
+                version,
+            };
             pulsar_scenedb::derived_ranges(&request, ranges)
         };
         let head = match read(&[(0, CookedLayout::FIXED_LEN)]) {
             Some(head) => head,
             None => {
                 ensure()?;
-                read(&[(0, CookedLayout::FIXED_LEN)]).ok_or("the derived-data cache holds no cooked texture to read tiles from")?
+                read(&[(0, CookedLayout::FIXED_LEN)])
+                    .ok_or("the derived-data cache holds no cooked texture to read tiles from")?
             }
         };
         let fixed = CookedLayout::parse_size(&head[0])?;
         let header_len = CookedLayout::header_len(fixed.0, fixed.1);
-        let header = read(&[(0, header_len)]).ok_or("the cooked texture's header could not be read")?;
+        let header =
+            read(&[(0, header_len)]).ok_or("the cooked texture's header could not be read")?;
         let layout = CookedLayout::parse(&header[0])?;
-        Ok(Self { kind, source, settings, version, layout, ensure })
+        Ok(Self {
+            kind,
+            source,
+            settings,
+            version,
+            layout,
+            ensure,
+        })
     }
 
     pub fn layout(&self) -> &CookedLayout {
@@ -330,14 +378,24 @@ impl DerivedSource {
 
 impl LevelReader for DerivedSource {
     fn read_ranges(&self, level: u32, ranges: &[(u64, usize)]) -> Result<Vec<Vec<u8>>, String> {
-        let base = self.layout.levels.get(level as usize).ok_or("a level past the chain")?.start;
-        let absolute: Vec<(u64, usize)> = ranges.iter().map(|&(offset, length)| (base + offset, length)).collect();
+        let base = self
+            .layout
+            .levels
+            .get(level as usize)
+            .ok_or("a level past the chain")?
+            .start;
+        let absolute: Vec<(u64, usize)> = ranges
+            .iter()
+            .map(|&(offset, length)| (base + offset, length))
+            .collect();
         if let Some(parts) = self.read_absolute(&absolute) {
             return Ok(parts);
         }
         // The file went (pruned): cook it again, which stores it.
         (self.ensure)()?;
-        self.read_absolute(&absolute).ok_or_else(|| "the derived-data cache lost a cooked texture while its tiles were read".to_string())
+        self.read_absolute(&absolute).ok_or_else(|| {
+            "the derived-data cache lost a cooked texture while its tiles were read".to_string()
+        })
     }
 }
 
@@ -459,7 +517,10 @@ const WANTED_LIMIT: usize = 1 << 17;
 
 impl TileDevice {
     /// A device's tiling for `device` on a queue with `features`, with the policy's pool.
-    pub fn new(device: Arc<wgpu::Device>, policy: &StreamingPolicy) -> Result<TileDevice, TilePoolError> {
+    pub fn new(
+        device: Arc<wgpu::Device>,
+        policy: &StreamingPolicy,
+    ) -> Result<TileDevice, TilePoolError> {
         let features = device.features();
         let pool = TilePool::new(
             device.clone(),
@@ -510,7 +571,8 @@ impl TileDevice {
     /// Whether the own-level tile `(mip, tile)` of `texture` is resident (its page is written and
     /// its entry visible).
     pub fn is_resident(&self, texture: TiledId, mip: u32, tile: u32) -> bool {
-        self.tile_word(texture, mip, tile).is_some_and(|(word, ..)| self.pool.page_of(word).is_some())
+        self.tile_word(texture, mip, tile)
+            .is_some_and(|(word, ..)| self.pool.page_of(word).is_some())
     }
 
     /// The layout of `texture`.
@@ -537,11 +599,19 @@ impl TileDevice {
     /// call.
     fn link(&mut self, store: &Arc<RwLock<TextureStore>>) -> Result<(u32, u32), String> {
         self.links.retain(|link| link.store.strong_count() > 0);
-        if let Some(link) = self.links.iter().find(|link| std::ptr::eq(link.store.as_ptr(), Arc::as_ptr(store))) {
+        if let Some(link) = self
+            .links
+            .iter()
+            .find(|link| std::ptr::eq(link.store.as_ptr(), Arc::as_ptr(store)))
+        {
             return Ok((link.pool_handle, link.table_handle));
         }
-        let mut guard = store.write().map_err(|_| "the texture store is poisoned".to_string())?;
-        let pool_handle = guard.register_shared(self.pool.atlas().clone(), 0).map_err(store_error)?;
+        let mut guard = store
+            .write()
+            .map_err(|_| "the texture store is poisoned".to_string())?;
+        let pool_handle = guard
+            .register_shared(self.pool.atlas().clone(), 0)
+            .map_err(store_error)?;
         let table_handle = match guard.register_shared(self.pool.table_texture().clone(), 0) {
             Ok(handle) => handle,
             Err(error) => {
@@ -571,7 +641,9 @@ impl TileDevice {
             if let Ok(mut guard) = store.write() {
                 match guard.replace(link.table_handle, self.pool.table_texture().clone(), 0) {
                     Ok(()) => link.table_generation = generation,
-                    Err(error) => tracing::warn!("a store could not take the grown page table: {error:?}"),
+                    Err(error) => {
+                        tracing::warn!("a store could not take the grown page table: {error:?}")
+                    }
                 }
             }
         }
@@ -609,13 +681,24 @@ impl TileDevice {
             .ok_or_else(|| format!("a {width}x{height} texture has no tiled layout"))?;
         // The same texture again: this store's handle, or a new handle in this store.
         if let Some(&base) = self.keys.get(&key) {
-            let same = self.textures.get(&base).is_some_and(|texture| texture.layout == layout);
+            let same = self
+                .textures
+                .get(&base)
+                .is_some_and(|texture| texture.layout == layout);
             if same {
                 let (pool_handle, table_handle) = self.link(store)?;
                 let texture = self.textures.get_mut(&base).expect("keyed texture exists");
                 texture.handles.retain(|(weak, _)| weak.strong_count() > 0);
-                if let Some(&(_, handle)) = texture.handles.iter().find(|(weak, _)| std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store))) {
-                    if store.read().map(|guard| guard.is_live(handle)).unwrap_or(false) {
+                if let Some(&(_, handle)) = texture
+                    .handles
+                    .iter()
+                    .find(|(weak, _)| std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)))
+                {
+                    if store
+                        .read()
+                        .map(|guard| guard.is_live(handle))
+                        .unwrap_or(false)
+                    {
                         return Ok((handle, TiledId(base)));
                     }
                 }
@@ -624,26 +707,37 @@ impl TileDevice {
                     .map_err(|_| "the texture store is poisoned".to_string())?
                     .register_tiled(pool_handle, table_handle, base)
                     .map_err(store_error)?;
-                texture.handles.retain(|(weak, _)| !std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)));
+                texture
+                    .handles
+                    .retain(|(weak, _)| !std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)));
                 texture.handles.push((Arc::downgrade(store), handle));
                 return Ok((handle, TiledId(base)));
             }
             // Another size: the old texture goes, its handles with it (a row rebinds).
             self.release_texture(base);
         }
-        let base = self.pool.alloc_block(layout.words).map_err(|error| format!("the page table is full ({error:?})"))?;
+        let base = self
+            .pool
+            .alloc_block(layout.words)
+            .map_err(|error| format!("the page table is full ({error:?})"))?;
         let first = base * TILED_BASE_UNIT;
         self.pool.write_words(first + 1, &layout.directory()[1..]);
         let micro = micro_page(source.reader(), block, &layout)?;
-        match self.pool.request_page(first + layout.micro_word(), micro, true, now_ms) {
+        match self
+            .pool
+            .request_page(first + layout.micro_word(), micro, true, now_ms)
+        {
             Ok(_) => {}
             Err(error) => {
                 self.pool.free_block(base, layout.words);
-                return Err(format!("the page pool has no room for the texture's tail ({error:?})"));
+                return Err(format!(
+                    "the page pool has no room for the texture's tail ({error:?})"
+                ));
             }
         }
         // The header last: a reader that sees it sees a whole directory.
-        self.pool.write_words(first, &[layout.header(source.srgb())]);
+        self.pool
+            .write_words(first, &[layout.header(source.srgb())]);
         let (pool_handle, table_handle) = match self.link(store) {
             Ok(handles) => handles,
             Err(error) => {
@@ -651,7 +745,11 @@ impl TileDevice {
                 return Err(error);
             }
         };
-        let handle = match store.write().map_err(|_| "the texture store is poisoned".to_string())?.register_tiled(pool_handle, table_handle, base) {
+        let handle = match store
+            .write()
+            .map_err(|_| "the texture store is poisoned".to_string())?
+            .register_tiled(pool_handle, table_handle, base)
+        {
             Ok(handle) => handle,
             Err(error) => {
                 self.pool.free_block(base, layout.words);
@@ -662,7 +760,15 @@ impl TileDevice {
         self.order.insert(base);
         self.textures.insert(
             base,
-            TiledTexture { layout, base_units: base, source, block, key, revision, handles: vec![(Arc::downgrade(store), handle)] },
+            TiledTexture {
+                layout,
+                base_units: base,
+                source,
+                block,
+                key,
+                revision,
+                handles: vec![(Arc::downgrade(store), handle)],
+            },
         );
         // A table that grew for the new block is shown to the stores before they read it.
         self.sync_tables();
@@ -683,7 +789,8 @@ impl TileDevice {
                 }
             }
         }
-        self.pool.free_block(texture.base_units, texture.layout.words);
+        self.pool
+            .free_block(texture.base_units, texture.layout.words);
         self.wanted.retain(|_, wanted| wanted.id.0 != base);
     }
 
@@ -696,12 +803,20 @@ impl TileDevice {
 
     /// The handle `key` at `revision` has in `store`, if it is registered there and the handle is
     /// live: what a bind that finds the texture already made returns.
-    pub fn handle_of(&self, store: &Arc<RwLock<TextureStore>>, key: TiledKey, revision: u64) -> Option<u32> {
+    pub fn handle_of(
+        &self,
+        store: &Arc<RwLock<TextureStore>>,
+        key: TiledKey,
+        revision: u64,
+    ) -> Option<u32> {
         let texture = self.textures.get(self.keys.get(&key)?)?;
         if texture.revision != revision {
             return None;
         }
-        let (_, handle) = texture.handles.iter().find(|(weak, _)| std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)))?;
+        let (_, handle) = texture
+            .handles
+            .iter()
+            .find(|(weak, _)| std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)))?;
         store.read().ok()?.is_live(*handle).then_some(*handle)
     }
 
@@ -711,7 +826,12 @@ impl TileDevice {
     /// the level's grid, row by row. Resident ones are refreshed (so they are the last to be
     /// replaced); the others are read by the next [`Self::advance`]. A request names what the
     /// views want *now*: ask again each time they still do.
-    pub fn request_tiles(&mut self, texture: TiledId, tiles: &[(u32, u32)], now_ms: u64) -> RequestReport {
+    pub fn request_tiles(
+        &mut self,
+        texture: TiledId,
+        tiles: &[(u32, u32)],
+        now_ms: u64,
+    ) -> RequestReport {
         let mut report = RequestReport::default();
         for &(mip, tile) in tiles {
             let Some((word, tx, ty)) = self.tile_word(texture, mip, tile) else {
@@ -754,19 +874,41 @@ impl TileDevice {
         self.pool.table_words_high_water()
     }
 
-    fn note_tile(&mut self, report: &mut RequestReport, word: u32, texture: TiledId, mip: u32, tx: u32, ty: u32, now_ms: u64) {
+    fn note_tile(
+        &mut self,
+        report: &mut RequestReport,
+        word: u32,
+        texture: TiledId,
+        mip: u32,
+        tx: u32,
+        ty: u32,
+        now_ms: u64,
+    ) {
         if self.pool.page_of(word).is_some() {
             self.pool.touch(word, now_ms);
             report.resident += 1;
         } else {
-            self.wanted.insert(word, Wanted { id: texture, mip, tx, ty, last_request: now_ms });
+            self.wanted.insert(
+                word,
+                Wanted {
+                    id: texture,
+                    mip,
+                    tx,
+                    ty,
+                    last_request: now_ms,
+                },
+            );
             report.wanted += 1;
         }
     }
 
     fn trim_wanted(&mut self) {
         if self.wanted.len() > WANTED_LIMIT {
-            let mut by_age: Vec<(u64, u32)> = self.wanted.iter().map(|(&word, wanted)| (wanted.last_request, word)).collect();
+            let mut by_age: Vec<(u64, u32)> = self
+                .wanted
+                .iter()
+                .map(|(&word, wanted)| (wanted.last_request, word))
+                .collect();
             by_age.sort_unstable();
             for (_, word) in by_age.into_iter().take(self.wanted.len() - WANTED_LIMIT) {
                 self.wanted.remove(&word);
@@ -779,20 +921,37 @@ impl TileDevice {
     /// Reads the wanted tiles that are not resident, coarser levels first, for as long as
     /// `budget` allows (at least one), gives them to the pool, writes what the budget allows and
     /// flushes the table. Once per frame, with the texture upload budget.
-    pub fn advance(&mut self, queue: &wgpu::Queue, budget: UploadBudget, now_ms: u64) -> AdvanceReport {
+    pub fn advance(
+        &mut self,
+        queue: &wgpu::Queue,
+        budget: UploadBudget,
+        now_ms: u64,
+    ) -> AdvanceReport {
         profiling::profile_scope!("TileDevice::advance");
         let started = std::time::Instant::now();
         let mut report = AdvanceReport::default();
         // A request nobody renewed for four holds (and a second) is not wanted any more.
         let patience = (self.pool_hold_ms() * 4).max(1000);
-        self.wanted.retain(|_, wanted| wanted.last_request + patience >= now_ms);
-        let mut order: Vec<(u32, Wanted)> = self.wanted.iter().map(|(&word, &wanted)| (word, wanted)).collect();
+        self.wanted
+            .retain(|_, wanted| wanted.last_request + patience >= now_ms);
+        let mut order: Vec<(u32, Wanted)> = self
+            .wanted
+            .iter()
+            .map(|(&word, &wanted)| (word, wanted))
+            .collect();
         // Coarse first: a tile's parent is resident before it is, so it never reads past a hole;
         // among equals, the most recently asked for.
-        order.sort_by_key(|(word, wanted)| (std::cmp::Reverse(wanted.mip), std::cmp::Reverse(wanted.last_request), *word));
+        order.sort_by_key(|(word, wanted)| {
+            (
+                std::cmp::Reverse(wanted.mip),
+                std::cmp::Reverse(wanted.last_request),
+                *word,
+            )
+        });
         for (word, wanted) in order {
             if report.tiles_read > 0
-                && (report.bytes_read >= budget.bytes || budget.time.is_some_and(|limit| started.elapsed() >= limit))
+                && (report.bytes_read >= budget.bytes
+                    || budget.time.is_some_and(|limit| started.elapsed() >= limit))
             {
                 break;
             }
@@ -804,12 +963,26 @@ impl TileDevice {
                 self.wanted.remove(&word);
                 continue;
             }
-            match tile_page(texture.source.reader(), texture.block, &texture.layout, wanted.mip, wanted.tx, wanted.ty) {
+            match tile_page(
+                texture.source.reader(),
+                texture.block,
+                &texture.layout,
+                wanted.mip,
+                wanted.tx,
+                wanted.ty,
+            ) {
                 Ok(bytes) => {
                     report.tiles_read += 1;
                     report.bytes_read += bytes.len();
-                    match self.pool.request_page(word, bytes, false, wanted.last_request) {
-                        Ok(PageRequest::Queued { .. } | PageRequest::Resident | PageRequest::AlreadyQueued) => {
+                    match self
+                        .pool
+                        .request_page(word, bytes, false, wanted.last_request)
+                    {
+                        Ok(
+                            PageRequest::Queued { .. }
+                            | PageRequest::Resident
+                            | PageRequest::AlreadyQueued,
+                        ) => {
                             self.wanted.remove(&word);
                         }
                         Err(TilePoolError::PagesFull) => {
@@ -849,7 +1022,12 @@ impl TileDevice {
         let dead: Vec<u32> = self
             .textures
             .iter()
-            .filter(|(_, texture)| texture.handles.iter().all(|(store, _)| store.strong_count() == 0))
+            .filter(|(_, texture)| {
+                texture
+                    .handles
+                    .iter()
+                    .all(|(store, _)| store.strong_count() == 0)
+            })
             .map(|(&base, _)| base)
             .collect();
         for base in dead {
@@ -876,7 +1054,8 @@ fn store_error(error: TextureError) -> String {
 
 fn devices() -> &'static Mutex<HashMap<usize, Arc<Mutex<TileDevice>>>> {
     // Static: the pool is a device's, asked for from every scene on it.
-    static DEVICES: std::sync::OnceLock<Mutex<HashMap<usize, Arc<Mutex<TileDevice>>>>> = std::sync::OnceLock::new();
+    static DEVICES: std::sync::OnceLock<Mutex<HashMap<usize, Arc<Mutex<TileDevice>>>>> =
+        std::sync::OnceLock::new();
     DEVICES.get_or_init(Default::default)
 }
 
@@ -887,14 +1066,17 @@ fn device_address(mirror: &GpuMirrorHandle) -> usize {
 /// The tiling of `mirror`'s device, made (with its pool) on the first call.
 pub fn device_for(mirror: &GpuMirrorHandle) -> Result<Arc<Mutex<TileDevice>>, String> {
     let address = device_address(mirror);
-    let mut table = devices().lock().map_err(|_| "the tile device table is poisoned".to_string())?;
+    let mut table = devices()
+        .lock()
+        .map_err(|_| "the tile device table is poisoned".to_string())?;
     // A device that was dropped may have had its address reused: a pool of another device is
     // not this one's. The pool keeps its device alive, so the address is only reused once the pool is gone.
     if let Some(device) = table.get(&address) {
         return Ok(device.clone());
     }
     let policy = crate::texture_policy::current();
-    let device = TileDevice::new(mirror.store().device_arc(), &policy).map_err(|error| format!("the tile pool could not be made: {error:?}"))?;
+    let device = TileDevice::new(mirror.store().device_arc(), &policy)
+        .map_err(|error| format!("the tile pool could not be made: {error:?}"))?;
     let device = Arc::new(Mutex::new(device));
     table.insert(address, device.clone());
     Ok(device)
@@ -913,8 +1095,13 @@ pub fn advance(mirror: &GpuMirrorHandle) {
     };
     let policy = crate::texture_policy::current();
     let budget = UploadBudget {
-        bytes: if policy.texture_upload_budget_kb == 0 { usize::MAX } else { policy.texture_upload_budget_kb as usize * 1024 },
-        time: (policy.texture_upload_budget_ms > 0).then(|| std::time::Duration::from_millis(policy.texture_upload_budget_ms)),
+        bytes: if policy.texture_upload_budget_kb == 0 {
+            usize::MAX
+        } else {
+            policy.texture_upload_budget_kb as usize * 1024
+        },
+        time: (policy.texture_upload_budget_ms > 0)
+            .then(|| std::time::Duration::from_millis(policy.texture_upload_budget_ms)),
     };
     let Ok(mut device) = device.lock() else {
         return;
@@ -957,13 +1144,18 @@ pub fn table_words_in_use(mirror: &GpuMirrorHandle) -> u32 {
         Ok(table) => table.get(&address).cloned(),
         Err(_) => None,
     };
-    device.and_then(|device| device.lock().ok().map(|device| device.table_words_in_use())).unwrap_or(0)
+    device
+        .and_then(|device| device.lock().ok().map(|device| device.table_words_in_use()))
+        .unwrap_or(0)
 }
 
 /// Milliseconds on the tile clock (monotonic, from the first use).
 pub fn clock_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
 }
 
 #[cfg(test)]
@@ -982,7 +1174,12 @@ mod tests {
         fn new(width: u32, height: u32, block: BlockFormat) -> Self {
             let count = crate::cooked_texture::mip_level_count(width, height);
             let levels = (0..count)
-                .map(|level| (((width >> level).max(1)).div_ceil(block.dim), ((height >> level).max(1)).div_ceil(block.dim)))
+                .map(|level| {
+                    (
+                        ((width >> level).max(1)).div_ceil(block.dim),
+                        ((height >> level).max(1)).div_ceil(block.dim),
+                    )
+                })
                 .collect();
             Self { levels, block }
         }
@@ -1026,7 +1223,10 @@ mod tests {
 
     #[test]
     fn a_tile_page_is_its_blocks_and_a_wrapped_border_for_both_formats() {
-        for block in [BlockFormat::of(CookFormat::Bc7).unwrap(), BlockFormat::of(CookFormat::Rgba8).unwrap()] {
+        for block in [
+            BlockFormat::of(CookFormat::Bc7).unwrap(),
+            BlockFormat::of(CookFormat::Rgba8).unwrap(),
+        ] {
             let layout = TileLayout::new(512, 256).unwrap();
             let reader = Coordinates::new(512, 256, block);
             let side = block.page_blocks();
@@ -1040,7 +1240,11 @@ mod tests {
                     for i in 0..side {
                         let sx = (tx * per_tile + i + bw - border) % bw;
                         let sy = (ty * per_tile + j + bh - border) % bh;
-                        assert_eq!(block_of(&page, side, block, i, j), reader.block(0, sx, sy).as_slice(), "{block:?} tile {tx},{ty} block {i},{j}");
+                        assert_eq!(
+                            block_of(&page, side, block, i, j),
+                            reader.block(0, sx, sy).as_slice(),
+                            "{block:?} tile {tx},{ty} block {i},{j}"
+                        );
                     }
                 }
             }
@@ -1059,16 +1263,26 @@ mod tests {
         for j in 0..side {
             for i in 0..side {
                 let (sx, sy) = ((i + bw - 1) % bw, (j + bh - 1) % bh);
-                assert_eq!(block_of(&page, side, block, i, j), reader.block(2, sx, sy).as_slice(), "block {i},{j}");
+                assert_eq!(
+                    block_of(&page, side, block, i, j),
+                    reader.block(2, sx, sy).as_slice(),
+                    "block {i},{j}"
+                );
             }
         }
     }
 
     #[test]
     fn the_micro_page_holds_every_small_level_in_its_rectangle_with_its_border() {
-        for block in [BlockFormat::of(CookFormat::Bc7).unwrap(), BlockFormat::of(CookFormat::Rgba8).unwrap()] {
+        for block in [
+            BlockFormat::of(CookFormat::Bc7).unwrap(),
+            BlockFormat::of(CookFormat::Rgba8).unwrap(),
+        ] {
             let layout = TileLayout::new(1024, 512).unwrap();
-            assert_eq!(layout.own_levels, 4, "1024x512, 512x256, 256x128, 128x64 have pages");
+            assert_eq!(
+                layout.own_levels, 4,
+                "1024x512, 512x256, 256x128, 128x64 have pages"
+            );
             let reader = Coordinates::new(1024, 512, block);
             let page = micro_page(&reader, block, &layout).unwrap();
             let side = block.page_blocks();
@@ -1081,8 +1295,13 @@ mod tests {
                 for j in 0..size / block.dim {
                     for i in 0..size / block.dim {
                         let (sx, sy) = ((i + bw * 8 - border) % bw, (j + bh * 8 - border) % bh);
-                        let at = block_of(&page, side, block, rx / block.dim + i, ry / block.dim + j);
-                        assert_eq!(at, reader.block(level, sx, sy).as_slice(), "{block:?} level {level} block {i},{j}");
+                        let at =
+                            block_of(&page, side, block, rx / block.dim + i, ry / block.dim + j);
+                        assert_eq!(
+                            at,
+                            reader.block(level, sx, sy).as_slice(),
+                            "{block:?} level {level} block {i},{j}"
+                        );
                         covered += 1;
                     }
                 }
@@ -1098,29 +1317,63 @@ mod tests {
         let arrays = helio_core::TEXTURE_BINDING_ARRAYS;
         // A device that binds arrays: only what a group asks for, and only large textures.
         assert!(helio_core::texture_table_uses_binding_arrays(arrays));
-        assert!(!takes_tiled_path(arrays, false, (4096, 4096), 256), "no key, no tiling");
+        assert!(
+            !takes_tiled_path(arrays, false, (4096, 4096), 256),
+            "no key, no tiling"
+        );
         assert!(takes_tiled_path(arrays, true, (4096, 4096), 256));
         assert!(takes_tiled_path(arrays, true, (256, 256), 256));
-        assert!(!takes_tiled_path(arrays, true, (128, 128), 256), "under the minimum size");
-        assert!(!takes_tiled_path(arrays, true, (4000, 4000), 256), "not a power of two");
-        assert!(!takes_tiled_path(arrays, true, (4096, 128), 256), "an aspect of 32 to 1 has no coarse tail");
+        assert!(
+            !takes_tiled_path(arrays, true, (128, 128), 256),
+            "under the minimum size"
+        );
+        assert!(
+            !takes_tiled_path(arrays, true, (4000, 4000), 256),
+            "not a power of two"
+        );
+        assert!(
+            !takes_tiled_path(arrays, true, (4096, 128), 256),
+            "an aspect of 32 to 1 has no coarse tail"
+        );
         assert!(takes_tiled_path(arrays, true, (4096, 256), 256));
         // A device without them tiles every texture that can be, whatever the key.
-        assert!(!helio_core::texture_table_uses_binding_arrays(wgpu::Features::empty()));
-        assert!(!helio_core::texture_table_uses_binding_arrays(with & wgpu::Features::TEXTURE_BINDING_ARRAY));
-        for features in [wgpu::Features::empty(), wgpu::Features::TEXTURE_BINDING_ARRAY] {
-            assert!(takes_tiled_path(features, false, (64, 64), 256), "forced, whatever the size");
+        assert!(!helio_core::texture_table_uses_binding_arrays(
+            wgpu::Features::empty()
+        ));
+        assert!(!helio_core::texture_table_uses_binding_arrays(
+            with & wgpu::Features::TEXTURE_BINDING_ARRAY
+        ));
+        for features in [
+            wgpu::Features::empty(),
+            wgpu::Features::TEXTURE_BINDING_ARRAY,
+        ] {
+            assert!(
+                takes_tiled_path(features, false, (64, 64), 256),
+                "forced, whatever the size"
+            );
             assert!(takes_tiled_path(features, false, (4096, 4096), 256));
-            assert!(!takes_tiled_path(features, false, (100, 64), 256), "a side that is not a power of two stays whole");
+            assert!(
+                !takes_tiled_path(features, false, (100, 64), 256),
+                "a side that is not a power of two stays whole"
+            );
         }
     }
 
     #[test]
     fn block_formats_and_the_pool_format() {
-        assert_eq!(BlockFormat::of(CookFormat::Bc7).unwrap().page_bytes(), 18_496);
-        assert_eq!(BlockFormat::of(CookFormat::Rgba8).unwrap().page_bytes(), 73_984);
+        assert_eq!(
+            BlockFormat::of(CookFormat::Bc7).unwrap().page_bytes(),
+            18_496
+        );
+        assert_eq!(
+            BlockFormat::of(CookFormat::Rgba8).unwrap().page_bytes(),
+            73_984
+        );
         assert_eq!(BlockFormat::of(CookFormat::Bc5), None);
         assert_eq!(pool_format(wgpu::Features::empty()), CookFormat::Rgba8);
-        assert_eq!(pool_format(wgpu::Features::TEXTURE_COMPRESSION_BC), CookFormat::Bc7);
+        assert_eq!(
+            pool_format(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            CookFormat::Bc7
+        );
     }
 }

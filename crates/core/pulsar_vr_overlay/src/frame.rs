@@ -100,22 +100,23 @@ impl OverlayFrame {
     /// gives where the view or a hand was when the frame was composed; a
     /// point following something with no pose stays in the world.
     pub fn localize(&mut self, pose: impl Fn(Follows) -> Option<Pose>) {
-        let local = |follows: &mut Follows, points: &mut [&mut DVec3], directions: &mut [&mut DVec3]| {
-            if *follows == Follows::World {
-                return;
-            }
-            let Some(pose) = pose(*follows) else {
-                *follows = Follows::World;
-                return;
+        let local =
+            |follows: &mut Follows, points: &mut [&mut DVec3], directions: &mut [&mut DVec3]| {
+                if *follows == Follows::World {
+                    return;
+                }
+                let Some(pose) = pose(*follows) else {
+                    *follows = Follows::World;
+                    return;
+                };
+                let inverse = pose.rotation.inverse();
+                for point in points {
+                    **point = inverse * (**point - pose.position);
+                }
+                for direction in directions {
+                    **direction = inverse * **direction;
+                }
             };
-            let inverse = pose.rotation.inverse();
-            for point in points {
-                **point = inverse * (**point - pose.position);
-            }
-            for direction in directions {
-                **direction = inverse * **direction;
-            }
-        };
         for panel in &mut self.panels {
             let [a, b, c, d] = &mut panel.corners;
             local(&mut panel.follows, &mut [a, b, c, d], &mut []);
@@ -187,7 +188,6 @@ impl OverlayFrame {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,7 +209,10 @@ mod tests {
     }
 
     fn pose(position: DVec3) -> Pose {
-        Pose::new(position, DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2))
+        Pose::new(
+            position,
+            DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2),
+        )
     }
 
     #[test]
@@ -222,7 +225,9 @@ mod tests {
         hands.set(Hand::Right, Some(pose(DVec3::new(1.0, 1.0, 4.0))));
         let head = pose(DVec3::ZERO);
         let placed = composed.place_tracked(&hands, head);
-        assert!(placed.lines[0].from.abs_diff_eq(DVec3::new(1.0, 2.0, 4.0), 1e-9));
+        assert!(placed.lines[0]
+            .from
+            .abs_diff_eq(DVec3::new(1.0, 2.0, 4.0), 1e-9));
         assert_eq!(placed.lines[0].to, DVec3::new(5.0, 2.0, 0.0));
         assert_eq!(placed.lines[0].follows, [Follows::World; 2]);
         // An untracked hand's things are not drawn.
@@ -237,8 +242,12 @@ mod tests {
         composed.localize(|_| Some(before));
         let after = pose(DVec3::new(1.0, 1.0, 6.0));
         let placed = composed.place_tracked(&Hands::default(), after);
-        assert!(placed.lines[0].from.abs_diff_eq(DVec3::new(1.0, 2.0, 6.0), 1e-9));
-        assert!(placed.lines[0].to.abs_diff_eq(DVec3::new(5.0, 2.0, 5.0), 1e-9));
+        assert!(placed.lines[0]
+            .from
+            .abs_diff_eq(DVec3::new(1.0, 2.0, 6.0), 1e-9));
+        assert!(placed.lines[0]
+            .to
+            .abs_diff_eq(DVec3::new(5.0, 2.0, 5.0), 1e-9));
         assert_eq!(placed.lines[0].follows, [Follows::World; 2]);
     }
 

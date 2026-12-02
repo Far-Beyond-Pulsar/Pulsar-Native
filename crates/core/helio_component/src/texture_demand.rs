@@ -73,8 +73,9 @@
 /// is trimmed to the coarser level the requests ask for. The default of
 /// `streaming.texture_demand_shrink_delay_ms`, which the policy applies
 /// ([`crate::texture_policy`]).
-pub const SHRINK_DELAY: std::time::Duration =
-    std::time::Duration::from_millis(pulsar_settings::project::streaming::defaults::DEMAND_SHRINK_DELAY_MS);
+pub const SHRINK_DELAY: std::time::Duration = std::time::Duration::from_millis(
+    pulsar_settings::project::streaming::defaults::DEMAND_SHRINK_DELAY_MS,
+);
 
 /// How often the textures with a demand are looked at for [`SHRINK_DELAY`]
 /// expiring: the timers have no event, so they are polled this often, and only

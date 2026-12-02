@@ -292,27 +292,42 @@ fn publish(sample: &Sample) {
     if !profiler.is_enabled() {
         return;
     }
-    let event = |scope_id, parent, name: String, start_ns: u64, ms: f32, depth| profiling::ProfileEvent {
-        scope_id,
-        parent_scope_id: parent,
-        parent_name: parent.map(|_| ROOT.to_owned()),
-        name,
-        thread_id: TRACK_THREAD,
-        thread_name: Some(TRACK.into()),
-        process_id: profiler.get_process_id(),
-        start_ns,
-        duration_ns: (ms * 1.0e6) as u64,
-        depth,
-        location: None,
-        metadata: None,
-        track_name: Some(TRACK.into()),
-    };
+    let event =
+        |scope_id, parent, name: String, start_ns: u64, ms: f32, depth| profiling::ProfileEvent {
+            scope_id,
+            parent_scope_id: parent,
+            parent_name: parent.map(|_| ROOT.to_owned()),
+            name,
+            thread_id: TRACK_THREAD,
+            thread_name: Some(TRACK.into()),
+            process_id: profiler.get_process_id(),
+            start_ns,
+            duration_ns: (ms * 1.0e6) as u64,
+            depth,
+            location: None,
+            metadata: None,
+            track_name: Some(TRACK.into()),
+        };
     let root = profiling::allocate_scope_id();
-    profiler.submit_event(event(root, None, ROOT.into(), sample.at_unix_ns, sample.total, 0));
+    profiler.submit_event(event(
+        root,
+        None,
+        ROOT.into(),
+        sample.at_unix_ns,
+        sample.total,
+        0,
+    ));
     let mut at = sample.at_unix_ns;
     for (stage, ms) in STAGES.iter().zip(sample.stage_ms) {
         let id = profiling::allocate_scope_id();
-        profiler.submit_event(event(id, Some(root), format!("Latency::{stage}"), at, ms, 1));
+        profiler.submit_event(event(
+            id,
+            Some(root),
+            format!("Latency::{stage}"),
+            at,
+            ms,
+            1,
+        ));
         at += (ms * 1.0e6) as u64;
     }
 }
@@ -500,7 +515,11 @@ mod tests {
         frame_presented(frame);
         let (mean, _) = summary().expect("a sample was kept");
         assert!(mean.stage_ms[0] >= 3.0, "wait_for_tick {:?}", mean.stage_ms);
-        assert!(mean.stage_ms[4] >= 2.0, "wait_for_frame {:?}", mean.stage_ms);
+        assert!(
+            mean.stage_ms[4] >= 2.0,
+            "wait_for_frame {:?}",
+            mean.stage_ms
+        );
         let sum: f32 = mean.stage_ms.iter().sum();
         assert!((sum - mean.total).abs() < 0.05, "{sum} vs {}", mean.total);
         // The chain restarts with the next input.

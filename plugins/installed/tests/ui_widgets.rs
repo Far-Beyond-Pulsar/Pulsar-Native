@@ -7,7 +7,9 @@
 
 use engine_backend::scene::game_hooks::PointerClaimRegistration;
 use engine_backend::scene::{attachments, RuntimeLevel, SceneWorldExt};
-use engine_backend::subsystems::render::helio_renderer::{render_features, RenderHostPartRegistration};
+use engine_backend::subsystems::render::helio_renderer::{
+    render_features, RenderHostPartRegistration,
+};
 use helio_component::asset_component::AssetLoaderRegistration;
 use serde_json::json;
 

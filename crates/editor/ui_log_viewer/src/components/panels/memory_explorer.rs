@@ -28,7 +28,6 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::services::memory_owners::{self, MemoryTable};
 use gpui::*;
 use helio_component::texture_report::{self, ReportUse, TextureSnapshot};
-use ui_common::in_task::InTask as _;
 use parking_lot::RwLock;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -37,6 +36,7 @@ use ui::{
     dock::{Panel, PanelEvent},
     h_flex, v_flex, ActiveTheme,
 };
+use ui_common::in_task::InTask as _;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -939,11 +939,7 @@ impl MemoryExplorerPanel {
                 cx,
             ))
             .child(self.stat("Budget", budget, cx))
-            .child(self.stat(
-                "Detail bias",
-                format!("{} levels", totals.bias),
-                cx,
-            ))
+            .child(self.stat("Detail bias", format!("{} levels", totals.bias), cx))
             .child(self.stat(
                 "Slots used / capacity",
                 format!("{} / {}", totals.slots_in_use, totals.slots_capacity),
@@ -993,28 +989,31 @@ impl MemoryExplorerPanel {
                     .bg(colors[usage.index()])
                     .w(relative((bytes as f32 / resident).clamp(0.0, 1.0)))
             }));
-        let legend = h_flex().gap_3().flex_wrap().children(ReportUse::ALL.iter().map(|usage| {
-            h_flex()
-                .gap_1()
-                .items_center()
-                .child(
-                    div()
-                        .w(px(8.0))
-                        .h(px(8.0))
-                        .rounded(px(2.0))
-                        .bg(colors[usage.index()]),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "{} {}",
-                            usage.label(),
-                            fmt_bytes(totals.resident_by_use[usage.index()])
-                        )),
-                )
-        }));
+        let legend = h_flex()
+            .gap_3()
+            .flex_wrap()
+            .children(ReportUse::ALL.iter().map(|usage| {
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .w(px(8.0))
+                            .h(px(8.0))
+                            .rounded(px(2.0))
+                            .bg(colors[usage.index()]),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!(
+                                "{} {}",
+                                usage.label(),
+                                fmt_bytes(totals.resident_by_use[usage.index()])
+                            )),
+                    )
+            }));
         let any_predicted = snapshot
             .rows
             .iter()
@@ -1055,10 +1054,16 @@ impl MemoryExplorerPanel {
                     this.refresh_textures(false, cx);
                 },
             ))
-            .child(self.chip("tex-pending", "Uploading", filter.pending, cx, |this, cx| {
-                this.textures.filter.pending = !this.textures.filter.pending;
-                this.refresh_textures(false, cx);
-            }))
+            .child(self.chip(
+                "tex-pending",
+                "Uploading",
+                filter.pending,
+                cx,
+                |this, cx| {
+                    this.textures.filter.pending = !this.textures.filter.pending;
+                    this.refresh_textures(false, cx);
+                },
+            ))
             .child(self.chip(
                 "tex-vacated",
                 "Fallback / vacated",

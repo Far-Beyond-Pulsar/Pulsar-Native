@@ -43,8 +43,8 @@
 //! checks every length against what the format and dimensions require, so a
 //! damaged or outdated file is refused instead of uploaded.
 
-use helio_core::texture_mips::{mip_chain, TexelKind};
-use intel_tex_2::{bc5, bc7, RgSurface, RgbaSurface};
+use helio_core::texture_mips::{TexelKind, mip_chain};
+use intel_tex_2::{RgSurface, RgbaSurface, bc5, bc7};
 
 const MAGIC: [u8; 4] = *b"PTX2";
 const HEADER_LEN: usize = 24;
@@ -533,8 +533,10 @@ impl CookedLayout {
         if header.get(..4) != Some(&MAGIC) {
             return Err("not a cooked texture".into());
         }
-        let format = CookFormat::from_code(word(4)?).ok_or_else(|| "cooked texture has an unknown format".to_string())?;
-        let usage = TextureUse::from_code(word(8)?).ok_or_else(|| "cooked texture has an unknown use".to_string())?;
+        let format = CookFormat::from_code(word(4)?)
+            .ok_or_else(|| "cooked texture has an unknown format".to_string())?;
+        let usage = TextureUse::from_code(word(8)?)
+            .ok_or_else(|| "cooked texture has an unknown use".to_string())?;
         let (width, height, count) = (word(12)?, word(16)?, word(20)?);
         if width == 0 || height == 0 || count != mip_level_count(width, height) {
             return Err("cooked texture has an impossible size".into());
@@ -550,7 +552,13 @@ impl CookedLayout {
             levels.push(offset..offset + length as u64);
             offset += length as u64;
         }
-        Ok(Self { format, usage, width, height, levels })
+        Ok(Self {
+            format,
+            usage,
+            width,
+            height,
+            levels,
+        })
     }
 
     /// Bytes the whole container takes.
@@ -568,7 +576,11 @@ impl CookedTexture {
             usage: self.usage,
             width: self.width,
             height: self.height,
-            levels: self.levels.iter().map(|range| data_start + range.start as u64..data_start + range.end as u64).collect(),
+            levels: self
+                .levels
+                .iter()
+                .map(|range| data_start + range.start as u64..data_start + range.end as u64)
+                .collect(),
         }
     }
 }
@@ -982,7 +994,10 @@ mod tests {
                 .max(texel[0].abs_diff(rg[0]))
                 .max(texel[1].abs_diff(rg[1]));
             // z rebuilt the way the sampler will: from x and y only.
-            let (x, y) = (f32::from(rg[0]) / 127.5 - 1.0, f32::from(rg[1]) / 127.5 - 1.0);
+            let (x, y) = (
+                f32::from(rg[0]) / 127.5 - 1.0,
+                f32::from(rg[1]) / 127.5 - 1.0,
+            );
             let z = (1.0 - x * x - y * y).max(0.0).sqrt();
             let expected = f32::from(texel[2]) / 127.5 - 1.0;
             worst_z = worst_z.max((z - expected).abs());
@@ -998,13 +1013,24 @@ mod tests {
         let bc5 = cook_as(&source, 16, 16, CookFormat::Bc5, TextureUse::Normal).unwrap();
         let bc7 = cook_as(&source, 16, 16, CookFormat::Bc7, TextureUse::Normal).unwrap();
         assert_eq!(bc5.mip_count(), 5);
-        let sizes = |t: &CookedTexture| (0..t.mip_count()).map(|l| t.mip(l).len()).collect::<Vec<_>>();
+        let sizes = |t: &CookedTexture| {
+            (0..t.mip_count())
+                .map(|l| t.mip(l).len())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(sizes(&bc5), [16 * 16, 4 * 16, 16, 16, 16]);
-        assert_eq!(sizes(&bc5), sizes(&bc7), "BC5 does not save memory over BC7");
+        assert_eq!(
+            sizes(&bc5),
+            sizes(&bc7),
+            "BC5 does not save memory over BC7"
+        );
         // Block alignment: the same rule as BC7.
         assert_eq!(bc5.levels_dropped(99), 2);
         let smallest = bc5.without_top_mips(99);
-        assert_eq!((smallest.width, smallest.height, smallest.mip_count()), (4, 4, 3));
+        assert_eq!(
+            (smallest.width, smallest.height, smallest.mip_count()),
+            (4, 4, 3)
+        );
         assert_eq!(smallest.format, CookFormat::Bc5);
     }
 
@@ -1014,25 +1040,62 @@ mod tests {
         for usage in [TextureUse::Color, TextureUse::Data] {
             assert!(cook_as(&solid(8, 8, texel), 8, 8, CookFormat::Bc5, usage).is_err());
         }
-        assert!(cook_as(&solid(6, 8, texel), 6, 8, CookFormat::Bc5, TextureUse::Normal).is_err());
-        assert!(cook_as(&solid(8, 8, texel), 8, 8, CookFormat::Bc5, TextureUse::Normal).is_ok());
+        assert!(
+            cook_as(
+                &solid(6, 8, texel),
+                6,
+                8,
+                CookFormat::Bc5,
+                TextureUse::Normal
+            )
+            .is_err()
+        );
+        assert!(
+            cook_as(
+                &solid(8, 8, texel),
+                8,
+                8,
+                CookFormat::Bc5,
+                TextureUse::Normal
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn a_normal_map_is_cooked_as_the_groups_format_the_device_and_size_allow() {
         let bc = wgpu::Features::TEXTURE_COMPRESSION_BC;
         let none = wgpu::Features::empty();
-        let pick = |features, w, h, usage, normal| CookFormat::best_for_use(features, w, h, usage, normal);
+        let pick =
+            |features, w, h, usage, normal| CookFormat::best_for_use(features, w, h, usage, normal);
         // The default group value is BC7, so nothing changes for a project that does not opt in.
         assert_eq!(NormalFormat::default(), NormalFormat::Bc7);
-        assert_eq!(pick(bc, 8, 8, TextureUse::Normal, NormalFormat::Bc7), CookFormat::Bc7);
-        assert_eq!(pick(bc, 8, 8, TextureUse::Normal, NormalFormat::Bc5), CookFormat::Bc5);
+        assert_eq!(
+            pick(bc, 8, 8, TextureUse::Normal, NormalFormat::Bc7),
+            CookFormat::Bc7
+        );
+        assert_eq!(
+            pick(bc, 8, 8, TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Bc5
+        );
         // Only a normal map takes it.
-        assert_eq!(pick(bc, 8, 8, TextureUse::Color, NormalFormat::Bc5), CookFormat::Bc7);
-        assert_eq!(pick(bc, 8, 8, TextureUse::Data, NormalFormat::Bc5), CookFormat::Bc7);
+        assert_eq!(
+            pick(bc, 8, 8, TextureUse::Color, NormalFormat::Bc5),
+            CookFormat::Bc7
+        );
+        assert_eq!(
+            pick(bc, 8, 8, TextureUse::Data, NormalFormat::Bc5),
+            CookFormat::Bc7
+        );
         // No device feature, or a size that is not whole blocks: RGBA8 with alpha, as today.
-        assert_eq!(pick(none, 8, 8, TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
-        assert_eq!(pick(bc, 6, 8, TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
+        assert_eq!(
+            pick(none, 8, 8, TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Rgba8
+        );
+        assert_eq!(
+            pick(bc, 6, 8, TextureUse::Normal, NormalFormat::Bc5),
+            CookFormat::Rgba8
+        );
         for format in NormalFormat::ALL {
             assert_eq!(NormalFormat::parse(format.label()), Some(format));
         }
@@ -1052,14 +1115,21 @@ mod tests {
         assert!(CookedTexture::from_bytes_expecting(&bytes, CookFormat::Bc7, normal).is_err());
         assert!(CookedTexture::from_bytes_expecting(&bytes, CookFormat::Rgba8, normal).is_err());
         // And the other way round.
-        let bc7 = cook_as(&dome_normals(8), 8, 8, CookFormat::Bc7, normal).unwrap().to_bytes();
+        let bc7 = cook_as(&dome_normals(8), 8, 8, CookFormat::Bc7, normal)
+            .unwrap()
+            .to_bytes();
         assert!(CookedTexture::from_bytes_expecting(&bc7, bc5, normal).is_err());
-        assert!(CookedTexture::from_bytes_expecting(&bc7, CookFormat::Bc7, TextureUse::Color).is_err());
+        assert!(
+            CookedTexture::from_bytes_expecting(&bc7, CookFormat::Bc7, TextureUse::Color).is_err()
+        );
         // BC5 claiming to be a colour or data is damage.
         for usage_code in [0u8, 1] {
             let mut damaged = bytes.clone();
             damaged[8] = usage_code;
-            assert!(CookedTexture::from_bytes(&damaged).is_err(), "use {usage_code}");
+            assert!(
+                CookedTexture::from_bytes(&damaged).is_err(),
+                "use {usage_code}"
+            );
         }
         // A code from the future is refused, as it always was.
         let mut future = bytes.clone();
@@ -1073,7 +1143,11 @@ mod tests {
             .map(|level| level_extent(2048, 2048, level))
             .collect();
         let mib = |format| {
-            chain.iter().map(|&(w, h)| level_bytes(format, w, h)).sum::<usize>() as f64 / 1_048_576.0
+            chain
+                .iter()
+                .map(|&(w, h)| level_bytes(format, w, h))
+                .sum::<usize>() as f64
+                / 1_048_576.0
         };
         assert!((mib(CookFormat::Rgba8) - 21.33).abs() < 0.01);
         assert!((mib(CookFormat::Bc7) - 5.33).abs() < 0.01);

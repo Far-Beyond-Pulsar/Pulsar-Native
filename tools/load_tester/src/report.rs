@@ -35,7 +35,10 @@ impl Outcome {
 
     pub fn line(&self) -> String {
         // A struct of strings and a unit enum always serializes.
-        format!("{PREFIX}{}", serde_json::to_string(self).unwrap_or_default())
+        format!(
+            "{PREFIX}{}",
+            serde_json::to_string(self).unwrap_or_default()
+        )
     }
 
     pub fn parse(line: &str) -> Option<Self> {

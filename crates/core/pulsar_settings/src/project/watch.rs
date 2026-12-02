@@ -65,7 +65,10 @@ mod tests {
         let mine = register("mine");
         let other = register("other");
         let watch = Watch::new(&config, "mine");
-        assert!(watch.is_changed() && watch.is_changed(), "looking clears nothing");
+        assert!(
+            watch.is_changed() && watch.is_changed(),
+            "looking clears nothing"
+        );
         assert!(watch.take(), "the saved values are read at the start");
         assert!(!watch.take() && !watch.is_changed());
         other.set("value", 2_i64).unwrap();

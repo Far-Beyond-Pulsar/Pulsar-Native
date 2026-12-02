@@ -231,7 +231,12 @@ pub struct Document {
 
 impl Document {
     pub fn new(sprite: Sprite) -> Self {
-        let fg = sprite.palette.colors.get(1).copied().unwrap_or([0, 0, 0, 255]);
+        let fg = sprite
+            .palette
+            .colors
+            .get(1)
+            .copied()
+            .unwrap_or([0, 0, 0, 255]);
         Self {
             sprite,
             path: None,
@@ -257,7 +262,9 @@ impl Document {
     /// A document from the file's bytes; none or blank bytes are a new 32x32 sprite.
     pub fn from_file(path: Option<&Path>, bytes: Option<&[u8]>) -> Result<Self, String> {
         let sprite = match bytes {
-            Some(b) if !b.iter().all(u8::is_ascii_whitespace) => io::from_bytes(b).map_err(|e| e.to_string())?,
+            Some(b) if !b.iter().all(u8::is_ascii_whitespace) => {
+                io::from_bytes(b).map_err(|e| e.to_string())?
+            }
             _ => Sprite::new(32, 32).map_err(|e| e.to_string())?,
         };
         let mut d = Self::new(sprite);
@@ -371,7 +378,13 @@ impl Document {
                 }
                 self.touch();
             }
-            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Move | Tool::Fill => {
+            Tool::Pencil
+            | Tool::Eraser
+            | Tool::Line
+            | Tool::Rect
+            | Tool::Ellipse
+            | Tool::Move
+            | Tool::Fill => {
                 if !self.can_edit_active() {
                     self.status = "The active layer is locked or hidden".into();
                     self.touch();
@@ -400,7 +413,14 @@ impl Document {
                 } else {
                     self.sprite.cel_mut(self.layer, self.frame).pixels.clone()
                 };
-                let m = Mask::wand(&src, w, h, p, self.settings.tolerance, self.settings.contiguous);
+                let m = Mask::wand(
+                    &src,
+                    w,
+                    h,
+                    p,
+                    self.settings.tolerance,
+                    self.settings.contiguous,
+                );
                 let prev = self.selection.clone();
                 self.combine_selection(prev, m);
                 if self.selection.as_ref().is_some_and(Mask::is_empty) {
@@ -438,7 +458,9 @@ impl Document {
 
     fn rebuild_stroke(&mut self, p: Pt) {
         let (w, h) = (self.sprite.width, self.sprite.height);
-        let Some(s) = self.stroke.as_ref() else { return };
+        let Some(s) = self.stroke.as_ref() else {
+            return;
+        };
         let mask = self.selection.clone();
         let (tool, layer, frame, start, ink) = (s.tool, s.layer, s.frame, s.start, s.ink);
         match tool {
@@ -450,7 +472,14 @@ impl Document {
                         let pts = tools::stroke_points(&s.samples, brush.pixel_perfect);
                         tools::stamp(&mut px, w, h, &brush, &pts, mask.as_ref());
                     }
-                    Tool::Line => tools::stamp(&mut px, w, h, &brush, &raster::line(start, p), mask.as_ref()),
+                    Tool::Line => tools::stamp(
+                        &mut px,
+                        w,
+                        h,
+                        &brush,
+                        &raster::line(start, p),
+                        mask.as_ref(),
+                    ),
                     Tool::Rect => tools::stamp(
                         &mut px,
                         w,
@@ -473,8 +502,14 @@ impl Document {
                         } else {
                             s.before.clone()
                         };
-                        let flood =
-                            raster::flood_mask(&src, w, h, p, self.settings.tolerance, self.settings.contiguous);
+                        let flood = raster::flood_mask(
+                            &src,
+                            w,
+                            h,
+                            p,
+                            self.settings.tolerance,
+                            self.settings.contiguous,
+                        );
                         tools::fill_mask(&mut px, w, h, &flood, ink, mask.as_ref(), brush.symmetry);
                     }
                     _ => unreachable!(),
@@ -523,7 +558,8 @@ impl Document {
             }
             Tool::Slice => {
                 let (x0, y0) = (start.0.min(p.0), start.1.min(p.1));
-                self.preview_slice = Some([x0, y0, (start.0 - p.0).abs() + 1, (start.1 - p.1).abs() + 1]);
+                self.preview_slice =
+                    Some([x0, y0, (start.0 - p.0).abs() + 1, (start.1 - p.1).abs() + 1]);
             }
             Tool::Lasso => {
                 let shape = Mask::lasso(w, h, &self.lasso);
@@ -615,7 +651,11 @@ impl Document {
     // ── structural and whole-cel edits ──────────────────────────────────────
 
     /// Runs `f` on the sprite and records one undo step covering the change.
-    pub fn structural(&mut self, label: &str, f: impl FnOnce(&mut Sprite) -> crate::Result<()>) -> bool {
+    pub fn structural(
+        &mut self,
+        label: &str,
+        f: impl FnOnce(&mut Sprite) -> crate::Result<()>,
+    ) -> bool {
         let before = self.sprite.clone();
         match f(&mut self.sprite) {
             Ok(()) => {
@@ -658,17 +698,27 @@ impl Document {
 
     pub fn flip_cel(&mut self, horizontal: bool) {
         let region = self.selection.as_ref().and_then(Mask::bounds);
-        let label = if horizontal { "Flip horizontal" } else { "Flip vertical" };
-        self.edit_cel(label, |px, w, h, _| edit::flip(px, w, h, horizontal, region));
+        let label = if horizontal {
+            "Flip horizontal"
+        } else {
+            "Flip vertical"
+        };
+        self.edit_cel(label, |px, w, h, _| {
+            edit::flip(px, w, h, horizontal, region)
+        });
     }
 
     pub fn adjust_cel(&mut self, how: edit::Adjust) {
-        self.edit_cel("Adjust colors", |px, w, h, m| edit::adjust(px, w, h, how, m));
+        self.edit_cel("Adjust colors", |px, w, h, m| {
+            edit::adjust(px, w, h, how, m)
+        });
     }
 
     pub fn replace_color(&mut self, from: Rgba, to: Rgba) {
         let tol = self.settings.tolerance;
-        self.edit_cel("Replace color", |px, w, _h, m| edit::replace_color(px, from, to, tol, m, w));
+        self.edit_cel("Replace color", |px, w, _h, m| {
+            edit::replace_color(px, from, to, tol, m, w)
+        });
     }
 
     pub fn outline_cel(&mut self) {
@@ -735,7 +785,9 @@ impl Document {
 
     pub fn copy(&mut self) {
         let (w, h) = (self.sprite.width, self.sprite.height);
-        let Some(cel) = self.sprite.cel(self.layer, self.frame) else { return };
+        let Some(cel) = self.sprite.cel(self.layer, self.frame) else {
+            return;
+        };
         let region = self
             .selection
             .as_ref()
@@ -886,13 +938,18 @@ impl Document {
             .unwrap_or_default();
         let atlas = io::export_atlas_json(&self.sprite, &sheet_name).map_err(|e| e.to_string())?;
         Ok(vec![
-            (path.with_extension("png"), io::export_png(&self.sprite, self.frame).map_err(|e| e.to_string())?),
-            (path.with_extension("gif"), io::export_gif(&self.sprite, &order).map_err(|e| e.to_string())?),
+            (
+                path.with_extension("png"),
+                io::export_png(&self.sprite, self.frame).map_err(|e| e.to_string())?,
+            ),
+            (
+                path.with_extension("gif"),
+                io::export_gif(&self.sprite, &order).map_err(|e| e.to_string())?,
+            ),
             (path.with_extension("atlas.json"), atlas.into_bytes()),
         ])
     }
 }
-
 
 #[cfg(test)]
 mod tests {

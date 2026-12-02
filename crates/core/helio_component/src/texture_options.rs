@@ -15,7 +15,7 @@
 //! ([`crate::texture_groups`]), not from these options.
 
 use engine_state::settings::{
-    ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
+    ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
 };
 
 /// The largest size a component can ask for.

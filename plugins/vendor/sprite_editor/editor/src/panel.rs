@@ -3,15 +3,18 @@
 //! undo service, and lays the editor out.
 
 use crate::{
+    dock::{
+        self, Kind, ResetLayout, ShowCanvas, ShowColor, ShowLayers, ShowPreview, ShowSlices,
+        ShowSprite, ShowTags, ShowTimeline, ShowTool, ShowTools,
+    },
     gpu::Surfaces,
-    dock::{self, Kind, ResetLayout, ShowCanvas, ShowColor, ShowLayers, ShowPreview, ShowSlices, ShowSprite, ShowTags, ShowTimeline, ShowTool, ShowTools},
     timeline::Playback,
     widgets::{self, bytes, chip, color, icon_button, Cx},
 };
 use gpui::*;
 use plugin_editor_api::{
-    undo::lock, DocumentId, EditorMenu, EditorMenuStrip, History, Redo, SharedHistory, Undo, UndoEntry,
-    UndoService,
+    undo::lock, DocumentId, EditorMenu, EditorMenuStrip, History, Redo, SharedHistory, Undo,
+    UndoEntry, UndoService,
 };
 use sprite_format::{
     document::{Document, HistoryEvent, Tool},
@@ -104,7 +107,6 @@ pub struct Inputs {
     pub grid_h: Entity<InputState>,
 }
 
-
 pub struct SpriteEditor {
     pub focus: FocusHandle,
     pub doc: Document,
@@ -149,13 +151,22 @@ impl SpriteEditor {
         }
         let mut subs = Vec::new();
 
-        let make = |window: &mut Window, cx: &mut Cx, field: Field, placeholder: &str, subs: &mut Vec<Subscription>| {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_owned()));
-            subs.push(cx.subscribe_in(&input, window, move |this, _, ev: &InputEvent, window, cx| {
-                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.commit_field(field, window, cx);
-                }
-            }));
+        let make = |window: &mut Window,
+                    cx: &mut Cx,
+                    field: Field,
+                    placeholder: &str,
+                    subs: &mut Vec<Subscription>| {
+            let input =
+                cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_owned()));
+            subs.push(cx.subscribe_in(
+                &input,
+                window,
+                move |this, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        this.commit_field(field, window, cx);
+                    }
+                },
+            ));
             input
         };
         let inputs = Inputs {
@@ -173,20 +184,24 @@ impl SpriteEditor {
 
         let fg_picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color(doc.fg)));
         let bg_picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color(doc.bg)));
-        subs.push(cx.subscribe(&fg_picker, |this, _, ev: &ColorPickerEvent, cx| {
-            if let ColorPickerEvent::Change(Some(c)) = ev {
-                this.doc.fg = bytes(*c);
-                this.doc.touch();
-                cx.notify();
-            }
-        }));
-        subs.push(cx.subscribe(&bg_picker, |this, _, ev: &ColorPickerEvent, cx| {
-            if let ColorPickerEvent::Change(Some(c)) = ev {
-                this.doc.bg = bytes(*c);
-                this.doc.touch();
-                cx.notify();
-            }
-        }));
+        subs.push(
+            cx.subscribe(&fg_picker, |this, _, ev: &ColorPickerEvent, cx| {
+                if let ColorPickerEvent::Change(Some(c)) = ev {
+                    this.doc.fg = bytes(*c);
+                    this.doc.touch();
+                    cx.notify();
+                }
+            }),
+        );
+        subs.push(
+            cx.subscribe(&bg_picker, |this, _, ev: &ColorPickerEvent, cx| {
+                if let ColorPickerEvent::Change(Some(c)) = ev {
+                    this.doc.bg = bytes(*c);
+                    this.doc.touch();
+                    cx.notify();
+                }
+            }),
+        );
 
         let mut me = Self {
             focus: cx.focus_handle(),
@@ -289,11 +304,14 @@ impl SpriteEditor {
                 for (path, data) in files {
                     match engine_fs::virtual_fs::write_file_atomically(&path, &data) {
                         Ok(()) => n += 1,
-                        Err(e) => self.doc.status = format!("Could not write {}: {e}", path.display()),
+                        Err(e) => {
+                            self.doc.status = format!("Could not write {}: {e}", path.display())
+                        }
                     }
                 }
                 if n == 3 {
-                    self.doc.status = "Exported .png, .gif and .atlas.json beside the sprite".into();
+                    self.doc.status =
+                        "Exported .png, .gif and .atlas.json beside the sprite".into();
                 }
             }
             Err(e) => self.doc.status = e,
@@ -303,13 +321,20 @@ impl SpriteEditor {
 
     /// Replaces the sprite with `<name>.import.png` / `.gif` (a sheet is split by the grid size).
     pub fn import_beside(&mut self, window: &mut Window, cx: &mut Cx) {
-        let Some(path) = self.doc.path.clone() else { return };
-        let try_read = |ext: &str| engine_fs::virtual_fs::read_file(&path.with_extension(format!("import.{ext}"))).ok();
+        let Some(path) = self.doc.path.clone() else {
+            return;
+        };
+        let try_read = |ext: &str| {
+            engine_fs::virtual_fs::read_file(&path.with_extension(format!("import.{ext}"))).ok()
+        };
         let grid = self.doc.sprite.grid;
         let imported = if let Some(b) = try_read("gif") {
             sprite_format::io::import_gif(&b)
         } else if let Some(b) = try_read("png") {
-            if grid.w > 0 && grid.h > 0 && (grid.w, grid.h) != (self.doc.sprite.width, self.doc.sprite.height) {
+            if grid.w > 0
+                && grid.h > 0
+                && (grid.w, grid.h) != (self.doc.sprite.width, self.doc.sprite.height)
+            {
                 sprite_format::io::import_sheet(&b, grid.w, grid.h)
             } else {
                 sprite_format::io::import_image(&b)
@@ -317,7 +342,10 @@ impl SpriteEditor {
         } else {
             self.doc.status = format!(
                 "Put an image beside the sprite named {}",
-                path.with_extension("import.png").file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                path.with_extension("import.png")
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
             );
             self.after(cx);
             return;
@@ -347,10 +375,26 @@ impl SpriteEditor {
         let set = |input: &Entity<InputState>, text: String, window: &mut Window, cx: &mut Cx| {
             input.update(cx, |i, cx| i.set_value(text, window, cx));
         };
-        let layer = s.layers.get(self.doc.layer).map(|l| l.name.clone()).unwrap_or_default();
-        let ms = s.frames.get(self.doc.frame).map(|f| f.duration_ms.to_string()).unwrap_or_default();
-        let tag = self.sel_tag.and_then(|i| s.tags.get(i)).map(|t| t.name.clone()).unwrap_or_default();
-        let slice = self.sel_slice.and_then(|i| s.slices.get(i)).map(|t| t.name.clone()).unwrap_or_default();
+        let layer = s
+            .layers
+            .get(self.doc.layer)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
+        let ms = s
+            .frames
+            .get(self.doc.frame)
+            .map(|f| f.duration_ms.to_string())
+            .unwrap_or_default();
+        let tag = self
+            .sel_tag
+            .and_then(|i| s.tags.get(i))
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        let slice = self
+            .sel_slice
+            .and_then(|i| s.slices.get(i))
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
         let (w, h, g) = (s.width.to_string(), s.height.to_string(), s.grid);
         set(&self.inputs.layer_name, layer, window, cx);
         set(&self.inputs.frame_ms, ms, window, cx);
@@ -438,7 +482,10 @@ impl SpriteEditor {
                 }
             }
             Field::GridW | Field::GridH => {
-                if let (Some(w), Some(h)) = (self.number(&self.inputs.grid_w, cx), self.number(&self.inputs.grid_h, cx)) {
+                if let (Some(w), Some(h)) = (
+                    self.number(&self.inputs.grid_w, cx),
+                    self.number(&self.inputs.grid_h, cx),
+                ) {
                     let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
                     if (self.doc.sprite.grid.w, self.doc.sprite.grid.h) != (w, h) {
                         self.act(cx, |d| {
@@ -458,7 +505,12 @@ impl SpriteEditor {
     }
 
     /// The width and height typed into a pair of fields.
-    pub fn size_fields(&self, w: &Entity<InputState>, h: &Entity<InputState>, cx: &App) -> Option<(u32, u32)> {
+    pub fn size_fields(
+        &self,
+        w: &Entity<InputState>,
+        h: &Entity<InputState>,
+        cx: &App,
+    ) -> Option<(u32, u32)> {
         Some((self.number(w, cx)?, self.number(h, cx)?))
     }
 
@@ -471,9 +523,11 @@ impl SpriteEditor {
     /// The pointer position in the viewport image's device pixels.
     pub(crate) fn to_device(&self, p: Point<Pixels>, scale: f32) -> [f32; 2] {
         let o = self.canvas_origin.get();
-        [(f32::from(p.x) - o[0]) * scale, (f32::from(p.y) - o[1]) * scale]
+        [
+            (f32::from(p.x) - o[0]) * scale,
+            (f32::from(p.y) - o[1]) * scale,
+        ]
     }
-
 
     fn on_canvas_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Cx) {
         window.focus(&self.focus, cx);
@@ -548,7 +602,12 @@ impl SpriteEditor {
         let size = self.canvas_size.get();
         let scale = Self::device_scale(window);
         if size[0] > 0.0 && size[1] > 0.0 {
-            self.view.fit(size[0] * scale, size[1] * scale, self.doc.sprite.width, self.doc.sprite.height);
+            self.view.fit(
+                size[0] * scale,
+                size[1] * scale,
+                self.doc.sprite.width,
+                self.doc.sprite.height,
+            );
             self.fitted = true;
         }
     }
@@ -579,8 +638,12 @@ impl SpriteEditor {
         }
         match key {
             "delete" | "backspace" => self.act(cx, |d| d.clear_selection_pixels()),
-            "[" => self.act(cx, |d| d.settings.brush_size = d.settings.brush_size.saturating_sub(1).max(1)),
-            "]" => self.act(cx, |d| d.settings.brush_size = (d.settings.brush_size + 1).min(64)),
+            "[" => self.act(cx, |d| {
+                d.settings.brush_size = d.settings.brush_size.saturating_sub(1).max(1)
+            }),
+            "]" => self.act(cx, |d| {
+                d.settings.brush_size = (d.settings.brush_size + 1).min(64)
+            }),
             "x" => self.act(cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
             "," | "left" => self.step_frame(-1, window, cx),
             "." | "right" => self.step_frame(1, window, cx),
@@ -629,9 +692,7 @@ impl SpriteEditor {
         }
         cx.notify();
     }
-
 }
-
 
 impl Panel for SpriteEditor {
     fn panel_name(&self) -> &'static str {
@@ -758,7 +819,9 @@ impl Render for SpriteEditor {
             doc.sprite.width,
             doc.sprite.height,
             (self.view.zoom * 100.0 / Self::device_scale(window)).round(),
-            self.hover.map(|p| format!("x {} y {}   ", p.0, p.1)).unwrap_or_default(),
+            self.hover
+                .map(|p| format!("x {} y {}   ", p.0, p.1))
+                .unwrap_or_default(),
             doc.selection
                 .as_ref()
                 .and_then(|m| m.bounds())
@@ -787,9 +850,30 @@ impl Render for SpriteEditor {
                     .action_context(self.focus.clone()),
             )
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme.border))
-            .child(icon_button("save", IconName::FloppyDisk, "Save (Ctrl+S)", false, cx, |this, _, cx| this.save(cx)))
-            .child(icon_button("undo", IconName::Undo, "Undo", false, cx, |this, w, cx| this.undo(w, cx)))
-            .child(icon_button("redo", IconName::Redo, "Redo", false, cx, |this, w, cx| this.redo(w, cx)));
+            .child(icon_button(
+                "save",
+                IconName::FloppyDisk,
+                "Save (Ctrl+S)",
+                false,
+                cx,
+                |this, _, cx| this.save(cx),
+            ))
+            .child(icon_button(
+                "undo",
+                IconName::Undo,
+                "Undo",
+                false,
+                cx,
+                |this, w, cx| this.undo(w, cx),
+            ))
+            .child(icon_button(
+                "redo",
+                IconName::Redo,
+                "Redo",
+                false,
+                cx,
+                |this, w, cx| this.redo(w, cx),
+            ));
 
         if self.workspace.is_none() {
             let (workspace, sub) = dock::build_workspace(window, cx);
@@ -802,7 +886,9 @@ impl Render for SpriteEditor {
             .bg(theme.background)
             .track_focus(&self.focus)
             .key_context("SpriteEditor")
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.key_down(ev, window, cx)))
+            .on_key_down(
+                cx.listener(|this, ev: &KeyDownEvent, window, cx| this.key_down(ev, window, cx)),
+            )
             .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| {
                 if ev.keystroke.key == "space" {
                     this.space_held = false;
@@ -816,13 +902,23 @@ impl Render for SpriteEditor {
             .on_action(cx.listener(|this, _: &CutPixels, _, cx| this.act(cx, |d| d.cut())))
             .on_action(cx.listener(|this, _: &CopyPixels, _, cx| this.act(cx, |d| d.copy())))
             .on_action(cx.listener(|this, _: &PastePixels, _, cx| this.act(cx, |d| d.paste())))
-            .on_action(cx.listener(|this, _: &DeletePixels, _, cx| this.act(cx, |d| d.clear_selection_pixels())))
+            .on_action(cx.listener(|this, _: &DeletePixels, _, cx| {
+                this.act(cx, |d| d.clear_selection_pixels())
+            }))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.act(cx, |d| d.select_all())))
             .on_action(cx.listener(|this, _: &Deselect, _, cx| this.act(cx, |d| d.deselect())))
-            .on_action(cx.listener(|this, _: &InvertSelection, _, cx| this.act(cx, |d| d.invert_selection())))
-            .on_action(cx.listener(|this, _: &GrowSelection, _, cx| this.act(cx, |d| d.grow_selection(1))))
-            .on_action(cx.listener(|this, _: &ShrinkSelection, _, cx| this.act(cx, |d| d.grow_selection(-1))))
-            .on_action(cx.listener(|this, _: &FillSelection, _, cx| this.act(cx, |d| d.fill_selection())))
+            .on_action(cx.listener(|this, _: &InvertSelection, _, cx| {
+                this.act(cx, |d| d.invert_selection())
+            }))
+            .on_action(
+                cx.listener(|this, _: &GrowSelection, _, cx| this.act(cx, |d| d.grow_selection(1))),
+            )
+            .on_action(cx.listener(|this, _: &ShrinkSelection, _, cx| {
+                this.act(cx, |d| d.grow_selection(-1))
+            }))
+            .on_action(
+                cx.listener(|this, _: &FillSelection, _, cx| this.act(cx, |d| d.fill_selection())),
+            )
             .on_action(cx.listener(|this, _: &TrimCanvas, w, cx| {
                 this.act_w(w, cx, |d| {
                     d.structural("Trim", sprite_format::edit::trim);
@@ -874,24 +970,48 @@ impl Render for SpriteEditor {
             .on_action(cx.listener(|this, _: &Grayscale, _, cx| {
                 this.act(cx, |d| d.adjust_cel(sprite_format::edit::Adjust::Grayscale))
             }))
-            .on_action(cx.listener(|this, _: &OutlineLayer, _, cx| this.act(cx, |d| d.outline_cel())))
+            .on_action(
+                cx.listener(|this, _: &OutlineLayer, _, cx| this.act(cx, |d| d.outline_cel())),
+            )
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &ResetLayout, w, cx| this.reset_layout(w, cx)))
-            .on_action(cx.listener(|this, _: &ShowTools, w, cx| this.show_panel(Kind::Tools, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowCanvas, w, cx| this.show_panel(Kind::Canvas, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowTimeline, w, cx| this.show_panel(Kind::Timeline, w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowTools, w, cx| this.show_panel(Kind::Tools, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowCanvas, w, cx| this.show_panel(Kind::Canvas, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowTimeline, w, cx| this.show_panel(Kind::Timeline, w, cx)),
+            )
             .on_action(cx.listener(|this, _: &ShowTool, w, cx| this.show_panel(Kind::Tool, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowColor, w, cx| this.show_panel(Kind::Color, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowLayers, w, cx| this.show_panel(Kind::Layers, w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowColor, w, cx| this.show_panel(Kind::Color, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowLayers, w, cx| this.show_panel(Kind::Layers, w, cx)),
+            )
             .on_action(cx.listener(|this, _: &ShowTags, w, cx| this.show_panel(Kind::Tags, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowSlices, w, cx| this.show_panel(Kind::Slices, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowSprite, w, cx| this.show_panel(Kind::Sprite, w, cx)))
-            .on_action(cx.listener(|this, _: &ShowPreview, w, cx| this.show_panel(Kind::Preview, w, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowSlices, w, cx| this.show_panel(Kind::Slices, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowSprite, w, cx| this.show_panel(Kind::Sprite, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ShowPreview, w, cx| this.show_panel(Kind::Preview, w, cx)),
+            )
             .child(top_bar)
-            .child(div().flex_1().min_h_0().w_full().child(match &self.workspace {
-                Some(w) => w.clone().into_any_element(),
-                None => div().size_full().into_any_element(),
-            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(match &self.workspace {
+                        Some(w) => w.clone().into_any_element(),
+                        None => div().size_full().into_any_element(),
+                    }),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -925,9 +1045,14 @@ impl SpriteEditor {
             .overflow_y_scroll()
             .children(Tool::ALL.iter().map(|t| {
                 let t = *t;
-                icon_button(format!("tool-{t:?}"), tool_icon(t), t.label(), self.doc.tool == t, cx, move |this, _, cx| {
-                    this.act(cx, |d| d.tool = t)
-                })
+                icon_button(
+                    format!("tool-{t:?}"),
+                    tool_icon(t),
+                    t.label(),
+                    self.doc.tool == t,
+                    cx,
+                    move |this, _, cx| this.act(cx, |d| d.tool = t),
+                )
             }))
             .child(
                 h_flex()
@@ -935,11 +1060,30 @@ impl SpriteEditor {
                     .gap_1()
                     .pt_2()
                     .items_center()
-                    .child(div().size(px(20.0)).rounded(px(4.0)).bg(fg).border_1().border_color(theme.foreground.opacity(0.6)))
-                    .child(div().size(px(20.0)).rounded(px(4.0)).bg(bg).border_1().border_color(theme.border))
-                    .child(icon_button("swap-colors", IconName::Undo, "Swap colors (X)", false, cx, |this, w, cx| {
-                        this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg))
-                    })),
+                    .child(
+                        div()
+                            .size(px(20.0))
+                            .rounded(px(4.0))
+                            .bg(fg)
+                            .border_1()
+                            .border_color(theme.foreground.opacity(0.6)),
+                    )
+                    .child(
+                        div()
+                            .size(px(20.0))
+                            .rounded(px(4.0))
+                            .bg(bg)
+                            .border_1()
+                            .border_color(theme.border),
+                    )
+                    .child(icon_button(
+                        "swap-colors",
+                        IconName::Undo,
+                        "Swap colors (X)",
+                        false,
+                        cx,
+                        |this, w, cx| this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
+                    )),
             )
     }
 
@@ -947,7 +1091,12 @@ impl SpriteEditor {
     pub(crate) fn canvas_panel(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
         let canvas = self.canvas_element(window, cx);
         let theme = cx.theme().clone();
-        let (pixel, grid, tile, onion) = (self.opts.pixel_grid, self.opts.user_grid, self.opts.tile_preview, self.opts.onion.enabled);
+        let (pixel, grid, tile, onion) = (
+            self.opts.pixel_grid,
+            self.opts.user_grid,
+            self.opts.tile_preview,
+            self.opts.onion.enabled,
+        );
         let view_bar = h_flex()
             .absolute()
             .top_2()
@@ -973,10 +1122,16 @@ impl SpriteEditor {
                 this.opts.tile_preview = !this.opts.tile_preview;
                 cx.notify();
             }))
-            .child(chip("onion-canvas", "Onion skin", onion, cx, |this, _, cx| {
-                this.opts.onion.enabled = !this.opts.onion.enabled;
-                cx.notify();
-            }));
+            .child(chip(
+                "onion-canvas",
+                "Onion skin",
+                onion,
+                cx,
+                |this, _, cx| {
+                    this.opts.onion.enabled = !this.opts.onion.enabled;
+                    cx.notify();
+                },
+            ));
         let zoom_bar = h_flex()
             .absolute()
             .top_2()
@@ -990,20 +1145,34 @@ impl SpriteEditor {
             .border_color(theme.border)
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(icon_button("zoom-out", IconName::Minus, "Zoom out (-)", false, cx, |this, w, cx| {
-                let c = this.canvas_centre(w);
-                this.view.step_at(c, false);
-                cx.notify();
-            }))
+            .child(icon_button(
+                "zoom-out",
+                IconName::Minus,
+                "Zoom out (-)",
+                false,
+                cx,
+                |this, w, cx| {
+                    let c = this.canvas_centre(w);
+                    this.view.step_at(c, false);
+                    cx.notify();
+                },
+            ))
             .child(div().min_w(px(40.0)).text_center().text_xs().child(format!(
                 "{}%",
                 (self.view.zoom * 100.0 / Self::device_scale(window)).round()
             )))
-            .child(icon_button("zoom-in", IconName::Plus, "Zoom in (+)", false, cx, |this, w, cx| {
-                let c = this.canvas_centre(w);
-                this.view.step_at(c, true);
-                cx.notify();
-            }))
+            .child(icon_button(
+                "zoom-in",
+                IconName::Plus,
+                "Zoom in (+)",
+                false,
+                cx,
+                |this, w, cx| {
+                    let c = this.canvas_centre(w);
+                    this.view.step_at(c, true);
+                    cx.notify();
+                },
+            ))
             .child(chip("fit", "Fit", false, cx, |this, w, cx| {
                 this.fit(w);
                 cx.notify();
@@ -1013,14 +1182,35 @@ impl SpriteEditor {
             .relative()
             .overflow_hidden()
             .bg(rgba(0x1e1e23ff))
-            .on_mouse_down(MouseButton::Left, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
-            .on_mouse_down(MouseButton::Middle, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)),
+            )
             .on_mouse_move(cx.listener(|t, e, w, cx| t.on_canvas_move(e, w, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
-            .on_mouse_up(MouseButton::Middle, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
-            .on_mouse_up(MouseButton::Right, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)),
+            )
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)),
+            )
             .on_scroll_wheel(cx.listener(|t, e, w, cx| t.on_wheel(e, w, cx)))
             .child(canvas)
             .child(view_bar)

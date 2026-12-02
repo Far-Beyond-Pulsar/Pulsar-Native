@@ -2,8 +2,8 @@
 //! to a `ConfigManager`.
 
 pub mod graphics;
-pub mod residency;
 pub mod rendering;
+pub mod residency;
 pub mod simulation;
 pub mod streaming;
 mod watch;
@@ -103,7 +103,9 @@ pub fn enabled_by_siblings(tags: &[String], read: impl Fn(&str) -> Option<String
     tags.iter()
         .filter_map(|tag| tag.strip_prefix(ENABLED_WHEN_PREFIX))
         .filter_map(|condition| condition.split_once('='))
-        .all(|(key, wanted)| read(key).is_none_or(|value| wanted.split('|').any(|one| one == value)))
+        .all(|(key, wanted)| {
+            read(key).is_none_or(|value| wanted.split('|').any(|one| one == value))
+        })
 }
 
 #[cfg(test)]
@@ -112,14 +114,22 @@ mod tests {
 
     #[test]
     fn a_setting_is_editable_only_while_its_sibling_has_the_wanted_value() {
-        let tags = vec!["other".to_string(), format!("{ENABLED_WHEN_PREFIX}preset=custom")];
-        let with = |preset: &'static str| {
-            move |key: &str| (key == "preset").then(|| preset.to_string())
-        };
+        let tags = vec![
+            "other".to_string(),
+            format!("{ENABLED_WHEN_PREFIX}preset=custom"),
+        ];
+        let with =
+            |preset: &'static str| move |key: &str| (key == "preset").then(|| preset.to_string());
         assert!(enabled_by_siblings(&tags, with("custom")));
         assert!(!enabled_by_siblings(&tags, with("high")));
-        assert!(enabled_by_siblings(&[], with("high")), "no tag, always editable");
-        assert!(enabled_by_siblings(&tags, |_| None), "an unreadable sibling disables nothing");
+        assert!(
+            enabled_by_siblings(&[], with("high")),
+            "no tag, always editable"
+        );
+        assert!(
+            enabled_by_siblings(&tags, |_| None),
+            "an unreadable sibling disables nothing"
+        );
     }
 
     #[test]
@@ -129,7 +139,10 @@ mod tests {
         assert!(enabled_by_siblings(&tags, with("a")));
         assert!(enabled_by_siblings(&tags, with("b")));
         assert!(!enabled_by_siblings(&tags, with("c")));
-        assert!(!enabled_by_siblings(&tags, with("a|b")), "the bar is syntax, not part of a value");
+        assert!(
+            !enabled_by_siblings(&tags, with("a|b")),
+            "the bar is syntax, not part of a value"
+        );
     }
 
     #[test]
@@ -137,6 +150,9 @@ mod tests {
         record_origin("origin_test_engine_owner", pulsar_plugins::engine_origin!());
         record_origin("origin_test_plugin_owner", "some_plugin");
         assert_eq!(owner_origin("origin_test_engine_owner"), None);
-        assert_eq!(owner_origin("origin_test_plugin_owner"), Some("some_plugin"));
+        assert_eq!(
+            owner_origin("origin_test_plugin_owner"),
+            Some("some_plugin")
+        );
     }
 }

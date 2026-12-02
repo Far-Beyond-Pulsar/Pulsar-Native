@@ -19,8 +19,7 @@ pub use pictures::{MaskPicture, Pictures};
 pub use text::TextCache;
 
 use gpui::{
-    canvas, div, prelude::*, Bounds, Hsla, Pixels, Rgba, Stateful, WgpuSurfaceHandle,
-    Window,
+    canvas, div, prelude::*, Bounds, Hsla, Pixels, Rgba, Stateful, WgpuSurfaceHandle, Window,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -49,7 +48,12 @@ fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     })
 }
 
-fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::Texture {
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -66,12 +70,23 @@ fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::T
     })
 }
 
-fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, at: [u32; 2], size: (u32, u32), bytes_per_pixel: u32, bytes: &[u8]) {
+fn upload(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    at: [u32; 2],
+    size: (u32, u32),
+    bytes_per_pixel: u32,
+    bytes: &[u8],
+) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
-            origin: wgpu::Origin3d { x: at[0], y: at[1], z: 0 },
+            origin: wgpu::Origin3d {
+                x: at[0],
+                y: at[1],
+                z: 0,
+            },
             aspect: wgpu::TextureAspect::All,
         },
         bytes,
@@ -188,9 +203,24 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let glyphs = texture(device, "sprite editor glyphs", (text::SIZE, text::SIZE), wgpu::TextureFormat::R8Unorm);
-        let images = texture(device, "sprite editor pictures", (1, 1), wgpu::TextureFormat::Rgba8Unorm);
-        let mask = texture(device, "sprite editor mask", (1, 1), wgpu::TextureFormat::R8Unorm);
+        let glyphs = texture(
+            device,
+            "sprite editor glyphs",
+            (text::SIZE, text::SIZE),
+            wgpu::TextureFormat::R8Unorm,
+        );
+        let images = texture(
+            device,
+            "sprite editor pictures",
+            (1, 1),
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        let mask = texture(
+            device,
+            "sprite editor mask",
+            (1, 1),
+            wgpu::TextureFormat::R8Unorm,
+        );
         let bind_group = Self::bind(device, &layout, &globals, &glyphs, &images, &mask);
         let capacity = 4096;
         Self {
@@ -271,19 +301,36 @@ impl GpuRenderer {
         let wanted_mask = mask.size();
         let mut rebind = false;
         if wanted_images != self.images_size {
-            self.images = texture(&device, "sprite editor pictures", wanted_images, wgpu::TextureFormat::Rgba8Unorm);
+            self.images = texture(
+                &device,
+                "sprite editor pictures",
+                wanted_images,
+                wgpu::TextureFormat::Rgba8Unorm,
+            );
             self.images_size = wanted_images;
             pictures.invalidate();
             rebind = true;
         }
         if wanted_mask != self.mask_size {
-            self.mask = texture(&device, "sprite editor mask", wanted_mask, wgpu::TextureFormat::R8Unorm);
+            self.mask = texture(
+                &device,
+                "sprite editor mask",
+                wanted_mask,
+                wgpu::TextureFormat::R8Unorm,
+            );
             self.mask_size = wanted_mask;
             mask.invalidate();
             rebind = true;
         }
         if rebind {
-            self.bind_group = Self::bind(&device, &self.layout, &self.globals, &self.glyphs, &self.images, &self.mask);
+            self.bind_group = Self::bind(
+                &device,
+                &self.layout,
+                &self.globals,
+                &self.glyphs,
+                &self.images,
+                &self.mask,
+            );
         }
         for (slot, at, w, h) in pictures.take_dirty() {
             if let Some(bytes) = pictures.bytes(slot) {
@@ -294,7 +341,14 @@ impl GpuRenderer {
             upload(&queue, &self.mask, [0, 0], size, 1, bytes);
         }
         for glyph in text.uploads.drain(..) {
-            upload(&queue, &self.glyphs, [glyph.texel.0, glyph.texel.1], glyph.size, 1, &glyph.alpha);
+            upload(
+                &queue,
+                &self.glyphs,
+                [glyph.texel.0, glyph.texel.1],
+                glyph.size,
+                1,
+                &glyph.alpha,
+            );
         }
         let correction = gpui::text_coverage_correction();
         queue.write_buffer(
@@ -384,7 +438,11 @@ impl GpuView {
     /// The surface to show, made on the window's device and made anew after
     /// that device is lost.
     pub fn surface(&mut self, window: &mut Window) -> Option<WgpuSurfaceHandle> {
-        if self.renderer.as_ref().is_some_and(|r| r.surface.is_device_lost()) {
+        if self
+            .renderer
+            .as_ref()
+            .is_some_and(|r| r.surface.is_device_lost())
+        {
             self.renderer = None;
             // The glyphs and pictures were in the lost device's textures.
             self.text.forget_glyphs();
@@ -393,9 +451,9 @@ impl GpuView {
         }
         if self.renderer.is_none() {
             let scale = window.scale_factor();
-            let (width, height) = self
-                .bounds
-                .map_or((640.0, 360.0), |b| (f32::from(b.size.width), f32::from(b.size.height)));
+            let (width, height) = self.bounds.map_or((640.0, 360.0), |b| {
+                (f32::from(b.size.width), f32::from(b.size.height))
+            });
             // The window composites these bytes as they are: no sRGB encoding.
             let surface = window
                 .create_wgpu_surface(
@@ -415,12 +473,14 @@ impl GpuView {
     /// Take what only a paint of the window knows.
     pub fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window) {
         self.bounds = Some(bounds);
-        self.text.prepare(window.text_style().font(), window.scale_factor());
+        self.text
+            .prepare(window.text_style().font(), window.scale_factor());
     }
 
     /// The surface's size in logical pixels, once painted.
     pub fn size(&self) -> Option<(f32, f32)> {
-        self.bounds.map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
+        self.bounds
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
     }
 
     /// Draw what `scene` puts in the list over `background`. `true` when the
@@ -450,7 +510,13 @@ impl GpuView {
         let Some(renderer) = self.renderer.as_mut() else {
             return false;
         };
-        let drawn = renderer.draw(&self.shapes, &mut self.text, &mut self.pictures, &mut self.mask, background);
+        let drawn = renderer.draw(
+            &self.shapes,
+            &mut self.text,
+            &mut self.pictures,
+            &mut self.mask,
+            background,
+        );
         let wanted = ((w * scale).round() as u32, (h * scale).round() as u32);
         drawn && renderer.surface.size() == wanted
     }
@@ -499,9 +565,12 @@ mod tests {
         let source = shader_source();
         let module = naga::front::wgsl::parse_str(&source)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
-            .validate(&module)
-            .expect("the shader validates");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the shader validates");
     }
 }
 

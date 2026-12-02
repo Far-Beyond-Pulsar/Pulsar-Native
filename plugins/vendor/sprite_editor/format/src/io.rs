@@ -71,7 +71,9 @@ pub fn to_bytes(s: &Sprite) -> Result<Vec<u8>> {
         let mut cels = Vec::with_capacity(l.cels.len());
         for c in &l.cels {
             cels.push(match c {
-                Some(c) if !c.is_empty() => Some(STANDARD.encode(encode_png(&c.pixels, s.width, s.height)?)),
+                Some(c) if !c.is_empty() => {
+                    Some(STANDARD.encode(encode_png(&c.pixels, s.width, s.height)?))
+                }
                 _ => None,
             });
         }
@@ -104,32 +106,52 @@ pub fn to_bytes(s: &Sprite) -> Result<Vec<u8>> {
 
 /// Reads a `.sprite` file.
 pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
-    let f: SpriteFile = serde_json::from_slice(bytes).map_err(|e| SpriteError::Format(e.to_string()))?;
+    let f: SpriteFile =
+        serde_json::from_slice(bytes).map_err(|e| SpriteError::Format(e.to_string()))?;
     if f.version > VERSION {
-        return Err(SpriteError::Format(format!("version {} is newer than this editor ({VERSION})", f.version)));
+        return Err(SpriteError::Format(format!(
+            "version {} is newer than this editor ({VERSION})",
+            f.version
+        )));
     }
     if f.width == 0 || f.height == 0 || f.width > MAX_DIM || f.height > MAX_DIM {
-        return Err(SpriteError::Format(format!("canvas {}x{}", f.width, f.height)));
+        return Err(SpriteError::Format(format!(
+            "canvas {}x{}",
+            f.width, f.height
+        )));
     }
     if f.frames.is_empty() || f.layers.is_empty() {
-        return Err(SpriteError::Format("a sprite needs a layer and a frame".into()));
+        return Err(SpriteError::Format(
+            "a sprite needs a layer and a frame".into(),
+        ));
     }
     let mut layers = Vec::new();
     for l in f.layers {
         if l.cels.len() != f.frames.len() {
-            return Err(SpriteError::Format(format!("layer '{}' has {} cels for {} frames", l.name, l.cels.len(), f.frames.len())));
+            return Err(SpriteError::Format(format!(
+                "layer '{}' has {} cels for {} frames",
+                l.name,
+                l.cels.len(),
+                f.frames.len()
+            )));
         }
         let mut cels = Vec::new();
         for c in l.cels {
             cels.push(match c {
                 None => None,
                 Some(b64) => {
-                    let png = STANDARD.decode(b64).map_err(|e| SpriteError::Format(e.to_string()))?;
+                    let png = STANDARD
+                        .decode(b64)
+                        .map_err(|e| SpriteError::Format(e.to_string()))?;
                     let img = decode_png(&png)?;
                     if img.dimensions() != (f.width, f.height) {
-                        return Err(SpriteError::Format("a cel does not match the canvas".into()));
+                        return Err(SpriteError::Format(
+                            "a cel does not match the canvas".into(),
+                        ));
                     }
-                    Some(Cel { pixels: img.into_raw() })
+                    Some(Cel {
+                        pixels: img.into_raw(),
+                    })
                 }
             });
         }
@@ -198,7 +220,10 @@ impl SheetLayout {
 
     pub fn origin(&self, frame: usize) -> (u32, u32) {
         let f = frame as u32;
-        ((f % self.columns) * self.frame_w, (f / self.columns) * self.frame_h)
+        (
+            (f % self.columns) * self.frame_w,
+            (f / self.columns) * self.frame_h,
+        )
     }
 }
 
@@ -255,7 +280,8 @@ pub fn export_gif(s: &Sprite, order: &[usize]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     {
         let mut enc = gif::GifEncoder::new(&mut out);
-        enc.set_repeat(gif::Repeat::Infinite).map_err(|e| SpriteError::Image(e.to_string()))?;
+        enc.set_repeat(gif::Repeat::Infinite)
+            .map_err(|e| SpriteError::Image(e.to_string()))?;
         for &f in order {
             let img = RgbaImage::from_raw(s.width, s.height, flatten(s, f))
                 .ok_or_else(|| SpriteError::Image("frame buffer".into()))?;
@@ -273,7 +299,9 @@ pub fn import_image(bytes: &[u8]) -> Result<Sprite> {
     let (w, h) = img.dimensions();
     let mut s = Sprite::new(w, h)?;
     s.palette = Palette::extract(img.as_raw(), 64);
-    s.layers[0].cels[0] = Some(Cel { pixels: img.into_raw() });
+    s.layers[0].cels[0] = Some(Cel {
+        pixels: img.into_raw(),
+    });
     Ok(s)
 }
 
@@ -286,15 +314,20 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
     let img = decode_png(bytes)?;
     let (cols, rows) = (img.width() / cell_w, img.height() / cell_h);
     if cols == 0 || rows == 0 {
-        return Err(SpriteError::Invalid("the cell is larger than the image".into()));
+        return Err(SpriteError::Invalid(
+            "the cell is larger than the image".into(),
+        ));
     }
     let mut s = Sprite::new(cell_w, cell_h)?;
     s.palette = Palette::extract(img.as_raw(), 64);
     let mut cels = Vec::new();
     for r in 0..rows {
         for c in 0..cols {
-            let sub = image::imageops::crop_imm(&img, c * cell_w, r * cell_h, cell_w, cell_h).to_image();
-            cels.push(Cel { pixels: sub.into_raw() });
+            let sub =
+                image::imageops::crop_imm(&img, c * cell_w, r * cell_h, cell_w, cell_h).to_image();
+            cels.push(Cel {
+                pixels: sub.into_raw(),
+            });
         }
     }
     while cels.len() > 1 && cels.last().is_some_and(Cel::is_empty) {
@@ -302,24 +335,39 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
     }
     s.frames = vec![Frame::default(); cels.len()];
     s.layers[0].cels = cels.into_iter().map(Some).collect();
-    s.grid = GridSettings { x: 0, y: 0, w: cell_w, h: cell_h };
+    s.grid = GridSettings {
+        x: 0,
+        y: 0,
+        w: cell_w,
+        h: cell_h,
+    };
     Ok(s)
 }
 
 /// A sprite from an animated GIF, one frame per GIF frame with its delay.
 pub fn import_gif(bytes: &[u8]) -> Result<Sprite> {
     use image::AnimationDecoder;
-    let dec = gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| SpriteError::Image(e.to_string()))?;
-    let frames = dec.into_frames().collect_frames().map_err(|e| SpriteError::Image(e.to_string()))?;
-    let first = frames.first().ok_or_else(|| SpriteError::Image("no frames".into()))?;
+    let dec =
+        gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e| SpriteError::Image(e.to_string()))?;
+    let frames = dec
+        .into_frames()
+        .collect_frames()
+        .map_err(|e| SpriteError::Image(e.to_string()))?;
+    let first = frames
+        .first()
+        .ok_or_else(|| SpriteError::Image("no frames".into()))?;
     let (w, h) = first.buffer().dimensions();
     let mut s = Sprite::new(w, h)?;
     s.frames.clear();
     s.layers[0].cels.clear();
     for f in &frames {
         let (n, d) = f.delay().numer_denom_ms();
-        s.frames.push(Frame { duration_ms: (n / d.max(1)).max(10) });
-        s.layers[0].cels.push(Some(Cel { pixels: f.buffer().as_raw().clone() }));
+        s.frames.push(Frame {
+            duration_ms: (n / d.max(1)).max(10),
+        });
+        s.layers[0].cels.push(Some(Cel {
+            pixels: f.buffer().as_raw().clone(),
+        }));
     }
     Ok(s)
 }
@@ -351,7 +399,8 @@ mod tests {
     #[test]
     fn rejects_garbage_and_newer_versions() {
         assert!(from_bytes(b"nope").is_err());
-        let mut v: serde_json::Value = serde_json::from_slice(&to_bytes(&drawn()).unwrap()).unwrap();
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&to_bytes(&drawn()).unwrap()).unwrap();
         v["version"] = 99.into();
         assert!(from_bytes(&serde_json::to_vec(&v).unwrap()).is_err());
     }
@@ -401,7 +450,8 @@ mod tests {
 
     #[test]
     fn atlas_json_lists_frames_and_tags() {
-        let doc: serde_json::Value = serde_json::from_str(&export_atlas_json(&drawn(), "a.png").unwrap()).unwrap();
+        let doc: serde_json::Value =
+            serde_json::from_str(&export_atlas_json(&drawn(), "a.png").unwrap()).unwrap();
         assert_eq!(doc["frames"].as_array().unwrap().len(), 2);
         assert_eq!(doc["meta"]["tags"].as_array().unwrap().len(), 1);
     }

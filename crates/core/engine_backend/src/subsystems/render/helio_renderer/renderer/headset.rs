@@ -25,12 +25,20 @@ pub struct EyeView {
 pub enum RayAction {
     /// Select the object the ray hits first; nothing there clears the
     /// selection.
-    Select { origin: DVec3, direction: Vec3 },
+    Select {
+        origin: DVec3,
+        direction: Vec3,
+    },
     /// Add that object to the selection, or take it out.
-    Toggle { origin: DVec3, direction: Vec3 },
+    Toggle {
+        origin: DVec3,
+        direction: Vec3,
+    },
     /// Carry the selection this far (world space): one move, and one undo
     /// step, from the first of these to [`RayAction::EndMove`].
-    Move { delta: DVec3 },
+    Move {
+        delta: DVec3,
+    },
     EndMove,
 }
 

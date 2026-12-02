@@ -22,24 +22,36 @@ impl Palette {
     /// The shipped presets: name and palette.
     pub fn presets() -> Vec<(&'static str, Palette)> {
         vec![
-            ("Pulsar 32", hex(&[
-                0x000000, 0x222034, 0x45283c, 0x663931, 0x8f563b, 0xdf7126, 0xd9a066, 0xeec39a,
-                0xfbf236, 0x99e550, 0x6abe30, 0x37946e, 0x4b692f, 0x524b24, 0x323c39, 0x3f3f74,
-                0x306082, 0x5b6ee1, 0x639bff, 0x5fcde4, 0xcbdbfc, 0xffffff, 0x9badb7, 0x847e87,
-                0x696a6a, 0x595652, 0x76428a, 0xac3232, 0xd95763, 0xd77bba, 0x8f974a, 0x8a6f30,
-            ])),
-            ("PICO-8", hex(&[
-                0x000000, 0x1d2b53, 0x7e2553, 0x008751, 0xab5236, 0x5f574f, 0xc2c3c7, 0xfff1e8,
-                0xff004d, 0xffa300, 0xffec27, 0x00e436, 0x29adff, 0x83769c, 0xff77a8, 0xffccaa,
-            ])),
-            ("Sweetie 16", hex(&[
-                0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57, 0xffcd75, 0xa7f070, 0x38b764, 0x257179,
-                0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7, 0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57,
-            ])),
+            (
+                "Pulsar 32",
+                hex(&[
+                    0x000000, 0x222034, 0x45283c, 0x663931, 0x8f563b, 0xdf7126, 0xd9a066, 0xeec39a,
+                    0xfbf236, 0x99e550, 0x6abe30, 0x37946e, 0x4b692f, 0x524b24, 0x323c39, 0x3f3f74,
+                    0x306082, 0x5b6ee1, 0x639bff, 0x5fcde4, 0xcbdbfc, 0xffffff, 0x9badb7, 0x847e87,
+                    0x696a6a, 0x595652, 0x76428a, 0xac3232, 0xd95763, 0xd77bba, 0x8f974a, 0x8a6f30,
+                ]),
+            ),
+            (
+                "PICO-8",
+                hex(&[
+                    0x000000, 0x1d2b53, 0x7e2553, 0x008751, 0xab5236, 0x5f574f, 0xc2c3c7, 0xfff1e8,
+                    0xff004d, 0xffa300, 0xffec27, 0x00e436, 0x29adff, 0x83769c, 0xff77a8, 0xffccaa,
+                ]),
+            ),
+            (
+                "Sweetie 16",
+                hex(&[
+                    0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57, 0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+                    0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7, 0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57,
+                ]),
+            ),
             ("Game Boy", hex(&[0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f])),
-            ("Grayscale 8", hex(&[
-                0x000000, 0x242424, 0x494949, 0x6d6d6d, 0x929292, 0xb6b6b6, 0xdbdbdb, 0xffffff,
-            ])),
+            (
+                "Grayscale 8",
+                hex(&[
+                    0x000000, 0x242424, 0x494949, 0x6d6d6d, 0x929292, 0xb6b6b6, 0xdbdbdb, 0xffffff,
+                ]),
+            ),
         ]
     }
 
@@ -54,10 +66,7 @@ impl Palette {
 
     /// The nearest swatch to `c` by RGB distance.
     pub fn nearest(&self, c: Rgba) -> Option<Rgba> {
-        self.colors
-            .iter()
-            .copied()
-            .min_by_key(|p| dist2(*p, c))
+        self.colors.iter().copied().min_by_key(|p| dist2(*p, c))
     }
 
     /// The most used opaque colors of an RGBA buffer, most used first (at most `max`).

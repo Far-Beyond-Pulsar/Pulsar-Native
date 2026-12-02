@@ -47,7 +47,12 @@ pub fn interval() -> Option<Duration> {
     static INTERVAL: OnceLock<Option<Duration>> = OnceLock::new();
     *INTERVAL.get_or_init(|| {
         let raw = std::env::var("PULSAR_FRAME_STATS").ok()?;
-        let seconds = raw.trim().parse::<f64>().ok().filter(|s| *s > 0.0).unwrap_or(2.0);
+        let seconds = raw
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|s| *s > 0.0)
+            .unwrap_or(2.0);
         Some(Duration::from_secs_f64(seconds.clamp(0.25, 60.0)))
     })
 }
@@ -263,7 +268,10 @@ pub fn log_gpu_memory() {
             None => by_owner.push((owner, allocation.size)),
         }
         let label = allocation.name.as_str();
-        match by_label.iter_mut().find(|(o, l, ..)| *o == owner && *l == label) {
+        match by_label
+            .iter_mut()
+            .find(|(o, l, ..)| *o == owner && *l == label)
+        {
             Some(entry) => {
                 entry.2 += allocation.size;
                 entry.3 += 1;
@@ -283,8 +291,13 @@ pub fn log_gpu_memory() {
         let used = uses
             .get(label)
             .and_then(|known| known.used_fraction)
-            .map_or(String::new(), |fraction| format!(" {:.0}% used", fraction * 100.0));
-        top.push_str(&format!(" [{owner}: {label} x{count} {:.1}{used}]", mb(*bytes)));
+            .map_or(String::new(), |fraction| {
+                format!(" {:.0}% used", fraction * 100.0)
+            });
+        top.push_str(&format!(
+            " [{owner}: {label} x{count} {:.1}{used}]",
+            mb(*bytes)
+        ));
     }
     let unscoped: String = by_label
         .iter()

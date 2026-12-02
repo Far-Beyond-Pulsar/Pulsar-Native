@@ -131,7 +131,11 @@ impl PluginManager {
             tracing::info!(
                 count = linked.len(),
                 "plugins linked into the executable: {}",
-                linked.iter().map(|plugin| plugin.id.as_str()).collect::<Vec<_>>().join(", ")
+                linked
+                    .iter()
+                    .map(|plugin| plugin.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         if !dir.exists() {

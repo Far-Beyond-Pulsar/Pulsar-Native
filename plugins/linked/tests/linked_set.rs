@@ -43,7 +43,11 @@ fn linked_ids() -> BTreeSet<String> {
 fn every_installed_plugin_is_linked() {
     let vendor = vendor_ids();
     let linked = linked_ids();
-    assert!(vendor.len() > 20, "found only {} plugins under plugins/vendor", vendor.len());
+    assert!(
+        vendor.len() > 20,
+        "found only {} plugins under plugins/vendor",
+        vendor.len()
+    );
     assert_eq!(
         linked, vendor,
         "the linked set differs from the installed set (plugins/installed, generated from the descriptors)"

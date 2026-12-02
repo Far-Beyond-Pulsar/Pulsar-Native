@@ -29,9 +29,8 @@ pub fn parse(text: &str) -> BTreeSet<String> {
 }
 
 pub fn format(ids: &BTreeSet<String>) -> String {
-    let mut text = String::from(
-        "# Findings this project dismissed in the Problems panel, one per line.\n",
-    );
+    let mut text =
+        String::from("# Findings this project dismissed in the Problems panel, one per line.\n");
     for id in ids {
         text.push_str(id);
         text.push('\n');

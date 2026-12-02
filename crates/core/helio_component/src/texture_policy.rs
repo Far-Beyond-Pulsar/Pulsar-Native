@@ -41,7 +41,10 @@ impl Source {
         Self {
             config,
             // Reports its start: the first `refresh` reads the saved values.
-            watch: Arc::new(Watch::new(config, pulsar_settings::project::streaming::OWNER)),
+            watch: Arc::new(Watch::new(
+                config,
+                pulsar_settings::project::streaming::OWNER,
+            )),
             policy: Arc::new(StreamingPolicy::default()),
             reads: 0,
         }
@@ -142,7 +145,11 @@ mod tests {
         let mut source = Source::new(config);
         let before = source.reads;
         let (first, _) = source.refresh();
-        assert_eq!(*first, StreamingPolicy::default(), "no saved keys: today's constants");
+        assert_eq!(
+            *first,
+            StreamingPolicy::default(),
+            "no saved keys: today's constants"
+        );
         assert_eq!(source.reads - before, 1);
         // A frame's worth of calls, and of the idle check, read nothing.
         for _ in 0..10_000 {
@@ -175,5 +182,4 @@ mod tests {
         assert!(!moved, "the policy does not read a cache size");
         assert_eq!(source.reads - before, 1);
     }
-
 }

@@ -112,13 +112,13 @@ pub fn resolve(project: Option<&str>, which: Option<&str>) -> Res<PathBuf> {
             return Ok(direct.to_owned());
         }
     }
-    let project = project.ok_or("no project is open, so there is no recordings folder: pass an absolute path")?;
+    let project = project
+        .ok_or("no project is open, so there is no recordings folder: pass an absolute path")?;
     let all = recordings(project);
     match which {
-        None | Some("latest") => all
-            .into_iter()
-            .next()
-            .ok_or_else(|| "no recording yet: profile_start, drive the game, profile_stop".to_owned()),
+        None | Some("latest") => all.into_iter().next().ok_or_else(|| {
+            "no recording yet: profile_start, drive the game, profile_stop".to_owned()
+        }),
         Some(w) => all
             .iter()
             .find(|p| {
@@ -127,7 +127,9 @@ pub fn resolve(project: Option<&str>, which: Option<&str>) -> Res<PathBuf> {
                 name == w || stem == w
             })
             .cloned()
-            .ok_or_else(|| format!("no recording {w:?} in the project (profile_list_recordings lists them)")),
+            .ok_or_else(|| {
+                format!("no recording {w:?} in the project (profile_list_recordings lists them)")
+            }),
     }
 }
 
@@ -196,7 +198,11 @@ impl Frame {
 }
 
 /// The frame stream: the scope name and its frames.
-pub fn frames(conn: &Connection, scope: Option<&str>, thread: Option<i64>) -> Res<Option<(String, Vec<Frame>)>> {
+pub fn frames(
+    conn: &Connection,
+    scope: Option<&str>,
+    thread: Option<i64>,
+) -> Res<Option<(String, Vec<Frame>)>> {
     let names: Vec<&str> = match scope {
         Some(s) => vec![s],
         None => FRAME_CANDIDATES.to_vec(),
@@ -216,7 +222,9 @@ pub fn frames(conn: &Connection, scope: Option<&str>, thread: Option<i64>) -> Re
                     e => Err(e),
                 }))?,
         };
-        let Some((thread_id, _)) = busiest else { continue };
+        let Some((thread_id, _)) = busiest else {
+            continue;
+        };
         let marker = name == "__FRAME_MARKER__";
         let mut stmt = sql(conn.prepare(
             "SELECT start_ns, duration_ns FROM profile_events WHERE name = ?1 AND thread_id = ?2 ORDER BY start_ns",
@@ -299,17 +307,25 @@ pub fn overview(conn: &Connection) -> Res<Value> {
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ))?;
-    let threads: i64 = sql(conn.query_row("SELECT COUNT(DISTINCT thread_id) FROM profile_events", [], |r| r.get(0)))?;
+    let threads: i64 = sql(conn.query_row(
+        "SELECT COUNT(DISTINCT thread_id) FROM profile_events",
+        [],
+        |r| r.get(0),
+    ))?;
     let mut meta = serde_json::Map::new();
     if let Ok(mut s) = conn.prepare("SELECT key, value FROM session_metadata") {
-        if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+        if let Ok(rows) = s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        {
             for (k, v) in rows.flatten() {
                 meta.insert(k, json!(v));
             }
         }
     }
     let frame = frames(conn, None, None)?;
-    let costs: Vec<i64> = frame.as_ref().map(|(_, f)| f.iter().map(|f| f.cost_ns).collect()).unwrap_or_default();
+    let costs: Vec<i64> = frame
+        .as_ref()
+        .map(|(_, f)| f.iter().map(|f| f.cost_ns).collect())
+        .unwrap_or_default();
     Ok(json!({
         "events": events,
         "window_ms": ms3(last.unwrap_or(0) - first.unwrap_or(0)),
@@ -381,7 +397,14 @@ pub struct TopParams {
 
 impl Default for TopParams {
     fn default() -> Self {
-        Self { by_thread: false, sort: "self".into(), limit: 25, thread: None, name: None, frame_scope: None }
+        Self {
+            by_thread: false,
+            sort: "self".into(),
+            limit: 25,
+            thread: None,
+            name: None,
+            frame_scope: None,
+        }
     }
 }
 
@@ -401,14 +424,31 @@ pub fn top_scopes(conn: &Connection, p: &TopParams) -> Res<Value> {
     let mut groups: BTreeMap<(i64, String), ScopeRow> = BTreeMap::new();
     for row in table {
         let label = thread_label(row.thread_id, &row.thread_name);
-        if want_thread.as_ref().is_some_and(|t| !label.to_ascii_lowercase().contains(t)) {
+        if want_thread
+            .as_ref()
+            .is_some_and(|t| !label.to_ascii_lowercase().contains(t))
+        {
             continue;
         }
-        if want_name.as_ref().is_some_and(|n| !row.name.to_ascii_lowercase().contains(n)) {
+        if want_name
+            .as_ref()
+            .is_some_and(|n| !row.name.to_ascii_lowercase().contains(n))
+        {
             continue;
         }
-        let key = (if p.by_thread { row.thread_id } else { 0 }, row.name.clone());
-        let g = groups.entry(key).or_insert_with(|| ScopeRow { thread_id: if p.by_thread { row.thread_id } else { 0 }, thread_name: if p.by_thread { label } else { String::new() }, name: row.name.clone(), calls: 0, total_ns: 0, self_ns: 0, max_ns: 0 });
+        let key = (
+            if p.by_thread { row.thread_id } else { 0 },
+            row.name.clone(),
+        );
+        let g = groups.entry(key).or_insert_with(|| ScopeRow {
+            thread_id: if p.by_thread { row.thread_id } else { 0 },
+            thread_name: if p.by_thread { label } else { String::new() },
+            name: row.name.clone(),
+            calls: 0,
+            total_ns: 0,
+            self_ns: 0,
+            max_ns: 0,
+        });
         g.calls += row.calls;
         g.total_ns += row.total_ns;
         g.self_ns += row.self_ns;
@@ -425,7 +465,10 @@ pub fn top_scopes(conn: &Connection, p: &TopParams) -> Res<Value> {
         }
     };
     if !["self", "total", "max", "count", "mean"].contains(&p.sort.as_str()) {
-        return Err(format!("sort must be self, total, max, count or mean, not {}", p.sort));
+        return Err(format!(
+            "sort must be self, total, max, count or mean, not {}",
+            p.sort
+        ));
     }
     rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
     let total_rows = rows.len();
@@ -439,18 +482,30 @@ pub fn top_scopes(conn: &Connection, p: &TopParams) -> Res<Value> {
         let mut stmt = sql(conn.prepare(&format!(
             "SELECT thread_id, name, duration_ns FROM profile_events WHERE name IN ({placeholders})"
         )))?;
-        let it = sql(stmt.query_map(rusqlite::params_from_iter(names.iter()), |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
-        }))?;
+        let it = sql(
+            stmt.query_map(rusqlite::params_from_iter(names.iter()), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            }),
+        )?;
         for row in it {
             let (t, n, d) = sql(row)?;
-            durations.entry((if p.by_thread { t } else { 0 }, n)).or_default().push(d);
+            durations
+                .entry((if p.by_thread { t } else { 0 }, n))
+                .or_default()
+                .push(d);
         }
     }
     let scopes: Vec<Value> = rows
         .iter()
         .map(|row| {
-            let calls = durations.get(&(row.thread_id, row.name.clone())).map(|v| Summary::of_ns(v)).unwrap_or_default();
+            let calls = durations
+                .get(&(row.thread_id, row.name.clone()))
+                .map(|v| Summary::of_ns(v))
+                .unwrap_or_default();
             let mut v = json!({
                 "name": row.name,
                 "calls": row.calls,
@@ -487,7 +542,12 @@ fn top_in_window(conn: &Connection, from: i64, to: i64, n: usize) -> Res<Vec<Val
     );
     let mut stmt = sql(conn.prepare(&query))?;
     let rows = sql(stmt.query_map(params![from, to, n as i64], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+        ))
     }))?;
     rows.map(|r| {
         let (name, tn, tid, s) = sql(r)?;
@@ -497,7 +557,11 @@ fn top_in_window(conn: &Connection, from: i64, to: i64, n: usize) -> Res<Vec<Val
 }
 
 fn worst_frames(conn: &Connection, frames: &[Frame], n: usize) -> Res<Vec<Value>> {
-    let origin: i64 = sql(conn.query_row("SELECT COALESCE(MIN(start_ns), 0) FROM profile_events", [], |r| r.get(0)))?;
+    let origin: i64 = sql(conn.query_row(
+        "SELECT COALESCE(MIN(start_ns), 0) FROM profile_events",
+        [],
+        |r| r.get(0),
+    ))?;
     let mut order: Vec<&Frame> = frames.iter().collect();
     order.sort_by_key(|f| std::cmp::Reverse(f.period_ns));
     order
@@ -527,7 +591,11 @@ pub fn frame_times(
     let Some((scope, frames)) = frames(conn, frame_scope, None)? else {
         return Err("no frames in this recording (no Game::Frame, helio_frame or frame marker): name one with frame_scope".into());
     };
-    let origin: i64 = sql(conn.query_row("SELECT COALESCE(MIN(start_ns), 0) FROM profile_events", [], |r| r.get(0)))?;
+    let origin: i64 = sql(conn.query_row(
+        "SELECT COALESCE(MIN(start_ns), 0) FROM profile_events",
+        [],
+        |r| r.get(0),
+    ))?;
     let body = &frames[..frames.len().saturating_sub(1).max(1)];
     let periods: Vec<f64> = body.iter().map(|f| ms(f.period_ns)).collect();
     let costs: Vec<i64> = frames.iter().map(|f| f.cost_ns).collect();
@@ -535,7 +603,9 @@ pub fn frame_times(
     sorted.sort_by(|a, b| a.total_cmp(b));
     let ps = Summary::of_sorted(&sorted);
     let threshold = threshold_ms.unwrap_or_else(|| (ps.p50 * 2.0).max(ps.p50 + 8.0));
-    let edges = [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.7, 20.0, 25.0, 33.4, 50.0, 100.0];
+    let edges = [
+        2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.7, 20.0, 25.0, 33.4, 50.0, 100.0,
+    ];
     let mut counts = vec![0usize; edges.len() + 1];
     for p in &periods {
         counts[edges.iter().position(|e| p < e).unwrap_or(edges.len())] += 1;
@@ -553,8 +623,14 @@ pub fn frame_times(
         }
     }
     let stride = periods.len().div_ceil(series_limit.max(1)).max(1);
-    let series: Vec<f64> = periods.chunks(stride).map(|c| round3(c.iter().copied().fold(0.0, f64::max))).collect();
-    let mut hitches: Vec<&Frame> = body.iter().filter(|f| ms(f.period_ns) > threshold).collect();
+    let series: Vec<f64> = periods
+        .chunks(stride)
+        .map(|c| round3(c.iter().copied().fold(0.0, f64::max)))
+        .collect();
+    let mut hitches: Vec<&Frame> = body
+        .iter()
+        .filter(|f| ms(f.period_ns) > threshold)
+        .collect();
     let hitch_count = hitches.len();
     hitches.sort_by_key(|f| std::cmp::Reverse(f.period_ns));
     let rows: Vec<Value> = hitches
@@ -625,13 +701,19 @@ pub fn frame_breakdown(
         return Err("no frames in this recording: name the frame scope (frame_scope)".into());
     };
     let f = match frame {
-        Some(i) => frames.get(i).ok_or_else(|| format!("frame {i} is out of range (0..{})", frames.len()))?,
+        Some(i) => frames
+            .get(i)
+            .ok_or_else(|| format!("frame {i} is out of range (0..{})", frames.len()))?,
         None => frames
             .iter()
             .max_by_key(|f| if by_cost { f.cost_ns } else { f.period_ns })
             .expect("frames is not empty"),
     };
-    let origin: i64 = sql(conn.query_row("SELECT COALESCE(MIN(start_ns), 0) FROM profile_events", [], |r| r.get(0)))?;
+    let origin: i64 = sql(conn.query_row(
+        "SELECT COALESCE(MIN(start_ns), 0) FROM profile_events",
+        [],
+        |r| r.get(0),
+    ))?;
     let (from, to) = (f.start_ns, f.start_ns + f.cost_ns);
     // Every scope of the frame's thread inside the frame, with own time.
     let mut stmt = sql(conn.prepare(
@@ -661,8 +743,18 @@ pub fn frame_breakdown(
         let parent = n.parent.and_then(|p| by_id.get(&p).copied());
         children.entry(parent).or_default().push(i);
     }
-    let root = nodes.iter().position(|n| n.name == scope && n.start == f.start_ns);
-    fn render(nodes: &[Node], children: &HashMap<Option<usize>, Vec<usize>>, i: usize, origin: i64, depth: usize, max_depth: usize, min_ms: f64) -> Value {
+    let root = nodes
+        .iter()
+        .position(|n| n.name == scope && n.start == f.start_ns);
+    fn render(
+        nodes: &[Node],
+        children: &HashMap<Option<usize>, Vec<usize>>,
+        i: usize,
+        origin: i64,
+        depth: usize,
+        max_depth: usize,
+        min_ms: f64,
+    ) -> Value {
         let n = &nodes[i];
         let mut shown = Vec::new();
         let (mut hidden, mut hidden_ns) = (0usize, 0i64);
@@ -671,7 +763,15 @@ pub fn frame_breakdown(
                 hidden += 1;
                 hidden_ns += nodes[c].dur;
             } else {
-                shown.push(render(nodes, children, c, origin, depth + 1, max_depth, min_ms));
+                shown.push(render(
+                    nodes,
+                    children,
+                    c,
+                    origin,
+                    depth + 1,
+                    max_depth,
+                    min_ms,
+                ));
             }
         }
         let mut v = json!({ "name": n.name, "offset_ms": ms3(n.start - origin), "total_ms": ms3(n.dur), "self_ms": ms3(n.own), "children": shown });
@@ -695,7 +795,9 @@ pub fn frame_breakdown(
     while let Some(i) = at {
         let n = &nodes[i];
         path.push(json!({ "name": n.name, "total_ms": ms3(n.dur), "self_ms": ms3(n.own), "wait": is_wait_name(&n.name) }));
-        at = children.get(&Some(i)).and_then(|c| c.iter().copied().max_by_key(|&c| nodes[c].dur));
+        at = children
+            .get(&Some(i))
+            .and_then(|c| c.iter().copied().max_by_key(|&c| nodes[c].dur));
     }
     // What the other threads did in the frame's window.
     let mut stmt = sql(conn.prepare(&format!(
@@ -703,12 +805,22 @@ pub fn frame_breakdown(
          FROM profile_events WHERE thread_id != ?1 AND depth <= 1 AND start_ns < ?3 AND start_ns + duration_ns > ?2 AND {NOT_MARKER}"
     )))?;
     let end = f.window_end();
-    let mut per_thread: BTreeMap<i64, (String, i64, Vec<(i64, i64, String, i64)>)> = BTreeMap::new();
+    let mut per_thread: BTreeMap<i64, (String, i64, Vec<(i64, i64, String, i64)>)> =
+        BTreeMap::new();
     for row in sql(stmt.query_map(params![f.thread_id, from, end], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?))
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+            row.get::<_, i64>(5)?,
+        ))
     }))? {
         let (tid, tn, name, depth, s, e) = sql(row)?;
-        let entry = per_thread.entry(tid).or_insert_with(|| (thread_label(tid, &tn), 0, Vec::new()));
+        let entry = per_thread
+            .entry(tid)
+            .or_insert_with(|| (thread_label(tid, &tn), 0, Vec::new()));
         if depth == 0 {
             entry.1 += e - s;
         }
@@ -753,8 +865,18 @@ pub fn threads(conn: &Connection) -> Res<Value> {
     }
     let mut out = Vec::new();
     for (id, rows) in &by_thread {
-        let label = thread_label(*id, rows.iter().map(|r| r.thread_name.as_str()).find(|n| !n.is_empty()).unwrap_or(""));
-        let waits: i64 = rows.iter().filter(|r| is_wait_name(&r.name)).map(|r| r.self_ns).sum();
+        let label = thread_label(
+            *id,
+            rows.iter()
+                .map(|r| r.thread_name.as_str())
+                .find(|n| !n.is_empty())
+                .unwrap_or(""),
+        );
+        let waits: i64 = rows
+            .iter()
+            .filter(|r| is_wait_name(&r.name))
+            .map(|r| r.self_ns)
+            .sum();
         let mut work: Vec<&&ScopeRow> = rows.iter().filter(|r| !is_wait_name(&r.name)).collect();
         work.sort_by_key(|r| std::cmp::Reverse(r.self_ns));
         let b = busy.get(id).copied().unwrap_or(0);
@@ -770,7 +892,12 @@ pub fn threads(conn: &Connection) -> Res<Value> {
             "top_work_scopes": work.iter().take(5).map(|r| json!({ "name": r.name, "self_ms": ms3(r.self_ns), "calls": r.calls })).collect::<Vec<_>>(),
         }));
     }
-    out.sort_by(|a, b| b["busy_ms"].as_f64().partial_cmp(&a["busy_ms"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+    out.sort_by(|a, b| {
+        b["busy_ms"]
+            .as_f64()
+            .partial_cmp(&a["busy_ms"].as_f64())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut waits: Vec<&ScopeRow> = table.iter().filter(|r| is_wait_name(&r.name)).collect();
     waits.sort_by_key(|r| std::cmp::Reverse(r.self_ns));
     Ok(json!({
@@ -788,7 +915,12 @@ pub fn gpu(conn: &Connection) -> Res<Value> {
         "SELECT name, depth, duration_ns, metadata FROM profile_events WHERE thread_name = 'GPU' OR track_name = 'GPU'",
     ))?;
     let rows = sql(stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<String>>(3)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Option<String>>(3)?,
+        ))
     }))?;
     let (mut totals, mut meta) = (Vec::new(), BTreeMap::new());
     let mut passes: BTreeMap<String, Vec<i64>> = BTreeMap::new();
@@ -847,7 +979,11 @@ pub fn latency(conn: &Connection) -> Res<Value> {
     ))?;
     let mut stages: BTreeMap<String, (Vec<i64>, i64)> = BTreeMap::new();
     for row in sql(stmt.query_map([LATENCY_TRACK], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
     }))? {
         let (name, dur, offset) = sql(row)?;
         let e = stages.entry(name).or_default();
@@ -855,7 +991,9 @@ pub fn latency(conn: &Connection) -> Res<Value> {
         e.1 += offset;
     }
     let totals: Vec<i64> = {
-        let mut s = sql(conn.prepare("SELECT duration_ns FROM profile_events WHERE track_name = ?1 AND name = ?2"))?;
+        let mut s = sql(conn.prepare(
+            "SELECT duration_ns FROM profile_events WHERE track_name = ?1 AND name = ?2",
+        ))?;
         let rows = sql(s.query_map(params![LATENCY_TRACK, LATENCY_ROOT], |r| r.get::<_, i64>(0)))?;
         rows.map(|r| sql(r)).collect::<Res<_>>()?
     };
@@ -930,7 +1068,10 @@ pub fn compare(a: &Connection, b: &Connection, limit: usize) -> Res<Value> {
         }
         let times = match &fr {
             Some((_, f)) => {
-                let p: Vec<i64> = f[..f.len().saturating_sub(1).max(1)].iter().map(|f| f.period_ns).collect();
+                let p: Vec<i64> = f[..f.len().saturating_sub(1).max(1)]
+                    .iter()
+                    .map(|f| f.period_ns)
+                    .collect();
                 json!({ "frame_scope": fr.as_ref().map(|(n, _)| n), "frames": f.len(), "period_ms": Summary::of_ns(&p).json() })
             }
             None => json!(null),
@@ -975,13 +1116,23 @@ pub fn query(conn: &Connection, statement: &str, limit: usize) -> Res<Value> {
     let limit = limit.clamp(1, 5000);
     // SQLite compiles only the first statement and ignores the rest: say so.
     if statement.trim().trim_end_matches(';').contains(';') {
-        return Err("send one statement (a ';' inside it is refused, also inside a string: use char(59))".into());
+        return Err(
+            "send one statement (a ';' inside it is refused, also inside a string: use char(59))"
+                .into(),
+        );
     }
     let mut stmt = sql(conn.prepare(statement))?;
     if !stmt.readonly() {
-        return Err("only read-only statements (SELECT, WITH ... SELECT, PRAGMA table_info) are allowed".into());
+        return Err(
+            "only read-only statements (SELECT, WITH ... SELECT, PRAGMA table_info) are allowed"
+                .into(),
+        );
     }
-    let columns: Vec<String> = stmt.column_names().iter().map(|c| (*c).to_owned()).collect();
+    let columns: Vec<String> = stmt
+        .column_names()
+        .iter()
+        .map(|c| (*c).to_owned())
+        .collect();
     let mut rows = sql(stmt.query([]))?;
     let mut out = Vec::new();
     let mut truncated = false;
@@ -1002,14 +1153,18 @@ pub fn query(conn: &Connection, statement: &str, limit: usize) -> Res<Value> {
         }
         out.push(Value::Array(cells));
     }
-    Ok(json!({ "columns": columns, "rows": out, "row_count": out.len(), "truncated": truncated, "limit": limit }))
+    Ok(
+        json!({ "columns": columns, "rows": out, "row_count": out.len(), "truncated": truncated, "limit": limit }),
+    )
 }
 
 /// The tables of a recording and what the columns mean.
 pub fn schema(conn: &Connection) -> Res<Value> {
     let mut tables = Vec::new();
     let mut stmt = sql(conn.prepare("SELECT name, sql FROM sqlite_master WHERE type IN ('table','index') AND name NOT LIKE 'sqlite_%' ORDER BY type DESC, name"))?;
-    for row in sql(stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))))? {
+    for row in sql(stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    }))? {
         let (name, ddl) = sql(row)?;
         tables.push(json!({ "name": name, "ddl": ddl }));
     }
@@ -1039,10 +1194,16 @@ pub fn schema(conn: &Connection) -> Res<Value> {
 // ---- memory -----------------------------------------------------------------------------------------
 
 /// Memory over the recording and at one frame (the indexed format only).
-pub fn memory(recording: &profiling_store::Recording, stream: Option<&str>, frame: Option<usize>) -> Res<Value> {
+pub fn memory(
+    recording: &profiling_store::Recording,
+    stream: Option<&str>,
+    frame: Option<usize>,
+) -> Res<Value> {
     use crate::view::queries;
     if recording.memory.is_empty() {
-        return Ok(json!({ "available": false, "reason": "the recording holds no memory samples" }));
+        return Ok(
+            json!({ "available": false, "reason": "the recording holds no memory samples" }),
+        );
     }
     let at = match stream {
         Some(name) => recording
@@ -1078,13 +1239,18 @@ pub fn memory(recording: &profiling_store::Recording, stream: Option<&str>, fram
             };
             if let Some(before) = previous {
                 if before.abs_diff(v) > largest_step.0 {
-                    largest_step = (before.abs_diff(v), recording.streams[at].frame_at(p.t_ns).unwrap_or(0));
+                    largest_step = (
+                        before.abs_diff(v),
+                        recording.streams[at].frame_at(p.t_ns).unwrap_or(0),
+                    );
                 }
             }
             previous = Some(v);
         }
     }
-    let frame = frame.unwrap_or(largest_step.1).min(frames.len().saturating_sub(1));
+    let frame = frame
+        .unwrap_or(largest_step.1)
+        .min(frames.len().saturating_sub(1));
     let io = |e: std::io::Error| e.to_string();
     let detail = queries::memory_details(recording, at, frame, frame).map_err(io)?;
     let (changes, cut) = queries::memory_changes(recording, at, frame, frame).map_err(io)?;
@@ -1124,18 +1290,30 @@ pub fn export_chrome_trace(conn: &Connection, recording: &Path) -> Res<PathBuf> 
     use std::io::Write;
     let dir = recording.parent().unwrap_or(Path::new(".")).join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let out = dir.join(format!("{}.trace.json", recording.file_stem().and_then(|s| s.to_str()).unwrap_or("recording")));
+    let out = dir.join(format!(
+        "{}.trace.json",
+        recording
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("recording")
+    ));
     if !crate::library::is_legacy(recording) {
         let indexed = open_recording(recording)?;
         crate::export::write_chrome_trace(&indexed, &out)
             .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
         return Ok(out);
     }
-    let file = std::fs::File::create(&out).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    let file =
+        std::fs::File::create(&out).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     let mut w = std::io::BufWriter::new(file);
-    let origin: i64 = sql(conn.query_row("SELECT COALESCE(MIN(start_ns), 0) FROM profile_events", [], |r| r.get(0)))?;
+    let origin: i64 = sql(conn.query_row(
+        "SELECT COALESCE(MIN(start_ns), 0) FROM profile_events",
+        [],
+        |r| r.get(0),
+    ))?;
     let io = |e: std::io::Error| format!("write failed: {e}");
-    w.write_all(b"{\"displayTimeUnit\":\"ms\",\"traceEvents\":[").map_err(io)?;
+    w.write_all(b"{\"displayTimeUnit\":\"ms\",\"traceEvents\":[")
+        .map_err(io)?;
     let mut stmt = sql(conn.prepare(
         "SELECT name, thread_id, thread_name, process_id, start_ns, duration_ns, location, metadata FROM profile_events ORDER BY start_ns",
     ))?;
@@ -1148,7 +1326,9 @@ pub fn export_chrome_trace(conn: &Connection, recording: &Path) -> Res<PathBuf> 
         let tname: Option<String> = sql(row.get(2))?;
         let (start, dur): (i64, i64) = (sql(row.get(4))?, sql(row.get(5))?);
         let (loc, meta): (Option<String>, Option<String>) = (sql(row.get(6))?, sql(row.get(7))?);
-        threads.entry((pid, tid)).or_insert_with(|| thread_label(tid, tname.as_deref().unwrap_or("")));
+        threads
+            .entry((pid, tid))
+            .or_insert_with(|| thread_label(tid, tname.as_deref().unwrap_or("")));
         let event = json!({ "name": name, "ph": "X", "ts": (start - origin) as f64 / 1000.0, "dur": dur as f64 / 1000.0, "pid": pid, "tid": tid,
                             "args": { "location": loc, "metadata": meta } });
         if !first {
@@ -1172,7 +1352,15 @@ mod tests {
     use super::*;
     use profiling::ProfileEvent;
 
-    fn ev(id: u64, parent: Option<u64>, name: &str, thread: u64, start: u64, dur: u64, depth: u32) -> ProfileEvent {
+    fn ev(
+        id: u64,
+        parent: Option<u64>,
+        name: &str,
+        thread: u64,
+        start: u64,
+        dur: u64,
+        depth: u32,
+    ) -> ProfileEvent {
         ProfileEvent {
             scope_id: id,
             parent_scope_id: parent,
@@ -1203,13 +1391,45 @@ mod tests {
             let cost = 10_000_000 * k;
             let frame = id;
             events.push(ev(frame, None, "Game::Frame", 1, t, cost, 0));
-            events.push(ev(frame + 1, Some(frame), "render", 1, t + 100_000, cost * 7 / 10, 1));
-            events.push(ev(frame + 2, Some(frame + 1), "wait present", 1, t + 100_000, cost * 7 / 20, 2));
-            events.push(ev(frame + 3, None, "Physics::Step", 2, t + 200_000, 1_000_000, 0));
+            events.push(ev(
+                frame + 1,
+                Some(frame),
+                "render",
+                1,
+                t + 100_000,
+                cost * 7 / 10,
+                1,
+            ));
+            events.push(ev(
+                frame + 2,
+                Some(frame + 1),
+                "wait present",
+                1,
+                t + 100_000,
+                cost * 7 / 20,
+                2,
+            ));
+            events.push(ev(
+                frame + 3,
+                None,
+                "Physics::Step",
+                2,
+                t + 200_000,
+                1_000_000,
+                0,
+            ));
             id += 4;
             t += 16_000_000 * k;
         }
-        let mut gpu = ev(900, None, "helio_frame (estimated GPU placement)", 0, 1_000_000_000, 6_000_000, 0);
+        let mut gpu = ev(
+            900,
+            None,
+            "helio_frame (estimated GPU placement)",
+            0,
+            1_000_000_000,
+            6_000_000,
+            0,
+        );
         gpu.thread_name = Some("GPU".into());
         gpu.track_name = Some("GPU".into());
         let mut pass = ev(901, Some(900), "Lighting", 0, 1_000_000_000, 4_000_000, 1);
@@ -1218,9 +1438,25 @@ mod tests {
         events.extend([gpu, pass]);
         let mut root = ev(950, None, LATENCY_ROOT, 77, 1_000_000_000, 12_000_000, 0);
         root.track_name = Some(LATENCY_TRACK.into());
-        let mut a = ev(951, Some(950), "Latency::wait_for_tick", 77, 1_000_000_000, 8_000_000, 1);
+        let mut a = ev(
+            951,
+            Some(950),
+            "Latency::wait_for_tick",
+            77,
+            1_000_000_000,
+            8_000_000,
+            1,
+        );
         a.track_name = Some(LATENCY_TRACK.into());
-        let mut b = ev(952, Some(950), "Latency::present", 77, 1_008_000_000, 4_000_000, 1);
+        let mut b = ev(
+            952,
+            Some(950),
+            "Latency::present",
+            77,
+            1_008_000_000,
+            4_000_000,
+            1,
+        );
         b.track_name = Some(LATENCY_TRACK.into());
         events.extend([root, a, b]);
         profiling::database::save_events(&conn, &events).unwrap();
@@ -1254,10 +1490,25 @@ mod tests {
         assert_eq!(wait["calls"], 10);
         assert_eq!(wait["per_frame_self_ms"], 3.5);
         assert_eq!(wait["per_call_ms"]["p95"], 3.5);
-        let by_thread = top_scopes(&conn, &TopParams { by_thread: true, thread: Some("t2".into()), ..Default::default() }).unwrap();
+        let by_thread = top_scopes(
+            &conn,
+            &TopParams {
+                by_thread: true,
+                thread: Some("t2".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(by_thread["scopes"].as_array().unwrap().len(), 1);
         assert_eq!(by_thread["scopes"][0]["thread"], "t2");
-        assert!(top_scopes(&conn, &TopParams { sort: "nope".into(), ..Default::default() }).is_err());
+        assert!(top_scopes(
+            &conn,
+            &TopParams {
+                sort: "nope".into(),
+                ..Default::default()
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -1278,7 +1529,12 @@ mod tests {
         assert_eq!(v["frame"]["index"], 2);
         assert_eq!(v["frame"]["cost_ms"], 40.0);
         assert_eq!(v["tree"]["children"][0]["name"], "render");
-        let path: Vec<&str> = v["critical_path"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        let path: Vec<&str> = v["critical_path"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
         assert_eq!(path, ["Game::Frame", "render", "wait present"]);
         assert_eq!(v["critical_path"][2]["wait"], true);
         assert_eq!(v["other_threads"][0]["thread"], "t2");
@@ -1289,7 +1545,12 @@ mod tests {
     fn threads_gpu_latency_and_gaps() {
         let (_d, _p, conn) = open(10, 1);
         let t = threads(&conn).unwrap();
-        let t1 = t["threads"].as_array().unwrap().iter().find(|x| x["thread"] == "t1").unwrap();
+        let t1 = t["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["thread"] == "t1")
+            .unwrap();
         assert_eq!(t1["wait_scope_self_ms"], 35.0);
         assert_eq!(t["waits"][0]["scope"], "wait present");
         let g = gpu(&conn).unwrap();
@@ -1301,7 +1562,12 @@ mod tests {
         assert_eq!(l["stages"][0]["mean_ms"], 8.0);
         assert_eq!(l["stages"][1]["stage"], "present");
         let gp = gaps(&conn, 1.0, 10).unwrap();
-        let names: Vec<&str> = gp["mostly_own_time"].as_array().unwrap().iter().map(|r| r["scope"].as_str().unwrap()).collect();
+        let names: Vec<&str> = gp["mostly_own_time"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["scope"].as_str().unwrap())
+            .collect();
         assert!(names.contains(&"wait present") && !names.contains(&"Game::Frame"));
     }
 
@@ -1314,7 +1580,11 @@ mod tests {
         recording(&path, 10, 1);
         {
             let w = Connection::open(&path).unwrap();
-            w.execute("UPDATE profile_events SET duration_ns = 2000000 WHERE name = 'Physics::Step'", []).unwrap();
+            w.execute(
+                "UPDATE profile_events SET duration_ns = 2000000 WHERE name = 'Physics::Step'",
+                [],
+            )
+            .unwrap();
         }
         let b = open_read_only(&path).unwrap();
         let v = compare(&a, &b, 5).unwrap();
@@ -1325,7 +1595,12 @@ mod tests {
     #[test]
     fn sql_is_read_only_limited_and_the_schema_explains_itself() {
         let (_d, path, conn) = open(10, 1);
-        let q = query(&conn, "SELECT name, COUNT(*) n FROM profile_events GROUP BY name ORDER BY n DESC", 3).unwrap();
+        let q = query(
+            &conn,
+            "SELECT name, COUNT(*) n FROM profile_events GROUP BY name ORDER BY n DESC",
+            3,
+        )
+        .unwrap();
         assert_eq!(q["row_count"], 3);
         assert_eq!(q["truncated"], true);
         assert!(query(&conn, "DELETE FROM profile_events", 10).is_err());
@@ -1334,7 +1609,11 @@ mod tests {
         // The connection itself refuses writes, whatever the statement says.
         assert!(conn.execute("DELETE FROM profile_events", []).is_err());
         let s = schema(&conn).unwrap();
-        assert!(s["objects"].as_array().unwrap().iter().any(|o| o["name"] == "profile_events"));
+        assert!(s["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["name"] == "profile_events"));
         drop(conn);
         assert!(path.exists());
     }
@@ -1342,19 +1621,25 @@ mod tests {
     #[test]
     fn a_recording_is_found_by_stem_or_latest_and_exported() {
         let project = tempfile::tempdir().unwrap();
-        let dir = profiling::database::ensure_profiling_dir(&project.path().display().to_string()).unwrap();
+        let dir = profiling::database::ensure_profiling_dir(&project.path().display().to_string())
+            .unwrap();
         let path = dir.join("flamegraph_2026-01-01_00-00-00.db");
         recording(&path, 5, 1);
         let p = project.path().display().to_string();
         assert_eq!(resolve(Some(&p), None).unwrap(), path);
-        assert_eq!(resolve(Some(&p), Some("flamegraph_2026-01-01_00-00-00")).unwrap(), path);
+        assert_eq!(
+            resolve(Some(&p), Some("flamegraph_2026-01-01_00-00-00")).unwrap(),
+            path
+        );
         assert!(resolve(Some(&p), Some("missing")).is_err());
         assert!(resolve(None, None).is_err());
         let conn = open_read_only(&path).unwrap();
         let trace = export_chrome_trace(&conn, &path).unwrap();
         let doc: Value = serde_json::from_slice(&std::fs::read(trace).unwrap()).unwrap();
         let events = doc["traceEvents"].as_array().unwrap();
-        assert!(events.iter().any(|e| e["ph"] == "M" && e["args"]["name"] == "GPU"));
+        assert!(events
+            .iter()
+            .any(|e| e["ph"] == "M" && e["args"]["name"] == "GPU"));
         assert!(events.iter().any(|e| e["name"] == "Game::Frame"));
         assert_eq!(describe(&path)["overview"]["frames"], 5);
     }
