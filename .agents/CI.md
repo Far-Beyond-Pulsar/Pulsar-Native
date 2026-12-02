@@ -5,7 +5,8 @@
 | `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), workflow lint, clippy + guards + nextest on **Linux**, packaging smoke test, pin checks |
 | `ci.yml` (`cross-platform`, smoke on macOS/Windows) | `main`, nightly, `gh workflow run CI -f full=true` | Windows/macOS compile check and packaging smoke test; never per PR |
 | `security.yml` | PRs touching manifests; weekly | dependency review (needs the repo's Dependency graph enabled), `cargo audit` |
-| `release.yml` | push to `main` with a version bump | full release gate and builds |
+| `release.yml` | push to `main` with a version bump | full release gate, then `package-engine.yml`, signing, publishing (stays a draft without the Windows x64 editor) |
+| `package-engine.yml` | called by `release.yml`; `gh workflow run "Package engine"` to try it | builds and packages the editor for every platform, and the relay (see "Release packages") |
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
 | `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
 
@@ -26,6 +27,32 @@ source and configuration files in this repository (not submodules) for TODO
 comment markers without an issue reference, such as `#123` or a GitHub issue
 URL. Existing unreferenced TODOs are reported too; they must be linked to
 issues before this check can pass.
+
+## Release packages
+
+The editor ships as one archive per platform: `pulsar_engine-windows-<arch>.zip`,
+`pulsar_engine-macos-<arch>.app.zip` or `pulsar_engine-linux-<arch>.tar.gz`. The release has one
+`SHA256SUMS` over every asset and one cosign signature of it (`SHA256SUMS.sig`). An archive holds the editor
+with every plugin linked in, the shared libraries (`wgpui_dylib`, `ui_dylib`, `helio_dylib`,
+`reflection_dylib`, `scenedb_api`, `profiling_api`), the implementation libraries (`profiling_impl`,
+`scenedb_impl`), Rust's `std` for the target, `DirectML.dll` on Windows, and `manifest.json` (version,
+target, commit, `entry`, and every file with its size and hash; what an installer checks and runs).
+
+The layouts are chosen so that Hubs released before the packages still install them; keep them:
+
+| Platform | Layout |
+|---|---|
+| Windows | one folder in the zip (old Hubs flatten it) |
+| Linux | files at the top of the tar.gz (old Hubs do not flatten a tar) |
+| macOS | `Pulsar.app` at the top of the zip, files in `Contents/MacOS`, `manifest.json` in `Contents/Resources`, paths relative to `Pulsar.app` |
+
+An old Hub takes any asset whose name has its OS and architecture words when nothing else matches, so no
+other asset may carry both: the relay is `pulsar-relay-{win-x64,gnu-x64,gnu-arm64,darwin-arm64}`.
+
+`scripts/package-release.sh` is the one place that builds and lays out the package; a new shared library is
+added to its list. `scripts/smoke-release.sh <archive>` unpacks it elsewhere and checks the editor loads.
+Locally, for this machine, in Git Bash: `scripts/package-release.sh --platform windows-x86_64`. A release
+requires Windows x64; i686 (Windows and Linux) and armv7 are experimental in the matrix.
 
 ## Shared library releases
 
