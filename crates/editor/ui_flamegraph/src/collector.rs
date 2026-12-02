@@ -3,6 +3,9 @@
 //! recording file as they arrive. Memory does not grow with the length of the
 //! recording; everything lost on the way is written down as a gap.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

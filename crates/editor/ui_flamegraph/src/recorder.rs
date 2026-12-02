@@ -9,6 +9,9 @@
 //! (a target has one viewer, and the in-process profiler is one queue), so the
 //! state is one slot: whoever started it, the other can see and stop it.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;

@@ -8,6 +8,13 @@ env:
   CRATES_TO_BUILD: |
     crates/core/engine
 
+  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
+  # (`prefer-dynamic`, without which the shared libraries do not link). Each toolchain step passes
+  # `rustflags: ""` so the action does not set its default `-D warnings` either.
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
   # Send a Discord notification when a release is published (set to 'false' to disable)
   DISCORD_NOTIFY: "true"
 
@@ -32,6 +39,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      validate_only:
+        description: Run the release checks only; create, build and publish nothing
+        required: false
+        default: false
+        type: boolean
       allow_dangerous_release:
         description: Skip fmt, clippy, tests, lockfile, and audit checks for this release run
         required: false
@@ -46,6 +58,7 @@ jobs:
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
       allow_dangerous_release: ${{ steps.override.outputs.allow_dangerous_release }}
+      validate_only: ${{ github.event.inputs.validate_only == 'true' }}
       version: ${{ steps.check.outputs.version }}
       package_name: ${{ steps.get-name.outputs.package_name }}
       first_crate: ${{ steps.get-crate.outputs.first_crate }}
@@ -104,13 +117,18 @@ jobs:
         shell: bash
         env:
           ALLOW_DANGEROUS_RELEASE: ${{ steps.override.outputs.allow_dangerous_release }}
+          VALIDATE_ONLY: ${{ github.event.inputs.validate_only || 'false' }}
         run: |
           CRATE_PATH="${{ steps.get-crate.outputs.first_crate }}"
           CURRENT_VERSION=$(grep -m1 version "$CRATE_PATH/Cargo.toml" | cut -d '"' -f2)
           PREVIOUS_VERSION=$(git show "HEAD^1:$CRATE_PATH/Cargo.toml" | grep -m1 version | cut -d '"' -f2)
           echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
           echo "previous_version=$PREVIOUS_VERSION" >> $GITHUB_OUTPUT
-          if [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
+          if [ "$VALIDATE_ONLY" = "true" ]; then
+            echo "should_release=true" >> $GITHUB_OUTPUT
+            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+            echo "Validation only: running the release checks for $CURRENT_VERSION"
+          elif [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
             echo "should_release=true" >> $GITHUB_OUTPUT
             echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
             echo "Version changed: $PREVIOUS_VERSION -> $CURRENT_VERSION"
@@ -140,13 +158,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust with rustfmt
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: rustfmt
+          rustflags: ""
+          cache: false
 
       - name: Check formatting
         run: scripts/fmt-check.sh
@@ -160,34 +176,46 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust with clippy
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: clippy
+          rustflags: ""
+          cache: false
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev clang libclang-dev \
+            mesa-vulkan-drivers
 
       - name: Run clippy
         run: |
-          cargo clippy --workspace --exclude pulsar_docs --all-targets -- \
-            -A warnings \
-            -A dead_code \
-            -A clippy::too_many_arguments \
-            -A clippy::type_complexity \
-            -A clippy::match_like_matches_macro \
-            -A clippy::only_used_in_recursion \
-            -A improper_ctypes_definitions \
-            -A clippy::field_reassign_with_default \
-            -A clippy::result_large_err \
-            -A clippy::doc_overindented_list_items \
+          # The implementation library SceneDB loads must be built with the features of its API;
+          # nothing depends on it, so a workspace command has to name its features (`telemetry`, which
+          # includes `gpu`: Helio's inspector agent, a member, turns it on in the API).
+          allowed=(
+            -A warnings
+            -A dead_code
+            -A clippy::too_many_arguments
+            -A clippy::type_complexity
+            -A clippy::match_like_matches_macro
+            -A clippy::only_used_in_recursion
+            -A improper_ctypes_definitions
+            -A clippy::field_reassign_with_default
+            -A clippy::result_large_err
+            -A clippy::doc_overindented_list_items
             -A clippy::approx_constant
+          )
+          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}"
+          # Tests, benches and examples may touch the real disk (clippy.toml).
+          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
   unit-tests:
     needs: [check-version, lint-and-test]
@@ -197,31 +225,67 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 330
+    env:
+      # A full-debuginfo test build outgrows the hosted runners (ci.yml).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev clang libclang-dev \
+            mesa-vulkan-drivers
 
       - name: Install nextest
-        run: cargo nextest --version || cargo install cargo-nextest --locked
+        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: nextest
 
+      # In two steps, as ci.yml: the plugins' example packages each link the whole renderer, and
+      # together with the other test binaries they fill the runner's disk. Each step builds first:
+      # tests load the implementation libraries (`scenedb_impl`, `profiling_impl`) at run time, which
+      # `cargo test` does not build. Windows tests the release profile: a debug `wgpui_dylib` passes
+      # the linker's 65535 export limit (LNK1189).
       - name: Run unit tests
-        timeout-minutes: 60
-        run: cargo nextest run --profile ci --workspace --locked
+        timeout-minutes: 200
+        shell: bash
+        run: |
+          profile=()
+          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
+          cargo build "${profile[@]}" --workspace --exclude '*-examples' --features scenedb_impl/telemetry --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --workspace --exclude '*-examples' --features scenedb_impl/telemetry --locked --no-fail-fast
+
+      - name: Free the linked test binaries
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
+
+      - name: Run the examples' tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
+        shell: bash
+        run: |
+          profile=()
+          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
+          cargo build "${profile[@]}" --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/gpu --locked --no-fail-fast
 
   check-lockfile:
     needs: [check-version, lint-and-test]
@@ -232,12 +296,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
 
       - name: Validate Cargo.lock is up to date
         run: |
@@ -259,12 +322,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
 
       - name: Run cargo audit and prepare release-note section
         id: audit
@@ -342,7 +404,7 @@ jobs:
 
   get-changelog:
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -576,7 +638,7 @@ jobs:
     # Only depend on check-version so images build even on forced re-releases
     # where create-release might fail (tag already exists).
     needs: [check-version]
-    if: needs.check-version.outputs.should_release == 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -632,7 +694,7 @@ jobs:
   finalize-release:
     needs: [check-version, upload-release, docker-release]
     # Always run so the release is published even if some builds partially failed
-    if: always() && needs.check-version.outputs.should_release == 'true'
+    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

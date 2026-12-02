@@ -321,7 +321,7 @@ fn write_layout(state: &DockAreaState) {
         return;
     };
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = engine_fs::virtual_fs::create_dir_all(dir);
     }
     if let Err(e) = engine_fs::virtual_fs::write_file_atomically(&path, &bytes) {
         tracing::warn!(

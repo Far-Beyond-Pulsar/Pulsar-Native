@@ -82,26 +82,9 @@ jobs:
           ]
           EOF
 
-      # The released binaries of the tool: nothing is compiled here.
-      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
-        if: matrix.builder != 'cross'
-
-      # The crates inside the shared libraries, already compiled by the libraries' release (see
-      # library-release.yml). Without one the build compiles them.
-      - name: Fetch the shared libraries' SDK
-        if: matrix.builder != 'cross'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          tag=$(gh release list --repo Far-Beyond-Pulsar/Helio --limit 50 --json tagName --jq '[.[]|select(.tagName|startswith("shared-v"))][0].tagName' || true)
-          if [ -n "$tag" ] && cargo sdk fetch --repo Far-Beyond-Pulsar/Helio --tag "$tag" \
-               --asset "helio_dylib-${{ matrix.platform }}-sdk.tar.gz" --out "$RUNNER_TEMP/sdk"; then
-            echo "SDK_DIR=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
-          else
-            echo "::warning::no shared-library SDK for ${{ matrix.platform }}: building every crate"
-          fi
-
+      # No shared-library SDK: it serves crates compiled from the Helio commit it was released at,
+      # also when the engine's pin has moved on without a version bump, and the build then fails
+      # (or silently links old code). Every crate is compiled from the source being built.
       - name: Build and package
         shell: bash
         env:

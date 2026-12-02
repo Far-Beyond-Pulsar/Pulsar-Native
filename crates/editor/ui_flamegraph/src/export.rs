@@ -2,6 +2,9 @@
 //! a Chrome trace (`chrome://tracing`, Perfetto, Speedscope all open it).
 //! Both stream from the recording, so any size exports in bounded memory.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;

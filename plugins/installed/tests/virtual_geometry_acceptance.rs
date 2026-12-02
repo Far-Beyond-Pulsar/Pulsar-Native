@@ -1817,8 +1817,8 @@ impl Harness {
                         if let Some(mut transform) =
                             world.get_mut::<engine_backend::scene::Transform>(owner)
                         {
-                            let position = transform.position;
-                            transform.position = position;
+                            // Written back unchanged: the write is what marks the owner moved.
+                            transform.position = std::hint::black_box(transform.position);
                         }
                     }
                 }

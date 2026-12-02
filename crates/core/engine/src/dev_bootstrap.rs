@@ -78,6 +78,8 @@ fn run_sidecar(args: &[OsString], stable_executable: Option<&Path>) {
 /// The sidecar is a copy of the engine in the temp directory; the helper was
 /// placed beside the engine it was copied from (`args[4]`). Use that one, so
 /// nothing is written next to the temporary copy.
+// std::fs allowed: restart sidecar: looks for the helper beside the engine's own executable (process plumbing)
+#[allow(clippy::disallowed_methods)]
 fn use_the_engines_helper(args: &[OsString]) {
     let helper = arg(args, 4)
         .ok()

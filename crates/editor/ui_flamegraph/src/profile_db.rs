@@ -13,6 +13,9 @@
 //! its *cost* is the row's duration and its *period* the start-to-start
 //! distance to the next frame, which is what the player perceives.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 

@@ -11,6 +11,9 @@
 //! "LoadLibraryExW failed". [`explain`] reads the plugin's import table and says which library
 //! it asked for that is not there, and what to run.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::Path;
 
 /// The names of the libraries `pe` imports (a Portable Executable image), or `None` when it is

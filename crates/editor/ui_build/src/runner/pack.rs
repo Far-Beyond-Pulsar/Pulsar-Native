@@ -7,6 +7,9 @@
 //! the editor binary links); its log lines are written in the build's task
 //! and show in the build dashboard.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
