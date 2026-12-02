@@ -167,12 +167,6 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "ShadowMatrix",
                     "LightCull",
                     "DeferredLight",
-                    // The lights' direct pass (dormant below).
-                    "DirectCandidates",
-                    "DirectPick",
-                    "DirectReuse",
-                    "DirectSpatialRays",
-                    "DirectShade",
                 ] {
                     assert!(
                         passes.iter().any(|(pass, _)| pass.pass == name),
@@ -218,7 +212,8 @@ fn the_engines_presets_carry_the_plugins_passes() {
             // lights' tracer (`helio_pass_light_sampler::tracer`). A scene
             // with point and spot lights alone keeps it dormant: the lights'
             // tracer test checks that on a device (`light_rays_gpu`). With no
-            // light of any kind, the lights' direct pass is dormant too
+            // light of any kind, the lights' direct pass (off by default
+            // until the lighting reads it) is dormant too
             // (`light_samples::content`).
             for (pass, member) in &passes {
                 let name = pass.pass;
