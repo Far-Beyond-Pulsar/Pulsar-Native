@@ -167,6 +167,12 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "ShadowMatrix",
                     "LightCull",
                     "DeferredLight",
+                    // The lights' direct pass (dormant below).
+                    "DirectCandidates",
+                    "DirectPick",
+                    "DirectReuse",
+                    "DirectSpatialRays",
+                    "DirectShade",
                 ] {
                     assert!(
                         passes.iter().any(|(pass, _)| pass.pass == name),
@@ -211,10 +217,20 @@ fn the_engines_presets_carry_the_plugins_passes() {
             // can meet (a shaped light, a sun's disc), neither does the
             // lights' tracer (`helio_pass_light_sampler::tracer`). A scene
             // with point and spot lights alone keeps it dormant: the lights'
-            // tracer test checks that on a device (`light_rays_gpu`).
+            // tracer test checks that on a device (`light_rays_gpu`). With no
+            // light of any kind, the lights' direct pass is dormant too
+            // (`light_samples::content`).
             for (pass, member) in &passes {
                 let name = pass.pass;
                 if name.starts_with("MeshEmitter")
+                    || matches!(
+                        name,
+                        "DirectCandidates"
+                            | "DirectPick"
+                            | "DirectReuse"
+                            | "DirectSpatialRays"
+                            | "DirectShade"
+                    )
                     || name.starts_with("LightRays ")
                     || name.starts_with("LightRaySurfaces ")
                     || name.starts_with("LightRayDensities ")

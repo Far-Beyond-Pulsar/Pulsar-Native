@@ -231,6 +231,7 @@ members = [
     "plugins/vendor/lights/api",
     "plugins/vendor/lights/feature/cull",
     "plugins/vendor/lights/feature/deferred",
+    "plugins/vendor/lights/feature/direct",
     "plugins/vendor/lights/feature/sampler",
     "plugins/vendor/lights/feature/shadows",
     "plugins/vendor/lights/feature/sampler",
@@ -660,6 +661,7 @@ helio-mesh-api = { path = "plugins/vendor/meshes/api" }
 helio-scene-join = { path = "crates/renderer/helio/crates/helio-scene-join" }
 helio-pass-light-cull = { path = "plugins/vendor/lights/feature/cull" }
 helio-pass-light-sampler = { path = "plugins/vendor/lights/feature/sampler" }
+helio-pass-light-direct = { path = "plugins/vendor/lights/feature/direct" }
 helio-light-api = { path = "plugins/vendor/lights/api" }
 helio-light-host = { path = "plugins/vendor/lights/host" }
 helio-frame-api = { path = "crates/renderer/helio/crates/helio-frame-api" }

@@ -6266,6 +6266,7 @@ dependencies = [
  "helio-pass-billboard",
  "helio-pass-deferred-light",
  "helio-pass-light-cull",
+ "helio-pass-light-direct",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
@@ -6687,6 +6688,28 @@ dependencies = [
  "pollster 0.4.0",
  "scenedb_api",
  "view-icons-api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-light-direct"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-light-host",
+ "helio-mats",
+ "helio-mesh-api",
+ "helio-mesh-host",
+ "helio-presets",
+ "log",
+ "pollster 0.4.0",
+ "scenedb_api",
  "wgpu",
 ]
 
@@ -9000,6 +9023,7 @@ dependencies = [
  "helio-light-api",
  "helio-pass-deferred-light",
  "helio-pass-light-cull",
+ "helio-pass-light-direct",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
  "helio-scene-join",
@@ -16317,6 +16341,22 @@ dependencies = [
  "once_cell",
  "selectors",
  "tendril 0.4.3",
+]
+
+[[package]]
+name = "scratch_r6s6"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-pass-light-tree",
+ "helio-pass-reference",
+ "naga",
+ "pollster 0.4.0",
+ "wgpu",
 ]
 
 [[package]]

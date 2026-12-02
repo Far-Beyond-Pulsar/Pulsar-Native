@@ -96,11 +96,12 @@ fn registered(class: &str) -> bool {
     pulsar_world_registry::component_id_for_class(class).is_some()
 }
 
-const ABSENT_FEATURES: [&str; 5] = [
+const ABSENT_FEATURES: [&str; 6] = [
     "helio.voxel",
     "helio.lights.binning",
     "helio.lights.shadow_views",
     "helio.lights.deferred",
+    "helio.lights.direct",
     "pulsar.materials",
 ];
 
@@ -551,7 +552,13 @@ fn render_with_stand_ins(scene: &SharedScene) {
             .into_iter()
             .map(|(pass, _)| pass.pass)
             .collect();
-        for name in ["ShadowMatrix", "LightCull", "DeferredLight"] {
+        for name in [
+            "ShadowMatrix",
+            "LightCull",
+            "DeferredLight",
+            "DirectCandidates",
+            "DirectShade",
+        ] {
             assert!(
                 !passes.contains(&name),
                 "{}: {name} is in the graph",
