@@ -1,0 +1,28 @@
+[package]
+name = "sprite_editor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MPL-2.0"
+description = "The sprite editor (pulsar.sprite_editor): the dock panel that opens .sprite assets (canvas, tools, layers, timeline, palette, preview, slices, export)."
+
+[dependencies]
+sprite_format = { workspace = true }
+engine_fs = { workspace = true }
+pulsar_install_layout = { workspace = true }
+plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+image = { workspace = true }
+parking_lot = "0.12"
+serde_json = { workspace = true }
+tracing = { workspace = true }
+wgpu = { workspace = true }
+bytemuck = { workspace = true }
+
+[dev-dependencies]
+naga = { version = "30", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

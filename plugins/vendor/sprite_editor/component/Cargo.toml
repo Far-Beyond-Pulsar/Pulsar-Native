@@ -1,0 +1,33 @@
+[package]
+name = "sprite_component"
+version = "0.1.0"
+edition = "2024"
+description = "Sprite animation (pulsar.sprite_editor): the SpriteAnimatorComponent that plays a .sprite file's tags on the object's SpriteComponent"
+
+# The plugin's root crate (`sprite_editor_plugin`) submits the class this
+# crate defines.
+[lib]
+name = "sprite_component"
+
+[features]
+# The asset picker of the component's `.sprite` path property.
+editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
+
+[dependencies]
+gpui-ce = { workspace = true, optional = true }
+ui_common = { workspace = true, optional = true }
+sprite_format = { workspace = true }
+engine_class_derive = { workspace = true }
+engine_fs = { workspace = true }
+engine_state = { workspace = true }
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
+pulsar_world_registry = { workspace = true }
+pulsar_component_lifecycle = { workspace = true }
+# The engine-class derive logs through it.
+tracing = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

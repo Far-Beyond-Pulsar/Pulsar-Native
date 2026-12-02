@@ -477,6 +477,102 @@ impl CookedTexture {
     }
 }
 
+/// What a cooked container's header says, read without its texels: where each level's bytes are.
+/// How a part of a large texture (a tile) is read from the derived-data cache without reading,
+/// let alone decoding, the rest ([`pulsar_scenedb::derived_ranges`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CookedLayout {
+    pub format: CookFormat,
+    pub usage: TextureUse,
+    pub width: u32,
+    pub height: u32,
+    /// Each level's byte range in the container (the header included in the offsets).
+    pub levels: Vec<std::ops::Range<u64>>,
+}
+
+impl CookedLayout {
+    /// Bytes of the container's fixed header (the magic, the format, the use, the size and the
+    /// level count).
+    pub const FIXED_LEN: usize = HEADER_LEN;
+
+    /// The size a container's first [`Self::FIXED_LEN`] bytes name, to learn how long the whole
+    /// header is ([`Self::header_len`]).
+    pub fn parse_size(fixed: &[u8]) -> Result<(u32, u32), String> {
+        let word = |at: usize| -> Result<u32, String> {
+            fixed
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")))
+                .ok_or_else(|| "cooked texture header is truncated".to_string())
+        };
+        if fixed.get(..4) != Some(&MAGIC) {
+            return Err("not a cooked texture".into());
+        }
+        let (width, height) = (word(12)?, word(16)?);
+        if width == 0 || height == 0 {
+            return Err("cooked texture has an impossible size".into());
+        }
+        Ok((width, height))
+    }
+
+    /// Bytes of the whole header, the per-level lengths included, of a texture of `width` by
+    /// `height`: what [`Self::parse`] needs.
+    pub fn header_len(width: u32, height: u32) -> usize {
+        HEADER_LEN + 4 * mip_level_count(width, height) as usize
+    }
+
+    /// Reads the header: the first [`Self::FIXED_LEN`] bytes for the size, then up to
+    /// [`Self::header_len`] for the levels. Refuses what [`CookedTexture::from_bytes`] refuses of a
+    /// header, but cannot check the file's total length (the caller does, against the size on disk).
+    pub fn parse(header: &[u8]) -> Result<Self, String> {
+        let word = |at: usize| -> Result<u32, String> {
+            header
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")))
+                .ok_or_else(|| "cooked texture header is truncated".to_string())
+        };
+        if header.get(..4) != Some(&MAGIC) {
+            return Err("not a cooked texture".into());
+        }
+        let format = CookFormat::from_code(word(4)?).ok_or_else(|| "cooked texture has an unknown format".to_string())?;
+        let usage = TextureUse::from_code(word(8)?).ok_or_else(|| "cooked texture has an unknown use".to_string())?;
+        let (width, height, count) = (word(12)?, word(16)?, word(20)?);
+        if width == 0 || height == 0 || count != mip_level_count(width, height) {
+            return Err("cooked texture has an impossible size".into());
+        }
+        let mut offset = (HEADER_LEN + 4 * count as usize) as u64;
+        let mut levels = Vec::with_capacity(count as usize);
+        for level in 0..count {
+            let length = word(HEADER_LEN + 4 * level as usize)? as usize;
+            let (lw, lh) = level_extent(width, height, level);
+            if length != level_bytes(format, lw, lh) {
+                return Err(format!("cooked texture level {level} has the wrong length"));
+            }
+            levels.push(offset..offset + length as u64);
+            offset += length as u64;
+        }
+        Ok(Self { format, usage, width, height, levels })
+    }
+
+    /// Bytes the whole container takes.
+    pub fn total_len(&self) -> u64 {
+        self.levels.last().map_or(0, |level| level.end)
+    }
+}
+
+impl CookedTexture {
+    /// This texture's [`CookedLayout`] (what [`CookedLayout::parse`] gives of its container).
+    pub fn layout(&self) -> CookedLayout {
+        let data_start = (HEADER_LEN + 4 * self.levels.len()) as u64;
+        CookedLayout {
+            format: self.format,
+            usage: self.usage,
+            width: self.width,
+            height: self.height,
+            levels: self.levels.iter().map(|range| data_start + range.start as u64..data_start + range.end as u64).collect(),
+        }
+    }
+}
+
 /// `rgba` (`width` x `height`) padded to a multiple of 4 in both directions by
 /// repeating its last row and column, so a partial block encodes cleanly.
 fn pad_to_blocks(rgba: &[u8], width: u32, height: u32) -> (u32, u32, Vec<u8>) {

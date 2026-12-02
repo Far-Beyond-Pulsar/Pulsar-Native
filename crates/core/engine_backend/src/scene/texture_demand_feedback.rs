@@ -89,12 +89,36 @@ pub fn decode_demand(words: &[u32], encoding: DemandEncoding, out: &mut Vec<Dema
     }
 }
 
+/// The tile request bitmap a demand buffer carries after its id words ([module docs](self)): where it starts and
+/// how much of it is in use.
+///
+/// A texture pool's page-table words are numbered from 0, so the part of the bitmap a pool can have set is its
+/// prefix up to the highest block it handed out: only that is copied and reset each measured frame, so the
+/// cost follows the tiled textures there are, not the table's largest size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileRegion {
+    /// Byte offset of the bitmap in the demand buffer (the id words are before it).
+    pub offset: u64,
+    /// Words of the bitmap to copy and reset (a prefix; at most the bitmap's size).
+    pub words: u32,
+}
+
 /// The host half of one demand buffer ([module docs](self)). One per buffer;
 /// a renderer owns one.
 pub struct TextureDemandFeedback {
     label: &'static str,
     encoding: DemandEncoding,
     ring: ReadbackRing,
+    /// The tile request bitmap's copies, a ring of the same depth (made on the first measured frame that has a
+    /// region; the id words and the bitmap are separate because the bitmap is a prefix far from the id words).
+    tile_ring: Option<ReadbackRing>,
+    /// The requested table words of the newest finished copy, reused.
+    tile_words: Vec<u32>,
+    /// The bitmap words of that copy, reused.
+    tile_scratch: Vec<u32>,
+    /// The most bitmap words ever reset: a block a pool freed and gave again may have bits set from before,
+    /// so a reset covers every word a pool has ever used.
+    tile_reset_words: u32,
     /// The copies the ring holds ([`DEMAND_RING`] by default).
     ring_depth: usize,
     /// The buffer's initial value (every word `unseen`), the source of the
@@ -121,6 +145,10 @@ impl TextureDemandFeedback {
             encoding,
             ring_depth: depth,
             ring: ReadbackRing::new(label, depth),
+            tile_ring: None,
+            tile_words: Vec::new(),
+            tile_scratch: Vec::new(),
+            tile_reset_words: 0,
             reset: None,
             decoded: Vec::new(),
             scratch: Vec::new(),
@@ -141,8 +169,24 @@ impl TextureDemandFeedback {
         demand: &wgpu::Buffer,
         ids: u32,
     ) -> bool {
+        self.record_with_tiles(device, encoder, demand, ids, None)
+    }
+
+    /// [`Self::record`] for a buffer that carries a tile request bitmap after its id words (`tiles`): the id words
+    /// are the buffer before the bitmap, and the bitmap's prefix is copied into a ring of its own and reset to
+    /// all ones. A frame whose bitmap ring is full keeps accumulating the bitmap (a bit only gets set) while its
+    /// id words are read as usual.
+    pub fn record_with_tiles(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        demand: &wgpu::Buffer,
+        ids: u32,
+        tiles: Option<TileRegion>,
+    ) -> bool {
         let bytes = demand.size();
-        let ids = u64::from(ids).min(bytes / 4) as u32;
+        let id_bytes = tiles.map_or(bytes, |region| region.offset.min(bytes));
+        let ids = u64::from(ids).min(id_bytes / 4) as u32;
         if ids == 0 || !self.ring.has_free_slot() {
             return false;
         }
@@ -157,8 +201,30 @@ impl TextureDemandFeedback {
         let copied = self.ring.copy(device, encoder, demand, 4 * u64::from(ids));
         debug_assert!(copied, "a free ring slot was found above");
         // Reset after the copy: the encoder runs in order.
-        encoder.copy_buffer_to_buffer(reset, 0, demand, 0, bytes);
+        encoder.copy_buffer_to_buffer(reset, 0, demand, 0, id_bytes);
+        if let Some(region) = tiles {
+            self.record_tiles(device, encoder, demand, region);
+        }
         true
+    }
+
+    fn record_tiles(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, demand: &wgpu::Buffer, region: TileRegion) {
+        let depth = self.ring_depth;
+        let label = self.label;
+        let available = (demand.size().saturating_sub(region.offset) / 4).min(u64::from(u32::MAX)) as u32;
+        // Every word a pool has used so far, not only now: a freed block given again held bits before.
+        self.tile_reset_words = self.tile_reset_words.max(region.words.min(available));
+        let words = self.tile_reset_words;
+        let ring = self.tile_ring.get_or_insert_with(|| ReadbackRing::new(label, depth));
+        if words == 0 || !ring.has_free_slot() {
+            return;
+        }
+        let bytes = u64::from(words) * 4;
+        let copied = ring.copy_range(device, encoder, demand, region.offset, bytes);
+        debug_assert!(copied, "a free ring slot was found above");
+        if let Some(reset) = self.reset.as_ref() {
+            encoder.copy_buffer_to_buffer(reset, 0, demand, region.offset, bytes);
+        }
     }
 
     fn make_reset(&self, device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
@@ -183,6 +249,9 @@ impl TextureDemandFeedback {
     /// Starts mapping the copies recorded; call after `encoder` is submitted.
     pub fn after_submit(&mut self) {
         self.ring.after_submit();
+        if let Some(ring) = self.tile_ring.as_mut() {
+            ring.after_submit();
+        }
     }
 
     /// The newest finished copy, decoded: the entries to submit. `None` while
@@ -202,6 +271,28 @@ impl TextureDemandFeedback {
             decode_demand(scratch, encoding, decoded);
         })?;
         Some(&self.decoded)
+    }
+
+    /// The table words of the tiles the newest finished bitmap copy says were wanted, in increasing order (the
+    /// words of the texture pool's page tables: `pulsar_scenedb::gpu::tile_pool::requested_words`). `None` while
+    /// no copy has finished. The slice is valid until the next call.
+    pub fn poll_tile_requests(&mut self) -> Option<&[u32]> {
+        let ring = self.tile_ring.as_mut()?;
+        let scratch = &mut self.tile_scratch;
+        let words = &mut self.tile_words;
+        ring.read_latest(|bytes| {
+            scratch.clear();
+            scratch.extend(bytes.chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().expect("4 bytes"))));
+            pulsar_scenedb::gpu::tile_pool::requested_words(scratch, words);
+        })?;
+        Some(&self.tile_words)
+    }
+
+    /// [`Self::poll_tile_requests`], then the words handed to the tile residency
+    /// ([`helio_component::texture_tiles::submit_requests`]).
+    pub fn poll_tile_requests_and_submit(&mut self, mirror: &GpuMirrorHandle) -> Option<helio_component::texture_tiles::RequestReport> {
+        let words = self.poll_tile_requests()?;
+        Some(helio_component::texture_tiles::submit_requests(mirror, words))
     }
 
     /// [`Self::poll`], then the result handed to the residency

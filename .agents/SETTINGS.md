@@ -236,6 +236,8 @@ detected one (`texture_groups::Quality::read`). A tier detected after the settin
 device a scene binds a texture on) now also refreshes the cached `Quality`, so `auto` follows the device
 and not a Mid assumed at startup.
 
+A sixth key, `<group>_residency` (`whole`, the default, or `tiled`), is described under "Tiled residency" below.
+
 ### Texture anisotropy (`texture_sampling.anisotropy_method`, `texture_quality.<group>_anisotropy`; phase D2)
 
 One shared sampler reads every texture of the table; its anisotropy is `texture_sampling.anisotropy` (default 8). A group may ask
@@ -248,6 +250,22 @@ for its own limit, and the method says how the shared read honours it:
 
 A texture two groups claim takes the larger limit unless either inherits (the project's value is not known to the group registry,
 so inherit wins). A project with neither key reads, writes and renders exactly as before.
+
+### Tiled residency (`texture_quality.<group>_residency`, `streaming.texture_tiled_*`; phase E1)
+
+A group holds its textures whole (the default: one GPU texture each, trimmed and grown by demand) or tiled (128 by 128 texel
+tiles in one shared page pool, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20). On a device that cannot bind an array of
+textures every texture that can be tiled is, whatever the key says.
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_quality.<group>_residency` | `whole` | `whole`, `tiled` | `Quality::residency` -> `texture_groups::resolve_full` (`Resolved::tiled`: all claiming groups must say `tiled`) -> `texture_assets::resident_slot_at` (`texture_tiles::takes_tiled_path`); `pulsar_settings::project::residency::any_group_tiled` decides whether the shared read is built with the tiled path | under every preset (a choice of how, not a quality level). The shared read is built when the renderer is: **a key changed while the editor runs holds from the next renderer build** (a tiled texture of a program built without the path reads white, never garbage); the texture itself is held tiled when it is next bound |
+| `streaming.texture_tiled_pool_mb` | 64 | 1 to 4096 | `TileDevice::new` -> `TilePool::planned_pages` (clamped to what one atlas holds: 3 600 pages, 66 MB BC7, on a device with 8192 texel textures; 14 400 pages, 266 MB, on 16384) | when the device's pool is made (the first tiled texture) |
+| `streaming.texture_tiled_hold_ms` | 4000 | 0 to 600 000 | `TilePool::set_hold_ms`, `TileDevice::advance` (a page nobody asked for is replaceable only after it) | live |
+| `streaming.texture_tiled_min_size` | 256 | 8 to 16 384 | `texture_tiles::takes_tiled_path` (larger side; ignored on a device without binding arrays) | when a texture is next bound |
+
+A project with none of the keys has no tiled texture, a shared read with no tiled code, no pool and no page table: it renders, loads
+and costs what it did before.
 
 ### `editor.memory_explorer` (Editor Settings, page Textures View)
 

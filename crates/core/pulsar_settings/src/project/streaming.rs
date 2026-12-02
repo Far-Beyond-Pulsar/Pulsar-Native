@@ -186,6 +186,14 @@ pub mod defaults {
     /// The extrapolated finer-ward drop, in hundredths of a level, a trend must
     /// reach before it asks for anything (the hysteresis against noise).
     pub const PREDICT_HYSTERESIS_PCT: u32 = 50;
+    /// The pool of the tiled residency path (`<group>_residency` = tiled, and every texture on a
+    /// device without binding arrays), in MB of page memory. About 61 MB held the touched tiles of
+    /// the measured scene at 1080p, 104 MB at 2160p (`.agents/TEXTURE_STREAMING_NEXT_PLAN.md`, 6.6).
+    pub const TILED_POOL_MB: u64 = 64;
+    /// How long a tile page nobody asked for stays resident (the hysteresis against thrash).
+    pub const TILED_HOLD_MS: u64 = 4_000;
+    /// Smallest side, in texels, a texture needs for a group's tiled opt-in to apply (two tiles).
+    pub const TILED_MIN_SIZE: u32 = 256;
 }
 
 /// Which predicted demand a project asks for (`streaming.texture_demand_prediction`).
@@ -236,6 +244,9 @@ pub mod keys {
     pub const PREDICT_LEAD_MS: &str = "texture_demand_predict_lead_ms";
     pub const PREDICT_MAX_LEVELS: &str = "texture_demand_predict_max_levels";
     pub const PREDICT_HYSTERESIS_PCT: &str = "texture_demand_predict_hysteresis_pct";
+    pub const TILED_POOL_MB: &str = "texture_tiled_pool_mb";
+    pub const TILED_HOLD_MS: &str = "texture_tiled_hold_ms";
+    pub const TILED_MIN_SIZE: &str = "texture_tiled_min_size";
     pub const TEXTURE_VRAM_BUDGET_MB: &str = "texture_vram_budget_mb";
     pub const ASSET_BIND_BUDGET_MS: &str = "asset_bind_budget_ms";
     pub const ASSET_BIND_MAX_PER_FRAME: &str = "asset_bind_max_per_frame";
@@ -286,6 +297,9 @@ pub mod ranges {
     pub const PREDICT_LEAD_MS: (i64, i64) = (100, 4_000);
     pub const PREDICT_MAX_LEVELS: (i64, i64) = (0, 4);
     pub const PREDICT_HYSTERESIS_PCT: (i64, i64) = (0, 400);
+    pub const TILED_POOL_MB: (i64, i64) = (1, 4_096);
+    pub const TILED_HOLD_MS: (i64, i64) = (0, 600_000);
+    pub const TILED_MIN_SIZE: (i64, i64) = (8, 16_384);
 }
 
 /// The values of the texture streaming settings, typed. Read once from the
@@ -327,6 +341,12 @@ pub struct StreamingPolicy {
     pub predict_lead_ms: u64,
     pub predict_max_levels: u32,
     pub predict_hysteresis_pct: u32,
+    /// Page memory of the tiled residency pool, in MB (`texture_tiled_pool_mb`).
+    pub tiled_pool_mb: u64,
+    /// How long an unrequested tile page stays resident, in ms.
+    pub tiled_hold_ms: u64,
+    /// Smallest side a texture needs for a group's tiled opt-in to apply.
+    pub tiled_min_size: u32,
 }
 
 impl Default for StreamingPolicy {
@@ -358,6 +378,9 @@ impl Default for StreamingPolicy {
             predict_lead_ms: PREDICT_LEAD_MS,
             predict_max_levels: PREDICT_MAX_LEVELS,
             predict_hysteresis_pct: PREDICT_HYSTERESIS_PCT,
+            tiled_pool_mb: TILED_POOL_MB,
+            tiled_hold_ms: TILED_HOLD_MS,
+            tiled_min_size: TILED_MIN_SIZE,
         }
     }
 }
@@ -492,6 +515,9 @@ impl StreamingPolicy {
                 i64::from(d::PREDICT_HYSTERESIS_PCT),
                 r::PREDICT_HYSTERESIS_PCT,
             ) as u32,
+            tiled_pool_mb: int(keys::TILED_POOL_MB, d::TILED_POOL_MB as i64, r::TILED_POOL_MB) as u64,
+            tiled_hold_ms: int(keys::TILED_HOLD_MS, d::TILED_HOLD_MS as i64, r::TILED_HOLD_MS) as u64,
+            tiled_min_size: int(keys::TILED_MIN_SIZE, i64::from(d::TILED_MIN_SIZE), r::TILED_MIN_SIZE) as u32,
         }
     }
 }
@@ -545,6 +571,7 @@ fn texture_policy_settings(schema: NamespaceSchema) -> NamespaceSchema {
     const EVICTION: &str = "Texture Eviction";
     const SLOTS: &str = "Texture Slots";
     const ADVANCED: &str = "Texture Advanced";
+    const TILED: &str = "Tiled Textures";
     let demand_on = needs(keys::DEMAND_ENABLED);
     let evict_on = needs(keys::EVICT_UNSEEN);
     // The trend knobs are used by every mode but `off` (the two view modes
@@ -781,6 +808,39 @@ fn texture_policy_settings(schema: NamespaceSchema) -> NamespaceSchema {
             ),
         )
         .setting(
+            keys::TILED_POOL_MB,
+            number(
+                "Video memory of the page pool the tiled residency path holds texture tiles in, in MB: 128 by 128 texel BC7 tiles with a 4 texel border (18.5 KB a page), one pool for every tiled texture of the device. The pool is one texture: it holds at most what the device's largest 2D texture holds (about 66 MB on a baseline device, 266 MB on most desktops). A scene whose visible tiles do not fit shows the coarser tiles it has until room is found. Applies when the pool is created (the first tiled texture)",
+                d::TILED_POOL_MB as i64,
+                "Tiled Page Pool (MB)",
+                TILED,
+                r::TILED_POOL_MB,
+                16.0,
+            ),
+        )
+        .setting(
+            keys::TILED_HOLD_MS,
+            number(
+                "How long a tile page nobody asked for stays in the pool before it may be replaced, in ms (hysteresis against a camera that looks back and forth)",
+                d::TILED_HOLD_MS as i64,
+                "Tiled Page Hold (ms)",
+                TILED,
+                r::TILED_HOLD_MS,
+                250.0,
+            ),
+        )
+        .setting(
+            keys::TILED_MIN_SIZE,
+            number(
+                "Smallest side, in texels, a texture needs for a texture group's Residency = Tiled to apply (a smaller texture stays whole). Ignored on a device without binding arrays, where every texture a tile can hold is tiled",
+                i64::from(d::TILED_MIN_SIZE),
+                "Tiled Minimum Texture Size",
+                TILED,
+                r::TILED_MIN_SIZE,
+                64.0,
+            ),
+        )
+        .setting(
             keys::OVERRIDES_MAX_KB,
             number(
                 "Largest per-texture overrides file (.pulsar/texture_groups.json) read, in KB; a bigger one is ignored with a warning and the last good copy stays",
@@ -870,6 +930,9 @@ mod tests {
             (keys::PREDICT_LEAD_MS, 1_500_i64.into(), |p| p.predict_lead_ms),
             (keys::PREDICT_MAX_LEVELS, 3_i64.into(), |p| u64::from(p.predict_max_levels)),
             (keys::PREDICT_HYSTERESIS_PCT, 120_i64.into(), |p| u64::from(p.predict_hysteresis_pct)),
+            (keys::TILED_POOL_MB, 128_i64.into(), |p| p.tiled_pool_mb),
+            (keys::TILED_HOLD_MS, 9_000_i64.into(), |p| p.tiled_hold_ms),
+            (keys::TILED_MIN_SIZE, 512_i64.into(), |p| u64::from(p.tiled_min_size)),
         ]
     }
 
@@ -933,6 +996,11 @@ mod tests {
             ),
             (DemandPrediction::Off, 500, 2, 50),
             "prediction is off: a project with none of the keys asks for what was measured"
+        );
+        assert_eq!(
+            (policy.tiled_pool_mb, policy.tiled_hold_ms, policy.tiled_min_size),
+            (64, 4_000, 256),
+            "the tiled path's numbers: the pool is the measured 1080p working set"
         );
         // And a database with nothing registered is the same.
         let bare: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
@@ -1028,6 +1096,9 @@ mod tests {
             (keys::PREDICT_LEAD_MS, ranges::PREDICT_LEAD_MS),
             (keys::PREDICT_MAX_LEVELS, ranges::PREDICT_MAX_LEVELS),
             (keys::PREDICT_HYSTERESIS_PCT, ranges::PREDICT_HYSTERESIS_PCT),
+            (keys::TILED_POOL_MB, ranges::TILED_POOL_MB),
+            (keys::TILED_HOLD_MS, ranges::TILED_HOLD_MS),
+            (keys::TILED_MIN_SIZE, ranges::TILED_MIN_SIZE),
             (keys::TEXTURE_VRAM_BUDGET_MB, ranges::TEXTURE_VRAM_BUDGET_MB),
             (keys::ASSET_BIND_BUDGET_MS, ranges::ASSET_BIND_BUDGET_MS),
             (keys::ASSET_BIND_MAX_PER_FRAME, ranges::ASSET_BIND_MAX_PER_FRAME),

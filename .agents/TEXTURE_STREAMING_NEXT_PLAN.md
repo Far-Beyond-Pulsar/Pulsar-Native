@@ -1035,3 +1035,153 @@ Nothing is committed. SceneDB is untouched (`set_sampler`, the entry's class bit
   stale claim that the switch was the D2 mechanism (candidate 4 stays as the reference), `SamplerSettings`' private `Filter` enum (now
   `helio_mats::sampling::Filter`).
 - **Verified.** The gates above; not verified: the list under "Not run".
+
+## 20. As built: phase E1 (tiled residency: page pool, tables, sampling path, opt-in; 2026-12-02; SceneDB ABI 10 to 11)
+
+Repositories: Pulsar-Native (`helio_component`, `pulsar_settings`, docs), `plugins/vendor/materials` (`api`, tests), `crates/external/scenedb`
+(`scenedb_api`, `scenedb_impl`). Nothing is committed. E2 (tile feedback from the shading frames) is next; in E1 tile requests come through
+`TileDevice::request_tiles` and the tests.
+
+### What it is
+
+- **Opt-in.** `texture_quality.<group>_residency` (`whole` default, `tiled`) per group, under every preset, with the `_anisotropy` pattern
+  (`texture_groups::Quality::residency`, `Resolved::tiled`; a texture two groups claim is tiled only if all say so). Names and the one
+  predicate live in `pulsar_settings::project::residency` (`tiled_read_needed(binding_arrays, cfg)`), read by the loader and by the
+  shader's lowering, so they cannot disagree. Three more keys, all with readers and tests (`streaming.rs`): `texture_tiled_pool_mb` (64),
+  `texture_tiled_hold_ms` (4000), `texture_tiled_min_size` (256). **A device without binding arrays tiles every texture that can be**:
+  `texture_assets::resident_slot_at` calls `texture_tiles::takes_tiled_path(features, requested, size, min_size)`, which is
+  `!helio_core::texture_table_uses_binding_arrays(features) || (requested && larger side >= min_size)` for a texture whose sides are powers
+  of two (4 or more) in an aspect of at most 16 to 1; the same function as the probe the table's binding mode uses.
+- **SceneDB entry.** `MODE_TILED` existed. A tiled id is made by the new store verb `TextureStore::register_tiled(pool, table, base_units)`: no
+  texture and no physical slot of its own; its entry's `physical` is the slot of the page pool and its word 1 is the physical slot of the
+  page-table texture (bits 20..32) and the base of the texture's block in it (bits 0..20, units of 4 words). `texture_entry::pack_tiled_word`.
+  A hundred tiled ids cost zero slots (`gpu_tile_pool.rs`). This and `derived_ranges` (below) are the ABI bump, 10 to 11.
+- **Page pool and tables (SceneDB, `gpu/tile_pool.rs`).** `TilePool`: one atlas texture of 136 by 136 texel pages (128 and a 4 texel border; BC7
+  18 496 bytes, RGBA8 73 984 on a device without BC), sized by the budget within the device's largest 2D texture (3 600 pages on 8192,
+  14 400 on 16384), and one page-table texture (`Rgba8Unorm`, a word a texel, 2048 wide, doubling from 8 rows to 2048 = 4 M words,
+  replaced when it grows). `PageAllocator` (free list and an LRU of ready, unpinned pages; a page is replaceable only once unrequested for the
+  hold time and never while being written), `TableBlocks` (first fit, merged on free), `TileLayout` (levels, tile grids, the table block's
+  layout, `resolve` = the fallback walk). Both textures are ordinary table textures: registered in each store they take two physical slots,
+  whatever the number of tiled textures. A page's entry points at it only after its texels are written (`advance`: pages under the upload
+  budget, then the table's dirty spans); a replaced tile's entry is cleared first.
+- **What is in a texture's block.** Header (log2 sizes, last level, own levels, sRGB), the micro page's entry, per own level the start of its
+  grid, the grids. Levels of 64 texels or less (down to 4 by 4) live in **one micro page**, each level in a bordered rectangle; it is pinned
+  and is the walk's floor, so a texture is white only until that one page is written and never while its tiles stream. A level of 128 or
+  less is one tile. Pages are the cooked blocks copied with the border wrapped (the sampler repeats): no re-encode.
+- **Reading tiles (`texture_tiles.rs`, `cooked_texture.rs`, SceneDB `derived.rs`).** `CookedLayout` parses the PTX2 header;
+  `pulsar_scenedb::derived_ranges` reads byte ranges of the derived-cache file (new boundary function `read_cached_ranges`); `DerivedSource`
+  reads a tile's block rows (34 rows of at most two runs for BC7) and re-cooks the file when it is gone; `MemorySource` for no cache folder.
+  A 512x1024 BC7 tile read 18 496 bytes of a 0.7 MB file (`tile_source.rs`).
+- **Policy.** `TileDevice` (one per device, `texture_tiles::device_for`): `register` (block, micro page pinned, handle in the store),
+  `request_tiles(texture, &[(mip, tile)], now)` notes wanted tiles (resident ones are refreshed), `advance` (once a frame, from
+  `texture_assets::reconcile_detail`, under `streaming.texture_upload_budget_*`) reads coarser levels first, hands pages to the pool, writes
+  within the budget, flushes the table, syncs a grown table texture into the stores, frees textures no store holds. Hysteresis: the pool's
+  hold time and a request's patience of four holds. A pool with no replaceable page refuses (the tile stays wanted).
+- **Sampling (`plugins/vendor/materials/api/shaders/scene_texture_tiled.wgsl`, the hooks in `scene_texture_table.wgsl`).** The shared read's
+  functions branch on `scene_tiled_is(entry)`. The layout's numbers are generated from SceneDB (`tile_pool::wgsl_constants`). Level from the
+  footprint (the footprint's ratio is limited to 4 to 1 by widening its minor axis: **the 4 texel border bounds anisotropy at 4x**, 8x would
+  need all of it), two levels read through the table's own sampler and blended (trilinear), `walk up` to the coarsest resident parent, the
+  micro page last; sRGB applied after the filter (the atlas is linear). Page table words are read with `textureLoad` of the table texture:
+  the expanded path lowers `scene_texture_slot_load` to a `switch` like the three other table statements.
+- **Compiled in only where needed.** The tiled path is **not** in a program that does not need it. `lower_scene_texture_table` replaces the
+  hook block (`// <scene_tiled_hooks>`, stubs whose branches fold away) with the tiled text only where `tiled_read_needed` (expanded mode,
+  or a texture group is tiled in the project's settings); `_sampled` explicit variants have it in only on the expanded device,
+  `lower_scene_texture_table_with(sampling, tiled, src)` says it. A program without it reads a tiled entry as no texture (white): the entry
+  is not bound unless `SCENE_TILED_COMPILED`. Why: see the measurement below.
+- **Not in the whole-level registry.** A tiled texture is not in `BoundRegistry`: nothing trims, grows, evicts or revives it; its demand notes
+  return early (E2 replaces that note with tile requests). The loader skips the coarse first version of a texture whose groups say tiled.
+
+### Measured (RTX 4090, Vulkan, release; all numbers from the tests named)
+
+- **Tiled against whole** (`materials/tests/texture_tiled.rs`, 1024 x 1024 BC7, both binding modes, identical): isotropic reads are the **exact
+  trilinear read** of the whole texture (two whole levels read at integer levels, blended linearly) to **0.00000** at every level 0 to 7
+  (limit one 8-bit step, 0.004). The hardware's own fractional-level read is not that blend (the driver sharpens it): tiled differs from it by
+  0.02 (lod 0.4), 0.059 (1.5), 0.041 (2.25), 0.063 (3.8), **0.241 (5.5)** on this high contrast test texture, 0 at integer levels (limit 0.30).
+  Colour (sRGB after the filter): 0.00375 inside a level (one 8-bit step), **0.080 where two coarse levels blend** (5.5), 0.018 at 3.8 (limits
+  0.01 and 0.10). Anisotropic footprints, 4 to 1 and 8 to 1, three angles: 0.051 of the whole read's 8x (limit 0.15; the tiled read's ratio
+  is bounded at 4).
+- **Missing tile and arrival.** With only the micro page resident a level 0 read equals the whole read of level 4 (the parent) to 0.00000
+  and differs from the sharp one by 0.353 (so it is the blur, not garbage); after the tile is requested and `advance` ran it equals the whole
+  level 0 to 0.00000.
+- **A pool far smaller than the texture.** 4096 x 4096 (1 365 tiles) in a 56 page pool: 6 rounds of requests for 168 tiles each, 41 pages
+  replaced, every read finite and in range, a resident tile reads exactly the whole level.
+- **Three hundred textures on a device with 16 sampled textures** (11 table slots, expanded): all 300 register, their tails are written in 22
+  frames at 256 KB a frame, the store holds **2 slots** (atlas and page table), and every texture reads its own colour to 0.00000 at three
+  levels; 300 distinct colours.
+- **The default (whole) path is the plain texture read:** the shared read of a whole texture equals the primitive sample bit for bit by explicit
+  gradients over every level read, and by implicit derivatives in a fragment (64 x 64, four uv scales) byte for byte, both modes.
+- **Cost on the default path** (`texture_table_read_bench.rs`, 1080p, 4 table textures a pixel, mean of 8 round medians of 12 frames, same
+  session, the pre-E1 snippet built from git against this one): the shared read over the open-coded read: 12 layers all shaded 9.59 percent
+  before, **10.76 after (+1.2 points, 0.0019 ms)**; the engine's shape (prepass, one layer shaded) 4.39 before, 4.84 after (+0.45); one
+  layer 2.15 before, 4.10 after (one timestamp tick, 0.001 ms). Gate "a few percent": met. **With the tiled path compiled in** (a project that
+  opts in, or the expanded device) the same reads cost +40 percent over open-coded on the 12 layer pass (the first run, before the gate;
+  +37.8 on the one-layer pass): the code of the tiled read in each of the four inlined reads costs registers even where not taken (with
+  the bodies stubbed the branches cost +12.5, so about 27 points are code size). That is why the path is compiled in only where needed.
+  Not measured: the per-sample cost of reading a tiled texture (three table loads, up to eight when walking, two atlas samples).
+
+### Trade-offs needing confirmation
+
+1. **The pool and the page table take two physical slots of the table, not one binding.** The tiled read needed no new binding (every drawer's
+   layout is unchanged, the 25 binding layouts are what they were) because both resources ride the existing binding array as ordinary textures;
+   the cost is two of the table's slots, which on a 16 sampled-texture device is 9 left of 11 for textures that are not tiled. A dedicated
+   binding would be one binding and needs every kind's drawer layout changed (outside E1's files).
+2. **SceneDB ABI 10 to 11** (`register_tiled`, `read_cached_ranges`): every plugin DLL built against 10 is refused at load and is rebuilt
+   (`cargo run -p plugin_builder`); the three SceneDB pins move together.
+3. **sRGB after the filter.** One atlas serves every texture, so it is a linear format and the curve is applied after filtering: up to 0.08
+   between two coarse levels, 0.004 inside a level. The exact alternative is a second view of the atlas (sRGB) and one more binding or slot
+   per device, chosen by the header's flag.
+4. **Anisotropy of tiled textures is bounded at 4x** (the border; N4 (a), as defaulted). The group's own limit above 4 is lowered.
+5. **The tiled read is built into a program only where needed, so flipping a residency key applies at the next renderer build.** The project's
+   keys are read when the pipelines are made; a tiled entry read by a program built without the path reads white, never garbage. Alternatives:
+   register `texture_quality` as a renderer owner (`RendererOwnerRegistration`: rebuilds the renderer on every Texture Quality edit), or
+   always build it in (+30 points on every read of every project).
+6. **A texture whose sides are not powers of two, whose aspect is over 16 to 1, or under 4 texels stays whole**, also on a device without
+   binding arrays, where it stays under the 11 slot limit. Levels under 4 by 4 are not stored (a block is the unit): the coarsest tiled level
+   is 4 by 4, not 1 by 1.
+7. **One pool per device, one atlas texture** (no multi-atlas): the pool holds at most what the device's largest 2D texture holds (66 MB BC7 on
+   8192, 266 MB on 16384) whatever `texture_tiled_pool_mb` says.
+8. **Tile reads happen on the thread that calls `advance`** (the frame's pump), bounded by the upload time budget (at least one tile a call);
+   a loader-thread prefetch is E2's.
+
+## 21. As built: phase E2 (tile feedback from the shading frames; 2026-12-02)
+
+Repositories: Pulsar-Native (`engine_backend`, `helio_component`, docs), `plugins/vendor/materials` (`api`, root crate, tests),
+`crates/external/scenedb` (`tile_pool.rs`), `plugins/vendor/decals` (E1's test fix only). Nothing is committed. No SceneDB ABI change
+beyond E1's 11 (the new `tile_pool` items are api-side).
+
+### What it is
+
+- **Who asks.** The same recording programs that measure whole-level demand (the kinds' low resolution feedback passes behind the depth
+  guard, and the compute stages): `texture_demand_note` now, for a tiled entry, calls `scene_tiled_note_tiles`
+  (`scene_texture_tiled.wgsl`) with the pass's footprint scaled by `TEXTURE_DEMAND_FOOTPRINT`. It uses the read's own footprint
+  function (`scene_tiled_footprint`), so a tile is requested at the level it is read at: the two levels of the trilinear pair, at the
+  tiles the sample's footprint box reaches (up to 4 per level, wrapped). Levels in the micro page ask for nothing.
+  `scene_texture_sample_level` asks too; the level-only note `scene_texture_note_level` (the voxel terrain's demand entry) has no uv and
+  does not (E2-2).
+- **What is written.** One bit per page-table word, in a bitmap appended to the existing demand buffer (`TILE_REQUEST_WORDS`, 131 072
+  words, 512 KB), **only where the tiled path is compiled in** (`helio_mats::demand_tile_words`, the same predicate as the lowering): no
+  new binding, no layout changed. A bit is clear where wanted (`atomicAnd`), so the buffer's one reset value (all ones) serves.
+  Programs without the path see a bitmap of 0 words and an unchanged id guard. Stripped (shading) programs record nothing, as before.
+- **Readback.** `TextureDemandFeedback::record_with_tiles` copies and resets only the prefix the device's pool has ever used
+  (`TilePool::table_words_high_water`), into its own `ReadbackRing` (`ReadbackRing::copy_range`). `poll_tile_requests` decodes
+  (`tile_pool::requested_words`).
+- **Requests.** The materials' host derivation hands the words to `texture_tiles::submit_requests`; `TileDevice::request_words` finds
+  the texture by block base and the tile by `TileLayout::locate`, then does what `request_tiles` does: resident pages are refreshed,
+  others are wanted. E1's hysteresis (page hold time, request patience, LRU) is unchanged and now fed by the frames.
+
+### Measured and run
+
+See the E2 report. `materials/tests/texture_tiled.rs` gained three GPU tests in both binding modes: the exact set of tiles named for a
+footprint inside a tile and over an edge; a closed loop from a blurry read through feedback, `request_words` and `advance` to the sharp
+read (0.3373 to 0.00000); and the host ring copying the bitmap and resetting it.
+
+### Trade-offs needing confirmation
+
+1. **The request bitmap rides the demand buffer** (512 KB per renderer where the tiled path is compiled in, nothing otherwise).
+   Alternatives: a binding of its own (every kind's drawer layout changes); a region sized to the table and a base in a uniform
+   (smaller, one more thing to keep in step with table growth); a compaction pass writing a request list.
+
+### Not done
+
+The Texture Quality / Memory Explorer readouts of tile requests; a loader thread for tile reads (E1's trade-off 8, unchanged); a
+rendered real frame with a tiled group (`plugins/installed/tests/texture_feedback_end_to_end.rs`); the default-path benchmark.

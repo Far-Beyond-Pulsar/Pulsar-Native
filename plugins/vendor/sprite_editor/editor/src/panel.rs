@@ -1,0 +1,1151 @@
+//! The editor entity: owns the document and the view, turns pointer and key
+//! input into document calls, mirrors the document's history into the host's
+//! undo service, and lays the editor out.
+
+use crate::{
+    gpu::Surfaces,
+    dock::{self, Kind, ResetLayout, ShowCanvas, ShowColor, ShowLayers, ShowPreview, ShowSlices, ShowSprite, ShowTags, ShowTimeline, ShowTool, ShowTools},
+    timeline::Playback,
+    widgets::{self, bytes, chip, color, icon_button, Cx},
+};
+use gpui::*;
+use plugin_editor_api::{
+    undo::lock, DocumentId, EditorMenu, EditorMenuStrip, History, Redo, SharedHistory, Undo, UndoEntry,
+    UndoService,
+};
+use sprite_format::{
+    document::{Document, HistoryEvent, Tool},
+    raster::Pt,
+    view::{View, ViewOptions},
+};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use ui::{
+    color_picker::{ColorPickerEvent, ColorPickerState},
+    dock::{Panel, PanelEvent},
+    h_flex,
+    input::{InputEvent, InputState},
+    v_flex, ActiveTheme as _, IconName,
+};
+
+actions!(
+    sprite_editor,
+    [
+        Save,
+        ExportAll,
+        ImportBeside,
+        CutPixels,
+        CopyPixels,
+        PastePixels,
+        DeletePixels,
+        SelectAll,
+        Deselect,
+        InvertSelection,
+        GrowSelection,
+        ShrinkSelection,
+        FillSelection,
+        TrimCanvas,
+        RotateCw,
+        RotateCcw,
+        FlipCanvasH,
+        FlipCanvasV,
+        CropToSelection,
+        FitView,
+        NewLayer,
+        DuplicateLayer,
+        DeleteLayer,
+        MergeDown,
+        NewFrame,
+        DuplicateFrame,
+        DeleteFrame,
+        ReverseFrames,
+        InvertColors,
+        Grayscale,
+        OutlineLayer,
+        TogglePlay,
+    ]
+);
+
+/// What the host's Edit menu sees of one undo step.
+struct Marker(String);
+
+impl UndoEntry for Marker {
+    fn label(&self) -> String {
+        self.0.clone()
+    }
+}
+
+/// The text fields, so one handler can tell which committed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Field {
+    LayerName,
+    FrameMs,
+    TagName,
+    SliceName,
+    CanvasW,
+    CanvasH,
+    ScaleW,
+    ScaleH,
+    GridW,
+    GridH,
+}
+
+pub struct Inputs {
+    pub layer_name: Entity<InputState>,
+    pub frame_ms: Entity<InputState>,
+    pub tag_name: Entity<InputState>,
+    pub slice_name: Entity<InputState>,
+    pub canvas_w: Entity<InputState>,
+    pub canvas_h: Entity<InputState>,
+    pub scale_w: Entity<InputState>,
+    pub scale_h: Entity<InputState>,
+    pub grid_w: Entity<InputState>,
+    pub grid_h: Entity<InputState>,
+}
+
+
+pub struct SpriteEditor {
+    pub focus: FocusHandle,
+    pub doc: Document,
+    pub view: View,
+    pub opts: ViewOptions,
+    host: SharedHistory<Marker>,
+    pub(crate) workspace: Option<Entity<ui::workspace::Workspace>>,
+    pub playback: Playback,
+    pub inputs: Inputs,
+    pub fg_picker: Entity<ColorPickerState>,
+    pub bg_picker: Entity<ColorPickerState>,
+    /// Which tag, slice and canvas-resize anchor the side panels have selected.
+    pub sel_tag: Option<usize>,
+    pub sel_slice: Option<usize>,
+    pub anchor: sprite_format::edit::Anchor,
+    /// The animation preview's scale (whole numbers).
+    pub preview_zoom: u32,
+    // The canvas element's place in the window, learned while painting.
+    pub(crate) canvas_origin: Rc<Cell<[f32; 2]>>,
+    pub(crate) canvas_size: Rc<Cell<[f32; 2]>>,
+    pub(crate) fitted: bool,
+    pub(crate) pan_from: Option<([f32; 2], [f32; 2])>,
+    space_held: bool,
+    pub(crate) hover: Option<Pt>,
+    /// The tool to return to after a temporary eyedropper (alt held).
+    pub status_time: Option<std::time::Instant>,
+    /// The surfaces the canvas, timeline, palette and preview are drawn into.
+    pub gpu: Surfaces,
+    /// The timeline's scroll, zoom and pointer state.
+    pub tl: crate::timeline::TimelineUi,
+    /// The palette surface's place and hover.
+    pub pal: crate::palette::PaletteUi,
+    pub(crate) layout_task: Option<Task<()>>,
+    _subs: Vec<Subscription>,
+}
+
+impl SpriteEditor {
+    pub fn new(doc: Document, undo: UndoService, window: &mut Window, cx: &mut Cx) -> Self {
+        let host: SharedHistory<Marker> = Arc::new(Mutex::new(History::with_capacity(200)));
+        if let Some(path) = &doc.path {
+            undo.adopt(&DocumentId::for_path(path), &host);
+        }
+        let mut subs = Vec::new();
+
+        let make = |window: &mut Window, cx: &mut Cx, field: Field, placeholder: &str, subs: &mut Vec<Subscription>| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_owned()));
+            subs.push(cx.subscribe_in(&input, window, move |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.commit_field(field, window, cx);
+                }
+            }));
+            input
+        };
+        let inputs = Inputs {
+            layer_name: make(window, cx, Field::LayerName, "Layer name", &mut subs),
+            frame_ms: make(window, cx, Field::FrameMs, "ms", &mut subs),
+            tag_name: make(window, cx, Field::TagName, "Tag name", &mut subs),
+            slice_name: make(window, cx, Field::SliceName, "Slice name", &mut subs),
+            canvas_w: make(window, cx, Field::CanvasW, "Width", &mut subs),
+            canvas_h: make(window, cx, Field::CanvasH, "Height", &mut subs),
+            scale_w: make(window, cx, Field::ScaleW, "Width", &mut subs),
+            scale_h: make(window, cx, Field::ScaleH, "Height", &mut subs),
+            grid_w: make(window, cx, Field::GridW, "Grid W", &mut subs),
+            grid_h: make(window, cx, Field::GridH, "Grid H", &mut subs),
+        };
+
+        let fg_picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color(doc.fg)));
+        let bg_picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color(doc.bg)));
+        subs.push(cx.subscribe(&fg_picker, |this, _, ev: &ColorPickerEvent, cx| {
+            if let ColorPickerEvent::Change(Some(c)) = ev {
+                this.doc.fg = bytes(*c);
+                this.doc.touch();
+                cx.notify();
+            }
+        }));
+        subs.push(cx.subscribe(&bg_picker, |this, _, ev: &ColorPickerEvent, cx| {
+            if let ColorPickerEvent::Change(Some(c)) = ev {
+                this.doc.bg = bytes(*c);
+                this.doc.touch();
+                cx.notify();
+            }
+        }));
+
+        let mut me = Self {
+            focus: cx.focus_handle(),
+            doc,
+            view: View::default(),
+            opts: ViewOptions::default(),
+            host,
+            workspace: None,
+            playback: Playback::default(),
+            inputs,
+            fg_picker,
+            bg_picker,
+            sel_tag: None,
+            sel_slice: None,
+            anchor: sprite_format::edit::Anchor::Centre,
+            preview_zoom: 2,
+            canvas_origin: Rc::new(Cell::new([0.0, 0.0])),
+            canvas_size: Rc::new(Cell::new([0.0, 0.0])),
+            fitted: false,
+            pan_from: None,
+            space_held: false,
+            hover: None,
+            status_time: None,
+            gpu: Surfaces::default(),
+            tl: Default::default(),
+            pal: Default::default(),
+            layout_task: None,
+            _subs: subs,
+        };
+        me.sync_inputs(window, cx);
+        me
+    }
+
+    // ── document access ─────────────────────────────────────────────────────
+
+    /// Runs a document edit, mirrors its history and redraws.
+    pub fn act(&mut self, cx: &mut Cx, f: impl FnOnce(&mut Document)) {
+        f(&mut self.doc);
+        self.after(cx);
+    }
+
+    /// Like [`Self::act`], then refreshes the text fields from the document.
+    pub fn act_w(&mut self, window: &mut Window, cx: &mut Cx, f: impl FnOnce(&mut Document)) {
+        f(&mut self.doc);
+        self.sync_inputs(window, cx);
+        self.after(cx);
+    }
+
+    /// Mirrors what the document's history did into the host's, and redraws.
+    pub fn after(&mut self, cx: &mut Cx) {
+        for ev in self.doc.take_history_events() {
+            let mut h = lock(&self.host);
+            match ev {
+                HistoryEvent::Push(label) => {
+                    h.push(Marker(label));
+                    h.seal();
+                }
+                HistoryEvent::Undo(_) => {
+                    h.undo(|_| true);
+                }
+                HistoryEvent::Redo(_) => {
+                    h.redo(|_| true);
+                }
+                HistoryEvent::Saved => h.mark_saved(),
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn undo(&mut self, window: &mut Window, cx: &mut Cx) {
+        self.act_w(window, cx, |d| d.undo());
+    }
+
+    pub fn redo(&mut self, window: &mut Window, cx: &mut Cx) {
+        self.act_w(window, cx, |d| d.redo());
+    }
+
+    pub fn save(&mut self, cx: &mut Cx) {
+        match self.doc.save_files() {
+            Ok(files) => {
+                for (path, data) in files {
+                    if let Err(e) = engine_fs::virtual_fs::write_file_atomically(&path, &data) {
+                        self.doc.status = format!("Could not write {}: {e}", path.display());
+                        self.after(cx);
+                        return;
+                    }
+                }
+                self.doc.mark_saved();
+            }
+            Err(e) => self.doc.status = e,
+        }
+        self.after(cx);
+    }
+
+    pub fn export_all(&mut self, cx: &mut Cx) {
+        let tag = self.sel_tag;
+        match self.doc.export_files(tag) {
+            Ok(files) => {
+                let mut n = 0;
+                for (path, data) in files {
+                    match engine_fs::virtual_fs::write_file_atomically(&path, &data) {
+                        Ok(()) => n += 1,
+                        Err(e) => self.doc.status = format!("Could not write {}: {e}", path.display()),
+                    }
+                }
+                if n == 3 {
+                    self.doc.status = "Exported .png, .gif and .atlas.json beside the sprite".into();
+                }
+            }
+            Err(e) => self.doc.status = e,
+        }
+        self.after(cx);
+    }
+
+    /// Replaces the sprite with `<name>.import.png` / `.gif` (a sheet is split by the grid size).
+    pub fn import_beside(&mut self, window: &mut Window, cx: &mut Cx) {
+        let Some(path) = self.doc.path.clone() else { return };
+        let try_read = |ext: &str| engine_fs::virtual_fs::read_file(&path.with_extension(format!("import.{ext}"))).ok();
+        let grid = self.doc.sprite.grid;
+        let imported = if let Some(b) = try_read("gif") {
+            sprite_format::io::import_gif(&b)
+        } else if let Some(b) = try_read("png") {
+            if grid.w > 0 && grid.h > 0 && (grid.w, grid.h) != (self.doc.sprite.width, self.doc.sprite.height) {
+                sprite_format::io::import_sheet(&b, grid.w, grid.h)
+            } else {
+                sprite_format::io::import_image(&b)
+            }
+        } else {
+            self.doc.status = format!(
+                "Put an image beside the sprite named {}",
+                path.with_extension("import.png").file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            );
+            self.after(cx);
+            return;
+        };
+        match imported {
+            Ok(s) => {
+                self.act_w(window, cx, |d| {
+                    d.structural("Import", |sp| {
+                        *sp = s;
+                        Ok(())
+                    });
+                });
+                self.fitted = false;
+            }
+            Err(e) => {
+                self.doc.status = e.to_string();
+                self.after(cx);
+            }
+        }
+    }
+
+    // ── the text fields ─────────────────────────────────────────────────────
+
+    /// Shows the document's current values in the fields.
+    pub fn sync_inputs(&mut self, window: &mut Window, cx: &mut Cx) {
+        let s = &self.doc.sprite;
+        let set = |input: &Entity<InputState>, text: String, window: &mut Window, cx: &mut Cx| {
+            input.update(cx, |i, cx| i.set_value(text, window, cx));
+        };
+        let layer = s.layers.get(self.doc.layer).map(|l| l.name.clone()).unwrap_or_default();
+        let ms = s.frames.get(self.doc.frame).map(|f| f.duration_ms.to_string()).unwrap_or_default();
+        let tag = self.sel_tag.and_then(|i| s.tags.get(i)).map(|t| t.name.clone()).unwrap_or_default();
+        let slice = self.sel_slice.and_then(|i| s.slices.get(i)).map(|t| t.name.clone()).unwrap_or_default();
+        let (w, h, g) = (s.width.to_string(), s.height.to_string(), s.grid);
+        set(&self.inputs.layer_name, layer, window, cx);
+        set(&self.inputs.frame_ms, ms, window, cx);
+        set(&self.inputs.tag_name, tag, window, cx);
+        set(&self.inputs.slice_name, slice, window, cx);
+        set(&self.inputs.canvas_w, w.clone(), window, cx);
+        set(&self.inputs.canvas_h, h.clone(), window, cx);
+        set(&self.inputs.scale_w, w, window, cx);
+        set(&self.inputs.scale_h, h, window, cx);
+        set(&self.inputs.grid_w, g.w.to_string(), window, cx);
+        set(&self.inputs.grid_h, g.h.to_string(), window, cx);
+        // The color pickers follow the colors the document changed (eyedropper, swatches).
+        let (fg, bg) = (color(self.doc.fg), color(self.doc.bg));
+        self.fg_picker.update(cx, |p, cx| {
+            if p.value() != Some(fg) {
+                p.set_value(fg, window, cx);
+            }
+        });
+        self.bg_picker.update(cx, |p, cx| {
+            if p.value() != Some(bg) {
+                p.set_value(bg, window, cx);
+            }
+        });
+    }
+
+    fn text(&self, input: &Entity<InputState>, cx: &App) -> String {
+        input.read(cx).value().trim().to_owned()
+    }
+
+    fn number(&self, input: &Entity<InputState>, cx: &App) -> Option<u32> {
+        self.text(input, cx).parse().ok()
+    }
+
+    fn commit_field(&mut self, field: Field, window: &mut Window, cx: &mut Cx) {
+        let (layer, frame) = (self.doc.layer, self.doc.frame);
+        match field {
+            Field::LayerName => {
+                let name = self.text(&self.inputs.layer_name, cx);
+                if !name.is_empty() && self.doc.sprite.layers[layer].name != name {
+                    self.act(cx, |d| {
+                        d.structural("Rename layer", |s| {
+                            s.layers[layer].name = name;
+                            Ok(())
+                        });
+                    });
+                }
+            }
+            Field::FrameMs => {
+                if let Some(ms) = self.number(&self.inputs.frame_ms, cx) {
+                    let ms = ms.clamp(10, 60_000);
+                    if self.doc.sprite.frames[frame].duration_ms != ms {
+                        self.act(cx, |d| {
+                            d.structural("Frame duration", |s| {
+                                s.frames[frame].duration_ms = ms;
+                                Ok(())
+                            });
+                        });
+                    }
+                }
+            }
+            Field::TagName => {
+                let name = self.text(&self.inputs.tag_name, cx);
+                if let (Some(i), false) = (self.sel_tag, name.is_empty()) {
+                    self.act(cx, |d| {
+                        d.structural("Rename tag", |s| {
+                            if let Some(t) = s.tags.get_mut(i) {
+                                t.name = name;
+                            }
+                            Ok(())
+                        });
+                    });
+                }
+            }
+            Field::SliceName => {
+                let name = self.text(&self.inputs.slice_name, cx);
+                if let (Some(i), false) = (self.sel_slice, name.is_empty()) {
+                    self.act(cx, |d| {
+                        d.structural("Rename slice", |s| {
+                            if let Some(t) = s.slices.get_mut(i) {
+                                t.name = name;
+                            }
+                            Ok(())
+                        });
+                    });
+                }
+            }
+            Field::GridW | Field::GridH => {
+                if let (Some(w), Some(h)) = (self.number(&self.inputs.grid_w, cx), self.number(&self.inputs.grid_h, cx)) {
+                    let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
+                    if (self.doc.sprite.grid.w, self.doc.sprite.grid.h) != (w, h) {
+                        self.act(cx, |d| {
+                            d.structural("Grid size", |s| {
+                                s.grid.w = w;
+                                s.grid.h = h;
+                                Ok(())
+                            });
+                        });
+                    }
+                }
+            }
+            // The canvas and scale fields are read when their Apply buttons are pressed.
+            Field::CanvasW | Field::CanvasH | Field::ScaleW | Field::ScaleH => {}
+        }
+        let _ = window;
+    }
+
+    /// The width and height typed into a pair of fields.
+    pub fn size_fields(&self, w: &Entity<InputState>, h: &Entity<InputState>, cx: &App) -> Option<(u32, u32)> {
+        Some((self.number(w, cx)?, self.number(h, cx)?))
+    }
+
+    // ── the canvas ──────────────────────────────────────────────────────────
+
+    pub(crate) fn device_scale(window: &Window) -> f32 {
+        window.scale_factor().max(1.0)
+    }
+
+    /// The pointer position in the viewport image's device pixels.
+    pub(crate) fn to_device(&self, p: Point<Pixels>, scale: f32) -> [f32; 2] {
+        let o = self.canvas_origin.get();
+        [(f32::from(p.x) - o[0]) * scale, (f32::from(p.y) - o[1]) * scale]
+    }
+
+
+    fn on_canvas_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Cx) {
+        window.focus(&self.focus, cx);
+        let scale = Self::device_scale(window);
+        let dev = self.to_device(ev.position, scale);
+        let panning = ev.button == MouseButton::Middle
+            || ev.button == MouseButton::Right
+            || self.space_held
+            || (ev.button == MouseButton::Left && self.doc.tool == Tool::Pan);
+        if panning {
+            self.pan_from = Some((dev, self.view.pan));
+            return;
+        }
+        if ev.button == MouseButton::Left {
+            self.playback.stop();
+            let p = self.view.to_canvas(dev);
+            self.doc.begin(p, ev.modifiers.alt);
+            self.after(cx);
+        }
+    }
+
+    fn on_canvas_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Cx) {
+        let scale = Self::device_scale(window);
+        let dev = self.to_device(ev.position, scale);
+        if let Some((from, pan0)) = self.pan_from {
+            self.view.pan = [pan0[0] + dev[0] - from[0], pan0[1] + dev[1] - from[1]];
+            cx.notify();
+            return;
+        }
+        let p = self.view.to_canvas(dev);
+        let changed = self.hover != Some(p);
+        self.hover = Some(p);
+        if ev.pressed_button == Some(MouseButton::Left) && self.doc.is_stroking() {
+            self.doc.drag(p);
+            self.after(cx);
+        } else if changed {
+            cx.notify();
+        }
+    }
+
+    fn on_canvas_up(&mut self, window: &mut Window, cx: &mut Cx) {
+        if self.pan_from.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.doc.is_stroking() {
+            self.doc.end();
+            self.sync_inputs(window, cx);
+            self.after(cx);
+        }
+    }
+
+    fn on_wheel(&mut self, ev: &ScrollWheelEvent, window: &mut Window, cx: &mut Cx) {
+        let scale = Self::device_scale(window);
+        let dev = self.to_device(ev.position, scale);
+        let dy: f32 = match ev.delta {
+            ScrollDelta::Pixels(p) => p.y.into(),
+            ScrollDelta::Lines(l) => l.y * 32.0,
+        };
+        if dy == 0.0 {
+            return;
+        }
+        if ev.modifiers.shift {
+            self.view.pan[0] += dy * scale;
+        } else {
+            self.view.step_at(dev, dy > 0.0);
+        }
+        cx.notify();
+    }
+
+    pub fn fit(&mut self, window: &Window) {
+        let size = self.canvas_size.get();
+        let scale = Self::device_scale(window);
+        if size[0] > 0.0 && size[1] > 0.0 {
+            self.view.fit(size[0] * scale, size[1] * scale, self.doc.sprite.width, self.doc.sprite.height);
+            self.fitted = true;
+        }
+    }
+
+    fn key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
+        let k = &ev.keystroke;
+        let key = k.key.as_str();
+        let command = k.modifiers.control || k.modifiers.platform;
+        if key == "space" {
+            self.space_held = true;
+            return;
+        }
+        if command {
+            match key {
+                "s" => self.save(cx),
+                "a" => self.act(cx, |d| d.select_all()),
+                "d" => self.act(cx, |d| d.deselect()),
+                "c" => self.act(cx, |d| d.copy()),
+                "x" => self.act(cx, |d| d.cut()),
+                "v" => self.act(cx, |d| d.paste()),
+                "0" => {
+                    self.fit(window);
+                    cx.notify();
+                }
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            "delete" | "backspace" => self.act(cx, |d| d.clear_selection_pixels()),
+            "[" => self.act(cx, |d| d.settings.brush_size = d.settings.brush_size.saturating_sub(1).max(1)),
+            "]" => self.act(cx, |d| d.settings.brush_size = (d.settings.brush_size + 1).min(64)),
+            "x" => self.act(cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
+            "," | "left" => self.step_frame(-1, window, cx),
+            "." | "right" => self.step_frame(1, window, cx),
+            "enter" => self.toggle_play(cx),
+            "+" | "=" => {
+                let c = self.canvas_centre(window);
+                self.view.step_at(c, true);
+                cx.notify();
+            }
+            "-" => {
+                let c = self.canvas_centre(window);
+                self.view.step_at(c, false);
+                cx.notify();
+            }
+            "escape" => self.act(cx, |d| d.deselect()),
+            other => {
+                if let Some(t) = Tool::ALL.iter().find(|t| t.key() == Some(other)) {
+                    let t = *t;
+                    self.act(cx, |d| d.tool = t);
+                }
+            }
+        }
+    }
+
+    fn canvas_centre(&self, window: &Window) -> [f32; 2] {
+        let s = Self::device_scale(window);
+        let size = self.canvas_size.get();
+        [size[0] * s / 2.0, size[1] * s / 2.0]
+    }
+
+    pub fn step_frame(&mut self, delta: isize, window: &mut Window, cx: &mut Cx) {
+        let n = self.doc.sprite.frames.len() as isize;
+        let f = (self.doc.frame as isize + delta).rem_euclid(n) as usize;
+        self.playback.stop();
+        self.act_w(window, cx, |d| {
+            d.frame = f;
+            d.touch();
+        });
+    }
+
+    pub fn toggle_play(&mut self, cx: &mut Cx) {
+        if self.playback.playing {
+            self.playback.stop();
+        } else {
+            self.playback.start(self.doc.frame);
+        }
+        cx.notify();
+    }
+
+}
+
+
+impl Panel for SpriteEditor {
+    fn panel_name(&self) -> &'static str {
+        "sprite_editor"
+    }
+
+    fn tab_name(&self, _cx: &App) -> Option<SharedString> {
+        self.doc
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| SharedString::from(n.to_string_lossy().into_owned()))
+    }
+
+    fn tab_icon(&self, _cx: &App) -> Option<IconName> {
+        Some(IconName::EditPencil)
+    }
+
+    fn tab_unsaved(&self, _cx: &App) -> bool {
+        self.doc.is_dirty()
+    }
+
+    fn panel_file_path(&self, _cx: &App) -> Option<std::path::PathBuf> {
+        self.doc.path.clone()
+    }
+
+    fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
+        let name = self
+            .doc
+            .path
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Sprite".into());
+        format!("{}{}", name, if self.doc.is_dirty() { " *" } else { "" }).into_any_element()
+    }
+}
+
+impl EventEmitter<PanelEvent> for SpriteEditor {}
+
+impl Focusable for SpriteEditor {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SpriteEditor {
+    fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        // Playback advances the shown frame; the next frame is requested while it runs.
+        if self.playback.playing {
+            if self.playback.advance(&mut self.doc, self.sel_tag) {
+                window.request_animation_frame();
+            }
+            self.doc.touch();
+            self.tl_reveal();
+        }
+        let theme = cx.theme().clone();
+
+        let edit_menu = EditorMenu::new("Edit")
+            .undo_redo("Undo", "Redo", Some(self.host.clone() as _))
+            .separator()
+            .action("Cut", CutPixels)
+            .action("Copy", CopyPixels)
+            .action("Paste", PastePixels)
+            .action("Delete", DeletePixels)
+            .separator()
+            .action("Select all", SelectAll)
+            .action("Deselect", Deselect)
+            .action("Invert selection", InvertSelection)
+            .action("Grow selection", GrowSelection)
+            .action("Shrink selection", ShrinkSelection)
+            .action("Fill selection", FillSelection);
+        let file_menu = EditorMenu::new("File")
+            .action("Save", Save)
+            .separator()
+            .action("Export png, gif and atlas", ExportAll)
+            .action("Import <name>.import.png/gif", ImportBeside);
+        let sprite_menu = EditorMenu::new("Sprite")
+            .action("Trim to content", TrimCanvas)
+            .action("Crop to selection", CropToSelection)
+            .separator()
+            .action("Rotate 90 clockwise", RotateCw)
+            .action("Rotate 90 counter-clockwise", RotateCcw)
+            .action("Flip horizontal (all frames)", FlipCanvasH)
+            .action("Flip vertical (all frames)", FlipCanvasV)
+            .separator()
+            .action("Fit to window", FitView);
+        let layer_menu = EditorMenu::new("Layer")
+            .action("New layer", NewLayer)
+            .action("Duplicate layer", DuplicateLayer)
+            .action("Delete layer", DeleteLayer)
+            .action("Merge down", MergeDown)
+            .separator()
+            .action("Invert colors", InvertColors)
+            .action("Grayscale", Grayscale)
+            .action("Outline", OutlineLayer);
+        let frame_menu = EditorMenu::new("Frame")
+            .action("New frame", NewFrame)
+            .action("Duplicate frame", DuplicateFrame)
+            .action("Delete frame", DeleteFrame)
+            .action("Reverse all frames", ReverseFrames)
+            .separator()
+            .action("Play / pause", TogglePlay);
+
+        let view_menu = EditorMenu::new("View")
+            .action("Show Tools", ShowTools)
+            .action("Show Canvas", ShowCanvas)
+            .action("Show Timeline", ShowTimeline)
+            .action("Show Tool options", ShowTool)
+            .action("Show Color", ShowColor)
+            .action("Show Layers", ShowLayers)
+            .action("Show Tags", ShowTags)
+            .action("Show Slices", ShowSlices)
+            .action("Show Sprite", ShowSprite)
+            .action("Show Preview", ShowPreview)
+            .separator()
+            .action("Reset layout", ResetLayout)
+            .separator()
+            .action("Fit to window", FitView);
+
+        let doc = &self.doc;
+        let status = format!(
+            "{}x{}   zoom {}%   {}{}{}",
+            doc.sprite.width,
+            doc.sprite.height,
+            (self.view.zoom * 100.0 / Self::device_scale(window)).round(),
+            self.hover.map(|p| format!("x {} y {}   ", p.0, p.1)).unwrap_or_default(),
+            doc.selection
+                .as_ref()
+                .and_then(|m| m.bounds())
+                .map(|b| format!("selection {}x{}   ", b[2], b[3]))
+                .unwrap_or_default(),
+            doc.status,
+        );
+
+        let top_bar = h_flex()
+            .w_full()
+            .h(px(36.0))
+            .px_2()
+            .gap_1()
+            .items_center()
+            .bg(theme.sidebar)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                EditorMenuStrip::new("sprite-editor-menus")
+                    .menu(file_menu)
+                    .menu(edit_menu)
+                    .menu(sprite_menu)
+                    .menu(layer_menu)
+                    .menu(frame_menu)
+                    .menu(view_menu)
+                    .action_context(self.focus.clone()),
+            )
+            .child(div().w(px(1.0)).h(px(20.0)).bg(theme.border))
+            .child(icon_button("save", IconName::FloppyDisk, "Save (Ctrl+S)", false, cx, |this, _, cx| this.save(cx)))
+            .child(icon_button("undo", IconName::Undo, "Undo", false, cx, |this, w, cx| this.undo(w, cx)))
+            .child(icon_button("redo", IconName::Redo, "Redo", false, cx, |this, w, cx| this.redo(w, cx)));
+
+        if self.workspace.is_none() {
+            let (workspace, sub) = dock::build_workspace(window, cx);
+            self.workspace = Some(workspace);
+            self._subs.push(sub);
+        }
+
+        v_flex()
+            .size_full()
+            .bg(theme.background)
+            .track_focus(&self.focus)
+            .key_context("SpriteEditor")
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| this.key_down(ev, window, cx)))
+            .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| {
+                if ev.keystroke.key == "space" {
+                    this.space_held = false;
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))
+            .on_action(cx.listener(|this, _: &Redo, w, cx| this.redo(w, cx)))
+            .on_action(cx.listener(|this, _: &Save, _, cx| this.save(cx)))
+            .on_action(cx.listener(|this, _: &ExportAll, _, cx| this.export_all(cx)))
+            .on_action(cx.listener(|this, _: &ImportBeside, w, cx| this.import_beside(w, cx)))
+            .on_action(cx.listener(|this, _: &CutPixels, _, cx| this.act(cx, |d| d.cut())))
+            .on_action(cx.listener(|this, _: &CopyPixels, _, cx| this.act(cx, |d| d.copy())))
+            .on_action(cx.listener(|this, _: &PastePixels, _, cx| this.act(cx, |d| d.paste())))
+            .on_action(cx.listener(|this, _: &DeletePixels, _, cx| this.act(cx, |d| d.clear_selection_pixels())))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.act(cx, |d| d.select_all())))
+            .on_action(cx.listener(|this, _: &Deselect, _, cx| this.act(cx, |d| d.deselect())))
+            .on_action(cx.listener(|this, _: &InvertSelection, _, cx| this.act(cx, |d| d.invert_selection())))
+            .on_action(cx.listener(|this, _: &GrowSelection, _, cx| this.act(cx, |d| d.grow_selection(1))))
+            .on_action(cx.listener(|this, _: &ShrinkSelection, _, cx| this.act(cx, |d| d.grow_selection(-1))))
+            .on_action(cx.listener(|this, _: &FillSelection, _, cx| this.act(cx, |d| d.fill_selection())))
+            .on_action(cx.listener(|this, _: &TrimCanvas, w, cx| {
+                this.act_w(w, cx, |d| {
+                    d.structural("Trim", sprite_format::edit::trim);
+                })
+            }))
+            .on_action(cx.listener(|this, _: &CropToSelection, w, cx| {
+                this.act_w(w, cx, |d| {
+                    if let Some(b) = d.selection.as_ref().and_then(|m| m.bounds()) {
+                        d.structural("Crop", |s| sprite_format::edit::crop(s, b));
+                        d.selection = None;
+                    }
+                })
+            }))
+            .on_action(cx.listener(|this, _: &RotateCw, w, cx| {
+                this.act_w(w, cx, |d| {
+                    d.structural("Rotate", |s| {
+                        sprite_format::edit::rotate_sprite(s, true);
+                        Ok(())
+                    });
+                });
+                this.fitted = false;
+            }))
+            .on_action(cx.listener(|this, _: &RotateCcw, w, cx| {
+                this.act_w(w, cx, |d| {
+                    d.structural("Rotate", |s| {
+                        sprite_format::edit::rotate_sprite(s, false);
+                        Ok(())
+                    });
+                });
+                this.fitted = false;
+            }))
+            .on_action(cx.listener(|this, _: &FlipCanvasH, w, cx| this.flip_all(true, w, cx)))
+            .on_action(cx.listener(|this, _: &FlipCanvasV, w, cx| this.flip_all(false, w, cx)))
+            .on_action(cx.listener(|this, _: &FitView, w, cx| {
+                this.fit(w);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &NewLayer, w, cx| this.new_layer(w, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateLayer, w, cx| this.duplicate_layer(w, cx)))
+            .on_action(cx.listener(|this, _: &DeleteLayer, w, cx| this.delete_layer(w, cx)))
+            .on_action(cx.listener(|this, _: &MergeDown, w, cx| this.merge_down(w, cx)))
+            .on_action(cx.listener(|this, _: &NewFrame, w, cx| this.new_frame(w, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateFrame, w, cx| this.duplicate_frame(w, cx)))
+            .on_action(cx.listener(|this, _: &DeleteFrame, w, cx| this.delete_frame(w, cx)))
+            .on_action(cx.listener(|this, _: &ReverseFrames, w, cx| this.reverse_frames(w, cx)))
+            .on_action(cx.listener(|this, _: &InvertColors, _, cx| {
+                this.act(cx, |d| d.adjust_cel(sprite_format::edit::Adjust::Invert))
+            }))
+            .on_action(cx.listener(|this, _: &Grayscale, _, cx| {
+                this.act(cx, |d| d.adjust_cel(sprite_format::edit::Adjust::Grayscale))
+            }))
+            .on_action(cx.listener(|this, _: &OutlineLayer, _, cx| this.act(cx, |d| d.outline_cel())))
+            .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
+            .on_action(cx.listener(|this, _: &ResetLayout, w, cx| this.reset_layout(w, cx)))
+            .on_action(cx.listener(|this, _: &ShowTools, w, cx| this.show_panel(Kind::Tools, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowCanvas, w, cx| this.show_panel(Kind::Canvas, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowTimeline, w, cx| this.show_panel(Kind::Timeline, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowTool, w, cx| this.show_panel(Kind::Tool, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowColor, w, cx| this.show_panel(Kind::Color, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowLayers, w, cx| this.show_panel(Kind::Layers, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowTags, w, cx| this.show_panel(Kind::Tags, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowSlices, w, cx| this.show_panel(Kind::Slices, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowSprite, w, cx| this.show_panel(Kind::Sprite, w, cx)))
+            .on_action(cx.listener(|this, _: &ShowPreview, w, cx| this.show_panel(Kind::Preview, w, cx)))
+            .child(top_bar)
+            .child(div().flex_1().min_h_0().w_full().child(match &self.workspace {
+                Some(w) => w.clone().into_any_element(),
+                None => div().size_full().into_any_element(),
+            }))
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(22.0))
+                    .px_2()
+                    .items_center()
+                    .bg(theme.sidebar)
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.foreground.opacity(0.7))
+                    .child(status),
+            )
+    }
+}
+
+// The panels the dock draws from the editor's state (`dock.rs` holds them).
+impl SpriteEditor {
+    /// The tool palette: it wraps to the width the dock gives it.
+    pub(crate) fn tool_column(&mut self, cx: &mut Cx) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let (fg, bg) = (color(self.doc.fg), color(self.doc.bg));
+        h_flex()
+            .id("sprite-tools-scroll")
+            .size_full()
+            .flex_wrap()
+            .content_start()
+            .gap_1()
+            .p_1()
+            .bg(theme.sidebar)
+            .overflow_y_scroll()
+            .children(Tool::ALL.iter().map(|t| {
+                let t = *t;
+                icon_button(format!("tool-{t:?}"), tool_icon(t), t.label(), self.doc.tool == t, cx, move |this, _, cx| {
+                    this.act(cx, |d| d.tool = t)
+                })
+            }))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_1()
+                    .pt_2()
+                    .items_center()
+                    .child(div().size(px(20.0)).rounded(px(4.0)).bg(fg).border_1().border_color(theme.foreground.opacity(0.6)))
+                    .child(div().size(px(20.0)).rounded(px(4.0)).bg(bg).border_1().border_color(theme.border))
+                    .child(icon_button("swap-colors", IconName::Undo, "Swap colors (X)", false, cx, |this, w, cx| {
+                        this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg))
+                    })),
+            )
+    }
+
+    /// The canvas with its pointer handling, and the view options floating over it.
+    pub(crate) fn canvas_panel(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        let canvas = self.canvas_element(window, cx);
+        let theme = cx.theme().clone();
+        let (pixel, grid, tile, onion) = (self.opts.pixel_grid, self.opts.user_grid, self.opts.tile_preview, self.opts.onion.enabled);
+        let view_bar = h_flex()
+            .absolute()
+            .top_2()
+            .left_2()
+            .gap_1()
+            .p_1()
+            .items_center()
+            .rounded(theme.radius_lg)
+            .bg(theme.background.opacity(0.88))
+            .border_1()
+            .border_color(theme.border)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(chip("grid", "Pixel grid", pixel, cx, |this, _, cx| {
+                this.opts.pixel_grid = !this.opts.pixel_grid;
+                cx.notify();
+            }))
+            .child(chip("ugrid", "Grid", grid, cx, |this, _, cx| {
+                this.opts.user_grid = !this.opts.user_grid;
+                cx.notify();
+            }))
+            .child(chip("tile", "Tile", tile, cx, |this, _, cx| {
+                this.opts.tile_preview = !this.opts.tile_preview;
+                cx.notify();
+            }))
+            .child(chip("onion-canvas", "Onion skin", onion, cx, |this, _, cx| {
+                this.opts.onion.enabled = !this.opts.onion.enabled;
+                cx.notify();
+            }));
+        let zoom_bar = h_flex()
+            .absolute()
+            .top_2()
+            .right_2()
+            .gap_1()
+            .p_1()
+            .items_center()
+            .rounded(theme.radius_lg)
+            .bg(theme.background.opacity(0.88))
+            .border_1()
+            .border_color(theme.border)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(icon_button("zoom-out", IconName::Minus, "Zoom out (-)", false, cx, |this, w, cx| {
+                let c = this.canvas_centre(w);
+                this.view.step_at(c, false);
+                cx.notify();
+            }))
+            .child(div().min_w(px(40.0)).text_center().text_xs().child(format!(
+                "{}%",
+                (self.view.zoom * 100.0 / Self::device_scale(window)).round()
+            )))
+            .child(icon_button("zoom-in", IconName::Plus, "Zoom in (+)", false, cx, |this, w, cx| {
+                let c = this.canvas_centre(w);
+                this.view.step_at(c, true);
+                cx.notify();
+            }))
+            .child(chip("fit", "Fit", false, cx, |this, w, cx| {
+                this.fit(w);
+                cx.notify();
+            }));
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .bg(rgba(0x1e1e23ff))
+            .on_mouse_down(MouseButton::Left, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
+            .on_mouse_down(MouseButton::Middle, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(|t, e, w, cx| t.on_canvas_down(e, w, cx)))
+            .on_mouse_move(cx.listener(|t, e, w, cx| t.on_canvas_move(e, w, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
+            .on_mouse_up(MouseButton::Middle, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
+            .on_mouse_up(MouseButton::Right, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|t, _: &MouseUpEvent, w, cx| t.on_canvas_up(w, cx)))
+            .on_scroll_wheel(cx.listener(|t, e, w, cx| t.on_wheel(e, w, cx)))
+            .child(canvas)
+            .child(view_bar)
+            .child(zoom_bar)
+    }
+}
+
+fn tool_icon(t: Tool) -> IconName {
+    match t {
+        Tool::Pencil => IconName::EditPencil,
+        Tool::Eraser => IconName::Erase,
+        Tool::Line => IconName::Ruler,
+        Tool::Rect => IconName::Square,
+        Tool::Ellipse => IconName::Circle,
+        Tool::Fill => IconName::FillColor,
+        Tool::Eyedropper => IconName::ColorPicker,
+        Tool::SelectRect => IconName::SquareDashed,
+        Tool::SelectEllipse => IconName::SelectWindow,
+        Tool::Lasso => IconName::CurveArray,
+        Tool::Wand => IconName::MagicWand,
+        Tool::Move => IconName::Expand,
+        Tool::Slice => IconName::Scissor,
+        Tool::Pivot => IconName::Compass,
+        Tool::Pan => IconName::DragHandGesture,
+    }
+}
+
+// Structural edits the menus and the side panels share.
+impl SpriteEditor {
+    pub fn flip_all(&mut self, horizontal: bool, w: &mut Window, cx: &mut Cx) {
+        self.act_w(w, cx, |d| {
+            d.structural("Flip", |s| {
+                let (sw, sh) = (s.width, s.height);
+                for l in &mut s.layers {
+                    for cel in l.cels.iter_mut().flatten() {
+                        sprite_format::edit::flip(&mut cel.pixels, sw, sh, horizontal, None);
+                    }
+                }
+                Ok(())
+            });
+        });
+    }
+
+    pub fn new_layer(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.layer;
+        self.act_w(w, cx, |d| {
+            d.structural("New layer", |s| {
+                s.add_layer(at, None);
+                Ok(())
+            });
+            d.layer = at + 1;
+        });
+    }
+
+    pub fn duplicate_layer(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.layer;
+        self.act_w(w, cx, |d| {
+            d.structural("Duplicate layer", |s| {
+                s.duplicate_layer(at);
+                Ok(())
+            });
+            d.layer = at + 1;
+        });
+    }
+
+    pub fn delete_layer(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.layer;
+        self.act_w(w, cx, |d| {
+            d.structural("Delete layer", |s| s.remove_layer(at));
+        });
+    }
+
+    pub fn merge_down(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.layer;
+        self.act_w(w, cx, |d| {
+            if d.structural("Merge down", |s| s.merge_down(at)) {
+                d.layer = at.saturating_sub(1);
+            }
+        });
+    }
+
+    pub fn new_frame(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.frame;
+        self.act_w(w, cx, |d| {
+            d.structural("New frame", |s| {
+                s.add_frame(at);
+                Ok(())
+            });
+            d.frame = at + 1;
+        });
+    }
+
+    pub fn duplicate_frame(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.frame;
+        self.act_w(w, cx, |d| {
+            d.structural("Duplicate frame", |s| {
+                s.duplicate_frame(at);
+                Ok(())
+            });
+            d.frame = at + 1;
+        });
+    }
+
+    pub fn delete_frame(&mut self, w: &mut Window, cx: &mut Cx) {
+        let at = self.doc.frame;
+        self.act_w(w, cx, |d| {
+            d.structural("Delete frame", |s| s.remove_frame(at));
+        });
+    }
+
+    pub fn reverse_frames(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.act_w(w, cx, |d| {
+            d.structural("Reverse frames", |s| {
+                let last = s.frames.len() - 1;
+                s.reverse_frames(0, last);
+                Ok(())
+            });
+        });
+    }
+
+    /// Redraws after an edit that changes the canvas size.
+    pub fn refit(&mut self) {
+        self.fitted = false;
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: &RefCell<()>, _: widgets::Cx) {}

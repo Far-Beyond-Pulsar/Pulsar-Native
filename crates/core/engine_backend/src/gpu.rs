@@ -167,6 +167,18 @@ impl ReadbackRing {
         source: &wgpu::Buffer,
         len: u64,
     ) -> bool {
+        self.copy_range(device, encoder, source, 0, len)
+    }
+
+    /// [`Self::copy`] of `source[offset..offset + len]` (both multiples of 4 bytes).
+    pub fn copy_range(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Buffer,
+        offset: u64,
+        len: u64,
+    ) -> bool {
         let len = len.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
         let free = self
             .slots
@@ -193,7 +205,7 @@ impl ReadbackRing {
         let sequence = self.next_sequence;
         self.next_sequence += 1;
         let slot = &mut self.slots[index];
-        encoder.copy_buffer_to_buffer(source, 0, &slot.buffer, 0, len);
+        encoder.copy_buffer_to_buffer(source, offset, &slot.buffer, 0, len);
         slot.len = len;
         slot.sequence = sequence;
         slot.state.store(RECORDED, Ordering::Release);

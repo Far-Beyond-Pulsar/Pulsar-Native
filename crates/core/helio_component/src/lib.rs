@@ -25,6 +25,7 @@ pub mod texture_policy;
 pub mod texture_groups;
 pub mod texture_report;
 pub mod texture_slots;
+pub mod texture_tiles;
 pub use static_move_watch::StaticMoveWatch;
 
 pub use asset_component::*;

@@ -81,7 +81,7 @@ use serde::Deserialize;
 use crate::cooked_texture::{CookFormat, NormalFormat, TextureUse};
 
 /// The project settings owner of the Texture Quality page.
-pub const OWNER: &str = "texture_quality";
+pub const OWNER: &str = pulsar_settings::project::residency::OWNER;
 
 /// The per-texture overrides, relative to the project.
 pub const OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
@@ -94,6 +94,37 @@ const LARGEST_SIZE: i64 = 16_384;
 const LARGEST_BIAS: i64 = 8;
 /// The most a group's anisotropy can ask for (a sampler's own limit).
 const MAX_ANISOTROPY: i64 = 16;
+
+/// How a group's textures are held in video memory (`<group>_residency`).
+///
+/// `Whole` is the path every texture takes unless a project says otherwise: a texture is one
+/// GPU texture holding the mip levels from the finest the demand wants down. `Tiled` holds
+/// only the 128 by 128 texel tiles the views touch, in one shared page pool
+/// ([`crate::texture_tiles`]): less video memory for a large texture seen from afar or at an
+/// angle, a longer sampling path, and an anisotropy limit set by the page border. On a device
+/// without binding arrays every texture that can be tiled is, whatever the key says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Residency {
+    #[default]
+    Whole,
+    Tiled,
+}
+
+impl Residency {
+    pub const ALL: [Residency; 2] = [Residency::Whole, Residency::Tiled];
+
+    /// The value stored in the settings database.
+    pub fn label(self) -> &'static str {
+        match self {
+            Residency::Whole => pulsar_settings::project::residency::WHOLE,
+            Residency::Tiled => pulsar_settings::project::residency::TILED,
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|residency| residency.label() == text)
+    }
+}
 
 /// The four values of a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -422,6 +453,8 @@ struct CustomKeys {
     normal_format: Option<NormalFormat>,
     /// The anisotropy (1 to 16) the project wrote for the group; `None` where it says inherit.
     anisotropy: Option<u32>,
+    /// The residency the project wrote for the group; `None` where the key is absent or invalid.
+    residency: Option<Residency>,
 }
 
 /// The settings, read once and kept until a setting changes.
@@ -484,6 +517,10 @@ impl Quality {
                     anisotropy: int(OWNER, &format!("{}_anisotropy", group.id))
                         .filter(|value| (1..=MAX_ANISOTROPY).contains(value))
                         .map(|value| value as u32),
+                    residency: match cfg.get(NS_PROJECT, OWNER, &pulsar_settings::project::residency::key(group.id)) {
+                        Ok(ConfigValue::String(text)) => Residency::parse(&text),
+                        _ => None,
+                    },
                 },
             );
         }
@@ -558,6 +595,16 @@ impl Quality {
             .and_then(|group| self.custom.get(group.id))
             .and_then(|keys| keys.anisotropy)
             .map_or(0, pulsar_scenedb::gpu::texture_entry::sampler_class_for_anisotropy)
+    }
+
+    /// Whether group `id`'s textures are held tiled (`<id>_residency`): `Whole` where the key is
+    /// absent, under every preset (a residency is a choice of how, not a quality level).
+    pub fn residency(&self, id: &str) -> Residency {
+        self.group(id)
+            .or_else(|| self.group("color"))
+            .and_then(|group| self.custom.get(group.id))
+            .and_then(|keys| keys.residency)
+            .unwrap_or_default()
     }
 
     /// The group a texture sampled as `usage` belongs to when nothing says
@@ -1210,6 +1257,12 @@ pub struct Resolved {
     /// 2, 4, 8, 16; [`Quality::sampler_class`]). A texture two groups claim: 0 if either
     /// inherits (the project's value is not known here to compare), else the larger.
     pub sampler_class: u32,
+    /// Whether every group the texture belongs to holds its textures tiled
+    /// ([`Quality::residency`]): a texture one group wants whole stays whole. The project's choice
+    /// only: a device without binding arrays tiles every texture that can be
+    /// ([`crate::texture_tiles::takes_tiled_path`]), and a texture too small or not a power of two
+    /// stays whole whatever this says.
+    pub tiled: bool,
 }
 
 /// [`resolve`] and the sampler class, from the one selection of groups.
@@ -1231,8 +1284,12 @@ pub fn resolve_full(
             .reduce(|a, b| if a == 0 || b == 0 { 0 } else { a.max(b) })
             .unwrap_or(0)
     };
-    let (mut resolved, sampler_class) = match named {
-        Some(group) => (quality.values(group), class_of(&mut std::iter::once(group))),
+    let (mut resolved, sampler_class, tiled) = match named {
+        Some(group) => (
+            quality.values(group),
+            class_of(&mut std::iter::once(group)),
+            quality.residency(group) == Residency::Tiled,
+        ),
         None => {
             // No explicit group: every group a component claimed and the
             // default one for each way the texture is sampled; one texture,
@@ -1250,12 +1307,14 @@ pub fn resolve_full(
                 .filter(|group| quality.group(group).is_some());
             let groups: Vec<&str> = defaults.into_iter().chain(claimed).collect();
             let class = class_of(&mut groups.iter().copied());
+            let tiled = !groups.is_empty()
+                && groups.iter().all(|group| quality.residency(group) == Residency::Tiled);
             let values = groups
                 .iter()
                 .map(|group| quality.values(group))
                 .reduce(GroupValues::finest)
                 .unwrap_or(quality.legacy);
-            (values, class)
+            (values, class, tiled)
         }
     };
     // A value an entry gives beats the rule's, which beats the group's.
@@ -1267,7 +1326,7 @@ pub fn resolve_full(
         resolved.mip_bias = source.mip_bias.unwrap_or(resolved.mip_bias);
         resolved.coarse_size = source.coarse_size.unwrap_or(resolved.coarse_size);
     }
-    Resolved { values: resolved, sampler_class }
+    Resolved { values: resolved, sampler_class, tiled }
 }
 
 /// The values of the texture at `source` (the absolute path
@@ -1489,6 +1548,22 @@ pub fn register_settings(cfg: &'static ConfigManager) {
             })
             .validator(Validator::string_one_of(NormalFormat::ALL.map(NormalFormat::label))),
         ));
+        entries.push((
+            pulsar_settings::project::residency::key(group.id),
+            SchemaEntry::new(
+                "How this group's textures are held in video memory. Whole (default) holds each texture as one GPU texture from the finest level its views need down. Tiled holds only the 128 by 128 texel tiles the views touch in one shared page pool (Streaming's Tiled Page Pool): far less memory for large textures seen from afar, a slightly longer read, and anisotropic filtering limited to 4x by the 4 texel page border. A texture smaller than Streaming's Tiled Minimum Texture Size or whose sides are not powers of two stays whole; on a device without binding arrays every texture that can be tiled is, whatever this says. Applies when a texture is next loaded.",
+                Residency::default().label(),
+            )
+            .label(format!("{} Residency", group.label))
+            .page(group.label)
+            .field_type(FieldType::Dropdown {
+                options: [("Whole (default)", Residency::Whole.label()), ("Tiled (page pool)", Residency::Tiled.label())]
+                    .into_iter()
+                    .map(|(label, value)| engine_state::settings::DropdownOption::new(label, value))
+                    .collect(),
+            })
+            .validator(Validator::string_one_of(Residency::ALL.map(Residency::label))),
+        ));
         for (name, entry) in entries {
             schema = schema.setting(name, entry);
         }
@@ -1601,6 +1676,53 @@ mod tests {
             assert!(handle.set(&key, int(4)).is_ok());
             assert_eq!(Quality::read(cfg).sampler_class(group.id), 3, "{key}: the key reaches the reader");
             assert!(handle.set(&key, int(INHERIT)).is_ok());
+        }
+    }
+
+    /// `<group>_residency`: whole under every preset with no key (a project with no new keys is
+    /// exactly what it was), tiled only where the project says so, and a texture two groups claim is
+    /// tiled only if both say so.
+    #[test]
+    fn residency_is_whole_by_default_and_the_project_can_opt_a_group_in() {
+        for preset in ["low", "medium", "high", "ultra", "custom"] {
+            let quality = quality(&[(OWNER, "preset", text(preset))]);
+            for group in ["color", "normal", "data"] {
+                assert_eq!(quality.residency(group), Residency::Whole, "{preset} {group}");
+            }
+            let resolved = resolve_full(&quality, &Overrides::default(), "a.png", &[TextureUse::Color, TextureUse::Normal], &[]);
+            assert!(!resolved.tiled, "{preset}: no key, no tiling");
+        }
+        let one = quality(&[(OWNER, "color_residency", text("tiled"))]);
+        assert_eq!(one.residency("color"), Residency::Tiled);
+        assert_eq!(one.residency("normal"), Residency::Whole);
+        let resolve_uses = |quality: &Quality, uses: &[TextureUse]| {
+            resolve_full(quality, &Overrides::default(), "a.png", uses, &[]).tiled
+        };
+        assert!(resolve_uses(&one, &[TextureUse::Color]));
+        assert!(!resolve_uses(&one, &[TextureUse::Normal]));
+        assert!(!resolve_uses(&one, &[TextureUse::Color, TextureUse::Normal]), "a texture one group wants whole stays whole");
+        let both = quality(&[(OWNER, "color_residency", text("tiled")), (OWNER, "normal_residency", text("tiled"))]);
+        assert!(resolve_uses(&both, &[TextureUse::Color, TextureUse::Normal]));
+        // The key is a choice of how, so a preset does not change it.
+        let high = quality(&[(OWNER, "preset", text("high")), (OWNER, "color_residency", text("tiled"))]);
+        assert_eq!(high.residency("color"), Residency::Tiled);
+        // An invalid value is refused by the schema, and one written by hand reads as whole.
+        let handle = config(&[]).owner_handle(NS_PROJECT, OWNER).expect("registered");
+        assert!(handle.set("color_residency", text("sparse")).is_err());
+        assert!(handle.set("color_residency", text("tiled")).is_ok());
+    }
+
+    #[test]
+    fn the_residency_key_is_in_every_groups_schema_with_the_readers_default() {
+        let cfg = config(&[]);
+        for group in registered_groups() {
+            let key = pulsar_settings::project::residency::key(group.id);
+            assert_eq!(
+                cfg.get(NS_PROJECT, OWNER, &key).ok(),
+                Some(ConfigValue::String(Residency::default().label().to_string())),
+                "{key}"
+            );
+            assert_eq!(Residency::parse(Residency::default().label()), Some(Residency::Whole));
         }
     }
 

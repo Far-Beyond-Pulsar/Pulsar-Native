@@ -156,6 +156,31 @@ impl LoadedTexture {
         }
     }
 
+    /// What the tiles of this image are read from when it is held tiled
+    /// ([`crate::texture_tiles`]): its cooked form in `format` (BC7, or RGBA8 where the device has
+    /// no BC) as `usage`, read by byte range from the derived-data cache without loading the
+    /// chain, or, with no cache folder, from memory.
+    pub(crate) fn tile_source(
+        &self,
+        format: CookFormat,
+        usage: TextureUse,
+    ) -> Result<Arc<dyn crate::texture_tiles::TileSource>, String> {
+        let format = self.effective_format(format);
+        if pulsar_scenedb::derived_cache_dir().is_none() {
+            let cooked = self.cooked_for(format, usage)?;
+            return Ok(Arc::new(crate::texture_tiles::MemorySource::new(cooked)));
+        }
+        let this = self.clone();
+        let source = crate::texture_tiles::DerivedSource::open(
+            TEXTURE_ASSET_KIND,
+            self.held.source.clone(),
+            crate::texture_groups::cook_settings(self.held.cap, format, usage),
+            COOK_VERSION,
+            Box::new(move || this.cooked_for(format, usage).map(|_| ())),
+        )?;
+        Ok(Arc::new(source))
+    }
+
     /// The cooked colour texture in `format` (or the closest this size
     /// allows): [`Self::cooked_for`] with [`TextureUse::Color`].
     pub fn cooked(&self, format: CookFormat) -> Result<Arc<CookedTexture>, String> {
@@ -496,6 +521,11 @@ pub fn texture_source_sampler_class(source: &str) -> u32 {
     source_resolved_with(source, None).sampler_class
 }
 
+/// Whether the groups of the texture at `source` ask for it tiled ([`crate::texture_groups::Resolved::tiled`]).
+pub fn texture_source_tiled(source: &str) -> bool {
+    source_resolved_with(source, None).tiled
+}
+
 fn source_resolved_with(source: &str, extra: Option<TextureUse>) -> crate::texture_groups::Resolved {
     let mut uses = wanted_uses()
         .lock()
@@ -531,7 +561,9 @@ fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     // A texture loaded again for a new size is already on screen: it goes
     // straight to the full size instead of dropping to the coarse version first.
     let resized = tier == 0 && is_resizing(source);
-    if tier == 0 && coarse > 0 && !resized {
+    // A tiled texture has its own coarse tail, resident before anything else: no first version.
+    let tiled = tier == 0 && coarse > 0 && source_resolved_with(source, None).tiled;
+    if tier == 0 && coarse > 0 && !resized && !tiled {
         let (width, height) = image_dimensions(path)?;
         let (full_w, full_h) = capped_dimensions(width, height, full_cap);
         if full_w.max(full_h) > coarse {
@@ -1201,6 +1233,20 @@ fn resident_slot_at(
     let features = mirror.store().device_arc().features();
     let started_generation = crate::texture_detail::bias_generation();
     let dimensions = (image.width, image.height);
+    if crate::texture_tiles::can_be_tiled(dimensions.0, dimensions.1) {
+        let policy = crate::texture_policy::current();
+        let requested = texture_source_tiled(&image.held.source.to_string_lossy());
+        if crate::texture_tiles::takes_tiled_path(features, requested, dimensions, policy.tiled_min_size) {
+            match tiled_slot(id, version, image, usage, mirror, features) {
+                Ok(handle) => return Ok(handle),
+                // A device that binds arrays can still hold the texture whole; one that cannot has nothing else.
+                Err(error) if helio_core::texture_table_uses_binding_arrays(features) => {
+                    tracing::warn!("texture '{}' could not be held tiled, so it is held whole: {error}", image.held.source.display());
+                }
+                Err(error) => return Err(SlotError::from(error)),
+            }
+        }
+    }
     let format = upload_format(features, dimensions, options, usage, image.held.values.normal_format);
     let want = first_level.unwrap_or_else(|| {
         let allowed = crate::texture_detail::detail_bias()
@@ -1290,6 +1336,36 @@ fn resident_slot_at(
         started_generation,
     );
     Ok(slot)
+}
+
+/// The handle `image` has as a tiled texture in `mirror`'s store: registered with the device's
+/// pool on first use and the same handle after, with its coarse tail requested and the rest
+/// left to [`crate::texture_tiles::TileDevice::request_tiles`]. A tiled texture is not in the
+/// whole-level registry: nothing here trims, grows or evicts it.
+fn tiled_slot(
+    id: AssetId,
+    version: u64,
+    image: &LoadedTexture,
+    usage: TextureUse,
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    features: wgpu::Features,
+) -> Result<u32, String> {
+    profiling::profile_scope!("Texture::tiled_slot");
+    let store = mirror.texture_store().ok_or("the scene has no texture store")?;
+    let device = crate::texture_tiles::device_for(mirror)?;
+    let format = crate::texture_tiles::pool_format(features);
+    let key = crate::texture_tiles::TiledKey { asset: id, variant: pack_variant(usage, format, 0) };
+    {
+        let device = device.lock().map_err(|_| "the tile device is poisoned".to_string())?;
+        if let Some(handle) = device.handle_of(&store, key, version) {
+            return Ok(handle);
+        }
+    }
+    // Made outside the device's lock: it reads the cooked file's header.
+    let source = image.tile_source(format, usage)?;
+    let mut device = device.lock().map_err(|_| "the tile device is poisoned".to_string())?;
+    let (handle, _) = device.register(&store, key, version, source, crate::texture_tiles::clock_ms())?;
+    Ok(handle)
 }
 
 // ---------------------------------------------------------------------------
@@ -2181,6 +2257,8 @@ fn store_is_idle_now(address: usize) -> bool {
 /// spends it once per viewport; the upload backlog limit (see
 /// [`reconcile_detail_within`]) keeps the total in step with the upload budget.
 pub fn reconcile_detail(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) -> DetailReport {
+    // The tiles views asked for, whatever the whole-level textures are doing (free without any).
+    crate::texture_tiles::advance(mirror);
     let Some(store) = mirror.texture_store() else {
         return DetailReport::default();
     };
@@ -3361,13 +3439,23 @@ mod shared_upload_tests {
     }
 
     fn try_context() -> Option<EngineGpuContext> {
+        try_context_with(true)
+    }
+
+    /// A device as the editor makes one (block compression, and arrays of textures where the adapter
+    /// has them), or one without arrays of textures: the device on which every texture that can be
+    /// tiled is.
+    fn try_context_with(binding_arrays: bool) -> Option<EngineGpuContext> {
         // Creating devices from many tests at once stalls some drivers; take turns.
         static DEVICE_CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _device_creation = DEVICE_CREATION.lock().unwrap_or_else(|p| p.into_inner());
         let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         // Ask for block compression where the adapter has it, as the editor does.
-        let required_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        let mut required_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+        if binding_arrays {
+            required_features |= adapter.features() & helio_core::TEXTURE_BINDING_ARRAYS;
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_features,
             ..Default::default()
@@ -3672,6 +3760,149 @@ mod shared_upload_tests {
         assert_eq!(class_of(other), 4);
         groups.set("color_anisotropy", -1).unwrap();
         let _ = crate::texture_groups::quality();
+    }
+
+    /// A group that opts in with `<group>_residency = tiled` holds its textures as tiles: the entry is
+    /// marked tiled, owns no physical slot, and a requested tile becomes resident on the next frame;
+    /// every other texture (the default, and a group set back to whole) is the whole-level upload it
+    /// always was.
+    #[test]
+    fn a_group_that_opts_in_holds_its_textures_tiled_and_every_other_texture_is_unchanged() {
+        use engine_state::settings::{global_config, NS_PROJECT};
+        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_PLAIN, MODE_TILED};
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let _ = streaming_settings();
+        static GROUPS: std::sync::OnceLock<engine_state::settings::OwnerHandle> =
+            std::sync::OnceLock::new();
+        let groups = GROUPS.get_or_init(|| {
+            crate::texture_groups::register_settings(global_config());
+            global_config()
+                .owner_handle(NS_PROJECT, crate::texture_groups::OWNER)
+                .expect("registered above")
+        });
+        let _ = global_config().owner_handle(NS_PROJECT, "streaming");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tiled.png");
+        let mut png = image::RgbImage::new(512, 512);
+        for (x, y, pixel) in png.enumerate_pixels_mut() {
+            *pixel = image::Rgb([(x / 2) as u8, (y / 2) as u8, ((x ^ y) / 2) as u8]);
+        }
+        png.save(&path).unwrap();
+        let small = dir.path().join("small.png");
+        image::RgbImage::from_pixel(64, 64, image::Rgb([200, 100, 50])).save(&small).unwrap();
+        let odd = dir.path().join("odd.png");
+        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 100, 50])).save(&odd).unwrap();
+        let (scene, textures) = scene(&ctx);
+        let device = scene.store().device_arc();
+        let _ = crate::texture_policy::current();
+        crate::texture_groups::note_device(device.features(), &device.limits());
+        let _ = crate::texture_groups::quality();
+        let source = texture_source_for_file(&path);
+        let load = |path: &std::path::Path| {
+            let values = texture_source_values(&texture_source_for_file(path));
+            decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap()
+        };
+        let bind = |name: &str, image: &LoadedTexture| {
+            let handle = resident_slot(AssetId::of(TEXTURE_ASSET_KIND, name), 1, image, TextureUse::Color, &scene).unwrap();
+            let store = textures.read().unwrap();
+            let entry = store.entry(handle_id(handle)).unwrap();
+            (handle, entry.mode, store.has_physical(handle))
+        };
+        assert!(!texture_source_tiled(&source), "no key: whole");
+        let (_, mode, physical) = bind("tiled-none", &load(&path));
+        assert_eq!((mode, physical), (MODE_PLAIN, true), "a project with no key is the whole-level upload");
+
+        groups.set("color_residency", "tiled").unwrap();
+        let _ = crate::texture_groups::quality();
+        assert!(texture_source_tiled(&source));
+        let policy = crate::texture_policy::current();
+        let features = device.features();
+        let tiles = |image: &LoadedTexture| crate::texture_tiles::takes_tiled_path(features, true, (image.width, image.height), policy.tiled_min_size);
+        let big = load(&path);
+        assert!(tiles(&big));
+        let (handle, mode, physical) = bind("tiled-big", &big);
+        assert_eq!((mode, physical), (MODE_TILED, false), "an opted-in texture is tiled and owns no physical slot");
+        // The same texture again is the same handle.
+        assert_eq!(bind("tiled-big", &big).0, handle);
+        // Under the minimum size, and a size with no tiled layout, stay whole whatever the group says.
+        let (_, mode, physical) = bind("tiled-small", &load(&small));
+        assert_eq!((mode, physical), (MODE_PLAIN, true), "a 64 texel texture stays whole (below the minimum size)");
+        let (_, mode, physical) = bind("tiled-odd", &load(&odd));
+        assert_eq!((mode, physical), (MODE_PLAIN, true), "300 by 200 has no tiled layout");
+
+        // A requested tile arrives on the next frame.
+        let tile_device = crate::texture_tiles::device_for(&scene).unwrap();
+        let id = crate::texture_tiles::TiledId(pulsar_scenedb::gpu::texture_entry::unpack_tiled_word(
+            textures.read().unwrap().entries()[handle_id(handle) as usize][1],
+        ).1);
+        {
+            let mut device = tile_device.lock().unwrap();
+            assert_eq!(device.texture_count(), 1);
+            let report = device.request_tiles(id, &[(0, 0), (0, 3), (1, 0)], 1_000);
+            assert_eq!(report.wanted, 3);
+        }
+        crate::texture_tiles::advance(&scene);
+        {
+            let device = tile_device.lock().unwrap();
+            assert!(device.is_resident(id, 0, 0) && device.is_resident(id, 0, 3) && device.is_resident(id, 1, 0));
+            assert!(!device.is_resident(id, 0, 1));
+        }
+
+        groups.set("color_residency", "whole").unwrap();
+        let _ = crate::texture_groups::quality();
+        let (_, mode, physical) = bind("tiled-after", &load(&path));
+        assert_eq!((mode, physical), (MODE_PLAIN, true), "set back to whole");
+    }
+
+    /// On a device that cannot bind an array of textures every texture that can be tiled is, with no
+    /// key at all; one that cannot (a side that is not a power of two) is held whole; the project's
+    /// key changes nothing there.
+    #[test]
+    fn a_device_without_binding_arrays_tiles_every_texture_that_can_be() {
+        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_PLAIN, MODE_TILED};
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = try_context_with(false) else {
+            assert!(
+                std::env::var("PULSAR_REQUIRE_GPU").map_or(true, |value| value != "1"),
+                "no GPU adapter and PULSAR_REQUIRE_GPU=1"
+            );
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        assert!(!helio_core::texture_table_uses_binding_arrays(ctx.device().features()));
+        let _ = streaming_settings();
+        let dir = tempfile::tempdir().unwrap();
+        let (big, small, odd) = (dir.path().join("big.png"), dir.path().join("small.png"), dir.path().join("odd.png"));
+        image::RgbImage::from_pixel(256, 256, image::Rgb([10, 200, 90])).save(&big).unwrap();
+        image::RgbImage::from_pixel(16, 16, image::Rgb([200, 20, 90])).save(&small).unwrap();
+        image::RgbImage::from_pixel(300, 200, image::Rgb([20, 20, 190])).save(&odd).unwrap();
+        let (scene, textures) = scene(&ctx);
+        let device = scene.store().device_arc();
+        let _ = crate::texture_policy::current();
+        crate::texture_groups::note_device(device.features(), &device.limits());
+        let bind = |name: &str, path: &std::path::Path| {
+            let values = texture_source_values(&texture_source_for_file(path));
+            let image = decode_image_file_at(path, values, values.max_size, TextureUse::Color).unwrap();
+            let handle = resident_slot(AssetId::of(TEXTURE_ASSET_KIND, name), 1, &image, TextureUse::Color, &scene).unwrap();
+            let store = textures.read().unwrap();
+            (store.entry(handle_id(handle)).unwrap().mode, store.has_physical(handle))
+        };
+        assert_eq!(bind("forced-big", &big), (MODE_TILED, false));
+        assert_eq!(bind("forced-small", &small), (MODE_TILED, false), "no minimum size where the device has no other way");
+        assert_eq!(bind("forced-odd", &odd), (MODE_PLAIN, true), "a size with no tiled layout is held whole");
+        // Sixty more textures cost no slot: the pool and its table are the two the store holds.
+        for index in 0..60 {
+            assert_eq!(bind(&format!("forced-many-{index}"), &big).0, MODE_TILED);
+        }
+        assert_eq!(textures.read().unwrap().slots_in_use(), 3, "the pool, its table and the one whole texture");
     }
 
     #[test]

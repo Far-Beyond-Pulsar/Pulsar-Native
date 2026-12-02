@@ -986,3 +986,5 @@ texture field is a handle (an id and a generation), not a table position: a plug
 `helio_component::texture_assets::resident_slot*` results into its rows keeps working unchanged, and one
 that read a slot as an index into the bound table must read through `scene_texture_*` (the materials api's
 WGSL) instead. Linked mode (`--features link-plugins`) has no DLL to refuse.
+
+**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.

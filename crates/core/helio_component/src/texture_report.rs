@@ -587,8 +587,10 @@ mod tests {
             pollster::block_on(instance.request_adapter(&Default::default()))
                 .ok()
                 .and_then(|adapter| {
-                    let required_features =
-                        adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
+                    // Block compression and arrays of textures where the adapter has them, as the
+                    // editor's device: a device without arrays tiles every texture (`texture_tiles`).
+                    let required_features = adapter.features()
+                        & (wgpu::Features::TEXTURE_COMPRESSION_BC | helio_core::TEXTURE_BINDING_ARRAYS);
                     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                         required_features,
                         ..Default::default()

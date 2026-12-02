@@ -2,6 +2,7 @@
 //! to a `ConfigManager`.
 
 pub mod graphics;
+pub mod residency;
 pub mod rendering;
 pub mod simulation;
 pub mod streaming;
