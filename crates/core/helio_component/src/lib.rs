@@ -18,8 +18,14 @@ pub mod skinning;
 mod static_move_watch;
 pub mod subsystems;
 pub mod texture_assets;
+pub mod texture_demand;
 pub mod texture_detail;
 pub mod texture_options;
+pub mod texture_policy;
+pub mod texture_groups;
+pub mod texture_report;
+pub mod texture_slots;
+pub mod texture_tiles;
 pub use static_move_watch::StaticMoveWatch;
 
 pub use asset_component::*;

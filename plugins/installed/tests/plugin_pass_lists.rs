@@ -66,6 +66,9 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
 
 /// The snapshot's configs, with the plugins' settings applied as the
 /// engine applies them (`render_features::configure`).
+/// The config with the texture feedback off.
+const FEEDBACK_OFF: &str = "feedback_off";
+
 fn configs() -> Vec<(&'static str, RendererConfig)> {
     let base = render_features::configure(RendererConfig::new(
         320,
@@ -85,11 +88,17 @@ fn configs() -> Vec<(&'static str, RendererConfig)> {
     lean.features
         .edit::<helio_pass_foliage_place::FoliageSettings>()
         .enabled = false;
+    // The feedback switched off (`texture_feedback.enabled`): the kinds register no
+    // feedback pass, which is what the setting promises.
+    let feedback_off = base
+        .clone()
+        .with_feature(helio_mats::FeedbackLayout::new(false, helio_mats::feedback::DECIMATE));
     vec![
         ("default", base),
         ("tsr", tsr),
         ("reflections", reflections),
         ("no_portals_foliage", lean),
+        (FEEDBACK_OFF, feedback_off),
     ]
 }
 
@@ -138,6 +147,22 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 scene_db: scene_db.clone(),
             });
             let passes: Vec<_> = graph.build_order_declarations();
+            // Every shipped preset runs the frame's feedback slot: the kinds'
+            // texture feedback passes (`Slot::Feedback`) are in it, whichever
+            // shading model it has, unless the feedback is off. A preset that dropped
+            // the slot would silently end all texture demand; no preset documents an
+            // exception, because none has one.
+            let has_feedback = passes.iter().any(|(pass, _)| pass.pass.contains("Feedback"));
+            if config_name == FEEDBACK_OFF {
+                // The meshes' passes are gone (the other kinds' are theirs to take the layout: plan H-1).
+                let meshes = passes.iter().any(|(pass, _)| {
+                    pass.pass.contains("Feedback")
+                        && ["GBuffer", "ForwardLit", "Transparent"].iter().any(|kind| pass.pass.starts_with(kind))
+                });
+                assert!(!meshes, "{} / {config_name} still has a mesh feedback pass", preset.name());
+            } else {
+                assert!(has_feedback, "{} / {config_name} has no texture feedback pass", preset.name());
+            }
             if matches!(preset, Preset::Deferred) && config_name == "default" {
                 for name in [
                     "Corona",
@@ -167,7 +192,9 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "IndirectDispatch",
                     "OcclusionCull",
                     "GBuffer",
+                    "GBufferFeedback",
                     "TransparentPass",
+                    "TransparentFeedbackPass",
                     "ShadowMatrix",
                     "LightCull",
                     "DeferredLight",

@@ -164,6 +164,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | portals | `helio.pass.portal_instance` | Portals: Draw Through | `GBuffer` drawer 11 (needs Portal Cull) |
 | portals | `helio.pass.portal_editor_overlay` | Overlay: Portal Openings (Editor) | `Overlay` drawer 20 |
 | voxel | `helio.pass.voxel_chunks` | Voxel: Chunk Terrain | `GBuffer` drawer 40 |
+| voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
 | kernel | no node: `Denoise` (`helio-pass-denoise`, feature `helio.denoise`) | the frame's denoiser (`helio_frame_api::denoise`) | added after a producer's passes by `denoise::filter`; without a producer nothing is scheduled |
@@ -315,7 +316,7 @@ editor creates.
 
 The plugin `plugins/vendor/default_pipelines` owns the pipelines the engine ships.
 It serves them through an `engine_fs::FileProvider` at
-`plugins/pulsar.default_pipelines/default/` in every project:
+`plugins/Default Pipelines/default/` in every project (the folder is the plugin's display name; the id `pulsar.default_pipelines` is the legacy alias):
 
 | File | Preset | Replaces (old id) |
 |---|---|---|
@@ -331,7 +332,7 @@ It serves them through an `engine_fs::FileProvider` at
   node would fail with `missing node (plugin disabled)`). The folder is made again
   when `pulsar_plugins::generation()` changes; a changed file is reported through
   the folder's capability, the engine registers it again and the renderers running
-  it rebuild. No project setting is baked in: the anti-aliasing node
+  it rebuild. The folder is made on its first listing, and a listing that meets it being made waits for all its files (a lock held through the writes; before 2026-12-02 it read a half-made folder and the project registered no shipped pipeline, which showed as "The level names a pipeline no provider offers"). The engine's watcher listens before the first registration so a folder that fills itself after it is registered again. No project setting is baked in: the anti-aliasing node
   (`helio.pass.antialiasing`, "Anti-Aliasing: Project Setting") builds TSR at the
   project's quality when the project enables it and its fallback otherwise.
 - **Made, not authored.** Generating the files from the presets is the design, not a

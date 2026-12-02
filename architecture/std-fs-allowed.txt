@@ -40,7 +40,6 @@ crates/core/pulsar_docs/build/doc_generator/markdown.rs | build script
 crates/core/pulsar_docs/build/doc_generator/parser.rs | build script
 crates/core/pulsar_docs/build/doc_generator/workspace.rs | build script
 crates/core/pulsar_docs/src/lib.rs | the RustEmbed derive reads target/doc at compile time (a module allow: derive output takes no item allow)
-crates/core/pulsar_game/build.rs | build script writing OUT_DIR
 crates/core/pulsar_game/src/scripting/driver/native_libs.rs | a project's Cargo-built native cdylibs, loaded by the OS loader from real paths, reloaded on full-precision mtimes
 plugins/vendor/rust/src/discovery.rs | finds or installs rust-analyzer (PATH, ~/.cargo/bin, the engine's deps dir), outside any project
 plugins/vendor/typescript/src/archive.rs | unpacks the approved managed install into the engine tools directory, outside any project
@@ -70,3 +69,4 @@ plugins/vendor/sky/feature/src/sky_texture.rs | Helio-layer feature crate: polls
 plugins/vendor/voxel/world/src/planet_maps.rs | Helio-layer: the planet-map bake cache lives in the machine cache dir (LOCALAPPDATA/XDG), outside any project (load, store)
 tools/todo_check/src/main.rs | a repository tool reading the files git lists
 crates/core/pulsar_project/src/sdk/fs.rs | the engine SDK: reads the engine's checkout or install and writes its per-machine mirror under a project's .pulsar/sdk, which the local Cargo reads from the real disk
+crates/core/engine_fs/src/disk_budget.rs | trims the engine's own generated folders on the local disk, the per-user app data included

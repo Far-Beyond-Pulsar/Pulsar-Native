@@ -39,6 +39,7 @@ render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sky_plugin = { workspace = true }
 splines_plugin = { workspace = true }
+sprite_editor_plugin = { workspace = true }
 sprites_plugin = { workspace = true }
 editor_table_plugin = { workspace = true, optional = true }
 editor_terminal = { workspace = true, optional = true }
@@ -86,6 +87,7 @@ editor = [
     "dep:rust_plugin",
     "sky_plugin/editor",
     "splines_plugin/editor",
+    "sprite_editor_plugin/editor",
     "sprites_plugin/editor",
     "dep:editor_table_plugin",
     "dep:editor_terminal",

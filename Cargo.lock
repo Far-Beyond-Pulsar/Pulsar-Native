@@ -1163,6 +1163,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_mikktspace"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f"
+
+[[package]]
 name = "bevy_platform"
 version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3708,6 +3714,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "editor_task_queue",
+ "engine_fs",
  "engine_state",
  "futures",
  "gpui-ce",
@@ -5524,7 +5531,6 @@ dependencies = [
  "pin-project",
  "pollster 0.4.0",
  "postage",
- "priority-threadpool",
  "profiling",
  "rand 0.10.2",
  "raw-window-handle",
@@ -6019,7 +6025,9 @@ dependencies = [
 name = "helio-asset-compat"
 version = "0.1.0"
 dependencies = [
+ "bevy_mikktspace",
  "bytemuck",
+ "engine_fs",
  "glam 0.33.5",
  "helio",
  "helio-light-api",
@@ -6278,6 +6286,7 @@ dependencies = [
  "naga",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
+ "pulsar_settings",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -6539,6 +6548,8 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "log",
+ "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
  "serde_json",
@@ -6573,6 +6584,7 @@ dependencies = [
  "image",
  "log",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
  "serde_json",
@@ -7013,6 +7025,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "log",
+ "naga",
  "pulsar_reflection",
  "scenedb_api",
  "serde_json",
@@ -7025,6 +7038,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
+ "helio-mats",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -7629,6 +7643,7 @@ name = "helio_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
@@ -7643,10 +7658,12 @@ dependencies = [
  "pollster 0.4.0",
  "profiling_api",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -8321,6 +8338,7 @@ dependencies = [
  "skeletal_assets",
  "sky_plugin",
  "splines_plugin",
+ "sprite_editor_plugin",
  "sprites_plugin",
  "tempfile",
  "toml 1.1.4+spec-1.1.0",
@@ -9496,6 +9514,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "helio",
+ "helio-core",
  "helio-feature-api",
  "helio-graph-asset",
  "helio-mats",
@@ -15966,6 +15985,7 @@ name = "rust_plugin"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "engine_fs",
  "flate2",
  "plugin_editor_api",
  "pulsar-config",
@@ -17258,6 +17278,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "flate2",
  "glam 0.27.0",
@@ -17268,6 +17289,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "base64 0.22.1",
  "glam 0.27.0",
@@ -17280,6 +17302,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "glam 0.27.0",
  "solid-rs",
@@ -17288,6 +17311,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "glam 0.27.0",
  "serde",
@@ -17297,6 +17321,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "bitflags 2.13.1",
  "flate2",
@@ -17310,6 +17335,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
 dependencies = [
  "glam 0.27.0",
  "lz4_flex",
@@ -17421,6 +17447,70 @@ dependencies = [
  "splines_component",
  "splines_editor",
  "ui_level_editor",
+]
+
+[[package]]
+name = "sprite_component"
+version = "0.1.0"
+dependencies = [
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "pulsar_component_lifecycle",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "sprite_format",
+ "tracing",
+ "ui_common",
+]
+
+[[package]]
+name = "sprite_editor"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_fs",
+ "gpui-ce",
+ "image",
+ "naga",
+ "parking_lot",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_install_layout",
+ "serde_json",
+ "sprite_format",
+ "tracing",
+ "ui",
+ "wgpu",
+]
+
+[[package]]
+name = "sprite_editor_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_plugins",
+ "pulsar_world_registry",
+ "sprite_component",
+ "sprite_editor",
+ "sprite_format",
+]
+
+[[package]]
+name = "sprite_format"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "image",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -20062,12 +20152,14 @@ dependencies = [
  "engine_state",
  "futures",
  "gpui-ce",
+ "helio_component",
  "inventory",
  "notify 8.2.0",
  "once_cell",
  "parking_lot",
  "pulsar_mcp",
  "pulsar_plugins",
+ "pulsar_settings",
  "rand 0.10.2",
  "rusqlite",
  "rust-i18n",

@@ -9,6 +9,7 @@
 
 use chrono::Local;
 use directories::ProjectDirs;
+use engine_fs::disk_budget::CappedLog;
 use serde_json;
 use std::fs;
 use tracing::Subscriber;
@@ -20,6 +21,9 @@ use tracing_subscriber::layer::Context as LayerContext;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::Layer;
 use ui_log_viewer::publish_live_log_in_task;
+
+/// Per segment of a run's log, of which a [CappedLog] keeps three.
+const LOG_SEGMENT_BYTES: u64 = 24 * 1024 * 1024;
 
 #[allow(dead_code)]
 pub struct LogGuard(tracing_appender::non_blocking::WorkerGuard);
@@ -52,11 +56,9 @@ pub fn init(verbose: bool) -> LogGuard {
         engine_log_path.to_string_lossy().to_string(),
     );
 
-    // File appender for engine.log
-    let engine_log_file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&engine_log_path)
+    // File appender for engine.log. Capped: a message repeated in a loop must
+    // not grow it without bound.
+    let engine_log_file = CappedLog::open(&engine_log_path, LOG_SEGMENT_BYTES)
         .or_else(|_| {
             let fallback_dir = std::env::current_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
@@ -67,10 +69,7 @@ pub fn init(verbose: bool) -> LogGuard {
                 "PULSAR_ENGINE_LOG_FILE",
                 fallback_path.to_string_lossy().to_string(),
             );
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(fallback_path)
+            CappedLog::open(fallback_path, LOG_SEGMENT_BYTES)
         })
         .expect("Failed to open engine.log for writing");
     let (non_blocking, guard) = tracing_appender::non_blocking(engine_log_file);
@@ -110,6 +109,17 @@ pub fn init(verbose: bool) -> LogGuard {
     } else {
         registry.init();
     }
+
+    // Earlier runs' logs and the other per-user folders, off this thread.
+    let appdata = appdata_dir.to_path_buf();
+    editor_task_queue::spawn_named(
+        editor_task_queue::ThreadSpec::new(
+            "engine: trim app data",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("engine"),
+        move || engine_fs::disk_budget::sweep_user(&appdata),
+    );
 
     LogGuard(guard)
 }

@@ -119,6 +119,22 @@ switching".
 - Editors a plugin provides get the `editor.code_editor` values in the
   `EditorSettingsSnapshot` of their `EditorContext`.
 
+## Texture Quality (`project.texture_quality`)
+
+The project settings page of texture groups and presets (`helio_component::texture_groups`, which
+registers it with the engine's origin, so it is a top-level page, not a plugin's). `preset` is
+auto (by device tier), low, medium, high, ultra or custom; each registered group (`color`, `normal`,
+`data`, and any a plugin registers with `TextureGroupRegistration`) has four keys, `<group>_max_size`,
+`_min_resident_mip_size`, `_mip_bias`, `_coarse_size`, and a fifth, `<group>_normal_format` (`bc7`, the default, or `bc5`: the compressed format that group's normal maps are cooked in, `helio_component::cooked_texture::NormalFormat`), which applies under every preset (it is a format choice, not a quality level) and is not tagged Custom-only. It has an effect since phase D1b: `bc5` uploads the group's normal maps as two-channel BC5 (on a device with `TEXTURE_COMPRESSION_BC`, for sizes of whole 4 x 4 blocks; anything else stays as before), the shared texture read rebuilds the third channel, and the mean-normal length that drives specular anti-aliasing is the constant 1 (BC5 has no alpha: bumpy distant normal maps keep a little of the shimmer BC7's alpha removed). A texture keeps the format it was loaded with: changing the key marks its source stale and it is loaded again; a source two groups claim stays BC7 unless both choose `bc5`. It saves no memory against BC7 (both are 16 bytes per block). The four sizes are editable only while the preset is Custom: a
+setting tagged `enabled_when:preset=custom` (`pulsar_settings::project::ENABLED_WHEN_PREFIX`) is shown as
+text by the window otherwise (it shows the value the project wrote for Custom, not the active preset's:
+the window cannot show a derived value; the preset's description lists each preset's numbers). `-1` in a
+key is "from Streaming" (built-in groups; `streaming.max_texture_size` and `coarse_texture_size`) or "from
+the Medium preset" (a plugin's group): a project with no `texture_quality` file behaves as before and
+nothing is written over it. Per-texture overrides (rules by glob, entries by path) are
+`<project>/.pulsar/texture_groups.json`, read by `texture_groups::overrides`; the full format and
+resolution order are in that module's docs.
+
 ## Viewport frame policy (`editor.viewport`, live)
 
 Two settings of the Viewport page decide how often a visible viewport draws (the policy itself is
@@ -129,3 +145,153 @@ Two settings of the Viewport page decide how often a visible viewport draws (the
 |---|---|---|
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
 | `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
+
+## Texture streaming settings
+
+Every tuning number of the texture path is a setting. Nothing here is a limit the code imposes beyond
+the range a key is validated to (and the reader clamps to, since a value written into a project file
+by hand skips the validator). A project with none of the keys behaves exactly as before: each default
+below is the constant the code used when it was written, and the tests assert the numbers.
+
+**One typed policy, one cached reader.** `pulsar_settings::project::StreamingPolicy`
+(`project/streaming.rs`: `keys`, `defaults`, `ranges`, `StreamingPolicy::from_config`) is the typed
+value of the `project.streaming` owner; `helio_component::texture_policy::current()` holds an `Arc` of
+it and reads the database again only after the owner changed (a `pulsar_settings::project::Watch`
+listener sets one atomic). The per-frame idle check of `texture_assets::reconcile_detail` calls
+`texture_policy::changed()` (one atomic load); a read that finds other values moves the detail
+generation, so every store looks at its bound textures again and a setting applies within a frame to
+textures already bound. `texture_policy::database_reads()` counts the reads (a test asserts 20 000
+idle frames make none). A setting's switch greys its dependants with `enabled_when:<key>=true` (the
+window shows the value as text meanwhile; search still finds them). A dependant of a dropdown lists the values that enable it joined by `|` (`enabled_when:texture_demand_prediction=mip_trend|camera_view`; `pulsar_settings::project::enabled_by_siblings`).
+
+### `project.streaming` (engine-owned; pages Textures, Asset Loading, Caches, Texture Demand, Texture Eviction, Texture Slots, Texture Advanced)
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_vram_budget_mb` | 3072 | 0 to 65536 (0 = none) | `texture_detail::rebalance` (bias), `texture_report`, eviction pressure | live (`apply_budget_change`: within a frame, no publish needed) |
+| `asset_bind_budget_ms`, `asset_bind_max_per_frame` | 2, 8 | 0 to 50, 0 to 1024 (0 = none) | `texture_assets::frame_budget` (reconcile), and `engine_backend::scene::frame_asset_budget` | live (reconcile); engine_backend reads the database itself, see "Not yet cached" below |
+| `texture_upload_budget_kb`, `texture_upload_budget_ms` | 4096, 1 | 0 to 262144, 0 to 50 | reconcile's upload backlog limit, `engine_backend::scene::frame_upload_budget` | live |
+| `texture_demand_enabled` | true | switch | `submit_demand`, `feedback_delivered`, `reconcile_detail_within` (clears demands and revives vacated textures when it turns off), `scan_demand` | live. Off = the budget's bias decides alone, phase 1 behaviour |
+| `texture_demand_margin_levels` | 1 | 0 to 8 | `texture_assets::demand_want` | live (next measurement) |
+| `texture_demand_prediction` | `off` | dropdown: `off`, `mip_trend`, `mip_trend_and_view`, `camera_view` | `texture_assets::trend_params` (`submit_entries`, `scan_demand`), `texture_demand::submit_predicted` | live. `off` = exactly the measured level (the saved project with no key). `mip_trend` extrapolates each texture's measured level; the two view modes also take an extrapolated feedback view's entries and act as `mip_trend` (one log line) until the renderer feeds the view |
+| `texture_demand_predict_lead_ms` | 500 | 100 to 4000 | `Predict` -> `Trend::extra`; the lifetime of a prediction (at most the shrink delay) | live; greyed (`enabled_when:texture_demand_prediction=mip_trend\|mip_trend_and_view\|camera_view`) while the mode is `off` |
+| `texture_demand_predict_max_levels` | 2 | 0 to 4 (0 = no prediction) | `Trend::extra` clamp | live; greyed with the mode `off` |
+| `texture_demand_predict_hysteresis_pct` | 50 | 0 to 400 (hundredths of a level) | `Trend::extra`: the extrapolated drop that must be reached | live; greyed with the mode `off` |
+| `texture_demand_shrink_delay_ms` | 4000 | 0 to 3 600 000 | `demand_timing` -> `Demand::expire` | live |
+| `texture_demand_scan_interval_ms` | 500 | 10 to 60 000 | `demand_timing` -> `scan_demand` | live |
+| `texture_feedback_max_step_ms` | 500 | 1 to 60 000 | `FeedbackClock::tick` | live |
+| `texture_budget_restore_percent` | 85 | 1 to 100 | `texture_detail::BudgetRule` -> `next_bias` | live |
+| `texture_budget_max_bias` | 6 | 0 to 15 | `texture_detail::BudgetRule` -> `bias_for_budget`, `set_detail_bias` clamp (15) | live |
+| `texture_evict_unseen` | true | switch | `evict_unseen`, `scan_demand` | live |
+| `texture_evict_budget_percent` | 75 | 0 to 1000 | `texture_assets::under_pressure` | live |
+| `texture_evict_unseen_seconds` | 60 | 1 to 86 400 | `demand_timing` -> `scan_demand` | live. It was 15 shrink delays; it is its own number now, so a longer shrink delay no longer lengthens it |
+| `texture_slots_warn_percent` | 90 | 1 to 100 | `texture_slots::level_of`, `findings_for` (Problems panel, log) | live (the findings worker, about once a second) |
+| `texture_slots_listed` | 8 | 1 to 10 000 | `texture_slots::note_exhausted` | live for new refusals |
+| `texture_overrides_max_kb` | 1024 | 1 to 1 048 576 | `texture_groups::overrides` / `read_overrides` (a read cap; nothing here writes the file) | live (a new limit reads the file again) |
+| `texture_overrides_check_ms` | 1000 | 100 to 3 600 000 | `texture_groups::overrides` | live |
+| `texture_load_retries` | 3 | 1 to 100 | `reconcile_detail_within` (`fail`) | live |
+| `texture_read_ahead` | 8 | 1 to 1024 | `reconcile_detail_within` (cooked reads in flight when `asset_bind_max_per_frame` is 0) | live |
+| `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (the `-1` "from Streaming" values) | live for floor and bias; a size applies when a texture next loads |
+| `cpu_cache_mb`, `derived_cache_mb` | 1024, 32768 | existing | SceneDB's residency cache and `engine_backend::scene::helio_bridge::install_derived_cache` | on load |
+
+Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation
+factor with no effect a person can see), the Memory Explorer's give-up time for a refresh task (a fail
+safe), its row height (layout), and `BIAS_CEILING` of 15 (the length of a 16K chain, so no setting can
+ask for more levels than a texture has). The GPU feedback pass's own settings are the materials plugin's
+(`texture_feedback`, below); the host's `DEMAND_RING` is the default of one of them.
+
+### `project.texture_feedback` (the materials plugin)
+
+The settings of the GPU texture feedback pass (`plugins/vendor/materials`, `.agents/TEXTURE_STREAMING_PLAN.md`,
+"Texture feedback pass"). A `helio_settings::Group` (`helio_pass_materials::TEXTURE_FEEDBACK_SETTINGS`,
+registered by the plugin root with `SettingsGroupRegistration`, so the Project Settings window lists it under
+the plugin and a key marked rebuild rebuilds the graph while a live one does not), read as three typed values:
+`FeedbackLayout` (what the graph is built with, `helio_mats::FeedbackLayout`, put in the renderer config by the
+root's `configure_renderer` and read by every kind's feedback node with `BuildEnv::setting`),
+`FeedbackConfig` (the live values, `helio_mats::FeedbackConfig`, handed to the table through
+`TextureDemandPort::set_config` by the host part, which holds a `pulsar_settings::project::Watch` on the owner:
+one atomic load a frame, a read of the database only after a change) and the host's ring depth. Each default is the
+constant the pass was built with (`helio_mats::feedback::{DECIMATE, PERIOD, DEPTH_EPSILON, DEPTH_SLOPE_SCALE}`,
+`engine_backend::scene::texture_demand_feedback::DEMAND_RING`); tests assert the numbers, that every key changes
+exactly the reader it names, and which keys rebuild.
+
+| Key | Default | Range | Read by | Applies |
+|---|---|---|---|---|
+| `enabled` | true | switch | `texture_feedback_layout`: the kinds' nodes register no feedback pass, the table never runs one (no measurement, nothing submitted, every texture stays at the level the budget gives it) | rebuilds the graph |
+| `resolution_divisor` | 4 | 1, 2, 4, 8, 16 | `texture_feedback_layout`: the pass's viewport, `TextureFeedbackParams::decimate`, the pipelines' `TEXTURE_DEMAND_FOOTPRINT = 1/divisor` | rebuilds the graph |
+| `period_frames` | 1 | 1 to 64 | `FeedbackClock::advance` (the table counts its own renders; see "the clock" in `feedback.rs`) | live |
+| `sample_pattern` | `bayer` | `bayer`, `raster` | `feedback::origin`: which texel of each block a run samples | live |
+| `depth_epsilon` | 1e-5 | 1e-7 to 1e-3 | `TextureFeedbackParams`, read by `texture_feedback_visible`: relative tolerance of "the same surface" | live (a uniform) |
+| `depth_slope_scale` | 0.5 | 0 to 4 | the same: the share of the visible surface's own depth change across a pixel the guard allows | live (a uniform) |
+| `readback_ring_depth` | 3 | 1 to 16 | the host part: `TextureDemandFeedback::with_ring_depth` (a new ring when it changes; the copies in flight in the old one are dropped) | live |
+
+A kind that has not adopted `FeedbackLayout` draws at the default divisor and logs an error once when the
+settings ask for another (`feedback::note_drawn`): see the plan's Issues log (H-1).
+
+### `project.texture_quality`
+
+Besides the preset and the per-group keys (see above): `auto_tier` (`detect` default, `low`, `mid`,
+`high`; shown as text unless the preset is Auto): the tier the Auto preset goes by instead of the
+detected one (`texture_groups::Quality::read`). A tier detected after the settings were read (the first
+device a scene binds a texture on) now also refreshes the cached `Quality`, so `auto` follows the device
+and not a Mid assumed at startup.
+
+A sixth key, `<group>_residency` (`whole`, the default, or `tiled`), is described under "Tiled residency" below.
+
+### Texture anisotropy (`texture_sampling.anisotropy_method`, `texture_quality.<group>_anisotropy`; phase D2)
+
+One shared sampler reads every texture of the table; its anisotropy is `texture_sampling.anisotropy` (default 8). A group may ask
+for its own limit, and the method says how the shared read honours it:
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_sampling.anisotropy_method` | `global` | `global`, `gradient` (a third, `classes`, is built and tested in `helio_mats` but not offered: see "Texture anisotropy" in `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 19) | `helio_mats::sampling::SceneSampling::current` (the shared read's text and the table's sampler: `SamplerSettings::descriptor`) | rebuilds the graph, as the other keys of `texture_sampling`. `global` = the project's value for every texture and no code at all in the read; `gradient` = one 16x sampler, each texture's limit applied in the read (a few arithmetic operations and one texture query a sample; measured in section 19). Any filter but trilinear is `global` |
+| `texture_quality.<group>_anisotropy` | -1 (inherit) | -1, or 1 to 16 (rounded down to 1, 2, 4, 8, 16) | `Quality::sampler_class` -> `texture_groups::resolve_full` -> `texture_assets::note_entry_sampler` (the texture's SceneDB entry, `set_sampler`) | live: within a frame of the change, no texture loads again. Written under every preset; read by the sampler only where the method is not `global` (the settings window cannot grey it by a key of another owner: its description says so) |
+
+A texture two groups claim takes the larger limit unless either inherits (the project's value is not known to the group registry,
+so inherit wins). A project with neither key reads, writes and renders exactly as before.
+
+### Tiled residency (`texture_quality.<group>_residency`, `streaming.texture_tiled_*`; phase E1)
+
+A group holds its textures whole (the default: one GPU texture each, trimmed and grown by demand) or tiled (128 by 128 texel
+tiles in one shared page pool, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20). On a device that cannot bind an array of
+textures every texture that can be tiled is, whatever the key says.
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_quality.<group>_residency` | `whole` | `whole`, `tiled` | `Quality::residency` -> `texture_groups::resolve_full` (`Resolved::tiled`: all claiming groups must say `tiled`) -> `texture_assets::resident_slot_at` (`texture_tiles::takes_tiled_path`); `pulsar_settings::project::residency::any_group_tiled` decides whether the shared read is built with the tiled path | under every preset (a choice of how, not a quality level). The shared read is built when the renderer is: **a key changed while the editor runs holds from the next renderer build** (a tiled texture of a program built without the path reads white, never garbage); the texture itself is held tiled when it is next bound |
+| `streaming.texture_tiled_pool_mb` | 64 | 1 to 4096 | `TileDevice::new` -> `TilePool::planned_pages` (clamped to what one atlas holds: 3 600 pages, 66 MB BC7, on a device with 8192 texel textures; 14 400 pages, 266 MB, on 16384) | when the device's pool is made (the first tiled texture) |
+| `streaming.texture_tiled_hold_ms` | 4000 | 0 to 600 000 | `TilePool::set_hold_ms`, `TileDevice::advance` (a page nobody asked for is replaceable only after it) | live |
+| `streaming.texture_tiled_min_size` | 256 | 8 to 16 384 | `texture_tiles::takes_tiled_path` (larger side; ignored on a device without binding arrays) | when a texture is next bound |
+
+A project with none of the keys has no tiled texture, a shared read with no tiled code, no pool and no page table: it renders, loads
+and costs what it did before.
+
+### `editor.memory_explorer` (Editor Settings, page Textures View)
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `textures_refresh_ms` | 1000 | 100 to 600 000 | `ui_log_viewer` refresh loop (`texture_view::refresh_period`, read once per tick) | live |
+| `textures_report_rows` | 500 | 0 to 10 000 000 (0 = every texture) | `texture_view::report_rows` in `memory_report::render` | at each export |
+| `textures_sort` | `resident` | resident, name, size, format, level, native, demanded, age | `texture_view::start_state` | when a Memory Explorer opens |
+| `textures_filter_over_resident`, `textures_filter_uploading`, `textures_filter_vacated` | false | switches | `texture_view::start_state` | when a Memory Explorer opens |
+
+### Not yet cached
+
+`engine_backend::scene::{frame_asset_budget, frame_upload_budget}` (`scene/mod.rs`) read their four
+keys from the database with `global_config().get` on each frame that has asset work. They are correct
+and live, but a read per frame; replacing them with `helio_component::texture_policy::current()` (an
+`Arc`, no database read) is a four-line change in a file the settings work did not own.
+
+### Tests
+
+`pulsar_settings` (`project::streaming`, `editor::memory_explorer`): no keys resolve to the old
+constants (the numbers are asserted); schema defaults equal the typed defaults; every key changes its
+field and no other; every key of the owner has a case or a named reader elsewhere; validators and the
+clamp share one range; dependants are greyed by their switch; labels, pages and descriptions exist.
+`helio_component` (`texture_policy`, `texture_detail`, `texture_assets`, `texture_slots`,
+`texture_groups`): the database is read once and once per change, never per call; the budget rule's
+dead band and ceiling; the demand margin, timers, frame budget and eviction pressure follow their
+settings; slot warning and list limits; overrides limit and check; `auto_tier`; and, on a GPU, a live
+margin change, the master switch (textures held coarse come back with nothing measured), 20 000 idle
+frames with no database read, and a budget or ceiling change moving the detail with nothing published.

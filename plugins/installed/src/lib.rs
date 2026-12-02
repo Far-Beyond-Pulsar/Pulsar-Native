@@ -64,6 +64,7 @@ pub use script_editor_plugin;
 pub use skeletal_animation_plugin;
 pub use sky_plugin;
 pub use splines_plugin;
+pub use sprite_editor_plugin;
 pub use sprites_plugin;
 #[cfg(feature = "editor")]
 pub use trait_editor_plugin;

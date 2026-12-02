@@ -637,14 +637,25 @@ fn render_with_stand_ins(scene: &SharedScene) {
         },
         crop: None,
     };
-    for _ in 0..6 {
-        renderer.step_scene(&mut scene.write());
-        let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
-        renderer.render(&frame.camera, &view).expect("render");
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    }
-    let pixels = read(&device, &queue, &texture);
+    // The pipelines compile off the frame, so the cube appears some frames in (how many
+    // depends on the machine and its shader cache): render until it is drawn, within a
+    // deadline, instead of a fixed count that a busy machine misses.
     let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut pixels;
+    loop {
+        for _ in 0..6 {
+            renderer.step_scene(&mut scene.write());
+            let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+            renderer.render(&frame.camera, &view).expect("render");
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        pixels = read(&device, &queue, &texture);
+        let drawn = pixels[centre] as u32 + pixels[centre + 1] as u32 + pixels[centre + 2] as u32 > 0;
+        if drawn || std::time::Instant::now() > deadline {
+            break;
+        }
+    }
     let [r, g, b] = [pixels[centre], pixels[centre + 1], pixels[centre + 2]];
     println!("ABSENT_PLUGINS centre pixel {r} {g} {b}");
     if let Ok(dir) = std::env::var("ABSENT_PLUGINS_DUMP") {

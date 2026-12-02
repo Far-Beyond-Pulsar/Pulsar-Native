@@ -1,0 +1,28 @@
+//! The sprite editor (`pulsar.sprite_editor`): the dock panel that opens
+//! `.sprite` assets.
+//!
+//! - [`provider`]: the file type and the editor registration.
+//! - `panel`: the editor entity (canvas input, keys, actions, the menus).
+//! - `dock`: the dock workspace; every part of the editor is a panel in it.
+//! - `side`: the content of the option panels (tool options, colors and palette,
+//!   layers, animation tags, slices, sprite operations).
+//! - `timeline`: the cel grid, playback and the preview.
+//! - `widgets`: small controls shared by those.
+//!
+//! The document, tools, history and the canvas picture live in
+//! `sprite_format` and are tested without a window; this crate only wires
+//! them to GPUI and to the host's undo history and file layer.
+
+mod canvas;
+mod dock;
+mod palette;
+mod panel;
+mod side;
+mod timeline;
+mod widgets;
+
+pub mod gpu;
+pub mod provider;
+
+pub use panel::SpriteEditor;
+pub use provider::{SpriteEditorProvider, PROVIDER_ID};

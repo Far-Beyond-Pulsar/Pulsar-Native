@@ -36,6 +36,9 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
 | `.agents/PANEL_CANVAS.md` | `ui::panel_canvas`: Panel Canvas slots, RnD (resize and drag) panels, drag/resize handles with window-level tracking; the viewport overlays use it; gallery example |
+| `.agents/TEXTURE_STREAMING_PLAN.md` | Texture streaming and quality plan: phases (budget, per-texture mip residency, demand feedback, groups and presets, slots), decisions, the Issues log and the trade-offs awaiting confirmation |
+| `.agents/DISK_USAGE.md` | Everything written to disk has a declared limit: `engine_fs::disk_budget`, `CappedLog`, the gate test |
+| `.agents/TEXTURE_STREAMING_FOLLOWUP_PLAN.md` | What follows the texture streaming plan |
 | `.agents/MEMORY.md` | How memory is held and bounded (`Residency`, texture size cap), settings, and the Mission Control Memory Explorer |
 | `.agents/VRAM.md` | Video memory only: the `services::vram` tracker (allocator reports for allocated, owner scopes stamped at allocation through our wgpu fork for who owns it, claims for used) and the VRAM Map window (pan/zoom treemap by owner or by driver block) |
 | `.agents/SCENE_INSPECTOR.md` | The SceneDB Inspector window: how a scene gets listed (`services::scene_directory`), the browser views, how a component becomes typed fields, the hex/binary viewer, how reads avoid blocking the UI and renderer |
@@ -52,6 +55,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/VIEWPORT_CONTROLLER.md` | Game controller input in the level viewport: control layout, crosshair rule, moving the selection and its undo, dead zones and speeds, where the code is |
 | `.agents/VR_EDITOR.md` | VR in the engine and editors: decisions, the crates and how editors and plugins build on them, editor panels as GPU textures (`gpui::TextureExport`), the pointer rules, the headset runtime (OpenXR), toolbar controls, controller map, and what is not yet checked or built |
 | `.agents/MOCAP.md` | Motion capture plugin (`pulsar.mocap`): the `.mocap` take format, capture sources (camera, VMC, synthetic), recorder, the editor workspace and camera viewport, phases |
+| `.agents/SPRITE_EDITOR.md` | Sprite editor plugin (`pulsar.sprite_editor`): the `.sprite` format and sheet export, the editor panel (tools, layers, frames, tags, slices, palettes), the animator component, how it reaches `SpriteComponent`, what is and is not verified |
 | `.agents/MCP.md` | The engine's MCP server: Streamable HTTP on loopback with a bearer token and Host/Origin checks, how a crate or plugin registers a tool (`pulsar_mcp::McpToolRegistration`), the tool catalogue (build, logs, tasks, threads, problems, plugins, open file, and the editor's existing AI tools), how to connect a client |
 | `.agents/GAMEPLAY.md` | Build & Run as built (regenerate, pack, build, run, findings, game output as a task log), how a level's gameplay roles become actors and what their scripts hear, the default player character (capsule, camera rig, look, move), what was broken and what is known to be missing |
 | `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
@@ -127,6 +131,15 @@ main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `.agents/CRATES.md`).
 
 See `.agents/` for detailed docs on each subsystem.
+
+## Everything written to disk has a limit
+
+Before adding a cache, log, database, recording or any folder under `.pulsar/`
+or the app data, read [`.agents/DISK_USAGE.md`](.agents/DISK_USAGE.md): declare
+the folder with its limit (`engine_fs::disk_budget`), write logs through
+`CappedLog`, cap SQLite write-ahead logs, and do not log per file or per loop
+pass. The gate `engine_fs/tests/disk_budget_gate.rs` fails otherwise; do not
+add to its allow list to get past it.
 
 ## Disk and target directories
 

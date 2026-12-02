@@ -9,6 +9,7 @@ pub mod code_editor;
 pub mod debugger;
 pub mod file_manager;
 pub mod mcp;
+pub mod memory_explorer;
 pub mod navigation;
 pub mod radial_menu;
 pub mod renderer;
@@ -35,4 +36,5 @@ pub fn register_all(cfg: &'static ConfigManager) {
     radial_menu::register(cfg);
     debugger::register(cfg);
     mcp::register(cfg);
+    memory_explorer::register(cfg);
 }

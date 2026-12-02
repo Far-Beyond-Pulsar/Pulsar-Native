@@ -1,0 +1,39 @@
+[package]
+name = "sprite_editor_plugin"
+license = "MPL-2.0"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Sprite editor (pulsar.sprite_editor): the plugin's root crate, the one place it registers the .sprite file type, its editor and the sprite animator component"
+# `examples/` would be the plugin's examples crate, not this package's examples.
+autoexamples = false
+
+[features]
+# The plugin as a library of its own, loaded by the editor from plugins/editor:
+# cargo build -p <this package> --release --features dll
+dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
+# The `.sprite` editor and its file type. A game links the root without it, so
+# it takes no editor dependency.
+editor = ["dep:sprite_editor", "dep:plugin_manager", "sprite_component/editor"]
+
+[dependencies]
+# The plugin library's editor plugin entry point (feature `dll`).
+plugin_editor_api = { workspace = true, optional = true }
+# The plugin gate and the registrations' collection.
+pulsar_plugins = { workspace = true }
+# The plugin's crates.
+sprite_format = { workspace = true }
+sprite_component = { workspace = true }
+sprite_editor = { workspace = true, optional = true }
+# The editor provider's registration.
+plugin_manager = { workspace = true, optional = true }
+# The engine seams the plugin registers into.
+engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
+pulsar_world_registry = { workspace = true }
+
+[lints]
+workspace = true
+
+# Also the plugin as a library of its own (feature `dll`, loaded by the editor).
+[lib]
+crate-type = ["cdylib", "rlib"]

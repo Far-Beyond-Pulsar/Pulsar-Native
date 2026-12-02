@@ -621,7 +621,7 @@ pub fn ensure_project_pipelines() {
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         return;
     };
-    let (start_watcher, needs_pins) = {
+    let needs_pins = {
         // Held while registering, so a renderer asking meanwhile waits for the
         // project's pipelines instead of finding none.
         let mut project = registered_project()
@@ -630,17 +630,21 @@ pub fn ensure_project_pipelines() {
         if project.0.as_ref() == Some(&root) {
             return;
         }
+        // The watcher listens before the first reading, and the project is
+        // named first (the watcher waits for this lock, then registers again):
+        // a plugin folder fills itself on its first listing and reports each
+        // file it wrote, so a reading that met it half made (another thread
+        // was making it) is registered again when the files are all there.
+        // Starting the watcher after the reading missed those events and left
+        // a project with no shipped pipeline until a file changed.
+        project.0 = Some(root.clone());
+        if !std::mem::replace(&mut project.1, true) {
+            watch_project_pipelines();
+        }
         let report = refresh_project_pipelines(&root);
         log_report(&report);
-        project.0 = Some(root.clone());
-        (
-            !std::mem::replace(&mut project.1, true),
-            !report.failed.is_empty(),
-        )
+        !report.failed.is_empty()
     };
-    if start_watcher {
-        watch_project_pipelines();
-    }
     // A graph that did not validate may be wired to pins the probe has not
     // found yet: the probe registers it again when it is done. Nothing else
     // waits for it (it builds every pass once, which competes with the first
@@ -689,6 +693,10 @@ fn watch_project_pipelines() {
             };
             ctx.set_idle(false);
             ctx.set_phase("Registering the project's render graphs");
+            // Every change queued so far is read by this registration (a plugin
+            // folder reports each file it makes, a dozen at once): one pass
+            // for the lot, not one a file.
+            while events.try_recv().is_ok() {}
             log_report(&refresh_project_pipelines(&root));
         },
     );

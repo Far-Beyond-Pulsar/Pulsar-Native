@@ -73,13 +73,10 @@ pub fn dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
 
 /// A DDS file's size from its first bytes; `None` for any other file.
 fn dds_dimensions(path: &std::path::Path) -> Result<Option<(u32, u32)>, String> {
-    use std::io::Read;
-    let mut header = [0u8; DDS_SIZE_END];
-    // Only the header is read, which the virtual file system has no call for
-    // (the `image` reader beside this opens the path the same way).
-    #[allow(clippy::disallowed_methods)]
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    if file.read_exact(&mut header).is_err() || !is_dds(&header) {
+    // Only the header is read.
+    let header = engine_fs::virtual_fs::read_file_prefix(path, DDS_SIZE_END)
+        .map_err(|error| error.to_string())?;
+    if header.len() < DDS_SIZE_END || !is_dds(&header) {
         return Ok(None);
     }
     let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().expect("four bytes"));

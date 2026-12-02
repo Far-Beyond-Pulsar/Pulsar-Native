@@ -975,3 +975,16 @@ its `build`: `engine_state::plugin_settings::activate` renames the project's sav
 file from the old owner path to the new one when the old exists and the
 new does not, so no value is lost (`pulsar.rust` does it for
 `engine.pulsar_lsp/rust-analyzer`).
+
+## SceneDB ABI 10 and DLL plugins (2026-12-02)
+
+SceneDB's `runtime::ABI_VERSION` is 10 (virtual texture ids, a physical texture table and a change
+journal: `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` sections 15 and 17). A dynamic plugin library built
+against ABI 9 is refused at load (`scenedb_impl/src/runtime.rs`), not run: rebuild every DLL plugin with
+`cargo run -p plugin_builder` (the editor and the plugins must carry the same SceneDB). A material row's
+texture field is a handle (an id and a generation), not a table position: a plugin that wrote
+`helio_component::texture_assets::resident_slot*` results into its rows keeps working unchanged, and one
+that read a slot as an index into the bound table must read through `scene_texture_*` (the materials api's
+WGSL) instead. Linked mode (`--features link-plugins`) has no DLL to refuse.
+
+**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.

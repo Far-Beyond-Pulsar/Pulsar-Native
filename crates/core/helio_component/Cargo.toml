@@ -31,6 +31,12 @@ pulsar_world_registry = { workspace = true }
 # Ground-material names registered by the plugins whose ground has them.
 inventory = { workspace = true }
 pulsar_events = { workspace = true }
+# The Problems panel's FindingSource (texture slot use): a kernel crate.
+pulsar_findings = { workspace = true }
+# Texture Quality's project settings (`texture_groups`).
+pulsar_settings = { workspace = true }
+# The UI thread check: the overrides file is never read there.
+editor_task_queue = { workspace = true }
 pulsar_scene_model = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

@@ -15,5 +15,6 @@ pub mod memory_tracking;
 pub mod performance_metrics;
 pub mod process_memory;
 pub mod system_info;
+pub mod texture_view;
 pub mod tracking_allocator;
 pub mod type_tracking;

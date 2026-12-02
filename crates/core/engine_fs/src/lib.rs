@@ -21,6 +21,7 @@
 //!
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
+pub mod disk_budget;
 pub mod events;
 pub mod file_index;
 pub mod import_options;

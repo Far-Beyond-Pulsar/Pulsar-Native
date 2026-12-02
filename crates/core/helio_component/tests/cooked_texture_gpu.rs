@@ -1,10 +1,10 @@
 //! Cook, upload and sample: what a shader reads from a cooked texture matches
-//! the colours that went in, for the uncompressed and the BC7 forms, at the
+//! the colours that went in, for the uncompressed, BC7 and (normal maps) BC5 forms, at the
 //! base level and down the mip chain.
 //!
 //! Needs a GPU adapter; skips without one (BC7 also needs BC support).
 
-use helio_component::cooked_texture::{CookFormat, CookedTexture, cook};
+use helio_component::cooked_texture::{cook, CookFormat, CookedTexture};
 use pulsar_scenedb::gpu::TextureStore;
 
 struct Gpu {
@@ -67,7 +67,8 @@ fn sample_levels(gpu: &Gpu, cooked: &CookedTexture) -> Vec<[f32; 4]> {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     };
-    let mut store = TextureStore::new(1);
+    // Slot 0 is the reserved "no texture" slot; the texture takes the next.
+    let mut store = TextureStore::new(2);
     let slot = store
         .register_mips(&gpu.device, &gpu.queue, &desc, &cooked.mips())
         .expect("upload");
@@ -321,4 +322,43 @@ fn data_and_normal_textures_sample_back_as_raw_numbers_as_bc7() {
         NORMAL_TEXEL,
         0.02,
     );
+}
+
+/// BC5 holds a normal map's x and y: the shader reads them back as the numbers
+/// that went in, down the whole chain, with blue zero and alpha one (the sampler
+/// of phase D1b rebuilds z; nothing here does).
+#[test]
+fn a_bc5_normal_map_samples_back_its_two_channels_down_the_chain() {
+    let Some(gpu) = gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    if !gpu.has_bc {
+        eprintln!("adapter has no TEXTURE_COMPRESSION_BC; skipping");
+        return;
+    }
+    use helio_component::cooked_texture::{cook_as, TextureUse};
+    let cooked = cook_as(
+        &solid(8, 8, NORMAL_TEXEL),
+        8,
+        8,
+        CookFormat::Bc5,
+        TextureUse::Normal,
+    )
+    .unwrap();
+    assert_eq!(cooked.wgpu_format(), wgpu::TextureFormat::Bc5RgUnorm);
+    let expected = [
+        f32::from(NORMAL_TEXEL[0]) / 255.0,
+        f32::from(NORMAL_TEXEL[1]) / 255.0,
+        0.0,
+        1.0,
+    ];
+    let levels = sample_levels(&gpu, &cooked);
+    assert_eq!(levels.len(), 4);
+    for (level, sampled) in levels.iter().enumerate() {
+        assert!(
+            close(*sampled, expected, 0.02),
+            "bc5 level {level}: shader read {sampled:?}, expected about {expected:?}"
+        );
+    }
 }

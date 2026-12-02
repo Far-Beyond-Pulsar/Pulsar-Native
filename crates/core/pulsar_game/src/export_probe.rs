@@ -32,13 +32,12 @@ const UPDATE: &str = "PULSAR_UPDATE_EXPORT_PROBE";
 
 /// The checked-in actor is what the generator emits now.
 #[test]
-// Rewrites this crate's own source file when asked to.
-#[allow(clippy::disallowed_methods)]
 fn the_checked_in_probe_is_what_the_generator_emits() {
     let emitted = generate();
     if std::env::var_os(UPDATE).is_some() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/export_probe_actor.rs");
-        std::fs::write(path, &emitted).expect("rewrite the probe actor");
+        engine_fs::virtual_fs::write_file(std::path::Path::new(path), emitted.as_bytes())
+            .expect("rewrite the probe actor");
         return;
     }
     assert!(
