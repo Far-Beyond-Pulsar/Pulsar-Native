@@ -648,11 +648,26 @@ fn render_with_stand_ins(scene: &SharedScene) {
         },
         crop: None,
     };
-    for _ in 0..6 {
+    // Frames until one starts and ends with no pipeline compile in flight
+    // (they compile off the frame: `helio_core::compile::in_flight`, the
+    // readiness `helio_capture` waits on): that frame ran every pass with its
+    // pipelines ready and asked for none, however long the compiles took.
+    let started = std::time::Instant::now();
+    let mut frames = 0;
+    loop {
+        let before = frames > 0 && helio_core::compile::in_flight() == 0;
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
         renderer.render(&frame.camera, &view).expect("render");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        frames += 1;
+        if before && helio_core::compile::in_flight() == 0 {
+            break;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(600),
+            "pipelines still compiling after ten minutes ({frames} frames)"
+        );
     }
     let pixels = read(&device, &queue, &texture);
     let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;

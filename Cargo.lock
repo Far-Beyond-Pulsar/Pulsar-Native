@@ -16344,22 +16344,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "scratch_r6s6"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "helio-pass-light-tree",
- "helio-pass-reference",
- "naga",
- "pollster 0.4.0",
- "wgpu",
-]
-
-[[package]]
 name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
