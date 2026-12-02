@@ -86,23 +86,28 @@ impl ReportUse {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VariantInfo {
     pub usage: ReportUse,
-    /// The texture was cooked as BC7 (else RGBA8).
+    /// The texture was cooked as BC7.
     pub bc7: bool,
+    /// The format it was cooked in (RGBA8, BC7 or BC5).
+    pub format: crate::cooked_texture::CookFormat,
     /// Levels the component's own size limit leaves off.
     pub size_drop: u32,
 }
 
-/// Decode `TextureRequest::variant` as `texture_assets` builds it.
+/// Decode `TextureRequest::variant` as `texture_assets` builds it (the one
+/// packing, [`crate::texture_assets`]'s `pack_variant`, decoded there).
 pub fn decode_variant(variant: u64) -> VariantInfo {
+    let fields = crate::texture_assets::decode_variant(variant);
     VariantInfo {
-        usage: match variant & 0b11 {
+        usage: match fields.usage_code {
             0 => ReportUse::Color,
             1 => ReportUse::Data,
             2 => ReportUse::Normal,
             _ => ReportUse::Unknown,
         },
-        bc7: (variant >> 2) & 1 == 1,
-        size_drop: (variant >> 3).min(u64::from(u32::MAX)) as u32,
+        bc7: fields.format == crate::cooked_texture::CookFormat::Bc7,
+        format: fields.format,
+        size_drop: fields.size_drop,
     }
 }
 
@@ -195,8 +200,11 @@ impl TextureRow {
             Some(wgpu::TextureFormat::Bc7RgbaUnorm) => Cow::Borrowed("BC7"),
             Some(wgpu::TextureFormat::Bc7RgbaUnormSrgb) => Cow::Borrowed("BC7 sRGB"),
             Some(other) => Cow::Owned(format!("{other:?}")),
-            None if self.bc7 => Cow::Borrowed("BC7 (vacated)"),
-            None => Cow::Borrowed("RGBA8 (vacated)"),
+            None => match decode_variant(self.variant).format {
+                crate::cooked_texture::CookFormat::Bc5 => Cow::Borrowed("BC5 (vacated)"),
+                _ if self.bc7 => Cow::Borrowed("BC7 (vacated)"),
+                _ => Cow::Borrowed("RGBA8 (vacated)"),
+            },
         }
     }
 }
@@ -509,6 +517,7 @@ mod tests {
             VariantInfo {
                 usage: ReportUse::Color,
                 bc7: true,
+                format: crate::cooked_texture::CookFormat::Bc7,
                 size_drop: 3
             }
         );
@@ -516,7 +525,15 @@ mod tests {
         assert_eq!(decode_variant(2).usage, ReportUse::Normal);
         assert_eq!(decode_variant(3).usage, ReportUse::Unknown);
         assert!(!decode_variant(2).bc7);
-        assert_eq!(decode_variant(u64::MAX).size_drop, u32::MAX);
+        // BC5 has its own bit above the size drop: a normal map's BC5 form with a size
+        // drop of 3 is neither BC7 nor a drop of 2^29.
+        let bc5 = decode_variant(crate::texture_assets::pack_variant(
+            crate::cooked_texture::TextureUse::Normal,
+            crate::cooked_texture::CookFormat::Bc5,
+            3,
+        ));
+        assert_eq!(bc5.usage, ReportUse::Normal);
+        assert_eq!((bc5.format, bc5.bc7, bc5.size_drop), (crate::cooked_texture::CookFormat::Bc5, false, 3));
     }
 
     fn row(first_level: Option<u32>, resident: u64, demand: Option<Demanded>) -> TextureRow {

@@ -50,8 +50,14 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    21.3 MiB RGBA8 with mips, 5.3 MiB BC7 with mips.
    BC5 (code 2 in the same `PTX2` container, normal maps only: red and green, no alpha, 5.3 MiB, the
    same as BC7) is a per-group opt-in (`<group>_normal_format = bc5`, default bc7); the cook (phase D1a)
-   exists and is validated on read (a BC5 entry read as BC7 or the reverse is a miss, `CookedTexture::from_bytes_expecting`),
-   but nothing samples it yet: phase D1b wires the upload choice and the shader.
+   is validated on read (a BC5 entry read as BC7 or the reverse is a miss, `CookedTexture::from_bytes_expecting`).
+   Since phase D1b the choice reaches the GPU: a texture sampled as a normal map in a group set to `bc5`, on a device
+   with `TEXTURE_COMPRESSION_BC` and a size of whole blocks, is uploaded as `Bc5RgUnorm`, its SceneDB entry carries
+   `TEXTURE_MODE_NORMAL_RG` (written by the owner when it binds, `texture_assets::note_entry_mode`), and the one shared
+   read (`scene_texture_decode`) rebuilds `z = sqrt(1 - x^2 - y^2)` and returns a BC7-shaped texel with alpha 1 (the
+   constant spread). It saves no memory against BC7 (same block size); it gives each channel its own endpoints.
+   A group's `normal_format` is what a texture was loaded with: changing it reports the source stale (like a size
+   change) and the host loads it again. A mixed texture (one source used by two groups) stays BC7 unless both opt in.
 4. **The upload understands mips and blocks.** `TextureStore::register_mips`
    checks every level's byte length against the format's block layout *before*
    taking a slot, then writes each level (small levels round up to a block).
@@ -147,8 +153,8 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   bound before the total crossed the budget stayed at full size (fixed: see Detail budget).
 - **Texture use decides the format.** `TextureUse` (Color / Data / Normal) is part
   of the cook key and the per-device share key; the material graph's
-  `texture_uses` assigns it. Data and normals are linear BC7 by default (BC5 is an opt-in per group, `normal_format`, and
-  needs the sampling expression of phase D1b; it is the same size as BC7).
+  `texture_uses` assigns it. Data and normals are linear BC7 by default (BC5 is an opt-in per group, `normal_format`; the entry's
+  mode and the shared read's `scene_texture_decode` read it, phase D1b; it is the same size as BC7).
 - **Default material sampler** (`helio_renderer/material_sampler.rs`): trilinear,
   8x anisotropy, repeat, from `streaming.texture_filter` / `texture_anisotropy` /
   `texture_wrap`; installed after the renderer is built.
@@ -186,6 +192,7 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
     is in flight is left until whole. Idle cost: a few atomic loads while nothing changed and no
     demand timer is due (every `SCAN_INTERVAL`, 500 ms, while any texture has a demand).
   - *Virtual ids, a physical table (2026-12-02, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17).* What a material row holds is a handle (id 24 bits, generation 8), never a position in the bound array; the id is stable while the texture is held and not scarce (`TextureStore::ids_in_use`). The bound table is `physical_capacity` slots (slot 0 the white fallback); a texture is in it only while it has video memory. Eviction (`evict_unseen`) therefore gives the *physical slot* back as well as the memory, and runs under either pressure: the texture budget, or the table `streaming.texture_slots_warn_percent` full, coldest first. A view that still names an evicted texture revives it by id (the shader writes the word `TEXTURE_DEMAND_VACANT_NAMED` for a named id with no physical slot), and it is bound again in whatever slot is free, with no row touched. The Memory Explorer and the Problems finding show physical slots in use / capacity and ids separately.
+  - *Per-group anisotropy (2026-12-02, section 19 of the same plan).* `texture_quality.<group>_anisotropy` (-1 inherit, 1 to 16) is written into the texture's entry as its sampler class (`note_entry_sampler`; no texture loads again, no VRAM). `texture_sampling.anisotropy_method` (`global` default: nothing changes and nothing is read; `gradient`: one 16x sampler, the shared read limits each texture's footprint) says whether the shader follows it. `gradient` measured +63 to +83 percent on the synthetic 12-layer pass (over the 5 percent gate; the texture query for the aspect is more than half): an option, not a default.
   - *Not done:* the bias still follows native totals, which move only when a texture is published, not when
     scenes close; nothing measures demand yet (the GPU feedback is phase 3); a grow cooks the whole
     requested range (the resident levels are copied, not read, but they are made).

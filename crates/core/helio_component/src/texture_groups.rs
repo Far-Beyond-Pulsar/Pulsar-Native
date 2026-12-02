@@ -92,6 +92,8 @@ pub const INHERIT: i64 = -1;
 
 const LARGEST_SIZE: i64 = 16_384;
 const LARGEST_BIAS: i64 = 8;
+/// The most a group's anisotropy can ask for (a sampler's own limit).
+const MAX_ANISOTROPY: i64 = 16;
 
 /// The four values of a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -418,6 +420,8 @@ struct CustomKeys {
     mip_bias: Option<u32>,
     coarse_size: Option<u32>,
     normal_format: Option<NormalFormat>,
+    /// The anisotropy (1 to 16) the project wrote for the group; `None` where it says inherit.
+    anisotropy: Option<u32>,
 }
 
 /// The settings, read once and kept until a setting changes.
@@ -477,6 +481,9 @@ impl Quality {
                         Ok(ConfigValue::String(text)) => NormalFormat::parse(&text),
                         _ => None,
                     },
+                    anisotropy: int(OWNER, &format!("{}_anisotropy", group.id))
+                        .filter(|value| (1..=MAX_ANISOTROPY).contains(value))
+                        .map(|value| value as u32),
                 },
             );
         }
@@ -538,6 +545,19 @@ impl Quality {
             values.normal_format = format;
         }
         values
+    }
+
+    /// The sampler class (SceneDB `texture_entry`: 0 the project's own, 1 to 5 anisotropy 1, 2,
+    /// 4, 8, 16) group `id` asks for: the project's `<id>_anisotropy` rounded down to a class, 0
+    /// where it says inherit (`-1`). Under every preset: it is a sampling choice, not a
+    /// quality level; and only read by the sampler where `texture_sampling.anisotropy_method`
+    /// is not `global`.
+    pub fn sampler_class(&self, id: &str) -> u32 {
+        let group = self.group(id).or_else(|| self.group("color"));
+        group
+            .and_then(|group| self.custom.get(group.id))
+            .and_then(|keys| keys.anisotropy)
+            .map_or(0, pulsar_scenedb::gpu::texture_entry::sampler_class_for_anisotropy)
     }
 
     /// The group a texture sampled as `usage` belongs to when nothing says
@@ -1179,13 +1199,40 @@ pub fn resolve(
     uses: &[TextureUse],
     claimed: &[String],
 ) -> GroupValues {
+    resolve_full(quality, overrides, relative, uses, claimed).values
+}
+
+/// What a texture's groups say: the cook and residency values, and the sampler class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub values: GroupValues,
+    /// The sampler class the texture's entry takes (0 the project's own, 1 to 5 anisotropy 1,
+    /// 2, 4, 8, 16; [`Quality::sampler_class`]). A texture two groups claim: 0 if either
+    /// inherits (the project's value is not known here to compare), else the larger.
+    pub sampler_class: u32,
+}
+
+/// [`resolve`] and the sampler class, from the one selection of groups.
+pub fn resolve_full(
+    quality: &Quality,
+    overrides: &Overrides,
+    relative: &str,
+    uses: &[TextureUse],
+    claimed: &[String],
+) -> Resolved {
     let (entry, rule) = overrides.find(relative);
     let named = entry
         .and_then(|entry| entry.group.as_deref())
         .or_else(|| rule.and_then(|rule| rule.group.as_deref()))
         .filter(|group| quality.group(group).is_some());
-    let mut resolved = match named {
-        Some(group) => quality.values(group),
+    let class_of = |groups: &mut dyn Iterator<Item = &str>| {
+        groups
+            .map(|group| quality.sampler_class(group))
+            .reduce(|a, b| if a == 0 || b == 0 { 0 } else { a.max(b) })
+            .unwrap_or(0)
+    };
+    let (mut resolved, sampler_class) = match named {
+        Some(group) => (quality.values(group), class_of(&mut std::iter::once(group))),
         None => {
             // No explicit group: every group a component claimed and the
             // default one for each way the texture is sampled; one texture,
@@ -1201,12 +1248,14 @@ pub fn resolve(
                 .iter()
                 .map(String::as_str)
                 .filter(|group| quality.group(group).is_some());
-            defaults
-                .into_iter()
-                .chain(claimed)
+            let groups: Vec<&str> = defaults.into_iter().chain(claimed).collect();
+            let class = class_of(&mut groups.iter().copied());
+            let values = groups
+                .iter()
                 .map(|group| quality.values(group))
                 .reduce(GroupValues::finest)
-                .unwrap_or(quality.legacy)
+                .unwrap_or(quality.legacy);
+            (values, class)
         }
     };
     // A value an entry gives beats the rule's, which beats the group's.
@@ -1218,7 +1267,7 @@ pub fn resolve(
         resolved.mip_bias = source.mip_bias.unwrap_or(resolved.mip_bias);
         resolved.coarse_size = source.coarse_size.unwrap_or(resolved.coarse_size);
     }
-    resolved
+    Resolved { values: resolved, sampler_class }
 }
 
 /// The values of the texture at `source` (the absolute path
@@ -1228,6 +1277,13 @@ pub fn values_for(source: &str, uses: &[TextureUse], claimed: &[String]) -> Grou
     let quality = quality();
     let overrides = overrides();
     resolve(&quality, &overrides, &relative_to_project(source), uses, claimed)
+}
+
+/// [`values_for`] with the sampler class.
+pub fn resolved_for(source: &str, uses: &[TextureUse], claimed: &[String]) -> Resolved {
+    let quality = quality();
+    let overrides = overrides();
+    resolve_full(&quality, &overrides, &relative_to_project(source), uses, claimed)
 }
 
 /// The values of group `id` under the project's settings now.
@@ -1403,9 +1459,24 @@ pub fn register_settings(cfg: &'static ConfigManager) {
             4096,
         );
         entries.push((
+            format!("{}_anisotropy", group.id),
+            SchemaEntry::new(
+                "The anisotropic filtering limit for this group's textures (1, 2, 4, 8 or 16; other values round down to one of those; -1 uses the project's Anisotropy of Texture Sampling). Applies only while Texture Sampling's Anisotropy Method is not Global (it is Global by default, and then this is ignored). A texture two groups claim takes the larger of the two unless either inherits. Changes within a frame; textures are not loaded again.",
+                INHERIT,
+            )
+            .label(format!("{} Anisotropy", group.label))
+            .page(group.label)
+            .field_type(FieldType::NumberInput {
+                min: Some(-1.0),
+                max: Some(MAX_ANISOTROPY as f64),
+                step: Some(1.0),
+            })
+            .validator(Validator::int_range(-1, MAX_ANISOTROPY)),
+        ));
+        entries.push((
             format!("{}_normal_format", group.id),
             SchemaEntry::new(
-                "The compressed format normal maps of this group are cooked in on a device that can sample it. BC7 keeps the mean-normal length in alpha (specular anti-aliasing) and is the default; BC5 stores two channels with their own endpoints, rebuilds the third in the shader, has no alpha, and is the same size as BC7. Applies under every preset.",
+                "The compressed format normal maps of this group are cooked in on a device that can sample it. BC7 keeps the mean-normal length in alpha (specular anti-aliasing) and is the default; BC5 stores two channels with their own endpoints, rebuilds the third in the shader, has no alpha, and is the same size as BC7. Applies under every preset; textures already loaded are loaded again.",
                 NormalFormat::default().label(),
             )
             .label(format!("{} Normal Map Format", group.label))
@@ -1475,6 +1546,62 @@ mod tests {
 
     fn resolve_plain(quality: &Quality, relative: &str, usage: TextureUse) -> GroupValues {
         resolve(quality, &Overrides::default(), relative, &[usage], &[])
+    }
+
+    /// `<group>_anisotropy`: no key is the project's own sampler (class 0) under every preset, a
+    /// value rounds down to a class, and a texture two groups claim takes the larger unless one
+    /// inherits.
+    #[test]
+    fn a_groups_anisotropy_is_a_sampler_class_inherit_by_default() {
+        for preset in [None, Some("low"), Some("medium"), Some("high"), Some("ultra")] {
+            let set: Vec<_> = preset.map(|p| (OWNER, "preset", text(p))).into_iter().collect();
+            let quality = quality(&set);
+            for group in ["color", "normal", "data"] {
+                assert_eq!(quality.sampler_class(group), 0, "{group} {preset:?}");
+            }
+            assert_eq!(resolve_full(&quality, &Overrides::default(), "a.png", &[], &[]).sampler_class, 0);
+        }
+        // Values round down to a class (1, 2, 4, 8, 16 -> 1 to 5); 0 and -1 inherit (above 16 the validator refuses).
+        for (value, class) in [(1, 1), (2, 2), (3, 2), (4, 3), (7, 3), (8, 4), (15, 4), (16, 5), (0, 0), (-1, 0)] {
+            let quality = quality(&[(OWNER, "preset", text("high")), (OWNER, "normal_anisotropy", int(value))]);
+            assert_eq!(quality.sampler_class("normal"), class, "value {value}");
+            assert_eq!(quality.sampler_class("color"), 0, "another group is not touched");
+            assert_eq!(
+                resolve_full(&quality, &Overrides::default(), "a_n.png", &[TextureUse::Normal], &[]).sampler_class,
+                class
+            );
+        }
+        // One texture, two groups: the larger; inherit wins (the project's own value is not known here).
+        let both = quality(&[(OWNER, "color_anisotropy", int(2)), (OWNER, "normal_anisotropy", int(8))]);
+        let uses = [TextureUse::Color, TextureUse::Normal];
+        assert_eq!(resolve_full(&both, &Overrides::default(), "a.png", &uses, &[]).sampler_class, 4);
+        let inherit = quality(&[(OWNER, "normal_anisotropy", int(8))]);
+        assert_eq!(resolve_full(&inherit, &Overrides::default(), "a.png", &uses, &[]).sampler_class, 0);
+        // The values every other reader gets are what they were.
+        assert_eq!(
+            resolve_full(&both, &Overrides::default(), "a.png", &uses, &[]).values,
+            resolve(&both, &Overrides::default(), "a.png", &uses, &[])
+        );
+    }
+
+    /// The schema: every group has the key, default inherit (the typed reader's), a range the
+    /// reader accepts.
+    #[test]
+    fn the_anisotropy_key_is_in_every_groups_schema_with_the_readers_default() {
+        let cfg = config(&[]);
+        let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
+        let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
+        for group in registered_groups() {
+            let key = format!("{}_anisotropy", group.id);
+            let setting = info.iter().find(|setting| setting.key == key).unwrap_or_else(|| panic!("{key}"));
+            assert_eq!(setting.default_value, int(INHERIT), "{key}");
+            assert_eq!(Quality::read(cfg).sampler_class(group.id), 0, "{key}: the default reads as inherit");
+            assert!(handle.set(&key, int(17)).is_err(), "{key}: above 16 is refused");
+            assert!(handle.set(&key, int(-2)).is_err(), "{key}: below inherit is refused");
+            assert!(handle.set(&key, int(4)).is_ok());
+            assert_eq!(Quality::read(cfg).sampler_class(group.id), 3, "{key}: the key reaches the reader");
+            assert!(handle.set(&key, int(INHERIT)).is_ok());
+        }
     }
 
     #[test]

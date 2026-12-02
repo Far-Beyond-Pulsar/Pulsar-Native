@@ -6576,6 +6576,7 @@ dependencies = [
  "image",
  "log",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
  "serde_json",

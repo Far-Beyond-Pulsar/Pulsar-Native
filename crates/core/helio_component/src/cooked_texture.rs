@@ -129,7 +129,15 @@ impl CookFormat {
         usage: TextureUse,
         normal: NormalFormat,
     ) -> Self {
-        match (usage, Self::best_for(features, width, height)) {
+        Self::best_for(features, width, height).for_use(usage, normal)
+    }
+
+    /// This format (a device's general choice, [`Self::best_for`] or the
+    /// engine's preferred one) as a texture sampled as `usage` is cooked in it:
+    /// BC7 becomes BC5 for a normal map whose group asked for it; everything
+    /// else (RGBA8, which has no BC5 form, and every other use) is unchanged.
+    pub fn for_use(self, usage: TextureUse, normal: NormalFormat) -> Self {
+        match (usage, self) {
             (TextureUse::Normal, CookFormat::Bc7) if normal == NormalFormat::Bc5 => CookFormat::Bc5,
             (_, format) => format,
         }

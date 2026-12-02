@@ -21,8 +21,8 @@ use pulsar_scenedb::{AssetId, AssetView, TierLoad};
 use std::sync::Arc;
 
 use crate::cooked_texture::{
-    cook_as, levels_dropped_for, mip_level_count, CookFormat, CookedTexture, TextureUse,
-    COOK_VERSION,
+    cook_as, levels_dropped_for, mip_level_count, CookFormat, CookedTexture, NormalFormat,
+    TextureUse, COOK_VERSION,
 };
 use crate::texture_demand::{DemandEntry, DemandReport};
 use crate::texture_groups::GroupValues;
@@ -105,11 +105,7 @@ impl LoadedTexture {
     ) -> &pulsar_scenedb::Residency<CookedTexture> {
         let format = self.effective_format(format);
         let row = format.code() as usize;
-        let column = match usage {
-            TextureUse::Color => 0,
-            TextureUse::Data => 1,
-            TextureUse::Normal => 2,
-        };
+        let column = Self::usage_column(usage);
         self.held.cooked[row][column].get_or_init(|| {
             let (path, cap) = (self.held.source.clone(), self.held.cap);
             pulsar_scenedb::Residency::lazy(
@@ -132,7 +128,7 @@ impl LoadedTexture {
     /// hold it for the upload: for whoever is on a loader thread and knows the
     /// frame thread will bind it. Nothing is done when it is already held.
     pub fn prepare(&self, usage: TextureUse) -> Result<(), String> {
-        let format = preferred_cook_format();
+        let format = self.preferred_format_for(usage);
         if self.pinned_for(format, usage).is_none() {
             let cooked = self.cooked_for(format, usage)?;
             self.pin(format, usage, cooked);
@@ -218,13 +214,29 @@ impl LoadedTexture {
     /// a scene needs to upload it. Forms nobody has asked for are left alone,
     /// and so are forms already in memory.
     pub fn warm(&self) {
-        let row = self.effective_format(preferred_cook_format()).code() as usize;
-        for cell in &self.held.cooked[row] {
-            if let Some(residency) = cell.get() {
+        for usage in TextureUse::ALL {
+            let row = self.effective_format(self.preferred_format_for(usage)).code() as usize;
+            let column = Self::usage_column(usage);
+            if let Some(residency) = self.held.cooked[row][column].get() {
                 if !residency.is_resident() {
                     drop(residency.prefetch());
                 }
             }
+        }
+    }
+
+    /// The format the engine's preferred one becomes for `usage` under this
+    /// texture's group values: a normal map of a group that asked for BC5 is
+    /// cooked as BC5 where the device takes BC7 ([`CookFormat::for_use`]).
+    fn preferred_format_for(&self, usage: TextureUse) -> CookFormat {
+        preferred_cook_format().for_use(usage, self.held.values.normal_format)
+    }
+
+    fn usage_column(usage: TextureUse) -> usize {
+        match usage {
+            TextureUse::Color => 0,
+            TextureUse::Data => 1,
+            TextureUse::Normal => 2,
         }
     }
 
@@ -475,6 +487,16 @@ pub fn texture_source_values(source: &str) -> GroupValues {
 /// [`texture_source_values`] counting `extra` among the ways the texture is
 /// sampled (a caller that decodes it for a use nothing has noted yet).
 fn source_values_with(source: &str, extra: Option<TextureUse>) -> GroupValues {
+    source_resolved_with(source, extra).values
+}
+
+/// The sampler class of the texture at `source`: the anisotropy its groups ask for
+/// ([`crate::texture_groups::Resolved::sampler_class`]).
+pub fn texture_source_sampler_class(source: &str) -> u32 {
+    source_resolved_with(source, None).sampler_class
+}
+
+fn source_resolved_with(source: &str, extra: Option<TextureUse>) -> crate::texture_groups::Resolved {
     let mut uses = wanted_uses()
         .lock()
         .ok()
@@ -494,7 +516,7 @@ fn source_values_with(source: &str, extra: Option<TextureUse>) -> GroupValues {
                 .map(|claims| claims.iter().map(|claim| claim.group.clone()).collect())
         })
         .unwrap_or_default();
-    crate::texture_groups::values_for(source, &uses, &claimed)
+    crate::texture_groups::resolved_for(source, &uses, &claimed)
 }
 
 /// The texture kind's loader, a tiered one: tier 0 is a small cooked image
@@ -1007,35 +1029,143 @@ fn texture_request(
     format: CookFormat,
     want_first_level: u32,
 ) -> TextureRequest {
-    let usage = match usage {
-        TextureUse::Color => 0,
-        TextureUse::Data => 1,
-        TextureUse::Normal => 2,
-    };
-    let format_code = u64::from(format.code());
-    // The packing has one bit for the format: phase D1b moves it when the sampler takes BC5.
-    debug_assert!(format_code < 2, "texture_request: BC5 needs the variant packing of phase D1b");
-    let size_drop = u64::from(options.levels_to_drop(width, height));
     TextureRequest {
         asset: id,
-        variant: usage | (format_code << 2) | (size_drop << 3),
+        variant: pack_variant(usage, format, options.levels_to_drop(width, height)),
         revision: version,
         first_level: levels_dropped_for(format, width, height, want_first_level),
         total_levels: mip_level_count(width, height),
     }
 }
 
-/// The format a texture of `width` by `height` is uploaded in on a device with
-/// `features`.
+/// The bits of [`TextureRequest::variant`], in one place (the texture report
+/// decodes them with [`decode_variant`]):
+///
+/// ```text
+/// bits 0..2   use (0 colour, 1 data, 2 normal)
+/// bit  2      BC7
+/// bits 3..32  levels the component's size limit leaves off
+/// bit  32     BC5
+/// ```
+///
+/// RGBA8 sets neither format bit. BC7 and RGBA8 variants are the numbers they
+/// always were (a size drop of more than 29 bits cannot happen: a chain has at
+/// most 32 levels), so no key a running process or a cache holds moved; BC5 has
+/// its own bit above the size drop instead of sharing the one the drop starts at.
+const VARIANT_USE_MASK: u64 = 0b11;
+const VARIANT_BC7_BIT: u64 = 1 << 2;
+const VARIANT_SIZE_DROP_SHIFT: u32 = 3;
+const VARIANT_SIZE_DROP_BITS: u32 = 29;
+const VARIANT_BC5_BIT: u64 = 1 << 32;
+
+/// The variant number of a texture sampled as `usage`, cooked as `format`, with
+/// `size_drop` levels left off by its component's size limit.
+pub(crate) fn pack_variant(usage: TextureUse, format: CookFormat, size_drop: u32) -> u64 {
+    let usage = match usage {
+        TextureUse::Color => 0,
+        TextureUse::Data => 1,
+        TextureUse::Normal => 2,
+    };
+    let format = match format {
+        CookFormat::Rgba8 => 0,
+        CookFormat::Bc7 => VARIANT_BC7_BIT,
+        CookFormat::Bc5 => VARIANT_BC5_BIT,
+    };
+    let drop = u64::from(size_drop).min((1 << VARIANT_SIZE_DROP_BITS) - 1);
+    usage | format | (drop << VARIANT_SIZE_DROP_SHIFT)
+}
+
+/// What [`pack_variant`] put in a variant number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VariantFields {
+    /// The use bits: 0 colour, 1 data, 2 normal, 3 none of them (not made here).
+    pub(crate) usage_code: u8,
+    pub(crate) format: CookFormat,
+    pub(crate) size_drop: u32,
+}
+
+/// Decode a variant number built by [`pack_variant`].
+pub(crate) fn decode_variant(variant: u64) -> VariantFields {
+    let format = if variant & VARIANT_BC5_BIT != 0 {
+        CookFormat::Bc5
+    } else if variant & VARIANT_BC7_BIT != 0 {
+        CookFormat::Bc7
+    } else {
+        CookFormat::Rgba8
+    };
+    VariantFields {
+        usage_code: (variant & VARIANT_USE_MASK) as u8,
+        format,
+        size_drop: ((variant >> VARIANT_SIZE_DROP_SHIFT) & ((1 << VARIANT_SIZE_DROP_BITS) - 1)) as u32,
+    }
+}
+
+/// The format a texture of `width` by `height`, sampled as `usage`, is
+/// uploaded in on a device with `features`. `normal` is its group's choice for
+/// a normal map ([`NormalFormat`]); it changes only a normal map that BC7
+/// would otherwise hold.
 fn upload_format(
     features: wgpu::Features,
     (width, height): (u32, u32),
     options: TextureOptions,
+    usage: TextureUse,
+    normal: NormalFormat,
 ) -> CookFormat {
     if options.compressed {
-        CookFormat::best_for(features, width, height)
+        CookFormat::best_for_use(features, width, height, usage, normal)
     } else {
         CookFormat::Rgba8
+    }
+}
+
+/// Tell the texture store how the texture behind `handle` is read: a BC5
+/// normal map is read from two channels (`TEXTURE_MODE_NORMAL_RG` in the
+/// entry, the one shared read rebuilds the third), every other texture plain.
+/// Written by the owner when it binds, from the format it chose: the entry
+/// keeps it through evictions and revives, a released handle clears it. Nothing
+/// is written (and no write lock taken) when the entry already says it.
+/// Tell the texture store which sampler class the texture behind `handle` reads with (the
+/// anisotropy its group asks for; 0 the project's own): written when the texture binds and
+/// when its group changes, and only on a difference, so a project that never sets a group
+/// anisotropy writes nothing at all. The shared read follows it only under the sampler
+/// methods that read the class (`texture_sampling.anisotropy_method`).
+fn note_entry_sampler(
+    store: &std::sync::RwLock<pulsar_scenedb::gpu::TextureStore>,
+    handle: u32,
+    class: u32,
+) {
+    use pulsar_scenedb::gpu::texture_entry::handle_id;
+    let current = store
+        .read()
+        .ok()
+        .and_then(|store| store.entry(handle_id(handle)).map(|entry| entry.sampler));
+    if current.map_or(true, |current| current == class) {
+        return;
+    }
+    if let Ok(mut store) = store.write() {
+        if let Err(error) = store.set_sampler(handle, class) {
+            tracing::warn!("could not set a texture's sampler class: {error:?}");
+        }
+    }
+}
+
+fn note_entry_mode(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, handle: u32, format: CookFormat) {
+    use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_NORMAL_RG, MODE_PLAIN};
+    let mode = if format == CookFormat::Bc5 { MODE_NORMAL_RG } else { MODE_PLAIN };
+    let Some(store) = mirror.texture_store() else {
+        return;
+    };
+    let current = store
+        .read()
+        .ok()
+        .and_then(|store| store.entry(handle_id(handle)).map(|entry| entry.mode));
+    if current == Some(mode) {
+        return;
+    }
+    if let Ok(mut store) = store.write() {
+        if let Err(error) = store.set_mode(handle, mode) {
+            tracing::warn!("could not set a texture's read mode: {error:?}");
+        }
     }
 }
 
@@ -1071,7 +1201,7 @@ fn resident_slot_at(
     let features = mirror.store().device_arc().features();
     let started_generation = crate::texture_detail::bias_generation();
     let dimensions = (image.width, image.height);
-    let format = upload_format(features, dimensions, options);
+    let format = upload_format(features, dimensions, options, usage, image.held.values.normal_format);
     let want = first_level.unwrap_or_else(|| {
         let allowed = crate::texture_detail::detail_bias()
             .saturating_add(image.held.values.mip_bias)
@@ -1146,6 +1276,10 @@ fn resident_slot_at(
         }
     })?;
     image.unpin(usage);
+    note_entry_mode(mirror, slot, format);
+    if let Some(store) = mirror.texture_store() {
+        note_entry_sampler(&store, slot, texture_source_sampler_class(&image.held.source.to_string_lossy()));
+    }
     note_bound(
         mirror,
         request,
@@ -1574,7 +1708,13 @@ fn wanted_level(
     demand: Option<u32>,
 ) -> u32 {
     let dimensions = (entry.width, entry.height);
-    let format = upload_format(features, dimensions, entry.options);
+    let format = upload_format(
+        features,
+        dimensions,
+        entry.options,
+        entry.usage,
+        entry.values.normal_format,
+    );
     let allowed = bias
         .saturating_add(entry.values.mip_bias)
         .saturating_add(entry.options.levels_to_drop(entry.width, entry.height));
@@ -2330,7 +2470,13 @@ pub fn reconcile_detail_within(
 
         // Grow.
         let image = bound.handle();
-        let format = upload_format(features, (bound.width, bound.height), bound.options);
+        let format = upload_format(
+            features,
+            (bound.width, bound.height),
+            bound.options,
+            bound.usage,
+            bound.values.normal_format,
+        );
         let mut cooked = image.resident_cooked(format, bound.usage);
         if cooked.is_some() {
             // In memory after all (or again): a read still held for it is spent,
@@ -2670,22 +2816,35 @@ fn refresh_group_values() {
             .collect(),
         Err(_) => return,
     };
-    let mut resolved: std::collections::HashMap<&str, GroupValues> =
+    let mut resolved: std::collections::HashMap<&str, crate::texture_groups::Resolved> =
         std::collections::HashMap::new();
     for (_, source) in &sources {
         resolved
             .entry(source.as_str())
-            .or_insert_with(|| texture_source_values(source));
+            .or_insert_with(|| source_resolved_with(source, None));
     }
-    let Ok(mut registry) = bound_registry().lock() else {
+    let Ok(mut guard) = bound_registry().lock() else {
         return;
     };
+    let registry = &mut *guard;
+    // The sampler classes to write once the registry is released (a store's lock is never
+    // taken under it).
+    let mut classes = Vec::new();
     for (key, source) in &sources {
         let Some(entry) = registry.entries.get_mut(key) else {
             continue;
         };
-        let now = resolved[source.as_str()];
-        if now.max_size != entry.values.max_size {
+        let (now, class) = {
+            let resolved = resolved[source.as_str()];
+            (resolved.values, resolved.sampler_class)
+        };
+        if let Some(state) = registry.stores.get(&key.0) {
+            classes.push((state.store.clone(), entry.handle, class));
+        }
+        // Like its size, a texture's normal format is what it was loaded in: the
+        // variant (so the handle) and the cook follow it. A group that now asks
+        // for another reports the source stale, and the host loads it again.
+        if now.max_size != entry.values.max_size || now.normal_format != entry.values.normal_format {
             crate::texture_groups::note_stale_source(source);
             if let Ok(mut set) = resizing().lock() {
                 set.insert(source.clone());
@@ -2697,10 +2856,17 @@ fn refresh_group_values() {
         }
         let next = GroupValues {
             max_size: entry.values.max_size,
+            normal_format: entry.values.normal_format,
             ..now
         };
         if next != entry.values {
             entry.values = next;
+        }
+    }
+    drop(guard);
+    for (store, handle, class) in classes {
+        if let Some(store) = store.upgrade() {
+            note_entry_sampler(&store, handle, class);
         }
     }
 }
@@ -2973,7 +3139,7 @@ pub fn prefetch_missing<'a>(
     for (id, version, usage, image) in images {
         let options = TextureOptions::default();
         let dimensions = (image.width, image.height);
-        let format = upload_format(features, dimensions, options);
+        let format = upload_format(features, dimensions, options, usage, image.held.values.normal_format);
         let want = bias
             .saturating_add(image.held.values.mip_bias)
             .saturating_add(options.levels_to_drop(image.width, image.height));
@@ -3118,6 +3284,48 @@ mod residency_tests {
         assert_eq!(*again, *before, "the rebuilt texels match the originals");
         assert!(first.is_resident());
         drop(budget_guard);
+    }
+
+    /// The variant number as it was packed before BC5 (`use | format << 2 | drop << 3`,
+    /// format 0 RGBA8, 1 BC7): every BC7 and RGBA8 variant is byte-identical to it, so
+    /// no key a running process holds moved; BC5 collides with nothing.
+    #[test]
+    fn bc7_and_rgba8_variants_keep_their_numbers_and_bc5_has_its_own() {
+        let old = |usage: u64, format: u64, drop: u64| usage | (format << 2) | (drop << 3);
+        let uses = [(TextureUse::Color, 0), (TextureUse::Data, 1), (TextureUse::Normal, 2)];
+        let mut seen = std::collections::HashSet::new();
+        for (usage, code) in uses {
+            for drop in 0..16u32 {
+                for (format, format_code) in [(CookFormat::Rgba8, 0), (CookFormat::Bc7, 1)] {
+                    let packed = pack_variant(usage, format, drop);
+                    assert_eq!(packed, old(code, format_code, u64::from(drop)), "{usage:?} {format:?} {drop}");
+                    assert!(seen.insert(packed));
+                }
+                let bc5 = pack_variant(usage, CookFormat::Bc5, drop);
+                assert!(seen.insert(bc5), "BC5 {usage:?} {drop} collides with another variant");
+                let fields = decode_variant(bc5);
+                assert_eq!((fields.format, fields.size_drop, u64::from(fields.usage_code)), (CookFormat::Bc5, drop, code));
+            }
+        }
+        // The derived-cache keys of BC7 and RGBA8 are the strings they always were.
+        use crate::texture_groups::cook_settings;
+        assert_eq!(cook_settings(2048, CookFormat::Bc7, TextureUse::Normal), "cap=2048;format=bc7;use=normal");
+        assert_eq!(cook_settings(0, CookFormat::Rgba8, TextureUse::Color), "cap=0;format=rgba8;use=color");
+        assert_eq!(cook_settings(512, CookFormat::Bc7, TextureUse::Data), "cap=512;format=bc7;use=data");
+    }
+
+    #[test]
+    fn a_normal_maps_upload_format_follows_its_group_only_where_bc_can_hold_it() {
+        let bc = wgpu::Features::TEXTURE_COMPRESSION_BC;
+        let on = TextureOptions::default();
+        let pick = |features, size, usage, normal| upload_format(features, size, on, usage, normal);
+        assert_eq!(pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc7), CookFormat::Bc7);
+        assert_eq!(pick(bc, (64, 64), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Bc5);
+        assert_eq!(pick(bc, (64, 64), TextureUse::Color, NormalFormat::Bc5), CookFormat::Bc7);
+        assert_eq!(pick(bc, (6, 8), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
+        assert_eq!(pick(wgpu::Features::empty(), (64, 64), TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
+        let off = TextureOptions { compressed: false, ..on };
+        assert_eq!(upload_format(bc, (64, 64), off, TextureUse::Normal, NormalFormat::Bc5), CookFormat::Rgba8);
     }
 }
 
@@ -3309,6 +3517,161 @@ mod shared_upload_tests {
             b.texture(slot_b2),
             "the scenes no longer show the same texture"
         );
+    }
+
+    /// A normal map of a group that chose BC5 is uploaded as BC5 and says so in its
+    /// entry; with the default group (BC7) the same image is uploaded exactly as before,
+    /// the bytes the BC7 cook gives and a plain entry; a size BC cannot hold stays RGBA8.
+    #[test]
+    fn a_normal_map_uploads_as_bc5_only_where_its_group_chose_it() {
+        use crate::cooked_texture::NormalFormat;
+        use pulsar_scenedb::gpu::texture_entry::{handle_id, MODE_NORMAL_RG, MODE_PLAIN};
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let has_bc = ctx
+            .device()
+            .features()
+            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("normal_n.png");
+        let mut png = image::RgbImage::new(16, 16);
+        for (x, y, pixel) in png.enumerate_pixels_mut() {
+            *pixel = image::Rgb([(120 + x * 3) as u8, (120 + y * 3) as u8, 230]);
+        }
+        png.save(&path).unwrap();
+        let odd = dir.path().join("odd_n.png");
+        image::RgbImage::from_pixel(6, 8, image::Rgb([128, 128, 255])).save(&odd).unwrap();
+
+        let source = texture_source_for_file(&path);
+        let default_values = texture_source_values(&source);
+        assert_eq!(default_values.normal_format, NormalFormat::Bc7, "BC7 is the default");
+        let load = |path: &std::path::Path, normal_format| {
+            let values = GroupValues { normal_format, ..default_values };
+            decode_image_file_at(path, values, values.max_size, TextureUse::Normal).unwrap()
+        };
+        let (scene, textures) = scene(&ctx);
+        let bind = |name: &str, image: &LoadedTexture| {
+            let id = AssetId::of(TEXTURE_ASSET_KIND, name);
+            let handle = resident_slot(id, 1, image, TextureUse::Normal, &scene).unwrap();
+            let store = textures.read().unwrap();
+            let format = store.texture(handle).unwrap().format();
+            let mode = store.entry(handle_id(handle)).unwrap().mode;
+            (format, mode)
+        };
+
+        let bc7 = load(&path, NormalFormat::Bc7);
+        let bc5 = load(&path, NormalFormat::Bc5);
+        let (bc7_format, bc7_mode) = bind("bc5-upload-default", &bc7);
+        let (bc5_format, bc5_mode) = bind("bc5-upload-chosen", &bc5);
+        let (odd_format, odd_mode) = bind("bc5-upload-odd", &load(&odd, NormalFormat::Bc5));
+        if has_bc {
+            assert_eq!((bc7_format, bc7_mode), (wgpu::TextureFormat::Bc7RgbaUnorm, MODE_PLAIN));
+            assert_eq!((bc5_format, bc5_mode), (wgpu::TextureFormat::Bc5RgUnorm, MODE_NORMAL_RG));
+            // The default project's upload is byte for byte the BC7 cook of before.
+            let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
+            let before = cook_as(&rgba, width, height, CookFormat::Bc7, TextureUse::Normal).unwrap();
+            let uploaded = bc7.cooked_for(CookFormat::Bc7, TextureUse::Normal).unwrap();
+            assert_eq!(*uploaded, before, "the default group's normal map is the BC7 cook");
+            assert_eq!(uploaded.to_bytes(), before.to_bytes());
+            let two = bc5.cooked_for(CookFormat::Bc5, TextureUse::Normal).unwrap();
+            assert_eq!(two.format, CookFormat::Bc5);
+        } else {
+            assert_eq!((bc7_format, bc7_mode), (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN));
+            assert_eq!((bc5_format, bc5_mode), (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN));
+        }
+        assert_eq!(
+            (odd_format, odd_mode),
+            (wgpu::TextureFormat::Rgba8Unorm, MODE_PLAIN),
+            "a size that is not whole blocks stays RGBA8, read plain"
+        );
+    }
+
+    /// A group's anisotropy reaches the entry of the texture bound in it: when it binds, and when the
+    /// setting changes (no texture loads again), written only on a difference. A project that sets
+    /// nothing keeps class 0.
+    #[test]
+    fn a_groups_anisotropy_reaches_the_entry_when_it_binds_and_when_it_changes() {
+        use engine_state::settings::{global_config, NS_PROJECT};
+        use pulsar_scenedb::gpu::texture_entry::handle_id;
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let _ = streaming_settings();
+        static GROUPS: std::sync::OnceLock<engine_state::settings::OwnerHandle> =
+            std::sync::OnceLock::new();
+        let groups = GROUPS.get_or_init(|| {
+            crate::texture_groups::register_settings(global_config());
+            global_config()
+                .owner_handle(NS_PROJECT, crate::texture_groups::OWNER)
+                .expect("registered above")
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aniso.png");
+        image::RgbImage::from_pixel(16, 16, image::Rgb([90, 120, 200]))
+            .save(&path)
+            .unwrap();
+        let (scene, textures) = scene(&ctx);
+        let device = scene.store().device_arc();
+        let _ = crate::texture_policy::current();
+        crate::texture_groups::note_device(device.features(), &device.limits());
+        let _ = crate::texture_groups::quality();
+        let class_of = |handle: u32| {
+            textures
+                .read()
+                .unwrap()
+                .entry(handle_id(handle))
+                .unwrap()
+                .sampler
+        };
+        let source = texture_source_for_file(&path);
+        let load = || {
+            let values = texture_source_values(&source);
+            decode_image_file_at(&path, values, values.max_size, TextureUse::Color).unwrap()
+        };
+        // Nothing set: the project's own sampler.
+        groups.set("color_anisotropy", -1).unwrap();
+        let _ = crate::texture_groups::quality();
+        let image = load();
+        let handle = resident_slot(
+            AssetId::of(TEXTURE_ASSET_KIND, "aniso-default"),
+            1,
+            &image,
+            TextureUse::Color,
+            &scene,
+        )
+        .unwrap();
+        assert_eq!(class_of(handle), 0);
+        // The group asks 4x: the bound texture follows with no load; 2x, 16x, then inherit again.
+        for (value, class) in [(4, 3), (2, 2), (16, 5), (-1, 0)] {
+            groups.set("color_anisotropy", value).unwrap();
+            let _ = crate::texture_groups::quality();
+            refresh_group_values();
+            assert_eq!(class_of(handle), class, "color_anisotropy {value}");
+        }
+        // A texture that binds while the group says 8x starts there.
+        groups.set("color_anisotropy", 8).unwrap();
+        let _ = crate::texture_groups::quality();
+        let image = load();
+        let other = resident_slot(
+            AssetId::of(TEXTURE_ASSET_KIND, "aniso-bound-late"),
+            1,
+            &image,
+            TextureUse::Color,
+            &scene,
+        )
+        .unwrap();
+        assert_eq!(class_of(other), 4);
+        groups.set("color_anisotropy", -1).unwrap();
+        let _ = crate::texture_groups::quality();
     }
 
     #[test]

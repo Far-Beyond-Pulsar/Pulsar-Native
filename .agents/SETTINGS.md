@@ -125,7 +125,7 @@ The project settings page of texture groups and presets (`helio_component::textu
 registers it with the engine's origin, so it is a top-level page, not a plugin's). `preset` is
 auto (by device tier), low, medium, high, ultra or custom; each registered group (`color`, `normal`,
 `data`, and any a plugin registers with `TextureGroupRegistration`) has four keys, `<group>_max_size`,
-`_min_resident_mip_size`, `_mip_bias`, `_coarse_size`, and a fifth, `<group>_normal_format` (`bc7`, the default, or `bc5`: the compressed format that group's normal maps are cooked in, `helio_component::cooked_texture::NormalFormat`), which applies under every preset (it is a format choice, not a quality level) and is not tagged Custom-only. The four sizes are editable only while the preset is Custom: a
+`_min_resident_mip_size`, `_mip_bias`, `_coarse_size`, and a fifth, `<group>_normal_format` (`bc7`, the default, or `bc5`: the compressed format that group's normal maps are cooked in, `helio_component::cooked_texture::NormalFormat`), which applies under every preset (it is a format choice, not a quality level) and is not tagged Custom-only. It has an effect since phase D1b: `bc5` uploads the group's normal maps as two-channel BC5 (on a device with `TEXTURE_COMPRESSION_BC`, for sizes of whole 4 x 4 blocks; anything else stays as before), the shared texture read rebuilds the third channel, and the mean-normal length that drives specular anti-aliasing is the constant 1 (BC5 has no alpha: bumpy distant normal maps keep a little of the shimmer BC7's alpha removed). A texture keeps the format it was loaded with: changing the key marks its source stale and it is loaded again; a source two groups claim stays BC7 unless both choose `bc5`. It saves no memory against BC7 (both are 16 bytes per block). The four sizes are editable only while the preset is Custom: a
 setting tagged `enabled_when:preset=custom` (`pulsar_settings::project::ENABLED_WHEN_PREFIX`) is shown as
 text by the window otherwise (it shows the value the project wrote for Custom, not the active preset's:
 the window cannot show a derived value; the preset's description lists each preset's numbers). `-1` in a
@@ -235,6 +235,19 @@ Besides the preset and the per-group keys (see above): `auto_tier` (`detect` def
 detected one (`texture_groups::Quality::read`). A tier detected after the settings were read (the first
 device a scene binds a texture on) now also refreshes the cached `Quality`, so `auto` follows the device
 and not a Mid assumed at startup.
+
+### Texture anisotropy (`texture_sampling.anisotropy_method`, `texture_quality.<group>_anisotropy`; phase D2)
+
+One shared sampler reads every texture of the table; its anisotropy is `texture_sampling.anisotropy` (default 8). A group may ask
+for its own limit, and the method says how the shared read honours it:
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_sampling.anisotropy_method` | `global` | `global`, `gradient` (a third, `classes`, is built and tested in `helio_mats` but not offered: see "Texture anisotropy" in `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 19) | `helio_mats::sampling::SceneSampling::current` (the shared read's text and the table's sampler: `SamplerSettings::descriptor`) | rebuilds the graph, as the other keys of `texture_sampling`. `global` = the project's value for every texture and no code at all in the read; `gradient` = one 16x sampler, each texture's limit applied in the read (a few arithmetic operations and one texture query a sample; measured in section 19). Any filter but trilinear is `global` |
+| `texture_quality.<group>_anisotropy` | -1 (inherit) | -1, or 1 to 16 (rounded down to 1, 2, 4, 8, 16) | `Quality::sampler_class` -> `texture_groups::resolve_full` -> `texture_assets::note_entry_sampler` (the texture's SceneDB entry, `set_sampler`) | live: within a frame of the change, no texture loads again. Written under every preset; read by the sampler only where the method is not `global` (the settings window cannot grey it by a key of another owner: its description says so) |
+
+A texture two groups claim takes the larger limit unless either inherits (the project's value is not known to the group registry,
+so inherit wins). A project with neither key reads, writes and renders exactly as before.
 
 ### `editor.memory_explorer` (Editor Settings, page Textures View)
 

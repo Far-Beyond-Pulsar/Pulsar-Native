@@ -365,6 +365,10 @@ measured, not guessed), z reconstruction length within 1/255 of 1. GPU (`materia
 
 ## 4. Item 3: per-group anisotropy
 
+> **Superseded by section 19.** The six-sampler design below measured +21 percent and the user then asked for it to be configurable: the
+> built design is a method setting (`global` default, `gradient`, `classes`), no per-class sampler array and no `switch`. Kept as the
+> record of what was designed first.
+
 ### 4.1 Design
 
 - **Group values** (`helio_component/src/texture_groups.rs`: `GroupValues` 97, `legacy`, `finest` 126, the built-in `color`, `normal`,
@@ -519,6 +523,141 @@ the shrink delay. Size: 1 000 tiled 4K textures = 1.4 M tiles = 170 KB of bitmap
 ### 6.5 What stays a decision after V0
 
 The numbers decide whether V1 happens; N2 (the expanded path) and N4 (anisotropy cap) are asked before V1 starts.
+
+## 6.6 E0 results (measured 2026-12-02): the tile measurement, and the gate
+
+**Verdict: GATE MET on the one project that has textures** (the Bistro, as `coin_town.level` and `default.level` of
+`C:\Users\redst\Downloads\voxel-reference-project`). At the p95 frame, for textures of 2048 and up, holding the touched 128 texel BC7
+tiles (bordered pages, 4 hold seconds) takes **48 to 81 percent fewer bytes** than the whole-level policy, depending on what the tile
+path must hold; the strictest defensible reading (the tiles the 8x anisotropic sampler actually reads, against today's policy)
+is **54 to 65 percent** at 1080p across the paths, 61 percent at 1440p and at 2160p, and 51 percent at 1080p under preset medium. The gate was 25 percent. It holds on every path,
+level, preset and resolution run. What the numbers do not say is under "What this does not show" below: read it before
+turning a percentage into a decision.
+
+### What was built (measurement only)
+
+`plugins/installed/tests/tile_residency_probe.rs` (new; no shader or pass the renderer uses was touched; the shader is a constant in the
+test). Run:
+
+```
+TILE_PROJECT=<project> TILE_LEVEL=<level file> [TILE_PATH=walk|toward|orbit|spin] [TILE_PRESET=high|medium|ultra]
+  [TILE_W TILE_H] [TILE_SECONDS=60] [TILE_HZ=10] [TILE_HOLD_S=4] [TILE_FOV_DEG=60] [TILE_SPEED=1.2] [TILE_CSV=file]
+cargo test --release -p installed_plugins -p scenedb_api -p scenedb_impl -p profiling_impl \
+  --features scenedb_api/gpu,scenedb_impl/gpu --test tile_residency_probe -- --nocapture      (PULSAR_REQUIRE_GPU=1)
+TILE_SELFTEST=1 ...   a 4096 quad filling the frame; asserts the tile counts (A 320, B 1344, C 256, D 320): passes
+```
+
+- **Scene.** The level is hydrated with `RuntimeLevel::apply_prepared` (no renderer). Every enabled `StaticMeshComponent` gives its mesh
+  (`load_mesh_asset_upload`), its owner's `world_matrix_of`, and per section the material of the slot; a material graph's textures and
+  uses come from `materials_component::graph::{texture_assets, texture_uses, texture_path}` (all 740 `uv` pins of the Bistro's graphs are
+  `frag_uv`: no texture transform exists in the scene). A texture's size is its file header, capped by the preset's `max_size`
+  (high 4096/4096/2048 colour/normal/data, the tier a 4090 gets; medium 2048/2048/1024), BC7 (16 bytes a 4x4 block), full chain.
+- **GPU measurement.** Each frame of a scripted camera path draws all geometry at full resolution (depth prepass, reversed Z; then a
+  pass with no colour output behind the same depth guard `texture_feedback.wgsl` uses). The visible fragment notes, per texture it
+  reads: `needed_mip = floor(log2(max(|duv/dx|, |duv/dy|) * size))` (the engine's own rule, `atomicMin`), and one bit per
+  `(mip, 128 texel tile)` its four bilinear taps reach, in four sets reduced on the GPU by `atomicOr`: **main** (finest level of a
+  trilinear read), **coarse** (the next level), **fine** (one level finer: the margin), **aniso** (what an 8x anisotropic trilinear read
+  touches: level from the minor axis, taps at the centre and both ends of the major axis). One readback per frame
+  (`need` 2 words per texture, 4 bit sets). It scales with the total tile count (one bit per tile of every mip of every texture: 16 KB a
+  set for the Bistro's 131 580 tiles), not with textures times the frame, so no texture subset was needed.
+- **Models (host).** *Whole-level, today:* a texture holds mips `first..` with `first = min over the last 4 s of
+  min(needed - 1, floor)` (`demand_want`, margin 1, floor = the level whose longest side is `coarse_size` 128), a texture unseen for 4 s
+  at the coarse tier (the policy's steady state). *Tiles:* the coarse tail (levels of 128 and under, same bytes as the floor above) plus
+  the tiles touched in the last 4 s, a page = 128 + 2 x 4 texels = 136 x 136 = 18 496 B (payload-only 16 384 B is also reported).
+  Variants: **A** trilinear isotropic (main + coarse), **B** A plus the margin level, **C** finest level only, **D** the anisotropic
+  sampler's tiles. "Instant" (hold of one frame) is also computed. Percentiles over the frames after a 4 s warm-up.
+- **Validation.** The self test (a quad whose tile counts are known analytically) passes; geometry covers 96 to 100 percent of the frame's
+  pixels and the visible-fragment count is within 1.5 percent of the pixel count (the depth guard works); 565 textures and 2064.1 MB
+  native BC7 match `MEMORY.md` (565 textures, 2.07 GB BC7). Three rounds of the whole matrix interleaved (27 runs): **every number
+  identical to the last digit** (the measurement is deterministic: order independent atomics, no timing in it), so the variance of the
+  tool is zero; the variance that matters is the camera path (below).
+
+### Numbers (Bistro, 1080p, fov 60, hold 4 s, preset high, textures of 2048 and up; MB of BC7; saving = 1 - tile / whole at each series' p95)
+
+The project has 565 textures (387 of 2048 x 2048, 8 of 64, 151 of 16, 19 of 1), 2064.1 MB native BC7, **100 percent of it in
+textures of 2048 and up** under preset high (so "all" and ">= 2048" agree to 0.1 MB; under medium 310 textures and 1653 MB are
+>= 2048 and 77 are capped to 1024). Tiled levels hold 131 580 tiles. The session union of tiles ever touched is 0.7 to 4.0 percent of them.
+
+| Path (60 s) | frames in scene | whole p50 / p95 / max | A tile p95 (saving) | B (+margin) p95 (saving) | D (aniso) p95 (saving) | whole if it demanded the aniso footprint, p95 |
+|---|---|---|---|---|---|---|
+| toward (Coin Town) | 600/600 | 92.9 / 144.9 / 162.5 | 43.8 (69.8%) | 67.9 (53.1%) | 66.6 (54.1%) | 211.0 |
+| walk 1.2 m/s (Coin Town) | 548/600 | 78.3 / 139.8 / 165.1 | 35.3 (74.8%) | 67.8 (51.5%) | 50.7 (63.7%) | 217.6 |
+| orbit, standing, 360 deg in 60 s | 600/600 | 49.6 / 89.6 / 95.6 | 16.8 (81.2%) | 40.3 (55.0%) | 31.2 (65.2%) | 186.3 |
+| spin 90 deg/s, standing | 600/600 | 115.2 flat | 22.0 (80.9%) | 59.4 (48.4%) | 48.6 (57.8%) | 279.6 |
+| toward (`default.level`) | 600/600 | 90.3 / 146.6 / 162.5 | 43.5 (70.3%) | 69.3 (52.7%) | 66.5 (54.7%) | 208.8 |
+| walk (`default.level`) | 548/600 | 75.3 / 139.8 / 165.1 | 35.3 (74.8%) | 67.8 (51.5%) | 50.7 (63.7%) | 214.3 |
+
+| toward, Coin Town | whole p95 | A saving | B saving | D saving | pages p95 (D) |
+|---|---|---|---|---|---|
+| 1080p | 144.9 | 69.8% | 53.1% | 54.1% | 3 316 |
+| 1440p | 186.6 | 71.7% | 51.1% | 61.0% | 3 668 |
+| 2160p | 275.4 | 75.3% | 51.4% | 60.9% | 5 648 |
+| 1080p, preset medium (>= 2048: 310 textures) | 133.1 | 68.3% | 51.6% | 51.2% | 3 316 |
+
+Other readings of the same runs: p50 savings are 37 to 81 percent (A, B, D over all paths), the max-frame saving is within 3 points
+of the p95 one, the paired top-5 percent frames save 48 to 83 percent, payload-only pages (16 KB, no border) save 2 to 5 points more
+than the bordered ones above, and "instant" (no hold, one frame) saves more (A 78.1 percent on the walk path). Per class: all rows above are
+the >= 2048 class; the "all" class differs by under 0.2 points here.
+
+Cost of a tile page cache for these scenes, computed from the numbers:
+
+| What | Value |
+|---|---|
+| Border overhead | 136 x 136 over 128 x 128 texels = **+12.9 percent** (18 496 B against 16 384 B a page); edge tiles add 0.0 percent (power of two sizes) |
+| Page table (one `u32` entry per tile of every tiled mip, whole scene) | **131 580 entries = 0.50 MB** (0.43 MB under medium) |
+| Request bitmap (V2 feedback, one bit per tile) | 16 KB a set (the harness reads four a frame) |
+| Page pool to hold the p95 of variant D (the strict one) | 3 316 pages at 1080p = **61 MB**, 3 668 at 1440p = 68 MB, 5 648 at 2160p = **104 MB**; plus the tail (all textures' coarse floor, 8.4 MB at 387 x 21.8 KB) |
+| Pool as one 2D BC7 atlas (a baseline device: 8192 max, 60 x 60 pages = 3 600 pages = 66.6 MB) | holds 1080p (3 316), not 1440p (3 668) or 2160p; an array texture is 256 layers on a baseline device, so the array form needs 13+ bindings for 3 316 pages |
+| Whole-level path today (same scenes, p95) | 145 MB (1080p), 187 MB (1440p), 275 MB (2160p): about 7 to 13 percent of the 2064 MB native |
+
+### What this does not show (read before using the percentage)
+
+1. **One project, one texture population.** All 387 large textures are 2048 x 2048; the scene is a street that stays far from every wall for
+   most of the path. Nothing else on this machine has textures: `Template-Blank` has no image (0 files), `zeroday.level` has one mesh whose 124
+   slots name no material, and the other levels are the Bistro again. A scene of 4K and 8K textures looked at closely would gain more or less;
+   it was not measured.
+2. **The savings are large in percent and small in bytes.** The whole-level path holds 145 MB at 1080p of 2064 MB native, so tiles save
+   about 80 to 100 MB there (170 to 210 MB at 4K). On a 24 GB card that is not the bottleneck; on a weak device or a 4K scene of many textures
+   it can be.
+3. **The model's whole-level baseline is lenient against tiles.** A live run of the real renderer on the same level
+   (`texture_feedback_end_to_end`, 170 s, headless, this machine) settles at 1.33 GB resident while its native total is 7.77 GB
+   (RGBA8: that test's device cooked RGBA8, not BC7, so the numbers are not BC7 bytes; the BC7 equivalent is about 0.33 GB), against the model's 0.09 to 0.15 GB p95.
+   The model's baseline already assumes every unseen texture at the coarse tier and a hold of 4 s; the live policy holds
+   more (`bias=1` from the RGBA8 total, 479 of 565 textures demanded, a texture nothing named stays at the budget's level). So the saving
+   against what the engine holds today is larger than the table, not smaller; nobody attributed the difference (see E0-2).
+4. **Steady state, not latency.** A tile cache pays a miss per page the camera reveals: until the readback ring delivers the request and the
+   upload lands, the sample falls back to the coarser resident ancestor. The `spin` path shows the working set of a fast turn (it
+   still saves 58 to 81 percent) but not the blur a page that is late shows. The whole-level path has the same kind of lag per
+   level; the two were not compared.
+5. **Not measured: the per-sample cost** (page table read, up to four of them for the walk up, a second page for trilinear), the upload
+   bandwidth per frame, the cache fragmentation slack beyond the 4 s hold, and anisotropy above what the 4 texel border serves
+   (an 8x read spreads its taps up to 3.5 texels of the finer level along the major axis, and a bilinear tap needs one more, so 4 is a
+   little short for a full 8x; it was not tested on a texture).
+6. **Not modelled:** alpha cutouts (the Bistro's foliage and leaves count as opaque occluders), authored mesh LOD (LOD 0 drawn), any view but
+   the camera's (shadows, planar reflections, GI probes read textures too), decals, sprites, terrain, UI, VR. Camera paths are scripted,
+   not recorded play: `walk` leaves the street behind for 52 of 600 frames (kept: they are the same "geometry far away" frames a player has).
+7. **What the harness approximates:** a trilinear read always counts both levels (no fractional blend skipping), the anisotropic taps are the
+   centre and two ends of the major axis, the feedback pass of the engine runs at a fraction of the frame resolution and this one at full, and
+   fov 60 and 1920 x 1080 are assumptions (1440p and 2160p were run; fov was not varied).
+
+### The weak-device path (devices without binding arrays)
+
+On such a device the engine's table is the expanded one (`N` sampled textures a stage, 11 slots on the worst baseline device): the limit is
+the **number of distinct textures a draw can bind**, not bytes. The minimal path that removes the limit is: one **2D BC7 (or RGBA8) page
+atlas** (8192 x 8192 holds 3 600 pages of 136 x 136, 66.6 MB, enough for the Bistro at 1080p), one **page table** storage buffer for the scene
+(4 B a tile of every tiled mip: 0.5 MB for 565 textures) and the existing small **tail** textures (levels of 128 and under) in the
+physical table, so a texture costs one slot and never zero; sampling = lod from the gradients, one page table read, **bilinear within a page
+of the chosen level (no trilinear, no anisotropy beyond the border)**, walk up to the tail on a missing page; requests from the tile
+feedback (V2) at the touched level only; page uploads through the existing `UploadBudget`. That is V1 and V2 of 6.3 and 6.4 without the opt-in
+groups, the margin, the anisotropy cap tuning and the strict per-texture mode bit. It is not "tiles for the bytes": see the trade-off below.
+
+### Recommendation
+
+The gate is met, so the plan's rule ("proceed to V1 only if...") allows E1, and the numbers support it for what it is for: **weak and
+mid devices and 4K scenes with many large textures**, where the pool of 60 to 105 MB is a fraction of the 145 to 275 MB the whole-level
+path holds. They do not argue for making it default anywhere: on this one scene the whole-level path costs a few hundred MB at worst. N2 (the
+expanded path's design) and N4 (the anisotropy cap) are still asked before E1 starts (6.5). Before anyone builds on the 50 to 80 percent, the
+second scene (item 1 above) and the live baseline gap (E0-2) should be settled.
 
 ## 7. Phases, owners, order
 
@@ -773,3 +912,126 @@ Repositories: Pulsar-Native (`helio_component`, `engine_backend`, `ui_log_viewer
 - **Numbers.** `tests/texture_table_read_bench.rs` against the real function (RTX 4090, Vulkan, 1080p, four textures a pixel, mean of 8 round medians of 12 frames; candidate 1 is the open-coded read, 2 the shared read with the entry fetch): 12 layers, every layer shaded, 0.1706 ms to 0.1756 ms = +2.93 percent (gate 5 percent: met; phase A measured +2.49 for the identity fetch); the engine's shape (a prepass, the visible layer shaded) 0.0206 ms to 0.0215 ms = +4.43 percent, one timestamp tick of 0.0009 ms; one layer +5.06 percent, one tick. The sampler switch (D2) +21.5 percent, the mode branch +4.3 percent: as phase A said, D2 needs its redesign. A sync of an unchanged store: one comparison (asserted: 1 000 syncs add nothing to `sync_stats`); six changed entries in four writes; 300 000 ids registered and synced incrementally in about 35 ms with one resync and fewer than 2 000 writes.
 - **Tests added** (`plugins/vendor/materials/tests/texture_entries.rs`, both binding modes each, a GPU compute reader over the real table and a real `TextureStore`): `a_stale_handle_reads_the_fallback_never_another_texture`; `an_evicted_texture_comes_back_under_the_same_handle_in_another_physical_slot` (40 evict/revive rotations over a full table of 7 slots, every handle read every cycle); `three_hundred_thousand_ids_over_a_few_physical_slots_all_read_their_own_entry`; `the_journal_drives_the_entry_buffer_with_the_changes_only_and_an_idle_frame_writes_nothing`; `demand_is_by_virtual_id_and_absolute` (vacant word, absolute level plus first level, stale writes nothing, the host decode). In `helio_component`: the evict-and-revive test now asserts the revive by id with the same handle, ids kept and physical slots given back; `decode_demand` has its own cases in `engine_backend`.
 - **Not run:** `just arch` (no python on this shell), `scripts/submodule-pins.sh check --strict`, a browser or a baseline-WebGPU device, `just render-regress`, the expanded path on a device with fewer than 16 sampled textures (the expanded mode ran on this adapter, which has plenty).
+
+## 18. As built: phase D1b (BC5 sampling, 2026-12-02)
+
+Repositories: Pulsar-Native (`helio_component`, docs), `plugins/vendor/materials` (the shared read, tests, the bench). Nothing is committed.
+SceneDB, the voxel shader and `ui_log_viewer` are untouched (the entry's `set_mode` existed; the voxel read already goes through
+the shared function, see D1b-6 of the Issues log).
+
+- **Upload.** `texture_assets::upload_format(features, size, options, usage, normal_format)` is `CookFormat::best_for_use`: a texture sampled
+  as `TextureUse::Normal` whose group's `normal_format` is `bc5`, on a device with `TEXTURE_COMPRESSION_BC` and a whole-block size, is cooked
+  and uploaded as `Bc5RgUnorm`; anything else is what it was. The group value is the one the texture was loaded with (`held.values`, kept by
+  `refresh_group_values`, which reports the source stale when the group's choice changes, as for a size). `LoadedTexture::prepare` and `warm`
+  cook the format the upload will choose (`CookFormat::for_use`), so the loader thread makes the BC5 form and the frame thread does not.
+- **Variant packing.** `texture_assets::pack_variant`/`decode_variant`: use bits 0-1, BC7 bit 2, size drop from bit 3 (29 bits), BC5 bit 32.
+  Every BC7 and RGBA8 variant number and cook key is what it was (asserted against the old formula and the three old key strings).
+- **Entry mode.** After `shared_textures::acquire` the owner writes `MODE_NORMAL_RG` (BC5) or `MODE_PLAIN` into the entry of the handle
+  (`note_entry_mode`: a read lock to compare, a write only on a difference). SceneDB keeps it through evict, revive and replace; a released
+  handle clears it.
+- **Sampling.** `scene_texture_table.wgsl`: `SceneTextureEntry.mode`, `scene_texture_decode(entry, texel)` applied by all six read functions
+  (`scene_texture_read*`, `scene_texture_sample*`): for a bound texture in mode 1, `z = sqrt(max(0, 1 - x*x - y*y))` after the `* 2 - 1` unpack,
+  returned as `vec4(rg, z * 0.5 + 0.5, SCENE_NORMAL_RG_SPREAD)`: the layout a BC7 normal map returns, alpha the constant 1 (the spread BC7's
+  alpha carried). The consumers (`default_pbr_surface`, a graph's `normal_map` node over `sample_texture`, the voxel terrain's normal and
+  spread reads) are unchanged: they decode `rgb * 2 - 1` and read `.a`.
+- **Tolerances (measured, RTX 4090, Vulkan, both binding modes alike).** A 64 x 64 smooth height-field normal map, texel centres, levels 0-3,
+  read through the real table: BC7 worst 4.85 degrees from the uncompressed read (limit 6.0), BC5 worst 2.31 (limit 3.1); BC5's rebuilt
+  normal has length 1 within 0.0000 (limit 0.02). The 4 x 4 four-tilt graph fixture (one block, the worst case for BC5's eight-value
+  palette): BC7 0.44 (limit 0.6), BC5 3.42 (limit 4.5). BC5 is the better of the two on a realistic map and the worse on a block that holds
+  a wide spread of four tilts.
+- **Cost** (`texture_table_read_bench.rs`, candidates 6 and 7 added: the shared read without the mode, and with every entry saying mode 1;
+  12 layers, every layer shaded, 1080p, four table textures a pixel, mean of 8 round medians of 12 frames, RTX 4090; five runs): the
+  mode branch with mode 0 costs 2.9 to 3.6 percent of the shading pass (about 0.006 ms) over the pre-D1b shared read, the gate "a few
+  percent / 5" is met; with the branch taken on all four reads of a pixel (a synthetic upper bound: a material reads one normal map) it is
+  +7.8 to +8.2 percent, about 2 percent per decoded texture. The engine's shape (prepass, the visible layer shaded) and one layer are one
+  timestamp tick (0.0010 ms, 5 percent) in every candidate: unresolvable. Seen together with phase C, the shared read in this synthetic
+  worst case is 6.3 to 8.3 percent over the open-coded read (the entry fetch's 2.9 to 3.7 and the mode's 2.9 to 3.6).
+- **Tests added.** `materials/tests/texture_bc5_normals.rs` (3 tests, both binding modes: accuracy of BC7 and BC5 against the uncompressed
+  map over four levels, the plain read of an unmarked BC5 texture and the marking, a vacated BC5 texture reads the fallback and comes back
+  with its mode), two graph tests in `material_graph_rendering.rs` (`a_bc5_normal_map_graph_tilts_like_bc7_and_uncompressed_*`), in
+  `helio_component`: `a_normal_map_uploads_as_bc5_only_where_its_group_chose_it` (GPU: format, entry mode, and the default group's upload is
+  byte for byte the BC7 cook), `bc7_and_rgba8_variants_keep_their_numbers_and_bc5_has_its_own`,
+  `a_normal_maps_upload_format_follows_its_group_only_where_bc_can_hold_it`, the report's variant test.
+- **Runs** (pool slot `pulsar-4`, release, `PULSAR_REQUIRE_GPU=1`): the materials selection (`-p helio-mats -p materials_component -p materials_plugin -p scenedb_api -p scenedb_impl -p profiling_impl --features scenedb_api/gpu,scenedb_impl/gpu`, `build --all-targets` then `test --no-fail-fast -- --test-threads=1`): 1010 passed, 3 failed, 2 ignored in 82 binaries; the 3 failures are the SceneDB ones the Issues log already names (`world_state` 2, the release-only `should_panic` of `grid`), none in a texture or material test. The engine_backend selection (`-p engine_backend -p helio_component -p materials_component -p asset_import -p pulsar_workspace_hack -p profiling_impl -p scenedb_impl --features scenedb_impl/gpu,scenedb_impl/telemetry`): 630 `test ... ok`, 1 failed (the same `grid` `should_panic`); `helio_component` lib 137 passed. `cargo test --release -p one_owner`: 2 passed. Clippy of `helio_component` (lib) shows nothing in the touched files; its test target and `materials_plugin`'s `material_assets` fail on `disallowed_methods` in files this phase did not touch.
+- **Not run:** `just arch` and `submodule-pins.sh` (no python), `just render-regress` (the normals case was not compared BC5 against BC7 in a rendered frame; only the probe renders), a baseline-WebGPU device (BC needs `TEXTURE_COMPRESSION_BC`: there BC5 is never chosen, so nothing changes), a live change of `<group>_normal_format` in an open project (the stale report and reload are the `max_size` path, not exercised for this key), the editor, the Bistro, a device other than the RTX 4090 (the cost numbers are one GPU).
+
+## 19. As built: phase D2 (per-group anisotropy, 2026-12-02)
+
+Repositories: Pulsar-Native (`helio_component`, docs), `plugins/vendor/materials` (`api`, `component/src/sampler.rs`, tests, the bench).
+Nothing is committed. SceneDB is untouched (`set_sampler`, the entry's class bits and `sampler_class_for_anisotropy` existed).
+
+- **What the user chose.** First six samplers (N3 (a)), then, after the measured +21 percent, "configurable as you see fit": a project setting
+  picks the method, and the default costs nothing.
+- **The methods** (`helio_mats::sampling`, `AnisotropyMethod`): `global` (default: every texture reads with the project's
+  `texture_sampling.anisotropy`; the group values are not read; the shared read has no new code), `gradient` (one 16x sampler; the read
+  limits the footprint's major to minor ratio to the group's value by stretching the minor axis of the gradients, maths in
+  `scene_texture_anisotropy_gradient.wgsl`), `classes` (two samplers, the project's and an alternative, the entry's class picks one).
+- **The class.** Per group `texture_quality.<group>_anisotropy` (-1 inherit, else 1 to 16 rounded down to 1, 2, 4, 8, 16), read by
+  `Quality::sampler_class`, resolved with the group selection `resolve` already did (`texture_groups::resolve_full` returns `Resolved
+  { values, sampler_class }`; `GroupValues` is unchanged, so no group registration of a plugin breaks), written into the texture's entry
+  by the owner: `texture_assets::note_entry_sampler` at bind and, when the groups' generation moves, from `refresh_group_values` (after the
+  registry lock is released). It writes only on a difference, so a project with no key writes nothing. The class does not depend on the
+  method, so a change of method rewrites nothing and no ordering between the two settings exists.
+- **The shared read.** `SceneTextureEntry.sampler` (always decoded; dead code under `global`: measured identical, see below). The
+  lowering (`MaterialBindingConfig::lower_scene_texture_table`) reads the method (`SceneSampling::current`, the project settings, only
+  for a source that names the table's read) and, for `gradient` or `classes`, routes the four reads that use implicit or explicit
+  gradients through `scene_texture_aniso_read[_grad]` and appends the method's functions and constants. Reads by explicit level have no
+  footprint and are left alone. `*_sampled` variants take an explicit `SceneSampling` (tests, the bench, a host that does not follow the
+  settings): `lower_scene_texture_table_sampled`, `append_layout_entries_sampled`, `append_bind_group_entries_sampled`,
+  `binding_count_sampled`, `entries_binding_sampled`, `textures_binding_sampled`.
+- **The sampler.** `SamplerSettings::descriptor` gives the table's one sampler `SceneSampling::sampler_anisotropy`: the project's value, or
+  16 under `gradient`. `anisotropy_method` is a key of `texture_sampling` (the sampler's owner, whose change already rebuilds the graph).
+- **Measured (RTX 4090, Vulkan, 1080p, 4 textures a pixel, mean of 8 round medians of 12 frames, `tests/texture_table_read_bench.rs`,
+  candidates 8 to 13; percentages over the shared read, which is what `global` runs).** Gate 5 percent.
+
+  | | 12 layers, every layer shaded (0.1824 ms) | 12 layers, the visible one shaded (0.0215 ms) | 1 layer |
+  |---|---|---|---|
+  | `global` with the entry's class decoded (dead) against the same with a constant 0 | 0.1819 to 0.1828 against 0.1819 to 0.1824: no difference | 0.0215 against 0.0215 | 0.0183 to 0.0184 against 0.0183 to 0.0184 |
+  | `gradient`, class 3 / class 0 | +82.6 / +83.2 percent (OVER THE GATE) | +63.5 / +64.3 percent (OVER) | +72 / +73 percent (OVER) |
+  | the same arithmetic with the texture query removed (square texture assumed) | +21.3 percent (OVER) | +10.6 percent (OVER) | +16.6 percent (OVER) |
+  | explicit gradients and nothing else (the base of both methods) | +5.4 percent | +0.5 percent | +0.0 percent |
+  | `classes`, project sampler / alternative | +24.0 / +24.4 percent (OVER) | +14.3 / +14.3 percent (OVER) | +18.6 / +20.7 percent (OVER) |
+  | the six-sampler switch of the first design (candidate 4), for reference | +13.1 percent | +9.8 percent | +6 to 8 percent |
+
+  Reading it: the default (`global`) is inside the gate (it is the shared read). Every non-default method is over the 5 percent gate on
+  this scene (a pass that does nothing but four texture reads a pixel, the worst case for ALU). The texture query that `gradient` makes
+  for the footprint's aspect is more than half of its cost. A branch around the stretch (candidate 13 as first written) was slower than
+  the branch-free select. See D2-4 and D2-5 for what each can become.
+- **Accuracy of `gradient`** (`tests/texture_anisotropy.rs`, noise texture 256 x 256 with a mip chain, a plane whose pixel footprint is 16:1
+  turned by 0, 0.5 and 1.2 radians, both binding modes): against a hardware sampler of the same limit the mean luma error (0 to 1) is
+  0.00000 for an axis-aligned footprint and at most **0.00096** (0.25 of an 8-bit step) for a turned one (limits 2, 4, 8, 16);
+  a hardware 2x and 16x sampler differ by 0.006 to 0.009, so the method's error is 4 to 16 times smaller than the effect it makes. The
+  hardware's footprint is an ellipse and the method uses the lengths of the two screen-space gradients (the spec's definition), which is
+  where the turned-plane difference comes from.
+- **Tests added.** `materials/tests/texture_anisotropy.rs` (3, both binding modes, three planes): `global` pixels identical to the plain
+  `textureSample` for every class; `gradient` against hardware samplers of limits 8, 2, 16, 4 within 0.0015 and the 2x group visibly
+  different from the 16x one; `classes` pixel-identical to the sampler its class picks. `helio-mats`: `sampling` (defaults, filter gate,
+  clamp, the alternative mask) and `scene_table::every_anisotropy_method_validates_in_both_modes`. `materials_component`: the schema
+  default is the typed default, every stored method reaches the sampler, the component and the shared read agree. `helio_component`:
+  `a_groups_anisotropy_is_a_sampler_class_inherit_by_default`, `the_anisotropy_key_is_in_every_groups_schema_with_the_readers_default`.
+- **Runs** (pool slot `pulsar-4`, release, `PULSAR_REQUIRE_GPU=1`, `build --all-targets` then `test --no-fail-fast -- --test-threads=1`, the
+  same selection for both): the materials selection (`-p helio-mats -p materials_component -p materials_plugin -p scenedb_api -p scenedb_impl
+  -p profiling_impl --features scenedb_api/gpu,scenedb_impl/gpu`): 1021 passed, 3 failed, 2 ignored in 87 binaries; the 3 are the SceneDB ones
+  the Issues log names (`world_state` 2, the release-only `classify_with_undrained_transitions_panics_in_debug`). The `helio_component` selection
+  (`-p helio_component -p profiling_impl -p scenedb_impl --features scenedb_impl/gpu,scenedb_impl/telemetry`): 466 passed, 1 failed (the same
+  release-only SceneDB `should_panic`), 1 ignored in 7 binaries. The bench: `cargo test ... --test texture_table_read_bench -- --ignored --nocapture`.
+- **Not run:** `just arch` and `submodule-pins.sh` (no python), `cargo test -p one_owner`, clippy (not run: the workspace's `-D warnings` stops at
+  `pulsar-reflection` first), `just render-regress`, the `engine_backend` and `installed_plugins` selections (nothing there reads the new code;
+  `engine_backend/tests/texture_resize.rs` compiles against the unchanged `GroupValues` but was not built), a rendered frame of the editor under
+  `gradient`, a baseline-WebGPU device, a non-NVIDIA GPU (the cost numbers and the hardware's footprint rule are one RTX 4090's), the settings
+  window showing the new key, the cost of `gradient` in the engine's real shading pass.
+
+### Report: Design, AAA comparison, Deleted, Verified (phase D2)
+
+- **Design.** Group value to entry class (owner: `helio_component`, written with SceneDB's `set_sampler`), the method as a project setting of
+  the sampler's owner, the method's text appended by the one lowering (`lower_scene_texture_table`), nothing in a reader: a kind that includes the
+  table's snippet and the directive gets the method with no edit. `global` adds no code to the read.
+- **AAA comparison.** Unreal gives anisotropy per texture group through the sampler state (`r.MaxAnisotropy` plus a group's LOD bias and
+  filter), i.e. a handful of sampler objects selected per texture: the `classes` method here, and a descriptor switch on its bindless path costs
+  nothing there because a sampler is a descriptor (WebGPU's bindings are not). Frostbite and id Tech 7 drive the filter in shader code from
+  per-texture data in the bindless table, which is `gradient` (a texture-size read and arithmetic a sample) **(U: published talks, from memory,
+  not verified)**. Ours has both, a setting picks, and the default is neither.
+- **Deleted.** The first design's six-sampler switch (section 4.1 is marked superseded; nothing of it was ever in the code), the bench's
+  stale claim that the switch was the D2 mechanism (candidate 4 stays as the reference), `SamplerSettings`' private `Filter` enum (now
+  `helio_mats::sampling::Filter`).
+- **Verified.** The gates above; not verified: the list under "Not run".

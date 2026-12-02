@@ -190,7 +190,19 @@ Phases 2 and 3 edit `texture_assets.rs` and `texture_detail.rs`, so they start o
 - **V-4: numbers (this machine, release, the default backend, 2026-12-02; the GPU timings are one process each).** GPU cost of one `record_scene_demand`: 8.5 to 11.8 us over an empty compute pass at 320x180, 480x270 and 640x360 (`scene_demand_cost`, ignored, 64 records in one submission; the three sizes are within noise, as the work is a sixteenth of the pixels). Pipelines of a world with the scene materials (`tests/scene_pipelines.rs`, ignored, `ChunkWorld::of_planet` waiting for every pipeline): with this change first 5.70 s, median of five 5.36 s; without it, three runs: first 5.19, 5.16, 6.04 s, medians 5.49, 5.64, 5.65 s: no measurable change (the spread of the baseline is the size of the difference). The editor's load-in against `engine.log` was not measured (no editor session): the added entry is one more kernel of the draw module and no bundle or task. Render regression (`just render-regress run voxel`, no GPU lock script exists in the tree, other sessions were running): `voxel_craft_pose12`, `voxel_flight_earth`, `voxel_flight_moon` pass; `voxel_craft_pose0` fails only `temporal.speckle_px` (5.0, 4.07, 6.29 in three runs against 1.643 +-1; 3.57 in one run without this change; its lit values pass in every run) and `voxel_editor_planet` fails lit and indirect (lit.mad 0.00260, 0.00260, 0.00262 with this change and 0.00261 without it, against 0.00029; lit.lum_ratio 0.99588 to 0.99621 and 0.99612 without): both fail identically at the baseline voxel plugin, so the drift against the stored references is the tree's (submodules off their pins: scenedb, psgc, default_pipelines, others), not this change's. No reference was refreshed.
 - **V-5: tests found failing and what they were.** Fixed (code or test): `sprites/tests/graph_node.rs` counted `RenderGraph::pass_count`, which counts the frame's members only, and a sprite pass is a member only while the scene holds a sprite (`is_member`), so the compiled graph of an empty scene had none; it now lists `build_order_declarations` (members and dormant) and asserts the batchers are dormant while no sprite row is live. `sprites/feature/cull/tests/sprite_instance_shaders.rs` resolved `sprite_scene.wgsl` without the demand snippet (dev-dependency `helio-mats`). `helio-pass-decal` `pipelines_compile_on_every_available_backend` (GL): the collect pass reads six sampled inputs where `helio_core::TEXTURE_TABLE_RESERVE` leaves five, so on a stage of 16 sampled textures its layout was 17 and the pass could not be made at all; it now takes the table's first `limit - 6` slots there (a test pins it; see the trade-offs). `voxel/tests/voxel_kept_chunks.rs` ran a renderer with no project open, so no pipeline was assigned (status `None`), and waited a fixed 4000 frames for a world built on its own thread; it now opens a project, assigns the default pipeline and waits by time. Not caused by this change (each reproduced with the voxel plugin's changes stashed): `edited_chunks_come_back_by_copy` (86 restored, 23 generated against its 4:1 bound; fails either assertion across runs), `moon_pole_rays_end_on_chunks` (1 of 360000 hits, passes on rerun), `a_plane_traces_stream_rays` and `plane_views_match_canonical_cpu_ray_casts` (residency did not settle in 4000 frames: they fail alike with and without this change at this time and passed in an earlier run; frame counts, not time, bound them). SceneDB's own `scenedb_api --test world_state` (`process_wide_state_goes_through_the_runtime`, `unlisted_state_is_reported`) and the release-only `classify_with_undrained_transitions_panics_in_debug` fail in code another engineer is changing. `plugins/installed/tests` (`default_pipelines.rs` lists the nodes the deferred file holds; `voxel_feedback` is not in its list, which only checks presence) were not run: the installed set does not link (dylib name collisions).
 
+- **E0-1: the tile measurement harness** is `plugins/installed/tests/tile_residency_probe.rs` (how to run it and what it models: `TEXTURE_STREAMING_NEXT_PLAN.md` 6.6). It reads the scene through the engine's own loaders and writes nothing to disk except `TILE_CSV` if asked (a scratch path the caller chooses; not under `.pulsar`, so no `disk_budget` entry). Gate result: MET (48 to 81 percent fewer bytes at the p95 frame for textures of 2048 and up; 54 to 65 percent for the strict reading). One project had textures.
+- **E0-2: the live whole-level baseline holds more than the model of it, and nobody has said why.** The real renderer on the same level (`texture_feedback_end_to_end`, 170 s) settles at 1.33 GB resident of 7.77 GB native RGBA8 (about 0.33 GB in BC7 terms), the model's p95 is 0.09 to 0.15 GB. Candidates, none checked: `bias=1` from the RGBA8 total against the 3 GB budget, the 86 of 565 textures no view named staying at the budget's level, the one-level margin on top of the hold, the feedback pass's lower resolution. Matters because the tile saving is quoted against the model: against the live policy it would be larger, and some of the difference may be a cheap fix in the whole-level policy that needs no tiles.
+- **E0-3: that same test's device cooks RGBA8, not BC7** (resident 8.3 GB peak against 2.07 GB BC7 for the same textures; `.agents/MEMORY.md` says every engine device asks for BC). `texture_feedback_end_to_end.rs` builds its device with `helio::required_wgpu_features(adapter.features())`; whether that includes `TEXTURE_COMPRESSION_BC` on this adapter, or the cook path in a test process chooses RGBA8 for another reason, was not checked.
+- **E0-4: `texture_feedback_end_to_end` fails at 40 s** (`trimmed > 0` asserts before the 565 textures have streamed in: at 40 s native was 1350 MiB of 7.7 GB); it passes at 170 s. Its header says 40 s is the default (`FEEDBACK_SECONDS`).
+- **E0-5: the harness uses `glam`'s `Mat4::look_to_rh` and `perspective_infinite_reverse_rh`, which this glam marks deprecated** (the message points at `glam::camera::rh`); allowed on those two statements with a reason. Move them with the next glam bump.
+- **E0-6 (not mine, passed on its own): a build broke mid-run on `sprite_editor`** (`plugins/vendor/sprite_editor/editor`, `render_side`, `tool_column`, `canvas_panel` missing: another engineer's uncommitted work, then fixed); retried once as agreed and it built.
+- **E0-7: not verified in E0:** an oblique textured plane through the aniso path against a hand calculation (the self test is a fronto-parallel quad), a second scene with 4K or 8K textures, alpha-tested geometry, the shadow and reflection views, authored LOD, a recorded play session instead of a scripted path, `just arch`, `just render-regress` (nothing rendering changed), `cargo test -p one_owner` (the harness holds a WGSL constant of its own and copies nothing; not run).
+
 ## Trade-offs needing confirmation
+
+- **E0-T1: what "tiled residency is the only path on devices without binding arrays" means for the minimal version.** The measured limit on those devices is the number of textures a draw can bind (11 physical slots), not bytes. (a) the minimal tiled path of `NEXT_PLAN` 6.6 (one page atlas, one page table, V1 and V2): solves binding count and bytes, costs the whole V1/V2 work, one extra page-table read a sample and a missing-page blur; (b) size-class array packing (textures of equal size share a `texture_2d_array` per class, the entry names `(class binding, layer)`): solves only the binding count, no page table, no tile feedback, a few days of work, the bytes stay as today; (c) (a) for devices where bytes bind and (b) where only the binding count does. Not decided here; (a) is what the user stated, and it is the only one these numbers speak to.
+- **E0-T2: which tile set the gate is judged on.** The tile path can hold A (the finest trilinear level and the next one), B (A plus the margin level, the same margin the whole-level path has) or D (what an 8x anisotropic read touches). All three pass the gate (48 to 81 percent); the plan says "tiling would hold at least 25 percent fewer texture bytes than today's resident bytes", which does not say which. Recommended: judge D, because it is what the sampler reads, and size the border for it (N4). Confirm.
+- **E0-T3: the baseline is a model of the whole-level policy, not the live engine** (E0-2). Whether the gate is to be re-run against the live resident bytes once E0-2 is understood.
 
 - **Phase 6 readouts: where the demand comes from (P6-1).** (a) `texture_assets.rs` gets a small `pub(crate)` accessor for the registry's demands and `texture_report::snapshot()` calls it (smallest; `texture_assets.rs` owns the registry, so it is the owner's edit); (b) `texture_assets.rs` registers a reader with `texture_report` at startup (no import from `texture_report` into `texture_assets`, but a second global); (c) move the report into `texture_assets.rs` as a child module (reads the private registry directly, makes a 4000-line file bigger). Chosen for now: none, the view shows "none" and says so; (a) recommended.
 - **Slots: freeing ids of unseen textures (P5a-1).** (a) Keep `evict` (memory back, id kept; chosen); (b) `release` the id and have the owner rewrite material rows to the fallback first (frees ids, but the kind-owned rows are outside `helio_component`, and a stale row would show the next texture); (c) SceneDB generation-checked slot ids so a stale row reads the fallback (no limit, needs a SceneDB and shader change). (a) is shipped; (c) is the scalable end state.
@@ -352,6 +364,29 @@ behind a `Watch`, `Watch::is_changed`, `TextureDemandFeedback::with_ring_depth`.
 - D1-5 `Override` (per-texture JSON) has no `normal_format`; the format is per group only, as asked.
 - D1-6 `GroupValues` gained a field: every struct literal outside `texture_groups.rs` (four in `texture_assets.rs` tests, one in
   `engine_backend/tests/texture_resize.rs`) got `normal_format: Default::default()`.
+
+### Phase D1b issues (BC5 sampling)
+
+- D1b-1 (closes D1-1, D1-2) The variant packing moved without moving any BC7 or RGBA8 number: `texture_assets::pack_variant`
+  (one place, with `decode_variant`, which `texture_report::decode_variant` now calls: P6-2) keeps `use` in bits 0-1, the BC7 bit at 2 and the
+  size drop from bit 3 (29 bits now: a chain has at most 32 levels), and gives BC5 its own bit 32. A test asserts every BC7 and RGBA8
+  variant equals the old formula and the three `cook_settings` keys are the old strings. `upload_format` takes the use and the group's
+  `normal_format`; `LoadedTexture::prepare` and `warm` cook the format the upload will choose (else a normal map of a BC5 group
+  would be cooked as BC7 on the loader and again as BC5 on the frame thread).
+- D1b-2 The mode is written by the owner after `shared_textures::acquire` returns (`note_entry_mode`): SceneDB's `acquire` creates the
+  handle and binds a whole upload in one call, so for an upload that is not staged (`resident_slot`, the non-frame path) another
+  thread's `MaterialTextureTable::sync` can see the bound texture one journal step before the mode, and read a BC5 texture as plain
+  (blue 0) for at most that one sync. The staged path (the editor's, bound at `advance_uploads`) writes the mode before the bind and has
+  no window. Closing it needs `acquire` to take the entry's mode (SceneDB, not edited here).
+- D1b-3 The shared read applies the mode only to a bound texture (`physical != 0`): a vacated BC5 texture reads white, as every
+  vacated texture, not a normal rebuilt from white (which would be x = y = 1, z = 0).
+- D1b-4 A texture keeps the `normal_format` it was loaded with (the cook, the variant and the handle follow it): a change of the
+  group's key makes `refresh_group_values` report the source stale, like a size change, and the host loads it again. Not covered by a test
+  that changes the setting live; the decision is in the code path of `max_size`, which has one.
+- D1b-5 `texture_report.rs` (outside the brief's file list) changed minimally for D1-1: `VariantInfo` gained `format`, the vacated row's label names BC5, the
+  packing test moved. `ui_log_viewer` builds `TextureRow` literals and is untouched (the row kept `bc7`).
+- D1b-6 The voxel terrain needed no edit: its normal read is `scene_texture_sample`/`scene_texture_read_level(...).a`, both through the
+  shared decode (alpha 1, so `normal_map_roughness(.., 1.0, ..)` adds nothing for a BC5 group, the stated constant spread).
 
 ### Shader graph nodes (preview-program sweep)
 
@@ -622,3 +657,73 @@ Built as `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17. Issues, with the o
 3. **Physical eviction without hysteresis** (C-5), and the quarantine covering readback latency but not a stall (C-7): both bounded as described; a 2 s `MIN_RESIDENT_MS` is a guess without a device that thrashes.
 4. **`scene_texture_valid` is "the id exists"** (C-4) and **id 0 records no demand** (the fallback is not a texture to ask a level of).
 5. **The per-renderer entry buffer's cap is the device's storage binding** (16.7 million ids at the default 128 MiB: the id space itself), with the fallback past it, rather than splitting the entries over several buffers.
+
+### Transparent pass at the default limits (2026-12-02): issues (T-)
+
+Resolves trade-off 1 of phase C without taking a capability from any device.
+
+- **T-1: the transparent pass's fragment stage is 7 storage buffers plus the entry buffer (8) again.** It declared 9 (`cameras`, `lights`, the cluster lists (2), `light_entity_indices`, `transforms`, `materials`, `material_textures`, the entry buffer). `light_entity_indices` (binding 3) and `transforms` (binding 4) of group 1 were never read by the shader (no `light_entity_indices[` or `transforms[` anywhere in the program; the pass bound a fallback buffer to each: the instance buffer). They are deleted from the WGSL, the layout, the bind group and the group's cache key, with the `light_mode_direct_index` global that only described them (`_pad0` keeps the uniform's size). Behaviour is unchanged by construction (nothing read them). Binding numbers 5 and 6 and the table at 7 are kept (numbers need not be contiguous). Counts, fragment stage, shading role: 9 to 8; feedback role: 3 (unchanged); vertex stage: 4 (unchanged). `both_passes_build_at_the_default_limits` and the two `reactivity_tests` pass again; the test is unchanged and strict (limit asserted to be 8).
+- **T-2: the G-buffer's portal occurrence layout needs 10 storage buffers in the vertex stage** (8 mesh buffers of group 0, `occurrence_chains`, `portal_chains`) against the default 8; not caused by the entry buffer (fragment only), it predates phase C. The shading and feedback passes build at the default limits (new `gbuffer_limits.rs`, strict). The portal occurrence test is `#[ignore]`d with this reason, not removed: it fails until a mesh or frame contract frees two vertex buffers (for example the current and previous coordinate spaces as one buffer, or the skin cache rows beside the skin cache). Trade-off 1 below.
+- **T-3: other drawers** at the default limits: forward (`pipelines_gpu`, `program_roles`) and mesh rays and vg-shade pass; vg and vg-cull/vg-shade require 20 storage buffers by design and skip on a lower device (`max_storage_buffers_per_shader_stage >= 20`), as before.
+- **T-4: `helio_core::texture_table_capacity` keeps `- 4`**; it follows the entry buffer, which is a table binding.
+
+### Trade-offs needing confirmation (transparent at the default limits)
+
+1. **The G-buffer's portal occurrence draw (T-2) does not build at the WebGPU default of 8 vertex-stage storage buffers (10 needed).** Portals therefore need an adapter with more than the defaults until a contract is merged: owner decision (merge `coordinate_spaces`/`coordinate_spaces_prev` in the frame contract, or carry the occurrence's chain as a per-instance vertex attribute from the occlusion cull's portal pass instead of the `occurrence_chains` buffer).
+
+### Phase D2 issues (per-group anisotropy, 2026-12-02)
+
+Built as `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 19.
+
+- D2-1 The method key is `texture_sampling.anisotropy_method` (the sampler's owner), not in `texture_quality` beside the group keys. A graph
+  rebuild is declared per owner (`RendererOwnerRegistration`), so a key in `texture_quality` would rebuild the renderer on every preset or
+  group change; the group keys stay in `texture_quality` (live). The consequence: `enabled_when` names a sibling of the same owner, so
+  the group keys are not greyed while the method is `global`; their description says so. Trade-off A.
+- D2-2 How the method reaches every reader's shader text. `MaterialBindingConfig` has two public fields and is built by literal in about 50
+  places in six repositories (cables, decals, meshes, sprites, ui_editor, voxel and tests), so a third field was not added outside the files this
+  phase owns. The lowering reads the method from the project settings itself (`SceneSampling::current`, once per pipeline build, only for a
+  source that names the table's read) and every function that depends on it has a `_sampled` form taking the sampling explicitly. Trade-off B.
+- D2-3 `classes` is complete in `helio_mats` and tested in both binding modes, but not offered in the dropdown. It needs a second sampler
+  bound by every reader's `append_bind_group_entries` (15 call sites in six repositories pass one sampler; `MaterialTextureBindings::sampler`
+  is one), and the bindings after the table shift by one (the voxel terrain's hand-numbered `SHORE_FIELDS_BINDING`). `SceneSampling::current`
+  reads a hand-written `classes` as `gradient` and logs a warning, so a layout and a shader can never disagree. The table
+  (`MaterialTextureTable`) does not create the second sampler yet. Trade-off C.
+- D2-4 `gradient` costs 63 to 83 percent of the 12-layer overdraw pass over `global` (all numbers in section 19): over the 5 percent gate. More than
+  half is the `textureDimensions` query the footprint's aspect needs; the arithmetic alone is +10.6 to +21.3 percent. Carrying the texture's
+  aspect in the entry (`set_payload`, which exists; the payload is free except in tiled mode) removes the query; the arithmetic then remains
+  over the gate on a pass that does nothing else. In a pass with real shading the same instructions are a small share; this was not
+  measured on the engine's frames. Trade-off D.
+- D2-5 `gradient` limits: an exactly degenerate footprint (a zero minor axis) has no direction to stretch and reads as the 16x sampler; the
+  footprint is judged by the lengths of the two screen gradients (the spec's definition) while hardware may use an ellipse, so a turned
+  plane differs by up to 0.00096 luma from a hardware sampler of the same limit (measured; axis-aligned: 0); the demand note still takes the
+  unconditioned footprint (F5: anisotropy is not modelled in the demand level, now also not the group's limit); a read by explicit level has
+  no footprint and ignores the class.
+- D2-6 A texture two groups claim: the larger class unless either inherits (then inherit, because the project's value is not known to
+  the registry). `.pulsar/texture_groups.json` has no anisotropy override (rules and entries name a group, whose value applies).
+- D2-7 `GroupValues` was not given a field: it is built by literal in plugin registrations and in `engine_backend/tests/texture_resize.rs`.
+  `resolve_full` returns `Resolved { values, sampler_class }`; `resolve` is its `.values`.
+- D2-8 `SceneTextureEntry.sampler` is decoded by every reader and used by two methods. Under `global` it is dead code: the bench with the
+  class replaced by a constant 0 and with the real field read the same (0.1819 to 0.1828 ms against 0.1819 to 0.1824 ms, 12 layers shaded).
+  The snippet's text is not byte for byte the old one (a field and a constructor argument more); behaviour, bindings and pixels are
+  (`global_reads_every_texture_with_the_projects_sampler`).
+- D2-9 A change of method applies at the renderer rebuild the owner's change causes (the table's sampler is part of the renderer config);
+  nothing is written to entries by it. A host that built its pipelines under one method and its table under another (a setting changed
+  between the two within one rebuild) would bind a 8x sampler to a shader that assumes 16x: harmless to validation, wrong in the limit.
+- D2-10 `plugins/vendor/materials/component/src/sampler.rs` had CRLF line ends and was written back with LF (the repository's other files
+  here are LF); git shows the whole file changed. Its `Filter` enum moved to `helio_mats::sampling` (one parse of the word for the component and the
+  shared read).
+- D2-11 A first `cargo check` of this phase ran without `CARGO_TARGET_DIR` and failed at parsing before compiling the workspace; it touched
+  at most `target/debug` of the checkout (which already existed, 5 November). Every other command used `D:\cargo-target\pulsar-4`.
+
+### Trade-offs needing confirmation (phase D2)
+
+A. **Where the method key lives and what it greys.** `texture_sampling.anisotropy_method` rebuilds the renderer when changed (as every key of that
+   owner) but cannot grey `texture_quality.<group>_anisotropy`; in `texture_quality` it would grey them but rebuild on every group edit, or
+   not rebuild at all (apply on the next rebuild). A cross-owner `enabled_when` in `ui_settings` would give both.
+B. **A hidden settings read in the shader lowering** (`SceneSampling::current`) against a field on `MaterialBindingConfig` (about 50 literal sites,
+   six repositories, mechanical). The field is the explicit design; the read makes the lowering a function of the project settings.
+C. **`classes` in production** needs every reader to bind the second sampler (15 call sites, six repositories, one extra argument each) and the
+   voxel hand-numbered binding to follow the layout; until then it is not offered. Its measured cost is +14 to +24 percent (over the gate).
+D. **`gradient` is over the 5 percent gate on the synthetic worst case** (+63 to +83 percent; +10.6 to +21 percent after removing the texture
+   query by storing the aspect in the entry's payload, which tiled residency also uses). Offered as a non-default option with the number in its
+   description, or withheld until the aspect has a place. The default (`global`) is within the gate (identical to the shared read).
