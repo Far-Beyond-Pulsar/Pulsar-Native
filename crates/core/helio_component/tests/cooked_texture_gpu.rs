@@ -4,7 +4,7 @@
 //!
 //! Needs a GPU adapter; skips without one (BC7 also needs BC support).
 
-use helio_component::cooked_texture::{CookFormat, CookedTexture, cook};
+use helio_component::cooked_texture::{cook, CookFormat, CookedTexture};
 use pulsar_scenedb::gpu::TextureStore;
 
 struct Gpu {

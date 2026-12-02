@@ -36,6 +36,9 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
 | `.agents/PANEL_CANVAS.md` | `ui::panel_canvas`: Panel Canvas slots, RnD (resize and drag) panels, drag/resize handles with window-level tracking; the viewport overlays use it; gallery example |
+| `.agents/TEXTURE_STREAMING_PLAN.md` | Texture streaming and quality plan: phases (budget, per-texture mip residency, demand feedback, groups and presets, slots), decisions, the Issues log and the trade-offs awaiting confirmation |
+| `.agents/DISK_USAGE.md` | Everything written to disk has a declared limit: `engine_fs::disk_budget`, `CappedLog`, the gate test |
+| `.agents/TEXTURE_STREAMING_FOLLOWUP_PLAN.md` | What follows the texture streaming plan |
 | `.agents/MEMORY.md` | How memory is held and bounded (`Residency`, texture size cap), settings, and the Mission Control Memory Explorer |
 | `.agents/VRAM.md` | Video memory only: the `services::vram` tracker (allocator reports for allocated, owner scopes stamped at allocation through our wgpu fork for who owns it, claims for used) and the VRAM Map window (pan/zoom treemap by owner or by driver block) |
 | `.agents/SCENE_INSPECTOR.md` | The SceneDB Inspector window: how a scene gets listed (`services::scene_directory`), the browser views, how a component becomes typed fields, the hex/binary viewer, how reads avoid blocking the UI and renderer |
@@ -127,6 +130,15 @@ main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `.agents/CRATES.md`).
 
 See `.agents/` for detailed docs on each subsystem.
+
+## Everything written to disk has a limit
+
+Before adding a cache, log, database, recording or any folder under `.pulsar/`
+or the app data, read [`.agents/DISK_USAGE.md`](.agents/DISK_USAGE.md): declare
+the folder with its limit (`engine_fs::disk_budget`), write logs through
+`CappedLog`, cap SQLite write-ahead logs, and do not log per file or per loop
+pass. The gate `engine_fs/tests/disk_budget_gate.rs` fails otherwise; do not
+add to its allow list to get past it.
 
 ## Disk and target directories
 

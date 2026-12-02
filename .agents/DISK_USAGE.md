@@ -1,0 +1,69 @@
+# Disk usage
+
+**The rule: everything the engine generates has a declared limit.** One
+project once held a 27 GB texture cache, 7.8 GB of profiler recordings and a
+4.3 GB write-ahead log beside a 47 MB database, with 1.2 GB of engine logs from
+389 runs. Nothing had decided that any of it should be that large.
+
+Code: `crates/core/engine_fs/src/disk_budget*`.
+
+## Adding something that writes to disk
+
+| You are adding | Do this |
+|---|---|
+| A folder or file under `.pulsar/` or the app data | Declare it in `disk_budget/locations.rs` with a `Policy` |
+| A log or other stream that grows while the engine runs | Write it through `disk_budget::CappedLog` |
+| A SQLite database in WAL mode | Set `journal_size_limit` beside `journal_mode` |
+| A write-then-rename | Name the staging file `*.tmp`; the sweep removes stale ones under `.pulsar/cache/` |
+| A rescan that updates a database | One transaction, and write only rows that changed |
+
+| `Policy` | For | Enforced by |
+|---|---|---|
+| `Capped(Budget)` | caches and disposable output | the sweep deletes the oldest entries |
+| `LimitedByOwner(why)` | a writer with its own limit | that writer |
+| `UserData { warn_bytes }` | what the user made or may want back | never deleted; the sweep warns |
+| `DoesNotAccumulate(why)` | settings and records rewritten in place | nothing to enforce |
+
+Never choose `Capped` for something a user would miss. `sweep_user` runs at
+editor start (`engine/src/logging.rs`); `sweep_project` runs when a project's
+first scene is made (`engine_backend/src/scene/helio_bridge.rs`). Both run off
+the UI thread. A budget never removes its `keep_newest` entries or anything
+written within `min_idle`, so another running editor keeps its files.
+
+## The gate
+
+`crates/core/engine_fs/tests/disk_budget_gate.rs` (part of the workspace tests
+CI runs) fails on:
+
+- a folder named under `.pulsar/` or `appdata_dir()` that `locations.rs` does
+  not declare;
+- a WAL database without `journal_size_limit`;
+- a new file that opens with `.append(true)`
+  (`architecture/unbounded-appends-allowed.txt`, shrink-only).
+
+It reads source text. It does not see a folder name held in a constant, a path
+built another way, a file written outside these two roots, or a file that is
+rewritten ever larger. Review has to catch those.
+
+## Logs
+
+A run's log is at most three 24 MB segments: `engine.log` (newest),
+`engine.start.log` (how the run started) and `engine.previous.log`. Old runs
+are trimmed to 30 folders and 256 MB.
+
+A size cap bounds a flood but does not fix it, and a flood pushes the useful
+lines out. Do not log per file, per frame or per loop pass at `info`. In one
+84 MB log, 78 MB was a file watcher setting the same task phase each pass;
+`TaskContext::set_phase` now logs only a change.
+
+A watcher must not wake on what the engine writes
+(`watchers.rs`, `ENGINE_OUTPUT`).
+
+## Open
+
+- `.pulsar/profiling/` is only warned about: recordings are the user's. Older
+  SQLite recordings (`.db`) are far larger than `.pprec`.
+- The derived texture cache's limit (`streaming.derived_cache_mb`, default
+  32768) is enforced only when a project opens, so a session can pass it.
+- Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
+  directories".

@@ -197,6 +197,25 @@ fn level_bytes(format: CookFormat, width: u32, height: u32) -> usize {
     }
 }
 
+/// How many of the largest levels a texture of `format` and `width` by
+/// `height` (whole chain) can leave off when asked for `drop`: at most all but
+/// one, and for block-compressed ones only as many as keep the base level
+/// whole blocks. Known before the texture is made, so a request can name the
+/// level the texture will really start at.
+pub fn levels_dropped_for(format: CookFormat, width: u32, height: u32, drop: u32) -> u32 {
+    let mut drop = drop.min(mip_level_count(width, height).saturating_sub(1));
+    if format == CookFormat::Bc7 {
+        // The largest level left must still be whole blocks.
+        while drop > 0 && {
+            let (width, height) = (width >> drop, height >> drop);
+            width < 4 || height < 4 || width % 4 != 0 || height % 4 != 0
+        } {
+            drop -= 1;
+        }
+    }
+    drop
+}
+
 /// A texture ready to upload: its format, use, size and every mip level.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CookedTexture {
@@ -233,22 +252,21 @@ impl CookedTexture {
         self.bytes.len()
     }
 
+    /// How many of the largest levels [`Self::without_top_mips`] leaves off
+    /// when asked for `drop`: at most all but one, and for a block-compressed
+    /// texture only as many as keep the base level whole blocks. A caller can
+    /// tell that two requests give the same texture without making either.
+    pub fn levels_dropped(&self, drop: u32) -> u32 {
+        levels_dropped_for(self.format, self.width, self.height, drop)
+    }
+
     /// This texture without its `drop` largest levels: the same image at a
     /// smaller size, the way a streaming system holds a texture it cannot
     /// afford in full. Dropping is limited so a texture always keeps at least
     /// one level, and a block-compressed one keeps a base level whose sides are
     /// whole blocks (4 texels), which the GPU requires.
     pub fn without_top_mips(&self, drop: u32) -> CookedTexture {
-        let mut drop = drop.min(self.mip_count().saturating_sub(1));
-        if self.format == CookFormat::Bc7 {
-            // The largest level left must still be whole blocks.
-            while drop > 0 && {
-                let (width, height) = (self.width >> drop, self.height >> drop);
-                width < 4 || height < 4 || width % 4 != 0 || height % 4 != 0
-            } {
-                drop -= 1;
-            }
-        }
+        let drop = self.levels_dropped(drop);
         if drop == 0 {
             return self.clone();
         }
@@ -470,6 +488,27 @@ mod tests {
             cooked.without_top_mips(0),
             cooked,
             "dropping nothing changes nothing"
+        );
+    }
+
+    #[test]
+    fn levels_dropped_is_what_without_top_mips_drops() {
+        let rgba = cook(&solid(8, 8, [1, 2, 3, 255]), 8, 8, CookFormat::Rgba8).unwrap();
+        assert_eq!(rgba.levels_dropped(0), 0);
+        assert_eq!(rgba.levels_dropped(2), 2);
+        assert_eq!(rgba.levels_dropped(99), rgba.mip_count() - 1);
+        let bc7 = cook(&solid(16, 16, [1, 2, 3, 255]), 16, 16, CookFormat::Bc7).unwrap();
+        for drop in 0..8 {
+            let dropped = bc7.levels_dropped(drop);
+            assert_eq!(
+                bc7.without_top_mips(drop).mip_count(),
+                bc7.mip_count() - dropped
+            );
+        }
+        assert_eq!(
+            bc7.levels_dropped(99),
+            2,
+            "a 4x4 whole-block base is the smallest"
         );
     }
 

@@ -11,17 +11,29 @@
 //!
 //! The bias follows the total *native* size of the resident textures (what
 //! they would take in full) against `streaming.texture_vram_budget_mb`. A
-//! texture is uploaded at the bias current when it is bound, and uploaded
-//! again at the new bias the next time it is bound after the bias changed, so
-//! the detail comes back by itself when scenes close and the total shrinks.
+//! texture is uploaded at the bias current when it is bound. A texture bound
+//! before the bias changed does not wait for its next bind: the bias has a
+//! *generation* that counts its changes, and the textures bound to a scene
+//! are brought to the current bias a few per frame
+//! ([`crate::texture_assets::reconcile_detail`]), through the same staged
+//! upload a bind uses, so the frame's upload budgets hold and the frame thread
+//! never waits for a cook.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// The most levels dropped, which divides every texture's bytes by about 4096.
-pub const MAX_BIAS: u32 = 6;
+use pulsar_settings::project::streaming::{defaults, ranges, StreamingPolicy};
+
+/// The most levels the budget drops when the project sets no other limit
+/// (`streaming.texture_budget_max_bias`), which divides every texture's bytes by
+/// about 4096.
+pub const MAX_BIAS: u32 = defaults::BUDGET_MAX_BIAS;
+
+/// The most the setting may raise it to: a cooked chain of a 16K texture has 15
+/// levels, so no texture can drop more.
+pub const BIAS_CEILING: u32 = ranges::BUDGET_MAX_BIAS.1 as u32;
 
 /// The budget when the project sets none: 3 GB of cooked textures.
-pub const DEFAULT_BUDGET_MB: i64 = 3072;
+pub const DEFAULT_BUDGET_MB: i64 = defaults::TEXTURE_VRAM_BUDGET_MB as i64;
 
 static BIAS: AtomicU32 = AtomicU32::new(0);
 
@@ -30,77 +42,236 @@ pub fn detail_bias() -> u32 {
     BIAS.load(Ordering::Relaxed)
 }
 
+/// How many times the bias has changed. A holder of textures compares it with
+/// the one it last reconciled at: equal means nothing to do.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
 pub fn set_detail_bias(bias: u32) {
-    BIAS.store(bias.min(MAX_BIAS), Ordering::Relaxed);
+    let bias = bias.min(BIAS_CEILING);
+    let previous = BIAS.swap(bias, Ordering::Relaxed);
+    if previous != bias {
+        GENERATION.fetch_add(1, Ordering::Release);
+    }
 }
 
-/// The smallest number of levels to drop so `native_bytes` fits `budget_bytes`.
-/// A budget of 0 means no limit.
-pub fn bias_for_budget(native_bytes: u64, budget_bytes: u64) -> u32 {
+/// Make every holder of textures look at what it holds again, as if the bias
+/// had changed: the texture groups' values (floor, bias) or the per-texture
+/// overrides changed ([`crate::texture_groups`]).
+pub(crate) fn bump_generation() {
+    GENERATION.fetch_add(1, Ordering::Release);
+}
+
+/// The count of bias changes so far ([`set_detail_bias`]).
+pub fn bias_generation() -> u64 {
+    GENERATION.load(Ordering::Acquire)
+}
+
+/// What the budget may do to the detail: the project's `streaming.texture_budget_*`
+/// settings. The default is what it always did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BudgetRule {
+    /// Detail comes back only when the textures would fit this percentage of
+    /// the budget. Dropping happens over 100%, so a total that moves around the
+    /// budget (levels binding and releasing) changes the bias once, not at every
+    /// crossing: each change uploads every bound texture again.
+    pub restore_percent: u64,
+    /// The most levels the budget drops from every texture.
+    pub max_bias: u32,
+}
+
+impl Default for BudgetRule {
+    fn default() -> Self {
+        Self {
+            restore_percent: u64::from(defaults::BUDGET_RESTORE_PERCENT),
+            max_bias: MAX_BIAS,
+        }
+    }
+}
+
+impl BudgetRule {
+    pub fn of(policy: &StreamingPolicy) -> Self {
+        Self {
+            restore_percent: u64::from(policy.budget_restore_percent),
+            max_bias: policy.budget_max_bias.min(BIAS_CEILING),
+        }
+    }
+}
+
+/// The smallest number of levels to drop so `native_bytes` fits `budget_bytes`,
+/// at most `rule.max_bias`. A budget of 0 means no limit.
+pub fn bias_for_budget(native_bytes: u64, budget_bytes: u64, rule: BudgetRule) -> u32 {
     if budget_bytes == 0 {
         return 0;
     }
     let mut bias = 0;
-    while bias < MAX_BIAS && (native_bytes >> (2 * bias)) > budget_bytes {
+    while bias < rule.max_bias && (native_bytes >> (2 * bias)) > budget_bytes {
         bias += 1;
     }
     bias
 }
 
 /// Project setting `streaming.texture_vram_budget_mb` in bytes; 0 is no limit.
+/// From the cached policy ([`crate::texture_policy`]): no database read per call.
 pub fn vram_budget_bytes() -> u64 {
-    let configured = engine_state::settings::global_config()
-        .get(
-            engine_state::settings::NS_PROJECT,
-            "streaming",
-            "texture_vram_budget_mb",
-        )
-        .ok();
-    let megabytes = match configured {
-        Some(engine_state::settings::ConfigValue::Int(value)) => value,
-        _ => DEFAULT_BUDGET_MB,
+    policy_budget_bytes(&crate::texture_policy::current())
+}
+
+fn policy_budget_bytes(policy: &StreamingPolicy) -> u64 {
+    policy.texture_vram_budget_mb * 1024 * 1024
+}
+
+/// The bias to use next, given the `current` one, for `native_bytes` of
+/// textures against `budget_bytes` (0 = no limit): more at once when over the
+/// budget, fewer only down to what fits `rule.restore_percent` of it.
+pub fn next_bias(current: u32, native_bytes: u64, budget_bytes: u64, rule: BudgetRule) -> u32 {
+    let needed = bias_for_budget(native_bytes, budget_bytes, rule);
+    if needed > current {
+        return needed;
+    }
+    let room = match budget_bytes {
+        0 => 0,
+        bytes => (bytes / 100 * rule.restore_percent).max(1),
     };
-    megabytes.max(0) as u64 * 1024 * 1024
+    current
+        .min(bias_for_budget(native_bytes, room, rule))
+        .max(needed)
 }
 
 /// Set the detail bias for `native_bytes` of resident textures.
 pub(crate) fn rebalance(native_bytes: u64) -> u32 {
-    let bias = bias_for_budget(native_bytes, vram_budget_bytes());
+    let policy = crate::texture_policy::current();
+    let bias = next_bias(
+        detail_bias(),
+        native_bytes,
+        policy_budget_bytes(&policy),
+        BudgetRule::of(&policy),
+    );
     set_detail_bias(bias);
     bias
 }
+
+/// The bias is process-wide: a test that sets it or reads what it changes holds
+/// this, so another test's bias does not change what it sees.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const MB: u64 = 1024 * 1024;
+    const RULE: BudgetRule = BudgetRule {
+        restore_percent: 85,
+        max_bias: 6,
+    };
+
+    fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+    }
 
     #[test]
     fn nothing_is_dropped_while_the_textures_fit() {
-        assert_eq!(bias_for_budget(100 * MB, 100 * MB), 0);
-        assert_eq!(bias_for_budget(0, 100 * MB), 0);
+        assert_eq!(bias_for_budget(100 * MB, 100 * MB, RULE), 0);
+        assert_eq!(bias_for_budget(0, 100 * MB, RULE), 0);
     }
 
     #[test]
     fn each_dropped_level_divides_the_bytes_by_four() {
-        assert_eq!(bias_for_budget(101 * MB, 100 * MB), 1);
-        assert_eq!(bias_for_budget(400 * MB, 100 * MB), 1);
-        assert_eq!(bias_for_budget(401 * MB, 100 * MB), 2);
-        assert_eq!(bias_for_budget(1600 * MB, 100 * MB), 2);
-        assert_eq!(bias_for_budget(1601 * MB, 100 * MB), 3);
+        assert_eq!(bias_for_budget(101 * MB, 100 * MB, RULE), 1);
+        assert_eq!(bias_for_budget(400 * MB, 100 * MB, RULE), 1);
+        assert_eq!(bias_for_budget(401 * MB, 100 * MB, RULE), 2);
+        assert_eq!(bias_for_budget(1600 * MB, 100 * MB, RULE), 2);
+        assert_eq!(bias_for_budget(1601 * MB, 100 * MB, RULE), 3);
     }
 
     #[test]
     fn a_zero_budget_is_unlimited_and_the_bias_is_capped() {
-        assert_eq!(bias_for_budget(u64::MAX, 0), 0);
-        assert_eq!(bias_for_budget(u64::MAX, 1), MAX_BIAS);
+        assert_eq!(bias_for_budget(u64::MAX, 0, RULE), 0);
+        assert_eq!(bias_for_budget(u64::MAX, 1, RULE), MAX_BIAS);
+    }
+
+    #[test]
+    fn a_total_oscillating_around_the_budget_changes_the_bias_once() {
+        let budget = 100 * MB;
+        let mut bias = 0;
+        let mut changes = 0;
+        // Levels binding (over) and releasing (back under), many times.
+        for round in 0..50 {
+            let total = if round % 2 == 0 { 104 * MB } else { 97 * MB };
+            let next = next_bias(bias, total, budget, RULE);
+            changes += u32::from(next != bias);
+            bias = next;
+        }
+        assert_eq!((bias, changes), (1, 1), "dropped once, and held");
+        // Room (under 85%) brings the detail back, once.
+        assert_eq!(next_bias(bias, 80 * MB, budget, RULE), 0);
+        assert_eq!(next_bias(bias, 86 * MB, budget, RULE), 1);
+        assert_eq!(
+            next_bias(0, 100 * MB, budget, RULE),
+            0,
+            "at the budget is not over it"
+        );
+    }
+
+    #[test]
+    fn the_dead_band_never_hides_an_over_budget_total_or_a_zero_budget() {
+        assert_eq!(next_bias(0, 401 * MB, 100 * MB, RULE), 2);
+        assert_eq!(
+            next_bias(3, 401 * MB, 100 * MB, RULE),
+            2,
+            "far under: back to what fits 85%"
+        );
+        assert_eq!(next_bias(5, u64::MAX, 0, RULE), 0, "no limit: all the detail");
+        assert_eq!(next_bias(0, u64::MAX, 1, RULE), MAX_BIAS);
+    }
+
+    #[test]
+    fn the_rule_moves_the_dead_band_and_the_ceiling() {
+        let budget = 100 * MB;
+        let default_rule = BudgetRule::default();
+        assert_eq!(default_rule, RULE, "the default is what the code always did");
+        // 86 MB is inside the default 85 % dead band: the bias held stays.
+        assert_eq!(next_bias(1, 86 * MB, budget, RULE), 1);
+        let eager = BudgetRule { restore_percent: 100, ..RULE };
+        assert_eq!(next_bias(1, 86 * MB, budget, eager), 0, "no dead band: back as soon as it fits");
+        let wide = BudgetRule { restore_percent: 50, ..RULE };
+        assert_eq!(next_bias(1, 80 * MB, budget, wide), 1, "a wider band holds longer");
+        // The ceiling: 100000 MB over a 1 MB budget needs 9 levels.
+        let native = 100_000 * MB;
+        assert_eq!(bias_for_budget(native, MB, RULE), 6);
+        let deep = BudgetRule { max_bias: 12, ..RULE };
+        assert_eq!(bias_for_budget(native, MB, deep), 9);
+        let none = BudgetRule { max_bias: 0, ..RULE };
+        assert_eq!(bias_for_budget(native, MB, none), 0, "no drop allowed: the budget is exceeded");
+        assert_eq!(next_bias(4, native, MB, none), 0, "a lowered ceiling brings detail back");
+    }
+
+    #[test]
+    fn the_generation_counts_changes_of_the_bias_and_nothing_else() {
+        let _exclusive = exclusive();
+        // The bias is process-wide: other tests set it, so only differences count.
+        set_detail_bias(2);
+        let before = bias_generation();
+        set_detail_bias(2);
+        assert_eq!(bias_generation(), before, "the same bias is no change");
+        set_detail_bias(3);
+        assert!(bias_generation() > before);
+        let after = bias_generation();
+        set_detail_bias(99);
+        assert_eq!(detail_bias(), BIAS_CEILING);
+        set_detail_bias(BIAS_CEILING);
+        assert!(
+            bias_generation() >= after,
+            "a clamped value is the same bias"
+        );
+        set_detail_bias(0);
     }
 
     #[test]
     fn the_bias_never_exceeds_the_cap_when_set() {
+        let _exclusive = exclusive();
         set_detail_bias(99);
-        assert_eq!(detail_bias(), MAX_BIAS);
+        assert_eq!(detail_bias(), BIAS_CEILING);
         set_detail_bias(0);
         assert_eq!(detail_bias(), 0);
     }

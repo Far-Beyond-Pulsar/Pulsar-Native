@@ -35,6 +35,13 @@ impl Watch {
     pub fn take(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
     }
+
+    /// Whether the owner changed since the last [`Self::take`], without
+    /// clearing it: one atomic load, for a reader that checks every frame and
+    /// only reads the values (with `take`) when this says so.
+    pub fn is_changed(&self) -> bool {
+        self.changed.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(test)]
@@ -58,8 +65,9 @@ mod tests {
         let mine = register("mine");
         let other = register("other");
         let watch = Watch::new(&config, "mine");
+        assert!(watch.is_changed() && watch.is_changed(), "looking clears nothing");
         assert!(watch.take(), "the saved values are read at the start");
-        assert!(!watch.take());
+        assert!(!watch.take() && !watch.is_changed());
         other.set("value", 2_i64).unwrap();
         assert!(!watch.take());
         mine.set("value", 2_i64).unwrap();

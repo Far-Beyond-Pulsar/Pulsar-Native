@@ -791,3 +791,23 @@ fn a_threadless_persistent_task_beats_from_its_owners_loop_and_ends_when_dropped
     drop(task);
     assert_eq!(status(&queue, id), TaskStatus::Succeeded);
 }
+
+/// A loop names its stage every pass; logging each one once flooded the engine
+/// log with hundreds of thousands of identical lines.
+#[test]
+fn a_repeated_phase_is_logged_only_when_it_changes() {
+    let queue = TaskQueue::new();
+    queue.scope(TaskDescription::foreground("phases", "test"), |ctx| {
+        for _ in 0..100 {
+            ctx.set_phase("applying");
+        }
+        ctx.set_phase("waiting");
+        ctx.set_phase("applying");
+        let lines = crate::log_of_task(ctx.id().get())
+            .expect("the task has a log")
+            .read_from(0)
+            .lines;
+        let phases = lines.iter().filter(|line| line.contains("phase: ")).count();
+        assert_eq!(phases, 3, "{lines:#?}");
+    });
+}

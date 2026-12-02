@@ -138,6 +138,15 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 scene_db: scene_db.clone(),
             });
             let passes: Vec<_> = graph.build_order_declarations();
+            // Every shipped preset runs the frame's feedback slot: the kinds'
+            // texture feedback passes (`Slot::Feedback`) are in it, whichever
+            // shading model it has. A preset that dropped the slot would
+            // silently end all texture demand.
+            assert!(
+                passes.iter().any(|(pass, _)| pass.pass.contains("Feedback")),
+                "{} / {config_name} has no texture feedback pass",
+                preset.name()
+            );
             if matches!(preset, Preset::Deferred) && config_name == "default" {
                 for name in [
                     "Corona",
@@ -167,7 +176,9 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "IndirectDispatch",
                     "OcclusionCull",
                     "GBuffer",
+                    "GBufferFeedback",
                     "TransparentPass",
+                    "TransparentFeedbackPass",
                     "ShadowMatrix",
                     "LightCull",
                     "DeferredLight",

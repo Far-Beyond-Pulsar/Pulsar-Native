@@ -19,7 +19,7 @@ use ui::{
     menu::PopupMenuItem,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    Sizable as _,
+    ActiveTheme as _, Sizable as _,
 };
 
 use engine_state::{Color, ConfigValue, FieldType, SettingInfo};
@@ -175,6 +175,26 @@ impl SettingsScreen {
         let restart = info.requires_restart();
         let current = store::read(&id).unwrap_or_else(|| info.default_value.clone());
         let element_id = SharedString::from(format!("field-{}", id.key_string()));
+
+        // A setting that is editable only while a sibling has a value (Texture
+        // Quality's group keys, while the preset is Custom) shows its value
+        // as text the rest of the time.
+        let sibling = |key: &str| {
+            store::read(&SettingId {
+                namespace: id.namespace.clone(),
+                owner: id.owner.clone(),
+                key: key.to_string(),
+            })
+            .map(|value| value_text(&value))
+        };
+        if !pulsar_settings::project::enabled_by_siblings(&info.tags, sibling) {
+            return div()
+                .min_w(px(160.0))
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(SharedString::from(value_text(&current)))
+                .into_any_element();
+        }
 
         match info.field_type.clone() {
             Some(FieldType::Checkbox) => {

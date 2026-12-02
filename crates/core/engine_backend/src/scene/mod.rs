@@ -55,6 +55,9 @@ pub mod helio_bridge;
 pub mod sublevel_display;
 #[cfg(feature = "render")]
 pub mod sublevels;
+// The host half of GPU texture-demand feedback (read back, decode, submit).
+#[cfg(feature = "render")]
+pub mod texture_demand_feedback;
 
 #[cfg(feature = "render")]
 pub use helio_bridge::{
@@ -137,8 +140,18 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// windowed and embedded ones), and at the end of every game tick, which
 /// also covers headless runs. See [`frame_asset_budget`].
 pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
-    if !scene.read().world.asset_work_pending() {
-        return pulsar_scenedb::AssetPumpReport::default();
+    {
+        let scene = scene.read();
+        // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
+        // creates no asset work by itself: queue the textures already bound at the
+        // old bias for a staged upload at the new one, which makes work for the
+        // pump below. Free when nothing is stale.
+        if let Some(mirror) = scene.world.gpu_mirror() {
+            helio_component::texture_assets::reconcile_detail(mirror);
+        }
+        if !scene.world.asset_work_pending() {
+            return pulsar_scenedb::AssetPumpReport::default();
+        }
     }
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
@@ -156,17 +169,12 @@ pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
 /// block-compressed 4096 x 4096 texture is 21 MB: it takes a few frames, and
 /// the frame it would have stalled stays flat.
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
-    let setting = |key: &str, default: i64| match engine_state::settings::global_config().get(
-        engine_state::settings::NS_PROJECT,
-        "streaming",
-        key,
-    ) {
-        Ok(engine_state::settings::ConfigValue::Int(value)) => value.max(0),
-        _ => default,
-    };
+    // The cached policy, not the settings database: this runs every frame with
+    // asset work.
+    let policy = helio_component::texture_policy::current();
     let (kb, ms) = (
-        setting("texture_upload_budget_kb", 4096),
-        setting("texture_upload_budget_ms", 1),
+        policy.texture_upload_budget_kb,
+        policy.texture_upload_budget_ms,
     );
     pulsar_scenedb::gpu::UploadBudget {
         bytes: if kb == 0 { usize::MAX } else { kb as usize * 1024 },
@@ -195,18 +203,8 @@ pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
 /// `streaming.asset_bind_budget_ms` (default 2) and
 /// `streaming.asset_bind_max_per_frame` (default 8); 0 lifts that limit.
 pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
-    let setting = |key: &str, default: i64| match engine_state::settings::global_config().get(
-        engine_state::settings::NS_PROJECT,
-        "streaming",
-        key,
-    ) {
-        Ok(engine_state::settings::ConfigValue::Int(value)) => value.max(0),
-        _ => default,
-    };
-    let (ms, max) = (
-        setting("asset_bind_budget_ms", 2),
-        setting("asset_bind_max_per_frame", 8),
-    );
+    let policy = helio_component::texture_policy::current();
+    let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
         time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),

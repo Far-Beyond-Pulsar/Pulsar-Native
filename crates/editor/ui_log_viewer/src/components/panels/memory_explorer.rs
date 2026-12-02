@@ -1,6 +1,6 @@
 //! Memory Explorer: where the process's memory is, by owner.
 //!
-//! Four views over sources that no single tool covers:
+//! Five views over sources that no single tool covers:
 //!
 //! - **Heap** — live allocations of at least a threshold, grouped by call stack,
 //!   from the allocation tracker. Click a row for the whole stack.
@@ -9,6 +9,9 @@
 //! - **Owners** — what the plugins report they own, item by item (a mesh's
 //!   classic geometry, its virtual-geometry fallback and pages), through
 //!   `engine_backend::services::memory_owners`.
+//! - **Textures** — every shared GPU texture: resident vs native bytes, levels held,
+//!   demand, slots, with sorting and filters (`utils/texture_view.rs`, data from
+//!   `helio_component::texture_report`, taken only while the view is visible).
 //! - **Process** — committed address space by type and protection. Write-combined
 //!   regions are GPU-visible memory, which the heap tracker cannot see.
 //!
@@ -19,9 +22,13 @@ use crate::utils::gpu_alloc_report::{self, GpuReport};
 use crate::utils::large_allocs::{self, LargeSnapshot};
 use crate::utils::memory_report;
 use crate::utils::process_memory::{self, ProcessMemory, RegionKind};
+use crate::utils::texture_view::{self, Filter, SortKey, SortSpec};
 use crate::utils::tracking_allocator::{disable_tracking, enable_tracking, is_tracking_active};
+use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::services::memory_owners::{self, MemoryTable};
 use gpui::*;
+use helio_component::texture_report::{self, ReportUse, TextureSnapshot};
+use ui_common::in_task::InTask as _;
 use parking_lot::RwLock;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -36,8 +43,50 @@ enum View {
     Heap,
     Gpu,
     Owners,
+    Textures,
     Process,
 }
+
+/// What the Textures view shows: the last snapshot, and which of its rows are
+/// listed in which order (indices, so a re-sort copies no row).
+struct TextureState {
+    snapshot: Arc<TextureSnapshot>,
+    order: Arc<Vec<u32>>,
+    sort: SortSpec,
+    filter: Filter,
+    /// When the running refresh started; a refresh that never reports back
+    /// (its task failed) is given up on after [`TEXTURE_REFRESH_GIVE_UP`].
+    busy_since: Option<Instant>,
+    /// The running refresh; dropping it would skip showing its result.
+    task: Option<Task<()>>,
+}
+
+impl Default for TextureState {
+    fn default() -> Self {
+        Self::starting_with(&texture_view::settings())
+    }
+}
+
+impl TextureState {
+    /// The state a new panel opens in: the order and filters of
+    /// `editor.memory_explorer` (resident bytes, largest first, no filter, until
+    /// they are changed).
+    fn starting_with(settings: &pulsar_settings::editor::memory_explorer::TexturesView) -> Self {
+        let (sort, filter) = texture_view::start_state(settings);
+        Self {
+            snapshot: Arc::new(TextureSnapshot::default()),
+            order: Arc::new(Vec::new()),
+            sort,
+            filter,
+            busy_since: None,
+            task: None,
+        }
+    }
+}
+
+const TEXTURE_REFRESH_GIVE_UP: Duration = Duration::from_secs(5);
+/// Height of a row of the textures table, in pixels (the list is uniform).
+const TEXTURE_ROW_HEIGHT: f32 = 22.0;
 
 #[derive(Default)]
 struct Data {
@@ -59,6 +108,7 @@ pub struct MemoryExplorerPanel {
     last_render: Instant,
     /// What the last export did, shown in the toolbar.
     status: Arc<RwLock<String>>,
+    textures: TextureState,
     _refresh_task: Task<()>,
 }
 
@@ -66,14 +116,25 @@ impl MemoryExplorerPanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let data = Arc::new(RwLock::new(Data::default()));
         let refresh = cx.spawn(async move |this, cx| loop {
-            smol::Timer::after(Duration::from_secs(1)).await;
+            // The Textures view's period is a setting (`editor.memory_explorer`,
+            // live: read once a tick, never per frame); the other views tick once
+            // a second.
+            let period = match cx.update(|cx| {
+                this.upgrade()
+                    .map(|this| this.update(cx, |panel, _| panel.view))
+            }) {
+                Some(View::Textures) => texture_view::refresh_period(),
+                _ => Duration::from_secs(1),
+            };
+            smol::Timer::after(period).await;
             let state = cx.update(|cx| {
                 this.upgrade().map(|this| {
                     this.update(cx, |panel, _| {
                         (
                             panel.view,
                             panel.data.clone(),
-                            panel.last_render.elapsed() < Duration::from_secs(3),
+                            // Drawn within three ticks: a view that is not drawn is hidden.
+                            panel.last_render.elapsed() < Duration::from_secs(3).max(period * 3),
                         )
                     })
                 })
@@ -82,6 +143,16 @@ impl MemoryExplorerPanel {
                 break;
             };
             if !visible {
+                continue;
+            }
+            if view == View::Textures {
+                // An editor task takes the snapshot and orders it (see
+                // `refresh_textures`); nothing else runs for this view.
+                let _ = cx.update(|cx| {
+                    if let Some(this) = this.upgrade() {
+                        this.update(cx, |panel, cx| panel.refresh_textures(true, cx));
+                    }
+                });
                 continue;
             }
             cx.background_executor()
@@ -102,6 +173,7 @@ impl MemoryExplorerPanel {
                             let memory = process_memory::scan();
                             data.write().process = memory;
                         }
+                        View::Textures => {}
                     }
                 })
                 .await;
@@ -118,8 +190,50 @@ impl MemoryExplorerPanel {
             expanded: HashSet::new(),
             last_render: Instant::now(),
             status: Arc::new(RwLock::new(String::new())),
+            textures: TextureState::default(),
             _refresh_task: refresh,
         }
+    }
+
+    /// Order (and, when `retake`, first take) the textures snapshot in an
+    /// editor task, off the UI thread, and show the result when it is done.
+    /// Called once a second while the Textures view is visible, and when its
+    /// sort or filter changes; it does nothing while a run is in flight, and
+    /// nothing runs while the view is closed.
+    fn refresh_textures(&mut self, retake: bool, cx: &mut Context<Self>) {
+        if let Some(since) = self.textures.busy_since {
+            if since.elapsed() < TEXTURE_REFRESH_GIVE_UP {
+                return;
+            }
+        }
+        self.textures.busy_since = Some(Instant::now());
+        let previous = self.textures.snapshot.clone();
+        let (sort, filter) = (self.textures.sort, self.textures.filter);
+        self.textures.task = Some(cx.in_task(
+            TaskDescription::new("Texture residency snapshot", "memory", TaskDuration::Short),
+            move |ctx| {
+                ctx.set_phase("Snapshot of the shared textures");
+                let snapshot = if retake {
+                    Arc::new(texture_report::snapshot())
+                } else {
+                    previous
+                };
+                ctx.set_phase("Sorting and filtering");
+                let order = Arc::new(texture_view::order(&snapshot.rows, sort, filter));
+                (snapshot, order)
+            },
+            move |panel, (snapshot, order), cx| {
+                panel.textures.busy_since = None;
+                // Ordered with what has since been changed? Go again.
+                let stale = (panel.textures.sort, panel.textures.filter) != (sort, filter);
+                panel.textures.snapshot = snapshot;
+                panel.textures.order = order;
+                if stale {
+                    panel.refresh_textures(false, cx);
+                }
+                cx.notify();
+            },
+        ));
     }
 
     /// Write a Markdown report of all three views and the cache to
@@ -136,6 +250,7 @@ impl MemoryExplorerPanel {
                     let gpu = gpu_alloc_report::collect();
                     let process = process_memory::scan();
                     let owners = memory_owners::memory_tables();
+                    let textures = texture_report::snapshot();
                     let unix_time = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |since| since.as_secs());
@@ -144,6 +259,7 @@ impl MemoryExplorerPanel {
                         gpu: &gpu,
                         process: &process,
                         owners: &owners,
+                        textures: Some(&textures),
                         cache: pulsar_scenedb::residency_stats(),
                         derived: pulsar_scenedb::derived_stats(),
                         tracking_was_on: tracking,
@@ -172,6 +288,9 @@ impl MemoryExplorerPanel {
 
     fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         self.view = view;
+        if view == View::Textures {
+            self.refresh_textures(true, cx);
+        }
         cx.notify();
     }
 
@@ -256,6 +375,13 @@ impl Render for MemoryExplorerPanel {
                 |this, cx| this.set_view(View::Owners, cx),
             ))
             .child(self.chip(
+                "view-textures",
+                "Textures",
+                self.view == View::Textures,
+                cx,
+                |this, cx| this.set_view(View::Textures, cx),
+            ))
+            .child(self.chip(
                 "view-process",
                 "Process",
                 self.view == View::Process,
@@ -332,10 +458,27 @@ impl Render for MemoryExplorerPanel {
                     .child(self.status.read().clone()),
             );
 
+        // The textures table is a list that scrolls itself (only the rows in
+        // view are built), so its body does not scroll as a whole.
+        if self.view == View::Textures {
+            return v_flex()
+                .size_full()
+                .bg(theme.background)
+                .child(toolbar)
+                .child(
+                    div()
+                        .id("memory-explorer-body")
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.render_textures(cx)),
+                );
+        }
+
         let body = match self.view {
             View::Heap => self.render_heap(tracking, cx),
             View::Gpu => self.render_gpu(cx),
             View::Owners => self.render_owners(cx),
+            View::Textures => div().into_any_element(),
             View::Process => self.render_process(cx),
         };
 
@@ -761,6 +904,316 @@ impl MemoryExplorerPanel {
                             ))
                     }))
             }))
+            .into_any_element()
+    }
+
+    /// Every shared GPU texture: a summary, the resident bytes by use, filters,
+    /// and a table of which only the rows in view are built.
+    fn render_textures(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let snapshot = self.textures.snapshot.clone();
+        let order = self.textures.order.clone();
+        let (sort, filter) = (self.textures.sort, self.textures.filter);
+        let totals = &snapshot.totals;
+        let demand_known = totals.with_demand > 0;
+
+        let budget = if totals.budget_bytes == 0 {
+            "no limit".to_string()
+        } else {
+            fmt_bytes(totals.budget_bytes)
+        };
+        let cache = pulsar_scenedb::residency_stats();
+        let summary = h_flex()
+            .gap_2()
+            .px_3()
+            .pt_3()
+            .pb_1()
+            .flex_wrap()
+            .child(self.stat(
+                "Resident / native",
+                format!(
+                    "{} / {}",
+                    fmt_bytes(totals.resident_bytes),
+                    fmt_bytes(totals.native_bytes)
+                ),
+                cx,
+            ))
+            .child(self.stat("Budget", budget, cx))
+            .child(self.stat(
+                "Detail bias",
+                format!("{} levels", totals.bias),
+                cx,
+            ))
+            .child(self.stat(
+                "Slots used / capacity",
+                format!("{} / {}", totals.slots_in_use, totals.slots_capacity),
+                cx,
+            ))
+            .child(self.stat(
+                "Textures",
+                format!(
+                    "{} · {} vacated · {} uploading ({})",
+                    totals.textures,
+                    totals.vacated,
+                    totals.pending,
+                    fmt_bytes(totals.pending_bytes)
+                ),
+                cx,
+            ))
+            .child(self.stat(
+                "Rebuildable-data cache",
+                format!(
+                    "{} / {} · {} evicted · {} rebuilt",
+                    fmt_bytes(cache.resident_bytes as u64),
+                    fmt_bytes(cache.budget as u64),
+                    cache.evictions,
+                    cache.rebuilds
+                ),
+                cx,
+            ));
+
+        // Resident bytes by use, as one bar and its legend.
+        let colors = [
+            theme.accent,
+            theme.success,
+            theme.warning,
+            theme.muted_foreground,
+        ];
+        let resident = totals.resident_bytes.max(1) as f32;
+        let bar = h_flex()
+            .w_full()
+            .h(px(8.0))
+            .rounded(px(2.0))
+            .overflow_hidden()
+            .bg(theme.muted.opacity(0.25))
+            .children(ReportUse::ALL.iter().map(|usage| {
+                let bytes = totals.resident_by_use[usage.index()];
+                div()
+                    .h_full()
+                    .bg(colors[usage.index()])
+                    .w(relative((bytes as f32 / resident).clamp(0.0, 1.0)))
+            }));
+        let legend = h_flex().gap_3().flex_wrap().children(ReportUse::ALL.iter().map(|usage| {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .w(px(8.0))
+                        .h(px(8.0))
+                        .rounded(px(2.0))
+                        .bg(colors[usage.index()]),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(format!(
+                            "{} {}",
+                            usage.label(),
+                            fmt_bytes(totals.resident_by_use[usage.index()])
+                        )),
+                )
+        }));
+
+        let filters = h_flex()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .items_center()
+            .flex_wrap()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("Only:"),
+            )
+            .child(self.chip(
+                "tex-over",
+                if demand_known {
+                    "Over-resident"
+                } else {
+                    "Over-resident (no demand reported)"
+                },
+                filter.over_resident,
+                cx,
+                |this, cx| {
+                    this.textures.filter.over_resident = !this.textures.filter.over_resident;
+                    this.refresh_textures(false, cx);
+                },
+            ))
+            .child(self.chip("tex-pending", "Uploading", filter.pending, cx, |this, cx| {
+                this.textures.filter.pending = !this.textures.filter.pending;
+                this.refresh_textures(false, cx);
+            }))
+            .child(self.chip(
+                "tex-vacated",
+                "Fallback / vacated",
+                filter.vacated,
+                cx,
+                |this, cx| {
+                    this.textures.filter.vacated = !this.textures.filter.vacated;
+                    this.refresh_textures(false, cx);
+                },
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!(
+                        "{} of {} listed (checked conditions are or-ed)",
+                        order.len(),
+                        snapshot.rows.len()
+                    )),
+            );
+
+        let columns: [(&str, SortKey, bool); 8] = [
+            ("Texture", SortKey::Name, true),
+            ("Size", SortKey::Size, false),
+            ("Format", SortKey::Format, false),
+            ("Level held / chain", SortKey::Level, false),
+            ("Resident", SortKey::Resident, false),
+            ("Native", SortKey::Native, false),
+            ("Demanded", SortKey::Demanded, false),
+            ("Age", SortKey::Age, false),
+        ];
+        let header = h_flex()
+            .w_full()
+            .px_3()
+            .py_1()
+            .gap_2()
+            .bg(theme.sidebar)
+            .border_y_1()
+            .border_color(theme.border)
+            .children(columns.iter().map(|&(label, key, grows)| {
+                let arrow = if sort.key == key {
+                    if sort.descending {
+                        " ▼"
+                    } else {
+                        " ▲"
+                    }
+                } else {
+                    ""
+                };
+                let head = div()
+                    .id(SharedString::from(format!("tex-sort-{label}")))
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if sort.key == key {
+                        theme.accent
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .cursor_pointer()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.textures.sort = this.textures.sort.clicked(key);
+                            this.refresh_textures(false, cx);
+                        }),
+                    )
+                    .child(format!("{label}{arrow}"));
+                if grows {
+                    head.flex_1().min_w_0()
+                } else {
+                    head.w(px(84.0))
+                }
+            }));
+
+        let table: AnyElement = if order.is_empty() {
+            div()
+                .p_3()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(if snapshot.rows.is_empty() {
+                    "No shared GPU texture yet: open a level with textured materials. \
+                     (The first snapshot arrives within a second.)"
+                } else {
+                    "No texture meets the checked conditions."
+                })
+                .into_any_element()
+        } else {
+            let rows = snapshot.clone();
+            let order = order.clone();
+            uniform_list(
+                "textures-table",
+                order.len(),
+                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    let theme = cx.theme().clone();
+                    range
+                        .filter_map(|ix| {
+                            let row = rows.rows.get(*order.get(ix)? as usize)?;
+                            let dim = if row.is_vacated() {
+                                theme.muted_foreground.opacity(0.6)
+                            } else {
+                                theme.muted_foreground
+                            };
+                            Some(
+                                h_flex()
+                                    .w_full()
+                                    .h(px(TEXTURE_ROW_HEIGHT))
+                                    .px_3()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .text_color(theme.foreground)
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .child(row.display_name()),
+                                    )
+                                    .child(cell(texture_view::fmt_size(row.native_size), dim))
+                                    .child(cell(row.format_name().into_owned(), dim))
+                                    .child(cell(texture_view::fmt_level(row), dim))
+                                    .child(cell(
+                                        fmt_bytes(row.resident_bytes),
+                                        if row.is_over_resident() {
+                                            theme.warning
+                                        } else {
+                                            theme.danger
+                                        },
+                                    ))
+                                    .child(cell(fmt_bytes(row.native_bytes), dim))
+                                    .child(cell(texture_view::fmt_demanded(row), dim))
+                                    .child(cell(texture_view::fmt_demand_age(row), dim))
+                                    .into_any_element(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .size_full()
+            .into_any_element()
+        };
+
+        v_flex()
+            .size_full()
+            .child(summary)
+            .child(div().px_3().pb_1().child(bar))
+            .child(div().px_3().pb_1().child(legend))
+            .children((!demand_known && !snapshot.rows.is_empty()).then(|| {
+                div()
+                    .mx_3()
+                    .mb_1()
+                    .p_2()
+                    .rounded(px(4.0))
+                    .bg(theme.warning.opacity(0.12))
+                    .text_xs()
+                    .text_color(theme.warning)
+                    .child(
+                        "No demanded level is reported yet: nothing feeds the per-texture demand \
+                         to this view, so \"Demanded\" and \"Age\" read none and no texture can be \
+                         over-resident.",
+                    )
+            }))
+            .child(filters)
+            .child(header)
+            .child(div().flex_1().min_h_0().child(table))
             .into_any_element()
     }
 

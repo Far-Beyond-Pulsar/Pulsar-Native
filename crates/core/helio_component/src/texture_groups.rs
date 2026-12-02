@@ -1,0 +1,1827 @@
+//! Texture groups and quality presets: what size, floor, bias and first-load
+//! size a texture gets, decided by the group it belongs to.
+//!
+//! A **group** is a named set of four values ([`GroupValues`]). Three are
+//! built in and keyed by how a texture is sampled ([`TextureUse`]): `color`,
+//! `normal` and `data`. A plugin that owns images registers its own with a
+//! [`TextureGroupRegistration`] from its root crate (like a
+//! `TextureBindingRegistration`), and its components claim it with
+//! [`crate::texture_assets::needed_texture_in_group`].
+//!
+//! A **preset** (`low`, `medium`, `high`, `ultra`) gives every group a set of
+//! values; `custom` reads the values the project wrote for each group, and
+//! `auto` picks the preset that suits the device ([`PlatformTier`]: the tier
+//! only chooses a preset, it changes no value itself). The project's choice is
+//! the `texture_quality` project settings owner (the Project Settings window's
+//! *Texture Quality* page); its group keys are editable only while the preset
+//! is `custom`.
+//!
+//! # What each value does
+//!
+//! | Value | Effect | In the cook key |
+//! |---|---|---|
+//! | `max_size` | largest side, in texels, the texture is cooked and held at (0: no limit) | yes: the only one |
+//! | `min_resident_mip_size` | the demand never holds a texture below the mip whose longest side is this ([`crate::texture_demand`]'s floor) | no |
+//! | `mip_bias` | levels dropped for this group on top of the video memory budget's bias | no |
+//! | `coarse_size` | largest side of the first, small version a texture streams in as (0: load in one step) | no (the small version is its own cook of that size) |
+//!
+//! # Which values a texture gets
+//!
+//! In order: the texture's own entry in `.pulsar/texture_groups.json`, the
+//! first rule of that file whose glob matches its project-relative path, then
+//! the group default for how it is sampled. A rule or entry names a `group`
+//! and/or any of the four values; a value an entry gives beats the rule's,
+//! which beats the group's. A texture two components want in different groups
+//! (and nothing in the file says) is one texture: the largest `max_size`
+//! wins (0, no limit, is the largest), and the other values take the one that
+//! keeps more detail. An explicit entry or rule always wins over that.
+//!
+//! ```json
+//! {
+//!   "rules": [
+//!     { "glob": "Content/Textures/UI/**", "max_size": 512 },
+//!     { "glob": "**/*_n.png", "group": "normal", "mip_bias": 1 }
+//!   ],
+//!   "textures": {
+//!     "Content/Textures/Hero.png": { "max_size": 4096, "min_resident_mip_size": 256 }
+//!   }
+//! }
+//! ```
+//!
+//! # Old projects
+//!
+//! A project with no `texture_quality` file behaves as before: the preset is
+//! `custom` and every built-in group's keys are `-1`, "from Streaming", which
+//! reads `streaming.max_texture_size` (size) and `streaming.coarse_texture_size`
+//! (floor and first-load size). Nothing is written over the project. Saved
+//! components keep [`crate::texture_options::TextureOptions::default`].
+//!
+//! # Reading
+//!
+//! The settings are read through a cache that a settings change refreshes
+//! (no file or lock-heavy work on the frame thread). The per-texture file is
+//! read at most once a second from a thread that is not the UI thread (the
+//! loaders), checked by size and modified time, and the last good copy is kept
+//! when the file is unreadable or invalid. A group change applies to a
+//! texture's floor and bias at once; a changed `max_size` applies when the
+//! texture is next loaded, and only textures whose `max_size` changed have a
+//! different cook key, so only they are cooked again.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+
+use engine_state::settings::{
+    ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
+};
+use serde::Deserialize;
+
+use crate::cooked_texture::{CookFormat, TextureUse};
+
+/// The project settings owner of the Texture Quality page.
+pub const OWNER: &str = "texture_quality";
+
+/// The per-texture overrides, relative to the project.
+pub const OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
+
+/// The value of a group key that means "the Streaming setting" (built-in
+/// groups) or "the medium preset" (a plugin's group).
+pub const INHERIT: i64 = -1;
+
+const LARGEST_SIZE: i64 = 16_384;
+const LARGEST_BIAS: i64 = 8;
+
+/// The four values of a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GroupValues {
+    /// Largest side, in texels, a texture is cooked and held at; 0 for no
+    /// limit. The cook key.
+    pub max_size: u32,
+    /// The finest mip a demand may hold a texture *coarser* than: the level
+    /// whose longest side is this stays resident. 0: all but the last level.
+    pub min_resident_mip_size: u32,
+    /// Levels dropped for the group beyond the video memory budget's.
+    pub mip_bias: u32,
+    /// Largest side of the first version of a texture that loads coarse
+    /// first; 0 loads in one step.
+    pub coarse_size: u32,
+}
+
+impl GroupValues {
+    /// What `streaming.max_texture_size` and `streaming.coarse_texture_size`
+    /// say: the values every texture had before groups.
+    pub fn legacy(max_size: u32, coarse_size: u32) -> Self {
+        Self {
+            max_size,
+            min_resident_mip_size: coarse_size,
+            mip_bias: 0,
+            coarse_size,
+        }
+    }
+
+    /// Whichever of two sets of values keeps more detail, for one texture two
+    /// groups claim: the larger `max_size` (no limit is the largest), the
+    /// larger floor and first-load size, the smaller bias.
+    pub fn finest(self, other: Self) -> Self {
+        let max_size = if self.max_size == 0 || other.max_size == 0 {
+            0
+        } else {
+            self.max_size.max(other.max_size)
+        };
+        Self {
+            max_size,
+            min_resident_mip_size: self.min_resident_mip_size.max(other.min_resident_mip_size),
+            mip_bias: self.mip_bias.min(other.mip_bias),
+            coarse_size: self.coarse_size.max(other.coarse_size),
+        }
+    }
+}
+
+/// A named set of values for the textures of one kind of use.
+pub struct TextureGroupRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`, or
+    /// `engine_origin!()` for the built-in ones): skipped while that plugin is
+    /// disabled.
+    pub origin: &'static str,
+    /// The group's id: what a rule names, a component claims, and the group's
+    /// settings keys start with (`"sprites"` gives `sprites_max_size`).
+    /// Lower-case letters, digits and underscores.
+    pub id: &'static str,
+    /// The page title in the Texture Quality settings.
+    pub label: &'static str,
+    /// The ways of sampling a texture whose group this is when nothing says
+    /// otherwise: `color`, `normal` and `data` list theirs; a plugin's group is
+    /// usually claimed by its components and lists none.
+    pub default_for: &'static [TextureUse],
+    /// The values of the `low`, `medium`, `high` and `ultra` presets, in that
+    /// order.
+    pub presets: [GroupValues; 4],
+}
+
+impl pulsar_plugins::Contribution for TextureGroupRegistration {
+    const CATEGORY: &'static str = "asset.texture_group";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.id.to_string()
+    }
+
+    fn label(&self) -> String {
+        self.label.to_string()
+    }
+}
+
+pulsar_plugins::registration!(TextureGroupRegistration);
+
+const fn values(max_size: u32, min_resident: u32, mip_bias: u32, coarse: u32) -> GroupValues {
+    GroupValues {
+        max_size,
+        min_resident_mip_size: min_resident,
+        mip_bias,
+        coarse_size: coarse,
+    }
+}
+
+// The built-in groups. `medium` is what every project had before groups
+// (2048 texels, a 128 texel floor and first version). `ultra` has no size
+// limit: nothing here caps what an artist authored.
+inventory::submit! {
+    TextureGroupRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "color",
+        label: "Color",
+        default_for: &[TextureUse::Color],
+        presets: [
+            values(1024, 32, 1, 64),
+            values(2048, 128, 0, 128),
+            values(4096, 128, 0, 128),
+            values(0, 256, 0, 256),
+        ],
+    }
+}
+
+inventory::submit! {
+    TextureGroupRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "normal",
+        label: "Normal",
+        default_for: &[TextureUse::Normal],
+        presets: [
+            values(1024, 32, 0, 64),
+            values(2048, 128, 0, 128),
+            values(4096, 128, 0, 128),
+            values(0, 256, 0, 256),
+        ],
+    }
+}
+
+inventory::submit! {
+    TextureGroupRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "data",
+        label: "Data",
+        default_for: &[TextureUse::Data],
+        presets: [
+            values(512, 16, 1, 64),
+            values(1024, 64, 0, 128),
+            values(2048, 128, 0, 128),
+            values(0, 256, 0, 256),
+        ],
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Presets and the platform tier
+// ---------------------------------------------------------------------------
+
+/// A set of values for every group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Preset {
+    Low,
+    Medium,
+    High,
+    Ultra,
+    /// The values the project wrote for each group.
+    Custom,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 5] = [
+        Preset::Low,
+        Preset::Medium,
+        Preset::High,
+        Preset::Ultra,
+        Preset::Custom,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Preset::Low => "low",
+            Preset::Medium => "medium",
+            Preset::High => "high",
+            Preset::Ultra => "ultra",
+            Preset::Custom => "custom",
+        }
+    }
+
+    /// The index into [`TextureGroupRegistration::presets`], for a preset that
+    /// has one.
+    fn index(self) -> Option<usize> {
+        match self {
+            Preset::Low => Some(0),
+            Preset::Medium => Some(1),
+            Preset::High => Some(2),
+            Preset::Ultra => Some(3),
+            Preset::Custom => None,
+        }
+    }
+}
+
+/// What the project's `preset` setting says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetChoice {
+    /// The preset the device's [`PlatformTier`] suggests.
+    Auto,
+    Fixed(Preset),
+}
+
+impl PresetChoice {
+    pub fn parse(text: &str) -> Option<Self> {
+        if text == "auto" {
+            return Some(Self::Auto);
+        }
+        Preset::ALL
+            .into_iter()
+            .find(|preset| preset.as_str() == text)
+            .map(Self::Fixed)
+    }
+}
+
+/// How much a device is expected to hold, judged from what the texture path
+/// can see of it. The tier chooses a default preset and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlatformTier {
+    /// No bindless texture table, or small textures only.
+    Low = 0,
+    Mid = 1,
+    /// A bindless table and 16K textures.
+    High = 2,
+}
+
+impl PlatformTier {
+    pub fn of(features: wgpu::Features, limits: &wgpu::Limits) -> Self {
+        if !helio_core::texture_table_uses_binding_arrays(features)
+            || limits.max_texture_dimension_2d < 8192
+        {
+            Self::Low
+        } else if limits.max_texture_dimension_2d >= 16_384 {
+            Self::High
+        } else {
+            Self::Mid
+        }
+    }
+
+    /// The tier the project's `auto_tier` setting names, or `None` for "detect".
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "low" => Some(Self::Low),
+            "mid" => Some(Self::Mid),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// The preset that suits the tier.
+    pub fn default_preset(self) -> Preset {
+        match self {
+            Self::Low => Preset::Low,
+            Self::Mid => Preset::Medium,
+            Self::High => Preset::High,
+        }
+    }
+}
+
+/// The lowest tier of any device a scene has bound a texture on (Mid until
+/// one has): a project that runs on two devices is held to the smaller.
+static TIER: AtomicU8 = AtomicU8::new(u8::MAX);
+
+pub(crate) fn note_device(features: wgpu::Features, limits: &wgpu::Limits) {
+    let tier = PlatformTier::of(features, limits) as u8;
+    let before = TIER.fetch_min(tier, Ordering::Relaxed);
+    if tier < before {
+        // The preset `auto` picks may have changed.
+        GENERATION.fetch_add(1, Ordering::Release);
+        crate::texture_detail::bump_generation();
+    }
+}
+
+/// The tier of the devices seen so far, [`PlatformTier::Mid`] before any.
+pub fn platform_tier() -> PlatformTier {
+    match TIER.load(Ordering::Relaxed) {
+        0 => PlatformTier::Low,
+        2 => PlatformTier::High,
+        _ => PlatformTier::Mid,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The project's choice
+// ---------------------------------------------------------------------------
+
+/// One group as the settings and the resolution know it.
+#[derive(Clone, Debug, PartialEq)]
+struct Group {
+    id: &'static str,
+    label: &'static str,
+    default_for: &'static [TextureUse],
+    presets: [GroupValues; 4],
+}
+
+fn registered_groups() -> Vec<Group> {
+    let mut groups: Vec<Group> = pulsar_plugins::registered::<TextureGroupRegistration>()
+        .map(|registration| Group {
+            id: registration.id,
+            label: registration.label,
+            default_for: registration.default_for,
+            presets: registration.presets,
+        })
+        .collect();
+    groups.sort_by_key(|group| group.id);
+    groups.dedup_by_key(|group| group.id);
+    groups
+}
+
+/// Group keys the project wrote, `None` where it says "inherit" (`-1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct CustomKeys {
+    max_size: Option<u32>,
+    min_resident_mip_size: Option<u32>,
+    mip_bias: Option<u32>,
+    coarse_size: Option<u32>,
+}
+
+/// The settings, read once and kept until a setting changes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quality {
+    choice: PresetChoice,
+    /// The tier `auto` goes by: the project's `auto_tier` when it names one,
+    /// else the one detected.
+    tier: PlatformTier,
+    /// The tier of the devices seen when this was read ([`platform_tier`]).
+    detected: PlatformTier,
+    legacy: GroupValues,
+    groups: Vec<Group>,
+    custom: HashMap<&'static str, CustomKeys>,
+}
+
+impl Quality {
+    /// The settings in `cfg`; what is not registered or not valid is the
+    /// default (a project with no `texture_quality` is `custom` over the
+    /// Streaming values: what it did before).
+    pub fn read(cfg: &ConfigManager) -> Self {
+        let int = |owner: &str, key: &str| match cfg.get(NS_PROJECT, owner, key) {
+            Ok(ConfigValue::Int(value)) => Some(value),
+            _ => None,
+        };
+        let legacy_max = match int("streaming", "max_texture_size") {
+            Some(0) => 0,
+            Some(size) => size.clamp(64, LARGEST_SIZE) as u32,
+            None => crate::texture_assets::DEFAULT_MAX_TEXTURE_SIZE,
+        };
+        let legacy_coarse = match int("streaming", "coarse_texture_size") {
+            Some(size) => size.clamp(0, 4096) as u32,
+            None => crate::texture_assets::DEFAULT_COARSE_TEXTURE_SIZE,
+        };
+        let choice = match cfg.get(NS_PROJECT, OWNER, "preset") {
+            Ok(ConfigValue::String(text)) => {
+                PresetChoice::parse(&text).unwrap_or(PresetChoice::Fixed(Preset::Custom))
+            }
+            _ => PresetChoice::Fixed(Preset::Custom),
+        };
+        let groups = registered_groups();
+        let mut custom = HashMap::new();
+        for group in &groups {
+            let key = |name: &str, largest: i64| {
+                int(OWNER, &format!("{}_{name}", group.id))
+                    .filter(|value| (0..=largest).contains(value))
+                    .map(|value| value as u32)
+            };
+            custom.insert(
+                group.id,
+                CustomKeys {
+                    max_size: key("max_size", LARGEST_SIZE),
+                    min_resident_mip_size: key("min_resident_mip_size", 4096),
+                    mip_bias: key("mip_bias", LARGEST_BIAS),
+                    coarse_size: key("coarse_size", 4096),
+                },
+            );
+        }
+        Self {
+            choice,
+            tier: match cfg.get(NS_PROJECT, OWNER, "auto_tier") {
+                Ok(ConfigValue::String(text)) => PlatformTier::parse(&text).unwrap_or_else(platform_tier),
+                _ => platform_tier(),
+            },
+            detected: platform_tier(),
+            legacy: GroupValues::legacy(legacy_max, legacy_coarse),
+            groups,
+            custom,
+        }
+    }
+
+    /// The preset in effect: what `auto` picked, or what the project chose.
+    pub fn preset(&self) -> Preset {
+        match self.choice {
+            PresetChoice::Auto => self.tier.default_preset(),
+            PresetChoice::Fixed(preset) => preset,
+        }
+    }
+
+    fn group(&self, id: &str) -> Option<&Group> {
+        self.groups.iter().find(|group| group.id == id)
+    }
+
+    /// The values of group `id` under the project's preset. An unknown group
+    /// is the `color` group's.
+    pub fn values(&self, id: &str) -> GroupValues {
+        let Some(group) = self.group(id).or_else(|| self.group("color")) else {
+            return self.legacy;
+        };
+        match self.preset().index() {
+            Some(index) => group.presets[index],
+            None => {
+                // Custom: the project's keys, `-1` falling back to what the
+                // group was before presets.
+                let fallback = if group.default_for.is_empty() {
+                    group.presets[1]
+                } else {
+                    self.legacy
+                };
+                let keys = self.custom.get(group.id).copied().unwrap_or_default();
+                GroupValues {
+                    max_size: keys.max_size.unwrap_or(fallback.max_size),
+                    min_resident_mip_size: keys
+                        .min_resident_mip_size
+                        .unwrap_or(fallback.min_resident_mip_size),
+                    mip_bias: keys.mip_bias.unwrap_or(fallback.mip_bias),
+                    coarse_size: keys.coarse_size.unwrap_or(fallback.coarse_size),
+                }
+            }
+        }
+    }
+
+    /// The group a texture sampled as `usage` belongs to when nothing says
+    /// otherwise: the one that lists it, else `color`.
+    fn default_group_for(&self, usage: TextureUse) -> &str {
+        self.groups
+            .iter()
+            .find(|group| group.default_for.contains(&usage))
+            .map_or("color", |group| group.id)
+    }
+}
+
+struct Cache {
+    quality: Arc<Quality>,
+    quality_watch: pulsar_settings::project::Watch,
+    streaming_watch: pulsar_settings::project::Watch,
+    /// The watches report their start once; the values were just read then.
+    primed: bool,
+}
+
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// How many times the texture quality settings (or the overrides file) have
+/// changed.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Acquire)
+}
+
+/// The settings now. A change since the last call is read here (cheap: a few
+/// integers from the settings database, no file), and moves the detail
+/// generation so bound textures look at their floor and bias again.
+pub fn quality() -> Arc<Quality> {
+    // Static: asked from loader threads and component derives, which have no
+    // engine context.
+    static CACHE: std::sync::OnceLock<Mutex<Cache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        let config = engine_state::settings::global_config();
+        Mutex::new(Cache {
+            quality: Arc::new(Quality::read(config)),
+            quality_watch: pulsar_settings::project::Watch::new(config, OWNER),
+            streaming_watch: pulsar_settings::project::Watch::new(config, "streaming"),
+            primed: false,
+        })
+    });
+    let Ok(mut cache) = cache.lock() else {
+        return Arc::new(Quality::read(engine_state::settings::global_config()));
+    };
+    // A device noted since the last read changes what `auto` means with no settings change.
+    let changed = cache.quality_watch.take()
+        | cache.streaming_watch.take()
+        | (cache.quality.detected != platform_tier());
+    if changed && cache.primed {
+        // Only a change of what the settings say moves the generation: another
+        // streaming key (an upload budget) is not one.
+        let next = Quality::read(engine_state::settings::global_config());
+        if next != *cache.quality {
+            cache.quality = Arc::new(next);
+            GENERATION.fetch_add(1, Ordering::Release);
+            crate::texture_detail::bump_generation();
+        }
+    }
+    cache.primed = true;
+    Arc::clone(&cache.quality)
+}
+
+// ---------------------------------------------------------------------------
+// Per-texture overrides
+// ---------------------------------------------------------------------------
+
+/// What a rule or an entry of `.pulsar/texture_groups.json` says.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Override {
+    /// The group the texture is in.
+    pub group: Option<String>,
+    pub max_size: Option<u32>,
+    pub min_resident_mip_size: Option<u32>,
+    pub mip_bias: Option<u32>,
+    pub coarse_size: Option<u32>,
+}
+
+impl Override {
+    /// Keep the values in the ranges the settings allow.
+    fn clamp(&mut self) {
+        let limit = |value: &mut Option<u32>, largest: i64| {
+            *value = value.map(|v| v.min(largest as u32));
+        };
+        limit(&mut self.max_size, LARGEST_SIZE);
+        limit(&mut self.min_resident_mip_size, 4096);
+        limit(&mut self.mip_bias, LARGEST_BIAS);
+        limit(&mut self.coarse_size, 4096);
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+struct Rule {
+    glob: String,
+    #[serde(flatten)]
+    values: Override,
+}
+
+/// The parsed overrides file.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Overrides {
+    rules: Vec<Rule>,
+    textures: BTreeMap<String, Override>,
+}
+
+/// A project-relative path as the file spells it: forward slashes, no
+/// leading `./`, and case ignored on Windows.
+fn normal(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let path = path.trim_start_matches("./");
+    if cfg!(windows) {
+        path.to_ascii_lowercase()
+    } else {
+        path.to_string()
+    }
+}
+
+impl Overrides {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut parsed: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        parsed.textures = std::mem::take(&mut parsed.textures)
+            .into_iter()
+            .map(|(path, entry)| (normal(&path), entry))
+            .collect();
+        for rule in &mut parsed.rules {
+            rule.glob = normal(&rule.glob);
+            rule.values.clamp();
+        }
+        for entry in parsed.textures.values_mut() {
+            entry.clamp();
+        }
+        Ok(parsed)
+    }
+
+    /// The entry for the texture at project-relative `path`, and the first rule
+    /// whose glob matches it.
+    pub fn find(&self, path: &str) -> (Option<&Override>, Option<&Override>) {
+        let path = normal(path);
+        let rule = self
+            .rules
+            .iter()
+            .find(|rule| glob_match(&rule.glob, &path))
+            .map(|rule| &rule.values);
+        (self.textures.get(&path), rule)
+    }
+
+    /// Group ids the file names that are not registered, for a warning.
+    fn unknown_groups(&self, known: &[Group]) -> Vec<String> {
+        let mut unknown: Vec<String> = self
+            .rules
+            .iter()
+            .map(|rule| &rule.values)
+            .chain(self.textures.values())
+            .filter_map(|entry| entry.group.clone())
+            .filter(|group| !known.iter().any(|known| known.id == group))
+            .collect();
+        unknown.sort();
+        unknown.dedup();
+        unknown
+    }
+}
+
+/// `*` matches within one path segment, `**` any number of segments (`**/`
+/// also none), `?` one character that is not `/`. A pattern longer than 256
+/// bytes matches nothing.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    use std::collections::HashSet;
+
+    /// Whether `p[pi..]` matches `t[ti..]`. A state that failed is remembered,
+    /// so no pair is tried twice: the work is bounded by the pattern times the
+    /// square of the text, whatever the stars (no exponential backtracking).
+    fn go(p: &[u8], pi: usize, t: &[u8], ti: usize, failed: &mut HashSet<(usize, usize)>) -> bool {
+        if failed.contains(&(pi, ti)) {
+            return false;
+        }
+        let (rest_p, rest_t) = (&p[pi..], &t[ti..]);
+        let matched = match rest_p {
+            [] => rest_t.is_empty(),
+            // `**/`: no segment, or one whole segment and then `**/` again.
+            [b'*', b'*', b'/', ..] => {
+                go(p, pi + 3, t, ti, failed)
+                    || rest_t
+                        .iter()
+                        .position(|&c| c == b'/')
+                        .is_some_and(|slash| go(p, pi, t, ti + slash + 1, failed))
+            }
+            // `**` to the end or before more pattern: any run of characters.
+            [b'*', b'*', ..] => (0..=rest_t.len()).any(|skip| go(p, pi + 2, t, ti + skip, failed)),
+            [b'*', ..] => {
+                let segment = rest_t.iter().position(|&c| c == b'/').unwrap_or(rest_t.len());
+                (0..=segment).any(|skip| go(p, pi + 1, t, ti + skip, failed))
+            }
+            [b'?', ..] => {
+                !rest_t.is_empty() && rest_t[0] != b'/' && go(p, pi + 1, t, ti + 1, failed)
+            }
+            [c, ..] => rest_t.first() == Some(c) && go(p, pi + 1, t, ti + 1, failed),
+        };
+        if !matched {
+            failed.insert((pi, ti));
+        }
+        matched
+    }
+
+    pattern.len() <= MAX_GLOB && text.len() <= MAX_GLOB_TEXT
+        && go(pattern.as_bytes(), 0, text.as_bytes(), 0, &mut HashSet::new())
+}
+
+/// Longest glob, and longest path it is matched against, in bytes; beyond them
+/// nothing matches.
+const MAX_GLOB: usize = 256;
+const MAX_GLOB_TEXT: usize = 1024;
+
+impl OverridesCache {
+    /// The size limit is now `max_bytes`: when it changed, the file is looked at
+    /// again at once (a file once refused as too big may fit now, and the other
+    /// way round), whatever its stamp says.
+    fn note_limit(&mut self, max_bytes: u64) {
+        if self.limit != max_bytes {
+            self.limit = max_bytes;
+            self.stamp = None;
+            self.checked = None;
+        }
+    }
+}
+
+struct OverridesCache {
+    /// The project the copy is of.
+    project: Option<PathBuf>,
+    /// Size and modified time (ns) of the file the copy was parsed from;
+    /// `None`: no file.
+    stamp: Option<(u64, u128)>,
+    checked: Option<std::time::Instant>,
+    /// A thread is reading the file now.
+    reading: bool,
+    /// The size limit (bytes) the stamp was judged under: a changed limit makes
+    /// a file that was too big, or now is, be looked at again.
+    limit: u64,
+    value: Arc<Overrides>,
+}
+
+/// The largest overrides file read, in bytes, when the project sets no other
+/// limit (`streaming.texture_overrides_max_kb`, declared beside the file in
+/// `engine_fs::disk_budget`): a bigger one is ignored with a warning and the last
+/// good copy stays. It bounds a read, not a write: nothing here writes the file.
+pub const MAX_OVERRIDES_BYTES: u64 =
+    pulsar_settings::project::streaming::defaults::OVERRIDES_MAX_KB * 1024;
+
+/// The project's overrides. Reads the file at most once every
+/// `streaming.texture_overrides_check_ms` (1 s), from one
+/// thread at a time and never the UI thread (which is handed the last copy);
+/// no lock is held while the file is read, so a slow file system stalls only
+/// the reader.
+pub fn overrides() -> Arc<Overrides> {
+    // Static: asked from loader threads, which have no engine context.
+    static CACHE: std::sync::OnceLock<Mutex<OverridesCache>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| {
+        Mutex::new(OverridesCache {
+            project: None,
+            stamp: None,
+            checked: None,
+            reading: false,
+            limit: MAX_OVERRIDES_BYTES,
+            value: Arc::default(),
+        })
+    });
+    let project = engine_state::get_project_path().map(PathBuf::from);
+    let policy = crate::texture_policy::current();
+    let check = std::time::Duration::from_millis(policy.overrides_check_ms);
+    let max_bytes = policy.overrides_max_kb * 1024;
+    let (job, value) = {
+        let Ok(mut guard) = cache.lock() else {
+            return Arc::default();
+        };
+        let held = &mut *guard;
+        if project != held.project {
+            held.project = project;
+            held.stamp = None;
+            held.checked = None;
+            held.value = Arc::default();
+            GENERATION.fetch_add(1, Ordering::Release);
+        }
+        held.note_limit(max_bytes);
+        let due = held
+            .checked
+            .is_none_or(|at| at.elapsed() >= check);
+        let job = if due && !held.reading && !editor_task_queue::threads::on_ui_thread() {
+            held.checked = Some(std::time::Instant::now());
+            held.project.clone().map(|root| {
+                held.reading = true;
+                (root, held.stamp)
+            })
+        } else {
+            None
+        };
+        (job, Arc::clone(&held.value))
+    };
+    let Some((root, stamp)) = job else {
+        return value;
+    };
+    let outcome = read_overrides(&root.join(OVERRIDES_FILE), &root, stamp, max_bytes);
+    let Ok(mut guard) = cache.lock() else {
+        return value;
+    };
+    guard.reading = false;
+    // The project may have changed while the file was read.
+    if guard.project.as_ref() == Some(&root) {
+        apply(&mut guard, outcome);
+    }
+    Arc::clone(&guard.value)
+}
+
+/// What looking at the file found.
+enum Read {
+    /// The same file as before.
+    Unchanged,
+    /// No file.
+    Absent,
+    /// A new file.
+    Loaded((u64, u128), Overrides),
+    /// A file that cannot be used (too big, unreadable, invalid): the last good
+    /// copy stays; the file is not looked at again until it changes.
+    Unusable((u64, u128)),
+}
+
+/// Look at `file` (no lock held): the stamp says whether it changed.
+fn read_overrides(
+    file: &Path,
+    root: &Path,
+    previous: Option<(u64, u128)>,
+    max_bytes: u64,
+) -> Read {
+    let Some(meta) = engine_fs::virtual_fs::metadata(file)
+        .ok()
+        .filter(|meta| !meta.is_dir)
+    else {
+        return if previous.is_some() { Read::Absent } else { Read::Unchanged };
+    };
+    let stamp = (
+        meta.size,
+        meta.modified_ns.unwrap_or(u128::from(meta.modified.unwrap_or(0))),
+    );
+    if previous == Some(stamp) {
+        return Read::Unchanged;
+    }
+    if meta.size > max_bytes {
+        tracing::warn!(
+            "{} is {} bytes, over the {max_bytes} byte limit (Streaming: Texture Overrides File Limit); keeping the last good copy",
+            file.display(),
+            meta.size
+        );
+        return Read::Unusable(stamp);
+    }
+    match engine_fs::virtual_fs::read_to_string(file)
+        .map_err(|error| error.to_string())
+        .and_then(|text| Overrides::parse(&text))
+    {
+        Ok(parsed) => {
+            warn_unmatched(file, root, &parsed);
+            Read::Loaded(stamp, parsed)
+        }
+        Err(error) => {
+            tracing::warn!("{}: {error}; keeping the last good copy", file.display());
+            Read::Unusable(stamp)
+        }
+    }
+}
+
+/// Warn, once per version of the file, about what it names that cannot match:
+/// groups nobody registered, texture entries whose file is not in the project,
+/// and rules whose literal directory prefix is not there. (A rule that starts
+/// with a wildcard cannot be judged without listing the project.)
+fn warn_unmatched(file: &Path, root: &Path, overrides: &Overrides) {
+    let mut problems: Vec<String> = Vec::new();
+    let unknown = overrides.unknown_groups(&registered_groups());
+    if !unknown.is_empty() {
+        problems.push(format!("groups that are not registered: {}", unknown.join(", ")));
+    }
+    let missing_entries: Vec<&String> = overrides
+        .textures
+        .keys()
+        .filter(|path| !engine_fs::virtual_fs::exists(&root.join(path)).unwrap_or(true))
+        .take(8)
+        .collect();
+    if !missing_entries.is_empty() {
+        problems.push(format!("textures that are not in the project: {missing_entries:?}"));
+    }
+    let empty_rules: Vec<&str> = overrides
+        .rules
+        .iter()
+        .filter_map(|rule| {
+            let prefix: Vec<&str> = rule
+                .glob
+                .split('/')
+                .take_while(|segment| !segment.contains(['*', '?']))
+                .collect();
+            // The last literal segment of a pattern without wildcards is a file.
+            let wildcard = rule.glob.contains(['*', '?']);
+            let directory = if wildcard { prefix.join("/") } else { rule.glob.clone() };
+            (!directory.is_empty()
+                && !engine_fs::virtual_fs::exists(&root.join(&directory)).unwrap_or(true))
+            .then_some(rule.glob.as_str())
+        })
+        .take(8)
+        .collect();
+    if !empty_rules.is_empty() {
+        problems.push(format!("rules that match nothing (no such folder or file): {empty_rules:?}"));
+    }
+    if !problems.is_empty() {
+        tracing::warn!("{} names {}", file.display(), problems.join("; "));
+    }
+}
+
+fn apply(cache: &mut OverridesCache, read: Read) {
+    match read {
+        Read::Unchanged => return,
+        Read::Absent => {
+            cache.stamp = None;
+            cache.value = Arc::default();
+        }
+        Read::Unusable(stamp) => {
+            cache.stamp = Some(stamp);
+            return;
+        }
+        Read::Loaded(stamp, parsed) => {
+            cache.stamp = Some(stamp);
+            cache.value = Arc::new(parsed);
+        }
+    }
+    GENERATION.fetch_add(1, Ordering::Release);
+    crate::texture_detail::bump_generation();
+}
+
+/// `refresh` under another size limit.
+#[cfg(test)]
+fn refresh_with(cache: &mut OverridesCache, file: &Path, max_bytes: u64) {
+    let root = file.parent().unwrap_or(file).to_path_buf();
+    let read = read_overrides(file, &root, cache.stamp, max_bytes);
+    apply(cache, read);
+}
+
+/// `refresh` for a test: look at `file` (the project is its folder) and apply.
+#[cfg(test)]
+fn refresh(cache: &mut OverridesCache, file: &Path) {
+    let root = file.parent().unwrap_or(file).to_path_buf();
+    let read = read_overrides(file, &root, cache.stamp, MAX_OVERRIDES_BYTES);
+    apply(cache, read);
+}
+
+// ---------------------------------------------------------------------------
+// Claims and sources whose size would change
+// ---------------------------------------------------------------------------
+
+/// A component claimed a group for a texture ([`crate::texture_assets::needed_texture_in_group`]):
+/// bound textures read their values again.
+pub(crate) fn note_claims_changed() {
+    GENERATION.fetch_add(1, Ordering::Release);
+    crate::texture_detail::bump_generation();
+}
+
+fn stale_sources() -> &'static Mutex<std::collections::BTreeSet<String>> {
+    // Static: noted from the frame thread's registry, drained by the host.
+    static STALE: std::sync::OnceLock<Mutex<std::collections::BTreeSet<String>>> =
+        std::sync::OnceLock::new();
+    STALE.get_or_init(Default::default)
+}
+
+/// A bound texture was loaded at a size that is no longer the one its groups
+/// ask for (a second component claimed a larger group, or the overrides file or
+/// the preset changed): its source needs loading again.
+pub(crate) fn note_stale_source(source: &str) {
+    if let Ok(mut stale) = stale_sources().lock() {
+        stale.insert(source.to_string());
+    }
+}
+
+/// The sources of textures loaded at a size their groups no longer ask for,
+/// drained. The size is part of the cook, so these textures upgrade (or shrink)
+/// when they are loaded again: a host that owns the world calls
+/// `World::asset_source_changed(source)` for each (the files themselves did not
+/// change, so nothing else does). Floor, bias and first-version size apply to
+/// bound textures with no reload.
+pub fn take_stale_sources() -> Vec<String> {
+    stale_sources()
+        .lock()
+        .map(|mut stale| std::mem::take(&mut *stale).into_iter().collect())
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Resolution
+// ---------------------------------------------------------------------------
+
+/// The project-relative spelling of the texture at `source` (an absolute,
+/// normalised path), or the path itself when it is outside the project.
+fn relative_to_project(source: &str) -> String {
+    let root = engine_state::get_project_path();
+    let source = source.replace('\\', "/");
+    if let Some(root) = root {
+        let root = root.replace('\\', "/");
+        let root = root.trim_end_matches('/');
+        let starts = if cfg!(windows) {
+            source.len() > root.len()
+                && source[..root.len()].eq_ignore_ascii_case(root)
+        } else {
+            source.starts_with(root)
+        };
+        if starts && source.as_bytes().get(root.len()) == Some(&b'/') {
+            return source[root.len() + 1..].to_string();
+        }
+    }
+    source
+}
+
+/// The values for a texture: pure, over a `quality` and the `overrides`.
+/// `relative` is the project-relative path, `uses` how the texture is sampled
+/// (empty: as a colour) and `claimed` the groups components asked for.
+pub fn resolve(
+    quality: &Quality,
+    overrides: &Overrides,
+    relative: &str,
+    uses: &[TextureUse],
+    claimed: &[String],
+) -> GroupValues {
+    let (entry, rule) = overrides.find(relative);
+    let named = entry
+        .and_then(|entry| entry.group.as_deref())
+        .or_else(|| rule.and_then(|rule| rule.group.as_deref()))
+        .filter(|group| quality.group(group).is_some());
+    let mut resolved = match named {
+        Some(group) => quality.values(group),
+        None => {
+            // No explicit group: every group a component claimed and the
+            // default one for each way the texture is sampled; one texture,
+            // the finest of them.
+            let defaults: Vec<&str> = if uses.is_empty() {
+                vec![quality.default_group_for(TextureUse::Color)]
+            } else {
+                uses.iter()
+                    .map(|&usage| quality.default_group_for(usage))
+                    .collect()
+            };
+            let claimed = claimed
+                .iter()
+                .map(String::as_str)
+                .filter(|group| quality.group(group).is_some());
+            defaults
+                .into_iter()
+                .chain(claimed)
+                .map(|group| quality.values(group))
+                .reduce(GroupValues::finest)
+                .unwrap_or(quality.legacy)
+        }
+    };
+    // A value an entry gives beats the rule's, which beats the group's.
+    for source in [rule, entry].into_iter().flatten() {
+        resolved.max_size = source.max_size.unwrap_or(resolved.max_size);
+        resolved.min_resident_mip_size = source
+            .min_resident_mip_size
+            .unwrap_or(resolved.min_resident_mip_size);
+        resolved.mip_bias = source.mip_bias.unwrap_or(resolved.mip_bias);
+        resolved.coarse_size = source.coarse_size.unwrap_or(resolved.coarse_size);
+    }
+    resolved
+}
+
+/// The values of the texture at `source` (the absolute path
+/// [`crate::texture_assets::texture_source`] gives) as the project's settings
+/// and overrides file say now.
+pub fn values_for(source: &str, uses: &[TextureUse], claimed: &[String]) -> GroupValues {
+    let quality = quality();
+    let overrides = overrides();
+    resolve(&quality, &overrides, &relative_to_project(source), uses, claimed)
+}
+
+/// The values of group `id` under the project's settings now.
+pub fn group_values(id: &str) -> GroupValues {
+    quality().values(id)
+}
+
+/// The cook key of a texture: what its derived-data entry is filed under,
+/// besides the file and the cook version. Only `max_size` is in it (as the
+/// `cap`): the floor, the bias and the first-load size are decided when the
+/// texture is uploaded, so changing them cooks nothing again.
+pub fn cook_settings(max_size: u32, format: CookFormat, usage: TextureUse) -> String {
+    format!(
+        "cap={max_size};format={};use={}",
+        format.label(),
+        usage.label()
+    )
+}
+
+// ---------------------------------------------------------------------------
+// The Texture Quality settings
+// ---------------------------------------------------------------------------
+
+/// The tag a group key carries so the settings window shows it as text unless
+/// the preset is `custom` (`pulsar_settings::project::ENABLED_WHEN_PREFIX`).
+fn enabled_when_custom() -> String {
+    format!(
+        "{}preset=custom",
+        pulsar_settings::project::ENABLED_WHEN_PREFIX
+    )
+}
+
+fn describe_presets(groups: &[Group]) -> String {
+    let mut text = String::from(
+        "How much detail textures keep. Auto picks the preset that suits this device (low, \
+         medium or high); Custom reads the values below. Values are: largest side / smallest \
+         mip kept / mip bias / first version. ",
+    );
+    for (index, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
+        text.push_str(&format!("{name}: "));
+        let parts: Vec<String> = groups
+            .iter()
+            .map(|group| {
+                let v = group.presets[index];
+                let size = if v.max_size == 0 {
+                    "no limit".to_string()
+                } else {
+                    v.max_size.to_string()
+                };
+                format!(
+                    "{} {size} / {} / {} / {}",
+                    group.label.to_lowercase(),
+                    v.min_resident_mip_size,
+                    v.mip_bias,
+                    v.coarse_size
+                )
+            })
+            .collect();
+        text.push_str(&parts.join("; "));
+        text.push_str(". ");
+    }
+    text.trim_end().to_string()
+}
+
+/// Register the Texture Quality settings: the preset, and four keys for every
+/// registered group.
+pub fn register_settings(cfg: &'static ConfigManager) {
+    let groups = registered_groups();
+    let mut schema = NamespaceSchema::new(
+        "Texture Quality",
+        "How much detail textures keep, by group, and the presets that set it",
+    )
+    .setting(
+        "preset",
+        SchemaEntry::new(describe_presets(&groups), "custom")
+            .label("Preset")
+            .page("Preset")
+            .field_type(FieldType::Dropdown {
+                options: [
+                    ("Auto (by device)", "auto"),
+                    ("Low", "low"),
+                    ("Medium", "medium"),
+                    ("High", "high"),
+                    ("Ultra", "ultra"),
+                    ("Custom", "custom"),
+                ]
+                .into_iter()
+                .map(|(label, value)| engine_state::settings::DropdownOption::new(label, value))
+                .collect(),
+            })
+            .validator(Validator::string_one_of([
+                "auto", "low", "medium", "high", "ultra", "custom",
+            ])),
+    )
+    .setting(
+        "auto_tier",
+        SchemaEntry::new(
+            "The device tier the Auto preset goes by. Detect judges it from the graphics device (a bindless texture table and the largest texture it supports: low, mid or high); the others force a tier, for a build that ships to weaker or stronger hardware than this one. Only used while the preset is Auto. A project that runs on two devices is held to the lower detected tier",
+            "detect",
+        )
+        .label("Device Tier for Auto")
+        .page("Preset")
+        .field_type(FieldType::Dropdown {
+            options: [
+                ("Detect from the device", "detect"),
+                ("Low", "low"),
+                ("Mid", "mid"),
+                ("High", "high"),
+            ]
+            .into_iter()
+            .map(|(label, value)| engine_state::settings::DropdownOption::new(label, value))
+            .collect(),
+        })
+        .validator(Validator::string_one_of(["detect", "low", "mid", "high"]))
+        .tag(format!(
+            "{}preset=auto",
+            pulsar_settings::project::ENABLED_WHEN_PREFIX
+        )),
+    );
+    for group in &groups {
+        let from = if group.default_for.is_empty() {
+            "the Medium preset"
+        } else {
+            "the Streaming settings"
+        };
+        let mut entries: Vec<(String, SchemaEntry)> = Vec::new();
+        let mut key = |name: &str, label: &str, text: &str, step: f64, largest: i64| {
+            entries.push((
+                format!("{}_{name}", group.id),
+                SchemaEntry::new(
+                    format!(
+                        "{text} Only used while the preset is Custom; -1 takes the value from {from}."
+                    ),
+                    INHERIT,
+                )
+                .label(format!("{} {label}", group.label))
+                .page(group.label)
+                .field_type(FieldType::NumberInput {
+                    min: Some(-1.0),
+                    max: Some(largest as f64),
+                    step: Some(step),
+                })
+                .validator(Validator::int_range(-1, largest))
+                .tag(enabled_when_custom()),
+            ));
+        };
+        key(
+            "max_size",
+            "Max Size",
+            "The largest side, in texels, these textures are cooked and held at; larger images are scaled down as they load (0 = no limit). Changing it cooks the affected textures again.",
+            256.0,
+            LARGEST_SIZE,
+        );
+        key(
+            "min_resident_mip_size",
+            "Smallest Mip Kept",
+            "The mip whose longest side is this, in texels, always stays in video memory: a texture far from the camera is never held below it.",
+            16.0,
+            4096,
+        );
+        key(
+            "mip_bias",
+            "Mip Bias",
+            "Largest mip levels dropped from these textures on top of what the video memory budget drops (each level is a quarter of the memory).",
+            1.0,
+            LARGEST_BIAS,
+        );
+        key(
+            "coarse_size",
+            "First Version Size",
+            "The largest side, in texels, of the small version these textures stream in as before the full one (0 = load in one step).",
+            64.0,
+            4096,
+        );
+        for (name, entry) in entries {
+            schema = schema.setting(name, entry);
+        }
+    }
+    let _ = cfg.register(NS_PROJECT, OWNER, schema);
+}
+
+inventory::submit! {
+    pulsar_settings::project::ProjectSettingsRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "texture_quality",
+        register: register_settings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A settings database with the engine's streaming settings and the
+    /// Texture Quality ones, as the editor registers them; `set` writes
+    /// `(owner, key, value)` before anything is read.
+    fn config(set: &[(&str, &str, ConfigValue)]) -> &'static ConfigManager {
+        let cfg: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
+        pulsar_settings::project::streaming::register(cfg);
+        register_settings(cfg);
+        for (owner, key, value) in set {
+            cfg.owner_handle(NS_PROJECT, owner)
+                .expect("registered")
+                .set(key, value.clone())
+                .unwrap_or_else(|error| panic!("{owner}.{key}: {error}"));
+        }
+        cfg
+    }
+
+    fn int(value: i64) -> ConfigValue {
+        ConfigValue::Int(value)
+    }
+
+    fn text(value: &str) -> ConfigValue {
+        ConfigValue::String(value.to_string())
+    }
+
+    fn quality(set: &[(&str, &str, ConfigValue)]) -> Quality {
+        Quality::read(config(set))
+    }
+
+    fn preset_values(group: &str, preset: usize) -> GroupValues {
+        registered_groups()
+            .into_iter()
+            .find(|candidate| candidate.id == group)
+            .expect("built in")
+            .presets[preset]
+    }
+
+    fn resolve_plain(quality: &Quality, relative: &str, usage: TextureUse) -> GroupValues {
+        resolve(quality, &Overrides::default(), relative, &[usage], &[])
+    }
+
+    #[test]
+    fn a_project_without_texture_quality_behaves_as_it_did_and_nothing_is_written() {
+        // No texture_quality values at all; the old keys are what the project had.
+        let quality = quality(&[
+            ("streaming", "max_texture_size", int(1024)),
+            ("streaming", "coarse_texture_size", int(64)),
+        ]);
+        assert_eq!(quality.preset(), Preset::Custom);
+        let was = GroupValues {
+            max_size: 1024,
+            min_resident_mip_size: 64,
+            mip_bias: 0,
+            coarse_size: 64,
+        };
+        for usage in [TextureUse::Color, TextureUse::Normal, TextureUse::Data] {
+            assert_eq!(resolve_plain(&quality, "a.png", usage), was, "{usage:?}");
+        }
+        // With the shipped defaults it is the old defaults.
+        let shipped = self::quality(&[]);
+        let color = resolve_plain(&shipped, "a.png", TextureUse::Color);
+        assert_eq!(
+            (color.max_size, color.coarse_size, color.min_resident_mip_size),
+            (2048, 128, 128)
+        );
+        // The settings database holds the schema defaults and no saved value.
+        let cfg = config(&[]);
+        let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
+        assert!(info.iter().all(|setting| setting.current_value == setting.default_value));
+    }
+
+    #[test]
+    fn presets_give_every_group_their_values_and_ultra_has_no_size_limit() {
+        for (name, index) in [("low", 0), ("medium", 1), ("high", 2), ("ultra", 3)] {
+            let quality = quality(&[(OWNER, "preset", text(name))]);
+            for (group, usage) in [
+                ("color", TextureUse::Color),
+                ("normal", TextureUse::Normal),
+                ("data", TextureUse::Data),
+            ] {
+                assert_eq!(
+                    resolve_plain(&quality, "a.png", usage),
+                    preset_values(group, index),
+                    "{name} {group}"
+                );
+            }
+        }
+        for group in ["color", "normal", "data"] {
+            assert_eq!(preset_values(group, 3).max_size, 0, "{group}: ultra has no cap");
+        }
+        // Medium is what a project had before presets.
+        assert_eq!(
+            preset_values("color", 1),
+            GroupValues::legacy(2048, 128),
+            "medium color is the old default"
+        );
+        // A preset ignores the custom keys (they are not even editable then).
+        let quality = quality(&[
+            (OWNER, "preset", text("high")),
+            (OWNER, "color_max_size", int(100)),
+        ]);
+        assert_eq!(resolve_plain(&quality, "a.png", TextureUse::Color).max_size, 4096);
+    }
+
+    #[test]
+    fn the_tier_only_picks_which_preset_auto_means() {
+        let mut quality = quality(&[(OWNER, "preset", text("auto"))]);
+        for (tier, preset, index) in [
+            (PlatformTier::Low, Preset::Low, 0),
+            (PlatformTier::Mid, Preset::Medium, 1),
+            (PlatformTier::High, Preset::High, 2),
+        ] {
+            quality.tier = tier;
+            assert_eq!(quality.preset(), preset);
+            assert_eq!(
+                resolve_plain(&quality, "a.png", TextureUse::Color),
+                preset_values("color", index)
+            );
+        }
+        // A fixed preset does not look at the tier.
+        let mut fixed = self::quality(&[(OWNER, "preset", text("ultra"))]);
+        fixed.tier = PlatformTier::Low;
+        assert_eq!(fixed.preset(), Preset::Ultra);
+        assert_eq!(PlatformTier::of(wgpu::Features::empty(), &wgpu::Limits::default()), PlatformTier::Low);
+    }
+
+    #[test]
+    fn the_auto_tier_setting_names_the_tier_auto_goes_by_and_detect_is_the_default() {
+        let auto = |tier: Option<&str>| {
+            let mut set = vec![(OWNER, "preset", text("auto"))];
+            if let Some(tier) = tier {
+                set.push((OWNER, "auto_tier", text(tier)));
+            }
+            quality(&set)
+        };
+        // No key: the detected tier, as before the setting existed.
+        let detected = auto(None);
+        assert_eq!(detected.tier, platform_tier());
+        assert_eq!(detected.preset(), platform_tier().default_preset());
+        assert_eq!(auto(Some("detect")), detected);
+        for (name, preset) in [("low", Preset::Low), ("mid", Preset::Medium), ("high", Preset::High)] {
+            let forced = auto(Some(name));
+            assert_eq!(forced.preset(), preset, "{name}");
+            assert_eq!(forced.detected, platform_tier(), "the detected tier is still known");
+        }
+        // A fixed preset ignores it, and so does the setting's dependency tag say.
+        let fixed = quality(&[(OWNER, "preset", text("ultra")), (OWNER, "auto_tier", text("low"))]);
+        assert_eq!(fixed.preset(), Preset::Ultra);
+        let cfg = config(&[]);
+        let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
+        let tier = info.iter().find(|setting| setting.key == "auto_tier").expect("registered");
+        assert!(!pulsar_settings::project::enabled_by_siblings(&tier.tags, |_| Some("custom".into())));
+        assert!(pulsar_settings::project::enabled_by_siblings(&tier.tags, |_| Some("auto".into())));
+        let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
+        assert!(handle.set("auto_tier", "ultra").is_err());
+    }
+
+    #[test]
+    fn custom_keys_are_per_group_and_minus_one_falls_back() {
+        let quality = quality(&[
+            ("streaming", "max_texture_size", int(4096)),
+            (OWNER, "color_max_size", int(512)),
+            (OWNER, "normal_mip_bias", int(2)),
+            (OWNER, "data_coarse_size", int(0)),
+        ]);
+        let color = resolve_plain(&quality, "a.png", TextureUse::Color);
+        assert_eq!((color.max_size, color.mip_bias), (512, 0));
+        let normal = resolve_plain(&quality, "n.png", TextureUse::Normal);
+        assert_eq!((normal.max_size, normal.mip_bias), (4096, 2), "inherits the streaming size");
+        let data = resolve_plain(&quality, "d.png", TextureUse::Data);
+        assert_eq!((data.max_size, data.coarse_size), (4096, 0), "0 is a value, not an inherit");
+    }
+
+    #[test]
+    fn a_texture_entry_beats_a_matching_rule_beats_the_group_default() {
+        let overrides = Overrides::parse(
+            r#"{
+                "rules": [
+                    { "glob": "Content/Textures/UI/**", "max_size": 256, "mip_bias": 1 },
+                    { "glob": "**/*_n.png", "group": "normal", "max_size": 999 }
+                ],
+                "textures": {
+                    "Content\\Textures\\UI\\logo.png": { "max_size": 1024, "group": "data" }
+                }
+            }"#,
+        )
+        .unwrap();
+        let quality = quality(&[(OWNER, "preset", text("medium"))]);
+        let at = |path: &str, usage| resolve(&quality, &overrides, path, &[usage], &[]);
+
+        // The entry: its group (data) with its own size over the rule's.
+        let logo = at("Content/Textures/UI/logo.png", TextureUse::Color);
+        assert_eq!((logo.max_size, logo.mip_bias), (1024, 1), "entry size, rule bias, data group");
+        assert_eq!(logo.min_resident_mip_size, preset_values("data", 1).min_resident_mip_size);
+
+        // The rule alone: the use's group (color) with the rule's values.
+        let button = at("Content/Textures/UI/button.png", TextureUse::Color);
+        assert_eq!((button.max_size, button.mip_bias), (256, 1));
+        assert_eq!(button.coarse_size, preset_values("color", 1).coarse_size);
+
+        // The first matching rule wins; a rule can name the group.
+        let rock = at("Content/Rock_n.png", TextureUse::Color);
+        assert_eq!(rock.max_size, 999);
+        assert_eq!(rock.min_resident_mip_size, preset_values("normal", 1).min_resident_mip_size);
+
+        // No entry, no rule: the group default of how it is sampled.
+        assert_eq!(at("Content/Plain.png", TextureUse::Data), preset_values("data", 1));
+        assert_eq!(at("Content/Plain.png", TextureUse::Normal), preset_values("normal", 1));
+        // A group nobody registered is ignored, the values on the entry still apply.
+        let unknown = Overrides::parse(r#"{"textures":{"a.png":{"group":"nope","max_size":64}}}"#).unwrap();
+        let resolved = resolve(&quality, &unknown, "a.png", &[TextureUse::Color], &[]);
+        assert_eq!(resolved.max_size, 64);
+        assert_eq!(resolved.coarse_size, preset_values("color", 1).coarse_size);
+    }
+
+    #[test]
+    fn a_texture_two_groups_want_is_one_texture_with_the_larger_size_unless_overridden() {
+        let quality = quality(&[(OWNER, "preset", text("medium"))]);
+        let color = preset_values("color", 1);
+        let data = preset_values("data", 1);
+        assert!(color.max_size > data.max_size);
+        let claimed = ["data".to_string()];
+        let both = resolve(&quality, &Overrides::default(), "a.png", &[TextureUse::Color], &claimed);
+        assert_eq!(both, color.finest(data));
+        assert_eq!(both.max_size, color.max_size, "the larger size wins");
+        assert_eq!(both.mip_bias, 0);
+
+        // No limit is the largest.
+        let ultra = self::quality(&[(OWNER, "preset", text("ultra"))]);
+        let any = resolve(&ultra, &Overrides::default(), "a.png", &[TextureUse::Data], &["color".to_string()]);
+        assert_eq!(any.max_size, 0);
+
+        // An explicit entry wins over whatever the components claim.
+        let overrides = Overrides::parse(r#"{"textures":{"a.png":{"max_size":128}}}"#).unwrap();
+        let pinned = resolve(&quality, &overrides, "a.png", &[TextureUse::Color], &claimed);
+        assert_eq!(pinned.max_size, 128);
+    }
+
+    #[test]
+    fn only_the_largest_side_is_in_the_cook_key_and_a_group_change_recooks_only_its_textures() {
+        let sources = [
+            ("a/albedo.png", TextureUse::Color),
+            ("a/rock_n.png", TextureUse::Normal),
+            ("a/rough.png", TextureUse::Data),
+        ];
+        let keys = |quality: &Quality| -> Vec<String> {
+            sources
+                .iter()
+                .map(|(path, usage)| {
+                    let values = resolve_plain(quality, path, *usage);
+                    cook_settings(values.max_size, CookFormat::Bc7, *usage)
+                })
+                .collect()
+        };
+        let before = keys(&quality(&[]));
+
+        // The floor, the bias and the first version of every group: no recook.
+        let tuned = quality(&[
+            (OWNER, "color_min_resident_mip_size", int(512)),
+            (OWNER, "normal_min_resident_mip_size", int(512)),
+            (OWNER, "data_min_resident_mip_size", int(512)),
+            (OWNER, "color_mip_bias", int(3)),
+            (OWNER, "normal_mip_bias", int(3)),
+            (OWNER, "data_mip_bias", int(3)),
+            (OWNER, "color_coarse_size", int(256)),
+            (OWNER, "normal_coarse_size", int(256)),
+            (OWNER, "data_coarse_size", int(256)),
+        ]);
+        assert_eq!(keys(&tuned), before, "only max_size is in the cook key");
+
+        // One group's size: exactly its textures get another key.
+        let smaller = quality(&[(OWNER, "normal_max_size", int(512))]);
+        let after = keys(&smaller);
+        let changed: Vec<usize> = (0..sources.len()).filter(|&i| after[i] != before[i]).collect();
+        assert_eq!(changed, [1], "the normal texture only: {after:?}");
+
+        // A per-texture override recooks that texture alone.
+        let overrides = Overrides::parse(r#"{"textures":{"a/rough.png":{"max_size":256}}}"#).unwrap();
+        let base = quality(&[]);
+        let rough = resolve(&base, &overrides, "a/rough.png", &[TextureUse::Data], &[]);
+        assert_ne!(cook_settings(rough.max_size, CookFormat::Bc7, TextureUse::Data), before[2]);
+    }
+
+    #[test]
+    fn the_settings_register_validate_and_name_a_page_per_group() {
+        let cfg = config(&[]);
+        let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
+        let find = |key: &str| info.iter().find(|setting| setting.key == key);
+        assert_eq!(find("preset").expect("preset").current_value, text("custom"));
+        for group in ["color", "normal", "data"] {
+            for key in ["max_size", "min_resident_mip_size", "mip_bias", "coarse_size"] {
+                let setting = find(&format!("{group}_{key}")).unwrap_or_else(|| panic!("{group}_{key}"));
+                assert_eq!(setting.current_value, int(INHERIT));
+                assert!(
+                    setting.tags.contains(&enabled_when_custom()),
+                    "{group}_{key} is editable only for the custom preset"
+                );
+                assert!(setting.page.is_some());
+            }
+        }
+        assert!(find("preset").unwrap().tags.is_empty(), "the preset is always editable");
+        let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
+        assert!(handle.set("preset", "nonsense").is_err());
+        assert!(handle.set("preset", "auto").is_ok());
+        assert!(handle.set("color_max_size", int(-2)).is_err());
+        assert!(handle.set("color_max_size", int(16_385)).is_err());
+        assert!(handle.set("color_max_size", int(0)).is_ok());
+        assert!(handle.set("color_mip_bias", int(9)).is_err());
+        // The engine registers it with the rest, as its own (top-level) page.
+        let all: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
+        pulsar_settings::project::register_all(all);
+        assert!(all.list_settings(NS_PROJECT, OWNER).is_some());
+        assert_eq!(pulsar_settings::project::owner_origin(OWNER), None);
+    }
+
+    // A group a plugin would register from its root.
+    inventory::submit! {
+        TextureGroupRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "tests_icons",
+            label: "Test Icons",
+            default_for: &[],
+            presets: [values(64, 8, 0, 0), values(128, 8, 0, 0), values(256, 8, 0, 0), values(0, 8, 0, 0)],
+        }
+    }
+
+    #[test]
+    fn a_plugins_group_gets_its_own_keys_presets_and_claims() {
+        let cfg = config(&[(OWNER, "tests_icons_max_size", int(32))]);
+        let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
+        assert!(info.iter().any(|setting| setting.key == "tests_icons_mip_bias"));
+        // Custom: its own key; the rest from its medium preset (it was not a
+        // global setting before, so there is nothing older to inherit).
+        let custom = Quality::read(cfg);
+        let icons = custom.values("tests_icons");
+        assert_eq!((icons.max_size, icons.coarse_size), (32, 0));
+        assert_eq!(icons.min_resident_mip_size, 8);
+        let medium = self::quality(&[(OWNER, "preset", text("medium"))]);
+        assert_eq!(medium.values("tests_icons").max_size, 128);
+        // A component's claim puts the texture in that group (finest of the
+        // claims): a colour claimed by icons at medium keeps the colour size.
+        let claimed = resolve(&medium, &Overrides::default(), "i.png", &[TextureUse::Color], &["tests_icons".into()]);
+        assert_eq!(claimed.max_size, 2048);
+        // A rule can put a path in it outright.
+        let overrides = Overrides::parse(r#"{"rules":[{"glob":"icons/**","group":"tests_icons"}]}"#).unwrap();
+        let ruled = resolve(&medium, &overrides, "icons/a/b.png", &[TextureUse::Color], &[]);
+        assert_eq!(ruled.max_size, 128);
+        // Group ids are unique and keys cannot clash between groups.
+        let ids: Vec<&str> = registered_groups().iter().map(|group| group.id).collect();
+        let mut sorted = ids.clone();
+        sorted.dedup();
+        assert_eq!(ids, sorted);
+    }
+
+    #[test]
+    fn globs_match_by_segment() {
+        for (pattern, text, expected) in [
+            ("a/b.png", "a/b.png", true),
+            ("a/*.png", "a/b.png", true),
+            ("a/*.png", "a/x/b.png", false),
+            ("a/**", "a/x/y/b.png", true),
+            ("a/**/b.png", "a/b.png", true),
+            ("a/**/b.png", "a/x/y/b.png", true),
+            ("a/**/b.png", "a/xb.png", false),
+            ("**/*_n.png", "rock_n.png", true),
+            ("**/*_n.png", "x/y/rock_n.png", true),
+            ("**/*_n.png", "x/y/rock.png", false),
+            ("a/?.png", "a/b.png", true),
+            ("a/?.png", "a/bb.png", false),
+            ("a/?.png", "a//.png", false),
+            ("", "", true),
+            ("a", "", false),
+        ] {
+            assert_eq!(glob_match(pattern, text), expected, "{pattern} on {text}");
+        }
+        assert!(!glob_match(&"*".repeat(300), "a"), "an absurd pattern matches nothing");
+    }
+
+    #[test]
+    fn the_overrides_file_is_cached_kept_when_broken_and_followed_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texture_groups.json");
+        let mut cache = OverridesCache {
+            project: None,
+            stamp: None,
+            checked: None,
+            reading: false,
+            limit: MAX_OVERRIDES_BYTES,
+            value: Arc::default(),
+        };
+        let write = |text: &str| engine_fs::virtual_fs::write_file(&file, text.as_bytes()).unwrap();
+
+        refresh(&mut cache, &file);
+        assert_eq!(*cache.value, Overrides::default(), "no file is no overrides");
+
+        write(r#"{"textures":{"a.png":{"max_size":256}}}"#);
+        let before = generation();
+        refresh(&mut cache, &file);
+        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(256));
+        assert!(generation() > before, "a change moves the generation");
+
+        // The same file again: nothing is read or changed.
+        let settled = generation();
+        refresh(&mut cache, &file);
+        assert_eq!(generation(), settled);
+
+        // A broken file keeps the last good copy.
+        write(r#"{"textures": [oops"#);
+        refresh(&mut cache, &file);
+        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(256));
+
+        // A good one replaces it, and removing the file clears it.
+        write(r#"{"textures":{"a.png":{"max_size":512,"mip_bias":2}}}"#);
+        refresh(&mut cache, &file);
+        let entry = cache.value.find("a.png").0.cloned().unwrap();
+        assert_eq!((entry.max_size, entry.mip_bias), (Some(512), Some(2)));
+        engine_fs::virtual_fs::delete_path(&file).unwrap();
+        refresh(&mut cache, &file);
+        assert_eq!(*cache.value, Overrides::default());
+    }
+
+    #[test]
+    fn a_hostile_glob_does_not_backtrack_and_values_are_clamped() {
+        let hostile = format!("**/{}b", "*a".repeat(60));
+        let text = format!("{}/{}", "a".repeat(200), "a".repeat(300));
+        let started = std::time::Instant::now();
+        assert!(!glob_match(&hostile, &text));
+        assert!(
+            glob_match(&format!("**/{}", "*a".repeat(60)), &text),
+            "and a pattern that does match still does"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "took {:?}",
+            started.elapsed()
+        );
+        let overrides = Overrides::parse(
+            r#"{"textures":{"a.png":{"max_size":999999,"mip_bias":99,"coarse_size":99999,"min_resident_mip_size":99999}}}"#,
+        )
+        .unwrap();
+        let entry = overrides.find("a.png").0.cloned().unwrap();
+        assert_eq!(
+            (entry.max_size, entry.mip_bias, entry.coarse_size, entry.min_resident_mip_size),
+            (Some(16_384), Some(8), Some(4096), Some(4096))
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_ignored_and_the_last_good_copy_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texture_groups.json");
+        let mut cache = OverridesCache {
+            project: None,
+            stamp: None,
+            checked: None,
+            reading: false,
+            limit: MAX_OVERRIDES_BYTES,
+            value: Arc::default(),
+        };
+        engine_fs::virtual_fs::write_file(&file, br#"{"textures":{"a.png":{"max_size":64}}}"#)
+            .unwrap();
+        refresh(&mut cache, &file);
+        let padding = " ".repeat(MAX_OVERRIDES_BYTES as usize);
+        engine_fs::virtual_fs::write_file(
+            &file,
+            format!(r#"{{"textures":{{"a.png":{{"max_size":128}}}}}}{padding}"#).as_bytes(),
+        )
+        .unwrap();
+        refresh(&mut cache, &file);
+        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(64));
+    }
+
+    #[test]
+    fn the_size_limit_and_the_check_period_are_the_projects_and_a_new_limit_reads_the_file_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texture_groups.json");
+        let text = br#"{"textures":{"a.png":{"max_size":64}}}"#;
+        engine_fs::virtual_fs::write_file(&file, text).unwrap();
+        let root = dir.path();
+        // 1024 KB is the default of `texture_overrides_max_kb`.
+        assert_eq!(MAX_OVERRIDES_BYTES, 1024 * 1024);
+        let small = text.len() as u64 - 1;
+        let refused = read_overrides(&file, root, None, small);
+        let Read::Unusable(stamp) = refused else {
+            panic!("a file over the limit is refused");
+        };
+        assert!(matches!(read_overrides(&file, root, None, small + 1), Read::Loaded(..)));
+        // Judged under the small limit, the same file is not read again by its
+        // stamp: the cache forgets the stamp when the limit changes.
+        assert!(matches!(read_overrides(&file, root, Some(stamp), small + 1), Read::Unchanged));
+        let mut cache = OverridesCache {
+            project: None,
+            stamp: Some(stamp),
+            checked: Some(std::time::Instant::now()),
+            reading: false,
+            limit: small,
+            value: Arc::default(),
+        };
+        cache.note_limit(small);
+        assert!(cache.stamp.is_some(), "the same limit leaves it");
+        cache.note_limit(small + 1);
+        assert!(cache.stamp.is_none() && cache.checked.is_none(), "a new limit looks again");
+        refresh_with(&mut cache, &file, small + 1);
+        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(64));
+    }
+
+    #[test]
+    fn saving_project_settings_writes_the_inherit_marks_and_never_freezes_the_old_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = config(&[
+            ("streaming", "max_texture_size", int(1024)),
+            ("streaming", "coarse_texture_size", int(64)),
+        ]);
+        let store =
+            engine_state::settings::ConfigStore::with_dir(before.clone(), dir.path().join(".pulsar"))
+                .unwrap();
+        store.save_namespace(NS_PROJECT).unwrap();
+        let file = dir.path().join(".pulsar").join("project").join("texture_quality.toml");
+        let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
+        // Saving writes the owner (every save does), but with the marks that mean
+        // "from Streaming": not the values the project happened to have.
+        assert!(text.contains("preset = \"custom\""), "{text}");
+        assert!(text.contains("color_max_size = -1"), "{text}");
+        assert!(!text.contains("1024") && !text.contains("2048"), "{text}");
+
+        // A project loaded from that file still follows its Streaming settings.
+        let after = config(&[]);
+        let reloaded =
+            engine_state::settings::ConfigStore::with_dir(after.clone(), dir.path().join(".pulsar"))
+                .unwrap();
+        for owner in ["streaming", OWNER] {
+            let handle = after.owner_handle(NS_PROJECT, owner).unwrap();
+            reloaded.load(&handle).unwrap();
+        }
+        let color = |cfg| resolve_plain(&Quality::read(cfg), "a.png", TextureUse::Color);
+        assert_eq!(color(after).max_size, 1024);
+        after
+            .owner_handle(NS_PROJECT, "streaming")
+            .unwrap()
+            .set("max_texture_size", int(512))
+            .unwrap();
+        assert_eq!(color(after).max_size, 512, "still from Streaming, not frozen");
+    }
+}

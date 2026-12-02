@@ -194,15 +194,13 @@ impl LevelEditorPanel {
                     let deadline = std::time::Instant::now()
                         + engine_backend::scene::LEVEL_ASSET_WAIT;
                     loop {
-                        let pending = {
-                            let mut scene = scene_db.write();
-                            // A bounded share per tick, so the lock is held briefly and
-                            // the UI keeps answering while a big level binds.
-                            let budget = engine_backend::scene::frame_asset_budget();
-                            scene.world.pump_assets_within(budget);
-                            scene.world.asset_work_pending()
-                        };
-                        if !pending {
+                        // A bounded share per tick, so the lock is held briefly and
+                        // the UI keeps answering while a big level binds. This
+                        // also copies staged textures to the GPU: they count as
+                        // pending work, and an idle renderer draws no frame
+                        // that would copy them.
+                        engine_backend::scene::pump_assets(&scene_db);
+                        if !scene_db.read().world.asset_work_pending() {
                             break;
                         }
                         if std::time::Instant::now() >= deadline {

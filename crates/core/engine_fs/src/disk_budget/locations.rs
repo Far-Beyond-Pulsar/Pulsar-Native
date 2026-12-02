@@ -1,0 +1,144 @@
+//! Every folder the engine generates data in, and what bounds each one.
+
+use std::time::Duration;
+
+use super::Budget;
+
+const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * MIB;
+const HOUR: Duration = Duration::from_secs(60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// What bounds a folder.
+#[derive(Clone, Copy, Debug)]
+pub enum Policy {
+    /// Regenerable or disposable: the sweep deletes the oldest past the budget.
+    Capped(Budget),
+    /// The code that writes it enforces the limit named here.
+    LimitedByOwner(&'static str),
+    /// Something the user made or may want back. Never deleted by the engine;
+    /// it warns above `warn_bytes`.
+    UserData { warn_bytes: u64 },
+    /// Cannot grow with use, for the reason given: settings and records
+    /// rewritten in place.
+    DoesNotAccumulate(&'static str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Location {
+    /// The first path component below the root.
+    pub path: &'static str,
+    pub policy: Policy,
+}
+
+const fn at(path: &'static str, policy: Policy) -> Location {
+    Location { path, policy }
+}
+
+const fn capped(
+    max_bytes: u64,
+    max_entries: usize,
+    keep_newest: usize,
+    min_idle: Duration,
+) -> Policy {
+    Policy::Capped(Budget {
+        max_bytes,
+        max_entries,
+        keep_newest,
+        min_idle,
+    })
+}
+
+const fn settings(path: &'static str) -> Location {
+    at(
+        path,
+        Policy::DoesNotAccumulate("settings, rewritten in place"),
+    )
+}
+
+const fn record(path: &'static str) -> Location {
+    at(
+        path,
+        Policy::DoesNotAccumulate("one record per project item, rewritten in place"),
+    )
+}
+
+/// Below `<project>/.pulsar/`.
+pub const PROJECT_LOCATIONS: &[Location] = &[
+    at(
+        "cache",
+        Policy::LimitedByOwner(
+            "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
+             streaming.derived_cache_mb, pruned when the project opens; stale *.tmp files: the sweep",
+        ),
+    ),
+    at("thumbnails", capped(256 * MIB, 20_000, 0, HOUR)),
+    at("crash-reports", capped(64 * MIB, 50, 5, HOUR)),
+    at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),
+    // Nothing starts the memory tracker's database today; it only adds rows.
+    at("memory", capped(256 * MIB, 10, 0, HOUR)),
+    at("profiling", Policy::UserData { warn_bytes: 2 * GIB }),
+    at("screenshots", Policy::UserData { warn_bytes: 512 * MIB }),
+    at("chats", Policy::UserData { warn_bytes: 256 * MIB }),
+    at("models", Policy::UserData { warn_bytes: GIB }),
+    at(
+        "thumbnail.png",
+        Policy::DoesNotAccumulate("one picture of the project, overwritten on save"),
+    ),
+    at(
+        "mcp-call",
+        Policy::DoesNotAccumulate("a path the MCP bridge checks; no file is made there"),
+    ),
+    at("trash", Policy::UserData { warn_bytes: GIB }),
+    at("plugins", Policy::UserData { warn_bytes: 2 * GIB }),
+    at(
+        "sdk",
+        Policy::DoesNotAccumulate("a mirror of the engine SDK; a sync removes anything else"),
+    ),
+    at(
+        "build",
+        Policy::DoesNotAccumulate("the generated game crate, rewritten by each generation"),
+    ),
+    settings("project"),
+    settings("plugin"),
+    settings("build_configurations.toml"),
+    settings("multiplayer_settings.toml"),
+    settings("keybindings.json"),
+    // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person writes; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
+    settings("texture_groups.json"),
+    settings("layout.json"),
+    settings("flamegraph_layout.json"),
+    settings("content.key"),
+    record("asset_ids.json"),
+    record("import_db.json"),
+    record("import_options.json"),
+    record("trait_index.json"),
+    record("dismissed_findings.txt"),
+];
+
+/// Below the per-user app data folder.
+pub const USER_LOCATIONS: &[Location] = &[
+    // One folder per run; each run's log is a `CappedLog`.
+    at("logs", capped(256 * MIB, 30, 5, HOUR)),
+    // Rewritten copies of plugin libraries, one folder per engine build.
+    at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    settings("configs"),
+    settings(".themes_cache.json"),
+    settings("themes.lock.json"),
+    at(
+        "themes",
+        Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),
+    ),
+    at(
+        "registries",
+        Policy::DoesNotAccumulate("one copy of each configured registry, replaced on refresh"),
+    ),
+    at(
+        "tools",
+        Policy::DoesNotAccumulate("downloaded language servers, one install of each"),
+    ),
+    at(
+        "bin",
+        Policy::DoesNotAccumulate("the dialog helper, replaced in place"),
+    ),
+];

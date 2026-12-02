@@ -301,11 +301,6 @@ pub fn ensure_gpu_mirror(
             Some(engine_state::settings::ConfigValue::Int(value)) => Some(value),
             _ => None,
         };
-        let pool_bytes = int_of(streaming("texture_stream_pool_mb"))
-            .unwrap_or(512)
-            .clamp(64, 16_384) as u64
-            * 1024
-            * 1024;
         // Rebuildable asset data (decoded images) is held in SceneDB's budgeted
         // residency cache, so CPU memory follows this budget, not the number of
         // assets in the project. Dropped data is decoded again on demand.
@@ -315,17 +310,21 @@ pub fn ensure_gpu_mirror(
             * 1024
             * 1024;
         pulsar_scenedb::set_residency_budget(cpu_cache_bytes);
+        // The tier engine is configured with no materializations and the engine
+        // never promotes a pool range or a column row through it, so it has no
+        // video memory to bound here: textures are bounded by
+        // `streaming.texture_vram_budget_mb` (`helio_component::texture_detail`),
+        // which the tier engine never saw. Its VRAM ceiling is left open, and its
+        // RAM staging ceiling is what the removed `texture_stream_pool_mb`
+        // default gave (512 MiB).
         match gpu_store.configure_tiers(
             pulsar_scenedb::gpu::TierConfig {
-                vram_budget_bytes: pool_bytes,
-                ram_budget_bytes: pool_bytes.max(256 * 1024 * 1024),
+                vram_budget_bytes: u64::MAX / 4,
+                ram_budget_bytes: 512 * 1024 * 1024,
             },
             &[],
         ) {
-            Ok(()) => tracing::info!(
-                "SceneDB tiers configured: VRAM budget {} MiB",
-                pool_bytes / 1024 / 1024
-            ),
+            Ok(()) => tracing::info!("SceneDB tiers configured (no VRAM ceiling; textures follow streaming.texture_vram_budget_mb)"),
             Err(error) => tracing::warn!("SceneDB tier configuration failed: {error}"),
         }
     }
@@ -377,10 +376,8 @@ fn install_derived_cache() {
         let Some(project) = engine_state::get_project_path() else {
             return;
         };
-        let directory = std::path::PathBuf::from(project)
-            .join(".pulsar")
-            .join("cache")
-            .join("derived");
+        let project = std::path::PathBuf::from(project);
+        let directory = project.join(".pulsar").join("cache").join("derived");
         let budget_mb = match engine_state::settings::global_config().get(
             engine_state::settings::NS_PROJECT,
             "streaming",
@@ -396,15 +393,19 @@ fn install_derived_cache() {
                 editor_task_queue::ThreadRole::Io,
             )
             .owner("engine_backend"),
-            move || match pulsar_scenedb::prune_derived_cache(budget_mb * 1024 * 1024) {
-                Ok(report) if report.removed_files > 0 => tracing::info!(
-                    "derived-data cache pruned: removed {} files ({} MiB), {} MiB kept",
-                    report.removed_files,
-                    report.removed_bytes / (1024 * 1024),
-                    report.kept_bytes / (1024 * 1024)
-                ),
-                Ok(_) => {}
-                Err(error) => tracing::debug!("derived-data cache not pruned: {error}"),
+            move || {
+                // Before the prune, so the cache it measures has no leftovers.
+                engine_fs::disk_budget::sweep_project(&project);
+                match pulsar_scenedb::prune_derived_cache(budget_mb * 1024 * 1024) {
+                    Ok(report) if report.removed_files > 0 => tracing::info!(
+                        "derived-data cache pruned: removed {} files ({} MiB), {} MiB kept",
+                        report.removed_files,
+                        report.removed_bytes / (1024 * 1024),
+                        report.kept_bytes / (1024 * 1024)
+                    ),
+                    Ok(_) => {}
+                    Err(error) => tracing::debug!("derived-data cache not pruned: {error}"),
+                }
             },
         );
     });

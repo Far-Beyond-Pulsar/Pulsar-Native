@@ -10,8 +10,9 @@
 //! [`crate::asset_component::NewComponentRegistration`]). Changing them
 //! changes no existing component, and a saved component without the
 //! properties gets [`TextureOptions::default`], whatever the project says.
-//! The `streaming` limits (largest size, video memory budget) are not
-//! defaults: they apply to every texture at once.
+//! The video memory budget is not a default: it applies to every texture at
+//! once. A texture's size, floor and bias come from its texture group
+//! ([`crate::texture_groups`]), not from these options.
 
 use engine_state::settings::{
     ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
@@ -47,11 +48,6 @@ impl TextureOptions {
             compressed,
             max_size: max_size.clamp(0, LARGEST_SIZE) as u32,
         }
-    }
-
-    /// The number that tells this choice apart from others.
-    pub(crate) fn variant_bits(self) -> u64 {
-        u64::from(!self.compressed) | (u64::from(self.max_size) << 1)
     }
 
     /// How many of the largest mip levels an image of `width` by `height`
@@ -142,17 +138,8 @@ mod tests {
     }
 
     #[test]
-    fn each_choice_has_its_own_number_and_the_old_one_is_zero() {
-        assert_eq!(TextureOptions::default().variant_bits(), 0);
-        let choices = [
-            TextureOptions::new(true, 0),
-            TextureOptions::new(false, 0),
-            TextureOptions::new(true, 512),
-            TextureOptions::new(false, 512),
-        ];
-        let numbers: std::collections::HashSet<u64> =
-            choices.iter().map(|c| c.variant_bits()).collect();
-        assert_eq!(numbers.len(), choices.len());
+    fn options_are_clamped_to_what_a_component_can_ask_for() {
         assert_eq!(TextureOptions::new(true, -5).max_size, 0);
+        assert_eq!(TextureOptions::new(true, 99_999).max_size, 16_384);
     }
 }

@@ -148,6 +148,16 @@ impl ReadbackRing {
         }
     }
 
+    /// Whether [`copy`](Self::copy) would find a slot (a caller that stages its
+    /// source first asks, so a full ring costs it nothing).
+    pub fn has_free_slot(&self) -> bool {
+        self.slots.len() < self.depth
+            || self
+                .slots
+                .iter()
+                .any(|slot| slot.state.load(Ordering::Acquire) == FREE)
+    }
+
     /// Record a copy of `source[..len]` into a free slot. False (nothing
     /// recorded) while every slot is still in flight.
     pub fn copy(
