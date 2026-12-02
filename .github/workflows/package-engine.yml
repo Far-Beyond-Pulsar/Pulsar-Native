@@ -61,7 +61,7 @@ jobs:
             pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
             libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev cmake
+            clang libclang-dev cmake lld
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -134,7 +134,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler lld
 
       - name: Build
         shell: bash
