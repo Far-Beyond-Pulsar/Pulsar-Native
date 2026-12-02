@@ -1163,6 +1163,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_mikktspace"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bff34eb29ff4b8a8688bc7299f14fb6b597461ca80fec03ed7d22939ab33e48f"
+
+[[package]]
 name = "bevy_platform"
 version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6019,6 +6025,7 @@ dependencies = [
 name = "helio-asset-compat"
 version = "0.1.0"
 dependencies = [
+ "bevy_mikktspace",
  "bytemuck",
  "engine_fs",
  "glam 0.33.5",
