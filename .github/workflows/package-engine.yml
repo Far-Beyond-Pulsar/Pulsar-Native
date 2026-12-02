@@ -1,0 +1,170 @@
+name: Package engine
+
+# Builds and packages the editor for every platform: one archive each, with the libraries beside the
+# executable (scripts/package-release.sh). The release calls this; run it by hand to try the packages
+# without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    # Experimental platforms report but do not fail the run: wgpu's DX12 shader compiler has no 32-bit
+    # Windows build, and the shared libraries have not been built with `cross`.
+    continue-on-error: ${{ matrix.experimental || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
+          - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
+          - { platform: windows-i686, os: windows-latest, target: i686-pc-windows-msvc, experimental: true }
+          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true }
+          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
+          - { platform: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
+          - { platform: linux-i686, os: ubuntu-latest, target: i686-unknown-linux-gnu, builder: cross, openssl_arch: i386, experimental: true }
+          - { platform: linux-armv7, os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, builder: cross, openssl_arch: armhf, experimental: true }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      # rust-toolchain.toml pins the toolchain; the target must be installed for that one.
+      - name: Install the target for the pinned toolchain
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
+            clang libclang-dev cmake
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install cmake pkg-config openssl@3 protobuf
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+
+      - name: Install cross
+        if: matrix.builder == 'cross'
+        run: |
+          cargo install cross --git https://github.com/cross-rs/cross
+          cat > Cross.toml <<EOF
+          [target.${{ matrix.target }}]
+          pre-build = [
+              "dpkg --add-architecture ${{ matrix.openssl_arch }}",
+              "apt-get update",
+              "apt-get install -y libssl-dev:${{ matrix.openssl_arch }} libglib2.0-dev:${{ matrix.openssl_arch }} libxkbcommon-x11-0:${{ matrix.openssl_arch }} libxkbcommon-x11-dev:${{ matrix.openssl_arch }} || true"
+          ]
+          EOF
+
+      # The released binaries of the tool: nothing is compiled here.
+      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
+        if: matrix.builder != 'cross'
+
+      # The crates inside the shared libraries, already compiled by the libraries' release (see
+      # library-release.yml). Without one the build compiles them.
+      - name: Fetch the shared libraries' SDK
+        if: matrix.builder != 'cross'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag=$(gh release list --repo Far-Beyond-Pulsar/Helio --limit 50 --json tagName --jq '[.[]|select(.tagName|startswith("shared-v"))][0].tagName' || true)
+          if [ -n "$tag" ] && cargo sdk fetch --repo Far-Beyond-Pulsar/Helio --tag "$tag" \
+               --asset "helio_dylib-${{ matrix.platform }}-sdk.tar.gz" --out "$RUNNER_TEMP/sdk"; then
+            echo "SDK_DIR=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no shared-library SDK for ${{ matrix.platform }}: building every crate"
+          fi
+
+      - name: Build and package
+        shell: bash
+        env:
+          BUILDER: ${{ matrix.builder || 'cargo' }}
+          RUST_BACKTRACE: "1"
+        run: scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
+
+      - name: Check the package loads
+        if: matrix.smoke
+        shell: bash
+        run: |
+          for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
+            if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-engine-${{ matrix.platform }}
+          path: release-artifacts/
+          if-no-files-found: error
+
+  # The relay is a server: one self-contained executable, std linked in (.cargo/static-bundle.toml). Its
+  # asset names avoid the engine's platform words: Hubs already installed match any asset that has them.
+  relay:
+    name: relay ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, extension: .exe }
+          - { platform: gnu-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { platform: gnu-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { platform: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install the target for the pinned toolchain
+        shell: bash
+        run: rustup target add "${{ matrix.target }}"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler
+
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked --target "${{ matrix.target }}" -p pulsar-relay --config .cargo/static-bundle.toml
+          mkdir -p release-artifacts
+          asset="pulsar-relay-${{ matrix.platform }}${{ matrix.extension }}"
+          cp "target/${{ matrix.target }}/release/pulsar-relay${{ matrix.extension }}" "release-artifacts/$asset"
+          cd release-artifacts
+          if command -v sha256sum > /dev/null; then sha256sum "$asset" > "$asset.sha256"; else shasum -a 256 "$asset" > "$asset.sha256"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-relay-${{ matrix.platform }}
+          path: release-artifacts/
+          if-no-files-found: error
