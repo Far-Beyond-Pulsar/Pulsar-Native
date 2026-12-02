@@ -9187,6 +9187,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lockfree"
+version = "0.5.1"
+source = "git+https://github.com/tristanpoland/priority-threadpool?rev=bb1ab91#bb1ab91e284332975ca6889303582c7352ec6509"
+dependencies = [
+ "owned-alloc",
+]
+
+[[package]]
 name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11601,6 +11609,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "owned-alloc"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30fceb411f9a12ff9222c5f824026be368ff15dc2f13468d850c7d3f502205d6"
+
+[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13011,6 +13025,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "priority-threadpool"
+version = "0.1.0"
+source = "git+https://github.com/tristanpoland/priority-threadpool?rev=bb1ab91#bb1ab91e284332975ca6889303582c7352ec6509"
+dependencies = [
+ "async-task",
+ "lockfree",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14386,6 +14409,7 @@ dependencies = [
  "litemap",
  "litrs",
  "lock_api",
+ "lockfree",
  "log",
  "lsp-types",
  "lyon",
@@ -14462,6 +14486,7 @@ dependencies = [
  "ordered-float",
  "ordered-stream",
  "os_pipe",
+ "owned-alloc",
  "owned_ttf_parser",
  "owo-colors",
  "parking",
@@ -14502,6 +14527,7 @@ dependencies = [
  "ppv-lite86",
  "precomputed-hash",
  "presser",
+ "priority-threadpool",
  "proc-macro-crate",
  "proc-macro2",
  "profiling",

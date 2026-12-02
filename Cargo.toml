@@ -832,10 +832,7 @@ pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"
 quinn = "0.11"
-# `vtab` (which `profiling_store` needs) is named here so build scripts get the same rusqlite as the
-# engine: otherwise `profiling_api`, a shared library with one file name, is built twice and the copies
-# overwrite each other.
-rusqlite = { version = "0.32", features = ["bundled", "vtab"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_vm::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
