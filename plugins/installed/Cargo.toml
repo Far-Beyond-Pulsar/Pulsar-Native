@@ -125,7 +125,7 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }
 wgpu = { workspace = true }
-pollster = "1.0"
+pollster = "=1.0.1"
 glam = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
@@ -133,7 +133,7 @@ image = { workspace = true }
 # The headset cost benchmark (tests/vr_stereo_bench.rs): eyes as the VR
 # session draws them, recorded and read back as the profiler does.
 helio-xr = { workspace = true }
-openxr = { version = "0.21", features = [] }
+openxr = { version = "=0.21.1", features = [] }
 profiling = { workspace = true }
 profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
