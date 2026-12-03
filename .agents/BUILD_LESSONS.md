@@ -61,7 +61,9 @@ to load against libraries built by the other.
 - Profiles count as much as features: the copy of a shared library a build script or proc-macro links must
   have the settings of the editor's copy, so `[profile.dev.build-override]` and
   `[profile.release.build-override]` follow their profiles. Check a build shape for libraries built twice
-  with `RUSTC_BOOTSTRAP=1 cargo build ... -Z unstable-options --unit-graph`.
+  with `RUSTC_BOOTSTRAP=1 cargo build ... -Z unstable-options --unit-graph`. An environment override does the
+  same: `CARGO_PROFILE_DEV_DEBUG` (CI sets it) needs `CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG` and
+  `CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG` with it.
 - So test features ship. A feature of a crate inside the libraries must only add code. WGPUI's
   `test-support` once replaced `block` (it panicked without a test dispatcher), reported 4 CPUs and tracked
   every entity handle; it now changes behaviour only once a test dispatcher exists (`test_mode`). Keep it so,
