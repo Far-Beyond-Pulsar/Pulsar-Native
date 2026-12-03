@@ -360,7 +360,8 @@ jobs:
             echo '```text'
             echo "cargo audit exit status: $AUDIT_STATUS"
             echo ""
-            echo "$AUDIT_OUTPUT"
+            # Bounded: the section travels in an environment variable and into the release body.
+            echo "${AUDIT_OUTPUT:0:20000}"
             echo '```'
             echo ""
             echo "</details>"
@@ -522,8 +523,8 @@ jobs:
 
   create-release:
     needs: [check-version, get-changelog, generate-notes, cargo-audit]
-    # Run even if generate-notes failed — we fall back to plain git log
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.get-changelog.result == 'success'
+    # Run even if the notes jobs failed: the notes fall back to the commit list, then to a placeholder.
+    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -535,34 +536,40 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      # The commit list goes through a file: after a long gap it is larger than an environment
+      # variable may be.
       - name: Generate fallback release notes
         if: needs.generate-notes.result != 'success'
-        id: fallback_notes
+        continue-on-error: true
+        shell: bash
+        env:
+          PREV_TAG: ${{ needs.get-changelog.outputs.prev_tag }}
         run: |
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "## What's Changed" >> $GITHUB_OUTPUT
-          echo "" >> $GITHUB_OUTPUT
-          PREV_TAG="${{ needs.get-changelog.outputs.prev_tag }}"
-          if [ -z "$PREV_TAG" ]; then
-            git log --format='* %s (%h)' >> $GITHUB_OUTPUT
-          else
-            git log "$PREV_TAG..HEAD" --format='* %s (%h)' >> $GITHUB_OUTPUT
-          fi
-          echo "EOF" >> $GITHUB_OUTPUT
+          # Without a previous tag there is no range to list.
+          [ -n "$PREV_TAG" ] || exit 0
+          git log "$PREV_TAG..HEAD" --format='* %s (%h)' > commits.txt
+          [ -s commits.txt ] || exit 0
+          { printf '## What'\''s Changed\n\n'; cat commits.txt; } > commit-notes.md
 
+      # The AI notes, else the commit list if it fits a release body (125,000 characters, with room
+      # left for the audit and container sections), else a placeholder.
       - name: Compose release body
         id: compose_body
         shell: bash
         env:
           NOTES_AI: ${{ needs.generate-notes.outputs.notes }}
-          NOTES_FALLBACK: ${{ steps.fallback_notes.outputs.notes }}
+          NOTES_RESULT: ${{ needs.generate-notes.result }}
           AUDIT_SECTION: ${{ needs.cargo-audit.outputs.audit_section }}
         run: |
           BODY_FILE="release-body.md"
-          if [ "${{ needs.generate-notes.result }}" = "success" ]; then
+          LIMIT=100000
+          if [ "$NOTES_RESULT" = "success" ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$LIMIT" ]; then
             printf '%s\n' "$NOTES_AI" > "$BODY_FILE"
+          elif [ "$NOTES_RESULT" != "success" ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$LIMIT" ]; then
+            cp commit-notes.md "$BODY_FILE"
           else
-            printf '%s\n' "$NOTES_FALLBACK" > "$BODY_FILE"
+            echo "::warning::No usable release notes: publishing the placeholder."
+            echo "Release notes coming soon." > "$BODY_FILE"
           fi
 
           printf '\n%s\n' "$AUDIT_SECTION" >> "$BODY_FILE"
