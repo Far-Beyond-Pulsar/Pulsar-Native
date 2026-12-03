@@ -3,7 +3,7 @@ edition = "2021"
 name = "pulsar_engine"
 description = "A modern high-performance game engine written in Rust"
 publish = false
-version = "0.2.42"
+version = "0.3.0"
 #
 [[bin]]
 name = "pulsar_engine"
