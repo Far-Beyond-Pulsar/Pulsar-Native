@@ -346,6 +346,13 @@ codegen-units = 16
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
+# Build scripts and proc macros are compiled with the same settings, for the reason
+# `[profile.release.build-override]` gives: some of them link the shared libraries, and a copy built with
+# other settings overwrites the editor's under the same file name (E0463, E0460 or LNK1104).
+[profile.dev.build-override]
+codegen-units = 16
+debug = "line-tables-only"
+
 [profile.dev.package]
 # Dependencies (not workspace members): no debug info. Their frames still resolve to function names in a
 # backtrace; only file:line is lost.

@@ -58,6 +58,10 @@ to load against libraries built by the other.
   plugins: a test build then asked the target copy of a shared library for more than the pins gave the copy a
   build script uses, cargo built the library twice under one file name, and the second overwrote the first
   (E0463, E0460, on Windows LNK1104 and LNK1120).
+- Profiles count as much as features: the copy of a shared library a build script or proc-macro links must
+  have the settings of the editor's copy, so `[profile.dev.build-override]` and
+  `[profile.release.build-override]` follow their profiles. Check a build shape for libraries built twice
+  with `RUSTC_BOOTSTRAP=1 cargo build ... -Z unstable-options --unit-graph`.
 - So test features ship. A feature of a crate inside the libraries must only add code. WGPUI's
   `test-support` once replaced `block` (it panicked without a test dispatcher), reported 4 CPUs and tracked
   every entity handle; it now changes behaviour only once a test dispatcher exists (`test_mode`). Keep it so,
