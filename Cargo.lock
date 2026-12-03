@@ -5266,19 +5266,6 @@ checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 
 [[package]]
 name = "git2"
-version = "0.20.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b88256088d75a56f8ecfa070513a775dd9107f6530ef14919dac831af9cfe2b"
-dependencies = [
- "bitflags 2.13.1",
- "libc",
- "libgit2-sys",
- "log",
- "url",
-]
-
-[[package]]
-name = "git2"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e"
@@ -5671,15 +5658,12 @@ dependencies = [
  "dunce",
  "futures",
  "futures-lite 1.13.0",
- "git2 0.20.4",
  "globset",
  "gpui_collections",
- "gpui_util_macros",
  "itertools 0.14.0",
  "libc",
  "log",
  "nix 0.29.0",
- "rand 0.9.5",
  "regex",
  "rust-embed",
  "schemars",
@@ -9187,14 +9171,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lockfree"
-version = "0.5.1"
-source = "git+https://github.com/tristanpoland/priority-threadpool?rev=bb1ab91#bb1ab91e284332975ca6889303582c7352ec6509"
-dependencies = [
- "owned-alloc",
-]
-
-[[package]]
 name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11609,12 +11585,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "owned-alloc"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30fceb411f9a12ff9222c5f824026be368ff15dc2f13468d850c7d3f502205d6"
-
-[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13025,15 +12995,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "priority-threadpool"
-version = "0.1.0"
-source = "git+https://github.com/tristanpoland/priority-threadpool?rev=bb1ab91#bb1ab91e284332975ca6889303582c7352ec6509"
-dependencies = [
- "async-task",
- "lockfree",
-]
-
-[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14149,6 +14110,7 @@ dependencies = [
  "circular-buffer",
  "clipboard-rs",
  "clipboard-win",
+ "cmov",
  "codespan-reporting",
  "color_quant",
  "command-fds",
@@ -14156,6 +14118,7 @@ dependencies = [
  "compression-core",
  "concurrent-queue",
  "const-oid 0.10.2",
+ "const-oid 0.9.6",
  "convert_case 0.10.0",
  "convert_case 0.4.0",
  "core-foundation 0.10.1",
@@ -14181,6 +14144,7 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctor",
  "ctor-proc-macro",
+ "ctutils",
  "cursor-icon",
  "dashmap",
  "data-url",
@@ -14235,6 +14199,7 @@ dependencies = [
  "fallible-iterator",
  "fallible-streaming-iterator",
  "fast-float2",
+ "fastbloom",
  "fastrand 1.9.0",
  "fastrand 2.5.0",
  "fax",
@@ -14348,6 +14313,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "httparse",
+ "httpdate",
  "hybrid-array",
  "hyper",
  "hyper-rustls",
@@ -14395,7 +14361,6 @@ dependencies = [
  "leaky-cow",
  "lebe",
  "libc",
- "libgit2-sys",
  "libloading 0.8.9",
  "libloading 0.9.0",
  "libm",
@@ -14409,8 +14374,8 @@ dependencies = [
  "litemap",
  "litrs",
  "lock_api",
- "lockfree",
  "log",
+ "lru-slab",
  "lsp-types",
  "lyon",
  "lyon_algorithms",
@@ -14486,7 +14451,6 @@ dependencies = [
  "ordered-float",
  "ordered-stream",
  "os_pipe",
- "owned-alloc",
  "owned_ttf_parser",
  "owo-colors",
  "parking",
@@ -14527,7 +14491,6 @@ dependencies = [
  "ppv-lite86",
  "precomputed-hash",
  "presser",
- "priority-threadpool",
  "proc-macro-crate",
  "proc-macro2",
  "profiling",
@@ -14545,6 +14508,9 @@ dependencies = [
  "quark-macros",
  "quick-error 2.0.1",
  "quick-xml",
+ "quinn",
+ "quinn-proto",
+ "quinn-udp",
  "quote",
  "rand 0.10.2",
  "rand 0.8.8",
@@ -14554,6 +14520,7 @@ dependencies = [
  "rand_core 0.10.1",
  "rand_core 0.6.4",
  "rand_core 0.9.5",
+ "rand_pcg",
  "range-alloc",
  "rangemap",
  "raw-cpuid",
@@ -19988,7 +19955,7 @@ dependencies = [
  "editor_task_queue",
  "engine_fs",
  "engine_state",
- "git2 0.21.0",
+ "git2",
  "gpui-ce",
  "image",
  "inventory",

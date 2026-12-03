@@ -53,7 +53,22 @@ to load against libraries built by the other.
   `--check`) that depends on every crate inside the shared libraries with the union of the features anyone asks for,
   as a dependency **and** as a build dependency (resolver 2 unifies the copy a build script or proc-macro uses
   apart from the copy target code uses), per platform (`[target.<triple>.*]`). Every build includes it.
-- It must be regenerated whenever a dependency of a library or a plugin changes.
+- It must be regenerated whenever a dependency anywhere in the workspace changes.
+- The union covers the whole workspace, dev dependencies included. It once covered only the editor and the
+  plugins: a test build then asked the target copy of a shared library for more than the pins gave the copy a
+  build script uses, cargo built the library twice under one file name, and the second overwrote the first
+  (E0463, E0460, on Windows LNK1104 and LNK1120).
+- Profiles count as much as features: the copy of a shared library a build script or proc-macro links must
+  have the settings of the editor's copy, so `[profile.dev.build-override]` and
+  `[profile.release.build-override]` follow their profiles. Check a build shape for libraries built twice
+  with `RUSTC_BOOTSTRAP=1 cargo build ... -Z unstable-options --unit-graph`. An environment override does the
+  same: `CARGO_PROFILE_DEV_DEBUG` (CI sets it) needs `CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG` and
+  `CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG` with it.
+- So test features ship. A feature of a crate inside the libraries must only add code. WGPUI's
+  `test-support` once replaced `block` (it panicked without a test dispatcher), reported 4 CPUs and tracked
+  every entity handle; it now changes behaviour only once a test dispatcher exists (`test_mode`). Keep it so,
+  and do not enable a registry crate's feature that swaps behaviour (`gpui_util/test-support` fakes the home
+  directory).
 - The generator got three things wrong before it was right, and each was invisible until a different build method
   was compared:
   1. It decided "inside the libraries" from a libraries-only graph. A feature a pinned crate has only in the union

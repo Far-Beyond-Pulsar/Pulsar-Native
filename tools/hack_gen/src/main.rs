@@ -4,12 +4,13 @@
 //! with other features as another crate. So a build of the editor alone and a build of the editor with
 //! every plugin yield different shared libraries, and a library released from one cannot serve the
 //! other. `pulsar_workspace_hack` depends on every crate inside the shared libraries with the union of
-//! the features the editor and every plugin ask of it; the editor, and any build of a plugin that adds
+//! every feature anything in the workspace asks of it; the editor, and any build of a plugin that adds
 //! `-p pulsar_workspace_hack`, then get the same crates whatever else is in the build.
 //!
-//! The union is read from cargo's own resolver (`cargo tree --target all`), for the build
-//! `tools/plugin_builder` does (the editor, every plugin root with its `dll` feature, and the shared
-//! libraries) and for the editor with every plugin linked (`pulsar_engine/link-plugins`).
+//! The union is read from cargo's own resolver (`cargo tree`), per platform, for the whole workspace with
+//! dev dependencies: the editor, every plugin (as a library and linked), the tools, the examples and the
+//! tests. A feature only a test asks for therefore ships too, so a feature of a crate inside the libraries
+//! must only add code: what behaves differently in a test has to be switched on by the test.
 //! Run `cargo run -p hack_gen` after a dependency or feature change; CI runs it with
 //! `--check`.
 
@@ -31,6 +32,9 @@ const SHARED_LIBRARIES: &[&str] = &[
     "scenedb_api",
     "helio_dylib",
 ];
+
+/// What the SceneDB implementation library is built with by the tests and the examples.
+const IMPL_FEATURES: &[&str] = &["scenedb_impl/gpu", "scenedb_impl/telemetry"];
 
 /// Plugins the editor links rather than loads: no library, no `dll` feature.
 const LINKED_ROOTS: &[&str] = &["render_bps_plugin"];
@@ -127,7 +131,7 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
             "--target",
             target,
             "-e",
-            "normal,build",
+            "normal,build,dev",
             "--prefix",
             "none",
         ])
@@ -275,8 +279,9 @@ fn generate(root: &Path) -> Result<String> {
     let roots = plugin_roots(root)?;
     let libraries: Vec<String> = SHARED_LIBRARIES.iter().map(|p| p.to_string()).collect();
 
-    // The build every consumer is part of: the libraries, the editor and every plugin, in one resolve, so the
-    // features are the union of what any of them asks for. What is *inside the libraries* is every crate under
+    // The libraries are shared by every build, so they are built with every feature anything asks of them: the
+    // whole workspace in one resolve (the editor, every plugin, the tools, the examples and the tests, dev
+    // dependencies included). What is *inside the libraries* is every crate under
     // `sdk_roots` (which depends on all six) in the workspace's resolve for the platform, not in a libraries-only
     // graph: a feature a pinned crate has only in the union (`glam`'s `approx`) makes dependencies reachable that a
     // libraries-only graph lacks, and left out they were never pinned, so a plugin enabling one more feature of
@@ -290,20 +295,13 @@ fn generate(root: &Path) -> Result<String> {
         .map(String::as_str)
         .chain(["sdk_roots", "pulsar_workspace_hack"])
         .collect();
-    let mut union_args: Vec<String> = vec![
-        "-p".into(),
-        "sdk_roots".into(),
-        "-p".into(),
-        "pulsar_engine".into(),
-    ];
-    for root_crate in &roots {
-        union_args.extend(["-p".into(), root_crate.clone()]);
-    }
+    let mut union_args: Vec<String> = vec!["--workspace".into()];
     let mut features: Vec<String> = roots.iter().map(|r| format!("{r}/dll")).collect();
     // The editor that links every plugin (`--features link-plugins`) is a consumer too: its roots are built
     // without `dll`, so a feature of a crate inside the libraries that only that build asks for must be pinned
     // as well, or the libraries of the two builds (and every plugin library) would differ.
     features.push("pulsar_engine/link-plugins".to_owned());
+    features.extend(IMPL_FEATURES.iter().map(|f| f.to_string()));
     union_args.extend(["--features".into(), features.join(",")]);
 
     // Per platform: what the build of that platform pulls from inside the libraries, with its features.
