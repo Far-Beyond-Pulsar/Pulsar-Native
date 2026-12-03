@@ -352,12 +352,13 @@ impl Headset {
         let ray = ray?;
         let viewport = self.viewport.as_ref()?;
         let hit = match viewport.gpu.try_lock() {
-            Ok(gpu) => self
-                .hover
-                .under(Some((ray.origin, ray.direction)), |(origin, direction)| {
-                    gpu.editor_ray_hit(origin, direction.as_vec3())
-                        .map(|hit| hit.to_array())
-                }),
+            Ok(gpu) => {
+                self.hover
+                    .under(Some((ray.origin, ray.direction)), |(origin, direction)| {
+                        gpu.editor_ray_hit(origin, direction.as_vec3())
+                            .map(|hit| hit.to_array())
+                    })
+            }
             Err(_) => self.hover.latest(),
         };
         hit.map(|hit| (DVec3::from_array(hit) - ray.origin).dot(ray.direction))

@@ -153,7 +153,12 @@ pub struct GridSettings {
 
 impl Default for GridSettings {
     fn default() -> Self {
-        Self { x: 0, y: 0, w: 16, h: 16 }
+        Self {
+            x: 0,
+            y: 0,
+            w: 16,
+            h: 16,
+        }
     }
 }
 
@@ -235,7 +240,9 @@ impl Sprite {
 
     pub fn remove_layer(&mut self, i: usize) -> Result<()> {
         if self.layers.len() <= 1 {
-            return Err(SpriteError::Invalid("a sprite keeps at least one layer".into()));
+            return Err(SpriteError::Invalid(
+                "a sprite keeps at least one layer".into(),
+            ));
         }
         self.layers.remove(i);
         Ok(())
@@ -310,7 +317,9 @@ impl Sprite {
 
     pub fn remove_frame(&mut self, i: usize) -> Result<()> {
         if self.frames.len() <= 1 {
-            return Err(SpriteError::Invalid("a sprite keeps at least one frame".into()));
+            return Err(SpriteError::Invalid(
+                "a sprite keeps at least one frame".into(),
+            ));
         }
         self.frames.remove(i);
         for l in &mut self.layers {
@@ -353,7 +362,13 @@ impl Sprite {
 
     pub fn add_tag(&mut self, from: usize, to: usize) -> usize {
         let n = self.tags.len();
-        let hue = [[239, 83, 80], [102, 187, 106], [66, 165, 245], [255, 202, 40], [171, 71, 188]];
+        let hue = [
+            [239, 83, 80],
+            [102, 187, 106],
+            [66, 165, 245],
+            [255, 202, 40],
+            [171, 71, 188],
+        ];
         self.tags.push(Tag {
             name: format!("tag{}", n + 1),
             from: from.min(to),

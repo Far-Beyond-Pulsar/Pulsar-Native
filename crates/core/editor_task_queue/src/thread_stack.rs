@@ -118,7 +118,10 @@ unsafe fn describe(process: ffi::Handle, pc: u64, innermost: bool) -> String {
     let mut text = if SymFromAddr(process, pc, &mut displacement, symbol.as_mut_ptr()) != 0 {
         let name = &symbol[84..];
         let end = name.iter().position(|b| *b == 0).unwrap_or(name.len());
-        format!("{}+{displacement:#x}", String::from_utf8_lossy(&name[..end]))
+        format!(
+            "{}+{displacement:#x}",
+            String::from_utf8_lossy(&name[..end])
+        )
     } else {
         format!("{pc:#x}")
     };
@@ -129,7 +132,8 @@ unsafe fn describe(process: ffi::Handle, pc: u64, innermost: bool) -> String {
     let at = if innermost { pc } else { pc.saturating_sub(1) };
     if SymGetLineFromAddr64(process, at, &mut line_displacement, line.as_mut_ptr()) != 0 {
         let number = u32::from_le_bytes(line[16..20].try_into().expect("4 bytes"));
-        let file = usize::from_le_bytes(line[24..32].try_into().expect("8 bytes")) as *const std::ffi::c_char;
+        let file = usize::from_le_bytes(line[24..32].try_into().expect("8 bytes"))
+            as *const std::ffi::c_char;
         if !file.is_null() {
             let file = std::ffi::CStr::from_ptr(file).to_string_lossy();
             text.push_str(&format!(" @ {file}:{number}"));

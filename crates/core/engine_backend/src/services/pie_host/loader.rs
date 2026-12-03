@@ -90,14 +90,18 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
     // SAFETY: the symbol is the library's parking lot entry point, and the
     // host keeps the library loaded while its code can run.
     if !unsafe { parking_lot_core::share_with(parking) } {
-        return Err(format!("The game library refused the editor's parking lot. {REBUILD}"));
+        return Err(format!(
+            "The game library refused the editor's parking lot. {REBUILD}"
+        ));
     }
     let helio: helio_core::runtime::AttachFn =
         required(lib, helio_core::runtime::ATTACH_SYMBOL.as_bytes())
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: as above, the library's Helio entry point.
     if !unsafe { helio_core::runtime::share_with(helio) } {
-        return Err(format!("The game library refused the editor's renderer runtime. {REBUILD}"));
+        return Err(format!(
+            "The game library refused the editor's renderer runtime. {REBUILD}"
+        ));
     }
     Ok(())
 }

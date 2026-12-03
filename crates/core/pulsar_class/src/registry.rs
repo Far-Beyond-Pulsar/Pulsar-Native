@@ -448,7 +448,11 @@ impl ClassRegistry {
         let comparable = |path: &Path| {
             let text = path.to_string_lossy().replace('\\', "/");
             let text = text.trim_matches('/').to_owned();
-            if cfg!(windows) { text.to_ascii_lowercase() } else { text }
+            if cfg!(windows) {
+                text.to_ascii_lowercase()
+            } else {
+                text
+            }
         };
         let asset = Path::new(asset);
         let folders = [asset.parent(), Some(asset)];

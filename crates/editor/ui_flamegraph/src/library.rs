@@ -3,6 +3,9 @@
 //! earlier SQLite recordings (`.db`) still open, converted into a cached
 //! `.pprec` beside them.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

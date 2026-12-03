@@ -61,7 +61,7 @@ jobs:
             pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
             libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev cmake
+            clang libclang-dev cmake lld
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -82,26 +82,9 @@ jobs:
           ]
           EOF
 
-      # The released binaries of the tool: nothing is compiled here.
-      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
-        if: matrix.builder != 'cross'
-
-      # The crates inside the shared libraries, already compiled by the libraries' release (see
-      # library-release.yml). Without one the build compiles them.
-      - name: Fetch the shared libraries' SDK
-        if: matrix.builder != 'cross'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          tag=$(gh release list --repo Far-Beyond-Pulsar/Helio --limit 50 --json tagName --jq '[.[]|select(.tagName|startswith("shared-v"))][0].tagName' || true)
-          if [ -n "$tag" ] && cargo sdk fetch --repo Far-Beyond-Pulsar/Helio --tag "$tag" \
-               --asset "helio_dylib-${{ matrix.platform }}-sdk.tar.gz" --out "$RUNNER_TEMP/sdk"; then
-            echo "SDK_DIR=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
-          else
-            echo "::warning::no shared-library SDK for ${{ matrix.platform }}: building every crate"
-          fi
-
+      # No shared-library SDK: it serves crates compiled from the Helio commit it was released at,
+      # also when the engine's pin has moved on without a version bump, and the build then fails
+      # (or silently links old code). Every crate is compiled from the source being built.
       - name: Build and package
         shell: bash
         env:
@@ -151,7 +134,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler lld
 
       - name: Build
         shell: bash

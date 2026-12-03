@@ -19,7 +19,10 @@ pub enum Edit {
     Pixels(Vec<CelPatch>),
     /// A structural change (layers, frames, canvas size, tags ...): the whole
     /// sprite before and after.
-    Whole { before: Box<Sprite>, after: Box<Sprite> },
+    Whole {
+        before: Box<Sprite>,
+        after: Box<Sprite>,
+    },
 }
 
 fn read_rect(buf: &[u8], w: u32, r: [u32; 4]) -> Vec<u8> {
@@ -41,11 +44,21 @@ fn write_rect(buf: &mut [u8], w: u32, r: [u32; 4], data: &[u8]) {
 
 impl Edit {
     /// The patch between two states of a cel, or `None` when they are equal.
-    pub fn diff_cel(layer: usize, frame: usize, old: &[u8], new: &[u8], w: u32, h: u32) -> Option<CelPatch> {
+    pub fn diff_cel(
+        layer: usize,
+        frame: usize,
+        old: &[u8],
+        new: &[u8],
+        w: u32,
+        h: u32,
+    ) -> Option<CelPatch> {
         let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
         for y in 0..h {
             let row = (y * w * 4) as usize;
-            let (a, b) = (&old[row..row + (w * 4) as usize], &new[row..row + (w * 4) as usize]);
+            let (a, b) = (
+                &old[row..row + (w * 4) as usize],
+                &new[row..row + (w * 4) as usize],
+            );
             if a == b {
                 continue;
             }
@@ -96,7 +109,12 @@ impl Edit {
             Edit::Pixels(ps) => {
                 let w = s.width;
                 for p in ps.iter().rev() {
-                    write_rect(&mut s.cel_mut(p.layer, p.frame).pixels, w, p.rect, &p.before);
+                    write_rect(
+                        &mut s.cel_mut(p.layer, p.frame).pixels,
+                        w,
+                        p.rect,
+                        &p.before,
+                    );
                 }
             }
             Edit::Whole { before, .. } => *s = (**before).clone(),

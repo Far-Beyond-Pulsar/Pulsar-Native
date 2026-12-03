@@ -91,7 +91,8 @@ pub fn ellipse(a: Pt, b: Pt, filled: bool) -> Vec<Pt> {
             if !inside(x, y) {
                 continue;
             }
-            let edge = !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1));
+            let edge =
+                !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1));
             if filled || edge {
                 out.push((x, y));
             }
@@ -121,7 +122,10 @@ pub fn polygon_fill(poly: &[Pt]) -> Vec<Pt> {
         }
         xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         for pair in xs.chunks_exact(2) {
-            let (s, e) = ((pair[0] - 0.5).round() as i32, (pair[1] - 0.5).round() as i32);
+            let (s, e) = (
+                (pair[0] - 0.5).round() as i32,
+                (pair[1] - 0.5).round() as i32,
+            );
             for x in s..=e {
                 out.push((x, y));
             }

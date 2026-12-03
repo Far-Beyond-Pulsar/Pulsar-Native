@@ -112,11 +112,19 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> Result<Request, Response> 
     let mut next_line = |reader: &mut BufReader<&mut TcpStream>, line: &mut String| {
         line.clear();
         match reader.read_line(line) {
-            Ok(0) => Err(Response::text(400, "Bad Request", "the connection closed mid-request")),
+            Ok(0) => Err(Response::text(
+                400,
+                "Bad Request",
+                "the connection closed mid-request",
+            )),
             Ok(n) => {
                 used += n;
                 if used > MAX_HEADERS {
-                    Err(Response::text(431, "Request Header Fields Too Large", "headers too large"))
+                    Err(Response::text(
+                        431,
+                        "Request Header Fields Too Large",
+                        "headers too large",
+                    ))
                 } else {
                     Ok(())
                 }
@@ -127,7 +135,11 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> Result<Request, Response> 
     next_line(&mut reader, &mut line)?;
     let mut parts = line.split_whitespace();
     let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
-        return Err(Response::text(400, "Bad Request", "not an HTTP request line"));
+        return Err(Response::text(
+            400,
+            "Bad Request",
+            "not an HTTP request line",
+        ));
     };
     let (method, path) = (method.to_owned(), path.to_owned());
     let mut headers = Vec::new();
@@ -209,9 +221,8 @@ pub(crate) fn same_secret(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let mut difference = a.len() ^ b.len();
     for index in 0..a.len().max(b.len()) {
-        difference |= usize::from(
-            a.get(index).copied().unwrap_or(0) ^ b.get(index).copied().unwrap_or(0),
-        );
+        difference |=
+            usize::from(a.get(index).copied().unwrap_or(0) ^ b.get(index).copied().unwrap_or(0));
     }
     difference == 0
 }
@@ -219,7 +230,11 @@ pub(crate) fn same_secret(a: &str, b: &str) -> bool {
 fn authorized(request: &Request, token: &str) -> bool {
     request
         .header("authorization")
-        .and_then(|value| value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("bearer ")))
+        .and_then(|value| {
+            value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+        })
         .is_some_and(|given| same_secret(given.trim(), token))
 }
 
@@ -259,7 +274,8 @@ pub(crate) fn respond(request: &Request, policy: &Policy) -> Response {
             Err(_) => Response::text(400, "Bad Request", "the body is not UTF-8"),
         },
         "GET" | "DELETE" => {
-            let mut response = Response::text(405, "Method Not Allowed", "POST JSON-RPC messages to /mcp");
+            let mut response =
+                Response::text(405, "Method Not Allowed", "POST JSON-RPC messages to /mcp");
             response.headers.push(("Allow", "POST".into()));
             response
         }

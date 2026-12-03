@@ -77,8 +77,13 @@ impl RendererFindings {
         budget_ms: Option<f32>,
         health: Option<&(helio::PipelineStatus, Option<String>)>,
     ) {
-        let budget = budget_ms.filter(|ms| *ms > 0.0).unwrap_or(DEFAULT_BUDGET_MS);
-        if let Some(total) = profiler.and_then(|p| p.total_gpu_ms).filter(|ms| ms.is_finite()) {
+        let budget = budget_ms
+            .filter(|ms| *ms > 0.0)
+            .unwrap_or(DEFAULT_BUDGET_MS);
+        if let Some(total) = profiler
+            .and_then(|p| p.total_gpu_ms)
+            .filter(|ms| ms.is_finite())
+        {
             let smoothed = match self.gpu_ms {
                 Some(previous) => previous + (total - previous) * SMOOTHING,
                 None => total,
@@ -103,7 +108,12 @@ impl RendererFindings {
             }
         }
         if let Some((pipeline, shader_error)) = health {
-            if let helio::PipelineStatus::Invalid { id, reason, details } = pipeline {
+            if let helio::PipelineStatus::Invalid {
+                id,
+                reason,
+                details,
+            } = pipeline
+            {
                 findings.push(
                     Finding::new(
                         format!("pipeline:{id}"),
@@ -124,15 +134,20 @@ impl RendererFindings {
                 let mut lines = error.lines();
                 let first = lines.next().unwrap_or_default().trim();
                 findings.push(
-                    Finding::new("shader-edit", Category::Project, Severity::Error, "A shader edit was rejected")
-                        .detail(
-                            std::iter::once(first)
-                                .chain(lines)
-                                .take(24)
-                                .collect::<Vec<_>>()
-                                .join("\n"),
-                        )
-                        .subject("Shaders"),
+                    Finding::new(
+                        "shader-edit",
+                        Category::Project,
+                        Severity::Error,
+                        "A shader edit was rejected",
+                    )
+                    .detail(
+                        std::iter::once(first)
+                            .chain(lines)
+                            .take(24)
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    )
+                    .subject("Shaders"),
                 );
             }
         }
@@ -149,12 +164,15 @@ impl RendererFindings {
         let mut seen = std::collections::BTreeSet::new();
         for finding in current {
             seen.insert(finding.key.clone());
-            let entry = self.warnings.entry(finding.key.clone()).or_insert(Debounced {
-                latest: finding.clone(),
-                present: 0,
-                absent: 0,
-                shown: false,
-            });
+            let entry = self
+                .warnings
+                .entry(finding.key.clone())
+                .or_insert(Debounced {
+                    latest: finding.clone(),
+                    present: 0,
+                    absent: 0,
+                    shown: false,
+                });
             entry.latest = finding;
             entry.present = entry.present.saturating_add(1);
             entry.absent = 0;
@@ -203,9 +221,14 @@ fn warning(line: &str) -> Option<Finding> {
         None => String::new(),
     };
     Some(
-        Finding::new(format!("warning:{key}"), Category::Performance, Severity::Warning, title)
-            .detail(detail)
-            .subject(LABEL),
+        Finding::new(
+            format!("warning:{key}"),
+            Category::Performance,
+            Severity::Warning,
+            title,
+        )
+        .detail(detail)
+        .subject(LABEL),
     )
 }
 
@@ -261,7 +284,10 @@ mod tests {
         let budget = Some(10.0);
         findings.update(Some(&profiler(8.0)), &[], budget, None);
         findings.update(Some(&profiler(30.0)), &[], budget, None);
-        assert!(findings.published.is_empty(), "one slow frame is not reported");
+        assert!(
+            findings.published.is_empty(),
+            "one slow frame is not reported"
+        );
         for _ in 0..30 {
             findings.update(Some(&profiler(13.0)), &[], budget, None);
         }
@@ -269,11 +295,18 @@ mod tests {
         for _ in 0..30 {
             findings.update(Some(&profiler(10.0)), &[], budget, None);
         }
-        assert_eq!(findings.published.len(), 1, "at the budget it stays (hysteresis)");
+        assert_eq!(
+            findings.published.len(),
+            1,
+            "at the budget it stays (hysteresis)"
+        );
         for _ in 0..30 {
             findings.update(Some(&profiler(8.0)), &[], budget, None);
         }
-        assert!(findings.published.is_empty(), "well under the budget it clears");
+        assert!(
+            findings.published.is_empty(),
+            "well under the budget it clears"
+        );
     }
 
     #[test]
@@ -282,7 +315,10 @@ mod tests {
         let line = vec!["WARNING: a tile is crowded. Inspect it.".to_string()];
         findings.update(None, &line, None, None);
         findings.update(None, &[], None, None);
-        assert!(findings.published.is_empty(), "a one-off warning is not listed");
+        assert!(
+            findings.published.is_empty(),
+            "a one-off warning is not listed"
+        );
         for _ in 0..SUSTAINED {
             findings.update(None, &line, None, None);
         }

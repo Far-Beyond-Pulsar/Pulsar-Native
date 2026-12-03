@@ -4,6 +4,9 @@
 //! Opening, converting, finishing and exporting run as editor tasks; the UI
 //! thread only shows their progress.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;

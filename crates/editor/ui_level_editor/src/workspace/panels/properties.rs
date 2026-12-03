@@ -372,11 +372,7 @@ impl Render for PropertiesPanelWrapper {
 }
 
 impl PropertiesPanelWrapper {
-    fn render_content(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // If this count tracks the window's full-draw count under
         // `WGPUI_RENDER_STATS=1`, the panel's cache is missing every frame.
         gpui::render_stats::count("properties panel: render");

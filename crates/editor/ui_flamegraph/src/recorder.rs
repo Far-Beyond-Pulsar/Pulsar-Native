@@ -9,6 +9,9 @@
 //! (a target has one viewer, and the in-process profiler is one queue), so the
 //! state is one slot: whoever started it, the other can see and stop it.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -115,7 +118,11 @@ pub fn begin(
         return Err(format!(
             "a recording of {} is already running (started from {}, {:.0} s ago); stop it first",
             active.label,
-            if active.origin == Origin::Mcp { "MCP" } else { "the Profiler window" },
+            if active.origin == Origin::Mcp {
+                "MCP"
+            } else {
+                "the Profiler window"
+            },
             active.started.elapsed().as_secs_f64()
         ));
     }
@@ -174,7 +181,11 @@ pub fn begin(
 /// [`finish`] the recording `id` if it is still the running one (a timer
 /// that outlived a manual stop must not stop the next recording).
 pub fn finish_if(id: u64) -> Option<Finished> {
-    if ACTIVE.lock().as_ref().is_none_or(|a| a.id != id || a.saving) {
+    if ACTIVE
+        .lock()
+        .as_ref()
+        .is_none_or(|a| a.id != id || a.saving)
+    {
         return None;
     }
     finish().ok()

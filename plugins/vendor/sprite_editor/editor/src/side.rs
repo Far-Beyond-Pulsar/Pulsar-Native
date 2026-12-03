@@ -5,7 +5,6 @@ use crate::{
     panel::SpriteEditor,
     widgets::{bytes, chip, color, column, heading, icon_button, stepper, toggle, Cx},
 };
-use ui::{color_picker::ColorPicker, IconName};
 use gpui::{prelude::FluentBuilder as _, *};
 use sprite_format::{
     document::InkKind,
@@ -14,6 +13,7 @@ use sprite_format::{
     selection::Combine,
     BlendMode, Direction, Palette, SliceKind,
 };
+use ui::{color_picker::ColorPicker, IconName};
 use ui::{h_flex, input::TextInput, v_flex, ActiveTheme as _};
 
 fn cycle<T: std::marker::Copy + PartialEq>(all: &[T], cur: T, delta: isize) -> T {
@@ -29,10 +29,16 @@ impl SpriteEditor {
         let s = self.doc.settings.clone();
         let tool = self.doc.tool;
         // Only the options the active tool reads are shown.
-        let draws = matches!(tool, Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse);
+        let draws = matches!(
+            tool,
+            Tool::Pencil | Tool::Eraser | Tool::Line | Tool::Rect | Tool::Ellipse
+        );
         let shapes = matches!(tool, Tool::Rect | Tool::Ellipse);
         let fills = matches!(tool, Tool::Fill | Tool::Wand);
-        let selects = matches!(tool, Tool::SelectRect | Tool::SelectEllipse | Tool::Lasso | Tool::Wand | Tool::Move);
+        let selects = matches!(
+            tool,
+            Tool::SelectRect | Tool::SelectEllipse | Tool::Lasso | Tool::Wand | Tool::Move
+        );
         let mut c = column().child(heading(tool.label(), cx));
         if draws {
             c = c
@@ -41,53 +47,104 @@ impl SpriteEditor {
                     "Size",
                     s.brush_size.to_string(),
                     cx,
-                    |this, _, cx| this.act(cx, |d| d.settings.brush_size = d.settings.brush_size.saturating_sub(1).max(1)),
-                    |this, _, cx| this.act(cx, |d| d.settings.brush_size = (d.settings.brush_size + 1).min(64)),
+                    |this, _, cx| {
+                        this.act(cx, |d| {
+                            d.settings.brush_size = d.settings.brush_size.saturating_sub(1).max(1)
+                        })
+                    },
+                    |this, _, cx| {
+                        this.act(cx, |d| {
+                            d.settings.brush_size = (d.settings.brush_size + 1).min(64)
+                        })
+                    },
                 ))
                 .child(
                     h_flex()
                         .gap_1()
-                        .child(chip("shape-round", "Round", s.shape == BrushShape::Round, cx, |this, _, cx| {
-                            this.act(cx, |d| d.settings.shape = BrushShape::Round)
-                        }))
-                        .child(chip("shape-square", "Square", s.shape == BrushShape::Square, cx, |this, _, cx| {
-                            this.act(cx, |d| d.settings.shape = BrushShape::Square)
-                        })),
+                        .child(chip(
+                            "shape-round",
+                            "Round",
+                            s.shape == BrushShape::Round,
+                            cx,
+                            |this, _, cx| this.act(cx, |d| d.settings.shape = BrushShape::Round),
+                        ))
+                        .child(chip(
+                            "shape-square",
+                            "Square",
+                            s.shape == BrushShape::Square,
+                            cx,
+                            |this, _, cx| this.act(cx, |d| d.settings.shape = BrushShape::Square),
+                        )),
                 )
                 .child(heading("Ink", cx))
                 .child(h_flex().gap_1().flex_wrap().children(InkKind::ALL.map(|k| {
-                    chip(format!("ink-{k:?}"), k.label(), s.ink == k, cx, move |this, _, cx| {
-                        this.act(cx, |d| d.settings.ink = k)
-                    })
-                })))
-                .when(matches!(s.ink, InkKind::Lighten | InkKind::Darken | InkKind::Dither), |c| {
-                    c.child(stepper(
-                        "amount",
-                        "Amount",
-                        format!("{:.0}%", s.amount * 100.0),
+                    chip(
+                        format!("ink-{k:?}"),
+                        k.label(),
+                        s.ink == k,
                         cx,
-                        |this, _, cx| this.act(cx, |d| d.settings.amount = (d.settings.amount - 0.1).max(0.1)),
-                        |this, _, cx| this.act(cx, |d| d.settings.amount = (d.settings.amount + 0.1).min(1.0)),
-                    ))
-                })
+                        move |this, _, cx| this.act(cx, |d| d.settings.ink = k),
+                    )
+                })))
+                .when(
+                    matches!(s.ink, InkKind::Lighten | InkKind::Darken | InkKind::Dither),
+                    |c| {
+                        c.child(stepper(
+                            "amount",
+                            "Amount",
+                            format!("{:.0}%", s.amount * 100.0),
+                            cx,
+                            |this, _, cx| {
+                                this.act(cx, |d| {
+                                    d.settings.amount = (d.settings.amount - 0.1).max(0.1)
+                                })
+                            },
+                            |this, _, cx| {
+                                this.act(cx, |d| {
+                                    d.settings.amount = (d.settings.amount + 0.1).min(1.0)
+                                })
+                            },
+                        ))
+                    },
+                )
                 .child(heading("Drawing", cx))
-                .child(toggle("pp", "Pixel perfect", s.pixel_perfect, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.pixel_perfect = v)
-                }))
-                .child(toggle("mx", "Mirror horizontally", s.mirror_x, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.mirror_x = v)
-                }))
-                .child(toggle("my", "Mirror vertically", s.mirror_y, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.mirror_y = v)
-                }))
-                .child(toggle("tiled", "Draw tiled (wrap edges)", s.tiled, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.tiled = v)
-                }));
+                .child(toggle(
+                    "pp",
+                    "Pixel perfect",
+                    s.pixel_perfect,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.pixel_perfect = v),
+                ))
+                .child(toggle(
+                    "mx",
+                    "Mirror horizontally",
+                    s.mirror_x,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.mirror_x = v),
+                ))
+                .child(toggle(
+                    "my",
+                    "Mirror vertically",
+                    s.mirror_y,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.mirror_y = v),
+                ))
+                .child(toggle(
+                    "tiled",
+                    "Draw tiled (wrap edges)",
+                    s.tiled,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.tiled = v),
+                ));
         }
         if shapes {
-            c = c.child(toggle("filled", "Filled shapes", s.shape_filled, cx, |this, v, _, cx| {
-                this.act(cx, |d| d.settings.shape_filled = v)
-            }));
+            c = c.child(toggle(
+                "filled",
+                "Filled shapes",
+                s.shape_filled,
+                cx,
+                |this, v, _, cx| this.act(cx, |d| d.settings.shape_filled = v),
+            ));
         }
         if fills {
             c = c
@@ -97,47 +154,85 @@ impl SpriteEditor {
                     "Tolerance",
                     s.tolerance.to_string(),
                     cx,
-                    |this, _, cx| this.act(cx, |d| d.settings.tolerance = d.settings.tolerance.saturating_sub(8)),
-                    |this, _, cx| this.act(cx, |d| d.settings.tolerance = d.settings.tolerance.saturating_add(8)),
+                    |this, _, cx| {
+                        this.act(cx, |d| {
+                            d.settings.tolerance = d.settings.tolerance.saturating_sub(8)
+                        })
+                    },
+                    |this, _, cx| {
+                        this.act(cx, |d| {
+                            d.settings.tolerance = d.settings.tolerance.saturating_add(8)
+                        })
+                    },
                 ))
-                .child(toggle("contig", "Contiguous", s.contiguous, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.contiguous = v)
-                }))
-                .child(toggle("allsample", "Sample all layers", s.sample_all_layers, cx, |this, v, _, cx| {
-                    this.act(cx, |d| d.settings.sample_all_layers = v)
-                }));
+                .child(toggle(
+                    "contig",
+                    "Contiguous",
+                    s.contiguous,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.contiguous = v),
+                ))
+                .child(toggle(
+                    "allsample",
+                    "Sample all layers",
+                    s.sample_all_layers,
+                    cx,
+                    |this, v, _, cx| this.act(cx, |d| d.settings.sample_all_layers = v),
+                ));
         }
         if tool == Tool::Eyedropper {
-            c = c.child(toggle("allsample", "Sample all layers", s.sample_all_layers, cx, |this, v, _, cx| {
-                this.act(cx, |d| d.settings.sample_all_layers = v)
-            }));
+            c = c.child(toggle(
+                "allsample",
+                "Sample all layers",
+                s.sample_all_layers,
+                cx,
+                |this, v, _, cx| this.act(cx, |d| d.settings.sample_all_layers = v),
+            ));
         }
         if selects {
             c = c
                 .child(heading("Selection", cx))
-                .child(h_flex().gap_1().flex_wrap().children(
-                    [
-                        ("Replace", Combine::Replace),
-                        ("Add", Combine::Add),
-                        ("Subtract", Combine::Subtract),
-                        ("Intersect", Combine::Intersect),
-                    ]
-                    .map(|(l, m)| {
-                        chip(format!("sel-{l}"), l, s.select_mode == m, cx, move |this, _, cx| {
-                            this.act(cx, |d| d.settings.select_mode = m)
-                        })
-                    }),
-                ))
+                .child(
+                    h_flex().gap_1().flex_wrap().children(
+                        [
+                            ("Replace", Combine::Replace),
+                            ("Add", Combine::Add),
+                            ("Subtract", Combine::Subtract),
+                            ("Intersect", Combine::Intersect),
+                        ]
+                        .map(|(l, m)| {
+                            chip(
+                                format!("sel-{l}"),
+                                l,
+                                s.select_mode == m,
+                                cx,
+                                move |this, _, cx| this.act(cx, |d| d.settings.select_mode = m),
+                            )
+                        }),
+                    ),
+                )
                 .child(
                     h_flex()
                         .gap_1()
                         .flex_wrap()
-                        .child(chip("sel-all", "All", false, cx, |this, _, cx| this.act(cx, |d| d.select_all())))
-                        .child(chip("sel-none", "None", false, cx, |this, _, cx| this.act(cx, |d| d.deselect())))
-                        .child(chip("sel-inv", "Invert", false, cx, |this, _, cx| this.act(cx, |d| d.invert_selection())))
-                        .child(chip("sel-grow", "Grow", false, cx, |this, _, cx| this.act(cx, |d| d.grow_selection(1))))
-                        .child(chip("sel-shrink", "Shrink", false, cx, |this, _, cx| this.act(cx, |d| d.grow_selection(-1))))
-                        .child(chip("sel-fill", "Fill", false, cx, |this, _, cx| this.act(cx, |d| d.fill_selection()))),
+                        .child(chip("sel-all", "All", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.select_all())
+                        }))
+                        .child(chip("sel-none", "None", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.deselect())
+                        }))
+                        .child(chip("sel-inv", "Invert", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.invert_selection())
+                        }))
+                        .child(chip("sel-grow", "Grow", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.grow_selection(1))
+                        }))
+                        .child(chip("sel-shrink", "Shrink", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.grow_selection(-1))
+                        }))
+                        .child(chip("sel-fill", "Fill", false, cx, |this, _, cx| {
+                            this.act(cx, |d| d.fill_selection())
+                        })),
                 );
         }
         if !(draws || fills || selects || tool == Tool::Eyedropper) {
@@ -179,52 +274,87 @@ impl SpriteEditor {
                 h_flex()
                     .gap_1()
                     .flex_wrap()
-                    .child(chip("pal-add", "Add foreground", false, cx, |this, _, cx| {
-                        let c = this.doc.fg;
-                        this.act(cx, |d| {
-                            d.structural("Add color", |s| {
-                                s.palette.add(c);
-                                Ok(())
-                            });
-                        });
-                    }))
-                    .child(chip("pal-extract", "From sprite", false, cx, |this, _, cx| {
-                        this.act(cx, |d| {
-                            let px = sprite_format::flatten(&d.sprite, d.frame);
-                            let p = Palette::extract(&px, 64);
-                            d.structural("Palette from sprite", |s| {
-                                s.palette = p;
-                                Ok(())
-                            });
-                        });
-                    }))
-                    .child(chip("pal-ramp", "Ramp fg to bg", false, cx, |this, _, cx| {
-                        let (a, b) = (this.doc.fg, this.doc.bg);
-                        this.act(cx, |d| {
-                            d.structural("Color ramp", |s| {
-                                for c in Palette::ramp(a, if b[3] == 0 { [255, 255, 255, 255] } else { b }, 8) {
+                    .child(chip(
+                        "pal-add",
+                        "Add foreground",
+                        false,
+                        cx,
+                        |this, _, cx| {
+                            let c = this.doc.fg;
+                            this.act(cx, |d| {
+                                d.structural("Add color", |s| {
                                     s.palette.add(c);
-                                }
-                                Ok(())
+                                    Ok(())
+                                });
                             });
-                        });
-                    }))
+                        },
+                    ))
+                    .child(chip(
+                        "pal-extract",
+                        "From sprite",
+                        false,
+                        cx,
+                        |this, _, cx| {
+                            this.act(cx, |d| {
+                                let px = sprite_format::flatten(&d.sprite, d.frame);
+                                let p = Palette::extract(&px, 64);
+                                d.structural("Palette from sprite", |s| {
+                                    s.palette = p;
+                                    Ok(())
+                                });
+                            });
+                        },
+                    ))
+                    .child(chip(
+                        "pal-ramp",
+                        "Ramp fg to bg",
+                        false,
+                        cx,
+                        |this, _, cx| {
+                            let (a, b) = (this.doc.fg, this.doc.bg);
+                            this.act(cx, |d| {
+                                d.structural("Color ramp", |s| {
+                                    for c in Palette::ramp(
+                                        a,
+                                        if b[3] == 0 { [255, 255, 255, 255] } else { b },
+                                        8,
+                                    ) {
+                                        s.palette.add(c);
+                                    }
+                                    Ok(())
+                                });
+                            });
+                        },
+                    ))
                     .child(chip("pal-swap", "Swap", false, cx, |this, w, cx| {
                         this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg))
                     })),
             )
             .child(heading("Presets", cx))
-            .child(h_flex().gap_1().flex_wrap().children(Palette::presets().into_iter().enumerate().map(|(i, (name, pal))| {
-                chip(format!("preset-{i}"), name, false, cx, move |this, _, cx| {
-                    let pal = pal.clone();
-                    this.act(cx, |d| {
-                        d.structural("Load palette", |s| {
-                            s.palette = pal;
-                            Ok(())
-                        });
-                    });
-                })
-            })))
+            .child(
+                h_flex().gap_1().flex_wrap().children(
+                    Palette::presets()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (name, pal))| {
+                            chip(
+                                format!("preset-{i}"),
+                                name,
+                                false,
+                                cx,
+                                move |this, _, cx| {
+                                    let pal = pal.clone();
+                                    this.act(cx, |d| {
+                                        d.structural("Load palette", |s| {
+                                            s.palette = pal;
+                                            Ok(())
+                                        });
+                                    });
+                                },
+                            )
+                        }),
+                ),
+            )
             .child(heading("Replace color", cx))
             .child(
                 h_flex()
@@ -233,30 +363,48 @@ impl SpriteEditor {
                     .child(div().size(px(18.0)).bg(color(self.doc.fg)).border_1())
                     .child(div().text_xs().child("to"))
                     .child(div().size(px(18.0)).bg(color(self.doc.bg)).border_1())
-                    .child(chip("replace", "Replace in layer", false, cx, |this, _, cx| {
-                        let (a, b) = (this.doc.fg, this.doc.bg);
-                        this.act(cx, |d| d.replace_color(a, b));
-                    })),
+                    .child(chip(
+                        "replace",
+                        "Replace in layer",
+                        false,
+                        cx,
+                        |this, _, cx| {
+                            let (a, b) = (this.doc.fg, this.doc.bg);
+                            this.act(cx, |d| d.replace_color(a, b));
+                        },
+                    )),
             )
             .child(heading("Adjust layer colors", cx))
-            .child(h_flex().gap_1().flex_wrap().children(
-                [
-                    ("Invert", Adjust::Invert),
-                    ("Grayscale", Adjust::Grayscale),
-                    ("Hue +30", Adjust::Hue(30.0)),
-                    ("Hue -30", Adjust::Hue(-30.0)),
-                    ("Saturate", Adjust::Saturation(1.25)),
-                    ("Desaturate", Adjust::Saturation(0.8)),
-                    ("Brighter", Adjust::Brightness(0.08)),
-                    ("Darker", Adjust::Brightness(-0.08)),
-                    ("Contrast +", Adjust::Contrast(1.2)),
-                    ("Contrast -", Adjust::Contrast(0.85)),
-                    ("Posterize 4", Adjust::Posterize(4)),
-                    ("Hard alpha", Adjust::AlphaThreshold(128)),
-                ]
-                .map(|(l, a)| chip(format!("adj-{l}"), l, false, cx, move |this, _, cx| this.act(cx, |d| d.adjust_cel(a)))),
+            .child(
+                h_flex().gap_1().flex_wrap().children(
+                    [
+                        ("Invert", Adjust::Invert),
+                        ("Grayscale", Adjust::Grayscale),
+                        ("Hue +30", Adjust::Hue(30.0)),
+                        ("Hue -30", Adjust::Hue(-30.0)),
+                        ("Saturate", Adjust::Saturation(1.25)),
+                        ("Desaturate", Adjust::Saturation(0.8)),
+                        ("Brighter", Adjust::Brightness(0.08)),
+                        ("Darker", Adjust::Brightness(-0.08)),
+                        ("Contrast +", Adjust::Contrast(1.2)),
+                        ("Contrast -", Adjust::Contrast(0.85)),
+                        ("Posterize 4", Adjust::Posterize(4)),
+                        ("Hard alpha", Adjust::AlphaThreshold(128)),
+                    ]
+                    .map(|(l, a)| {
+                        chip(format!("adj-{l}"), l, false, cx, move |this, _, cx| {
+                            this.act(cx, |d| d.adjust_cel(a))
+                        })
+                    }),
+                ),
+            )
+            .child(chip(
+                "outline",
+                "Outline with foreground",
+                false,
+                cx,
+                |this, _, cx| this.act(cx, |d| d.outline_cel()),
             ))
-            .child(chip("outline", "Outline with foreground", false, cx, |this, _, cx| this.act(cx, |d| d.outline_cel())))
     }
 
     // ── layers ──────────────────────────────────────────────────────────────
@@ -287,7 +435,11 @@ impl SpriteEditor {
                     .items_center()
                     .child(icon_button(
                         ("layer-eye", i),
-                        if layer.visible { IconName::Eye } else { IconName::EyeOff },
+                        if layer.visible {
+                            IconName::Eye
+                        } else {
+                            IconName::EyeOff
+                        },
                         "Show / hide",
                         false,
                         cx,
@@ -331,10 +483,18 @@ impl SpriteEditor {
                 h_flex()
                     .gap_1()
                     .flex_wrap()
-                    .child(chip("l-new", "New", false, cx, |this, w, cx| this.new_layer(w, cx)))
-                    .child(chip("l-dup", "Duplicate", false, cx, |this, w, cx| this.duplicate_layer(w, cx)))
-                    .child(chip("l-del", "Delete", false, cx, |this, w, cx| this.delete_layer(w, cx)))
-                    .child(chip("l-merge", "Merge down", false, cx, |this, w, cx| this.merge_down(w, cx)))
+                    .child(chip("l-new", "New", false, cx, |this, w, cx| {
+                        this.new_layer(w, cx)
+                    }))
+                    .child(chip("l-dup", "Duplicate", false, cx, |this, w, cx| {
+                        this.duplicate_layer(w, cx)
+                    }))
+                    .child(chip("l-del", "Delete", false, cx, |this, w, cx| {
+                        this.delete_layer(w, cx)
+                    }))
+                    .child(chip("l-merge", "Merge down", false, cx, |this, w, cx| {
+                        this.merge_down(w, cx)
+                    }))
                     .child(chip("l-up", "Raise", false, cx, |this, w, cx| {
                         let at = this.doc.layer;
                         this.act_w(w, cx, |d| {
@@ -406,14 +566,20 @@ impl SpriteEditor {
                     })
                 },
             ))
-            .child(toggle("reference", "Reference layer (not exported)", l.reference, cx, move |this, v, w, cx| {
-                this.act_w(w, cx, |d| {
-                    d.structural("Reference layer", |s| {
-                        s.layers[cur].reference = v;
-                        Ok(())
-                    });
-                })
-            }))
+            .child(toggle(
+                "reference",
+                "Reference layer (not exported)",
+                l.reference,
+                cx,
+                move |this, v, w, cx| {
+                    this.act_w(w, cx, |d| {
+                        d.structural("Reference layer", |s| {
+                            s.layers[cur].reference = v;
+                            Ok(())
+                        });
+                    })
+                },
+            ))
     }
 
     // ── tags ────────────────────────────────────────────────────────────────
@@ -436,17 +602,30 @@ impl SpriteEditor {
                     .cursor_pointer()
                     .when(sel == Some(i), |d| d.bg(theme.accent.opacity(0.18)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
-                        this.sel_tag = if this.sel_tag == Some(i) { None } else { Some(i) };
+                        this.sel_tag = if this.sel_tag == Some(i) {
+                            None
+                        } else {
+                            Some(i)
+                        };
                         this.sync_inputs(w, cx);
                         cx.notify();
                     }))
-                    .child(div().size(px(10.0)).bg(color([t.color[0], t.color[1], t.color[2], 255])))
+                    .child(
+                        div()
+                            .size(px(10.0))
+                            .bg(color([t.color[0], t.color[1], t.color[2], 255])),
+                    )
                     .child(div().flex_1().text_sm().child(t.name.clone()))
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme.foreground.opacity(0.6))
-                            .child(format!("{}-{}  {}", t.from + 1, t.to + 1, t.direction.label())),
+                            .child(format!(
+                                "{}-{}  {}",
+                                t.from + 1,
+                                t.to + 1,
+                                t.direction.label()
+                            )),
                     ),
             );
         }
@@ -527,14 +706,22 @@ impl SpriteEditor {
                 .child(stepper(
                     "tag-rep",
                     "Repeat",
-                    if t.repeat == 0 { "forever".to_owned() } else { t.repeat.to_string() },
+                    if t.repeat == 0 {
+                        "forever".to_owned()
+                    } else {
+                        t.repeat.to_string()
+                    },
                     cx,
                     edit(|t, _| t.repeat = t.repeat.saturating_sub(1)),
                     edit(|t, _| t.repeat = (t.repeat + 1).min(99)),
                 ));
         }
-        c.child(heading("Frame timing", cx))
-            .child(chip("dur-all", "Set every frame to this frame's duration", false, cx, |this, w, cx| {
+        c.child(heading("Frame timing", cx)).child(chip(
+            "dur-all",
+            "Set every frame to this frame's duration",
+            false,
+            cx,
+            |this, w, cx| {
                 let ms = this.doc.sprite.frames[this.doc.frame].duration_ms;
                 this.act_w(w, cx, |d| {
                     d.structural("Frame durations", |s| {
@@ -544,7 +731,8 @@ impl SpriteEditor {
                         Ok(())
                     });
                 });
-            }))
+            },
+        ))
     }
 
     // ── slices ──────────────────────────────────────────────────────────────
@@ -574,7 +762,12 @@ impl SpriteEditor {
                         div()
                             .text_xs()
                             .text_color(theme.foreground.opacity(0.6))
-                            .child(format!("{}  {}x{}", sl.kind.label(), sl.rect[2], sl.rect[3])),
+                            .child(format!(
+                                "{}  {}x{}",
+                                sl.kind.label(),
+                                sl.rect[2],
+                                sl.rect[3]
+                            )),
                     ),
             );
         }
@@ -638,8 +831,22 @@ impl SpriteEditor {
                     edit(|s| s.kind = cycle(&SliceKind::ALL, s.kind, -1)),
                     edit(|s| s.kind = cycle(&SliceKind::ALL, s.kind, 1)),
                 ))
-                .child(stepper("sl-x", "X", sl.rect[0].to_string(), cx, edit(|s| s.rect[0] -= 1), edit(|s| s.rect[0] += 1)))
-                .child(stepper("sl-y", "Y", sl.rect[1].to_string(), cx, edit(|s| s.rect[1] -= 1), edit(|s| s.rect[1] += 1)))
+                .child(stepper(
+                    "sl-x",
+                    "X",
+                    sl.rect[0].to_string(),
+                    cx,
+                    edit(|s| s.rect[0] -= 1),
+                    edit(|s| s.rect[0] += 1),
+                ))
+                .child(stepper(
+                    "sl-y",
+                    "Y",
+                    sl.rect[1].to_string(),
+                    cx,
+                    edit(|s| s.rect[1] -= 1),
+                    edit(|s| s.rect[1] += 1),
+                ))
                 .child(stepper(
                     "sl-w",
                     "Width",
@@ -656,23 +863,31 @@ impl SpriteEditor {
                     edit(|s| s.rect[3] = (s.rect[3] - 1).max(1)),
                     edit(|s| s.rect[3] += 1),
                 ))
-                .child(toggle("sl-nine", "Nine-slice borders", sl.nine.is_some(), cx, move |this, v, w, cx| {
-                    this.act_w(w, cx, |d| {
-                        d.structural("Nine-slice", |s| {
-                            if let Some(sl) = s.slices.get_mut(i) {
-                                sl.nine = v.then_some([1, 1, 1, 1]);
-                            }
-                            Ok(())
-                        });
-                    })
-                }));
+                .child(toggle(
+                    "sl-nine",
+                    "Nine-slice borders",
+                    sl.nine.is_some(),
+                    cx,
+                    move |this, v, w, cx| {
+                        this.act_w(w, cx, |d| {
+                            d.structural("Nine-slice", |s| {
+                                if let Some(sl) = s.slices.get_mut(i) {
+                                    sl.nine = v.then_some([1, 1, 1, 1]);
+                                }
+                                Ok(())
+                            });
+                        })
+                    },
+                ));
             if let Some(n) = sl.nine {
                 for (k, name) in ["Left", "Top", "Right", "Bottom"].into_iter().enumerate() {
                     let step = move |delta: i32| {
                         move |this: &mut SpriteEditor, w: &mut Window, cx: &mut Cx| {
                             this.act_w(w, cx, |d| {
                                 d.structural("Nine-slice border", |s| {
-                                    if let Some(Some(nine)) = s.slices.get_mut(i).map(|sl| sl.nine.as_mut()) {
+                                    if let Some(Some(nine)) =
+                                        s.slices.get_mut(i).map(|sl| sl.nine.as_mut())
+                                    {
                                         nine[k] = (nine[k] + delta).max(0);
                                     }
                                     Ok(())
@@ -680,7 +895,14 @@ impl SpriteEditor {
                             })
                         }
                     };
-                    c = c.child(stepper(&format!("nine-{k}"), name, n[k].to_string(), cx, step(-1), step(1)));
+                    c = c.child(stepper(
+                        &format!("nine-{k}"),
+                        name,
+                        n[k].to_string(),
+                        cx,
+                        step(-1),
+                        step(1),
+                    ));
                 }
             }
         }
@@ -705,12 +927,19 @@ impl SpriteEditor {
         ];
         let mut anchor_grid = v_flex().gap(px(2.0));
         for row in anchors.chunks(3) {
-            anchor_grid = anchor_grid.child(h_flex().gap(px(2.0)).children(row.iter().copied().map(|a| {
-                chip(format!("anchor-{a:?}"), if a == anchor { "o" } else { "." }, a == anchor, cx, move |this, _, cx| {
-                    this.anchor = a;
-                    cx.notify();
-                })
-            })));
+            anchor_grid =
+                anchor_grid.child(h_flex().gap(px(2.0)).children(row.iter().copied().map(|a| {
+                    chip(
+                        format!("anchor-{a:?}"),
+                        if a == anchor { "o" } else { "." },
+                        a == anchor,
+                        cx,
+                        move |this, _, cx| {
+                            this.anchor = a;
+                            cx.notify();
+                        },
+                    )
+                })));
         }
         column()
             .child(heading("Canvas size", cx))
@@ -866,7 +1095,9 @@ impl SpriteEditor {
             (self.doc.sprite.height * mul / div).max(1),
         );
         self.act_w(w, cx, |d| {
-            d.structural("Scale sprite", |s| sprite_format::edit::scale_sprite(s, nw, nh));
+            d.structural("Scale sprite", |s| {
+                sprite_format::edit::scale_sprite(s, nw, nh)
+            });
         });
         self.refit();
     }

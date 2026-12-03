@@ -189,11 +189,7 @@ impl Panel for LevelEditorPanel {
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("Untitled"),
-                    if state.unsaved {
-                        " *"
-                    } else {
-                        ""
-                    }
+                    if state.unsaved { " *" } else { "" }
                 )
             } else {
                 "Level Editor".to_string()

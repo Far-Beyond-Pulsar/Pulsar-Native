@@ -149,9 +149,17 @@ fn a_late_claim_upgrades_the_loaded_texture_and_a_released_one_shrinks_it() {
     // the last owner lets go, then the size falls back.
     claim_texture_group(8, &source, TextureUse::Data, "tests_resize_unlimited");
     release_texture_claim(7, &source, "tests_resize_unlimited");
-    assert_eq!(texture_source_values(&source).max_size, 0, "owner 8 still holds it");
+    assert_eq!(
+        texture_source_values(&source).max_size,
+        0,
+        "owner 8 still holds it"
+    );
     release_texture_claim(8, &source, "tests_resize_unlimited");
-    assert_eq!(texture_source_values(&source), before_claim, "back to the data group");
+    assert_eq!(
+        texture_source_values(&source),
+        before_claim,
+        "back to the data group"
+    );
     note_stale_source(&source);
     for (shared, entity) in &scenes {
         pump_until(shared, *entity, held);

@@ -132,8 +132,8 @@ impl BuildPicker {
     /// The rows the search matches, in order: Play in Editor, then the
     /// configurations.
     fn rows(&self, cx: &App) -> Vec<String> {
-        let built_in = play_in_editor_matches(&self.query(cx))
-            .then(|| PLAY_IN_EDITOR_ID.to_owned());
+        let built_in =
+            play_in_editor_matches(&self.query(cx)).then(|| PLAY_IN_EDITOR_ID.to_owned());
         built_in
             .into_iter()
             .chain(self.filtered(cx).into_iter().map(|config| config.id))
@@ -265,9 +265,10 @@ impl Render for BuildPicker {
                                             .child(t!("Build.Button.PlayInEditor").to_string()),
                                     )
                                     .child(
-                                        div().text_xs().text_color(muted).child(
-                                            t!("Build.Picker.PlayInEditorHint").to_string(),
-                                        ),
+                                        div()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(t!("Build.Picker.PlayInEditorHint").to_string()),
                                     ),
                             )
                             .when(is_selected, |el| {

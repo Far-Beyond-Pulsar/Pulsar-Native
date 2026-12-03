@@ -55,13 +55,26 @@ fn shade(c: Rgba, amount: f32) -> Rgba {
 }
 
 /// Applies the ink to one pixel; false when the pixel is outside or masked.
-fn ink_pixel(px: &mut [u8], w: u32, h: u32, p: Pt, ink: Ink, mask: Option<&Mask>, tiled: bool) -> bool {
+fn ink_pixel(
+    px: &mut [u8],
+    w: u32,
+    h: u32,
+    p: Pt,
+    ink: Ink,
+    mask: Option<&Mask>,
+    tiled: bool,
+) -> bool {
     let p = if tiled {
         (p.0.rem_euclid(w as i32), p.1.rem_euclid(h as i32))
     } else {
         p
     };
-    if p.0 < 0 || p.1 < 0 || p.0 >= w as i32 || p.1 >= h as i32 || mask.is_some_and(|m| !m.contains(p.0, p.1)) {
+    if p.0 < 0
+        || p.1 < 0
+        || p.0 >= w as i32
+        || p.1 >= h as i32
+        || mask.is_some_and(|m| !m.contains(p.0, p.1))
+    {
         return false;
     }
     let i = ((p.1 as u32 * w + p.0 as u32) * 4) as usize;
@@ -84,8 +97,20 @@ fn ink_pixel(px: &mut [u8], w: u32, h: u32, p: Pt, ink: Ink, mask: Option<&Mask>
                 [c[0], c[1], c[2], cur[3]]
             }
         }
-        Ink::Lighten(a) => if cur[3] == 0 { cur } else { shade(cur, a) },
-        Ink::Darken(a) => if cur[3] == 0 { cur } else { shade(cur, -a) },
+        Ink::Lighten(a) => {
+            if cur[3] == 0 {
+                cur
+            } else {
+                shade(cur, a)
+            }
+        }
+        Ink::Darken(a) => {
+            if cur[3] == 0 {
+                cur
+            } else {
+                shade(cur, -a)
+            }
+        }
         Ink::Dither(c, density) => {
             if raster::dither_keep(p.0, p.1, density) {
                 c
@@ -133,7 +158,15 @@ fn pixel_perfect_points(p: &[Pt]) -> Vec<Pt> {
 }
 
 /// Fills a flood mask with the brush's ink (size and symmetry ignored).
-pub fn fill_mask(px: &mut [u8], w: u32, h: u32, flood: &[bool], ink: Ink, mask: Option<&Mask>, symmetry: Symmetry) {
+pub fn fill_mask(
+    px: &mut [u8],
+    w: u32,
+    h: u32,
+    flood: &[bool],
+    ink: Ink,
+    mask: Option<&Mask>,
+    symmetry: Symmetry,
+) {
     let mut done = vec![false; flood.len()];
     for y in 0..h as i32 {
         for x in 0..w as i32 {
@@ -173,10 +206,16 @@ mod tests {
     #[test]
     fn opaque_ink_replaces_and_translucent_blends() {
         let mut px = blank();
-        let b = Brush { ink: Ink::Color([10, 20, 30, 255]), ..Default::default() };
+        let b = Brush {
+            ink: Ink::Color([10, 20, 30, 255]),
+            ..Default::default()
+        };
         stamp(&mut px, 8, 8, &b, &[(1, 1)], None);
         assert_eq!(raster::get(&px, 8, 8, 1, 1), [10, 20, 30, 255]);
-        let b = Brush { ink: Ink::Color([255, 255, 255, 128]), ..Default::default() };
+        let b = Brush {
+            ink: Ink::Color([255, 255, 255, 128]),
+            ..Default::default()
+        };
         stamp(&mut px, 8, 8, &b, &[(1, 1)], None);
         let c = raster::get(&px, 8, 8, 1, 1);
         assert!(c[0] > 100 && c[3] == 255);
@@ -196,11 +235,17 @@ mod tests {
     fn erase_and_lock_alpha() {
         let mut px = blank();
         raster::put(&mut px, 8, 8, 2, 2, [9, 9, 9, 255]);
-        let lock = Brush { ink: Ink::LockAlpha([1, 2, 3, 255]), ..Default::default() };
+        let lock = Brush {
+            ink: Ink::LockAlpha([1, 2, 3, 255]),
+            ..Default::default()
+        };
         stamp(&mut px, 8, 8, &lock, &[(2, 2), (3, 3)], None);
         assert_eq!(raster::get(&px, 8, 8, 2, 2), [1, 2, 3, 255]);
         assert_eq!(raster::get(&px, 8, 8, 3, 3)[3], 0);
-        let er = Brush { ink: Ink::Erase, ..Default::default() };
+        let er = Brush {
+            ink: Ink::Erase,
+            ..Default::default()
+        };
         stamp(&mut px, 8, 8, &er, &[(2, 2)], None);
         assert_eq!(raster::get(&px, 8, 8, 2, 2)[3], 0);
     }
@@ -224,7 +269,10 @@ mod tests {
     fn darken_changes_lightness_only_on_opaque() {
         let mut px = blank();
         raster::put(&mut px, 8, 8, 0, 0, [200, 200, 200, 255]);
-        let b = Brush { ink: Ink::Darken(0.2), ..Default::default() };
+        let b = Brush {
+            ink: Ink::Darken(0.2),
+            ..Default::default()
+        };
         stamp(&mut px, 8, 8, &b, &[(0, 0), (1, 0)], None);
         assert!(raster::get(&px, 8, 8, 0, 0)[0] < 200);
         assert_eq!(raster::get(&px, 8, 8, 1, 0), [0; 4]);
@@ -242,7 +290,15 @@ mod tests {
         let mut px = blank();
         let flood = raster::flood_mask(&px, 8, 8, (0, 0), 0, true);
         let m = Mask::rect(8, 8, (0, 0), (3, 3));
-        fill_mask(&mut px, 8, 8, &flood, Ink::Color([5, 5, 5, 255]), Some(&m), Symmetry::default());
+        fill_mask(
+            &mut px,
+            8,
+            8,
+            &flood,
+            Ink::Color([5, 5, 5, 255]),
+            Some(&m),
+            Symmetry::default(),
+        );
         assert_eq!(raster::get(&px, 8, 8, 3, 3)[3], 255);
         assert_eq!(raster::get(&px, 8, 8, 4, 4)[3], 0);
     }

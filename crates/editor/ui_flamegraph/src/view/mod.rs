@@ -817,15 +817,11 @@ impl SessionView {
             let lane = layout::lane_title(&self.recording, track.lane);
             let i = h.item;
             let name = self.recording.string(i.name).to_owned();
-            let frame = self
-                .recording
-                .streams
-                .get(self.stream)
-                .map(|s| {
-                    let track_name = self.recording.lanes[track.lane as usize].track_name;
-                    let on_gpu = layout::is_gpu_track(self.recording.string(track_name));
-                    time::frame_position(s, i.start_ns, on_gpu)
-                });
+            let frame = self.recording.streams.get(self.stream).map(|s| {
+                let track_name = self.recording.lanes[track.lane as usize].track_name;
+                let on_gpu = layout::is_gpu_track(self.recording.string(track_name));
+                time::frame_position(s, i.start_ns, on_gpu)
+            });
             let unplaced = layout::position_unknown(self.gpu_notes.get(&track.lane).copied());
             let mut lines = Vec::new();
             let title = if i.count > 1 {

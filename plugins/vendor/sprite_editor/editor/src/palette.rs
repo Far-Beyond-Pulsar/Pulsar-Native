@@ -30,17 +30,37 @@ impl Default for PaletteUi {
     }
 }
 
-fn paint(list: &mut DrawList, grid: Grid, colors: &[[u8; 4]], fg: [u8; 4], bg: [u8; 4], hover: Option<usize>, ink: Hsla, accent: Hsla) {
+fn paint(
+    list: &mut DrawList,
+    grid: Grid,
+    colors: &[[u8; 4]],
+    fg: [u8; 4],
+    bg: [u8; 4],
+    hover: Option<usize>,
+    ink: Hsla,
+    accent: Hsla,
+) {
     let px = 1.0 / list.scale();
     for (i, c) in colors.iter().enumerate() {
         let [x, y, s] = grid.rect(i);
         let r = Rect::new(x, y, s, s);
         // A translucent colour shows over a small checker.
         if c[3] < 255 {
-            list.checker(r, 4.0, color([204, 204, 204, 255]), color([153, 153, 153, 255]));
+            list.checker(
+                r,
+                4.0,
+                color([204, 204, 204, 255]),
+                color([153, 153, 153, 255]),
+            );
         }
         let (is_fg, is_bg) = (*c == fg, *c == bg);
-        let border = if is_fg { accent } else if is_bg { ink.opacity(0.7) } else { ink.opacity(0.18) };
+        let border = if is_fg {
+            accent
+        } else if is_bg {
+            ink.opacity(0.7)
+        } else {
+            ink.opacity(0.18)
+        };
         let width = if is_fg { 2.0 } else { px };
         list.quad(r, 2.0, color(*c), width, border, false);
         if hover == Some(i) && !is_fg {
@@ -55,10 +75,18 @@ impl SpriteEditor {
     fn swatch_at(&self, p: Point<Pixels>) -> Option<usize> {
         let o = self.pal.origin.get();
         let grid = Grid::new(self.pal.width.get());
-        grid.hit(f32::from(p.x) - o[0], f32::from(p.y) - o[1], self.doc.sprite.palette.colors.len())
+        grid.hit(
+            f32::from(p.x) - o[0],
+            f32::from(p.y) - o[1],
+            self.doc.sprite.palette.colors.len(),
+        )
     }
 
-    pub(crate) fn palette_element(&mut self, window: &mut Window, cx: &mut crate::widgets::Cx) -> impl IntoElement {
+    pub(crate) fn palette_element(
+        &mut self,
+        window: &mut Window,
+        cx: &mut crate::widgets::Cx,
+    ) -> impl IntoElement {
         let count = self.doc.sprite.palette.colors.len();
         let grid = Grid::new(self.pal.width.get());
         let entity = cx.entity();
@@ -82,7 +110,9 @@ impl SpriteEditor {
                 let colors = ed.doc.sprite.palette.colors.clone();
                 let (fg, back) = (ed.doc.fg, ed.doc.bg);
                 let hover = ed.pal.hover;
-                g.draw(window, bg, |list, _, _| paint(list, grid, &colors, fg, back, hover, ink, accent))
+                g.draw(window, bg, |list, _, _| {
+                    paint(list, grid, &colors, fg, back, hover, ink, accent)
+                })
             },
         )
         .w_full()
@@ -90,7 +120,9 @@ impl SpriteEditor {
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, ev: &MouseDownEvent, w, cx| {
-                let Some(i) = this.swatch_at(ev.position) else { return };
+                let Some(i) = this.swatch_at(ev.position) else {
+                    return;
+                };
                 let c = this.doc.sprite.palette.colors[i];
                 if ev.modifiers.alt {
                     this.act(cx, |d| {

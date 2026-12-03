@@ -166,13 +166,7 @@ impl<'a> DrawList<'a> {
 
     /// A stepped curve: the area down to `base` (when `fill` is given) under
     /// a 2 px line.
-    pub fn step_curve(
-        &mut self,
-        runs: &[Vec<Step>],
-        base: f32,
-        fill: Option<Hsla>,
-        line: Hsla,
-    ) {
+    pub fn step_curve(&mut self, runs: &[Vec<Step>], base: f32, fill: Option<Hsla>, line: Hsla) {
         for run in runs {
             let mut previous: Option<f32> = None;
             for step in run {

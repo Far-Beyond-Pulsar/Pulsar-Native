@@ -64,7 +64,11 @@ impl Mask {
     }
 
     pub fn contains(&self, x: i32, y: i32) -> bool {
-        x >= 0 && y >= 0 && x < self.w as i32 && y < self.h as i32 && self.bits[(y as u32 * self.w + x as u32) as usize]
+        x >= 0
+            && y >= 0
+            && x < self.w as i32
+            && y < self.h as i32
+            && self.bits[(y as u32 * self.w + x as u32) as usize]
     }
 
     pub fn set(&mut self, x: i32, y: i32, v: bool) {

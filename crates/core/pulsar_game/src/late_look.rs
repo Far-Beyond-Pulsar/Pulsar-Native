@@ -78,13 +78,18 @@ mod tests {
         assert_eq!((sample.dx, sample.dy), (5.0, -2.0));
         // Taken but not yet in the world: still pending, and a tick is running.
         assert_eq!(sampler.unapplied_motion(), Some([5.0, -2.0]));
-        assert!(sampler.wait_for_idle_tick(Duration::from_micros(200)).is_none());
+        assert!(sampler
+            .wait_for_idle_tick(Duration::from_micros(200))
+            .is_none());
         add(&sampler, 1.0, 1.0);
         sampler.end_tick();
 
         // What arrived during the tick is pending, what the tick took is not.
         assert_eq!(sampler.unapplied_motion(), Some([1.0, 1.0]));
-        assert_eq!(sampler.wait_for_idle_tick(Duration::ZERO), Some(sampler.tick_sequence()));
+        assert_eq!(
+            sampler.wait_for_idle_tick(Duration::ZERO),
+            Some(sampler.tick_sequence())
+        );
         sampler.begin_tick();
         let next = sampler.drain().unwrap();
         assert_eq!((next.dx, next.dy), (1.0, 1.0));

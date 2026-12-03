@@ -90,14 +90,16 @@ mod tests {
     fn what_is_held_follows_the_point_it_was_taken_at() {
         let mut grab = RayGrab::default();
         let ahead = DVec3::NEG_Z;
-        assert_eq!(grab.update(true, true, Some(ray(0.0, ahead)), Some(4.0)), None);
+        assert_eq!(
+            grab.update(true, true, Some(ray(0.0, ahead)), Some(4.0)),
+            None
+        );
         assert!(grab.is_holding());
         // The hand a metre right carries it a metre right.
         let moved = grab.update(true, true, Some(ray(1.0, ahead)), None);
         assert_eq!(moved, Some(GrabStep::Move(DVec3::X)));
         // Turning the hand a quarter turn swings it round at 4 m.
-        let Some(GrabStep::Move(delta)) =
-            grab.update(true, true, Some(ray(1.0, DVec3::X)), None)
+        let Some(GrabStep::Move(delta)) = grab.update(true, true, Some(ray(1.0, DVec3::X)), None)
         else {
             panic!("no move");
         };
@@ -127,7 +129,10 @@ mod tests {
         let at = Some(ray(0.0, DVec3::NEG_Z));
         grab.update(true, true, at, None);
         grab.cancel();
-        assert_eq!(grab.update(true, true, Some(ray(1.0, DVec3::NEG_Z)), None), None);
+        assert_eq!(
+            grab.update(true, true, Some(ray(1.0, DVec3::NEG_Z)), None),
+            None
+        );
         assert!(!grab.is_holding());
     }
 }

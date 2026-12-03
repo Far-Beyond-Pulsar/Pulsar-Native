@@ -278,7 +278,6 @@ fn build_pie_dylib(
     // `cargo build --release` / `cargo run --release` produce).
     let release = true;
 
-
     // Script preflight: every scripting language plugin validates its
     // saved classes. Bad scripts stop Play here instead of surfacing as
     // runtime failures inside the embedded game. (The in-editor form

@@ -38,27 +38,45 @@ pub fn frame_at(sprite: &Sprite, tag: Option<&Tag>, t_ms: f64) -> At {
     let (seq, repeat) = match tag {
         Some(t) => {
             let last = sprite.frames.len() - 1;
-            (sequence(t.from.min(last), t.to.min(last), t.direction), t.repeat)
+            (
+                sequence(t.from.min(last), t.to.min(last), t.direction),
+                t.repeat,
+            )
         }
         None => ((0..sprite.frames.len()).collect(), 0),
     };
-    let pass: f64 = seq.iter().map(|&f| sprite.frames[f].duration_ms.max(1) as f64).sum();
+    let pass: f64 = seq
+        .iter()
+        .map(|&f| sprite.frames[f].duration_ms.max(1) as f64)
+        .sum();
     if pass <= 0.0 || t_ms < 0.0 {
-        return At { frame: seq[0], finished: false };
+        return At {
+            frame: seq[0],
+            finished: false,
+        };
     }
     let passes_done = (t_ms / pass).floor();
     if repeat > 0 && passes_done >= repeat as f64 {
-        return At { frame: *seq.last().unwrap(), finished: true };
+        return At {
+            frame: *seq.last().unwrap(),
+            finished: true,
+        };
     }
     let mut rem = t_ms - passes_done * pass;
     for &f in &seq {
         let d = sprite.frames[f].duration_ms.max(1) as f64;
         if rem < d {
-            return At { frame: f, finished: false };
+            return At {
+                frame: f,
+                finished: false,
+            };
         }
         rem -= d;
     }
-    At { frame: *seq.last().unwrap(), finished: false }
+    At {
+        frame: *seq.last().unwrap(),
+        finished: false,
+    }
 }
 
 #[cfg(test)]
@@ -77,7 +95,10 @@ mod tests {
     fn ping_pong_does_not_repeat_the_turns() {
         assert_eq!(sequence(0, 3, Direction::PingPong), vec![0, 1, 2, 3, 2, 1]);
         assert_eq!(sequence(0, 1, Direction::PingPong), vec![0, 1]);
-        assert_eq!(sequence(0, 3, Direction::PingPongReverse), vec![3, 2, 1, 0, 1, 2]);
+        assert_eq!(
+            sequence(0, 3, Direction::PingPongReverse),
+            vec![3, 2, 1, 0, 1, 2]
+        );
     }
 
     #[test]
@@ -94,9 +115,21 @@ mod tests {
         s.add_tag(1, 2);
         s.tags[0].repeat = 2;
         let tag = s.tags[0].clone();
-        assert_eq!(frame_at(&s, Some(&tag), 0.0), At { frame: 1, finished: false });
+        assert_eq!(
+            frame_at(&s, Some(&tag), 0.0),
+            At {
+                frame: 1,
+                finished: false
+            }
+        );
         assert_eq!(frame_at(&s, Some(&tag), 100.0).frame, 2);
         assert_eq!(frame_at(&s, Some(&tag), 200.0).frame, 1);
-        assert_eq!(frame_at(&s, Some(&tag), 400.0), At { frame: 2, finished: true });
+        assert_eq!(
+            frame_at(&s, Some(&tag), 400.0),
+            At {
+                frame: 2,
+                finished: true
+            }
+        );
     }
 }

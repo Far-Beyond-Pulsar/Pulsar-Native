@@ -146,7 +146,9 @@ fn without_a_manifest_the_initializer_never_runs() {
     let fixture = Fixture::new();
     let error = fixture.refused();
     assert!(
-        error.to_string().contains("plugin_integrity.json not found"),
+        error
+            .to_string()
+            .contains("plugin_integrity.json not found"),
         "{error}"
     );
 }

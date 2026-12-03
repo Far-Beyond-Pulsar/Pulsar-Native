@@ -140,7 +140,11 @@ fn present_mode(offered: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     if auto || offered.contains(&wanted) {
         wanted
     } else {
-        tracing::warn!(?wanted, ?offered, "present mode not offered by the display: using Fifo");
+        tracing::warn!(
+            ?wanted,
+            ?offered,
+            "present mode not offered by the display: using Fifo"
+        );
         wgpu::PresentMode::Fifo
     }
 }
@@ -417,8 +421,16 @@ impl GameWindow {
             // The image can be a frame behind a resize that has not been
             // applied yet: copy what both have.
             let extent = wgpu::Extent3d {
-                width: self.scene_target.texture.width().min(output.texture.width()),
-                height: self.scene_target.texture.height().min(output.texture.height()),
+                width: self
+                    .scene_target
+                    .texture
+                    .width()
+                    .min(output.texture.width()),
+                height: self
+                    .scene_target
+                    .texture
+                    .height()
+                    .min(output.texture.height()),
                 depth_or_array_layers: 1,
             };
             encoder.copy_texture_to_texture(
@@ -445,8 +457,10 @@ impl GameWindow {
         if !self.stats.enabled() {
             return;
         }
-        self.stats.record(crate::frame_stats::SCENE_LOCK, sampled[0]);
-        self.stats.record(crate::frame_stats::STEP_SCENE, sampled[1]);
+        self.stats
+            .record(crate::frame_stats::SCENE_LOCK, sampled[0]);
+        self.stats
+            .record(crate::frame_stats::STEP_SCENE, sampled[1]);
         self.stats.record(crate::frame_stats::CAMERA, sampled[2]);
         if self.stats.end(
             [self.surface_config.width, self.surface_config.height],
@@ -983,8 +997,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // no motion at all. Without it this is the earliest the game
                 // sees the motion.
                 if !self.pointer.has_raw_feed() {
-                    self.pointer
-                        .add_motion(dx, dy, crate::latency::stamp());
+                    self.pointer.add_motion(dx, dy, crate::latency::stamp());
                     self.drive_freecam(dx, dy);
                 }
             }
@@ -1184,7 +1197,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // Frame markers drive the profiler's frame-time graph.
                 let now = Instant::now();
                 if let Some(last) = self.last_redraw.replace(now) {
-                    profiling::record_frame("Game", now.duration_since(last).as_secs_f32() * 1000.0);
+                    profiling::record_frame(
+                        "Game",
+                        now.duration_since(last).as_secs_f32() * 1000.0,
+                    );
                     // Video memory at this frame, while a recording asks for it.
                     engine_backend::services::vram_capture::sample_frame();
                 }
@@ -1225,16 +1241,17 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         let (camera, late) =
                             crate::late_look::read_with_pending_motion(pointer, |motion| {
                                 let store = scene_store.read();
-                                let turn = match (motion.filter(|_| late_look), view_targets.local()) {
-                                    (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
-                                        engine_backend::scene::game_hooks::pending_view_turn(
-                                            &store.world,
-                                            pawn,
-                                            motion,
-                                        )
-                                    }
-                                    _ => None,
-                                };
+                                let turn =
+                                    match (motion.filter(|_| late_look), view_targets.local()) {
+                                        (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
+                                            engine_backend::scene::game_hooks::pending_view_turn(
+                                                &store.world,
+                                                pawn,
+                                                motion,
+                                            )
+                                        }
+                                        _ => None,
+                                    };
                                 let camera = camera_for_frame_turned(
                                     bridge.camera(handle),
                                     &store,

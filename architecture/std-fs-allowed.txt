@@ -7,7 +7,15 @@
 # path | reason
 
 crates/core/engine/build.rs | build script: walks the source tree for cargo rerun-if-changed
+crates/core/plugin_manager/src/imports.rs | reads plugin and shared library images from the engine's own install (and writes renamed copies) for the OS loader, which needs real paths
 crates/core/pulsar_dialog_embed/build.rs | build script: fetches and builds the pulsar-dialog helper into a cache under CARGO_HOME
+crates/editor/ui_build/src/runner/pack.rs | modification times of the plugin libraries this process loaded from the machine's own disk
+crates/editor/ui_flamegraph/src/collector.rs | the recording file the collector streams into: a large seekable file on this machine
+crates/editor/ui_flamegraph/src/export.rs | exports to a path picked in a native file dialog on this machine, streamed in bounded memory
+crates/editor/ui_flamegraph/src/library.rs | recording files (large, seekable, opened by profiling_store from real paths)
+crates/editor/ui_flamegraph/src/profile_db.rs | SQLite recordings and trace exports: files SQLite and the writers open from real paths
+crates/editor/ui_flamegraph/src/recorder.rs | the recording in progress: the file the collector streams into on this machine
+crates/editor/ui_flamegraph/src/window.rs | the starting folder of a native file dialog on this machine
 plugins/vendor/mocap/capture/build.rs | build script: downloads the pinned pose model with curl and caches it under CARGO_HOME
 crates/core/pulsar_dialog_embed/src/lib.rs | places the embedded dialog helper beside the engine's own executable, or in its per-user app data
 crates/core/pulsar_install_layout/src/lib.rs | the Hub/engine install contract: engine installs, their plugin dirs and the per-user app data, outside any project

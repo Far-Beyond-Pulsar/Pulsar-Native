@@ -27,7 +27,10 @@ const SIZE: u32 = 960;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 fn project() -> Option<(PathBuf, PathBuf)> {
-    if let (Ok(project), Ok(level)) = (std::env::var("FEEDBACK_PROJECT"), std::env::var("FEEDBACK_LEVEL")) {
+    if let (Ok(project), Ok(level)) = (
+        std::env::var("FEEDBACK_PROJECT"),
+        std::env::var("FEEDBACK_LEVEL"),
+    ) {
         return Some((project.into(), level.into()));
     }
     let project = PathBuf::from(r"C:\Users\redst\Downloads\voxel-reference-project");
@@ -47,7 +50,10 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
     };
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        assert!(std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"), "no adapter");
+        assert!(
+            std::env::var("PULSAR_REQUIRE_GPU").as_deref() != Ok("1"),
+            "no adapter"
+        );
         eprintln!("no adapter; skipping");
         return;
     };
@@ -91,7 +97,11 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("feedback target"),
-        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -117,7 +127,10 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
         });
     }
 
-    let seconds: u64 = std::env::var("FEEDBACK_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(40);
+    let seconds: u64 = std::env::var("FEEDBACK_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(40);
     let start = Instant::now();
     let mut last_report = Instant::now();
     let mut times: Vec<f32> = Vec::new();
@@ -172,22 +185,43 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
         end.resident_bytes >> 20,
         peak_resident >> 20,
     );
-    assert_eq!(errors.load(std::sync::atomic::Ordering::Relaxed), 0, "wgpu errors while rendering");
+    assert_eq!(
+        errors.load(std::sync::atomic::Ordering::Relaxed),
+        0,
+        "wgpu errors while rendering"
+    );
     assert!(end.native_bytes > 0, "the level holds textures");
     if std::env::var("FEEDBACK_OFF").as_deref() == Ok("1") {
-        eprintln!("FEEDBACK_OFF: nothing is measured, so nothing is trimmed (resident {} of native {})", end.resident_bytes, end.native_bytes);
+        eprintln!(
+            "FEEDBACK_OFF: nothing is measured, so nothing is trimmed (resident {} of native {})",
+            end.resident_bytes, end.native_bytes
+        );
         return;
     }
     // The totals are not comparable here (native bytes are counted as the cook's format
     // at the base level, resident bytes as the GPU texture with its chain), so the check
     // is the table's own: a texture some view named is held from a level past the first.
     let report = helio_component::texture_report::snapshot();
-    let demanded = report.rows.iter().filter(|row| row.demand.is_some()).count();
+    let demanded = report
+        .rows
+        .iter()
+        .filter(|row| row.demand.is_some())
+        .count();
     // Strict: the budget's detail bias drops the same levels from every texture; a texture
     // held from a level past it was trimmed by what a view needs.
     let bias = helio_component::texture_detail::detail_bias();
-    let trimmed = report.rows.iter().filter(|row| row.first_level.unwrap_or(0) > bias).count();
+    let trimmed = report
+        .rows
+        .iter()
+        .filter(|row| row.first_level.unwrap_or(0) > bias)
+        .count();
     eprintln!("FEEDBACK_TABLE textures={} demanded={demanded} trimmed_past_the_bias={trimmed} bias={bias}", report.rows.len());
-    assert!(demanded > 0, "no texture was named by a view: the feedback measured nothing");
-    assert!(trimmed > 0, "demand named {demanded} textures and trimmed none of them");
+    assert!(
+        demanded > 0,
+        "no texture was named by a view: the feedback measured nothing"
+    );
+    assert!(
+        trimmed > 0,
+        "demand named {demanded} textures and trimmed none of them"
+    );
 }

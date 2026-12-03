@@ -127,9 +127,7 @@ impl ToolbarVr {
             .primary()
             .tooltip(tooltip)
             .on_click(move |_, window, cx| {
-                if let Err(error) =
-                    headset::enter(gpu.clone(), quick_actions.clone(), window, cx)
-                {
+                if let Err(error) = headset::enter(gpu.clone(), quick_actions.clone(), window, cx) {
                     tracing::error!("Could not enter VR: {error:#}");
                     let message = Notification::error("VR").message(format!("{error:#}"));
                     notify(window, cx, message);
@@ -149,8 +147,7 @@ impl ToolbarVr {
                          recovered. Click to stop trying",
                     )
                     .on_click(|_, _, cx| {
-                        headset::headset(cx)
-                            .update(cx, |headset, cx| headset.cancel_reconnect(cx));
+                        headset::headset(cx).update(cx, |headset, cx| headset.cancel_reconnect(cx));
                     }),
             );
         }
@@ -212,7 +209,11 @@ impl ToolbarVr {
                 self.enter_button("Enter VR", format!("The last session ended: {why}").into())
             }
             Status::Running { headset, worn } => Button::new("toolbar_vr_exit")
-                .label(if *worn { "Exit VR" } else { "Exit VR (put on headset)" })
+                .label(if *worn {
+                    "Exit VR"
+                } else {
+                    "Exit VR (put on headset)"
+                })
                 .small()
                 .danger()
                 .tooltip(format!("Leave VR ({headset})"))
@@ -224,9 +225,8 @@ impl ToolbarVr {
 /// The dominant hand and where each panel goes.
 fn options(cx: &mut App) -> gpui::AnyElement {
     let headset = headset::headset(cx);
-    let (listed, missing) = headset.update(cx, |headset, cx| {
-        (headset.listed(cx), headset.off_screen())
-    });
+    let (listed, missing) =
+        headset.update(cx, |headset, cx| (headset.listed(cx), headset.off_screen()));
     let muted = cx.theme().muted_foreground;
     let warning = cx.theme().warning;
     let rows = listed.into_iter().map(|(panel, current)| {

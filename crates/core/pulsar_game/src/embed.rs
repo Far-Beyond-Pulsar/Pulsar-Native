@@ -585,8 +585,11 @@ impl EmbeddedGame {
                 project_root,
                 scene_path,
                 level_name,
-                view: (ctx.view.present != 0)
-                    .then_some((ctx.view.position, ctx.view.yaw, ctx.view.pitch)),
+                view: (ctx.view.present != 0).then_some((
+                    ctx.view.position,
+                    ctx.view.yaw,
+                    ctx.view.pitch,
+                )),
                 pipeline_build: PipelineBuildMode::Blocking,
                 userdata: ctx.userdata,
                 log: ctx.log,
@@ -868,8 +871,7 @@ impl InEditorGame {
             content_before,
         };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let mut tick_loop =
-            TickLoop::with_scene_store(start.world, TickMode::default(), threads);
+        let mut tick_loop = TickLoop::with_scene_store(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
         tick_loop.enable_project_scripting()?;
         this.game = Some(EmbeddedGame::assemble(

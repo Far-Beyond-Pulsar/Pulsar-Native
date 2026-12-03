@@ -46,12 +46,9 @@ permissions:
   contents: read
 
 env:
-  # Set (empty) so setup-rust-toolchain does not inject its default
-  # `RUSTFLAGS=-D warnings`, which would deny warnings in every crate compiled,
-  # the vendored third-party path dependencies included. First-party warnings
-  # fail in the clippy lane instead (`-D warnings` on the workspace members,
-  # minus crates/third-party).
-  RUSTFLAGS: ""
+  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
+  # (`prefer-dynamic`, without which the shared libraries do not link). Each toolchain step passes
+  # `rustflags: ""` so the action does not set its default `-D warnings` either.
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
@@ -75,6 +72,7 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
+          rustflags: ""
           cache: false
 
       # Pulsar-Native's own crates; the submodules' code is checked by their
@@ -114,6 +112,7 @@ jobs:
 
       - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
+          rustflags: ""
           # Restore on every run, save only from main and the nightly: a PR branch's cache is a few GB that no other
           # branch can read, and it evicts main's (GitHub keeps 10 GB per repository, least recently used out first).
           cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'schedule' }}
@@ -149,13 +148,13 @@ jobs:
           third_party=$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.manifest_path | contains("/crates/third-party/")) | "--exclude=" + .name')
           # shellcheck disable=SC2086 # one --exclude per word
-          cargo clippy --workspace --exclude pulsar_docs $third_party --lib --bins --examples -- -D warnings
-          # Tests and benches may touch the real disk (clippy.toml): the std::fs
-          # ban is for the libraries and binaries, linted above (#1931).
+          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --lib --bins -- -D warnings
+          # Tests, benches and examples may touch the real disk (clippy.toml): the
+          # std::fs ban is for the libraries and binaries, linted above (#1931).
           # `--benches` is here, not above: it lints a library in test mode, so
           # its `#[cfg(test)]` code too.
           # shellcheck disable=SC2086
-          cargo clippy --workspace --exclude pulsar_docs $third_party --tests --benches -- -D warnings -A clippy::disallowed-methods
+          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --tests --benches --examples -- -D warnings -A clippy::disallowed-methods
 
       # Check for stray TODO comments without issue reference
       - name: todo comment check
@@ -441,7 +440,11 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo nextest run --profile ci --workspace --exclude '*-examples' --no-fail-fast
+        # Built first: tests load the implementation libraries at run time, which `cargo test`
+        # does not build.
+        run: |
+          cargo build --workspace --exclude '*-examples' --features scenedb_impl/gpu --all-targets
+          cargo nextest run --profile ci --workspace --exclude '*-examples' --features scenedb_impl/gpu --no-fail-fast
 
       # Keep the compiled libraries (so nothing recompiles), drop the linked
       # executables. Proc-macro .so files stay: the next build loads them.
@@ -457,7 +460,9 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
-        run: cargo nextest run --profile ci --package '*-examples' --no-fail-fast
+        run: |
+          cargo build --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --all-targets
+          cargo nextest run --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --no-fail-fast
 
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
@@ -482,9 +487,11 @@ jobs:
           persist-credentials: false
 
       - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
 
       - name: cargo check
-        run: cargo check --workspace --exclude pulsar_docs --all-targets
+        run: cargo check --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
 
   # Packaging (#926, #889): package the smoke-test project, copy it away from
   # the source tree, run it headless for a few frames and check that
@@ -507,6 +514,8 @@ jobs:
           persist-credentials: false
 
       - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          rustflags: ""
 
       - name: Install Linux system dependencies
         if: ${{ matrix.run_on == 'ubuntu-latest' }}
@@ -522,7 +531,9 @@ jobs:
       # Script VM pieces packaged games rely on: binary modules, limits,
       # checked arithmetic, capabilities.
       - name: Script VM and runtime tests
-        run: cargo test -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content
+        run: |
+          cargo build -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu --all-targets
+          cargo test -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
 
       # Package (pak and --loose), copy to a clean directory, delete the
       # project, run headless through pulsar_game::standalone (the generated

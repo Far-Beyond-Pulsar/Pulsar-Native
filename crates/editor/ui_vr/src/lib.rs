@@ -36,9 +36,9 @@ mod workspace;
 use engine_backend::subsystems::render::RenderFeatureRegistration;
 
 pub use controls::preview_card;
+pub use panels::{PanelKind, PanelSurface, Placement};
 pub use quick::{QuickAction, QuickRun};
 pub use toolbar::toolbar_button;
-pub use panels::{PanelKind, PanelSurface, Placement};
 
 inventory::submit! {
     RenderFeatureRegistration {

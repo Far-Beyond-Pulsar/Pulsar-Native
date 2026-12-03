@@ -287,8 +287,8 @@ mod builder;
 mod handled;
 pub mod library;
 pub mod shared;
-pub use handled::Handled;
 pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
+pub use handled::Handled;
 
 mod icon;
 pub use icon::{icon_of, IconFormat, PluginIcon};

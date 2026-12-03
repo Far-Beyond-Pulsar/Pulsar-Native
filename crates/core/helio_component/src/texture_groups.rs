@@ -70,11 +70,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine_state::settings::{
-    ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
+    ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
 };
 use serde::Deserialize;
 
@@ -122,7 +122,9 @@ impl Residency {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|residency| residency.label() == text)
+        Self::ALL
+            .into_iter()
+            .find(|residency| residency.label() == text)
     }
 }
 
@@ -510,14 +512,22 @@ impl Quality {
                     min_resident_mip_size: key("min_resident_mip_size", 4096),
                     mip_bias: key("mip_bias", LARGEST_BIAS),
                     coarse_size: key("coarse_size", 4096),
-                    normal_format: match cfg.get(NS_PROJECT, OWNER, &format!("{}_normal_format", group.id)) {
+                    normal_format: match cfg.get(
+                        NS_PROJECT,
+                        OWNER,
+                        &format!("{}_normal_format", group.id),
+                    ) {
                         Ok(ConfigValue::String(text)) => NormalFormat::parse(&text),
                         _ => None,
                     },
                     anisotropy: int(OWNER, &format!("{}_anisotropy", group.id))
                         .filter(|value| (1..=MAX_ANISOTROPY).contains(value))
                         .map(|value| value as u32),
-                    residency: match cfg.get(NS_PROJECT, OWNER, &pulsar_settings::project::residency::key(group.id)) {
+                    residency: match cfg.get(
+                        NS_PROJECT,
+                        OWNER,
+                        &pulsar_settings::project::residency::key(group.id),
+                    ) {
                         Ok(ConfigValue::String(text)) => Residency::parse(&text),
                         _ => None,
                     },
@@ -527,7 +537,9 @@ impl Quality {
         Self {
             choice,
             tier: match cfg.get(NS_PROJECT, OWNER, "auto_tier") {
-                Ok(ConfigValue::String(text)) => PlatformTier::parse(&text).unwrap_or_else(platform_tier),
+                Ok(ConfigValue::String(text)) => {
+                    PlatformTier::parse(&text).unwrap_or_else(platform_tier)
+                }
                 _ => platform_tier(),
             },
             detected: platform_tier(),
@@ -594,7 +606,10 @@ impl Quality {
         group
             .and_then(|group| self.custom.get(group.id))
             .and_then(|keys| keys.anisotropy)
-            .map_or(0, pulsar_scenedb::gpu::texture_entry::sampler_class_for_anisotropy)
+            .map_or(
+                0,
+                pulsar_scenedb::gpu::texture_entry::sampler_class_for_anisotropy,
+            )
     }
 
     /// Whether group `id`'s textures are held tiled (`<id>_residency`): `Whole` where the key is
@@ -799,7 +814,10 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
             // `**` to the end or before more pattern: any run of characters.
             [b'*', b'*', ..] => (0..=rest_t.len()).any(|skip| go(p, pi + 2, t, ti + skip, failed)),
             [b'*', ..] => {
-                let segment = rest_t.iter().position(|&c| c == b'/').unwrap_or(rest_t.len());
+                let segment = rest_t
+                    .iter()
+                    .position(|&c| c == b'/')
+                    .unwrap_or(rest_t.len());
                 (0..=segment).any(|skip| go(p, pi + 1, t, ti + skip, failed))
             }
             [b'?', ..] => {
@@ -813,8 +831,15 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
         matched
     }
 
-    pattern.len() <= MAX_GLOB && text.len() <= MAX_GLOB_TEXT
-        && go(pattern.as_bytes(), 0, text.as_bytes(), 0, &mut HashSet::new())
+    pattern.len() <= MAX_GLOB
+        && text.len() <= MAX_GLOB_TEXT
+        && go(
+            pattern.as_bytes(),
+            0,
+            text.as_bytes(),
+            0,
+            &mut HashSet::new(),
+        )
 }
 
 /// Longest glob, and longest path it is matched against, in bytes; beyond them
@@ -892,9 +917,7 @@ pub fn overrides() -> Arc<Overrides> {
             GENERATION.fetch_add(1, Ordering::Release);
         }
         held.note_limit(max_bytes);
-        let due = held
-            .checked
-            .is_none_or(|at| at.elapsed() >= check);
+        let due = held.checked.is_none_or(|at| at.elapsed() >= check);
         let job = if due && !held.reading && !editor_task_queue::threads::on_ui_thread() {
             held.checked = Some(std::time::Instant::now());
             held.project.clone().map(|root| {
@@ -935,21 +958,21 @@ enum Read {
 }
 
 /// Look at `file` (no lock held): the stamp says whether it changed.
-fn read_overrides(
-    file: &Path,
-    root: &Path,
-    previous: Option<(u64, u128)>,
-    max_bytes: u64,
-) -> Read {
+fn read_overrides(file: &Path, root: &Path, previous: Option<(u64, u128)>, max_bytes: u64) -> Read {
     let Some(meta) = engine_fs::virtual_fs::metadata(file)
         .ok()
         .filter(|meta| !meta.is_dir)
     else {
-        return if previous.is_some() { Read::Absent } else { Read::Unchanged };
+        return if previous.is_some() {
+            Read::Absent
+        } else {
+            Read::Unchanged
+        };
     };
     let stamp = (
         meta.size,
-        meta.modified_ns.unwrap_or(u128::from(meta.modified.unwrap_or(0))),
+        meta.modified_ns
+            .unwrap_or(u128::from(meta.modified.unwrap_or(0))),
     );
     if previous == Some(stamp) {
         return Read::Unchanged;
@@ -985,7 +1008,10 @@ fn warn_unmatched(file: &Path, root: &Path, overrides: &Overrides) {
     let mut problems: Vec<String> = Vec::new();
     let unknown = overrides.unknown_groups(&registered_groups());
     if !unknown.is_empty() {
-        problems.push(format!("groups that are not registered: {}", unknown.join(", ")));
+        problems.push(format!(
+            "groups that are not registered: {}",
+            unknown.join(", ")
+        ));
     }
     let missing_entries: Vec<&String> = overrides
         .textures
@@ -994,7 +1020,9 @@ fn warn_unmatched(file: &Path, root: &Path, overrides: &Overrides) {
         .take(8)
         .collect();
     if !missing_entries.is_empty() {
-        problems.push(format!("textures that are not in the project: {missing_entries:?}"));
+        problems.push(format!(
+            "textures that are not in the project: {missing_entries:?}"
+        ));
     }
     let empty_rules: Vec<&str> = overrides
         .rules
@@ -1007,7 +1035,11 @@ fn warn_unmatched(file: &Path, root: &Path, overrides: &Overrides) {
                 .collect();
             // The last literal segment of a pattern without wildcards is a file.
             let wildcard = rule.glob.contains(['*', '?']);
-            let directory = if wildcard { prefix.join("/") } else { rule.glob.clone() };
+            let directory = if wildcard {
+                prefix.join("/")
+            } else {
+                rule.glob.clone()
+            };
             (!directory.is_empty()
                 && !engine_fs::virtual_fs::exists(&root.join(&directory)).unwrap_or(true))
             .then_some(rule.glob.as_str())
@@ -1015,7 +1047,9 @@ fn warn_unmatched(file: &Path, root: &Path, overrides: &Overrides) {
         .take(8)
         .collect();
     if !empty_rules.is_empty() {
-        problems.push(format!("rules that match nothing (no such folder or file): {empty_rules:?}"));
+        problems.push(format!(
+            "rules that match nothing (no such folder or file): {empty_rules:?}"
+        ));
     }
     if !problems.is_empty() {
         tracing::warn!("{} names {}", file.display(), problems.join("; "));
@@ -1224,8 +1258,7 @@ fn relative_to_project(source: &str) -> String {
         let root = root.replace('\\', "/");
         let root = root.trim_end_matches('/');
         let starts = if cfg!(windows) {
-            source.len() > root.len()
-                && source[..root.len()].eq_ignore_ascii_case(root)
+            source.len() > root.len() && source[..root.len()].eq_ignore_ascii_case(root)
         } else {
             source.starts_with(root)
         };
@@ -1308,7 +1341,9 @@ pub fn resolve_full(
             let groups: Vec<&str> = defaults.into_iter().chain(claimed).collect();
             let class = class_of(&mut groups.iter().copied());
             let tiled = !groups.is_empty()
-                && groups.iter().all(|group| quality.residency(group) == Residency::Tiled);
+                && groups
+                    .iter()
+                    .all(|group| quality.residency(group) == Residency::Tiled);
             let values = groups
                 .iter()
                 .map(|group| quality.values(group))
@@ -1326,7 +1361,11 @@ pub fn resolve_full(
         resolved.mip_bias = source.mip_bias.unwrap_or(resolved.mip_bias);
         resolved.coarse_size = source.coarse_size.unwrap_or(resolved.coarse_size);
     }
-    Resolved { values: resolved, sampler_class, tiled }
+    Resolved {
+        values: resolved,
+        sampler_class,
+        tiled,
+    }
 }
 
 /// The values of the texture at `source` (the absolute path
@@ -1335,14 +1374,26 @@ pub fn resolve_full(
 pub fn values_for(source: &str, uses: &[TextureUse], claimed: &[String]) -> GroupValues {
     let quality = quality();
     let overrides = overrides();
-    resolve(&quality, &overrides, &relative_to_project(source), uses, claimed)
+    resolve(
+        &quality,
+        &overrides,
+        &relative_to_project(source),
+        uses,
+        claimed,
+    )
 }
 
 /// [`values_for`] with the sampler class.
 pub fn resolved_for(source: &str, uses: &[TextureUse], claimed: &[String]) -> Resolved {
     let quality = quality();
     let overrides = overrides();
-    resolve_full(&quality, &overrides, &relative_to_project(source), uses, claimed)
+    resolve_full(
+        &quality,
+        &overrides,
+        &relative_to_project(source),
+        uses,
+        claimed,
+    )
 }
 
 /// The values of group `id` under the project's settings now.
@@ -1628,30 +1679,76 @@ mod tests {
     /// inherits.
     #[test]
     fn a_groups_anisotropy_is_a_sampler_class_inherit_by_default() {
-        for preset in [None, Some("low"), Some("medium"), Some("high"), Some("ultra")] {
-            let set: Vec<_> = preset.map(|p| (OWNER, "preset", text(p))).into_iter().collect();
+        for preset in [
+            None,
+            Some("low"),
+            Some("medium"),
+            Some("high"),
+            Some("ultra"),
+        ] {
+            let set: Vec<_> = preset
+                .map(|p| (OWNER, "preset", text(p)))
+                .into_iter()
+                .collect();
             let quality = quality(&set);
             for group in ["color", "normal", "data"] {
                 assert_eq!(quality.sampler_class(group), 0, "{group} {preset:?}");
             }
-            assert_eq!(resolve_full(&quality, &Overrides::default(), "a.png", &[], &[]).sampler_class, 0);
+            assert_eq!(
+                resolve_full(&quality, &Overrides::default(), "a.png", &[], &[]).sampler_class,
+                0
+            );
         }
         // Values round down to a class (1, 2, 4, 8, 16 -> 1 to 5); 0 and -1 inherit (above 16 the validator refuses).
-        for (value, class) in [(1, 1), (2, 2), (3, 2), (4, 3), (7, 3), (8, 4), (15, 4), (16, 5), (0, 0), (-1, 0)] {
-            let quality = quality(&[(OWNER, "preset", text("high")), (OWNER, "normal_anisotropy", int(value))]);
+        for (value, class) in [
+            (1, 1),
+            (2, 2),
+            (3, 2),
+            (4, 3),
+            (7, 3),
+            (8, 4),
+            (15, 4),
+            (16, 5),
+            (0, 0),
+            (-1, 0),
+        ] {
+            let quality = quality(&[
+                (OWNER, "preset", text("high")),
+                (OWNER, "normal_anisotropy", int(value)),
+            ]);
             assert_eq!(quality.sampler_class("normal"), class, "value {value}");
-            assert_eq!(quality.sampler_class("color"), 0, "another group is not touched");
             assert_eq!(
-                resolve_full(&quality, &Overrides::default(), "a_n.png", &[TextureUse::Normal], &[]).sampler_class,
+                quality.sampler_class("color"),
+                0,
+                "another group is not touched"
+            );
+            assert_eq!(
+                resolve_full(
+                    &quality,
+                    &Overrides::default(),
+                    "a_n.png",
+                    &[TextureUse::Normal],
+                    &[]
+                )
+                .sampler_class,
                 class
             );
         }
         // One texture, two groups: the larger; inherit wins (the project's own value is not known here).
-        let both = quality(&[(OWNER, "color_anisotropy", int(2)), (OWNER, "normal_anisotropy", int(8))]);
+        let both = quality(&[
+            (OWNER, "color_anisotropy", int(2)),
+            (OWNER, "normal_anisotropy", int(8)),
+        ]);
         let uses = [TextureUse::Color, TextureUse::Normal];
-        assert_eq!(resolve_full(&both, &Overrides::default(), "a.png", &uses, &[]).sampler_class, 4);
+        assert_eq!(
+            resolve_full(&both, &Overrides::default(), "a.png", &uses, &[]).sampler_class,
+            4
+        );
         let inherit = quality(&[(OWNER, "normal_anisotropy", int(8))]);
-        assert_eq!(resolve_full(&inherit, &Overrides::default(), "a.png", &uses, &[]).sampler_class, 0);
+        assert_eq!(
+            resolve_full(&inherit, &Overrides::default(), "a.png", &uses, &[]).sampler_class,
+            0
+        );
         // The values every other reader gets are what they were.
         assert_eq!(
             resolve_full(&both, &Overrides::default(), "a.png", &uses, &[]).values,
@@ -1668,13 +1765,30 @@ mod tests {
         let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
         for group in registered_groups() {
             let key = format!("{}_anisotropy", group.id);
-            let setting = info.iter().find(|setting| setting.key == key).unwrap_or_else(|| panic!("{key}"));
+            let setting = info
+                .iter()
+                .find(|setting| setting.key == key)
+                .unwrap_or_else(|| panic!("{key}"));
             assert_eq!(setting.default_value, int(INHERIT), "{key}");
-            assert_eq!(Quality::read(cfg).sampler_class(group.id), 0, "{key}: the default reads as inherit");
-            assert!(handle.set(&key, int(17)).is_err(), "{key}: above 16 is refused");
-            assert!(handle.set(&key, int(-2)).is_err(), "{key}: below inherit is refused");
+            assert_eq!(
+                Quality::read(cfg).sampler_class(group.id),
+                0,
+                "{key}: the default reads as inherit"
+            );
+            assert!(
+                handle.set(&key, int(17)).is_err(),
+                "{key}: above 16 is refused"
+            );
+            assert!(
+                handle.set(&key, int(-2)).is_err(),
+                "{key}: below inherit is refused"
+            );
             assert!(handle.set(&key, int(4)).is_ok());
-            assert_eq!(Quality::read(cfg).sampler_class(group.id), 3, "{key}: the key reaches the reader");
+            assert_eq!(
+                Quality::read(cfg).sampler_class(group.id),
+                3,
+                "{key}: the key reaches the reader"
+            );
             assert!(handle.set(&key, int(INHERIT)).is_ok());
         }
     }
@@ -1687,9 +1801,19 @@ mod tests {
         for preset in ["low", "medium", "high", "ultra", "custom"] {
             let quality = quality(&[(OWNER, "preset", text(preset))]);
             for group in ["color", "normal", "data"] {
-                assert_eq!(quality.residency(group), Residency::Whole, "{preset} {group}");
+                assert_eq!(
+                    quality.residency(group),
+                    Residency::Whole,
+                    "{preset} {group}"
+                );
             }
-            let resolved = resolve_full(&quality, &Overrides::default(), "a.png", &[TextureUse::Color, TextureUse::Normal], &[]);
+            let resolved = resolve_full(
+                &quality,
+                &Overrides::default(),
+                "a.png",
+                &[TextureUse::Color, TextureUse::Normal],
+                &[],
+            );
             assert!(!resolved.tiled, "{preset}: no key, no tiling");
         }
         let one = quality(&[(OWNER, "color_residency", text("tiled"))]);
@@ -1700,14 +1824,28 @@ mod tests {
         };
         assert!(resolve_uses(&one, &[TextureUse::Color]));
         assert!(!resolve_uses(&one, &[TextureUse::Normal]));
-        assert!(!resolve_uses(&one, &[TextureUse::Color, TextureUse::Normal]), "a texture one group wants whole stays whole");
-        let both = quality(&[(OWNER, "color_residency", text("tiled")), (OWNER, "normal_residency", text("tiled"))]);
-        assert!(resolve_uses(&both, &[TextureUse::Color, TextureUse::Normal]));
+        assert!(
+            !resolve_uses(&one, &[TextureUse::Color, TextureUse::Normal]),
+            "a texture one group wants whole stays whole"
+        );
+        let both = quality(&[
+            (OWNER, "color_residency", text("tiled")),
+            (OWNER, "normal_residency", text("tiled")),
+        ]);
+        assert!(resolve_uses(
+            &both,
+            &[TextureUse::Color, TextureUse::Normal]
+        ));
         // The key is a choice of how, so a preset does not change it.
-        let high = quality(&[(OWNER, "preset", text("high")), (OWNER, "color_residency", text("tiled"))]);
+        let high = quality(&[
+            (OWNER, "preset", text("high")),
+            (OWNER, "color_residency", text("tiled")),
+        ]);
         assert_eq!(high.residency("color"), Residency::Tiled);
         // An invalid value is refused by the schema, and one written by hand reads as whole.
-        let handle = config(&[]).owner_handle(NS_PROJECT, OWNER).expect("registered");
+        let handle = config(&[])
+            .owner_handle(NS_PROJECT, OWNER)
+            .expect("registered");
         assert!(handle.set("color_residency", text("sparse")).is_err());
         assert!(handle.set("color_residency", text("tiled")).is_ok());
     }
@@ -1719,10 +1857,15 @@ mod tests {
             let key = pulsar_settings::project::residency::key(group.id);
             assert_eq!(
                 cfg.get(NS_PROJECT, OWNER, &key).ok(),
-                Some(ConfigValue::String(Residency::default().label().to_string())),
+                Some(ConfigValue::String(
+                    Residency::default().label().to_string()
+                )),
                 "{key}"
             );
-            assert_eq!(Residency::parse(Residency::default().label()), Some(Residency::Whole));
+            assert_eq!(
+                Residency::parse(Residency::default().label()),
+                Some(Residency::Whole)
+            );
         }
     }
 
@@ -1735,10 +1878,17 @@ mod tests {
         }
         // No key written: BC7, in custom and under a preset.
         for preset in [None, Some("medium")] {
-            let set: Vec<_> = preset.map(|p| (OWNER, "preset", text(p))).into_iter().collect();
+            let set: Vec<_> = preset
+                .map(|p| (OWNER, "preset", text(p)))
+                .into_iter()
+                .collect();
             let quality = quality(&set);
             for group in ["color", "normal", "data"] {
-                assert_eq!(quality.values(group).normal_format, NormalFormat::Bc7, "{group}");
+                assert_eq!(
+                    quality.values(group).normal_format,
+                    NormalFormat::Bc7,
+                    "{group}"
+                );
             }
         }
         // A group opts in; the others do not, and a preset does not undo it.
@@ -1748,10 +1898,22 @@ mod tests {
         ]);
         assert_eq!(quality.values("normal").normal_format, NormalFormat::Bc5);
         assert_eq!(quality.values("color").normal_format, NormalFormat::Bc7);
-        assert_eq!(resolve_plain(&quality, "a_n.png", TextureUse::Normal).normal_format, NormalFormat::Bc5);
-        assert_eq!(resolve_plain(&quality, "a.png", TextureUse::Color).normal_format, NormalFormat::Bc7);
+        assert_eq!(
+            resolve_plain(&quality, "a_n.png", TextureUse::Normal).normal_format,
+            NormalFormat::Bc5
+        );
+        assert_eq!(
+            resolve_plain(&quality, "a.png", TextureUse::Color).normal_format,
+            NormalFormat::Bc7
+        );
         // Two groups claiming one texture keep BC7 (it has alpha) unless both opt in.
-        let (bc5, bc7) = (GroupValues { normal_format: NormalFormat::Bc5, ..GroupValues::legacy(1, 1) }, GroupValues::legacy(1, 1));
+        let (bc5, bc7) = (
+            GroupValues {
+                normal_format: NormalFormat::Bc5,
+                ..GroupValues::legacy(1, 1)
+            },
+            GroupValues::legacy(1, 1),
+        );
         assert_eq!(bc5.finest(bc7).normal_format, NormalFormat::Bc7);
         assert_eq!(bc5.finest(bc5).normal_format, NormalFormat::Bc5);
         // A value that is not a format is refused by the setting.
@@ -1771,7 +1933,10 @@ mod tests {
         );
         assert_ne!(bc7, bc5);
         assert_ne!(rgba, bc5);
-        assert_eq!(bc7, "cap=2048;format=bc7;use=normal", "the BC7 key is what it was");
+        assert_eq!(
+            bc7, "cap=2048;format=bc7;use=normal",
+            "the BC7 key is what it was"
+        );
     }
 
     #[test]
@@ -1796,13 +1961,20 @@ mod tests {
         let shipped = self::quality(&[]);
         let color = resolve_plain(&shipped, "a.png", TextureUse::Color);
         assert_eq!(
-            (color.max_size, color.coarse_size, color.min_resident_mip_size),
+            (
+                color.max_size,
+                color.coarse_size,
+                color.min_resident_mip_size
+            ),
             (2048, 128, 128)
         );
         // The settings database holds the schema defaults and no saved value.
         let cfg = config(&[]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
-        assert!(info.iter().all(|setting| setting.current_value == setting.default_value));
+        assert!(
+            info.iter()
+                .all(|setting| setting.current_value == setting.default_value)
+        );
     }
 
     #[test]
@@ -1822,7 +1994,11 @@ mod tests {
             }
         }
         for group in ["color", "normal", "data"] {
-            assert_eq!(preset_values(group, 3).max_size, 0, "{group}: ultra has no cap");
+            assert_eq!(
+                preset_values(group, 3).max_size,
+                0,
+                "{group}: ultra has no cap"
+            );
         }
         // Medium is what a project had before presets.
         assert_eq!(
@@ -1835,7 +2011,10 @@ mod tests {
             (OWNER, "preset", text("high")),
             (OWNER, "color_max_size", int(100)),
         ]);
-        assert_eq!(resolve_plain(&quality, "a.png", TextureUse::Color).max_size, 4096);
+        assert_eq!(
+            resolve_plain(&quality, "a.png", TextureUse::Color).max_size,
+            4096
+        );
     }
 
     #[test]
@@ -1857,7 +2036,10 @@ mod tests {
         let mut fixed = self::quality(&[(OWNER, "preset", text("ultra"))]);
         fixed.tier = PlatformTier::Low;
         assert_eq!(fixed.preset(), Preset::Ultra);
-        assert_eq!(PlatformTier::of(wgpu::Features::empty(), &wgpu::Limits::default()), PlatformTier::Low);
+        assert_eq!(
+            PlatformTier::of(wgpu::Features::empty(), &wgpu::Limits::default()),
+            PlatformTier::Low
+        );
     }
 
     #[test]
@@ -1874,19 +2056,39 @@ mod tests {
         assert_eq!(detected.tier, platform_tier());
         assert_eq!(detected.preset(), platform_tier().default_preset());
         assert_eq!(auto(Some("detect")), detected);
-        for (name, preset) in [("low", Preset::Low), ("mid", Preset::Medium), ("high", Preset::High)] {
+        for (name, preset) in [
+            ("low", Preset::Low),
+            ("mid", Preset::Medium),
+            ("high", Preset::High),
+        ] {
             let forced = auto(Some(name));
             assert_eq!(forced.preset(), preset, "{name}");
-            assert_eq!(forced.detected, platform_tier(), "the detected tier is still known");
+            assert_eq!(
+                forced.detected,
+                platform_tier(),
+                "the detected tier is still known"
+            );
         }
         // A fixed preset ignores it, and so does the setting's dependency tag say.
-        let fixed = quality(&[(OWNER, "preset", text("ultra")), (OWNER, "auto_tier", text("low"))]);
+        let fixed = quality(&[
+            (OWNER, "preset", text("ultra")),
+            (OWNER, "auto_tier", text("low")),
+        ]);
         assert_eq!(fixed.preset(), Preset::Ultra);
         let cfg = config(&[]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
-        let tier = info.iter().find(|setting| setting.key == "auto_tier").expect("registered");
-        assert!(!pulsar_settings::project::enabled_by_siblings(&tier.tags, |_| Some("custom".into())));
-        assert!(pulsar_settings::project::enabled_by_siblings(&tier.tags, |_| Some("auto".into())));
+        let tier = info
+            .iter()
+            .find(|setting| setting.key == "auto_tier")
+            .expect("registered");
+        assert!(!pulsar_settings::project::enabled_by_siblings(
+            &tier.tags,
+            |_| Some("custom".into())
+        ));
+        assert!(pulsar_settings::project::enabled_by_siblings(
+            &tier.tags,
+            |_| Some("auto".into())
+        ));
         let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
         assert!(handle.set("auto_tier", "ultra").is_err());
     }
@@ -1902,9 +2104,17 @@ mod tests {
         let color = resolve_plain(&quality, "a.png", TextureUse::Color);
         assert_eq!((color.max_size, color.mip_bias), (512, 0));
         let normal = resolve_plain(&quality, "n.png", TextureUse::Normal);
-        assert_eq!((normal.max_size, normal.mip_bias), (4096, 2), "inherits the streaming size");
+        assert_eq!(
+            (normal.max_size, normal.mip_bias),
+            (4096, 2),
+            "inherits the streaming size"
+        );
         let data = resolve_plain(&quality, "d.png", TextureUse::Data);
-        assert_eq!((data.max_size, data.coarse_size), (4096, 0), "0 is a value, not an inherit");
+        assert_eq!(
+            (data.max_size, data.coarse_size),
+            (4096, 0),
+            "0 is a value, not an inherit"
+        );
     }
 
     #[test]
@@ -1926,8 +2136,15 @@ mod tests {
 
         // The entry: its group (data) with its own size over the rule's.
         let logo = at("Content/Textures/UI/logo.png", TextureUse::Color);
-        assert_eq!((logo.max_size, logo.mip_bias), (1024, 1), "entry size, rule bias, data group");
-        assert_eq!(logo.min_resident_mip_size, preset_values("data", 1).min_resident_mip_size);
+        assert_eq!(
+            (logo.max_size, logo.mip_bias),
+            (1024, 1),
+            "entry size, rule bias, data group"
+        );
+        assert_eq!(
+            logo.min_resident_mip_size,
+            preset_values("data", 1).min_resident_mip_size
+        );
 
         // The rule alone: the use's group (color) with the rule's values.
         let button = at("Content/Textures/UI/button.png", TextureUse::Color);
@@ -1937,13 +2154,23 @@ mod tests {
         // The first matching rule wins; a rule can name the group.
         let rock = at("Content/Rock_n.png", TextureUse::Color);
         assert_eq!(rock.max_size, 999);
-        assert_eq!(rock.min_resident_mip_size, preset_values("normal", 1).min_resident_mip_size);
+        assert_eq!(
+            rock.min_resident_mip_size,
+            preset_values("normal", 1).min_resident_mip_size
+        );
 
         // No entry, no rule: the group default of how it is sampled.
-        assert_eq!(at("Content/Plain.png", TextureUse::Data), preset_values("data", 1));
-        assert_eq!(at("Content/Plain.png", TextureUse::Normal), preset_values("normal", 1));
+        assert_eq!(
+            at("Content/Plain.png", TextureUse::Data),
+            preset_values("data", 1)
+        );
+        assert_eq!(
+            at("Content/Plain.png", TextureUse::Normal),
+            preset_values("normal", 1)
+        );
         // A group nobody registered is ignored, the values on the entry still apply.
-        let unknown = Overrides::parse(r#"{"textures":{"a.png":{"group":"nope","max_size":64}}}"#).unwrap();
+        let unknown =
+            Overrides::parse(r#"{"textures":{"a.png":{"group":"nope","max_size":64}}}"#).unwrap();
         let resolved = resolve(&quality, &unknown, "a.png", &[TextureUse::Color], &[]);
         assert_eq!(resolved.max_size, 64);
         assert_eq!(resolved.coarse_size, preset_values("color", 1).coarse_size);
@@ -1956,19 +2183,37 @@ mod tests {
         let data = preset_values("data", 1);
         assert!(color.max_size > data.max_size);
         let claimed = ["data".to_string()];
-        let both = resolve(&quality, &Overrides::default(), "a.png", &[TextureUse::Color], &claimed);
+        let both = resolve(
+            &quality,
+            &Overrides::default(),
+            "a.png",
+            &[TextureUse::Color],
+            &claimed,
+        );
         assert_eq!(both, color.finest(data));
         assert_eq!(both.max_size, color.max_size, "the larger size wins");
         assert_eq!(both.mip_bias, 0);
 
         // No limit is the largest.
         let ultra = self::quality(&[(OWNER, "preset", text("ultra"))]);
-        let any = resolve(&ultra, &Overrides::default(), "a.png", &[TextureUse::Data], &["color".to_string()]);
+        let any = resolve(
+            &ultra,
+            &Overrides::default(),
+            "a.png",
+            &[TextureUse::Data],
+            &["color".to_string()],
+        );
         assert_eq!(any.max_size, 0);
 
         // An explicit entry wins over whatever the components claim.
         let overrides = Overrides::parse(r#"{"textures":{"a.png":{"max_size":128}}}"#).unwrap();
-        let pinned = resolve(&quality, &overrides, "a.png", &[TextureUse::Color], &claimed);
+        let pinned = resolve(
+            &quality,
+            &overrides,
+            "a.png",
+            &[TextureUse::Color],
+            &claimed,
+        );
         assert_eq!(pinned.max_size, 128);
     }
 
@@ -2007,14 +2252,20 @@ mod tests {
         // One group's size: exactly its textures get another key.
         let smaller = quality(&[(OWNER, "normal_max_size", int(512))]);
         let after = keys(&smaller);
-        let changed: Vec<usize> = (0..sources.len()).filter(|&i| after[i] != before[i]).collect();
+        let changed: Vec<usize> = (0..sources.len())
+            .filter(|&i| after[i] != before[i])
+            .collect();
         assert_eq!(changed, [1], "the normal texture only: {after:?}");
 
         // A per-texture override recooks that texture alone.
-        let overrides = Overrides::parse(r#"{"textures":{"a/rough.png":{"max_size":256}}}"#).unwrap();
+        let overrides =
+            Overrides::parse(r#"{"textures":{"a/rough.png":{"max_size":256}}}"#).unwrap();
         let base = quality(&[]);
         let rough = resolve(&base, &overrides, "a/rough.png", &[TextureUse::Data], &[]);
-        assert_ne!(cook_settings(rough.max_size, CookFormat::Bc7, TextureUse::Data), before[2]);
+        assert_ne!(
+            cook_settings(rough.max_size, CookFormat::Bc7, TextureUse::Data),
+            before[2]
+        );
     }
 
     #[test]
@@ -2022,10 +2273,19 @@ mod tests {
         let cfg = config(&[]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
         let find = |key: &str| info.iter().find(|setting| setting.key == key);
-        assert_eq!(find("preset").expect("preset").current_value, text("custom"));
+        assert_eq!(
+            find("preset").expect("preset").current_value,
+            text("custom")
+        );
         for group in ["color", "normal", "data"] {
-            for key in ["max_size", "min_resident_mip_size", "mip_bias", "coarse_size"] {
-                let setting = find(&format!("{group}_{key}")).unwrap_or_else(|| panic!("{group}_{key}"));
+            for key in [
+                "max_size",
+                "min_resident_mip_size",
+                "mip_bias",
+                "coarse_size",
+            ] {
+                let setting =
+                    find(&format!("{group}_{key}")).unwrap_or_else(|| panic!("{group}_{key}"));
                 assert_eq!(setting.current_value, int(INHERIT));
                 assert!(
                     setting.tags.contains(&enabled_when_custom()),
@@ -2034,7 +2294,10 @@ mod tests {
                 assert!(setting.page.is_some());
             }
         }
-        assert!(find("preset").unwrap().tags.is_empty(), "the preset is always editable");
+        assert!(
+            find("preset").unwrap().tags.is_empty(),
+            "the preset is always editable"
+        );
         let handle = cfg.owner_handle(NS_PROJECT, OWNER).unwrap();
         assert!(handle.set("preset", "nonsense").is_err());
         assert!(handle.set("preset", "auto").is_ok());
@@ -2064,7 +2327,10 @@ mod tests {
     fn a_plugins_group_gets_its_own_keys_presets_and_claims() {
         let cfg = config(&[(OWNER, "tests_icons_max_size", int(32))]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
-        assert!(info.iter().any(|setting| setting.key == "tests_icons_mip_bias"));
+        assert!(
+            info.iter()
+                .any(|setting| setting.key == "tests_icons_mip_bias")
+        );
         // Custom: its own key; the rest from its medium preset (it was not a
         // global setting before, so there is nothing older to inherit).
         let custom = Quality::read(cfg);
@@ -2075,11 +2341,24 @@ mod tests {
         assert_eq!(medium.values("tests_icons").max_size, 128);
         // A component's claim puts the texture in that group (finest of the
         // claims): a colour claimed by icons at medium keeps the colour size.
-        let claimed = resolve(&medium, &Overrides::default(), "i.png", &[TextureUse::Color], &["tests_icons".into()]);
+        let claimed = resolve(
+            &medium,
+            &Overrides::default(),
+            "i.png",
+            &[TextureUse::Color],
+            &["tests_icons".into()],
+        );
         assert_eq!(claimed.max_size, 2048);
         // A rule can put a path in it outright.
-        let overrides = Overrides::parse(r#"{"rules":[{"glob":"icons/**","group":"tests_icons"}]}"#).unwrap();
-        let ruled = resolve(&medium, &overrides, "icons/a/b.png", &[TextureUse::Color], &[]);
+        let overrides =
+            Overrides::parse(r#"{"rules":[{"glob":"icons/**","group":"tests_icons"}]}"#).unwrap();
+        let ruled = resolve(
+            &medium,
+            &overrides,
+            "icons/a/b.png",
+            &[TextureUse::Color],
+            &[],
+        );
         assert_eq!(ruled.max_size, 128);
         // Group ids are unique and keys cannot clash between groups.
         let ids: Vec<&str> = registered_groups().iter().map(|group| group.id).collect();
@@ -2109,7 +2388,10 @@ mod tests {
         ] {
             assert_eq!(glob_match(pattern, text), expected, "{pattern} on {text}");
         }
-        assert!(!glob_match(&"*".repeat(300), "a"), "an absurd pattern matches nothing");
+        assert!(
+            !glob_match(&"*".repeat(300), "a"),
+            "an absurd pattern matches nothing"
+        );
     }
 
     #[test]
@@ -2127,12 +2409,19 @@ mod tests {
         let write = |text: &str| engine_fs::virtual_fs::write_file(&file, text.as_bytes()).unwrap();
 
         refresh(&mut cache, &file);
-        assert_eq!(*cache.value, Overrides::default(), "no file is no overrides");
+        assert_eq!(
+            *cache.value,
+            Overrides::default(),
+            "no file is no overrides"
+        );
 
         write(r#"{"textures":{"a.png":{"max_size":256}}}"#);
         let before = generation();
         refresh(&mut cache, &file);
-        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(256));
+        assert_eq!(
+            cache.value.find("a.png").0.and_then(|e| e.max_size),
+            Some(256)
+        );
         assert!(generation() > before, "a change moves the generation");
 
         // The same file again: nothing is read or changed.
@@ -2143,7 +2432,10 @@ mod tests {
         // A broken file keeps the last good copy.
         write(r#"{"textures": [oops"#);
         refresh(&mut cache, &file);
-        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(256));
+        assert_eq!(
+            cache.value.find("a.png").0.and_then(|e| e.max_size),
+            Some(256)
+        );
 
         // A good one replaces it, and removing the file clears it.
         write(r#"{"textures":{"a.png":{"max_size":512,"mip_bias":2}}}"#);
@@ -2176,7 +2468,12 @@ mod tests {
         .unwrap();
         let entry = overrides.find("a.png").0.cloned().unwrap();
         assert_eq!(
-            (entry.max_size, entry.mip_bias, entry.coarse_size, entry.min_resident_mip_size),
+            (
+                entry.max_size,
+                entry.mip_bias,
+                entry.coarse_size,
+                entry.min_resident_mip_size
+            ),
             (Some(16_384), Some(8), Some(4096), Some(4096))
         );
     }
@@ -2203,7 +2500,10 @@ mod tests {
         )
         .unwrap();
         refresh(&mut cache, &file);
-        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(64));
+        assert_eq!(
+            cache.value.find("a.png").0.and_then(|e| e.max_size),
+            Some(64)
+        );
     }
 
     #[test]
@@ -2220,10 +2520,16 @@ mod tests {
         let Read::Unusable(stamp) = refused else {
             panic!("a file over the limit is refused");
         };
-        assert!(matches!(read_overrides(&file, root, None, small + 1), Read::Loaded(..)));
+        assert!(matches!(
+            read_overrides(&file, root, None, small + 1),
+            Read::Loaded(..)
+        ));
         // Judged under the small limit, the same file is not read again by its
         // stamp: the cache forgets the stamp when the limit changes.
-        assert!(matches!(read_overrides(&file, root, Some(stamp), small + 1), Read::Unchanged));
+        assert!(matches!(
+            read_overrides(&file, root, Some(stamp), small + 1),
+            Read::Unchanged
+        ));
         let mut cache = OverridesCache {
             project: None,
             stamp: Some(stamp),
@@ -2235,9 +2541,15 @@ mod tests {
         cache.note_limit(small);
         assert!(cache.stamp.is_some(), "the same limit leaves it");
         cache.note_limit(small + 1);
-        assert!(cache.stamp.is_none() && cache.checked.is_none(), "a new limit looks again");
+        assert!(
+            cache.stamp.is_none() && cache.checked.is_none(),
+            "a new limit looks again"
+        );
         refresh_with(&mut cache, &file, small + 1);
-        assert_eq!(cache.value.find("a.png").0.and_then(|e| e.max_size), Some(64));
+        assert_eq!(
+            cache.value.find("a.png").0.and_then(|e| e.max_size),
+            Some(64)
+        );
     }
 
     #[test]
@@ -2247,11 +2559,17 @@ mod tests {
             ("streaming", "max_texture_size", int(1024)),
             ("streaming", "coarse_texture_size", int(64)),
         ]);
-        let store =
-            engine_state::settings::ConfigStore::with_dir(before.clone(), dir.path().join(".pulsar"))
-                .unwrap();
+        let store = engine_state::settings::ConfigStore::with_dir(
+            before.clone(),
+            dir.path().join(".pulsar"),
+        )
+        .unwrap();
         store.save_namespace(NS_PROJECT).unwrap();
-        let file = dir.path().join(".pulsar").join("project").join("texture_quality.toml");
+        let file = dir
+            .path()
+            .join(".pulsar")
+            .join("project")
+            .join("texture_quality.toml");
         let text = engine_fs::virtual_fs::read_to_string(&file).unwrap();
         // Saving writes the owner (every save does), but with the marks that mean
         // "from Streaming": not the values the project happened to have.
@@ -2261,9 +2579,11 @@ mod tests {
 
         // A project loaded from that file still follows its Streaming settings.
         let after = config(&[]);
-        let reloaded =
-            engine_state::settings::ConfigStore::with_dir(after.clone(), dir.path().join(".pulsar"))
-                .unwrap();
+        let reloaded = engine_state::settings::ConfigStore::with_dir(
+            after.clone(),
+            dir.path().join(".pulsar"),
+        )
+        .unwrap();
         for owner in ["streaming", OWNER] {
             let handle = after.owner_handle(NS_PROJECT, owner).unwrap();
             reloaded.load(&handle).unwrap();
@@ -2275,7 +2595,11 @@ mod tests {
             .unwrap()
             .set("max_texture_size", int(512))
             .unwrap();
-        assert_eq!(color(after).max_size, 512, "still from Streaming, not frozen");
+        assert_eq!(
+            color(after).max_size,
+            512,
+            "still from Streaming, not frozen"
+        );
     }
 
     // --- Sources whose size changed -----------------------------------------
@@ -2293,9 +2617,16 @@ mod tests {
         // Two worlds, two readings: neither takes the other's.
         assert!(editor.has_unread());
         assert_eq!(editor.read(2), ["stale_test/b", "stale_test/c"]);
-        assert_eq!(editor.read(8), ["stale_test/a"], "a again: the later note wins");
+        assert_eq!(
+            editor.read(8),
+            ["stale_test/a"],
+            "a again: the later note wins"
+        );
         assert!(editor.read(8).is_empty());
-        assert_eq!(preview.read(usize::MAX), ["stale_test/b", "stale_test/c", "stale_test/a"]);
+        assert_eq!(
+            preview.read(usize::MAX),
+            ["stale_test/b", "stale_test/c", "stale_test/a"]
+        );
         assert!(!preview.has_unread());
         // A reader that starts later starts at now: it sees only what follows.
         let late = StaleCursor::new();
@@ -2325,6 +2656,9 @@ mod tests {
         note_stale_source("stale_test/x");
         assert_eq!(reader.read(8), ["stale_test/x"]);
         let log = stale_log().lock().unwrap();
-        assert!(log.by_source.is_empty() && log.by_epoch.is_empty(), "read entries are forgotten");
+        assert!(
+            log.by_source.is_empty() && log.by_epoch.is_empty(),
+            "read entries are forgotten"
+        );
     }
 }

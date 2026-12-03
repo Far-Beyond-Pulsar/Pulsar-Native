@@ -39,7 +39,11 @@ pub(crate) struct Forwarder {
 
 /// Where `uv` of `panel` is on screen: its window and the position there.
 /// `None` while the panel is not on screen.
-fn place(workspace: &Workspace, panel: PanelId, uv: DVec2) -> Option<(AnyWindowHandle, Point<Pixels>)> {
+fn place(
+    workspace: &Workspace,
+    panel: PanelId,
+    uv: DVec2,
+) -> Option<(AnyWindowHandle, Point<Pixels>)> {
     let surface = workspace.surface_of(panel)?;
     let (window, bounds) = surface.window().zip(surface.export().window_bounds())?;
     let position = bounds.origin
@@ -123,7 +127,13 @@ impl Forwarder {
     }
 
     /// Dispatch `input` in `target` once the current work is done with.
-    fn send(&self, target: AnyWindowHandle, input: PlatformInput, window: &mut Window, cx: &mut App) {
+    fn send(
+        &self,
+        target: AnyWindowHandle,
+        input: PlatformInput,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let forwarding = self.forwarding.clone();
         window.defer(cx, move |window, cx| {
             forwarding.set(true);

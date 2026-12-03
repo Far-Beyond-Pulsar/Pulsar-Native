@@ -1468,7 +1468,10 @@ mod tests {
             for (name, spec) in entries.as_table().unwrap() {
                 let floats = spec.get("git").is_some() && spec.get("rev").is_none();
                 let pinned = super::super::git_pins::pin_spec(spec, name, &pins) != *spec;
-                assert!(!(floats && pinned), "[patch.\"{source}\"] {name} floats: {spec}");
+                assert!(
+                    !(floats && pinned),
+                    "[patch.\"{source}\"] {name} floats: {spec}"
+                );
             }
         }
     }

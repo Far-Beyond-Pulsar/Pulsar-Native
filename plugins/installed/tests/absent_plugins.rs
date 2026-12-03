@@ -651,7 +651,8 @@ fn render_with_stand_ins(scene: &SharedScene) {
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         }
         pixels = read(&device, &queue, &texture);
-        let drawn = pixels[centre] as u32 + pixels[centre + 1] as u32 + pixels[centre + 2] as u32 > 0;
+        let drawn =
+            pixels[centre] as u32 + pixels[centre + 1] as u32 + pixels[centre + 2] as u32 > 0;
         if drawn || std::time::Instant::now() > deadline {
             break;
         }

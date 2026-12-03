@@ -217,9 +217,9 @@ mod frame;
 mod frame_report;
 mod frame_steps;
 mod headset;
-mod stand_in;
 mod pad_move;
 mod prepare;
+mod stand_in;
 
 pub use headset::{EyeView, RayAction};
 

@@ -191,8 +191,14 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         return;
     };
     let (shown, other) = (Arc::new(shown), Arc::new(other));
-    let viewport = global().create(description("unit: vr viewport", UpdateMode::Always), renderer());
-    let split = global().create(description("unit: vr other", UpdateMode::Always), renderer());
+    let viewport = global().create(
+        description("unit: vr viewport", UpdateMode::Always),
+        renderer(),
+    );
+    let split = global().create(
+        description("unit: vr other", UpdateMode::Always),
+        renderer(),
+    );
     viewport.set_output(shown.clone());
     split.set_output(other.clone());
     let wait_until = |what: &str, done: &dyn Fn() -> bool| {
@@ -322,7 +328,9 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 fn is_built(renderer: &SharedRenderer) -> bool {
-    renderer.lock().is_ok_and(|renderer| renderer.is_initialized())
+    renderer
+        .lock()
+        .is_ok_and(|renderer| renderer.is_initialized())
 }
 
 /// A closed viewport's runtime is destroyed while views may still hold its

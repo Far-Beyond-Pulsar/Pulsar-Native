@@ -7,6 +7,9 @@
 //! the editor binary links); its log lines are written in the build's task
 //! and show in the build dashboard.
 
+// The real disk, not a project provider: see architecture/std-fs-allowed.txt.
+#![allow(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -95,7 +98,10 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
         ));
     }
     match &report.directory {
-        Some(directory) => hint.push_str(&format!("\nPlugin libraries were loaded from {}.", directory.display())),
+        Some(directory) => hint.push_str(&format!(
+            "\nPlugin libraries were loaded from {}.",
+            directory.display()
+        )),
         None => hint.push_str("\nNo plugin library directory was read."),
     }
     let mut failed = Vec::new();
@@ -109,7 +115,11 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
         }
     }
     if !failed.is_empty() {
-        hint.push_str(&format!("\nLibraries that did not load ({}):\n{}", failed.len(), failed.join("\n")));
+        hint.push_str(&format!(
+            "\nLibraries that did not load ({}):\n{}",
+            failed.len(),
+            failed.join("\n")
+        ));
     }
     // A library much older than the newest is the likely stale one.
     if let Some(newest) = newest {
@@ -120,12 +130,19 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
                 let modified = std::fs::metadata(&l.path).and_then(|m| m.modified()).ok()?;
                 let age = newest.duration_since(modified).ok()?;
                 (age > std::time::Duration::from_secs(30 * 60)).then(|| {
-                    format!("  {} is {} h older than the newest library", l.file, age.as_secs() / 3600)
+                    format!(
+                        "  {} is {} h older than the newest library",
+                        l.file,
+                        age.as_secs() / 3600
+                    )
                 })
             })
             .collect();
         if !stale.is_empty() {
-            hint.push_str(&format!("\nLibraries from an earlier build:\n{}", stale.join("\n")));
+            hint.push_str(&format!(
+                "\nLibraries from an earlier build:\n{}",
+                stale.join("\n")
+            ));
         }
     }
     format!("{error}{hint}")
@@ -144,7 +161,10 @@ mod hint_tests {
             libraries: vec![LibraryReport {
                 file: "input_plugin.dll".into(),
                 path: "plugins/editor/input_plugin.dll".into(),
-                outcome: LibraryOutcome::Failed { stage: "prepare", reason: "built against other shared libraries".into() },
+                outcome: LibraryOutcome::Failed {
+                    stage: "prepare",
+                    reason: "built against other shared libraries".into(),
+                },
                 renamed_imports: vec![],
             }],
         };
@@ -153,7 +173,9 @@ mod hint_tests {
         assert!(hinted.starts_with(error));
         assert!(hinted.contains("plugin_builder"));
         assert!(hinted.contains("plugins/editor"));
-        assert!(hinted.contains("input_plugin.dll (prepare): built against other shared libraries"));
+        assert!(
+            hinted.contains("input_plugin.dll (prepare): built against other shared libraries")
+        );
         // Other failures are left alone.
         assert_eq!(with_library_hint("disk full", &report), "disk full");
     }

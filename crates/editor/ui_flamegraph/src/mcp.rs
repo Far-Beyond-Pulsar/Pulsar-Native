@@ -49,7 +49,10 @@ fn open(a: &Value, key: &str) -> Result<(std::path::PathBuf, Connection), String
     Ok((path, conn))
 }
 
-fn reading(arguments: &str, f: impl FnOnce(&Connection, &Value) -> Result<Value, String>) -> ToolResult {
+fn reading(
+    arguments: &str,
+    f: impl FnOnce(&Connection, &Value) -> Result<Value, String>,
+) -> ToolResult {
     let a = args(arguments);
     let (path, conn) = match open(&a, "recording") {
         Ok(x) => x,
@@ -58,7 +61,10 @@ fn reading(arguments: &str, f: impl FnOnce(&Connection, &Value) -> Result<Value,
     match f(&conn, &a) {
         Ok(mut v) => {
             if let Value::Object(map) = &mut v {
-                map.insert("recording".into(), json!(path.file_stem().and_then(|s| s.to_str())));
+                map.insert(
+                    "recording".into(),
+                    json!(path.file_stem().and_then(|s| s.to_str())),
+                );
             }
             ToolResult::json(&v)
         }
@@ -112,7 +118,10 @@ fn start(arguments: &str) -> ToolResult {
     let a = args(arguments);
     let which = text(&a, "target").unwrap_or("auto").to_ascii_lowercase();
     let targets = remote::list_targets();
-    let live: Vec<&remote::TargetInfo> = targets.iter().filter(|t| t.responsive() && !t.is_current_process()).collect();
+    let live: Vec<&remote::TargetInfo> = targets
+        .iter()
+        .filter(|t| t.responsive() && !t.is_current_process())
+        .collect();
     let target = match which.as_str() {
         "editor" | "this" => None,
         "auto" => live.iter().find(|t| t.kind == "game").map(|t| (*t).clone()),
@@ -129,11 +138,19 @@ fn start(arguments: &str) -> ToolResult {
             Err(_) => return ToolResult::error("target must be game, editor, auto or a pid"),
         },
     };
-    let seconds = num(&a, "duration_seconds").unwrap_or(10.0).clamp(0.0, 600.0);
-    let uncap = a.get("uncap_frame_rate").and_then(Value::as_bool).unwrap_or(false);
+    let seconds = num(&a, "duration_seconds")
+        .unwrap_or(10.0)
+        .clamp(0.0, 600.0);
+    let uncap = a
+        .get("uncap_frame_rate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let options = recorder::BeginOptions {
         uncap_frame_rate: uncap,
-        capture_memory: a.get("capture_memory").and_then(Value::as_bool).unwrap_or(false),
+        capture_memory: a
+            .get("capture_memory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     };
     let started = match recorder::begin(target, options, Origin::Mcp) {
         Ok(s) => s,
@@ -142,8 +159,11 @@ fn start(arguments: &str) -> ToolResult {
     if seconds > 0.0 {
         let id = started.id;
         let timer = editor_task_queue::spawn_thread(
-            editor_task_queue::ThreadSpec::new("profile recording timer", editor_task_queue::ThreadRole::Io)
-                .owner("ui_flamegraph"),
+            editor_task_queue::ThreadSpec::new(
+                "profile recording timer",
+                editor_task_queue::ThreadRole::Io,
+            )
+            .owner("ui_flamegraph"),
             move || {
                 std::thread::sleep(Duration::from_secs_f64(seconds));
                 recorder::finish_if(id);
@@ -200,7 +220,9 @@ fn stop(_: &str) -> ToolResult {
                 let kept = done.path.map_or(String::new(), |p| {
                     format!("; what reached the disk is in {}", p.display())
                 });
-                return ToolResult::error(format!("the recording ended but could not be completed: {e}{kept}"));
+                return ToolResult::error(format!(
+                    "the recording ended but could not be completed: {e}{kept}"
+                ));
             }
             summarize(done.path.as_deref())
         }
@@ -212,7 +234,11 @@ fn list_recordings(_: &str) -> ToolResult {
     let Some(project) = project() else {
         return ToolResult::error("no project is open");
     };
-    let all: Vec<Value> = db::recordings(&project).iter().take(30).map(|p| db::describe(p)).collect();
+    let all: Vec<Value> = db::recordings(&project)
+        .iter()
+        .take(30)
+        .map(|p| db::describe(p))
+        .collect();
     ToolResult::json(&json!({ "recordings": all, "newest_first": true }))
 }
 
@@ -287,13 +313,21 @@ fn latency(arguments: &str) -> ToolResult {
 }
 
 fn gaps(arguments: &str) -> ToolResult {
-    reading(arguments, |conn, a| db::gaps(conn, num(a, "min_self_ms").unwrap_or(0.5), uint(a, "limit").unwrap_or(25)))
+    reading(arguments, |conn, a| {
+        db::gaps(
+            conn,
+            num(a, "min_self_ms").unwrap_or(0.5),
+            uint(a, "limit").unwrap_or(25),
+        )
+    })
 }
 
 fn compare(arguments: &str) -> ToolResult {
     let a = args(arguments);
     let (Some(_), Some(_)) = (text(&a, "a"), text(&a, "b")) else {
-        return ToolResult::error("pass a and b: two recordings (profile_list_recordings), a the before and b the after");
+        return ToolResult::error(
+            "pass a and b: two recordings (profile_list_recordings), a the before and b the after",
+        );
     };
     let (ra, rb) = match (open(&a, "a"), open(&a, "b")) {
         (Ok(x), Ok(y)) => (x, y),
@@ -332,7 +366,9 @@ fn memory(arguments: &str) -> ToolResult {
         Err(e) => return ToolResult::error(e),
     };
     if crate::library::is_legacy(&path) {
-        return ToolResult::error("this recording is the earlier SQLite form, which holds no memory data");
+        return ToolResult::error(
+            "this recording is the earlier SQLite form, which holds no memory data",
+        );
     }
     let answer = db::open_recording(&path)
         .and_then(|r| db::memory(&r, text(&a, "stream"), uint(&a, "frame")));
@@ -521,7 +557,8 @@ mod tests {
             if !r.name.starts_with("profile_") {
                 continue;
             }
-            let v: Value = serde_json::from_str(r.input_schema).unwrap_or_else(|e| panic!("{}: {e}", r.name));
+            let v: Value =
+                serde_json::from_str(r.input_schema).unwrap_or_else(|e| panic!("{}: {e}", r.name));
             assert_eq!(v["type"], "object", "{}", r.name);
             found += 1;
         }
@@ -551,7 +588,14 @@ mod tests {
                 metadata: None,
                 track_name: None,
             };
-            profiling::database::save_events(&conn, &[e("Game::Frame", 1, 0, 10_000_000), e("Game::Frame", 2, 16_000_000, 10_000_000)]).unwrap();
+            profiling::database::save_events(
+                &conn,
+                &[
+                    e("Game::Frame", 1, 0, 10_000_000),
+                    e("Game::Frame", 2, 16_000_000, 10_000_000),
+                ],
+            )
+            .unwrap();
         }
         let call = |tool: &str, arguments: Value| {
             let r = pulsar_plugins::inventory::iter::<McpToolRegistration>
@@ -566,11 +610,23 @@ mod tests {
         let v: Value = serde_json::from_str(r.structured.as_deref().unwrap()).unwrap();
         assert_eq!(v["scopes"][0]["name"], "Game::Frame");
         assert_eq!(v["overview"]["frames"], 2);
-        let r = call("profile_query_sql", json!({ "recording": p, "sql": "SELECT COUNT(*) FROM profile_events" }));
+        let r = call(
+            "profile_query_sql",
+            json!({ "recording": p, "sql": "SELECT COUNT(*) FROM profile_events" }),
+        );
         let v: Value = serde_json::from_str(r.structured.as_deref().unwrap()).unwrap();
         assert_eq!(v["rows"][0][0], 2);
-        assert!(call("profile_query_sql", json!({ "recording": p, "sql": "DELETE FROM profile_events" })).is_error);
-        let missing = call("profile_top_scopes", json!({ "recording": dir.path().join("nope.db").display().to_string() }));
+        assert!(
+            call(
+                "profile_query_sql",
+                json!({ "recording": p, "sql": "DELETE FROM profile_events" })
+            )
+            .is_error
+        );
+        let missing = call(
+            "profile_top_scopes",
+            json!({ "recording": dir.path().join("nope.db").display().to_string() }),
+        );
         assert!(missing.is_error);
         assert!(call("profile_compare", json!({ "a": p })).is_error);
     }

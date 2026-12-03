@@ -208,14 +208,23 @@ impl TextureDemandFeedback {
         true
     }
 
-    fn record_tiles(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, demand: &wgpu::Buffer, region: TileRegion) {
+    fn record_tiles(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        demand: &wgpu::Buffer,
+        region: TileRegion,
+    ) {
         let depth = self.ring_depth;
         let label = self.label;
-        let available = (demand.size().saturating_sub(region.offset) / 4).min(u64::from(u32::MAX)) as u32;
+        let available =
+            (demand.size().saturating_sub(region.offset) / 4).min(u64::from(u32::MAX)) as u32;
         // Every word a pool has used so far, not only now: a freed block given again held bits before.
         self.tile_reset_words = self.tile_reset_words.max(region.words.min(available));
         let words = self.tile_reset_words;
-        let ring = self.tile_ring.get_or_insert_with(|| ReadbackRing::new(label, depth));
+        let ring = self
+            .tile_ring
+            .get_or_insert_with(|| ReadbackRing::new(label, depth));
         if words == 0 || !ring.has_free_slot() {
             return;
         }
@@ -282,7 +291,11 @@ impl TextureDemandFeedback {
         let words = &mut self.tile_words;
         ring.read_latest(|bytes| {
             scratch.clear();
-            scratch.extend(bytes.chunks_exact(4).map(|word| u32::from_le_bytes(word.try_into().expect("4 bytes"))));
+            scratch.extend(
+                bytes
+                    .chunks_exact(4)
+                    .map(|word| u32::from_le_bytes(word.try_into().expect("4 bytes"))),
+            );
             pulsar_scenedb::gpu::tile_pool::requested_words(scratch, words);
         })?;
         Some(&self.tile_words)
@@ -290,9 +303,14 @@ impl TextureDemandFeedback {
 
     /// [`Self::poll_tile_requests`], then the words handed to the tile residency
     /// ([`helio_component::texture_tiles::submit_requests`]).
-    pub fn poll_tile_requests_and_submit(&mut self, mirror: &GpuMirrorHandle) -> Option<helio_component::texture_tiles::RequestReport> {
+    pub fn poll_tile_requests_and_submit(
+        &mut self,
+        mirror: &GpuMirrorHandle,
+    ) -> Option<helio_component::texture_tiles::RequestReport> {
         let words = self.poll_tile_requests()?;
-        Some(helio_component::texture_tiles::submit_requests(mirror, words))
+        Some(helio_component::texture_tiles::submit_requests(
+            mirror, words,
+        ))
     }
 
     /// [`Self::poll`], then the result handed to the residency
@@ -344,7 +362,9 @@ mod tests {
 
     /// `[id 0, id 1, id 2, ...]`: id 0 is the fallback and never names a texture.
     fn words(ids: &[u32]) -> Vec<u32> {
-        std::iter::once(u32::MAX).chain(ids.iter().copied()).collect()
+        std::iter::once(u32::MAX)
+            .chain(ids.iter().copied())
+            .collect()
     }
 
     fn entry(id: u32, needed_mip: u8) -> DemandEntry {

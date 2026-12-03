@@ -27,11 +27,11 @@ mod blocking;
 pub mod helio;
 mod log;
 mod micro;
-mod reveal;
 pub mod pools;
+mod reveal;
 mod services;
-pub mod threads;
 pub mod thread_stack;
+pub mod threads;
 mod track;
 mod ui_watch;
 

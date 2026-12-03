@@ -70,8 +70,13 @@ pub fn squarify(sizes: &[f64], rect: Rect) -> Vec<Rect> {
             let thickness = if last { w } else { (sum / h).min(w) };
             let mut cy = y;
             for (k, &area) in areas[start..end].iter().enumerate() {
-                let length = if k + 1 == end - start { y + h - cy } else { area / thickness };
-                out[order[start + k]] = Rect::new(x as f32, cy as f32, thickness as f32, length as f32);
+                let length = if k + 1 == end - start {
+                    y + h - cy
+                } else {
+                    area / thickness
+                };
+                out[order[start + k]] =
+                    Rect::new(x as f32, cy as f32, thickness as f32, length as f32);
                 cy += length;
             }
             x += thickness;
@@ -80,8 +85,13 @@ pub fn squarify(sizes: &[f64], rect: Rect) -> Vec<Rect> {
             let thickness = if last { h } else { (sum / w).min(h) };
             let mut cx = x;
             for (k, &area) in areas[start..end].iter().enumerate() {
-                let length = if k + 1 == end - start { x + w - cx } else { area / thickness };
-                out[order[start + k]] = Rect::new(cx as f32, y as f32, length as f32, thickness as f32);
+                let length = if k + 1 == end - start {
+                    x + w - cx
+                } else {
+                    area / thickness
+                };
+                out[order[start + k]] =
+                    Rect::new(cx as f32, y as f32, length as f32, thickness as f32);
                 cx += length;
             }
             y += thickness;
@@ -95,9 +105,9 @@ pub fn squarify(sizes: &[f64], rect: Rect) -> Vec<Rect> {
 /// The worst aspect ratio of a row of `areas` (summing to `sum`) laid along a
 /// side of length `side`.
 fn worst_ratio(areas: &[f64], sum: f64, side: f64) -> f64 {
-    let (min, max) = areas
-        .iter()
-        .fold((f64::INFINITY, 0.0f64), |(lo, hi), &a| (lo.min(a), hi.max(a)));
+    let (min, max) = areas.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), &a| {
+        (lo.min(a), hi.max(a))
+    });
     let side2 = side * side;
     let sum2 = sum * sum;
     (side2 * max / sum2).max(sum2 / (side2 * min))
@@ -159,7 +169,11 @@ pub fn strip(sizes: &[f64], rect: Rect) -> Vec<Rect> {
     for (index, &(start, end)) in rows.iter().enumerate() {
         let sum: f64 = areas[start..end].iter().sum();
         // The last strip takes what is left, so rounding leaves no gap.
-        let thickness = if index + 1 == rows.len() { across - offset } else { sum / along };
+        let thickness = if index + 1 == rows.len() {
+            across - offset
+        } else {
+            sum / along
+        };
         let mut at = 0.0f64;
         for i in start..end {
             let length = if i + 1 == end {
@@ -170,9 +184,19 @@ pub fn strip(sizes: &[f64], rect: Rect) -> Vec<Rect> {
                 0.0
             };
             out[i] = if rows_horizontal {
-                Rect::new(rect.x + at as f32, rect.y + offset as f32, length as f32, thickness as f32)
+                Rect::new(
+                    rect.x + at as f32,
+                    rect.y + offset as f32,
+                    length as f32,
+                    thickness as f32,
+                )
             } else {
-                Rect::new(rect.x + offset as f32, rect.y + at as f32, thickness as f32, length as f32)
+                Rect::new(
+                    rect.x + offset as f32,
+                    rect.y + at as f32,
+                    thickness as f32,
+                    length as f32,
+                )
             };
             at += length;
         }
@@ -251,7 +275,10 @@ mod tests {
         // lower row.
         for pair in rects.windows(2) {
             let (a, b) = (pair[0], pair[1]);
-            assert!(b.y > a.y + 1e-3 || (b.x > a.x && (b.y - a.y).abs() < 1e-3), "{a:?} then {b:?}");
+            assert!(
+                b.y > a.y + 1e-3 || (b.x > a.x && (b.y - a.y).abs() < 1e-3),
+                "{a:?} then {b:?}"
+            );
         }
         // Unequal sizes keep their areas (sizes sum to the rectangle's 24).
         let sizes = [5.0, 1.0, 1.0, 8.0, 2.0, 3.0, 4.0];

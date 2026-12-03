@@ -158,7 +158,11 @@ impl MaskPicture {
             return;
         }
         let bytes = make();
-        self.present = bytes.len() == (w as usize) * (h as usize) && w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE;
+        self.present = bytes.len() == (w as usize) * (h as usize)
+            && w > 0
+            && h > 0
+            && w <= MAX_SIDE
+            && h <= MAX_SIDE;
         self.key = key;
         self.size = (w, h);
         self.bytes = if self.present { bytes } else { Vec::new() };
@@ -182,7 +186,11 @@ impl MaskPicture {
     }
 
     pub fn size(&self) -> (u32, u32) {
-        if self.present { self.size } else { (1, 1) }
+        if self.present {
+            self.size
+        } else {
+            (1, 1)
+        }
     }
 
     pub fn take_dirty(&mut self) -> Option<(&[u8], (u32, u32))> {

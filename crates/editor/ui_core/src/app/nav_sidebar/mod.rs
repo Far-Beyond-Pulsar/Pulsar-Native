@@ -772,7 +772,9 @@ impl PulsarApp {
                 let panel = &open.panel;
                 // A panel answers these from its own state: the scope is
                 // what a stall in a panel's lock is named by.
-                profiling::profile_scope!("NavSidebar: a panel's tab decoration (file, icon, unsaved)");
+                profiling::profile_scope!(
+                    "NavSidebar: a panel's tab decoration (file, icon, unsaved)"
+                );
                 let kind = panel.panel_name(cx).to_string();
                 let file = panel.panel_file_path(cx);
                 let title = file

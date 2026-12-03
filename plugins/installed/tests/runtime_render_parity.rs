@@ -409,8 +409,18 @@ fn portals_show_their_destination_in_every_runtime_until_disabled() {
             vec![
                 object("near", json!("Empty"), [0.0; 3], 180.0),
                 object("far", json!("Empty"), [100.0, 0.0, 0.0], 0.0),
-                object("front", json!({ "Mesh": "Custom" }), [100.0, 0.0, radius * 2.0], 0.0),
-                object("back", json!({ "Mesh": "Custom" }), [100.0, 0.0, -radius * 2.0], 0.0),
+                object(
+                    "front",
+                    json!({ "Mesh": "Custom" }),
+                    [100.0, 0.0, radius * 2.0],
+                    0.0,
+                ),
+                object(
+                    "back",
+                    json!({ "Mesh": "Custom" }),
+                    [100.0, 0.0, -radius * 2.0],
+                    0.0,
+                ),
             ],
             json!({
                 "near": portal(5),
@@ -426,13 +436,7 @@ fn portals_show_their_destination_in_every_runtime_until_disabled() {
     let target = Target::new(device, queue);
 
     for runtime in [Runtime::Standalone, Runtime::Embedded, Runtime::Editor] {
-        let reference = render_frames(
-            runtime,
-            &target,
-            &load(&unlinked),
-            distance,
-            PORTAL_FRAMES,
-        );
+        let reference = render_frames(runtime, &target, &load(&unlinked), distance, PORTAL_FRAMES);
         let scene = load(&linked);
         let shown = changed(
             &render_frames(runtime, &target, &scene, distance, PORTAL_FRAMES),

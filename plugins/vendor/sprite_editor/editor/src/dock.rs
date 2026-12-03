@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use ui::dock::{
-    register_panel, DockArea, DockAreaState, DockEvent, DockItem, DockPlacement, Panel, PanelEvent, PanelInfo,
-    PanelState, PanelView,
+    register_panel, DockArea, DockAreaState, DockEvent, DockItem, DockPlacement, Panel, PanelEvent,
+    PanelInfo, PanelState, PanelView,
 };
 use ui::workspace::Workspace;
 use ui::{ActiveTheme as _, IconName};
@@ -133,8 +133,15 @@ pub struct SpritePanel {
 impl SpritePanel {
     pub fn new(editor: WeakEntity<SpriteEditor>, kind: Kind, cx: &mut Context<Self>) -> Self {
         // The editor notifies after every edit; the panel redraws with it.
-        let observe = editor.upgrade().map(|e| cx.observe(&e, |_, _, cx| cx.notify()));
-        Self { editor, kind, focus: cx.focus_handle(), _observe: observe }
+        let observe = editor
+            .upgrade()
+            .map(|e| cx.observe(&e, |_, _, cx| cx.notify()));
+        Self {
+            editor,
+            kind,
+            focus: cx.focus_handle(),
+            _observe: observe,
+        }
     }
 }
 
@@ -160,7 +167,10 @@ impl Panel for SpritePanel {
     }
 
     fn dump(&self, _cx: &App) -> PanelState {
-        PanelState { panel_name: self.panel_name().to_string(), ..Default::default() }
+        PanelState {
+            panel_name: self.panel_name().to_string(),
+            ..Default::default()
+        }
     }
 
     fn inner_padding(&self, _cx: &App) -> bool {
@@ -186,7 +196,10 @@ fn register_panels(cx: &mut App) {
     }
     for kind in Kind::ALL {
         register_panel(cx, kind.name(), move |_, _, _, _, cx| {
-            let editor = cx.try_global::<Restoring>().map(|r| r.0.clone()).unwrap_or_else(WeakEntity::new_invalid);
+            let editor = cx
+                .try_global::<Restoring>()
+                .map(|r| r.0.clone())
+                .unwrap_or_else(WeakEntity::new_invalid);
             Box::new(cx.new(|cx| SpritePanel::new(editor, kind, cx)))
         });
     }
@@ -211,21 +224,37 @@ impl SpriteEditor {
             Kind::Timeline => self.render_timeline(window, cx).into_any_element(),
             Kind::Preview => self.render_preview(window, cx).into_any_element(),
             Kind::Tool => scroll("sprite-scroll-tool", self.tab_tool(cx).into_any_element()),
-            Kind::Color => scroll("sprite-scroll-color", self.tab_color(window, cx).into_any_element()),
-            Kind::Layers => scroll("sprite-scroll-layers", self.tab_layers(cx).into_any_element()),
+            Kind::Color => scroll(
+                "sprite-scroll-color",
+                self.tab_color(window, cx).into_any_element(),
+            ),
+            Kind::Layers => scroll(
+                "sprite-scroll-layers",
+                self.tab_layers(cx).into_any_element(),
+            ),
             Kind::Tags => scroll("sprite-scroll-tags", self.tab_tags(cx).into_any_element()),
-            Kind::Slices => scroll("sprite-scroll-slices", self.tab_slices(cx).into_any_element()),
-            Kind::Sprite => scroll("sprite-scroll-sprite", self.tab_sprite(cx).into_any_element()),
+            Kind::Slices => scroll(
+                "sprite-scroll-slices",
+                self.tab_slices(cx).into_any_element(),
+            ),
+            Kind::Sprite => scroll(
+                "sprite-scroll-sprite",
+                self.tab_sprite(cx).into_any_element(),
+            ),
         }
     }
 
     fn dock_area(&self, cx: &App) -> Option<Entity<DockArea>> {
-        self.workspace.as_ref().map(|w| w.read(cx).dock_area().clone())
+        self.workspace
+            .as_ref()
+            .map(|w| w.read(cx).dock_area().clone())
     }
 
     /// Puts the default arrangement in the dock.
     pub(crate) fn reset_layout(&mut self, window: &mut Window, cx: &mut Cx) {
-        let Some(area) = self.dock_area(cx) else { return };
+        let Some(area) = self.dock_area(cx) else {
+            return;
+        };
         let editor = cx.entity().downgrade();
         default_layout(&editor, &area, window, cx);
         cx.notify();
@@ -233,11 +262,16 @@ impl SpriteEditor {
 
     /// Opens `kind` where it belongs unless it is already somewhere in the dock.
     pub(crate) fn show_panel(&mut self, kind: Kind, window: &mut Window, cx: &mut Cx) {
-        let Some(area) = self.dock_area(cx) else { return };
+        let Some(area) = self.dock_area(cx) else {
+            return;
+        };
         let mut open = Vec::new();
         leaves(&area.read(cx).dump(cx).center, &mut open);
         let state = area.read(cx).dump(cx);
-        for dock in [&state.left_dock, &state.right_dock, &state.bottom_dock].into_iter().flatten() {
+        for dock in [&state.left_dock, &state.right_dock, &state.bottom_dock]
+            .into_iter()
+            .flatten()
+        {
             leaves(dock.panel(), &mut open);
         }
         if open.iter().any(|n| n == kind.name()) {
@@ -247,7 +281,9 @@ impl SpriteEditor {
         }
         let editor = cx.entity().downgrade();
         let panel: Arc<dyn PanelView> = Arc::new(cx.new(|cx| SpritePanel::new(editor, kind, cx)));
-        area.update(cx, |area, cx| area.add_panel(panel, kind.home(), None, window, cx));
+        area.update(cx, |area, cx| {
+            area.add_panel(panel, kind.home(), None, window, cx)
+        });
     }
 
     /// Writes the layout once it has stopped changing.
@@ -274,17 +310,24 @@ fn leaves(state: &PanelState, out: &mut Vec<String>) {
 }
 
 fn layout_path() -> PathBuf {
-    pulsar_install_layout::appdata_dir().join("configs").join("sprite_editor_layout.json")
+    pulsar_install_layout::appdata_dir()
+        .join("configs")
+        .join("sprite_editor_layout.json")
 }
 
 fn write_layout(state: &DockAreaState) {
     let path = layout_path();
-    let Ok(bytes) = serde_json::to_vec_pretty(state) else { return };
+    let Ok(bytes) = serde_json::to_vec_pretty(state) else {
+        return;
+    };
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = engine_fs::virtual_fs::create_dir_all(dir);
     }
     if let Err(e) = engine_fs::virtual_fs::write_file_atomically(&path, &bytes) {
-        tracing::warn!("sprite editor: could not save the layout to {}: {e}", path.display());
+        tracing::warn!(
+            "sprite editor: could not save the layout to {}: {e}",
+            path.display()
+        );
     }
 }
 
@@ -297,7 +340,10 @@ fn read_layout() -> Option<DockAreaState> {
     let state: DockAreaState = serde_json::from_slice(&bytes).ok()?;
     let mut names = Vec::new();
     leaves(&state.center, &mut names);
-    for dock in [&state.left_dock, &state.right_dock, &state.bottom_dock].into_iter().flatten() {
+    for dock in [&state.left_dock, &state.right_dock, &state.bottom_dock]
+        .into_iter()
+        .flatten()
+    {
         leaves(dock.panel(), &mut names);
     }
     // Every leaf must be one of ours, and the saved file must hold something.
@@ -307,7 +353,12 @@ fn read_layout() -> Option<DockAreaState> {
 
 /// Tools on the left, the canvas in the middle with the timeline under it, and
 /// the option panels and the preview on the right.
-fn default_layout(editor: &WeakEntity<SpriteEditor>, area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
+fn default_layout(
+    editor: &WeakEntity<SpriteEditor>,
+    area: &Entity<DockArea>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let dock = area.downgrade();
     let panel = |kind: Kind, cx: &mut App| -> Arc<dyn PanelView> {
         Arc::new(cx.new(|cx| SpritePanel::new(editor.clone(), kind, cx)))
@@ -315,9 +366,20 @@ fn default_layout(editor: &WeakEntity<SpriteEditor>, area: &Entity<DockArea>, wi
     let canvas = DockItem::tabs(vec![panel(Kind::Canvas, cx)], Some(0), &dock, window, cx);
     let tools = DockItem::tabs(vec![panel(Kind::Tools, cx)], Some(0), &dock, window, cx);
     let timeline = DockItem::tabs(vec![panel(Kind::Timeline, cx)], Some(0), &dock, window, cx);
-    let options = DockItem::tabs(vec![panel(Kind::Tool, cx), panel(Kind::Color, cx)], Some(0), &dock, window, cx);
+    let options = DockItem::tabs(
+        vec![panel(Kind::Tool, cx), panel(Kind::Color, cx)],
+        Some(0),
+        &dock,
+        window,
+        cx,
+    );
     let data = DockItem::tabs(
-        vec![panel(Kind::Layers, cx), panel(Kind::Tags, cx), panel(Kind::Slices, cx), panel(Kind::Sprite, cx)],
+        vec![
+            panel(Kind::Layers, cx),
+            panel(Kind::Tags, cx),
+            panel(Kind::Slices, cx),
+            panel(Kind::Sprite, cx),
+        ],
         Some(0),
         &dock,
         window,
@@ -342,10 +404,20 @@ fn default_layout(editor: &WeakEntity<SpriteEditor>, area: &Entity<DockArea>, wi
 
 /// The workspace for the editor `cx` belongs to: the saved arrangement if there
 /// is one, else the default. The subscription keeps saving it as it changes.
-pub fn build_workspace(window: &mut Window, cx: &mut Context<SpriteEditor>) -> (Entity<Workspace>, Subscription) {
+pub fn build_workspace(
+    window: &mut Window,
+    cx: &mut Context<SpriteEditor>,
+) -> (Entity<Workspace>, Subscription) {
     register_panels(cx);
     let editor = cx.entity().downgrade();
-    let workspace = cx.new(|cx| Workspace::new_with_channel("sprite-editor-workspace", ui::dock::DockChannel(DOCK_CHANNEL), window, cx));
+    let workspace = cx.new(|cx| {
+        Workspace::new_with_channel(
+            "sprite-editor-workspace",
+            ui::dock::DockChannel(DOCK_CHANNEL),
+            window,
+            cx,
+        )
+    });
     let area = workspace.read(cx).dock_area().clone();
     let restored = read_layout().is_some_and(|state| {
         cx.set_global(Restoring(editor.clone()));

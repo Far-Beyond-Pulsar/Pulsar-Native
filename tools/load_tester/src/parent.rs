@@ -32,7 +32,12 @@ pub fn run(options: &Options) -> ExitCode {
         for outcome in outcomes {
             print("alone", &outcome);
             if let Some(report) = &report {
-                println!("{:>8}  registrations {}: {}", "alone", outcome.file, report.summary());
+                println!(
+                    "{:>8}  registrations {}: {}",
+                    "alone",
+                    outcome.file,
+                    report.summary()
+                );
                 registrations.push((outcome.file.clone(), report.clone()));
             }
             alone.push(outcome);
@@ -95,18 +100,19 @@ fn registration_failures(reports: &[(String, Report)], any_plugins: bool) -> Vec
 /// The files that failed. Needing a dependency is a failure only when the run
 /// with every library has it too (or there is no such run).
 fn failures(alone: &[Outcome], together: &[Outcome]) -> Vec<String> {
-    let mut failed: Vec<String> = alone
-        .iter()
-        .filter(|outcome| match outcome.status {
-            Status::Failed => true,
-            Status::NeedsDependency => together.is_empty(),
-            Status::Loaded | Status::Linked => false,
-        })
-        .chain(together.iter().filter(|outcome| {
-            matches!(outcome.status, Status::Failed | Status::NeedsDependency)
-        }))
-        .map(|outcome| outcome.file.clone())
-        .collect();
+    let mut failed: Vec<String> =
+        alone
+            .iter()
+            .filter(|outcome| match outcome.status {
+                Status::Failed => true,
+                Status::NeedsDependency => together.is_empty(),
+                Status::Loaded | Status::Linked => false,
+            })
+            .chain(together.iter().filter(|outcome| {
+                matches!(outcome.status, Status::Failed | Status::NeedsDependency)
+            }))
+            .map(|outcome| outcome.file.clone())
+            .collect();
     failed.sort();
     failed.dedup();
     failed
@@ -205,13 +211,7 @@ fn in_a_process(libraries: &[PathBuf], options: &Options) -> (Vec<Outcome>, Opti
     (judge(&names, &stdout, &stderr, clean, &ended), report)
 }
 
-fn judge(
-    names: &[String],
-    stdout: &str,
-    stderr: &str,
-    clean: bool,
-    ended: &str,
-) -> Vec<Outcome> {
+fn judge(names: &[String], stdout: &str, stderr: &str, clean: bool, ended: &str) -> Vec<Outcome> {
     let said: Vec<Outcome> = stdout.lines().filter_map(Outcome::parse).collect();
     let last_step = stdout
         .lines()
@@ -285,12 +285,21 @@ mod tests {
         assert!(judged[0].detail.contains("installing a.dll"));
         let judged = judge(&names(), &loaded(), "", false, "ended with 5");
         assert_eq!(judged[0].status, Status::Failed);
-        assert_eq!(judge(&names(), "", "", true, "ended")[0].status, Status::Failed);
+        assert_eq!(
+            judge(&names(), "", "", true, "ended")[0].status,
+            Status::Failed
+        );
     }
 
     #[test]
     fn a_logged_refusal_fails_a_library_that_loaded() {
-        let judged = judge(&names(), &loaded(), "WARN refused the host profiler", true, "");
+        let judged = judge(
+            &names(),
+            &loaded(),
+            "WARN refused the host profiler",
+            true,
+            "",
+        );
         assert_eq!(judged[0].status, Status::Failed);
     }
 

@@ -281,8 +281,16 @@ mod tests {
             c.primary = true;
             c.grip = 1.0;
         };
-        assert!(!bindings.update(with(Hand::Right, hold), Handedness::Left).menu);
-        assert!(bindings.update(with(Hand::Left, hold), Handedness::Left).menu);
+        assert!(
+            !bindings
+                .update(with(Hand::Right, hold), Handedness::Left)
+                .menu
+        );
+        assert!(
+            bindings
+                .update(with(Hand::Left, hold), Handedness::Left)
+                .menu
+        );
     }
 
     #[test]

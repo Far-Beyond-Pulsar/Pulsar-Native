@@ -238,11 +238,7 @@ mod tests {
         let built = Geometry::build(&line(Some(0.1)), DVec3::new(1_000_000.0, 0.0, 0.0));
         // One dash every 0.16 m along 1 m.
         assert_eq!(built.vertices.len(), 7 * 6);
-        let furthest = built
-            .vertices
-            .iter()
-            .map(x)
-            .fold(0.0, f32::max);
+        let furthest = built.vertices.iter().map(x).fold(0.0, f32::max);
         assert!(furthest <= 1.0, "{furthest}");
         assert!((x(&built.vertices[1]) - 0.1).abs() < 1e-5);
         assert!((x(&built.vertices[6]) - 0.16).abs() < 1e-5);

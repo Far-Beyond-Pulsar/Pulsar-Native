@@ -108,8 +108,8 @@ pub unsafe fn load_library<T: 'static>(
     // Never unloaded: the table and its functions are used until exit.
     let library: &'static libloading::Library = Box::leak(Box::new(library));
     // SAFETY: the caller's contract.
-    let entry = unsafe { library.get::<fn() -> &'static T>(entry.as_bytes()) }
-        .unwrap_or_else(|e| fail(e));
+    let entry =
+        unsafe { library.get::<fn() -> &'static T>(entry.as_bytes()) }.unwrap_or_else(|e| fail(e));
     let table = entry();
     let took = started.elapsed();
     (table, LoadedLibrary { name, path, took })

@@ -19,7 +19,11 @@ static ONE_LOAD: Mutex<()> = Mutex::new(());
 
 /// The compiled fixture plugin library in the test's dependency directory.
 fn fixture_library() -> PathBuf {
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let deps = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
     let prefix = format!("{}plugin_loader_fixture", std::env::consts::DLL_PREFIX);
     let suffix = std::env::consts::DLL_SUFFIX;
     let exact = deps.join(format!("{prefix}{suffix}"));
@@ -81,9 +85,16 @@ fn linked_wins_the_library_of_the_same_plugin_is_skipped_and_an_unknown_library_
         .unwrap(),
     )
     .unwrap();
-    std::fs::write(layout.integrity_manifest_path(), r#"{"__allow_unlisted__":"true"}"#).unwrap();
+    std::fs::write(
+        layout.integrity_manifest_path(),
+        r#"{"__allow_unlisted__":"true"}"#,
+    )
+    .unwrap();
 
-    let linked = vec![LinkedPlugin { id: "pulsar.alpha".into(), root: "alpha_plugin".into() }];
+    let linked = vec![LinkedPlugin {
+        id: "pulsar.alpha".into(),
+        root: "alpha_plugin".into(),
+    }];
     let prepared = PluginManager::prepare_plugins_in_dir_except(&dir, &linked);
 
     // Only the library of a plugin that is not linked was prepared (loaded, verified).
@@ -92,13 +103,33 @@ fn linked_wins_the_library_of_the_same_plugin_is_skipped_and_an_unknown_library_
         .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, vec![third_party.clone()], "prepared: {names:?}");
-    assert!(prepared[0].1.is_ok(), "the unknown library did not load: {:?}", prepared[0].1.as_ref().err());
+    assert!(
+        prepared[0].1.is_ok(),
+        "the unknown library did not load: {:?}",
+        prepared[0].1.as_ref().err()
+    );
 
     // And the report says which was which.
     let report = plugin_manager::load_report();
-    let outcome = |file: &str| report.libraries.iter().find(|l| l.file == file).map(|l| l.outcome.clone());
-    assert_eq!(outcome(&named_after_root), Some(LibraryOutcome::Linked { plugin_id: "pulsar.alpha".into() }));
-    assert_eq!(outcome(&named_by_lock), Some(LibraryOutcome::Linked { plugin_id: "pulsar.alpha".into() }));
+    let outcome = |file: &str| {
+        report
+            .libraries
+            .iter()
+            .find(|l| l.file == file)
+            .map(|l| l.outcome.clone())
+    };
+    assert_eq!(
+        outcome(&named_after_root),
+        Some(LibraryOutcome::Linked {
+            plugin_id: "pulsar.alpha".into()
+        })
+    );
+    assert_eq!(
+        outcome(&named_by_lock),
+        Some(LibraryOutcome::Linked {
+            plugin_id: "pulsar.alpha".into()
+        })
+    );
     assert_eq!(outcome(&third_party), Some(LibraryOutcome::Prepared));
 }
 
@@ -111,7 +142,11 @@ fn with_nothing_linked_every_library_is_prepared() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = format!("alpha_plugin.{}", std::env::consts::DLL_EXTENSION);
     std::fs::copy(fixture_library(), dir.join(&file)).unwrap();
-    std::fs::write(layout.integrity_manifest_path(), r#"{"__allow_unlisted__":"true"}"#).unwrap();
+    std::fs::write(
+        layout.integrity_manifest_path(),
+        r#"{"__allow_unlisted__":"true"}"#,
+    )
+    .unwrap();
 
     let prepared = PluginManager::prepare_plugins_in_dir_except(&dir, &[]);
     assert_eq!(prepared.len(), 1);

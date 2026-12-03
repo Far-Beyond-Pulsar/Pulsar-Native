@@ -70,10 +70,14 @@ repository's other releases never count as it):
 The SDK is cut from `sdk_roots` (`tools/sdk_roots`), the package that depends on all six libraries and on the
 feature pin, so one build covers the chain. Helio sits on top of it: Helio's SDK holds every crate of the six.
 
-Plugin and engine builds fetch that SDK (`cargo sdk fetch`) and run `cargo build` under `cargo sdk exec`, so the
+Plugin builds fetch that SDK (`cargo sdk fetch`) and run `cargo build` under `cargo sdk exec`, so the
 crates inside the libraries are served, not compiled. A plugin release first checks that every library has a
-release (a different `Cargo.lock` only warns: the SDK then serves fewer crates, the build stays correct); the engine release falls back to compiling everything, with a
-warning, when no SDK exists yet. The libraries release first, then the plugins and the engine.
+release (a different `Cargo.lock` only warns). The libraries release first, then the plugins and the engine.
+
+The engine release and the nightly do **not** use the SDK: a served crate is matched by its Cargo hash, which
+for a path dependency does not cover its source, so an SDK released before the current Helio pin (same version)
+hands out old code. That broke the 2026-12-02 nightly (`helio-tasks` lacking new trait methods). Plugin releases
+still carry that risk until the SDK is matched to the source commits it was built from.
 
 What makes the SDK match: Cargo derives a crate's file name hash from its source, features, dependencies, profile,
 target, flags and compiler. Builds of one workspace give a crate different features depending on what else is in

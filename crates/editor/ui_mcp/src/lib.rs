@@ -19,7 +19,7 @@ mod ai_tools;
 mod inspect;
 mod lifecycle;
 
-pub use lifecycle::{current_endpoint, Endpoint};
+pub use lifecycle::{Endpoint, current_endpoint};
 
 /// Start the host: the UI bridge, the AI-tool provider and the settings watcher.
 pub fn init(cx: &mut gpui::App) {

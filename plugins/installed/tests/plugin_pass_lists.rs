@@ -90,9 +90,10 @@ fn configs() -> Vec<(&'static str, RendererConfig)> {
         .enabled = false;
     // The feedback switched off (`texture_feedback.enabled`): the kinds register no
     // feedback pass, which is what the setting promises.
-    let feedback_off = base
-        .clone()
-        .with_feature(helio_mats::FeedbackLayout::new(false, helio_mats::feedback::DECIMATE));
+    let feedback_off = base.clone().with_feature(helio_mats::FeedbackLayout::new(
+        false,
+        helio_mats::feedback::DECIMATE,
+    ));
     vec![
         ("default", base),
         ("tsr", tsr),
@@ -152,16 +153,28 @@ fn the_engines_presets_carry_the_plugins_passes() {
             // shading model it has, unless the feedback is off. A preset that dropped
             // the slot would silently end all texture demand; no preset documents an
             // exception, because none has one.
-            let has_feedback = passes.iter().any(|(pass, _)| pass.pass.contains("Feedback"));
+            let has_feedback = passes
+                .iter()
+                .any(|(pass, _)| pass.pass.contains("Feedback"));
             if config_name == FEEDBACK_OFF {
                 // The meshes' passes are gone (the other kinds' are theirs to take the layout: plan H-1).
                 let meshes = passes.iter().any(|(pass, _)| {
                     pass.pass.contains("Feedback")
-                        && ["GBuffer", "ForwardLit", "Transparent"].iter().any(|kind| pass.pass.starts_with(kind))
+                        && ["GBuffer", "ForwardLit", "Transparent"]
+                            .iter()
+                            .any(|kind| pass.pass.starts_with(kind))
                 });
-                assert!(!meshes, "{} / {config_name} still has a mesh feedback pass", preset.name());
+                assert!(
+                    !meshes,
+                    "{} / {config_name} still has a mesh feedback pass",
+                    preset.name()
+                );
             } else {
-                assert!(has_feedback, "{} / {config_name} has no texture feedback pass", preset.name());
+                assert!(
+                    has_feedback,
+                    "{} / {config_name} has no texture feedback pass",
+                    preset.name()
+                );
             }
             if matches!(preset, Preset::Deferred) && config_name == "default" {
                 for name in [

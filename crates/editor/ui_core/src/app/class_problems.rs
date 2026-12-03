@@ -125,12 +125,20 @@ mod tests {
 
         tx.send(event("/elsewhere/a.json")).unwrap();
         tx.send(event("/proj/target/debug/x")).unwrap();
-        assert!(!project_files_changed(&mut rx, project), "outside, or a build folder");
+        assert!(
+            !project_files_changed(&mut rx, project),
+            "outside, or a build folder"
+        );
 
-        tx.send(event("/proj/src/classes/Door.class/graph.json")).unwrap();
-        tx.send(event("/proj/src/classes/Door.class/prefab.json")).unwrap();
+        tx.send(event("/proj/src/classes/Door.class/graph.json"))
+            .unwrap();
+        tx.send(event("/proj/src/classes/Door.class/prefab.json"))
+            .unwrap();
         assert!(project_files_changed(&mut rx, project));
-        assert!(!project_files_changed(&mut rx, project), "the burst was taken");
+        assert!(
+            !project_files_changed(&mut rx, project),
+            "the burst was taken"
+        );
     }
 
     #[test]

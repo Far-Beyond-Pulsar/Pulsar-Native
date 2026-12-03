@@ -91,8 +91,7 @@ pub struct SlotUse {
 fn ledgers() -> &'static Mutex<HashMap<usize, Ledger>> {
     // Static: written from component derives, which have no engine context,
     // and read by the findings worker.
-    static LEDGERS: std::sync::OnceLock<Mutex<HashMap<usize, Ledger>>> =
-        std::sync::OnceLock::new();
+    static LEDGERS: std::sync::OnceLock<Mutex<HashMap<usize, Ledger>>> = std::sync::OnceLock::new();
     LEDGERS.get_or_init(Default::default)
 }
 
@@ -201,7 +200,11 @@ pub(crate) fn note_bound(store_address: usize, source: &str) {
 /// back holds an id and no slot). `None` while the frame thread is writing the store.
 fn table_use(store: &Arc<RwLock<TextureStore>>) -> Option<(u32, u32, u32)> {
     let guard = store.try_read().ok()?;
-    Some((guard.slots_in_use(), guard.slot_capacity(), guard.ids_in_use()))
+    Some((
+        guard.slots_in_use(),
+        guard.slot_capacity(),
+        guard.ids_in_use(),
+    ))
 }
 
 fn percent(in_use: u32, capacity: u32) -> u32 {
@@ -286,9 +289,10 @@ pub fn slot_use() -> Vec<SlotUse> {
 }
 
 fn file_name(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned())
+    std::path::Path::new(path).file_name().map_or_else(
+        || path.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// The findings for `uses`: an error for each image that has no slot (up to
@@ -414,7 +418,10 @@ mod tests {
     #[test]
     fn a_table_with_room_says_nothing_and_90_percent_warns_once() {
         assert!(findings_for(&[table(3000, 4096)], WARN_PERCENT).is_empty());
-        assert!(findings_for(&[table(3686, 4096)], WARN_PERCENT).is_empty(), "89.99 percent");
+        assert!(
+            findings_for(&[table(3686, 4096)], WARN_PERCENT).is_empty(),
+            "89.99 percent"
+        );
         let findings = findings_for(&[table(3687, 4096), table(3687, 4096)], WARN_PERCENT);
         assert_eq!(findings.len(), 1, "two scenes, one entry");
         assert_eq!(findings[0].severity, Severity::Warning);
@@ -482,7 +489,11 @@ mod tests {
         }
         let mine = |uses: Vec<SlotUse>| uses.into_iter().find(|use_| use_.store == key).unwrap();
         let use_ = mine(slot_use());
-        assert_eq!((use_.in_use, use_.capacity), (0, 5), "the store's own count, reserved slot excluded");
+        assert_eq!(
+            (use_.in_use, use_.capacity),
+            (0, 5),
+            "the store's own count, reserved slot excluded"
+        );
         assert_eq!(use_.unbound, RECENT + 3);
         assert_eq!(use_.recent.len(), RECENT);
         assert_eq!(use_.recent.last().unwrap().0, format!("img-{}", RECENT + 2));
@@ -495,8 +506,14 @@ mod tests {
         alive.store(false, Ordering::Relaxed);
         let use_ = mine(slot_use());
         assert_eq!((use_.unbound, use_.recent.len()), (0, 0));
-        assert!(findings_for(&[use_], WARN_PERCENT).is_empty(), "nothing is left to tell");
+        assert!(
+            findings_for(&[use_], WARN_PERCENT).is_empty(),
+            "nothing is left to tell"
+        );
         drop(store);
-        assert!(slot_use().iter().all(|use_| use_.store != key), "a dropped scene is forgotten");
+        assert!(
+            slot_use().iter().all(|use_| use_.store != key),
+            "a dropped scene is forgotten"
+        );
     }
 }

@@ -75,11 +75,7 @@ impl Render for WorldSettingsPanel {
 }
 
 impl WorldSettingsPanel {
-    fn render_content(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         gpui::render_stats::count("world settings panel: render");
         let _t = gpui::render_stats::scope("world settings panel: render");
 

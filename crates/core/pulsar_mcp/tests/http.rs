@@ -63,7 +63,10 @@ fn authed(port: u16, token: &str, body: &Value) -> Reply {
 fn a_client_initializes_lists_and_calls_a_registered_tool() {
     let server = McpServer::start(McpConfig::default()).unwrap();
     let port = server.local_addr().port();
-    assert!(server.local_addr().ip().is_loopback(), "bound to loopback only");
+    assert!(
+        server.local_addr().ip().is_loopback(),
+        "bound to loopback only"
+    );
     let token = server.token().to_owned();
 
     let init = authed(
@@ -75,10 +78,18 @@ fn a_client_initializes_lists_and_calls_a_registered_tool() {
     let init: Value = serde_json::from_str(&init.body).unwrap();
     assert_eq!(init["result"]["serverInfo"]["name"], "pulsar-engine");
 
-    let note = authed(port, &token, &json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+    let note = authed(
+        port,
+        &token,
+        &json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    );
     assert_eq!(note.status, 202);
 
-    let list = authed(port, &token, &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+    let list = authed(
+        port,
+        &token,
+        &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+    );
     let list: Value = serde_json::from_str(&list.body).unwrap();
     let tools = list["result"]["tools"].as_array().unwrap();
     let tool = tools
@@ -105,7 +116,12 @@ fn a_client_initializes_lists_and_calls_a_registered_tool() {
     );
     let call: Value = serde_json::from_str(&call.body).unwrap();
     assert_eq!(call["result"]["isError"], true);
-    assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("`text`"));
+    assert!(
+        call["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("`text`")
+    );
     server.stop();
 }
 
@@ -120,9 +136,15 @@ fn requests_without_the_token_or_from_elsewhere_are_refused() {
     // No token, a wrong token, a token of the wrong scheme.
     assert_eq!(exchange(port, "POST", &[host.clone()], &ping).status, 401);
     let wrong = ("Authorization", "Bearer nope".to_owned());
-    assert_eq!(exchange(port, "POST", &[host.clone(), wrong], &ping).status, 401);
+    assert_eq!(
+        exchange(port, "POST", &[host.clone(), wrong], &ping).status,
+        401
+    );
     let basic = ("Authorization", format!("Basic {token}"));
-    assert_eq!(exchange(port, "POST", &[host.clone(), basic], &ping).status, 401);
+    assert_eq!(
+        exchange(port, "POST", &[host.clone(), basic], &ping).status,
+        401
+    );
 
     let bearer = ("Authorization", format!("Bearer {token}"));
     // DNS rebinding: a foreign Host or Origin, even with the right token.
@@ -138,7 +160,13 @@ fn requests_without_the_token_or_from_elsewhere_are_refused() {
     );
     let local_origin = ("Origin", "http://localhost:5173".to_owned());
     assert_eq!(
-        exchange(port, "POST", &[host.clone(), bearer.clone(), local_origin], &ping).status,
+        exchange(
+            port,
+            "POST",
+            &[host.clone(), bearer.clone(), local_origin],
+            &ping
+        )
+        .status,
         200
     );
 

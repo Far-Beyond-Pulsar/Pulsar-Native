@@ -33,10 +33,15 @@ pub(super) fn collect() -> Vec<Finding> {
         for problem in &catalog.problems {
             let text = problem.to_string();
             out.push(
-                Finding::new(format!("catalog:{text}"), Category::Project, Severity::Warning, text)
-                    .detail("A registration does not hold together with what its plugin declares.")
-                    .subject("Plugins")
-                    .action("Open Extensions", extensions()),
+                Finding::new(
+                    format!("catalog:{text}"),
+                    Category::Project,
+                    Severity::Warning,
+                    text,
+                )
+                .detail("A registration does not hold together with what its plugin declares.")
+                .subject("Plugins")
+                .action("Open Extensions", extensions()),
             );
         }
     }

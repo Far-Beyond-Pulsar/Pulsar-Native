@@ -118,4 +118,3 @@ pub fn heading(text: &str, cx: &mut Cx) -> Div {
 pub fn column() -> Div {
     v_flex().w_full().gap_1().px_2().py_1()
 }
-

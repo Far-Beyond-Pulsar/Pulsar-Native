@@ -22,14 +22,28 @@ pub const DEFAULT_CELL: f32 = 22.0;
 pub enum Hit {
     None,
     /// The frame numbers: scrub.
-    Ruler { frame: usize },
+    Ruler {
+        frame: usize,
+    },
     /// A tag's bar.
-    Tag { index: usize, frame: usize },
+    Tag {
+        index: usize,
+        frame: usize,
+    },
     /// A cel.
-    Cel { layer: usize, frame: usize },
-    Eye { layer: usize },
-    Lock { layer: usize },
-    Name { layer: usize },
+    Cel {
+        layer: usize,
+        frame: usize,
+    },
+    Eye {
+        layer: usize,
+    },
+    Lock {
+        layer: usize,
+    },
+    Name {
+        layer: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,7 +57,13 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(frames: usize, layers: usize, cell_w: f32, scroll: [f32; 2], size: [f32; 2]) -> Self {
+    pub fn new(
+        frames: usize,
+        layers: usize,
+        cell_w: f32,
+        scroll: [f32; 2],
+        size: [f32; 2],
+    ) -> Self {
         let mut l = Self {
             width: size[0],
             height: size[1],
@@ -63,7 +83,10 @@ impl Layout {
 
     /// The area frames are drawn in.
     pub fn viewport(&self) -> [f32; 2] {
-        [(self.width - GUTTER).max(0.0), (self.height - self.header()).max(0.0)]
+        [
+            (self.width - GUTTER).max(0.0),
+            (self.height - self.header()).max(0.0),
+        ]
     }
 
     pub fn content(&self) -> [f32; 2] {
@@ -183,7 +206,9 @@ impl Layout {
         }
         if y < self.header() {
             return if x >= GUTTER {
-                Hit::Ruler { frame: self.frame_at_x(x) }
+                Hit::Ruler {
+                    frame: self.frame_at_x(x),
+                }
             } else {
                 Hit::None
             };
@@ -208,7 +233,10 @@ impl Layout {
         if col < 0.0 || col as usize >= self.frames {
             return Hit::None;
         }
-        Hit::Cel { layer, frame: col as usize }
+        Hit::Cel {
+            layer,
+            frame: col as usize,
+        }
     }
 }
 
@@ -217,7 +245,13 @@ mod tests {
     use super::*;
 
     fn layout() -> Layout {
-        Layout::new(10, 4, 20.0, [0.0, 0.0], [GUTTER + 100.0, TAG_H + RULER_H + 2.0 * ROW_H])
+        Layout::new(
+            10,
+            4,
+            20.0,
+            [0.0, 0.0],
+            [GUTTER + 100.0, TAG_H + RULER_H + 2.0 * ROW_H],
+        )
     }
 
     #[test]
@@ -232,7 +266,10 @@ mod tests {
     fn a_cel_hit_names_its_layer_and_frame() {
         let l = layout();
         let y = l.row_y(1) + 3.0;
-        assert_eq!(l.hit(GUTTER + 45.0, y, &[]), Hit::Cel { layer: 2, frame: 2 });
+        assert_eq!(
+            l.hit(GUTTER + 45.0, y, &[]),
+            Hit::Cel { layer: 2, frame: 2 }
+        );
     }
 
     #[test]
@@ -247,8 +284,14 @@ mod tests {
     #[test]
     fn the_ruler_scrubs_and_the_tag_row_picks_tags() {
         let l = layout();
-        assert_eq!(l.hit(GUTTER + 5.0, TAG_H + 4.0, &[]), Hit::Ruler { frame: 0 });
-        assert_eq!(l.hit(GUTTER + 45.0, 3.0, &[(1, 3)]), Hit::Tag { index: 0, frame: 2 });
+        assert_eq!(
+            l.hit(GUTTER + 5.0, TAG_H + 4.0, &[]),
+            Hit::Ruler { frame: 0 }
+        );
+        assert_eq!(
+            l.hit(GUTTER + 45.0, 3.0, &[(1, 3)]),
+            Hit::Tag { index: 0, frame: 2 }
+        );
         assert_eq!(l.hit(GUTTER + 5.0, 3.0, &[(1, 3)]), Hit::None);
     }
 
@@ -261,7 +304,10 @@ mod tests {
         assert_eq!(l.scroll[1], 4.0 * ROW_H - 2.0 * ROW_H);
         // Hits follow the scroll.
         let y = l.row_y(2) + 3.0;
-        assert!(matches!(l.hit(GUTTER + 1.0, y, &[]), Hit::Cel { layer: 1, .. }));
+        assert!(matches!(
+            l.hit(GUTTER + 1.0, y, &[]),
+            Hit::Cel { layer: 1, .. }
+        ));
     }
 
     #[test]

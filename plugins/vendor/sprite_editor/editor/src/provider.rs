@@ -71,10 +71,11 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
         cx: &mut App,
     ) -> Result<Arc<dyn PanelView>, PluginError> {
         let bytes = engine_fs::virtual_fs::read_file(&file_path).ok();
-        let document = sprite_format::document::Document::from_file(Some(&file_path), bytes.as_deref())
-            .map_err(|message| PluginError::Other {
-                message: format!("Failed to open sprite {file_path:?}: {message}"),
-            })?;
+        let document =
+            sprite_format::document::Document::from_file(Some(&file_path), bytes.as_deref())
+                .map_err(|message| PluginError::Other {
+                    message: format!("Failed to open sprite {file_path:?}: {message}"),
+                })?;
         let undo = editor_context.services.undo.clone();
         let panel = cx.new(|cx| SpriteEditor::new(document, undo, window, cx));
         Ok(Arc::new(panel))

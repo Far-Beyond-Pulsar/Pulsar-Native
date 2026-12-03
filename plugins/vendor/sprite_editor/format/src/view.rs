@@ -22,7 +22,10 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 8.0, pan: [0.0, 0.0] }
+        Self {
+            zoom: 8.0,
+            pan: [0.0, 0.0],
+        }
     }
 }
 
@@ -40,14 +43,20 @@ impl View {
 
     /// The viewport position of a sprite point.
     pub fn to_view(&self, p: [f32; 2]) -> [f32; 2] {
-        [self.pan[0] + p[0] * self.zoom, self.pan[1] + p[1] * self.zoom]
+        [
+            self.pan[0] + p[0] * self.zoom,
+            self.pan[1] + p[1] * self.zoom,
+        ]
     }
 
     /// Zooms by `factor` keeping the sprite point under `at` fixed.
     pub fn zoom_at(&mut self, at: [f32; 2], factor: f32) {
         let z = (self.zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);
         let k = z / self.zoom;
-        self.pan = [at[0] - (at[0] - self.pan[0]) * k, at[1] - (at[1] - self.pan[1]) * k];
+        self.pan = [
+            at[0] - (at[0] - self.pan[0]) * k,
+            at[1] - (at[1] - self.pan[1]) * k,
+        ];
         self.zoom = z;
     }
 
@@ -59,7 +68,10 @@ impl View {
     }
 
     pub fn center(&mut self, vw: f32, vh: f32, sw: u32, sh: u32) {
-        self.pan = [(vw - sw as f32 * self.zoom) / 2.0, (vh - sh as f32 * self.zoom) / 2.0];
+        self.pan = [
+            (vw - sw as f32 * self.zoom) / 2.0,
+            (vh - sh as f32 * self.zoom) / 2.0,
+        ];
     }
 }
 
@@ -73,7 +85,12 @@ pub struct Onion {
 
 impl Default for Onion {
     fn default() -> Self {
-        Self { enabled: false, before: 1, after: 1, opacity: 0.35 }
+        Self {
+            enabled: false,
+            before: 1,
+            after: 1,
+            opacity: 0.35,
+        }
     }
 }
 
@@ -139,7 +156,12 @@ fn dashed(i: i32, phase: u32) -> bool {
 fn rect_outline(buf: &mut [u8], w: u32, h: u32, v: &View, r: [i32; 4], c: Rgba) {
     let a = v.to_view([r[0] as f32, r[1] as f32]);
     let b = v.to_view([(r[0] + r[2]) as f32, (r[1] + r[3]) as f32]);
-    let (x0, y0, x1, y1) = (a[0].round() as i32, a[1].round() as i32, b[0].round() as i32 - 1, b[1].round() as i32 - 1);
+    let (x0, y0, x1, y1) = (
+        a[0].round() as i32,
+        a[1].round() as i32,
+        b[0].round() as i32 - 1,
+        b[1].round() as i32 - 1,
+    );
     hline(buf, w, h, x0, x1, y0, c);
     hline(buf, w, h, x0, x1, y1, c);
     vline(buf, w, h, x0, y0, y1, c);
@@ -181,13 +203,19 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
     let cols: Vec<(i32, bool)> = (0..w as i32)
         .map(|x| {
             let f = (x as f32 - view.pan[0]) / z;
-            (f.floor() as i32, ((x as f32 - 1.0 - view.pan[0]) / z).floor() as i32 != f.floor() as i32)
+            (
+                f.floor() as i32,
+                ((x as f32 - 1.0 - view.pan[0]) / z).floor() as i32 != f.floor() as i32,
+            )
         })
         .collect();
     let rows: Vec<(i32, bool)> = (0..h as i32)
         .map(|y| {
             let f = (y as f32 - view.pan[1]) / z;
-            (f.floor() as i32, ((y as f32 - 1.0 - view.pan[1]) / z).floor() as i32 != f.floor() as i32)
+            (
+                f.floor() as i32,
+                ((y as f32 - 1.0 - view.pan[1]) / z).floor() as i32 != f.floor() as i32,
+            )
         })
         .collect();
     let grid_on = opts.pixel_grid && z >= 6.0;
@@ -204,7 +232,11 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                 if !opts.tile_preview {
                     continue;
                 }
-                if rx < -reps * sw || ry < -reps * sh || rx >= (reps + 1) * sw || ry >= (reps + 1) * sh {
+                if rx < -reps * sw
+                    || ry < -reps * sh
+                    || rx >= (reps + 1) * sw
+                    || ry >= (reps + 1) * sh
+                {
                     continue;
                 }
                 tx = rx.rem_euclid(sw);
@@ -212,7 +244,11 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
             }
             let o = ((y as u32 * w + x as u32) * 4) as usize;
             let mut px: Rgba = if opts.checker {
-                crate::composite::checker((x - view.pan[0] as i32).max(0) as u32, (y - view.pan[1] as i32).max(0) as u32, 8)
+                crate::composite::checker(
+                    (x - view.pan[0] as i32).max(0) as u32,
+                    (y - view.pan[1] as i32).max(0) as u32,
+                    8,
+                )
             } else {
                 [40, 40, 46, 255]
             };
@@ -232,9 +268,19 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                     blend_pixel(&mut px, t, BlendMode::Normal, opts.onion.opacity);
                 }
             }
-            let c = [current[si], current[si + 1], current[si + 2], current[si + 3]];
+            let c = [
+                current[si],
+                current[si + 1],
+                current[si + 2],
+                current[si + 3],
+            ];
             if c[3] != 0 {
-                blend_pixel(&mut px, c, BlendMode::Normal, if inside { 1.0 } else { 0.55 });
+                blend_pixel(
+                    &mut px,
+                    c,
+                    BlendMode::Normal,
+                    if inside { 1.0 } else { 0.55 },
+                );
             } else if !inside {
                 // Dim the empty tile copies a little.
             }
@@ -253,10 +299,42 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
     // Move the border one device pixel outward so it never covers pixels.
     let tl = view.to_view([0.0, 0.0]);
     let br = view.to_view([sw as f32, sh as f32]);
-    hline(&mut out, w, h, tl[0] as i32 - 1, br[0] as i32, tl[1] as i32 - 1, [255, 255, 255, 60]);
-    hline(&mut out, w, h, tl[0] as i32 - 1, br[0] as i32, br[1] as i32, [255, 255, 255, 60]);
-    vline(&mut out, w, h, tl[0] as i32 - 1, tl[1] as i32 - 1, br[1] as i32, [255, 255, 255, 60]);
-    vline(&mut out, w, h, br[0] as i32, tl[1] as i32 - 1, br[1] as i32, [255, 255, 255, 60]);
+    hline(
+        &mut out,
+        w,
+        h,
+        tl[0] as i32 - 1,
+        br[0] as i32,
+        tl[1] as i32 - 1,
+        [255, 255, 255, 60],
+    );
+    hline(
+        &mut out,
+        w,
+        h,
+        tl[0] as i32 - 1,
+        br[0] as i32,
+        br[1] as i32,
+        [255, 255, 255, 60],
+    );
+    vline(
+        &mut out,
+        w,
+        h,
+        tl[0] as i32 - 1,
+        tl[1] as i32 - 1,
+        br[1] as i32,
+        [255, 255, 255, 60],
+    );
+    vline(
+        &mut out,
+        w,
+        h,
+        br[0] as i32,
+        tl[1] as i32 - 1,
+        br[1] as i32,
+        [255, 255, 255, 60],
+    );
 
     // The user's grid.
     if opts.user_grid && z >= 2.0 {
@@ -265,13 +343,29 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
         let mut gx = g.x;
         while gx <= sw {
             let x = view.to_view([gx as f32, 0.0])[0].round() as i32;
-            vline(&mut out, w, h, x, tl[1] as i32, br[1] as i32, [80, 200, 255, 110]);
+            vline(
+                &mut out,
+                w,
+                h,
+                x,
+                tl[1] as i32,
+                br[1] as i32,
+                [80, 200, 255, 110],
+            );
             gx += g.w.max(1) as i32;
         }
         let mut gy = g.y;
         while gy <= sh {
             let y = view.to_view([0.0, gy as f32])[1].round() as i32;
-            hline(&mut out, w, h, tl[0] as i32, br[0] as i32, y, [80, 200, 255, 110]);
+            hline(
+                &mut out,
+                w,
+                h,
+                tl[0] as i32,
+                br[0] as i32,
+                y,
+                [80, 200, 255, 110],
+            );
             gy += g.h.max(1) as i32;
         }
         let _ = step;
@@ -305,7 +399,10 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                 SliceKind::Socket => [255, 220, 60, 255],
             };
             if sl.kind == SliceKind::Socket {
-                let p = view.to_view([sl.rect[0] as f32 + sl.rect[2] as f32 / 2.0, sl.rect[1] as f32 + sl.rect[3] as f32 / 2.0]);
+                let p = view.to_view([
+                    sl.rect[0] as f32 + sl.rect[2] as f32 / 2.0,
+                    sl.rect[1] as f32 + sl.rect[3] as f32 / 2.0,
+                ]);
                 let (cx, cy) = (p[0] as i32, p[1] as i32);
                 hline(&mut out, w, h, cx - 5, cx + 5, cy, c);
                 vline(&mut out, w, h, cx, cy - 5, cy + 5, c);
@@ -322,7 +419,10 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                 for (vertical, at) in guides {
                     if vertical {
                         let x = view.to_view([at as f32, 0.0])[0].round() as i32;
-                        let (y0, y1) = (view.to_view([0.0, sl.rect[1] as f32])[1] as i32, view.to_view([0.0, (sl.rect[1] + sl.rect[3]) as f32])[1] as i32);
+                        let (y0, y1) = (
+                            view.to_view([0.0, sl.rect[1] as f32])[1] as i32,
+                            view.to_view([0.0, (sl.rect[1] + sl.rect[3]) as f32])[1] as i32,
+                        );
                         for y in y0..y1 {
                             if dashed(y, 0) {
                                 put(&mut out, w, h, x, y, c);
@@ -330,7 +430,10 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                         }
                     } else {
                         let y = view.to_view([0.0, at as f32])[1].round() as i32;
-                        let (x0, x1) = (view.to_view([sl.rect[0] as f32, 0.0])[0] as i32, view.to_view([(sl.rect[0] + sl.rect[2]) as f32, 0.0])[0] as i32);
+                        let (x0, x1) = (
+                            view.to_view([sl.rect[0] as f32, 0.0])[0] as i32,
+                            view.to_view([(sl.rect[0] + sl.rect[2]) as f32, 0.0])[0] as i32,
+                        );
                         for x in x0..x1 {
                             if dashed(x, 0) {
                                 put(&mut out, w, h, x, y, c);
@@ -365,11 +468,22 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
                     }
                     let a = view.to_view([sx as f32, sy as f32]);
                     let b = view.to_view([sx as f32 + 1.0, sy as f32 + 1.0]);
-                    let (x0, y0, x1, y1) = (a[0].round() as i32, a[1].round() as i32, b[0].round() as i32 - 1, b[1].round() as i32 - 1);
+                    let (x0, y0, x1, y1) = (
+                        a[0].round() as i32,
+                        a[1].round() as i32,
+                        b[0].round() as i32 - 1,
+                        b[1].round() as i32 - 1,
+                    );
                     if x1 < 0 || y1 < 0 || x0 >= w as i32 || y0 >= h as i32 {
                         continue;
                     }
-                    let ant = |i: i32, phase: u32| if dashed(i, phase) { [255, 255, 255, 255] } else { [0, 0, 0, 255] };
+                    let ant = |i: i32, phase: u32| {
+                        if dashed(i, phase) {
+                            [255, 255, 255, 255]
+                        } else {
+                            [0, 0, 0, 255]
+                        }
+                    };
                     if !m.contains(sx, sy - 1) {
                         for x in x0.max(0)..=x1.min(w as i32 - 1) {
                             put(&mut out, w, h, x, y0, ant(x, opts.ants_phase));
@@ -402,7 +516,14 @@ pub fn render(doc: &Document, view: &View, opts: &ViewOptions, w: u32, h: u32) -
         for pair in doc.lasso.windows(2) {
             for p in raster::line(pair[0], pair[1]) {
                 let v = view.to_view([p.0 as f32 + 0.5, p.1 as f32 + 0.5]);
-                put(&mut out, w, h, v[0] as i32, v[1] as i32, [255, 255, 255, 255]);
+                put(
+                    &mut out,
+                    w,
+                    h,
+                    v[0] as i32,
+                    v[1] as i32,
+                    [255, 255, 255, 255],
+                );
             }
         }
     }
@@ -416,7 +537,10 @@ mod tests {
 
     #[test]
     fn coordinates_round_trip() {
-        let v = View { zoom: 4.0, pan: [10.0, 20.0] };
+        let v = View {
+            zoom: 4.0,
+            pan: [10.0, 20.0],
+        };
         assert_eq!(v.to_canvas([10.0, 20.0]), (0, 0));
         assert_eq!(v.to_canvas([13.9, 23.9]), (0, 0));
         assert_eq!(v.to_canvas([14.0, 20.0]), (1, 0));
@@ -426,7 +550,10 @@ mod tests {
 
     #[test]
     fn zoom_keeps_the_point_under_the_cursor() {
-        let mut v = View { zoom: 4.0, pan: [10.0, 20.0] };
+        let mut v = View {
+            zoom: 4.0,
+            pan: [10.0, 20.0],
+        };
         let at = [50.0, 60.0];
         let before = v.to_canvas(at);
         v.zoom_at(at, 2.0);
@@ -447,9 +574,28 @@ mod tests {
     #[test]
     fn render_shows_pixels_as_hard_squares() {
         let mut d = Document::new(Sprite::new(4, 4).unwrap());
-        raster::put(&mut d.sprite.cel_mut(0, 0).pixels, 4, 4, 1, 1, [255, 0, 0, 255]);
-        let v = View { zoom: 8.0, pan: [4.0, 4.0] };
-        let buf = render(&d, &v, &ViewOptions { checker: false, ..Default::default() }, 48, 48);
+        raster::put(
+            &mut d.sprite.cel_mut(0, 0).pixels,
+            4,
+            4,
+            1,
+            1,
+            [255, 0, 0, 255],
+        );
+        let v = View {
+            zoom: 8.0,
+            pan: [4.0, 4.0],
+        };
+        let buf = render(
+            &d,
+            &v,
+            &ViewOptions {
+                checker: false,
+                ..Default::default()
+            },
+            48,
+            48,
+        );
         let at = |x: u32, y: u32| {
             let i = ((y * 48 + x) * 4) as usize;
             [buf[i], buf[i + 1], buf[i + 2]]
@@ -470,7 +616,16 @@ mod tests {
         d.sprite.slices[0].nine = Some([1, 1, 1, 1]);
         let mut v = View::default();
         v.fit(120.0, 120.0, 8, 8);
-        let opts = ViewOptions { pixel_grid: true, user_grid: true, tile_preview: true, onion: Onion { enabled: true, ..Default::default() }, ..Default::default() };
+        let opts = ViewOptions {
+            pixel_grid: true,
+            user_grid: true,
+            tile_preview: true,
+            onion: Onion {
+                enabled: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let buf = render(&d, &v, &opts, 120, 120);
         assert_eq!(buf.len(), 120 * 120 * 4);
     }
@@ -484,9 +639,18 @@ pub const ZOOM_STEPS: [f32; 17] = [
 /// The next level above (or below) a zoom.
 pub fn step_zoom(zoom: f32, up: bool) -> f32 {
     if up {
-        ZOOM_STEPS.iter().copied().find(|z| *z > zoom + 1e-3).unwrap_or(ZOOM_MAX)
+        ZOOM_STEPS
+            .iter()
+            .copied()
+            .find(|z| *z > zoom + 1e-3)
+            .unwrap_or(ZOOM_MAX)
     } else {
-        ZOOM_STEPS.iter().rev().copied().find(|z| *z < zoom - 1e-3).unwrap_or(ZOOM_MIN)
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|z| *z < zoom - 1e-3)
+            .unwrap_or(ZOOM_MIN)
     }
 }
 
@@ -509,7 +673,10 @@ mod step_tests {
         assert_eq!(step_zoom(5.0, true), 6.0);
         assert_eq!(step_zoom(ZOOM_MAX, true), ZOOM_MAX);
         assert_eq!(step_zoom(ZOOM_MIN, false), ZOOM_MIN);
-        let mut v = View { zoom: 4.0, pan: [0.0, 0.0] };
+        let mut v = View {
+            zoom: 4.0,
+            pan: [0.0, 0.0],
+        };
         v.step_at([10.0, 10.0], true);
         assert_eq!(v.zoom, 6.0);
     }

@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::utils::live_logs::{self, LiveEntry};
 
@@ -171,7 +171,8 @@ impl Filter {
         }
         let mut since = text("since");
         if let Some(seconds) = arguments.get("since_seconds_ago").and_then(Value::as_f64) {
-            let from = chrono::Local::now() - chrono::Duration::milliseconds((seconds * 1000.0) as i64);
+            let from =
+                chrono::Local::now() - chrono::Duration::milliseconds((seconds * 1000.0) as i64);
             since = Some(from.format("%Y-%m-%d %H:%M:%S%.3f").to_string());
         }
         Ok(Self {
@@ -349,12 +350,16 @@ mod tests {
 
     #[test]
     fn a_line_splits_into_time_level_target_and_message() {
-        let parsed =
-            parse_line("2026-11-23 21:43:21.393 WARN pack: scene/default.level: asset `None` not found");
+        let parsed = parse_line(
+            "2026-11-23 21:43:21.393 WARN pack: scene/default.level: asset `None` not found",
+        );
         assert_eq!(parsed.time, "2026-11-23 21:43:21.393");
         assert_eq!(parsed.level, "WARN");
         assert_eq!(parsed.target, "pack");
-        assert_eq!(parsed.message, "scene/default.level: asset `None` not found");
+        assert_eq!(
+            parsed.message,
+            "scene/default.level: asset `None` not found"
+        );
         // Text that is not a log line is all message.
         assert_eq!(parse_line("script errors:").message, "script errors:");
         assert_eq!(parse_line("  error [A] x").target, "");
@@ -363,10 +368,19 @@ mod tests {
     #[test]
     fn filters_combine() {
         let lines = [
-            entry("2026-11-23 21:00:00.000 INFO pack: Packed 1 of 2 MiB", Some(7)),
-            entry("2026-11-23 21:00:01.000 WARN pack: asset not found", Some(7)),
+            entry(
+                "2026-11-23 21:00:00.000 INFO pack: Packed 1 of 2 MiB",
+                Some(7),
+            ),
+            entry(
+                "2026-11-23 21:00:01.000 WARN pack: asset not found",
+                Some(7),
+            ),
             entry("2026-11-23 21:00:02.000 ERROR game: crashed", Some(9)),
-            entry("2026-11-23 21:00:03.000 DEBUG graphy::logging: routing", None),
+            entry(
+                "2026-11-23 21:00:03.000 DEBUG graphy::logging: routing",
+                None,
+            ),
         ];
         let keep = |filter: &Filter| -> Vec<usize> {
             lines
@@ -409,9 +423,12 @@ mod tests {
     #[test]
     fn bad_arguments_say_what_is_allowed() {
         let error = Filter::from_arguments(&json!({"min_level": "loud"})).unwrap_err();
-        assert!(error.contains("error, warn, info, debug or trace"), "{error}");
-        let error =
-            Filter::from_arguments(&json!({"task_title": "no such task title anywhere"})).unwrap_err();
+        assert!(
+            error.contains("error, warn, info, debug or trace"),
+            "{error}"
+        );
+        let error = Filter::from_arguments(&json!({"task_title": "no such task title anywhere"}))
+            .unwrap_err();
         assert!(error.contains("tasks_list"), "{error}");
     }
 
@@ -425,13 +442,15 @@ mod tests {
         let cursor = value["next_cursor"].as_u64().unwrap();
         // Nothing new: the wait times out empty with a cursor to continue from.
         let waited = wait(
-            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 0.2}).to_string(),
+            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 0.2})
+                .to_string(),
         );
         let value: Value = serde_json::from_str(waited.structured.as_deref().unwrap()).unwrap();
         assert!(value["entries"].as_array().unwrap().is_empty());
         live_logs::publish_live_log("2026-11-23 21:00:01.000 INFO mcp_test: second line");
         let waited = wait(
-            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 5}).to_string(),
+            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 5})
+                .to_string(),
         );
         let value: Value = serde_json::from_str(waited.structured.as_deref().unwrap()).unwrap();
         assert_eq!(value["entries"].as_array().unwrap().len(), 1);

@@ -128,9 +128,11 @@ pub(crate) fn plan(
         }
         _ => {
             let Some(root) = project else {
-                return Err("no `path` was given and no project is open to hold the default \
+                return Err(
+                    "no `path` was given and no project is open to hold the default \
                             `.pulsar/screenshots/` folder; pass an absolute path"
-                    .into());
+                        .into(),
+                );
             };
             let millis = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -200,14 +202,18 @@ pub(crate) fn request_screenshot(
     {
         let mut state = state.write();
         if state.build.viewport_size.0 == 0 || state.build.viewport_size.1 == 0 {
-            return Err("this level has no viewport that has drawn a frame: open the level in \
+            return Err(
+                "this level has no viewport that has drawn a frame: open the level in \
                         the Level Editor and wait for the viewport to show the scene"
-                .into());
+                    .into(),
+            );
         }
         if state.build.screenshot_processing || state.build.pending_mcp_screenshot.is_some() {
-            return Err("a screenshot is already being taken in this editor; try again when it \
+            return Err(
+                "a screenshot is already being taken in this editor; try again when it \
                         finishes"
-                .into());
+                    .into(),
+            );
         }
         state.build.screenshot_processing = true;
         state.build.pending_mcp_screenshot = Some(McpScreenshotRequest {
@@ -327,8 +333,8 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "viewport_screenshot",
         title: "Screenshot the level viewport",
-        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (spline curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written.",
-        input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Where to write the image: an absolute path (parent folders are created) ending in .png, .jpg or .jpeg, or a path relative to the project. Omitted: <project>/.pulsar/screenshots/shot-<time>-<n>.png."},"width":{"type":"integer","description":"Image width in pixels. Default 2560. Clamped to 16..16384.","minimum":1},"height":{"type":"integer","description":"Image height in pixels. Default 1440. Clamped to 16..16384.","minimum":1},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level (an error listing them when several are open)."},"hide_grid":{"type":"boolean","description":"Leave the editor's ground grid out. Default true."},"hide_gizmos":{"type":"boolean","description":"Leave the transform gizmo out. Default true."},"hide_overlays":{"type":"boolean","description":"Leave the editor's world-space overlay lines out (spline curves, volume bounds). Default true."},"jpeg_quality":{"type":"integer","description":"JPEG quality 1..100 for a .jpg path. Default 90.","minimum":1,"maximum":100},"timeout_seconds":{"type":"integer","description":"How long to wait for the render. Default 120, at most 1800.","minimum":1,"maximum":1800}}}"#,
+        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written.",
+        input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Where to write the image: an absolute path (parent folders are created) ending in .png, .jpg or .jpeg, or a path relative to the project. Omitted: <project>/.pulsar/screenshots/shot-<time>-<n>.png."},"width":{"type":"integer","description":"Image width in pixels. Default 2560. Clamped to 16..16384.","minimum":1},"height":{"type":"integer","description":"Image height in pixels. Default 1440. Clamped to 16..16384.","minimum":1},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level (an error listing them when several are open)."},"hide_grid":{"type":"boolean","description":"Leave the editor's ground grid out. Default true."},"hide_gizmos":{"type":"boolean","description":"Leave the transform gizmo out. Default true."},"hide_overlays":{"type":"boolean","description":"Leave the editor's world-space overlay lines out (curves, volume bounds). Default true."},"jpeg_quality":{"type":"integer","description":"JPEG quality 1..100 for a .jpg path. Default 90.","minimum":1,"maximum":100},"timeout_seconds":{"type":"integer","description":"How long to wait for the render. Default 120, at most 1800.","minimum":1,"maximum":1800}}}"#,
         annotations: Annotations::WRITES,
         call: viewport_screenshot,
     }

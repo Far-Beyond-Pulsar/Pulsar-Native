@@ -8,7 +8,9 @@
 //! count when a report is exported, so both apply at once; the sort and the
 //! filters are where a new Memory Explorer panel starts.
 
-use pulsar_config::{ConfigManager, ConfigValue, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, ConfigValue, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "memory_explorer";
@@ -84,12 +86,24 @@ impl TexturesView {
         };
         let flag = |key: &str| matches!(cfg.get(NS, OWNER, key), Ok(ConfigValue::Bool(true)));
         let sort = match cfg.get(NS, OWNER, keys::TEXTURES_SORT) {
-            Ok(ConfigValue::String(text)) if SORT_COLUMNS.iter().any(|(_, value)| *value == text) => text,
+            Ok(ConfigValue::String(text))
+                if SORT_COLUMNS.iter().any(|(_, value)| *value == text) =>
+            {
+                text
+            }
             _ => defaults::TEXTURES_SORT.to_string(),
         };
         Self {
-            refresh_ms: int(keys::TEXTURES_REFRESH_MS, defaults::TEXTURES_REFRESH_MS, REFRESH_MS_RANGE),
-            report_rows: int(keys::TEXTURES_REPORT_ROWS, defaults::TEXTURES_REPORT_ROWS, REPORT_ROWS_RANGE),
+            refresh_ms: int(
+                keys::TEXTURES_REFRESH_MS,
+                defaults::TEXTURES_REFRESH_MS,
+                REFRESH_MS_RANGE,
+            ),
+            report_rows: int(
+                keys::TEXTURES_REPORT_ROWS,
+                defaults::TEXTURES_REPORT_ROWS,
+                REPORT_ROWS_RANGE,
+            ),
             sort,
             filter_over_resident: flag(keys::TEXTURES_FILTER_OVER_RESIDENT),
             filter_uploading: flag(keys::TEXTURES_FILTER_UPLOADING),
@@ -214,12 +228,22 @@ mod tests {
     fn every_key_changes_the_view_and_only_its_field() {
         type Change = (&'static str, ConfigValue, fn(&TexturesView) -> String);
         let cases: Vec<Change> = vec![
-            (keys::TEXTURES_REFRESH_MS, 250_i64.into(), |v| v.refresh_ms.to_string()),
-            (keys::TEXTURES_REPORT_ROWS, 0_i64.into(), |v| v.report_rows.to_string()),
+            (keys::TEXTURES_REFRESH_MS, 250_i64.into(), |v| {
+                v.refresh_ms.to_string()
+            }),
+            (keys::TEXTURES_REPORT_ROWS, 0_i64.into(), |v| {
+                v.report_rows.to_string()
+            }),
             (keys::TEXTURES_SORT, "age".into(), |v| v.sort.clone()),
-            (keys::TEXTURES_FILTER_OVER_RESIDENT, true.into(), |v| v.filter_over_resident.to_string()),
-            (keys::TEXTURES_FILTER_UPLOADING, true.into(), |v| v.filter_uploading.to_string()),
-            (keys::TEXTURES_FILTER_VACATED, true.into(), |v| v.filter_vacated.to_string()),
+            (keys::TEXTURES_FILTER_OVER_RESIDENT, true.into(), |v| {
+                v.filter_over_resident.to_string()
+            }),
+            (keys::TEXTURES_FILTER_UPLOADING, true.into(), |v| {
+                v.filter_uploading.to_string()
+            }),
+            (keys::TEXTURES_FILTER_VACATED, true.into(), |v| {
+                v.filter_vacated.to_string()
+            }),
         ];
         let manager = registered();
         let keys_registered: Vec<String> = manager
@@ -228,7 +252,11 @@ mod tests {
             .into_iter()
             .map(|info| info.key)
             .collect();
-        assert_eq!(keys_registered.len(), cases.len(), "a key with no case reads nothing");
+        assert_eq!(
+            keys_registered.len(),
+            cases.len(),
+            "a key with no case reads nothing"
+        );
         for (key, value, field) in &cases {
             let manager = registered();
             let before = TexturesView::from_config(manager);
@@ -237,7 +265,11 @@ mod tests {
             assert_ne!(field(&before), field(&after), "{key} reads nothing");
             for (other, _, other_field) in &cases {
                 if other != key {
-                    assert_eq!(other_field(&before), other_field(&after), "{key} moved {other}");
+                    assert_eq!(
+                        other_field(&before),
+                        other_field(&after),
+                        "{key} moved {other}"
+                    );
                 }
             }
         }

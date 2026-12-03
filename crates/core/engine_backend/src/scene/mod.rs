@@ -54,9 +54,9 @@ pub use component_events::{
 pub mod helio_bridge;
 pub mod sublevel_display;
 // Textures loaded again because the size their groups ask for changed.
-pub mod texture_resize;
 #[cfg(feature = "render")]
 pub mod sublevels;
+pub mod texture_resize;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;
@@ -186,7 +186,11 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
         policy.texture_upload_budget_ms,
     );
     pulsar_scenedb::gpu::UploadBudget {
-        bytes: if kb == 0 { usize::MAX } else { kb as usize * 1024 },
+        bytes: if kb == 0 {
+            usize::MAX
+        } else {
+            kb as usize * 1024
+        },
         time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
     }
 }
@@ -469,7 +473,10 @@ mod asset_pump_tests {
             rank(ahead_far),
             rank(behind_near)
         );
-        assert!(rank(behind_near) > 40.0 * 3.5, "straight behind is ranked at nearly 4x");
+        assert!(
+            rank(behind_near) > 40.0 * 3.5,
+            "straight behind is ranked at nearly 4x"
+        );
         // 40 m to the side is outside the cone (its half angle is 63 degrees,
         // the side is at 90): ranked between in view and behind.
         assert!(rank(beside) > 40.0 && rank(beside) < rank(behind_near));
