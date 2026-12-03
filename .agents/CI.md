@@ -37,6 +37,12 @@ lockfile check and the audit block as always. From 1.0.0 the unit tests block to
 The whole-workspace test build links only while `tools/workspace_hack` is current: see
 `.agents/BUILD_LESSONS.md`, section 2.
 
+## Release notes
+
+The release body is the AI-written notes; if that job fails, the commit list since the previous tag if it
+fits a release body; otherwise "Release notes coming soon." (edit the release afterwards). Missing notes
+never stop a release.
+
 ## Release packages
 
 The editor ships as one archive per platform: `pulsar_engine-windows-<arch>.zip`,
