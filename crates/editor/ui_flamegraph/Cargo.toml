@@ -41,7 +41,7 @@ tempfile = { workspace = true }
 # The profiler_window example saves pictures of itself.
 image = { workspace = true, features = ["png"] }
 # The timeline shader is validated in a test.
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "=30.0.1", features = ["wgsl-in"] }
 
 [lints]
 workspace = true
