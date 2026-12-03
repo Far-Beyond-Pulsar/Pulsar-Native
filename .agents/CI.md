@@ -34,9 +34,8 @@ While the engine version is 0.x.y, the release's unit tests run and report but d
 logs a warning and publishes, and the run still shows the failed jobs. Formatting, clippy, the
 lockfile check and the audit block as always. From 1.0.0 the unit tests block too.
 
-They fail today because the whole-workspace test build compiles some shared libraries twice with
-different features under one file name, one overwriting the other (E0463 or E0460; on Windows also
-LNK1104 or LNK1120). See `.agents/BUILD_LESSONS.md`, section 2.
+The whole-workspace test build links only while `tools/workspace_hack` is current: see
+`.agents/BUILD_LESSONS.md`, section 2.
 
 ## Release packages
 
