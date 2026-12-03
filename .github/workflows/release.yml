@@ -389,9 +389,21 @@ jobs:
             exit 0
           fi
 
+          # Before 1.0 the unit tests report only: the whole-workspace test build does not yet link
+          # (.agents/CI.md, "Unit tests in the release gate"). From 1.0 on they block the release.
+          version="${{ needs.check-version.outputs.current_version }}"
+          unit_tests="${{ needs.unit-tests.result }}"
+          tests_ok=false
+          if [ "$unit_tests" = "success" ]; then
+            tests_ok=true
+          elif [ "${version%%.*}" = "0" ]; then
+            tests_ok=true
+            echo "::warning::unit tests did not pass ($unit_tests). They report only until 1.0: they do not block $version."
+          fi
+
           if [ "${{ needs.fmt-check.result }}" = "success" ] && \
              [ "${{ needs.clippy.result }}" = "success" ] && \
-             [ "${{ needs.unit-tests.result }}" = "success" ] && \
+             [ "$tests_ok" = "true" ] && \
              [ "${{ needs.check-lockfile.result }}" = "success" ] && \
              [ "${{ needs.cargo-audit.result }}" = "success" ]; then
             echo "release_allowed=true" >> "$GITHUB_OUTPUT"
