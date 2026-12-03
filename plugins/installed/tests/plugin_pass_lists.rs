@@ -191,6 +191,10 @@ fn the_engines_presets_carry_the_plugins_passes() {
                             "{name} is missing from the engine's deferred preset"
                         );
                     }
+                    assert!(
+                        has("LightSample"),
+                        "LightSample is missing from the engine's deferred preset"
+                    );
                 }
                 assert!(graph
                     .external_input_names()
@@ -220,11 +224,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 if name.starts_with("MeshEmitter")
                     || matches!(
                         name,
-                        "DirectCandidates"
-                            | "DirectPick"
-                            | "DirectReuse"
-                            | "DirectSpatialRays"
-                            | "DirectShade"
+                        "DirectCandidates" | "DirectReuse" | "DirectCombine" | "DirectShade"
                     )
                     || name.starts_with("LightRays ")
                     || name.starts_with("LightRaySurfaces ")

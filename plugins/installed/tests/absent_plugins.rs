@@ -304,7 +304,7 @@ fn meshes_absent() {
                 // No emitter sampler: the frame's tree serves the lights'
                 // records alone.
                 "MeshEmitterRecords",
-                "MeshEmitterEvaluate",
+                "MeshEmitterResolve",
                 "MeshEmitterDensity",
             ] {
                 assert!(!passes.contains(&name), "{preset}: {name} is in the graph");
@@ -557,6 +557,8 @@ fn render_with_stand_ins(scene: &SharedScene) {
             "LightCull",
             "DeferredLight",
             "DirectCandidates",
+            "DirectReuse",
+            "DirectCombine",
             "DirectShade",
         ] {
             assert!(

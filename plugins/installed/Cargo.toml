@@ -117,7 +117,11 @@ helio-ui-api = { workspace = true }
 helio-graph-asset = { workspace = true }
 engine_fs = { workspace = true }
 render_bps_plugin = { workspace = true }
-helio-mats = { workspace = true }
+helio-mats = { workspace = true, features = ["host-rows"] }
+helio-light-api = { workspace = true }
+helio-light-host = { workspace = true }
+helio-mesh-host = { workspace = true }
+bytemuck = { workspace = true, features = ["derive"] }
 helio_component = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
