@@ -12,20 +12,20 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use helio::{
-    Camera, RendererBuilder, RendererConfig, required_experimental_features,
-    required_wgpu_features, required_wgpu_limits,
+    required_experimental_features, required_wgpu_features, required_wgpu_limits, Camera,
+    RendererBuilder, RendererConfig,
 };
 use helio_core::{
-    PassContext, PrepareContext, RenderPass, Result as HelioResult, gpu_cache::GpuCache,
-    graph::ResourceBuilder,
+    gpu_cache::GpuCache, graph::ResourceBuilder, PassContext, PrepareContext, RenderPass,
+    Result as HelioResult,
 };
 use helio_feature_api::{Feature, FeatureRegistrar, NodeBuild, NodeDescriptor};
 use helio_frame_api::rays::light_samples::{
-    self, LightBatch, LightBatchBuffers, LightEvaluation, LightQuery, LightSample, QUERY_ANY_SIDE,
-    ShaderResourceCounts,
+    self, LightBatch, LightBatchBuffers, LightEvaluation, LightQuery, LightSample,
+    ShaderResourceCounts, QUERY_ANY_SIDE,
 };
-use helio_frame_api::rays::stream::{self, StreamHeader, pack_unit};
-use helio_frame_api::{FrameNode, Slot, sampling::hash};
+use helio_frame_api::rays::stream::{self, pack_unit, StreamHeader};
+use helio_frame_api::{sampling::hash, FrameNode, Slot};
 use helio_light_api::{GpuLight, LightRow, LightShape, LightType};
 use helio_light_host::LightComponent;
 use helio_mats::host_rows::MaterialComponent;
