@@ -100,6 +100,31 @@ impl SourceImage {
     }
 }
 
+/// How a source surface covers what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SourceAlpha {
+    /// The base colour's alpha is not coverage.
+    #[default]
+    Opaque,
+    /// Texels whose alpha (times the factor's) is under `cutoff` are holes.
+    Mask { cutoff: f32 },
+    /// Blended by the base colour's alpha (times the factor's).
+    Blend,
+}
+
+/// The constants a source surface multiplies its images by (and uses alone
+/// where it has none), from a format that states them exactly (glTF).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceFactors {
+    /// Linear colour and alpha.
+    pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    /// Linear emission.
+    pub emissive: [f32; 3],
+    pub alpha: SourceAlpha,
+}
+
 /// One surface slot of an imported source (an FBX material) and the image
 /// files found for it.
 #[derive(Clone, Debug)]
@@ -108,6 +133,9 @@ pub struct SourceSurface {
     pub slot: u32,
     pub name: String,
     pub images: Vec<SourceImage>,
+    /// `None` where the format's constants are not a complete description of
+    /// the surface; its images then speak for themselves.
+    pub factors: Option<SourceFactors>,
 }
 
 /// What the host knows before the user decides, cheap to compute.

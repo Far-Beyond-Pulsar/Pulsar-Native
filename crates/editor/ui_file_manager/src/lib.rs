@@ -6,6 +6,7 @@ rust_i18n::i18n!("locales", fallback = "en");
 pub mod components;
 pub mod configurator;
 mod handlers;
+mod mcp;
 pub mod preload;
 mod screen;
 pub mod utils;

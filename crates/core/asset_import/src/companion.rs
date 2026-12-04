@@ -59,6 +59,8 @@ fn images_in(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+const IMAGE_FOLDERS: &[&str] = &["textures", "tex", "maps"];
+
 /// Image files near `source`: its folder, the usual texture subfolders and
 /// the `.fbm` folder some FBX exporters write beside the model.
 pub fn nearby_images(source: &Path) -> Vec<PathBuf> {
@@ -67,8 +69,16 @@ pub fn nearby_images(source: &Path) -> Vec<PathBuf> {
     };
     let mut found = Vec::new();
     images_in(dir, &mut found);
-    for sub in ["textures", "Textures", "tex", "maps", "Maps"] {
-        images_in(&dir.join(sub), &mut found);
+    // The subfolders as they are on disk: asking for each spelling would list
+    // a folder twice on a file system that ignores case.
+    for sub in engine_fs::virtual_fs::list_dir(dir).unwrap_or_default() {
+        if sub.is_dir
+            && IMAGE_FOLDERS
+                .iter()
+                .any(|name| sub.name.eq_ignore_ascii_case(name))
+        {
+            images_in(&dir.join(&sub.name), &mut found);
+        }
     }
     if let Some(stem) = source.file_stem() {
         let mut fbm = stem.to_os_string();
@@ -181,11 +191,22 @@ pub fn complete_from_siblings(
         let named_for_surface = !surface_name.is_empty() && prefix == surface_name;
         let named_for_model = only_surface && prefix == model_name;
         if (named_for_surface || named_for_model)
-            && !surface.images.iter().any(|image| image.role == role)
+            && !surface.images.iter().any(|image| covers(image.role, role))
         {
             surface.images.push(SourceImage::new(role, path.clone()));
         }
     }
+}
+
+/// Whether an image for `has` already gives what one for `role` would: a
+/// packed roughness and metalness map is both of the separate ones.
+fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
+    use SourceImageRole::{Metallic, MetallicRoughness, Roughness};
+    has == role
+        || matches!(
+            (has, role),
+            (MetallicRoughness, Roughness | Metallic) | (Roughness | Metallic, MetallicRoughness)
+        )
 }
 
 /// Run the registered companions named in `ids`. A companion that fails is
@@ -246,6 +267,7 @@ mod tests {
             slot: 0,
             name: name.into(),
             images: Vec::new(),
+            factors: None,
         }
     }
 
@@ -308,6 +330,31 @@ mod tests {
         ] {
             assert!(roles.contains(&role), "{role:?} missing from {roles:?}");
         }
+    }
+
+    #[test]
+    fn a_packed_map_is_not_completed_with_the_separate_ones() {
+        let nearby = vec![
+            PathBuf::from("t/Rock_Roughness.png"),
+            PathBuf::from("t/Rock_Metalness.png"),
+        ];
+        let mut rock = surface("Rock");
+        rock.images.push(SourceImage::new(
+            SourceImageRole::MetallicRoughness,
+            PathBuf::from("t/Rock_RoughnessRock_Metalness.png"),
+        ));
+        complete_from_siblings(&mut rock, "scene", false, &nearby);
+        assert_eq!(rock.images.len(), 1, "{:?}", rock.images);
+    }
+
+    #[test]
+    fn a_texture_folder_is_listed_once_whatever_its_case() {
+        let dir = std::env::temp_dir().join(format!("nearby-images-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Textures")).unwrap();
+        std::fs::write(dir.join("Textures").join("a.png"), b"png").unwrap();
+        let found = nearby_images(&dir.join("model.gltf"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, vec![dir.join("Textures").join("a.png")]);
     }
 
     #[test]

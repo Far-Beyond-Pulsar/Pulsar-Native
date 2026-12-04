@@ -28,6 +28,9 @@ tracing.workspace = true
 
 # Plugin system
 plugin_editor_api = { workspace = true, features = ["editor"] }
+pulsar_plugins = { workspace = true }
+# The import tools (`mcp.rs`).
+pulsar_mcp = { workspace = true }
 
 # Utilities
 anyhow = { workspace = true }
