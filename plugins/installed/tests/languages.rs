@@ -122,7 +122,17 @@ fn a_class_with_two_markers_is_one_multiple_languages_problem() {
     class(root.path(), "Text", &["class.ts"]);
 
     let registry = ClassRegistry::scan(root.path());
-    assert_eq!(registry.entries().len(), 3, "all three are classes");
+    // The default plugins' mounted folders (`<project>/plugins/...`) bring
+    // classes of their own, the Gameplay player character for one.
+    let mounted = root.path().join("plugins");
+    let mut own: Vec<&str> = registry
+        .entries()
+        .iter()
+        .filter(|entry| !entry.dir.starts_with(&mounted))
+        .map(|entry| entry.name.as_str())
+        .collect();
+    own.sort_unstable();
+    assert_eq!(own, ["Both", "Graph", "Text"], "all three are classes");
     let problems = registry.problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
     match &problems[0] {

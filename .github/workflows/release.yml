@@ -222,9 +222,10 @@ jobs:
           # Tests, benches and examples may touch the real disk (clippy.toml).
           cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
+  # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
   unit-tests:
     needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
     strategy:
       fail-fast: false
       matrix:
@@ -395,16 +396,15 @@ jobs:
             exit 0
           fi
 
-          # Before 1.0 the unit tests report only: the whole-workspace test build does not yet link
-          # (.agents/CI.md, "Unit tests in the release gate"). From 1.0 on they block the release.
+          # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
           version="${{ needs.check-version.outputs.current_version }}"
           unit_tests="${{ needs.unit-tests.result }}"
           tests_ok=false
           if [ "$unit_tests" = "success" ]; then
             tests_ok=true
-          elif [ "${version%%.*}" = "0" ]; then
+          elif [ "${version%%.*}" = "0" ] && [ "$unit_tests" = "skipped" ]; then
             tests_ok=true
-            echo "::warning::unit tests did not pass ($unit_tests). They report only until 1.0: they do not block $version."
+            echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
           fi
 
           if [ "${{ needs.fmt-check.result }}" = "success" ] && \

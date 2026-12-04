@@ -37,6 +37,9 @@
 //! For example, one could create an `ArcMutex` type that combines the atomic
 //! reference count and the two mutex bits in the same atomic word.
 
+// Pulsar: vendored upstream code, a workspace member only because it is a path patch under the workspace
+// root; the engine's `clippy -D warnings` does not restyle it.
+#![allow(clippy::all)]
 #![warn(missing_docs)]
 #![warn(rust_2018_idioms)]
 #![cfg_attr(
