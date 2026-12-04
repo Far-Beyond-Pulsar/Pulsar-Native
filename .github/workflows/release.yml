@@ -723,18 +723,25 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Prepend container image links and publish release
+      - name: Publish release, with container image links if they were pushed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
+          DOCKER_RESULT: ${{ needs.docker-release.result }}
         run: |
           TAG="v${VERSION}"
           # A release without the Windows editor is not published: it stays a draft.
           if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
             echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
             exit 1
+          fi
+          # Images are advertised only when they were pushed.
+          if [ "$DOCKER_RESULT" != "success" ]; then
+            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
+            gh release edit "$TAG" --repo "$REPO" --draft=false
+            exit 0
           fi
           OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
 
