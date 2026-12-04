@@ -60,6 +60,27 @@ env:
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
 jobs:
+  # Below 1.0.0 no tests run, here or in release.yml: the steps and jobs that
+  # test are skipped. Formatting, clippy, the guards and the compile checks run.
+  version:
+    name: engine version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.read.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Tests run from 1.0.0
+        id: read
+        run: |
+          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
+          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
+          echo "version $version: tests=$tests"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
   # Fast, dependency-free gate: fails in seconds, before any compile minutes
   # are spent.
   fmt:
@@ -106,6 +127,7 @@ jobs:
   # replicated per platform.
   linux:
     name: build, lint and test (linux)
+    needs: version
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -411,10 +433,12 @@ jobs:
           cargo metadata --format-version 1 > /dev/null
 
       - name: SceneDB Test 3 byte-layout gate (CONTRACTS C5)
+        if: ${{ needs.version.outputs.tests == 'true' }}
         shell: bash
         run: cargo test --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --features gpu --test gpu_layout
 
       - name: SceneDB gpu-gated lib tests (Test 11 et al., no adapter needed)
+        if: ${{ needs.version.outputs.tests == 'true' }}
         shell: bash
         run: cargo test --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --features gpu --lib
 
@@ -426,7 +450,7 @@ jobs:
 
       # A prebuilt binary: compiling nextest from source cost minutes per run.
       - name: Install nextest
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
         uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: nextest
@@ -434,7 +458,7 @@ jobs:
       # Hard cap: testing never runs longer than an hour. Per-test limits live in
       # .config/nextest.toml; this bounds the whole step.
       - name: Run tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
         timeout-minutes: 60
         # Line tables were not enough: on #1587 and #1588 the linker died with
         # a bus error and the runner ran out of disk, with ~93 GB free at the
@@ -454,13 +478,13 @@ jobs:
       # Keep the compiled libraries (so nothing recompiles), drop the linked
       # executables. Proc-macro .so files stay: the next build loads them.
       - name: Free the linked test binaries
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
         run: |
           find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
           df -h /
 
       - name: Run the examples' tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
         timeout-minutes: 45
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
@@ -472,6 +496,9 @@ jobs:
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
   # Linux minute, and a break caught on main or overnight is cheap to fix.
+  # Windows builds the release profile, here and in the smoke test, as
+  # release.yml does: a debug `wgpui_dylib` passes the linker's 65535 export
+  # limit (LNK1189), and even a check links it, for the build scripts that do.
   cross-platform:
     name: cargo check (${{ matrix.target }})
     if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.full) }}
@@ -483,6 +510,7 @@ jobs:
             run_on: macos-latest
           - target: x86_64-windows-msvc
             run_on: windows-latest
+            profile: --release
     runs-on: ${{ matrix.run_on }}
     timeout-minutes: 90
     steps:
@@ -496,7 +524,7 @@ jobs:
           rustflags: ""
 
       - name: cargo check
-        run: cargo check --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
+        run: cargo check ${{ matrix.profile }} --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
 
   # Packaging (#926, #889): package the smoke-test project, copy it away from
   # the source tree, run it headless for a few frames and check that
@@ -505,13 +533,26 @@ jobs:
   # main, nightly and by hand.
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
-    if: ${{ github.event.pull_request.draft != true }}
+    needs: version
+    if: ${{ github.event.pull_request.draft != true && needs.version.outputs.tests == 'true' }}
     strategy:
       fail-fast: false
       matrix:
         run_on: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.full)) && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.run_on }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Release on Windows (see `cross-platform`).
+      PROFILE: ${{ matrix.run_on == 'windows-latest' && '--release' || '' }}
+      PROFILE_DIR: ${{ matrix.run_on == 'windows-latest' && 'release' || 'debug' }}
+      # Every cargo step builds, then runs, one package selection that includes these: `cargo test`
+      # does not build the implementation libraries the tests load, and another selection rebuilds
+      # the shared libraries under the same file names, which implementations built earlier cannot
+      # load into.
+      IMPL: -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -533,25 +574,39 @@ jobs:
             clang libclang-dev \
             mesa-vulkan-drivers
 
+      # `std` is a shared library (`-C prefer-dynamic`). Cargo puts its folder on the path of the tests it
+      # runs, but not of doctests, and on Windows no other folder on the path has the DLL (0xc0000135).
+      - name: Put std's DLL on the path
+        if: ${{ matrix.run_on == 'windows-latest' }}
+        run: rustc --print target-libdir >> "$GITHUB_PATH"
+
       # Script VM pieces packaged games rely on: binary modules, limits,
       # checked arithmetic, capabilities.
       - name: Script VM and runtime tests
+        # $PROFILE and $IMPL are lists of arguments, left unquoted to split.
         run: |
-          cargo build -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu --all-targets
-          cargo test -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack --features scenedb_impl/gpu
+          cargo build $PROFILE -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content $IMPL --all-targets
+          cargo test $PROFILE -p pulsar_script_vm -p pulsar_script_runtime -p pulsar_content $IMPL
 
       # Package (pak and --loose), copy to a clean directory, delete the
       # project, run headless through pulsar_game::standalone (the generated
       # main's code path) and check the report and the log.
+      # With the packager's default features: the cook runs the plugins' record migrations, and the
+      # packaged game binds their meshes and render pipelines. The three steps share this build.
       - name: Packaging smoke test
-        run: cargo test -p pulsar_package --no-default-features --test smoke -- --nocapture
+        run: |
+          cargo build $PROFILE -p pulsar_package $IMPL --all-targets
+          cargo test $PROFILE -p pulsar_package $IMPL --test smoke -- --nocapture
 
       # The `pulsar` CLI on the same project (content only; a release build
-      # of a generated game is the drift check's job).
+      # of a generated game is the drift check's job). It runs the binary the
+      # step above built: `cargo run` takes one package, so it would rebuild
+      # the shared libraries. Run by hand, the binary needs the folder of the
+      # shared `std` named.
       - name: pulsar package (CLI)
-        shell: bash
         run: |
-          cargo run -p pulsar_package --no-default-features --bin pulsar -- package \
+          libraries="$(rustc --print target-libdir):$PWD/target/$PROFILE_DIR"
+          LD_LIBRARY_PATH="$libraries" DYLD_FALLBACK_LIBRARY_PATH="$libraries" "target/$PROFILE_DIR/pulsar" package \
             --project crates/core/pulsar_package/tests/fixtures/smoke_project \
             --out "${RUNNER_TEMP}/smoke-package" --profile shipping --skip-build \
             --report "${RUNNER_TEMP}/smoke-package/report.json"
@@ -562,13 +617,15 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
-        run: cargo test -p pulsar_package --test blueprint_compile
+        run: cargo test $PROFILE -p pulsar_package $IMPL --test blueprint_compile
 
       # #889: the generated project (main.rs now calls
       # pulsar_game::standalone::run) must still compile against the pins.
       - name: Generated project compiles
         if: ${{ matrix.run_on == 'ubuntu-latest' }}
-        run: cargo test -p pulsar_game --test generated_project_compiles -- --ignored
+        run: |
+          cargo build $PROFILE -p pulsar_game $IMPL --all-targets
+          cargo test $PROFILE -p pulsar_game $IMPL --test generated_project_compiles -- --ignored
 
   # Core and editor know no kind, subsystem or tool (Pulsar-Native#1605):
   # no kernel crate depends on a plugin or a tool, and kernel code names no

@@ -13417,7 +13417,7 @@ dependencies = [
 
 [[package]]
 name = "pulsar_engine"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "chrono",
@@ -17246,7 +17246,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "flate2",
  "glam 0.27.0",
@@ -17257,7 +17257,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "base64 0.22.1",
  "glam 0.27.0",
@@ -17270,7 +17270,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "glam 0.27.0",
  "solid-rs",
@@ -17279,7 +17279,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "glam 0.27.0",
  "serde",
@@ -17289,7 +17289,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "bitflags 2.13.1",
  "flate2",
@@ -17303,7 +17303,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=2e30b3b0871a9f56ddbbc3e7f0d75747f896147b#2e30b3b0871a9f56ddbbc3e7f0d75747f896147b"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=a972e85b08972df78aa7ddeb0e0622f2e674501c#a972e85b08972df78aa7ddeb0e0622f2e674501c"
 dependencies = [
  "glam 0.27.0",
  "lz4_flex",

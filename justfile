@@ -207,7 +207,8 @@ package project out profile="shipping":
 # Package the smoke-test project, copy it away, run it headless and check
 # begin_play, a spawn and an event handler ran (what CI runs).
 package-smoke:
-    cargo test -p pulsar_package --no-default-features --test smoke -- --nocapture
+    cargo build -p pulsar_package {{impls}} --features "{{impl_features}}" --all-targets
+    cargo test -p pulsar_package {{impls}} --features "{{impl_features}}" --test smoke -- --nocapture
 
 # ── Submodules ───────────────────────────────────────────────────────────────
 

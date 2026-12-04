@@ -4264,6 +4264,14 @@ mod shared_upload_tests {
         streaming_settings()
             .set("texture_vram_budget_mb", megabytes)
             .unwrap();
+        // With no budget the test sets the bias itself, so the change is taken
+        // now: left to the next reconcile, it would put the bias back. In a
+        // process of its own (nextest) that reconcile is the first to see the
+        // settings at all. A real budget is left to be applied as it is in use.
+        if megabytes == 0 {
+            let _ = crate::texture_policy::current();
+            super::apply_budget_change();
+        }
     }
 
     /// Bytes `texture` takes on the GPU: every level, in blocks.

@@ -260,6 +260,31 @@ impl Log {
     }
 }
 
+/// Remove the project's files. The cook leaves this process's file index of
+/// the project open, and Windows refuses to delete an open database, so the
+/// index's cache (`.pulsar/cache`, nothing a game reads) is left to the
+/// temporary folder.
+fn remove_project(project: &Path) {
+    fn remove(path: &Path) {
+        if path.is_dir() {
+            std::fs::remove_dir_all(path).unwrap();
+        } else {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    for entry in std::fs::read_dir(project).unwrap().flatten() {
+        if entry.file_name() != ".pulsar" {
+            remove(&entry.path());
+            continue;
+        }
+        for kept in std::fs::read_dir(entry.path()).unwrap().flatten() {
+            if kept.file_name() != "cache" {
+                remove(&kept.path());
+            }
+        }
+    }
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap().flatten() {
@@ -403,7 +428,7 @@ fn packaged_game_runs_from_a_clean_directory() {
     // installs it); this test is that binary.
     let key = pulsar_content::ContentKey::load_or_create(&project).unwrap();
     pulsar_content::install_content_key(key);
-    std::fs::remove_dir_all(&project).unwrap();
+    remove_project(&project);
     drop(work);
 
     // Shipped data: no machine paths, a registry for the asset, cooked levels.

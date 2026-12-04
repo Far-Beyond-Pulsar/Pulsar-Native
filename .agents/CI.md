@@ -10,6 +10,12 @@
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
 | `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
 
+Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
+65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's
+cargo steps each build, then run, one package selection that includes `scenedb_impl`, `profiling_impl` and
+`pulsar_workspace_hack`: `cargo test` does not build the implementation libraries, and another selection
+rebuilds the shared libraries under the same file names, which implementations built earlier cannot load into.
+
 Cost rules: branch pushes do not run CI (the PR does); a new push cancels the
 superseded PR run; docs-only changes and draft PRs skip CI; tests run on Linux
 only; Windows/macOS minutes are spent on `main` and nightly. Tests that need a
@@ -28,11 +34,13 @@ comment markers without an issue reference, such as `#123` or a GitHub issue
 URL. Existing unreferenced TODOs are reported too; they must be linked to
 issues before this check can pass.
 
-## Unit tests in the release gate
+## Tests below 1.0.0
 
-While the engine version is 0.x.y, the release's unit tests run and report but do not block: the gate
-logs a warning and publishes, and the run still shows the failed jobs. Formatting, clippy, the
-lockfile check and the audit block as always. From 1.0.0 the unit tests block too.
+While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests run: `ci.yml` skips its
+test steps (the SceneDB test gates, both nextest steps) and the packaging smoke test job, and
+`release.yml` skips the unit tests. Formatting, clippy, the guards, the compile checks, the lockfile
+check and the audit run and block as always, and `package-engine.yml` still checks that the packaged
+editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
 
 The whole-workspace test build links only while `tools/workspace_hack` is current: see
 `.agents/BUILD_LESSONS.md`, section 2.

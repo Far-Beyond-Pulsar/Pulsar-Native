@@ -222,9 +222,10 @@ jobs:
           # Tests, benches and examples may touch the real disk (clippy.toml).
           cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
+  # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
   unit-tests:
     needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
     strategy:
       fail-fast: false
       matrix:
@@ -395,16 +396,15 @@ jobs:
             exit 0
           fi
 
-          # Before 1.0 the unit tests report only: the whole-workspace test build does not yet link
-          # (.agents/CI.md, "Unit tests in the release gate"). From 1.0 on they block the release.
+          # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
           version="${{ needs.check-version.outputs.current_version }}"
           unit_tests="${{ needs.unit-tests.result }}"
           tests_ok=false
           if [ "$unit_tests" = "success" ]; then
             tests_ok=true
-          elif [ "${version%%.*}" = "0" ]; then
+          elif [ "${version%%.*}" = "0" ] && [ "$unit_tests" = "skipped" ]; then
             tests_ok=true
-            echo "::warning::unit tests did not pass ($unit_tests). They report only until 1.0: they do not block $version."
+            echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
           fi
 
           if [ "${{ needs.fmt-check.result }}" = "success" ] && \
@@ -723,18 +723,25 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Prepend container image links and publish release
+      - name: Publish release, with container image links if they were pushed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
+          DOCKER_RESULT: ${{ needs.docker-release.result }}
         run: |
           TAG="v${VERSION}"
           # A release without the Windows editor is not published: it stays a draft.
           if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
             echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
             exit 1
+          fi
+          # Images are advertised only when they were pushed.
+          if [ "$DOCKER_RESULT" != "success" ]; then
+            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
+            gh release edit "$TAG" --repo "$REPO" --draft=false
+            exit 0
           fi
           OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
 
