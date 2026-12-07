@@ -1206,8 +1206,11 @@ occluder's term for the same sun). Deferred takes that term as the sun's whole s
 no cascade there (`DeferredGlobals::sun_traced`, from the same `SunMode::traces`). The disk is the maps' (`LightSourceRow`'s penumbra
 tangent), now also published as `DirectionalLight::radiance.w` of `DIRECTIONAL_LIGHTS` (negative: the sun casts no shadow). Ray origin
 offset: a quarter pixel footprint (at least 0.5 mm) along the normal turned to the sun; no depth bias. Thin-sheet transmission rows
-(`RAY_TRANSMISSION`) tint the ray as HLFS does (luma). No spatial denoiser: the frame's temporal filter averages. Not covered: alpha-cut
-geometry that is not in the TLAS, other suns than the primary (they keep their maps), stereo.
+(`RAY_TRANSMISSION`) tint the ray as HLFS does (luma). Cut-outs (`RAY_INSTANCE_MASKED`: leaves, grass, fences) are alpha-tested
+with the meshes' shared `cut_out_shadow` (`helio_mesh_api::RAY_CUT_OUT_SNIPPET`: both sides cast, finest alpha against the cutoff),
+at most `shadows.sun_ray_cut_outs` a ray (0-16, default 16; past them the ray is blocked, 0 = every cut-out solid; the forest pays
+about +0.7 ms at 16 on a 4090). No spatial denoiser: the frame's temporal filter averages. Not covered: alpha-cut geometry that is
+not in the TLAS, other suns than the primary (they keep their maps), stereo.
 
 **Paged virtual shadow map (partly built).** The sun already has a virtual clipmap contract (`helio_light_api::sun_occlusion`: pages,
 epochs, filter, coarser fallback) produced only for voxel terrain (`voxel/.../sun_pages.rs`); mesh casters become a second producer of

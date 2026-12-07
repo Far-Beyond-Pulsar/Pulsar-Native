@@ -288,7 +288,7 @@ the impostor host each frame by the meshes host part.
 
 | Key | Default | Range | Read by | Applies |
 |---|---|---|---|---|
-| `enabled`, `switch_pixels`, `dissolve_band` | true, 512 (2026-12-07, after a sharpness check against 256; was 256), 0 | -, 8 to 4096, 0 to 2 | `ImpostorSwitch` (geometry, VG and impostor culls) | rebuild |
+| `enabled`, `switch_pixels`, `dissolve_band` | true, 512 (2026-12-07, after a sharpness check against 256; was 256), 0 | -, 8 to 4096, 0 to 2 | `ImpostorSwitch` (geometry, VG and impostor culls). A mesh smaller than `helio_mesh_api::IMPOSTOR_SWITCH_FULL_RADIUS` (4 m) switches at a width in proportion to its radius, so no nearer than a 4 m mesh would (about 15 m at 512 px on a 1080-line view): near grass stays geometry | rebuild |
 | `draw_distance` | 0 (none) | 0 to 100 000 m | `IMPOSTOR_DRAW_DISTANCE` pipeline constant of the impostor cull; counted as `meshes.impostor.distance_culled` | rebuild |
 | `drawn_leaf_normals` | true | - | drawer globals | live |
 | `depth_shell`, `max_march_steps`, `refine_steps` | 0.3, 64, 6 | 0.05 to 1, 8 to 128, 0 to 10 | `IMPOSTOR_SHELL`, `IMPOSTOR_MAX_STEPS`, `IMPOSTOR_REFINE_STEPS` pipeline constants of the drawer, its debug program and the shadow caster | rebuild |
