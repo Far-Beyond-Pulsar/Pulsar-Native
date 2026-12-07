@@ -103,6 +103,13 @@ impl FsProvider for MountedFs {
         }
     }
 
+    fn open_read_streams(&self, path: &Path) -> bool {
+        match locate(path) {
+            Located::Outside | Located::ProjectRoot => self.base.open_read_streams(path),
+            _ => false,
+        }
+    }
+
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn std::io::Write + Send>>> {
         refuse(path)?;
         self.base.open_write_stream(path)

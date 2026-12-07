@@ -43,6 +43,9 @@ pub trait RenderHostPart: Any + Send {
         Vec::new()
     }
 
+    /// The renderer swapped in a pipeline it built (once per pipeline).
+    fn pipeline_installed(&mut self) {}
+
     /// Once a frame, before the frame reads the scene.
     fn prepare_frame(&mut self, _scene: &SharedScene) {}
 

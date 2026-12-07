@@ -408,6 +408,9 @@ impl SceneRenderer {
                 if let Some(id) = self.pipeline.id() {
                     pipelines::log_routing(id, &self.renderer.routing_issues());
                 }
+                for part in &mut self.host_parts {
+                    part.pipeline_installed();
+                }
             }
         }
     }

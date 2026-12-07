@@ -336,6 +336,97 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
+/// Start heap tracking, or report what the live heap holds by call stack.
+fn heap(arguments: &str) -> ToolResult {
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
+    use crate::utils::{caller_tracking, large_allocs, tracking_allocator};
+    match arguments.get("action").and_then(Value::as_str) {
+        Some("start") => {
+            let kib = arguments.get("min_kib").and_then(Value::as_u64);
+            large_allocs::set_threshold(kib.unwrap_or(1024) as usize * 1024);
+            large_allocs::clear();
+            if arguments.get("all_sizes").and_then(Value::as_bool) == Some(true) {
+                tracking_allocator::enable_tracking();
+            } else {
+                tracking_allocator::enable_large_tracking();
+            }
+            ToolResult::text("heap tracking on: allocations made from now on are counted")
+        }
+        Some("stop") => {
+            tracking_allocator::disable_tracking();
+            ToolResult::text("heap tracking off")
+        }
+        Some("report") => {
+            if !tracking_allocator::is_tracking_active() {
+                return ToolResult::error("heap tracking is off; call with action `start` first");
+            }
+            let top = arguments.get("top").and_then(Value::as_u64).unwrap_or(30) as usize;
+            let snapshot = large_allocs::build_snapshot();
+            let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+            let live = caller_tracking::GLOBAL_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+            let mut text = format!(
+                "live heap since start: {:.0} MiB; in allocations >= {} KiB: {:.0} MiB ({} blocks, peak {:.0} MiB)\n",
+                mib(live.max(0) as u64),
+                snapshot.threshold / 1024,
+                mib(snapshot.live_bytes),
+                snapshot.live_count,
+                mib(snapshot.peak_bytes),
+            );
+            for group in snapshot.groups.iter().take(top) {
+                text.push_str(&format!(
+                    "\n{:.0} MiB in {} (largest {:.1}) {}\n",
+                    mib(group.live_bytes),
+                    group.count,
+                    mib(group.largest),
+                    group.label
+                ));
+                for frame in group.stack.iter().skip_while(|f| **f != group.label).skip(1).take(10) {
+                    text.push_str(&format!("    {frame}\n"));
+                }
+            }
+            caller_tracking::refresh_snapshot("");
+            text.push_str("\nby innermost call site, all sizes:\n");
+            for row in caller_tracking::CALLER_SNAPSHOT.read().iter().take(top) {
+                text.push_str(&format!(
+                    "{:.0} MiB {}\n",
+                    mib(row.leaked_estimate),
+                    row.symbol
+                ));
+            }
+            for device in crate::utils::gpu_alloc_report::collect().devices {
+                text.push_str(&format!(
+                    "\nGPU device {}: {:.0} MiB allocated, {:.0} MiB reserved; by allocation name:\n",
+                    device.index,
+                    mib(device.allocated),
+                    mib(device.reserved),
+                ));
+                for group in device.groups.iter().take(top) {
+                    text.push_str(&format!(
+                        "{:.0} MiB in {} {}\n",
+                        mib(group.bytes),
+                        group.count,
+                        group.name
+                    ));
+                }
+            }
+            ToolResult::text(text)
+        }
+        _ => ToolResult::error("`action` is start, report or stop"),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "memory_heap",
+        title: "Where the heap memory is",
+        description: "Attribute the engine's heap. action `start` begins tracking allocations of at least min_kib (default 1024); with all_sizes it also counts every smaller one by call site, which slows loading many times over. Allocations made before it are not counted. `report` lists live memory grouped by call stack; `stop` ends it. GPU memory is not heap and is not listed.",
+        input_schema: r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","report","stop"]},"all_sizes":{"type":"boolean"},"min_kib":{"type":"integer","description":"With start: smallest allocation that keeps its whole stack (64 or more, default 1024)."},"top":{"type":"integer","description":"With report: how many groups (default 30)."}},"required":["action"]}"#,
+        annotations: Annotations::WRITES_IDEMPOTENT,
+        call: heap,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

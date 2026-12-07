@@ -203,6 +203,12 @@ pub fn link(from: &Path, to: &Path) -> Result<()> {
     layer().link(from, to)
 }
 
+/// Whether [`open_read`] reads `path` where it lies
+/// ([`FsProvider::open_read_streams`]).
+pub fn open_read_streams(path: &Path) -> bool {
+    layer().open_read_streams(path)
+}
+
 /// Open a file for streamed reading.
 #[track_caller]
 pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {

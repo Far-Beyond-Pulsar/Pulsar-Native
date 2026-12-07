@@ -47,6 +47,8 @@ const MIRROR_EVERY: Duration = Duration::from_millis(33);
 /// How often a runtime waiting on a headset looks again.
 const HEADSET_CHECK: Duration = Duration::from_millis(100);
 
+/// How soon a runtime whose frames are still on the GPU looks again.
+const GPU_BEHIND_CHECK: Duration = Duration::from_millis(1);
 /// The scheduler's longest sleep when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
 impl RenderRuntimes {
@@ -172,6 +174,7 @@ impl RenderRuntimes {
                 return Step::DueAt(now + HEADSET_CHECK);
             }
             crate::services::gpu_clock::forget(&output.device());
+            runtime.in_flight.reset();
             if runtime.state() != RuntimeState::Lost {
                 runtime
                     .task
@@ -257,6 +260,10 @@ impl RenderRuntimes {
             // (`set_ready_waker`) wakes the scheduler when it takes it; this
             // retry only bounds an output that has none.
             return Step::DueAt(now + interval / 4);
+        }
+        if !runtime.in_flight.has_room(&output.device()) {
+            // The GPU is behind: look again shortly instead of queueing more.
+            return Step::DueAt(now + GPU_BEHIND_CHECK);
         }
         // This thread draws every runtime: one that panics (a GPU dying under
         // it, a faulty pass) must not take the others with it.
@@ -482,6 +489,9 @@ impl RenderRuntimes {
             tracing::trace!(target: "render_runtimes", "draw: output acquired");
             let submitted =
                 renderer.render_frame_to_surface(&device, &queue, view, width, height, format);
+            if submitted.is_some() {
+                runtime.in_flight.submitted(&queue);
+            }
             tracing::trace!(target: "render_runtimes", "draw: rendered");
             submitted
         });

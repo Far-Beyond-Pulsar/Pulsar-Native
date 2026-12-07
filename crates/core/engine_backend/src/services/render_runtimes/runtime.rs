@@ -35,6 +35,8 @@ pub(super) struct Runtime {
     /// its task is idle, so the missing heartbeat is no stall.
     pub(super) quiet: AtomicBool,
     pub(super) last_frame: Mutex<Option<Instant>>,
+    /// Its frames the GPU has not finished.
+    pub(super) in_flight: super::in_flight::FramesInFlight,
     /// The last frame's CPU time, in microseconds.
     pub(super) frame_us: AtomicU64,
     pub(super) frames: AtomicU64,

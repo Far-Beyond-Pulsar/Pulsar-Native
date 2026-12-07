@@ -217,3 +217,16 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   rays, and the instance until its pages are resident). The bound is the mesh
   asset's (mesh viewer) or `project.virtual_geometry.fallback_relative_error`.
   The Owners view shows each asset's classic, fallback and page bytes.
+- **That full geometry is never uploaded** for a mesh that stores its cluster
+  data: the asset loads with its fallback and virtual-geometry instances are
+  bound to it. A renderer that cannot draw clusters swaps them back.
+- **Stored cluster data stays on disk** where the file system streams
+  (`virtual_fs::open_read_streams`): memory holds each mesh's tables, and a
+  page only while it is uploaded. A pak, remote or plugin-mounted file is
+  still held whole.
+- **Large GPU buffers grow by a quarter**, not by doubling
+  (`scenedb_api::gpu::dynamic_buffer::grown_capacity`).
+- **A bind group over a material texture table is held in a
+  `helio_core::gpu_cache::BindGroupSlot`**, not made per frame or kept in the
+  frame cache: on DX12 each takes the table's whole capacity (about 4100) of
+  the 1,000,000 shader-visible descriptors.

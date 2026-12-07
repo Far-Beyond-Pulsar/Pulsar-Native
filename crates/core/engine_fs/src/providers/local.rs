@@ -505,6 +505,10 @@ impl FsProvider for LocalFsProvider {
         Ok(Box::new(std::fs::File::open(path)?))
     }
 
+    fn open_read_streams(&self, _path: &Path) -> bool {
+        true
+    }
+
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn Write + Send>>> {
         self.check_write_allowed(path)?;
         if let Some(parent) = path.parent() {

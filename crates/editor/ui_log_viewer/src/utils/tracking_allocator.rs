@@ -22,9 +22,20 @@ static TRACKING_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// from zero rather than being credited for frees they never saw charged.
 pub fn enable_tracking() {
     TRACKING_ACTIVE.store(false, Ordering::Relaxed);
+    LARGE_ONLY.store(false, Ordering::Relaxed);
     caller_tracking::reset();
     ATOMIC_MEMORY_COUNTERS.reset();
     TRACKING_ACTIVE.store(true, Ordering::Relaxed);
+}
+
+/// Only allocations the large-allocation registry records are tracked.
+static LARGE_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// [`enable_tracking`] for the large-allocation registry alone: smaller
+/// allocations cost nothing, so a heavy load runs at about its usual speed.
+pub fn enable_large_tracking() {
+    enable_tracking();
+    LARGE_ONLY.store(true, Ordering::Relaxed);
 }
 
 /// Disable allocation tracking (zero overhead, behaves like System allocator).
@@ -61,7 +72,9 @@ impl TrackingAllocator {
     #[inline]
     fn record_alloc(&self, ptr: *mut u8, layout: Layout) {
         // Early exit if tracking is disabled — zero overhead, just like System allocator.
-        if !TRACKING_ACTIVE.load(Ordering::Relaxed) {
+        if !TRACKING_ACTIVE.load(Ordering::Relaxed)
+            || (LARGE_ONLY.load(Ordering::Relaxed) && !large_allocs::wants(layout.size()))
+        {
             return;
         }
 
@@ -129,7 +142,9 @@ impl TrackingAllocator {
     #[inline]
     fn record_dealloc(&self, ptr: *mut u8, layout: Layout) {
         // Early exit if tracking is disabled — zero overhead, just like System allocator.
-        if !TRACKING_ACTIVE.load(Ordering::Relaxed) {
+        if !TRACKING_ACTIVE.load(Ordering::Relaxed)
+            || (LARGE_ONLY.load(Ordering::Relaxed) && layout.size() < large_allocs::MIN_THRESHOLD)
+        {
             return;
         }
 

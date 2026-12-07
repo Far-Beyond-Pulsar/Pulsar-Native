@@ -147,6 +147,7 @@ impl RenderRuntimes {
             building: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             last_frame: Mutex::new(None),
+            in_flight: Default::default(),
             frame_us: AtomicU64::new(0),
             frames: AtomicU64::new(0),
             task,

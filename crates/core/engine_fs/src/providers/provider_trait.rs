@@ -233,6 +233,13 @@ pub trait FsProvider: Send + Sync + 'static {
         Ok(Box::new(std::io::Cursor::new(self.read_file(path)?)))
     }
 
+    /// Whether [`Self::open_read`] of `path` reads it where it lies, a range
+    /// at a time, rather than holding the whole file in memory: what a reader
+    /// that opens a large file again for each range asks first.
+    fn open_read_streams(&self, _path: &Path) -> bool {
+        false
+    }
+
     /// Open `path` (created or truncated) as a stream when the provider can
     /// write in place, else `None`, and [`crate::virtual_fs::open_write`]
     /// buffers and writes the file when it is finished.

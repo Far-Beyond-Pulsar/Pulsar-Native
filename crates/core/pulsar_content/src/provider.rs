@@ -70,6 +70,10 @@ impl FsProvider for ContentFsProvider {
         }
     }
 
+    fn open_read_streams(&self, path: &Path) -> bool {
+        self.pak_file(path).is_none() && self.local.open_read_streams(path)
+    }
+
     fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.local.write_file(path, content)
     }

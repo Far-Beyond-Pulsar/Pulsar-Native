@@ -65,6 +65,12 @@ scheduler when the compositor takes its frame, through wgpui's
 
 ## The scheduler
 
+A runtime starts a frame only while the GPU still has fewer than two of its
+frames (`render_runtimes/in_flight.rs`). A texture output has no swapchain to
+push back, and frames queued beyond that hold upload staging, command memory,
+replaced bind groups and buffers: a heavy level ran the process out of memory
+and DX12 out of descriptors while it loaded.
+
 Video memory (`render_runtimes/memory.rs`): a destroyed runtime's renderer has
 its GPU resources freed by the scheduler even while something else still holds
 the renderer, and a runtime whose output's device is lost frees its renderer

@@ -46,6 +46,7 @@
 mod device;
 mod driven;
 mod headset;
+mod in_flight;
 mod memory;
 mod offscreen;
 mod pacing;
