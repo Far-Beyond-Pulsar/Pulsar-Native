@@ -6724,6 +6724,7 @@ dependencies = [
  "helio-frame-api",
  "helio-light-api",
  "helio-pass-light-tree",
+ "helio-pass-reference",
  "pollster 0.4.0",
  "scenedb_api",
  "wgpu",
