@@ -73,7 +73,7 @@ required-features = ["editor"]
 # Link the shared UI framework and renderer libraries (each in its owner repository), so this crate's
 # dependents (the editor, every plugin library) share one copy of them. Needs
 # `-C prefer-dynamic` (.cargo/config.toml).
-shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:reflection_dylib", "dep:scenedb_api", "dep:helio_dylib"]
+shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:reflection_dylib", "reflection_dylib/gpui", "dep:scenedb_api", "dep:helio_dylib"]
 default = []
 # Runtime cooking and script compilation do not require the editor UI. Editor
 # hosts opt into this feature for GPUI panels, editor services and commands.

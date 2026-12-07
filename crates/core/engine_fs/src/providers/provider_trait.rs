@@ -220,6 +220,12 @@ pub trait FsProvider: Send + Sync + 'static {
         self.write_file(to, &bytes)
     }
 
+    /// Put the file `from` at `to` as well, without a second copy of its
+    /// bytes where the provider can; changing one in place changes the other.
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        self.copy(from, to)
+    }
+
     /// Open a file for streamed reading (large assets, archives).
     ///
     /// The fallback reads the whole file into memory.

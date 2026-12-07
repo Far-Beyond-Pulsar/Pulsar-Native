@@ -80,6 +80,11 @@ struct Held {
 }
 
 impl LoadedTexture {
+    /// The image file this is loaded from.
+    pub fn source(&self) -> &std::path::Path {
+        &self.held.source
+    }
+
     /// Load the image file at `path`: read its size, and cook it now in the
     /// engine's preferred format as a colour (see
     /// [`set_preferred_cook_format`]). A file that cannot be decoded is an
@@ -3048,6 +3053,26 @@ pub(crate) fn submit_predicted(
     entries: &[DemandEntry],
 ) -> DemandReport {
     submit_entries(mirror, entries, true)
+}
+
+/// [`crate::texture_demand::held`].
+pub(crate) fn held_texture(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    id: u32,
+) -> Option<crate::texture_demand::HeldTexture> {
+    let address = store_address(&mirror.texture_store()?);
+    let features = mirror.store().device_arc().features();
+    let (key, entry) = {
+        let registry = bound_registry().lock().ok()?;
+        let key = *registry.stores.get(&address)?.ids.get(&id)?;
+        (key, registry.entries.get(&key)?.clone())
+    };
+    let residency = shared_textures::residency(mirror, entry.id, key.2)?;
+    Some(crate::texture_demand::HeldTexture {
+        first_level: residency.first_level,
+        finest: wanted_level(&entry, 0, features, None),
+        allowed: wanted_level(&entry, crate::texture_detail::detail_bias(), features, None),
+    })
 }
 
 /// Set once the first time a view mode is on and no view has fed a device, so

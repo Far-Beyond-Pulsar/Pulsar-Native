@@ -461,7 +461,8 @@ impl PulsarApp {
         if self.state.layout_closing {
             return;
         }
-        self.save_layout_now(cx);
+        self.state.layout_write_pending = None;
+        self.save_layout_now(true, cx);
         self.state.layout_closing = true;
         self.state.layout_save_task = None;
     }
@@ -475,13 +476,13 @@ impl PulsarApp {
             cx.background_executor().timer(SAVE_DEBOUNCE).await;
             _ = this.update(cx, |app, cx| {
                 app.state.layout_save_task = None;
-                app.save_layout_now(cx);
+                app.save_layout_now(false, cx);
             });
         }));
     }
 
     /// Write the current layout now, cancelling any pending timer.
-    fn save_layout_now(&mut self, cx: &mut Context<Self>) {
+    fn save_layout_now(&mut self, sync: bool, cx: &mut Context<Self>) {
         if !self.state.layout_persist || !self.state.layout_ready || self.state.layout_closing {
             return;
         }
@@ -557,9 +558,64 @@ impl PulsarApp {
             left_open = layout.dock.left_dock.as_ref().map(|d| d.is_open()),
             "layout: saving"
         );
-        if let Err(error) = LayoutStore::global().save_slot(&root, slot, &layout) {
-            tracing::warn!("could not save the editor layout: {error}");
+        if sync {
+            if let Err(error) = LayoutStore::global().save_slot(&root, slot, &layout) {
+                tracing::warn!("could not save the editor layout: {error}");
+            }
+        } else {
+            self.write_layout_in_task(root, slot, layout, cx);
         }
+    }
+
+    /// Write `layout` to the file in an editor task (the write reads and
+    /// replaces the whole file: not for the UI thread). One write runs at a
+    /// time; a layout saved meanwhile replaces any waiting one and is written
+    /// when the running write ends, so the file ends with the newest.
+    fn write_layout_in_task(
+        &mut self,
+        root: std::path::PathBuf,
+        slot: u32,
+        layout: SavedWindowLayout,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_layout_write(
+            Box::new(move || LayoutStore::global().save_slot(&root, slot, &layout)),
+            cx,
+        );
+    }
+
+    fn run_layout_write(
+        &mut self,
+        write: Box<dyn FnOnce() -> std::io::Result<()> + Send>,
+        cx: &mut Context<Self>,
+    ) {
+        use ui_common::in_task::InTask as _;
+        if self.state.layout_write.is_some() {
+            self.state.layout_write_pending = Some(write);
+            return;
+        }
+        self.state.layout_write = Some(cx.in_task(
+            editor_task_queue::TaskDescription::new(
+                "Save editor layout",
+                "layout",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |ctx| {
+                ctx.set_phase("Writing .pulsar/layout.json");
+                write()
+            },
+            |app, result, cx| {
+                if let Err(error) = result {
+                    tracing::warn!("could not save the editor layout: {error}");
+                }
+                app.state.layout_write = None;
+                if let Some(next) = app.state.layout_write_pending.take() {
+                    if !app.state.layout_closing {
+                        app.run_layout_write(next, cx);
+                    }
+                }
+            },
+        ));
     }
 }
 

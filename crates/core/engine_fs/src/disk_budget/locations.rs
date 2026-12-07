@@ -69,7 +69,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         "cache",
         Policy::LimitedByOwner(
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
-             streaming.derived_cache_mb, pruned when the project opens; stale *.tmp files: the sweep",
+             streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
+             impostor store after a bake; stale *.tmp files: the sweep",
         ),
     ),
     at("thumbnails", capped(256 * MIB, 20_000, 0, HOUR)),

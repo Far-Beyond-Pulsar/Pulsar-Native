@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use engine_fs::virtual_fs;
+use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
     write_pak_set, BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
     PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
@@ -418,42 +419,48 @@ fn write_loose(content_dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), Packag
 
 /// `cargo build --release` of the project's game binary, copied to `out`.
 fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBuf, PackageError> {
-    let manifest = project.join("Cargo.toml");
-    let text = virtual_fs::read_to_string(&manifest).map_err(|e| {
-        PackageError::Build(format!(
-            "{}: {e} (is this a generated Pulsar project?)",
-            manifest.display()
-        ))
-    })?;
-    let doc: toml::Table = text
+    // The project holds no program: the platform producing it gives the game
+    // its entry point.
+    let platform = match target {
+        Some(triple) => TargetPlatform::ALL
+            .iter()
+            .copied()
+            .find(|platform| platform.triple() == Some(triple)),
+        None => TargetPlatform::host(),
+    }
+    .ok_or_else(|| PackageError::Build("no platform builds this target".into()))?;
+    let prepare = pulsar_platforms::support_for(platform)
+        .and_then(|support| support.prepare)
+        .ok_or_else(|| {
+            PackageError::Build(format!(
+                "no enabled platform plugin gives a game its entry point for {}",
+                platform.label()
+            ))
+        })?;
+    let preparation = prepare(&pulsar_platforms::TargetContext {
+        platform,
+        project_root: project,
+    })
+    .map_err(PackageError::Build)?;
+    let manifest = virtual_fs::read_to_string(&preparation.manifest)
+        .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
+    let doc: toml::Table = manifest
         .parse()
-        .map_err(|e| PackageError::Build(format!("{}: {e}", manifest.display())))?;
+        .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let bin = doc
         .get("bin")
-        .and_then(|b| b.as_array())
-        .and_then(|bins| {
-            let names: Vec<&str> = bins
-                .iter()
-                .filter_map(|b| b.get("name")?.as_str())
-                .collect();
-            names
-                .iter()
-                .find(|n| n.ends_with("_game"))
-                .or(names.first())
-                .map(|n| (*n).to_owned())
-        })
-        .or_else(|| doc.get("package")?.get("name")?.as_str().map(str::to_owned))
-        .ok_or_else(|| PackageError::Build("the project's Cargo.toml names no binary".into()))?;
+        .and_then(|bins| bins.get(0)?.get("name")?.as_str().map(str::to_owned))
+        .ok_or_else(|| {
+            PackageError::Build(format!("{} is not built as a program", platform.label()))
+        })?;
 
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command
         .arg("build")
         .arg("--release")
-        .arg("--bin")
-        .arg(&bin)
-        .arg("--manifest-path")
-        .arg(&manifest);
+        .args(preparation.cargo_args())
+        .current_dir(project);
     if let Some(target) = target {
         command.arg("--target").arg(target);
     }
@@ -486,10 +493,7 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
         )));
     }
 
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| project.join("target"));
-    let mut built = target_dir;
+    let mut built = preparation.target_dir.clone();
     if let Some(target) = target {
         built.push(target);
     }
@@ -497,12 +501,44 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
     let exe_name = if target.map_or(cfg!(windows), |t| t.contains("windows")) {
         format!("{bin}.exe")
     } else {
-        bin
+        bin.clone()
     };
-    let built = built.join(&exe_name);
     let dest = out.join(&exe_name);
-    copy_executable(&built, &dest)
-        .map_err(|e| PackageError::Build(format!("copy {}: {e}", built.display())))?;
+    let source = built.join(&exe_name);
+    copy_executable(&source, &dest)
+        .map_err(|e| PackageError::Build(format!("copy {}: {e}", source.display())))?;
+    // What the program loads travels with it. Only this machine's naming is
+    // known here: other targets are packaged by their platform in the editor.
+    if platform == TargetPlatform::host().unwrap_or(platform) {
+        let request = pulsar_platforms::PackageRequest {
+            platform,
+            project_root: project.to_path_buf(),
+            profile: engine_state::build_config::BuildProfile::Release,
+            cargo_args: Vec::new(),
+            manifest: Some(preparation.manifest.clone()),
+            build_dir: built.clone(),
+            game: pulsar_platforms::GamePackage {
+                binaries: vec![bin],
+                ..Default::default()
+            },
+            content_dir: None,
+            output_dir: out.to_path_buf(),
+        };
+        let found = smol::block_on(pulsar_platforms::folder::program(
+            &request,
+            pulsar_platforms::folder::Naming::HOST,
+        ))
+        .map_err(PackageError::Build)?;
+        for library in &found.libraries {
+            let Some(file) = library.file_name() else {
+                continue;
+            };
+            copy_executable(library, &out.join(file))
+                .map_err(|e| PackageError::Build(format!("copy {}: {e}", library.display())))?;
+        }
+    } else {
+        tracing::warn!("The libraries of a {} build were not copied", platform.label());
+    }
     Ok(dest)
 }
 

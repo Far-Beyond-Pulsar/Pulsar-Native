@@ -155,6 +155,22 @@ impl ProjectGraphSettings {
                 .zip(&other.features)
                 .all(|(a, b)| a.same_graph(b))
     }
+
+    /// What differs and rebuilds the renderer, as `group.key` names, for the
+    /// log line that says why a rebuild happened (each is a candidate to
+    /// become `Applies::Live` when its pass can read it each frame).
+    pub fn rebuild_reasons(&self, other: &Self) -> Vec<String> {
+        let mut reasons: Vec<String> = Vec::new();
+        if self.owner_changes != other.owner_changes {
+            reasons.push("a renderer-config owner".to_string());
+        }
+        for (a, b) in std::iter::once((&self.renderer, &other.renderer))
+            .chain(self.features.iter().zip(&other.features))
+        {
+            reasons.extend(a.rebuild_changes(b).map(|key| format!("{}.{key}", a.group().key)));
+        }
+        reasons
+    }
 }
 
 #[cfg(test)]
@@ -210,5 +226,7 @@ mod tests {
         let changed = cache.load();
         assert!(!first.same_graph(&changed));
         assert!(changed.same_graph(&cache.load()));
+        assert_eq!(first.rebuild_reasons(&changed), ["a renderer-config owner"]);
+        assert!(first.rebuild_reasons(&first).is_empty());
     }
 }

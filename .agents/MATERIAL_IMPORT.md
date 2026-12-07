@@ -52,3 +52,48 @@ imported surface does not stack on it.
 - Normal scale and occlusion strength.
 - The transparent drawer does not run the graph: a blended material draws the
   row's tint and base colour texture.
+
+## Thin surfaces that let light through (foliage translucency)
+
+A material graph says it is a thin two-sided surface (a leaf) with the output
+node's `transmission` property, 0 to 1 (`materials_component::graph::TRANSMISSION`):
+the share of the light on one side that leaves the other, tinted by the base
+colour. It is a property like `blend` and `alpha_cutoff`, not a shader pin, so
+a graph without it compiles to the source it always did (its pipelines and
+its mesh's cached impostor atlases stay valid) and nothing about it changes.
+There is no editor field for it: an importer or the saved graph
+(`shader_graph_save.json`, the output node's `properties`) sets it.
+
+Where it goes:
+
+- The graph's override body becomes the frame's two-sided surface
+  (`SURFACE_FLAG_TWO_SIDED`, `subsurface_color = albedo * share`;
+  `helio_mats::radiant::GRAPH_TRANSMISSION_BODY`), so the deferred lighting
+  lights the back of the leaf with each light's own shadow and the BSDF's
+  through lobe (`surface_bsdf.wgsl`: Lambert on the far side).
+- The row carries the share (`class_params.x`) with `FLAG_TRANSMISSIVE`
+  (`1 << 12`), which `material_transmission` reads for every reader that
+  cannot run the graph: a ray's hit, the voxel drawer, and the impostor
+  bake, whose atlas keeps the share in the fourth channel it already had
+  (`BakeResult.transmission`). A transmitting graph's atlas has another
+  identity, so it is baked again once.
+- The forward-scatter (view-dependent) lobe of other engines' foliage is not
+  built: the lobe stays Lambert, as the energy test requires.
+
+What the importer writes: nothing yet. glTF carries no thickness, and a rule
+from the alpha stencil alone would turn every cut-out texture (fences, chain
+link) into a leaf, so a project sets the property on the materials that are
+foliage.
+
+## Surface response in a graph
+
+- A graph's `normal_map` node decodes on the mesh's tangent frame (`material_graph_normal_map`,
+  `material_surface.wgsl`), the same decode as a material's own normal map, in every stage (raster, virtual
+  geometry's shade, impostor bake, ray hits). PSGC's derivative-frame helper is dropped when the graph is
+  adapted (`graph::use_mesh_normal_frame`).
+- A graph's roughness goes through `specular_aa_roughness` (normal-map spread, geometric normal turn).
+- Nodes the materials add (`graph_nodes.rs`): `detail_normal` (overlay a tiled detail normal map, slopes add),
+  `micro_roughness`, `instance_color`, `instance_roughness`, `grazing_gloss`. Defaults are modest and apply to
+  an unwired amount. The per-instance nodes vary only where the drawer sets `material_instance_key` (virtual
+  geometry's shade today).
+- The importer adds `grazing_gloss` and `instance_color` to a blended base colour it imports as a foliage stencil.

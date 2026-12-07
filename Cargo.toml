@@ -146,6 +146,15 @@ members = [
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
+    "plugins/vendor/platform_android",
+    "plugins/vendor/platform_android/api",
+    "plugins/vendor/platform_ios",
+    "plugins/vendor/platform_linux",
+    "plugins/vendor/platform_macos",
+    "plugins/vendor/platform_macos/api",
+    "plugins/vendor/platform_quest",
+    "plugins/vendor/platform_web",
+    "plugins/vendor/platform_windows",
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
@@ -199,6 +208,7 @@ members = [
     "plugins/vendor/meshes/api",
     "plugins/vendor/meshes/feature/forward",
     "plugins/vendor/meshes/feature/gbuffer",
+    "plugins/vendor/meshes/feature/impostor",
     "plugins/vendor/meshes/feature/indirect-dispatch",
     "plugins/vendor/meshes/feature/object-batch",
     "plugins/vendor/meshes/feature/occlusion-cull",
@@ -212,6 +222,8 @@ members = [
     "plugins/vendor/meshes/feature/vg-dense",
     "plugins/vendor/meshes/feature/vg-raster",
     "plugins/vendor/meshes/feature/vg-shade",
+    "plugins/vendor/meshes/impostor/bake",
+    "plugins/vendor/meshes/impostor/format",
     "plugins/vendor/meshes/vg/build",
     "plugins/vendor/meshes/vg/format",
     "plugins/vendor/meshes/vg/stream",
@@ -544,6 +556,16 @@ pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_re
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
 pulsar_findings                    = { path = "crates/core/pulsar_findings" }
+pulsar_platforms                   = { path = "crates/core/pulsar_platforms" }
+platform_android_api               = { path = "plugins/vendor/platform_android/api" }
+platform_android_plugin            = { path = "plugins/vendor/platform_android" }
+platform_ios_plugin                = { path = "plugins/vendor/platform_ios" }
+platform_linux_plugin              = { path = "plugins/vendor/platform_linux" }
+platform_macos_api                 = { path = "plugins/vendor/platform_macos/api" }
+platform_macos_plugin              = { path = "plugins/vendor/platform_macos" }
+platform_quest_plugin              = { path = "plugins/vendor/platform_quest" }
+platform_web_plugin                = { path = "plugins/vendor/platform_web" }
+platform_windows_plugin            = { path = "plugins/vendor/platform_windows" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
@@ -671,6 +693,7 @@ pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
 ui_vr = { path = "crates/editor/ui_vr" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
+helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
 helio-pass-buffer-view = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view" }
 helio-pass-reference = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-reference" }
@@ -682,6 +705,8 @@ helio-pass-light-sampler = { path = "plugins/vendor/lights/feature/sampler" }
 helio-light-api = { path = "plugins/vendor/lights/api" }
 helio-light-host = { path = "plugins/vendor/lights/host" }
 helio-frame-api = { path = "crates/renderer/helio/crates/helio-frame-api" }
+helio-impostor-bake = { path = "plugins/vendor/meshes/impostor/bake" }
+helio-impostor-format = { path = "plugins/vendor/meshes/impostor/format" }
 helio-vg-format = { path = "plugins/vendor/meshes/vg/format" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }

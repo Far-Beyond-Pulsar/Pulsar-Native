@@ -34,7 +34,7 @@
 //! passed, which its owner sets over this ring's latency
 //! (`TextureStore::set_id_quarantine`), so a word is never read for the wrong texture.
 //!
-//! How others do it: Unreal's texture streaming reads view-dependent
+//! How others do it: another engine's texture streaming reads view-dependent
 //! "wanted mips" on the CPU from primitive bounds (a CPU estimate, which
 //! over-requests hidden objects) and, for virtual textures, a low-resolution
 //! feedback buffer read back a few frames late (the page requests of

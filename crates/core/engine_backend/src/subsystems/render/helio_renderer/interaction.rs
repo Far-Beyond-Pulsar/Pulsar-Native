@@ -127,7 +127,7 @@ struct GizmoTargets {
     objects: Vec<(Entity, Transform)>,
     /// One object: its own world transform, so the handles follow its axes,
     /// placed at its pivot. Several: the average of their pivots on world
-    /// axes at unit scale, as Unreal and Blender place a multi-object gizmo
+    /// axes at unit scale, as Other engines and Blender place a multi-object gizmo
     /// by default.
     pivot: Transform,
 }

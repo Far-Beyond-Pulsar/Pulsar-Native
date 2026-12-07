@@ -17,6 +17,8 @@ pub(super) struct Runtime {
     /// The owner asked to pause or stop it (cleared by resume).
     pub(super) held: Mutex<Option<RuntimeState>>,
     pub(super) visible: AtomicBool,
+    /// When the scheduler first saw it hidden (`viewport.hidden_release_seconds`).
+    pub(super) hidden_since: Mutex<Option<Instant>>,
     /// Where its window stands ([`super::Presence`] bits): focused, minimized.
     pub(super) presence: AtomicU8,
     /// What its last frame was for ([`super::FrameKind`] bits).

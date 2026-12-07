@@ -31,7 +31,9 @@ use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor,
 struct GameWindow {
     handle: WindowHandle,
     window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    /// `None` while the app is in the background and the system has taken the
+    /// window's native surface away (Android, iOS).
+    surface: Option<wgpu::Surface<'static>>,
     surface_config: wgpu::SurfaceConfiguration,
     device: Arc<wgpu::Device>,
     /// wgpu 30 moved `SurfaceTexture::present()` to `Queue::present()`.
@@ -241,7 +243,7 @@ impl GameWindow {
         Self {
             handle,
             window,
-            surface,
+            surface: Some(surface),
             surface_config,
             device,
             queue,
@@ -268,14 +270,60 @@ impl GameWindow {
         }
         self.surface_config.width = width;
         self.surface_config.height = height;
-        self.surface.configure(device, &self.surface_config);
+        if let Some(surface) = &self.surface {
+            surface.configure(device, &self.surface_config);
+        }
+        self.fit_targets(device);
+    }
+
+    /// Size what the scene is drawn into to the surface's configuration.
+    fn fit_targets(&mut self, device: &wgpu::Device) {
+        let (width, height) = (self.surface_config.width, self.surface_config.height);
         self.scene_target = SceneTarget::new(device, &self.surface_config);
         self.renderer.renderer.set_render_size(width, height);
         self.runtime.set_size(width, height);
     }
 
-    fn acquire_after_surface_recovery(&self) -> Option<wgpu::SurfaceTexture> {
-        match self.surface.get_current_texture() {
+    /// Let the surface go: the app is going to the background.
+    fn release_surface(&mut self) {
+        self.surface = None;
+    }
+
+    /// Make a surface again after [`release_surface`](Self::release_surface), on
+    /// the window's new native one. The renderer and its device stay.
+    fn restore_surface(&mut self, instance: &wgpu::Instance) {
+        if self.surface.is_some() {
+            return;
+        }
+        let surface = match instance.create_surface(self.window.clone()) {
+            Ok(surface) => surface,
+            Err(error) => {
+                tracing::error!(
+                    window = self.handle.id(),
+                    "Could not make the window's surface again: {error}"
+                );
+                return;
+            }
+        };
+        // The window may come back another size (the device was turned).
+        let size = self.window.inner_size();
+        let (width, height) = (size.width.max(1), size.height.max(1));
+        let resized = (self.surface_config.width, self.surface_config.height) != (width, height);
+        self.surface_config.width = width;
+        self.surface_config.height = height;
+        surface.configure(&self.device, &self.surface_config);
+        self.surface = Some(surface);
+        if resized {
+            self.fit_targets(&self.device.clone());
+        }
+        self.next_redraw = Instant::now();
+    }
+
+    fn acquire_after_surface_recovery(
+        &self,
+        surface: &wgpu::Surface<'_>,
+    ) -> Option<wgpu::SurfaceTexture> {
+        match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Some(t),
             other => {
@@ -299,15 +347,18 @@ impl GameWindow {
         // choice — rather than forcing a reconfigure after every present;
         // an actually-outdated surface will surface as `Outdated` on the
         // next frame's acquire and get reconfigured then.
-        match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else {
+            return Err(None);
+        };
+        match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Ok(t),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 // The surface no longer matches its last known configuration.
                 // Reconfigure once and retry rather than dropping every later
                 // frame after a resize or compositor transition.
-                self.surface.configure(&self.device, &self.surface_config);
-                self.acquire_after_surface_recovery().ok_or(None)
+                surface.configure(&self.device, &self.surface_config);
+                self.acquire_after_surface_recovery(surface).ok_or(None)
             }
             wgpu::CurrentSurfaceTexture::Timeout => {
                 tracing::debug!(
@@ -348,6 +399,10 @@ impl GameWindow {
         pacer: &crate::frame_pacer::FramePacer,
         sample: impl FnOnce(&mut SceneRenderer) -> Option<RenderCamera>,
     ) {
+        // Nothing to show on while the app is in the background.
+        if self.surface.is_none() {
+            return;
+        }
         // A paused runtime draws nothing; the frame's logs are its task's.
         let Some(_frame) = self.runtime.begin_frame() else {
             return;
@@ -629,6 +684,10 @@ pub struct PulsarApp {
     last_redraw: Option<Instant>,
     /// Several copies of the game are running; unfocused windows draw slowly.
     throttle_background: bool,
+    /// The game has been started (the first `resumed`).
+    started: bool,
+    /// The system put the app in the background: no surfaces, no simulation.
+    in_background: bool,
 }
 
 impl PulsarApp {
@@ -676,6 +735,8 @@ impl PulsarApp {
             last_frame: Instant::now(),
             last_redraw: None,
             throttle_background: running_beside_copies(),
+            started: false,
+            in_background: false,
         }
     }
 
@@ -826,6 +887,35 @@ impl PulsarApp {
         }
     }
 
+    // ── Background ────────────────────────────────────────────────────────────
+
+    /// Back from the background: surfaces again, then the simulation.
+    fn return_to_foreground(&mut self, event_loop: &ActiveEventLoop) {
+        if !std::mem::take(&mut self.in_background) {
+            return;
+        }
+        // A device lost meanwhile gets new surfaces with the new one
+        // (`recover_lost_device`).
+        let lost = self
+            .gpu
+            .device_loss
+            .as_ref()
+            .is_some_and(engine_backend::services::device_loss::DeviceLoss::is_lost);
+        if !lost {
+            for window in self.windows.values_mut() {
+                window.restore_surface(&self.gpu.instance);
+                window.window.request_redraw();
+            }
+        }
+        for (handle, desc) in std::mem::take(&mut self.initial_windows) {
+            self.open_window(event_loop, handle, desc);
+        }
+        self.last_frame = Instant::now();
+        self.last_redraw = None;
+        self.control.set_in_background(false);
+        tracing::info!("Back in the foreground");
+    }
+
     // ── Window lifecycle ──────────────────────────────────────────────────────
 
     /// Open a window. Its renderer takes the pipeline selected for the level
@@ -936,6 +1026,10 @@ impl PulsarApp {
 impl ApplicationHandler<WindowCommand> for PulsarApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         profiling::profile_scope!("Game::resumed");
+        if std::mem::replace(&mut self.started, true) {
+            self.return_to_foreground(event_loop);
+            return;
+        }
         for (handle, desc) in std::mem::take(&mut self.initial_windows) {
             self.open_window(event_loop, handle, desc);
         }
@@ -965,10 +1059,25 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         self.spawn_ecs_thread();
     }
 
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.in_background = true;
+        self.control.set_in_background(true);
+        self.release_cursor();
+        for window in self.windows.values_mut() {
+            window.release_surface();
+        }
+        tracing::info!("In the background");
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WindowCommand) {
         match event {
             WindowCommand::Open { handle, desc } => {
-                self.open_window(event_loop, handle, desc);
+                // No surface can be made in the background: it opens on return.
+                if self.in_background {
+                    self.initial_windows.push((handle, desc));
+                } else {
+                    self.open_window(event_loop, handle, desc);
+                }
             }
             WindowCommand::Close { handle } => {
                 self.close_window(handle);
@@ -1278,6 +1387,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.in_background {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
         // The event loop has pumped its queue: how long raw motion waited for
         // it, and the free camera takes it.
         if self.pointer.has_raw_feed() {

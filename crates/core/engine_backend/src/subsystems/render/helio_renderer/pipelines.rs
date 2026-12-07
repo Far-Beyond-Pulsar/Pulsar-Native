@@ -472,6 +472,22 @@ pub fn graph_node_registry() -> helio_graph_asset::NodeRegistry {
     set.registry.clone()
 }
 
+/// The render-graph asset `bytes` as a game ships it: without the editor-only
+/// nodes (the VR editor's panels, the selection outline, editor grids), which
+/// a game does not have. `None` when it has none and ships as it is.
+pub fn pipeline_for_game(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("invalid render graph: {e}"))?;
+    let asset = helio_graph_asset::GraphAsset::from_json(text)?;
+    // The asset records the pins its wires were made from, so this need not
+    // wait for the pin probe.
+    helio_graph_asset::without_editor_only(&asset, &current_node_registry())
+        .map(|shipped| shipped.map(|shipped| (shipped.to_json() + "\n").into_bytes()))
+        .map_err(|diagnostics| {
+            let reasons: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+            reasons.join("; ")
+        })
+}
+
 /// What loading a project's render graphs found.
 #[derive(Debug, Default)]
 pub struct ProjectGraphReport {

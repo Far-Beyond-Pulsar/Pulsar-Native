@@ -119,6 +119,8 @@ impl PulsarApp {
                 window_restore_bounds: None,
                 layout_ready: false,
                 layout_save_task: None,
+                layout_write: None,
+                layout_write_pending: None,
                 layout_dormant: Vec::new(),
                 layout_window: None,
                 layout_closing: false,

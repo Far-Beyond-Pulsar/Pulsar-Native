@@ -19,7 +19,7 @@
 //!
 //! How others do it: Bevy's `add_systems(Update, step.after(Input).before
 //! (Animation))` with system sets, where ordering against an empty set is
-//! no error; Unreal's tick groups and `AddTickPrerequisiteComponent`;
+//! no error; another engine's tick groups and `AddTickPrerequisiteComponent`;
 //! Unity's `[UpdateBefore]`/`[UpdateAfter]` on ECS systems. Ours is Bevy's
 //! labelled ordering on one schedule.
 

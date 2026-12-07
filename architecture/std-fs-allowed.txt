@@ -9,6 +9,10 @@
 crates/core/engine/build.rs | build script: walks the source tree for cargo rerun-if-changed
 crates/core/plugin_manager/src/imports.rs | reads plugin and shared library images from the engine's own install (and writes renamed copies) for the OS loader, which needs real paths
 crates/core/pulsar_dialog_embed/build.rs | build script: fetches and builds the pulsar-dialog helper into a cache under CARGO_HOME
+plugins/vendor/platform_android/api/src/sdk.rs | finds the Android SDK and NDK installed on this machine, outside any project
+plugins/vendor/platform_android/api/src/apk.rs | packages Cargo's output on this machine for cargo-apk: hard links, and the manifest restored from a Drop
+plugins/vendor/platform_linux/src/toolchain.rs | looks for the compilers on this machine's PATH, outside any project
+plugins/vendor/platform_windows/src/toolchain.rs | finds the compilers and SDKs installed on this machine, outside any project
 crates/editor/ui_build/src/runner/pack.rs | modification times of the plugin libraries this process loaded from the machine's own disk
 crates/editor/ui_flamegraph/src/collector.rs | the recording file the collector streams into: a large seekable file on this machine
 crates/editor/ui_flamegraph/src/export.rs | exports to a path picked in a native file dialog on this machine, streamed in bounded memory

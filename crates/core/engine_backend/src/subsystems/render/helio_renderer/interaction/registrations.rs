@@ -7,7 +7,7 @@ use pulsar_scenedb::{Entity, World};
 /// A kind's content geometry, as the editor's picking, framing and debug
 /// views read it (the meshes' triangles): its box in an object's local
 /// space, a ray against it, and its triangles. The kind's component crate
-/// submits one; the readers name no kind. How others do it: Unreal's
+/// submits one; the readers name no kind. How others do it: another engine's
 /// primitive components answer `LineTraceComponent` and give `Bounds`;
 /// Bevy's picking backends (the mesh backend among them) each test their
 /// own content. Ours is a backend per kind, by registration.

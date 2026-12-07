@@ -1578,6 +1578,8 @@ impl HelioRenderer {
     /// (`CaptureView::default()`). Call it between frames, holding the renderer.
     pub fn set_capture_view(&mut self, view: CaptureView) {
         self.capture_view = view;
+        // The lights' icons are editor overlays: a capture leaves them out too.
+        crate::scene::helio_bridge::set_editor_icons_visible(!view.hide_overlays);
         if let Some(inner) = self.inner.as_mut() {
             inner
                 .scene

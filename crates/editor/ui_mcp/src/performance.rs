@@ -1,0 +1,172 @@
+//! `show_performance`: how the engine's renderers are doing right now, from
+//! what the render runtimes and their renderers already publish (the
+//! viewport's Performance and Render Stats overlays read the same feeds). The
+//! command line's `pulsar show performance` runs it.
+
+use std::time::Duration;
+
+use engine_backend::services::render_runtimes::{self, RuntimePerformance};
+use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
+use serde_json::{Value, json};
+
+const DEFAULT_WINDOW_MS: u64 = 500;
+const MIN_WINDOW_MS: u64 = 50;
+const MAX_WINDOW_MS: u64 = 5_000;
+
+/// The measuring window the arguments ask for, or why they are wrong.
+fn window(arguments: &str) -> Result<Duration, String> {
+    let arguments: Value = if arguments.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(arguments).map_err(|e| format!("the arguments are not JSON: {e}"))?
+    };
+    match arguments.get("window_ms") {
+        None | Some(Value::Null) => Ok(Duration::from_millis(DEFAULT_WINDOW_MS)),
+        Some(value) => {
+            let ms = value
+                .as_u64()
+                .ok_or("`window_ms` must be a whole number of milliseconds")?;
+            Ok(Duration::from_millis(ms.clamp(MIN_WINDOW_MS, MAX_WINDOW_MS)))
+        }
+    }
+}
+
+fn runtime_json(runtime: &RuntimePerformance) -> Value {
+    let stats: serde_json::Map<String, Value> = runtime
+        .stats
+        .iter()
+        .map(|(name, value)| (name.clone(), json!(value)))
+        .collect();
+    json!({
+        "id": runtime.id,
+        "label": runtime.label,
+        "state": runtime.state,
+        "frames": runtime.frames,
+        "fps": runtime.fps,
+        "frame_ms": runtime.fps.filter(|fps| *fps > 0.0).map(|fps| 1000.0 / fps),
+        "cpu_ms_last_frame": runtime.last_frame_cpu_ms,
+        "cpu_ms_mean": runtime.mean_frame_cpu_ms,
+        "gpu_ms": runtime.gpu_ms,
+        "gpu_memory_bytes": runtime.gpu_memory_bytes,
+        "stats": stats,
+        "warnings": runtime.warnings,
+    })
+}
+
+fn line(runtime: &RuntimePerformance) -> String {
+    let number = |value: Option<f64>, unit: &str| {
+        value.map_or_else(|| "n/a".to_owned(), |v| format!("{v:.2}{unit}"))
+    };
+    let frame_ms = runtime.fps.filter(|fps| *fps > 0.0).map(|fps| 1000.0 / fps);
+    let mut text = format!(
+        "{} (#{}, {})\n  fps          {}\n  frame time   {}\n  cpu per frame {} mean, {:.2} ms last\n  gpu          {}\n  frames drawn {}\n",
+        runtime.label,
+        runtime.id,
+        runtime.state,
+        number(runtime.fps, ""),
+        number(frame_ms, " ms"),
+        number(runtime.mean_frame_cpu_ms, " ms"),
+        runtime.last_frame_cpu_ms,
+        number(runtime.gpu_ms, " ms"),
+        runtime.frames,
+    );
+    if let Some(bytes) = runtime.gpu_memory_bytes {
+        text.push_str(&format!(
+            "  gpu memory   {:.0} MB\n",
+            bytes as f64 / 1_048_576.0
+        ));
+    }
+    for (name, value) in &runtime.stats {
+        text.push_str(&format!("  {name:<22}{value}\n"));
+    }
+    for warning in &runtime.warnings {
+        text.push_str(&format!("  warning: {warning}\n"));
+    }
+    text
+}
+
+fn show_performance(arguments: &str) -> ToolResult {
+    let window = match window(arguments) {
+        Ok(window) => window,
+        Err(message) => return ToolResult::error(message),
+    };
+    let runtimes = render_runtimes::global().performance(window);
+    let json = json!({
+        "window_ms": window.as_millis() as u64,
+        "runtimes": runtimes.iter().map(runtime_json).collect::<Vec<_>>(),
+    });
+    let mut result = ToolResult::text(if runtimes.is_empty() {
+        "No render runtime exists (no viewport or game renderer is open).\n".to_owned()
+    } else {
+        format!(
+            "Rates are measured over {} ms; n/a means the renderer does not report it.\n\n{}",
+            window.as_millis(),
+            runtimes.iter().map(line).collect::<Vec<_>>().join("\n")
+        )
+    });
+    result.structured = Some(json.to_string());
+    result
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "show_performance",
+        title: "Show performance",
+        description: "Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances and whatever a pass counts) for every render runtime the engine runs (the level viewports, a game preview). Rates are measured over a short window of real frames, so the call takes about that long. A value the renderer does not report (no GPU timestamps, no allocator report) is null, never zero. With no runtime it says so.",
+        input_schema: r#"{"type":"object","properties":{"window_ms":{"type":"integer","description":"How long to measure, in milliseconds. Default 500, clamped to 50..5000.","minimum":50,"maximum":5000}}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: show_performance,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_defaults_and_clamps() {
+        assert_eq!(window("{}").unwrap(), Duration::from_millis(500));
+        assert_eq!(window("").unwrap(), Duration::from_millis(500));
+        assert_eq!(
+            window(r#"{"window_ms":1}"#).unwrap(),
+            Duration::from_millis(50)
+        );
+        assert_eq!(
+            window(r#"{"window_ms":999999}"#).unwrap(),
+            Duration::from_millis(5000)
+        );
+        assert!(window(r#"{"window_ms":"x"}"#).is_err());
+    }
+
+    #[test]
+    fn unreported_values_print_as_n_a() {
+        let runtime = RuntimePerformance {
+            id: 3,
+            label: "Level viewport".into(),
+            state: "Running".into(),
+            frames: 10,
+            last_frame_cpu_ms: 1.5,
+            fps: None,
+            mean_frame_cpu_ms: None,
+            gpu_ms: None,
+            gpu_memory_bytes: None,
+            stats: vec![("draw_calls".into(), 42)],
+            warnings: Vec::new(),
+        };
+        let text = line(&runtime);
+        assert!(text.contains("fps          n/a"), "{text}");
+        assert!(text.contains("draw_calls"), "{text}");
+        assert!(runtime_json(&runtime)["gpu_ms"].is_null());
+    }
+
+    #[test]
+    fn registered_and_reads_only() {
+        let found = pulsar_plugins::registered::<McpToolRegistration>()
+            .find(|tool| tool.name == "show_performance")
+            .expect("show_performance is registered");
+        assert!(found.annotations.read_only);
+        let result = (found.call)(r#"{"window_ms":50}"#);
+        assert!(!result.is_error);
+    }
+}

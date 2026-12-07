@@ -145,6 +145,7 @@ Two settings of the Viewport page decide how often a visible viewport draws (the
 |---|---|---|
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
 | `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
+| `hidden_release_seconds` | 0 | Seconds a hidden level tab may stay hidden before its renderer's video memory is freed (the scene stays; showing the tab builds the renderer again, seconds). While above 0, tabs that start hidden build only when shown. 0 keeps every tab's renderer built (the default) |
 
 ## Texture streaming settings
 
@@ -275,6 +276,31 @@ and costs what it did before.
 | `textures_report_rows` | 500 | 0 to 10 000 000 (0 = every texture) | `texture_view::report_rows` in `memory_report::render` | at each export |
 | `textures_sort` | `resident` | resident, name, size, format, level, native, demanded, age | `texture_view::start_state` | when a Memory Explorer opens |
 | `textures_filter_over_resident`, `textures_filter_uploading`, `textures_filter_vacated` | false | switches | `texture_view::start_state` | when a Memory Explorer opens |
+
+### `project.impostors` (the meshes plugin; sections Selection, Quality, Bake, Memory, Shadows, Debug)
+
+A `helio_settings::Group` (`helio_pass_impostor::IMPOSTORS`, `plugins/vendor/meshes/feature/impostor/src/settings.rs`) registered
+by the meshes root with `SettingsGroupRegistration`. Every default is the constant the code used before the key existed, so a
+project without keys draws, bakes and costs what it did (tests in `settings.rs`: defaults, the WGSL declares the march defaults,
+every key changes its value, ranges, sections, which keys rebuild). Read as `ImpostorSettings` (with `ImpostorMarch` and
+`ImpostorBakeSettings`): the graph values go into the renderer config (`with_impostors`), the live ones are handed to the runtime and
+the impostor host each frame by the meshes host part.
+
+| Key | Default | Range | Read by | Applies |
+|---|---|---|---|---|
+| `enabled`, `switch_pixels`, `dissolve_band` | true, 256, 0 | -, 8 to 4096, 0 to 2 | `ImpostorSwitch` (geometry, VG and impostor culls) | rebuild |
+| `draw_distance` | 0 (none) | 0 to 100 000 m | `IMPOSTOR_DRAW_DISTANCE` pipeline constant of the impostor cull; counted as `meshes.impostor.distance_culled` | rebuild |
+| `drawn_leaf_normals` | true | - | drawer globals | live |
+| `depth_shell`, `max_march_steps`, `refine_steps` | 0.3, 64, 6 | 0.05 to 1, 8 to 128, 0 to 10 | `IMPOSTOR_SHELL`, `IMPOSTOR_MAX_STEPS`, `IMPOSTOR_REFINE_STEPS` pipeline constants of the drawer, its debug program and the shadow caster | rebuild |
+| `mip_bias`, `trilinear` | -0.75, true (approved 2026-12-06; were 0, false) | -2 to 2, - | `IMPOSTOR_LOD_BIAS`, `IMPOSTOR_TRILINEAR` (`impostor_lod`, `impostor_shade_lod`): the level a pixel reads; colour, normal and material from two blended levels | rebuild |
+| `bake_views`, `bake_resolution`, `bake_views_from`, `bake_supersample`, `bake_occlusion_rays`, `bake_occlusion_range` | 12, 256, hemisphere, 3, 4, 0.25 | 4 to 32, 64 to 1024, hemisphere/sphere, 1 to 4, 0 to 16, 0.05 to 1 | `BakeOptions` of the impostor host's bakes; another value gives every atlas up and loads or bakes it again (`ImpostorHost::set_bake_settings`). The built-in options keep the stored identity, so existing atlas files stay current | live |
+| `bake_batches_per_frame` | 4 | 1 to 12 | `ImpostorRuntime::bake_batches` (the bake pass) | live |
+| `bakes_at_once` | 2 | 1 to 8 | the impostor host (atlases loaded or baked at once) | live |
+| `atlas_upload_mb` | 4 | 0 to 256 | `frame_upload_budget` | live |
+| `atlas_budget_mb` | 0 (none) | 0 to 65 536 | the impostor host: an atlas past it is not put in the runtime (its meshes draw geometry) and the Problems panel says so; lowering it leaves out the largest first | live |
+| `cast_shadows`, `traced_shadows`, `traced_shadow_block` | true, true (approved 2026-12-06; was false), 1 | | as before (`MESH_IMPOSTOR_PLAN.md` 4c, 4f) | live, rebuild, live |
+| `traced_shadow_first_cascade` | 2 | 0 to 4 | with traced shadows, the sun cascades below it keep every caster (`MeshTracedSun::cascades`, caster cull) and the tracer skips receivers nearer than its split (`traced_near`) | rebuild |
+| `count_pixels` | false | - | the drawer's counting program | live |
 
 ### Not yet cached
 

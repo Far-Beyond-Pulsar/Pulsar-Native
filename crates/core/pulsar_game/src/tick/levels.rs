@@ -25,7 +25,7 @@
 //! runner and tests) does all of it inside one tick, so a run is the same
 //! whatever the machine.
 //!
-//! How others do it: Unreal's `OpenLevel` ("hard travel") destroys the
+//! How others do it: another engine's `OpenLevel` ("hard travel") destroys the
 //! `UWorld` and keeps the `UGameInstance`, loading behind a loading screen;
 //! Unity's `SceneManager.LoadSceneAsync` loads on a worker and activates in
 //! one frame, with `DontDestroyOnLoad` objects surviving.

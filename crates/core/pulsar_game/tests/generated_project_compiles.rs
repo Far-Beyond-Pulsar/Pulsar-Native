@@ -2,7 +2,8 @@
 //!
 //! Generates a COMPLETE minimal game project (engine bootstrap files from
 //! `core_project_builder` plus a class exported by `pulsar_script_codegen`)
-//! into a temp dir and runs `cargo check` on it against the exact crate pins
+//! into a temp dir and runs `cargo check` on it, and on the entry package a
+//! desktop platform makes around it, against the exact crate pins
 //! the running engine resolves. This is the full-fidelity guard behind the
 //! always-compiled probe in `pulsar_game::export_probe` (built from
 //! `build.rs`): it catches anything that probe cannot (manifest baking,
@@ -60,10 +61,28 @@ fn counter_class(name: &str) -> Module {
     m
 }
 
+/// The package a platform building a program makes around `project`.
+fn entry_package(project: &Path) -> pulsar_platforms::Preparation {
+    use pulsar_platforms::entry::{prepare, standalone_main, Entry, EntryKind};
+    prepare(
+        &pulsar_platforms::TargetContext {
+            platform: engine_state::build_config::TargetPlatform::host().expect("a known host"),
+            project_root: project,
+        },
+        &Entry {
+            platform: "drift",
+            kind: EntryKind::Program,
+            attributes: "",
+            main: standalone_main,
+        },
+    )
+    .expect("the entry package")
+}
+
 /// Write the engine bootstrap and one exported class into `project`.
 fn generate_project(project: &Path, class: &str) {
-    // 1. Engine-owned bootstrap: Cargo.toml (baked deps + patches), main.rs,
-    //    lib.rs (PIE shim), engine_main.rs, Pulsar/level.json.
+    // 1. Engine-owned bootstrap: Cargo.toml (baked deps + patches), lib.rs
+    //    (PIE shim), engine_main.rs, Pulsar/level.json.
     engine_backend::services::ensure_core_bootstrap(project)
         .expect("bootstrap files for the generated project");
 
@@ -98,7 +117,6 @@ fn generated_project_compiles_against_current_pins() {
     // anchor otherwise surfaces only as cargo ENOENT).
     for required in [
         "Cargo.toml",
-        "src/main.rs",
         "src/lib.rs",
         "src/classes/mod.rs",
         "src/classes/drift_probe/events/events.rs",
@@ -144,10 +162,18 @@ fn generated_project_compiles_against_current_pins() {
         );
     }
 
-    // Compile it. A shared target dir makes repeat runs incremental.
+    // Compile it, and the program a platform makes of it. A shared target dir
+    // makes repeat runs incremental.
     let started = std::time::Instant::now();
-    let status =
-        cargo_check(project.path()).unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
+    let status = cargo_check(project.path(), &[])
+        .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
+    let manifest = entry_package(project.path()).manifest;
+    let entry = cargo_check(
+        project.path(),
+        &["--manifest-path", manifest.to_str().expect("a UTF-8 path")],
+    )
+    .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
+    assert!(entry.success(), "the program made of the project does not compile");
     println!(
         "cargo check of the generated project finished in {:?} ({status})",
         started.elapsed()
@@ -188,8 +214,8 @@ fn a_project_without_some_plugins_compiles_without_them() {
         "the other plugins are linked"
     );
 
-    let status =
-        cargo_check(project.path()).unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
+    let status = cargo_check(project.path(), &[])
+        .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
     assert!(
         status.success(),
         "a project without the voxel, lights, materials and meshes plugins does not compile"
@@ -301,13 +327,14 @@ fn main() {
 
 /// Run `cargo check` inside `project_dir`, reusing one shared target dir so
 /// repeated drift checks are incremental rather than cold builds.
-fn cargo_check(project_dir: &Path) -> std::io::Result<std::process::ExitStatus> {
+fn cargo_check(project_dir: &Path, args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("pulsar_drift_check_target"));
 
     let mut cmd = Command::new(cargo_exe());
     cmd.arg("check")
+        .args(args)
         .current_dir(project_dir)
         .env("CARGO_TARGET_DIR", target_dir)
         .stdout(std::process::Stdio::piped())

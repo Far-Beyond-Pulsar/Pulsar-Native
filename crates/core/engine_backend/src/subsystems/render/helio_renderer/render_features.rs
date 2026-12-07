@@ -158,8 +158,13 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
     absent
 }
 
-/// `config` with every registered plugin's feature settings.
+/// `config` with the project's ambient occlusion (Helio's own feature: the term
+/// that darkens the indirect light of creases finer than the indirect diffuse
+/// resolves) and every registered plugin's feature settings.
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
+    let config = config.with_ambient_occlusion(&super::project_settings::resolved(
+        &helio::helio_settings::AMBIENT_OCCLUSION,
+    ));
     pulsar_plugins::registered::<RenderFeatureRegistration>()
         .fold(config, |config, registration| {
             (registration.configure)(config)

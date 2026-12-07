@@ -11,13 +11,15 @@
 
 mod form;
 mod platforms;
+mod requirements;
 mod steps;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use engine_state::build_config::{
-    BuildConfiguration, ConfigId, PlatformFamily, build_configurations, ensure_loaded, persist,
+    BuildConfiguration, ConfigId, PlatformFamily, TargetPlatform, build_configurations,
+    ensure_loaded, persist,
 };
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
@@ -25,6 +27,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
     prelude::FluentBuilder as _, px,
 };
+use pulsar_platforms::Requirement;
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::input::{InputEvent, InputState, TextInput};
@@ -99,6 +102,8 @@ pub struct BuildConfiguratorWindow {
     form_scroll_state: ScrollbarState,
     platform_scroll: ScrollHandle,
     platform_scroll_state: ScrollbarState,
+    /// What each platform checked so far needs here; `None` while checking.
+    requirements: HashMap<TargetPlatform, Option<Vec<Requirement>>>,
 
     _subscriptions: Vec<Subscription>,
     _watch: Task<()>,
@@ -236,6 +241,7 @@ impl BuildConfiguratorWindow {
             form_scroll_state: ScrollbarState::default(),
             platform_scroll: ScrollHandle::new(),
             platform_scroll_state: ScrollbarState::default(),
+            requirements: HashMap::new(),
             _subscriptions: subscriptions,
             _watch: watch,
         };

@@ -88,6 +88,14 @@ impl FsProvider for MountedFs {
         }
     }
 
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        refuse(to)?;
+        match locate(from) {
+            Located::Outside | Located::ProjectRoot => self.base.link(from, to),
+            _ => self.base.write_file(to, &self.read_file(from)?),
+        }
+    }
+
     fn open_read(&self, path: &Path) -> Result<Box<dyn crate::providers::ReadSeek>> {
         match locate(path) {
             Located::Outside | Located::ProjectRoot => self.base.open_read(path),

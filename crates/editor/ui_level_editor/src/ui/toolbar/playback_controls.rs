@@ -10,13 +10,18 @@ use ui::{
 /// Play / Pause / Step / Stop.
 ///
 /// A view of [`PlaybackState`]. `play` is the Play split button (play in the
-/// editor, or run a build configuration); Pause, Step and Stop send
-/// [`PlaybackCommand`]s that whichever editor is the playback host carries
-/// out. Stop also ends a game a build launched.
+/// editor, or run a build configuration), `device` the target-device control
+/// beside it; Pause, Step and Stop send [`PlaybackCommand`]s that whichever
+/// editor is the playback host carries out. Stop also ends a game a build
+/// launched.
 pub struct PlaybackControls;
 
 impl PlaybackControls {
-    pub fn render(state: &PlaybackState, play: impl IntoElement) -> impl IntoElement {
+    pub fn render(
+        state: &PlaybackState,
+        play: impl IntoElement,
+        device: impl IntoElement,
+    ) -> impl IntoElement {
         let stopped = state.phase == PlayPhase::Stopped;
         let game_running = state.game_running;
         let can_control = state.phase == PlayPhase::Playing && state.supports_control;
@@ -26,6 +31,7 @@ impl PlaybackControls {
             .gap_1p5()
             .items_center()
             .child(play)
+            .child(device)
             .child({
                 let btn = Button::new("pause")
                     .icon(if paused {

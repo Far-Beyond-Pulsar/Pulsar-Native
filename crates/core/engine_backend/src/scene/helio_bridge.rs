@@ -124,6 +124,20 @@ pub fn object_join_context(editor: bool) -> ObjectJoinContext {
     }
 }
 
+static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Hide (or show again) the editor's icons, such as the lights', for the frames
+/// drawn from now on: a capture hides them with the other editor overlays.
+pub fn set_editor_icons_visible(visible: bool) {
+    EDITOR_ICONS_HIDDEN.store(!visible, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the editor's icons are drawn now (false while a capture hides them):
+/// the icon pass asks every frame.
+pub fn editor_icons_visible() -> bool {
+    !EDITOR_ICONS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Every enabled plugin's object join, in order.
 fn object_joins() -> Vec<&'static ObjectJoinRegistration> {
     let mut joins: Vec<_> = pulsar_plugins::registered::<ObjectJoinRegistration>().collect();

@@ -92,6 +92,21 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(1.0),
             })
             .validator(Validator::float_range(0.0, 240.0)),
+        )
+        .setting(
+            "hidden_release_seconds",
+            SchemaEntry::new(
+                "Seconds a level tab may stay hidden before its renderer's video memory is freed (the scene stays; showing the tab builds the renderer again, which takes seconds). While set, tabs that start hidden build only when shown. 0 keeps every tab's renderer built",
+                0.0_f64,
+            )
+            .label("Free Hidden Tabs After (s)")
+            .page("Viewport")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(3600.0),
+                step: Some(5.0),
+            })
+            .validator(Validator::float_range(0.0, 3600.0)),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }

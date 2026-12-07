@@ -317,6 +317,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `EditorToolRegistration`, `TitleBarItemRegistration`, `AccountMenuItemRegistration`, `ProjectOpenedRegistration` | `ui_common::editor_tools` | an optional editor tool's status-bar button and Tools menu entry, title-bar item, account-menu entry and loading-screen step (the engine's tools use them with `engine_origin!()`) |
 | `Language` | `pulsar_language` | a language, once: its id and display name, file extensions, the marker files of its classes (`class_markers`: what makes a directory a class of this language), an optional `ScriptLanguage` compiler and an optional `LanguageServerSpec`. The host routes through `LanguageRegistry` (files, classes, compilers, servers) and names no language; the one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from the registration. A disabled plugin's language, markers and server are absent. Replaces `LinkedScriptLanguage`, `EditorPluginScripting` and a no-editor provider. How to write a language plugin, the `ScriptLanguage` contract and `ModuleBuilder`: `.agents/SCRIPT_LANGUAGES.md`, skill `/add-language` |
 | `AgentProviderRegistration` | `agent_chat_core` | a chat provider |
+| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs, the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `engine_state::NewProjectContent` | the host | what a new project starts with (the editor binary's default level and its assets) |
 
 A plugin owns the closure-ledger rows of what it ships (`plugins/vendor/<dir>/ledger.toml`);
@@ -432,9 +433,24 @@ from, the repository that owns what it contains, in dependency order:
 | `wgpui_dylib` | WGPUI (`crates/ui/wgpui/dylib`) | `gpui-ce`, wgpu, zlib |
 | `ui_dylib` | WGPUI-Component (`crates/ui/wgpui-component/crates/ui_dylib`) | `ui`, tree-sitter |
 | `profiling_api` | Pulsar-Profiling (`crates/external/pulsar-profiling/crates/profiling_api`) | the profiler's public API (dependents name it `profiling`), SQLite |
-| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection` |
+| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection`; with `gpui`, on top of `ui_dylib` |
 | `scenedb_api` | SceneDB (`crates/scenedb_api`; the `shared-dylib` branch until pushed) | `pulsar_scenedb` |
 | `helio_dylib` | Helio (`crates/renderer/helio/crates/helio_dylib`) | Helio's kernel crates |
+
+**A game links no UI framework.** `reflection_dylib` always sits on `profiling_api` (both hold
+serde, once_cell and others, which must come from one library). The two UI libraries enter below `reflection_dylib` only
+through its `gpui` feature (GPUI property editors, `pulsar_reflection/prims-gpui`), which
+editor-side crates turn on: `ui_common`, `plugin_editor_api/shared-dylibs`, `helio_dylib` (it
+links `wgpui_dylib` itself) and `sdk_roots`. Never turn it on in `[workspace.dependencies]` or in
+a crate a game links: features only add up, and games inherit the workspace's. `scenedb_api` names
+no wgpu library: in the editor its `wgpu` is `wgpui_dylib`'s, reached through reflection; in a game
+it is linked into `scenedb_api`, so its manifest lists the same wgpu features. A build with no
+editor crate in it therefore makes UI-less shared libraries under the same file names: in one
+target directory, switching between such a build and the editor rebuilds `reflection_dylib` and
+everything above it, and two toolchains sharing the directory break each other (E0514; a project
+outside this repository does not pick up `rust-toolchain.toml`). A
+graph that puts wgpu in two libraries fails to compile ("only shows up once"). Check a game with
+`cargo tree --target <triple> -e normal,build -i gpui-ce`: it must match nothing.
 
 `profiling_api` is a **native module**: it holds only the public types, signatures and function
 tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a

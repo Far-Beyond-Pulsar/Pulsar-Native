@@ -1,24 +1,149 @@
-//! Launching the built game and watching it until it exits.
+//! Watching a game a platform started until it ends.
+//!
+//! Starting it, watching it and collecting what it says are the platform
+//! plugin's (`pulsar_platforms::RunningGame`), here or on a device. This says
+//! how the run step wants it started, puts its lines after the build's in the
+//! build's log, keeps what it measures for the dashboard's charts
+//! ([`resources`]), and reports how it ended.
 
-use std::collections::HashMap;
-use std::io::{BufRead as _, BufReader};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use gpui::{AnyWindowHandle, AppContext as _, AsyncApp};
+use parking_lot::Mutex;
 use rust_i18n::t;
 use ui::ContextModal as _;
 use ui::notification::Notification;
 
+use pulsar_platforms::{
+    GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
+};
+
 use super::plan::Invocation;
 
-/// The game run as an editor task (`Game: Run`): everything the game prints
-/// (stdout and stderr, every instance) lands in the task's log, so the Tasks
-/// window shows it, and a launch failure or crash is a finding of the Problems
-/// panel (`findings`).
-pub async fn launch_and_monitor(
-    invocation: Invocation,
+/// What stops the watched game.
+static STOP: Mutex<Option<smol::channel::Sender<()>>> = Mutex::new(None);
+
+/// Measurements kept of a game: what the dashboard's charts show.
+pub(crate) const SAMPLES: usize = 180;
+
+/// What the last watched game has used.
+pub(crate) struct GameResources {
+    /// The device it runs on.
+    pub device: String,
+    pub started: Instant,
+    running: AtomicBool,
+    /// The latest [`SAMPLES`] its platform reported; none when it reports
+    /// none.
+    samples: Mutex<VecDeque<GameSample>>,
+}
+
+impl GameResources {
+    fn new(device: String) -> Self {
+        Self {
+            device,
+            started: Instant::now(),
+            running: AtomicBool::new(true),
+            samples: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::Relaxed)
+    }
+
+    pub fn samples(&self) -> Vec<GameSample> {
+        self.samples.lock().iter().copied().collect()
+    }
+
+    fn push(&self, sample: GameSample) {
+        let mut samples = self.samples.lock();
+        if samples.len() == SAMPLES {
+            samples.pop_front();
+        }
+        samples.push_back(sample);
+    }
+}
+
+static RESOURCES: Mutex<Option<Arc<GameResources>>> = Mutex::new(None);
+
+/// The last watched game's measurements.
+pub(crate) fn resources() -> Option<Arc<GameResources>> {
+    RESOURCES.lock().clone()
+}
+
+/// Stop the watched game, if there is one.
+pub(crate) fn stop() -> bool {
+    STOP.lock()
+        .take()
+        .is_some_and(|stop| stop.try_send(()).is_ok())
+}
+
+/// How the run `step` and the project's multiplayer settings want the game
+/// started, with its lines going to `log`.
+pub(crate) fn launch_request(
+    step: Option<&Invocation>,
+    project_root: &Path,
+    log: tracing::Span,
+) -> LaunchRequest {
+    let output = GameOutput::new(move |level, line| match level {
+        LineLevel::Error => tracing::error!(target: "game", parent: &log, "{line}"),
+        LineLevel::Warn => tracing::warn!(target: "game", parent: &log, "{line}"),
+        LineLevel::Info => tracing::info!(target: "game", parent: &log, "{line}"),
+    });
+    let mut request = LaunchRequest::new(output);
+    // Reported only while [`monitor`] awaits the game, which names it first.
+    request.metrics = Some(GameMetrics::new(|sample| {
+        if let Some(game) = resources() {
+            game.push(sample);
+        }
+    }));
+    request.env.push(("RUST_BACKTRACE".into(), "1".into()));
+    if let Some(step) = step {
+        request.env.extend(step.envs.iter().cloned());
+        // What a configuration's extra arguments give the game itself.
+        request.args.extend(
+            step.args
+                .iter()
+                .skip_while(|arg| *arg != "--")
+                .skip(1)
+                .cloned(),
+        );
+    }
+    request.instances = u16::from(
+        engine_state::playback::playback()
+            .get()
+            .multiplayer
+            .instance_count(),
+    );
+    // Every copy shares one driver pipeline cache: the first compiles the
+    // shaders and saves it, the others wait for it and load.
+    let cache = project_root
+        .join(".pulsar")
+        .join("cache")
+        .join("pipeline_cache.bin");
+    request.env.push((
+        "PULSAR_PIPELINE_CACHE".into(),
+        cache.to_string_lossy().into_owned(),
+    ));
+    request.ready_file = Some(cache);
+    // Only the first copy is listed for the profiler: each publisher maps a
+    // ring of its own and runs a polling thread.
+    request
+        .first_env
+        .push((profiling::remote::ENV_FLAG.into(), "1".into()));
+    request
+}
+
+/// Watch `game`, running on `device`, as an editor task: a failure is a finding
+/// of the Problems panel and a notification.
+pub(crate) async fn monitor(
+    game: RunningGame,
+    device: String,
+    log: tracing::Span,
     project_root: PathBuf,
     window_handle: AnyWindowHandle,
     async_app: &mut AsyncApp,
@@ -28,217 +153,71 @@ pub async fn launch_and_monitor(
         "Game",
         editor_task_queue::TaskDuration::Long,
     );
-    editor_task_queue::tracked(
-        description,
-        launch_and_monitor_inner(invocation, project_root, window_handle, async_app),
-    )
+    editor_task_queue::tracked(description, async move {
+        crate::findings::clear_game();
+        let (stop, stopped) = smol::channel::bounded::<()>(1);
+        *STOP.lock() = Some(stop);
+        let playback = engine_state::playback::playback();
+        playback.update(|s| s.game_running = true);
+        let measured = Arc::new(GameResources::new(device.clone()));
+        *RESOURCES.lock() = Some(Arc::clone(&measured));
+        tracing::info!(
+            target: "game",
+            parent: &log,
+            "{}",
+            t!("Build.Game.Running", device = device)
+        );
+        let watching = async_app.background_executor().spawn(game.watch());
+        // Dropping the watch is what stops the game.
+        let ended = smol::future::or(async { Some(watching.await) }, async {
+            let _ = stopped.recv().await;
+            None
+        })
+        .await;
+        STOP.lock().take();
+        measured.running.store(false, Ordering::Relaxed);
+        playback.update(|s| s.game_running = false);
+        match ended {
+            None => tracing::info!(target: "game", parent: &log, "{}", t!("Build.Game.Stopped")),
+            Some(Ok(())) => {
+                tracing::info!(target: "game", parent: &log, "{}", t!("Build.Game.Exited"));
+            }
+            Some(Err(failure)) => {
+                tracing::error!(target: "game", parent: &log, "{}", failure.reason);
+                report_failure(&failure, &project_root, window_handle, async_app);
+            }
+        }
+    })
     .await;
 }
 
-/// Start `invocation` (a `cargo run`) once per player the multiplayer settings
-/// ask for, record the processes in the engine's playback state, and wait for
-/// all of them to end, reporting a crash if any did.
-async fn launch_and_monitor_inner(
-    invocation: Invocation,
-    project_root: PathBuf,
+/// Keep a crash report of what a failed game said, and tell the user.
+fn report_failure(
+    failure: &GameFailure,
+    project_root: &Path,
     window_handle: AnyWindowHandle,
     async_app: &mut AsyncApp,
 ) {
-    crate::findings::clear_game();
-    tracing::info!("[run] {}", invocation.display());
-    let playback = engine_state::playback::playback();
-    let game = engine_state::playback::game_process();
-    let count = usize::from(playback.get().multiplayer.instance_count());
-
-    // pid -> (instance index, stderr receiver). Both streams are piped: each
-    // line goes to this task's log as it is written, and stderr's tail is kept
-    // so a crash can be reported.
-    let mut stderrs = HashMap::new();
-    // Every copy shares one driver pipeline cache. The first copy compiles the
-    // shaders and saves the cache; the rest start once it exists (or the first
-    // copy is gone, or a timeout passes) so they load instead of recompiling.
-    let cache_file = project_root
-        .join(".pulsar")
-        .join("cache")
-        .join("pipeline_cache.bin");
-    for index in 0..count {
-        if index == 1 {
-            let mut waited = Duration::ZERO;
-            while !engine_fs::virtual_fs::exists(&cache_file).unwrap_or(false)
-                && waited < Duration::from_secs(90)
-            {
-                async_app
-                    .background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-                waited += Duration::from_millis(500);
-                let process = game.read();
-                let mut children = process.0.lock();
-                let gone = children.is_empty()
-                    || children
-                        .iter_mut()
-                        .all(|c| !matches!(c.try_wait(), Ok(None)));
-                if gone {
-                    break;
-                }
-            }
-            // Stopped (or crashed) while waiting: don't start the rest.
-            if game.read().0.lock().is_empty() {
-                break;
-            }
-        }
-        let mut spawned = Command::new("cargo");
-        spawned
-            .arg(invocation.subcommand)
-            .args(&invocation.args)
-            .envs(invocation.envs.iter().map(|(k, v)| (k, v)))
-            .current_dir(&project_root)
-            .env("RUST_BACKTRACE", "1")
-            .env("PULSAR_INSTANCE_INDEX", index.to_string())
-            .env("PULSAR_INSTANCE_COUNT", count.to_string())
-            .env("PULSAR_PIPELINE_CACHE", &cache_file)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // Publish the game for the profiler (listed in its start screen;
-        // nothing is recorded until a recording starts). Only the first copy:
-        // each publisher maps its own 32 MB ring and runs a polling thread.
-        if index == 0 {
-            spawned.env(profiling::remote::ENV_FLAG, "1");
-        }
-        let spawned = spawned.spawn();
-        let mut child = match spawned {
-            Ok(child) => child,
-            Err(error) => {
-                tracing::error!("[run] could not launch the game: {error}");
-                crate::findings::game_launch_failed(&project_root, &error.to_string());
-                let _ = async_app.update_window(window_handle, |_, window, cx| {
-                    window.push_notification(
-                        Notification::error(
-                            t!("Build.Game.LaunchFailed", error = error).to_string(),
-                        )
-                        .title(t!("Build.Game.Title").to_string()),
-                        cx,
-                    );
-                });
-                break;
-            }
-        };
-
-        // Drain both pipes off-thread so they never block the game; the
-        // readers run in this task's span, so their lines are the task's log.
-        let span = tracing::Span::current();
-        let stdout_pipe = child.stdout.take();
-        let stdout_span = span.clone();
-        editor_task_queue::spawn_named(
-            editor_task_queue::ThreadSpec::new(
-                "ui build: game stdout",
-                editor_task_queue::ThreadRole::Io,
-            )
-            .owner("ui_build"),
-            move || {
-                let Some(pipe) = stdout_pipe else { return };
-                let _in_task = stdout_span.enter();
-                relay_lines(pipe, index, false);
-            },
-        );
-        let stderr_pipe = child.stderr.take();
-        let (stderr_tx, stderr_rx) = smol::channel::bounded::<String>(1);
-        editor_task_queue::spawn_named(
-            editor_task_queue::ThreadSpec::new(
-                "ui build: game stderr",
-                editor_task_queue::ThreadRole::Io,
-            )
-            .owner("ui_build"),
-            move || {
-                let Some(pipe) = stderr_pipe else { return };
-                let _in_task = span.enter();
-                let _ = smol::block_on(stderr_tx.send(relay_lines(pipe, index, true)));
-            },
-        );
-        stderrs.insert(child.id(), (index, stderr_rx));
-        game.read().0.lock().push(child);
-    }
-    if game.read().0.lock().is_empty() {
-        return;
-    }
-    playback.update(|s| s.game_running = true);
-
-    // Instances that exited on their own; the Stop button empties the list
-    // without adding here.
-    let mut exits = Vec::new();
-    loop {
-        async_app
-            .background_executor()
-            .timer(Duration::from_millis(500))
-            .await;
-
-        let process = game.read();
-        let mut children = process.0.lock();
-        children.retain_mut(|child| match child.try_wait() {
-            Ok(Some(status)) => {
-                exits.push((child.id(), status));
-                false
-            }
-            Ok(None) => true,
-            Err(_) => false,
-        });
-        if children.is_empty() {
-            break;
-        }
-    }
-
-    playback.update(|s| s.game_running = false);
-
-    let mut failed = false;
-    let mut stderr = String::new();
-    for (pid, status) in &exits {
-        let Some((index, rx)) = stderrs.get(pid) else {
-            continue;
-        };
-        let text = drained_stderr(rx, async_app).await;
-        let bad = !status.success();
-        failed |= bad;
-        if text.trim().is_empty() {
-            continue;
-        }
-        if bad {
-            tracing::error!("[run] game #{index} stderr:\n{}", text.trim());
-            if !stderr.is_empty() {
-                stderr.push('\n');
-            }
-            if count > 1 {
-                stderr.push_str(&format!("[instance {index}]\n"));
-            }
-            stderr.push_str(text.trim());
-        } else {
-            tracing::warn!("[run] game #{index} stderr:\n{}", text.trim());
-        }
-    }
-    let report = (failed && !stderr.trim().is_empty())
-        .then(|| save_crash_report(&project_root, &stderr))
-        .flatten();
-
-    if !failed {
-        tracing::info!("[run] game exited cleanly");
-        return;
-    }
-    crate::findings::game_crashed(&stderr, report.as_deref());
-
-    let message = if stderr.trim().is_empty() {
-        t!("Build.Game.NonZeroExit").to_string()
+    let said = if failure.output.trim().is_empty() {
+        failure.reason.as_str()
     } else {
-        let text = stderr.trim();
-        let tail = text.get(text.len().saturating_sub(600)..).unwrap_or(text);
-        match &report {
-            Some(path) => t!(
-                "Build.Game.CrashedWithReport",
-                path = path.display(),
-                output = tail
-            )
-            .to_string(),
-            None => t!("Build.Game.Crashed", output = tail).to_string(),
-        }
+        failure.output.trim()
+    };
+    let report = save_crash_report(project_root, said);
+    crate::findings::game_crashed(said, report.as_deref());
+    let mut from = said.len().saturating_sub(600);
+    while !said.is_char_boundary(from) {
+        from += 1;
+    }
+    let tail = &said[from..];
+    let message = match &report {
+        Some(path) => t!(
+            "Build.Game.CrashedWithReport",
+            path = path.display(),
+            output = tail
+        )
+        .to_string(),
+        None => t!("Build.Game.Crashed", output = tail).to_string(),
     };
     let _ = async_app.update_window(window_handle, |_, window, cx| {
         window.push_notification(
@@ -246,60 +225,6 @@ async fn launch_and_monitor_inner(
             cx,
         );
     });
-}
-
-/// Most of a game's stderr kept for a crash report.
-const STDERR_KEEP: usize = 256 * 1024;
-
-/// How long to wait for an exited game's stderr reader to finish. The pipe
-/// closes with the process, so the reader normally finishes at once; the
-/// bound covers a grandchild that inherited the pipe and lives on.
-const STDERR_DRAIN_WAIT: Duration = Duration::from_secs(5);
-
-/// The captured stderr of a game that exited: what its reader thread sends
-/// once the pipe reached end-of-file, waited for (bounded) rather than
-/// taken the instant the exit was observed, when a crash's last lines (the
-/// panic message, the backtrace) may still be in flight.
-async fn drained_stderr(rx: &smol::channel::Receiver<String>, async_app: &AsyncApp) -> String {
-    let timeout = async_app.background_executor().timer(STDERR_DRAIN_WAIT);
-    smol::future::or(async { rx.recv().await.unwrap_or_default() }, async {
-        timeout.await;
-        rx.try_recv().unwrap_or_default()
-    })
-    .await
-}
-
-/// Log every line of `pipe` to the current task (stdout at info, stderr at
-/// warn) until the game closes it, and return the last [`STDERR_KEEP`] bytes
-/// of stderr: a game that logs without end must not grow the editor's memory
-/// with it.
-fn relay_lines(pipe: impl std::io::Read, index: usize, is_stderr: bool) -> String {
-    let mut reader = BufReader::new(pipe);
-    let mut kept = String::new();
-    let mut line = Vec::new();
-    while let Ok(n) = reader.read_until(b'\n', &mut line) {
-        if n == 0 {
-            break;
-        }
-        let text = String::from_utf8_lossy(&line);
-        let text = text.trim_end_matches(['\r', '\n']);
-        if is_stderr {
-            tracing::warn!(target: "game", "[game #{index}] {text}");
-            kept.push_str(text);
-            kept.push('\n');
-            if kept.len() > 2 * STDERR_KEEP {
-                let mut cut = kept.len() - STDERR_KEEP;
-                while !kept.is_char_boundary(cut) {
-                    cut += 1;
-                }
-                kept.drain(..cut);
-            }
-        } else {
-            tracing::info!(target: "game", "[game #{index}] {text}");
-        }
-        line.clear();
-    }
-    kept
 }
 
 /// Write `stderr` to `<project>/.pulsar/crash-reports/crash_<time>.log`.

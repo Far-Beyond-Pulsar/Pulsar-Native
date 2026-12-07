@@ -168,7 +168,7 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 
 | State | Draws |
 |---|---|
-| hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer |
+| hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer. With `editor.viewport.hidden_release_seconds` above 0 (default 0: off) a tab hidden that long also frees its renderer's GPU resources (state Stopped, `scheduler::hidden_step`), and a tab that starts hidden builds only when shown; showing it builds the renderer again |
 | window minimized | nothing (the same) |
 | window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
 | focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at the output's pace |

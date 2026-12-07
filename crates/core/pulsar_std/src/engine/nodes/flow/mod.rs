@@ -331,7 +331,7 @@ pub fn while_loop(condition: bool) {
 // Sequencing Operations
 // =============================================================================
 
-/// A node that executes multiple outputs in sequence (like Unreal's Sequence).
+/// A node that executes multiple outputs in sequence (like another engine's Sequence).
 ///
 /// This node triggers a series of execution outputs in order, one after another, each time it is called.
 /// Useful for chaining actions, triggering multiple effects, or ensuring a specific order of operations in your graph.
@@ -367,7 +367,7 @@ pub fn sequence() {
 // Gating Operations
 // =============================================================================
 
-/// A node that controls execution flow using an open/close gate (like Unreal's Gate).
+/// A node that controls execution flow using an open/close gate (like another engine's Gate).
 ///
 /// This node acts as a gate that can be opened or closed to allow or block execution of connected code.
 /// The gate maintains its state internally and responds to open/close signals.
@@ -399,7 +399,7 @@ pub fn gate(open: bool, close: bool) {
     exec_output!("Then");
 }
 
-/// A node that cycles through multiple outputs in sequence (like Unreal's MultiGate).
+/// A node that cycles through multiple outputs in sequence (like another engine's MultiGate).
 ///
 /// This node maintains an internal index and cycles through multiple execution outputs each time it is triggered.
 /// Useful for round-robin logic, distributing work, or sequencing actions across multiple branches.
@@ -437,7 +437,7 @@ pub fn multi_gate(reset: bool) {
     exec_output!("Output3");
 }
 
-/// A node that alternates between two outputs each time it is triggered (like Unreal's FlipFlop).
+/// A node that alternates between two outputs each time it is triggered (like another engine's FlipFlop).
 ///
 /// This node maintains an internal state and switches between two execution branches (`A` and `B`) on each call.
 /// Useful for toggling behavior, alternating actions, or implementing simple state machines.
@@ -471,7 +471,7 @@ pub fn flip_flop() {
 // Execution Limiting Operations
 // =============================================================================
 
-/// A node that executes only once until reset (like Unreal's DoOnce).
+/// A node that executes only once until reset (like another engine's DoOnce).
 ///
 /// This node ensures that the connected code executes only a single time until it is reset.
 /// After the first execution, further triggers are ignored until the reset input is activated.

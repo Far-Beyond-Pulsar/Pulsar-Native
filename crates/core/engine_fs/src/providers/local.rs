@@ -475,6 +475,20 @@ impl FsProvider for LocalFsProvider {
         Ok(())
     }
 
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        self.check_read_allowed(from)?;
+        self.check_write_allowed(to)?;
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // Another volume, or a file system without hard links: a copy.
+        if std::fs::hard_link(from, to).is_err() {
+            std::fs::copy(from, to)?;
+        }
+        events::emit(to.to_path_buf(), FsChangeKind::Modified);
+        Ok(())
+    }
+
     fn copy(&self, from: &Path, to: &Path) -> Result<()> {
         self.check_read_allowed(from)?;
         self.check_write_allowed(to)?;

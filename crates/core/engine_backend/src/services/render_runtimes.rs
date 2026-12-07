@@ -14,7 +14,7 @@
 //!
 //! **One scheduler.** All runtimes are drawn by one service thread, "Helio
 //! runtimes" (a persistent task with a heartbeat), in priority order, each at
-//! its own pace, on the one device the outputs share. Unreal draws every
+//! its own pace, on the one device the outputs share. another engine draws every
 //! viewport from its one render thread and Godot's `RenderingServer` draws
 //! all viewports in order each frame; the copied per-viewport loops this
 //! replaces contended for the same queue and submit lock with no parallelism
@@ -49,6 +49,7 @@ mod headset;
 mod memory;
 mod offscreen;
 mod pacing;
+mod performance;
 mod runtime;
 mod scheduler;
 mod service;
@@ -61,6 +62,7 @@ pub use driven::{DrivenFrame, DrivenRuntime};
 pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
+pub use performance::RuntimePerformance;
 pub use runtime::RuntimeHandle;
 pub use service::{global, RenderRuntimes, SubmitGate};
 pub use types::{FrameTarget, RuntimeDescription, RuntimeState, SharedRenderer, UpdateMode};

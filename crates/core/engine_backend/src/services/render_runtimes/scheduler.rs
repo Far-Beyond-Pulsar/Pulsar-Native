@@ -15,7 +15,7 @@ use super::{global, FrameTarget, RenderRuntimes, RuntimeState, UpdateMode};
 /// every frame was held to the next tick, so the viewport drew at 64 Hz on any
 /// display faster than that, with the render thread idle for a third of the
 /// time (a captured profile: frames exactly 15.5 to 15.6 ms apart, 9.6 ms of
-/// work in each). Unreal and Chromium raise it the same way. Since Windows 10
+/// work in each). Other engines and Chromium raise it the same way. Since Windows 10
 /// 2004 the request applies to this process only.
 struct FineTimerResolution;
 
@@ -195,6 +195,9 @@ impl RenderRuntimes {
         if width == 0 || height == 0 {
             return Step::Idle;
         }
+        if let Some(step) = self.hidden_step(runtime, now) {
+            return step;
+        }
         // While a headset draws, only its viewport shows anything, and that
         // is the headset's picture: nothing else draws or builds.
         let share = self.headset_share(&runtime.renderer);
@@ -284,6 +287,75 @@ impl RenderRuntimes {
             base
         };
         Step::Drew(now + interval)
+    }
+
+    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set: it
+    /// frees its renderer's GPU resources once hidden that long and builds
+    /// nothing until it is shown (the scene stays; showing it builds the
+    /// renderer again on the task pool). `None`: the normal path.
+    fn hidden_step(
+        &self,
+        runtime: &Arc<Runtime>,
+        now: Instant,
+    ) -> Option<Step> {
+        let windowed = runtime
+            .description
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mode
+            == UpdateMode::WhenVisible;
+        if !windowed {
+            return None;
+        }
+        let visible = runtime.visible.load(Ordering::Acquire);
+        // Another runtime that is shown may draw the same renderer.
+        let shared_with_shown = !visible
+            && self
+                .runtimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|other| {
+                    !Arc::ptr_eq(other, runtime)
+                        && Arc::ptr_eq(&other.renderer, &runtime.renderer)
+                        && other.visible.load(Ordering::Acquire)
+                });
+        if shared_with_shown {
+            return None;
+        }
+        let built = match runtime.renderer.try_lock() {
+            Ok(renderer) => renderer.is_initialized(),
+            Err(_) => return None,
+        };
+        let step = super::pacing::current().hidden_step(
+            visible,
+            built,
+            &mut runtime.hidden_since.lock().unwrap_or_else(|e| e.into_inner()),
+            now,
+        );
+        match step {
+            super::pacing::HiddenStep::Normal => None,
+            super::pacing::HiddenStep::ReleaseAt(at) => {
+                // Hidden but built: it draws nothing, and wakes to free itself.
+                runtime.set_quiet(true);
+                Some(Step::DueAt(at))
+            }
+            super::pacing::HiddenStep::Release => {
+                if super::memory::free(&runtime.renderer) {
+                    runtime.set_state(RuntimeState::Stopped);
+                    runtime
+                        .task
+                        .context()
+                        .info("hidden: GPU resources freed, built again when shown");
+                    runtime.publish_details();
+                }
+                Some(Step::Idle)
+            }
+            super::pacing::HiddenStep::Skip => {
+                runtime.set_quiet(true);
+                Some(Step::Idle)
+            }
+        }
     }
 
     fn build_in_background(&self, runtime: &Arc<Runtime>, output: &Arc<dyn FrameTarget>) {

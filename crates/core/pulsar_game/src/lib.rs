@@ -47,6 +47,10 @@ pub mod windowed_app;
 // Play In Editor — host-driven embedding
 pub mod embed;
 
+// A generated game on Android: what its `android_main` calls.
+#[cfg(target_os = "android")]
+pub mod android;
+
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;

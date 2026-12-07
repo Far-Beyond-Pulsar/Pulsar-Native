@@ -195,6 +195,14 @@ pub fn copy(from: &Path, to: &Path) -> Result<()> {
     result
 }
 
+/// Put the file `from` at `to` as well, sharing its bytes where the file
+/// system can ([`FsProvider::link`]). `to` must not exist.
+#[track_caller]
+pub fn link(from: &Path, to: &Path) -> Result<()> {
+    editor_task_queue::blocking_call("virtual_fs::link");
+    layer().link(from, to)
+}
+
 /// Open a file for streamed reading.
 #[track_caller]
 pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {

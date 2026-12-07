@@ -24,10 +24,10 @@
 //! that keeps all three (reordered fields of one size) must bump the
 //! registration type's `VERSION`.
 //!
-//! How others do it: Unreal loads a module DLL and calls its
+//! How others do it: another engine loads a module DLL and calls its
 //! `StartupModule`, trusting the engine version and build ids
 //! (`BuildId` in `.modules`) for ABI; COM and OSGi exchange interfaces by
-//! id and version. Ours keeps Rust types across the boundary, as Unreal
+//! id and version. Ours keeps Rust types across the boundary, as other engines
 //! does, and checks each registration type's layout at load, so a stale
 //! library is refused with the type named instead of misread.
 

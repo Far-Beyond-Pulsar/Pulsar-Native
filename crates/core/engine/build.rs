@@ -22,7 +22,7 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../assets/images/logo_sqrkl.ico");
+        res.set_icon("../../../assets/images/logo_sqrkl.ico");
 
         if let Err(e) = res.compile() {
             eprintln!("Warning: Failed to embed icon: {}", e);
@@ -30,15 +30,17 @@ fn main() {
         }
     }
 
-    eprintln!("cargo:rerun-if-changed=../../assets/images/logo_sqrkl_mac.ico");
+    println!("cargo:rerun-if-changed=../../../assets/images/logo_sqrkl.ico");
 
     // Force a rebuild whenever the embedded default level changes so rust-embed
     // always bakes the latest version into the binary.
-    println!("cargo:rerun-if-changed=../../assets/default.level");
+    // These paths are relative to this crate. Cargo reruns a script that
+    // watches a missing path on every build, so a wrong one never settles.
+    println!("cargo:rerun-if-changed=../../../assets/default.level");
 
     // Rebuild the engine when anything under assets/meshes changes so embedded
     // mesh assets stay up-to-date automatically.
-    let meshes_root = Path::new("../../assets/meshes");
+    let meshes_root = Path::new("../../../assets/meshes");
     if meshes_root.exists() {
         emit_rerun_for_tree(meshes_root);
     } else {

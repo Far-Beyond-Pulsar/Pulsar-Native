@@ -1978,6 +1978,37 @@ mod tests {
     }
 
     #[test]
+    fn the_streaming_size_cap_only_reaches_the_custom_preset() {
+        // Finding (night memory audit): `streaming.max_texture_size` is the
+        // Custom preset's fallback and nothing else. Under `auto` (High on any
+        // desktop GPU) and every fixed preset the group values win, so a
+        // project with the cap at 2048 still loads colour and normal maps at
+        // 4096. Letting the cap win would halve the texel density of every
+        // default project: a visible change, left to the owner's decision.
+        let capped = [("streaming", "max_texture_size", int(1024))];
+        for name in ["auto", "low", "medium", "high", "ultra"] {
+            let mut set = vec![(OWNER, "preset", text(name))];
+            set.extend(capped.clone());
+            let with_cap = quality(&set);
+            let without = quality(&[(OWNER, "preset", text(name))]);
+            for usage in [TextureUse::Color, TextureUse::Normal, TextureUse::Data] {
+                assert_eq!(
+                    resolve_plain(&with_cap, "a.png", usage),
+                    resolve_plain(&without, "a.png", usage),
+                    "{name}: the cap does not apply"
+                );
+            }
+        }
+        let mut set = vec![(OWNER, "preset", text("custom"))];
+        set.extend(capped.clone());
+        assert_eq!(
+            resolve_plain(&quality(&set), "a.png", TextureUse::Color).max_size,
+            1024,
+            "custom reads the cap"
+        );
+    }
+
+    #[test]
     fn presets_give_every_group_their_values_and_ultra_has_no_size_limit() {
         for (name, index) in [("low", 0), ("medium", 1), ("high", 2), ("ultra", 3)] {
             let quality = quality(&[(OWNER, "preset", text(name))]);

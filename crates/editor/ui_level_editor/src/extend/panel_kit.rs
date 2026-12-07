@@ -1,4 +1,4 @@
-//! The widget kit plugins' tool panels share, styled after Unreal's
+//! The widget kit plugins' tool panels share, styled after the common
 //! Landscape/Foliage panels: an icon-over-label **tool grid** whose active
 //! tool is highlighted, **collapsible sections** with a chevron, dark inset
 //! **value boxes** (`− 25.0 +`) and plain checkbox rows.
@@ -97,7 +97,7 @@ pub struct ToolSpec {
 }
 
 /// A wrapping row of icon-over-label tool buttons, the active one
-/// highlighted — Unreal's tool strip.
+/// highlighted — another engine's tool strip.
 pub fn tool_grid(theme: &ui::Theme, state: SharedState, tools: Vec<ToolSpec>) -> impl IntoElement {
     let mut grid = h_flex().w_full().flex_wrap().gap_1();
     for tool in tools {
@@ -149,7 +149,7 @@ pub fn tool_grid(theme: &ui::Theme, state: SharedState, tools: Vec<ToolSpec>) ->
 
 // ── Rows ──────────────────────────────────────────────────────────────────
 
-/// Label on the left, an inset `− value +` box on the right (Unreal's
+/// Label on the left, an inset `− value +` box on the right (another engine's
 /// numeric field).
 #[allow(clippy::too_many_arguments)]
 pub fn stepper_row<V, F>(

@@ -270,6 +270,7 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
     }
@@ -445,7 +446,7 @@ impl Cook<'_> {
     /// The assets' cooked files, by output id, with the registry describing
     /// them.
     fn cook_assets(
-        &self,
+        &mut self,
         cooked_assets: &CookedAssets,
     ) -> Result<(AssetRegistry, BTreeMap<String, Vec<u8>>), PackageError> {
         let mut registry_out = AssetRegistry::new();
@@ -470,13 +471,13 @@ impl Cook<'_> {
                         "asset {id}: cooked output `{output_id}` collides with another asset"
                     )));
                 }
-                registry_out.insert(cook::asset_record(
+                let bytes = as_shipped(
+                    &mut self.report.warnings,
                     &output_id,
-                    source,
-                    self.project,
-                    &artifact.bytes,
-                ));
-                asset_bytes.insert(output_id, artifact.bytes.clone());
+                    artifact.bytes.clone(),
+                );
+                registry_out.insert(cook::asset_record(&output_id, source, self.project, &bytes));
+                asset_bytes.insert(output_id, bytes);
             }
         }
         Ok((registry_out, asset_bytes))
@@ -494,6 +495,7 @@ impl Cook<'_> {
         let pipelines = std::mem::take(&mut self.selected_pipelines);
         for (id, source) in &pipelines {
             let artifact_bytes = self.pipeline_bytes(file_types, id, source)?;
+            let artifact_bytes = as_shipped(&mut self.report.warnings, id, artifact_bytes);
             self.files.insert(id.clone(), artifact_bytes.clone());
             asset_bytes.insert(id.clone(), artifact_bytes.clone());
             registry_out.insert(cook::asset_record(
@@ -574,6 +576,27 @@ impl Cook<'_> {
             }
         }
         Ok(self.files)
+    }
+}
+
+/// The cooked file `rel` as the game gets it: a render graph without its
+/// editor-only nodes, anything else unchanged. A graph that cannot be read
+/// ships as it is, with a warning; the game reports it if a level runs it.
+fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    use engine_backend::subsystems::render::helio_renderer::pipelines;
+    let is_graph = Path::new(rel)
+        .extension()
+        .is_some_and(|ext| ext == pipelines::RENDER_GRAPH_EXTENSION);
+    if !is_graph {
+        return bytes;
+    }
+    match pipelines::pipeline_for_game(&bytes) {
+        Ok(Some(shipped)) => shipped,
+        Ok(None) => bytes,
+        Err(error) => {
+            warnings.push(format!("render pipeline {rel}: {error}"));
+            bytes
+        }
     }
 }
 

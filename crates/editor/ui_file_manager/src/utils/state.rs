@@ -117,24 +117,88 @@ impl FileManagerDrawer {
         self.content_revision = self.content_revision.wrapping_add(1);
     }
 
-    pub(crate) fn cached_items_for_folder(&mut self, f: &Path) -> Vec<FileItem> {
-        let dirty = self
-            .directory_cache
-            .as_ref()
-            .map(|(cf, _)| cf != f)
-            .unwrap_or(true)
-            || self.directory_cache_dirty;
-        if !dirty {
-            if let Some((_, items)) = &self.directory_cache {
-                return items.clone();
-            }
+    /// The listing of `f` as last read (empty before the first read arrives);
+    /// reading is [`Self::request_folder_listing`]'s, off the UI thread.
+    pub(crate) fn cached_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+        match &self.directory_cache {
+            Some((cached, items)) if cached == f => items.clone(),
+            _ => Vec::new(),
         }
-        let items = self.read_items_for_folder(f);
-        self.directory_cache = Some((f.to_path_buf(), items.clone()));
-        self.directory_cache_dirty = false;
-        items
     }
 
+    /// The folder's entries, read here and now. For a caller that cannot wait
+    /// for [`Self::request_folder_listing`]; a view on the UI thread asks that
+    /// instead (the listing queries the project's file index).
+    pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+        self.folder_reader().read_items_for_folder(f)
+    }
+
+    /// What reading a folder needs, owned, so a task can do it.
+    pub(crate) fn folder_reader(&self) -> FolderReader {
+        FolderReader {
+            project_path: self.project_path.clone(),
+            registered_file_types: self.registered_file_types.clone(),
+        }
+    }
+
+    /// Start reading `folder` in a task when its listing is missing or stale
+    /// (once: a read in flight for the folder is waited for). The listing
+    /// arrives with `cx.notify()`; until then the view shows the last one of
+    /// the same folder, or none.
+    pub(crate) fn request_folder_listing(&mut self, folder: &Path, cx: &mut gpui::Context<Self>) {
+        use ui_common::in_task::InTask as _;
+        let cached = self
+            .directory_cache
+            .as_ref()
+            .is_some_and(|(cached, _)| cached == folder);
+        if cached && !self.directory_cache_dirty {
+            return;
+        }
+        if self
+            .directory_load
+            .as_ref()
+            .is_some_and(|(loading, _)| loading == folder)
+        {
+            return;
+        }
+        // The cache is dirty at the moment of the read: edits during it
+        // mark it dirty again and read once more.
+        self.directory_cache_dirty = false;
+        let reader = self.folder_reader();
+        let target = folder.to_path_buf();
+        let read = target.clone();
+        let task = cx.in_task(
+            editor_task_queue::TaskDescription::new(
+                "Read folder listing",
+                "file manager",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |ctx| {
+                ctx.set_phase("Reading the folder from the file index");
+                reader.read_items_for_folder(&read)
+            },
+            move |drawer, items, cx| {
+                drawer.directory_load = None;
+                // The user moved on while it was read: that folder asks again.
+                if drawer.selected_folder.as_deref() == Some(target.as_path()) {
+                    drawer.directory_cache = Some((target, items));
+                    drawer.content_revision = drawer.content_revision.wrapping_add(1);
+                    cx.notify();
+                }
+            },
+        );
+        self.directory_load = Some((folder.to_path_buf(), task));
+    }
+}
+
+/// Reads folders for the file manager: everything a listing needs, owned.
+#[derive(Clone)]
+pub(crate) struct FolderReader {
+    project_path: Option<PathBuf>,
+    registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
+}
+
+impl FolderReader {
     pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
         if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(f) {
             return self.read_remote_items(f);

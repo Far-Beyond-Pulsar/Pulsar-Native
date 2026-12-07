@@ -97,6 +97,7 @@ data so a plugin library built with other `serde_json` features cannot disagree 
 | `build_configurations`, `build_set_mode`, `build_start`, `build_stop`, `build_status`, `build_output` | `ui_build/src/mcp.rs` | The toolbar's Build menu. Select a configuration or set its profile (debug, release, shipping); start a build (`run` true: build and launch the game, false: build only); cancel it and stop the game; status (outcome, step, percent, task id, Problems-panel failures); the build task's or the game's output with a cursor |
 | `logs_query`, `logs_wait` | `ui_log_viewer/src/mcp.rs` | The live log (last 20000 lines, the Mission Control buffer). Filters: min level, target, text, exclude text, editor task id or title, `since`/`until`, `since_seconds_ago`; `tail`; `after_cursor` and `next_cursor`. `logs_wait` returns when a matching line arrives after the cursor or at `timeout_seconds` |
 | `tasks_list`, `threads_list`, `problems_list`, `plugins_list` | `ui_mcp/src/inspect.rs` | The Tasks window's tasks and threads, the Problems panel's findings, and every installed plugin: whether its library loaded, whether the project enables it, what it contributes, the plugin directory in use, and for each library file what loading did (loaded, or failed with the exact reason, and which needed its imports renamed for a shared library of another build) |
+| `show_performance` | `ui_mcp/src/performance.rs` | Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances, pass stats) for every render runtime (`engine_backend::services::render_runtimes::RenderRuntimes::performance`, which reads the runtimes' and renderers' published feeds, nothing new is counted). Rates are measured over `window_ms` (default 500) of real frames; a value the renderer does not report is null / `n/a`, never zero |
 | `profile_status`, `profile_start`, `profile_stop`, `profile_list_recordings`, `profile_query_sql`, `profile_top_scopes`, `profile_frame_times`, `profile_frame_breakdown`, `profile_threads`, `profile_gpu`, `profile_latency`, `profile_gaps`, `profile_compare`, `profile_export`, `profile_memory` | `ui_flamegraph/src/mcp.rs` | The profiler: record the running game or this editor with the Profiler window's recorder, read the recording through canned read-only queries. See "Profiling" below |
 | `editor_open_file` | `ui_core/src/app/mcp_tools.rs` | Open a file or class folder in its editor tab (what double-clicking in the Content browser does) |
 | `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. See "Screenshots" below |
@@ -253,3 +254,16 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
   recording of a viewport at 146 fps no longer holds the first seconds (where an open's long scopes are).
   Record the open in a window of about 20 s, or read the log lines `helio::pipeline: graph ... node(s) built`
   and `node ... built N pass(es) in X ms: ...` (the build's own account of where its time went).
+
+## The command line client (`pulsar <command>`)
+
+The catalogue above is also the engine's **command registry** for people: the terminal plugin
+(`plugins/vendor/terminal`, see its README) treats a command line whose first word is exactly `pulsar`
+as an engine command, never a program, and runs it through `pulsar_mcp::catalog` (`list` for help and
+completion, `call` to run). `pulsar show performance` calls `show_performance`; `pulsar help` lists every
+tool grouped by its first name word. Arguments come from the tool's `input_schema` (`--name value`,
+`name=value`, bare words for the required ones). A tool registered by any crate or plugin is a command
+with no code in the terminal. Statuses: 0 done, 1 the tool reported an error (`isError`), 2 bad
+arguments, 127 no such command. Tools of a `ToolProvider` (the editor's AI tools) exist only in the host's
+copy of `pulsar_mcp`: reachable when the plugin is linked into the editor (`--features link-plugins`),
+not from a plugin loaded as its own library.

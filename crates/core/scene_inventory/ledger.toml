@@ -922,6 +922,16 @@ test = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_
 status = "verified"
 
 [[pass]]
+crate = "helio-pass-gtao"
+in_default_graph = true
+reads = []
+owner = "helio-pass-gtao"
+disposition = "keep: the frame's indirect occlusion (helio_frame_api::lighting::indirect_occlusion), horizon-based ambient occlusion from the G-buffer's depth and normals; reads no scene buffer"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-gtao/tests/shader_contract.rs"
+status = "verified"
+
+[[pass]]
 crate = "helio-pass-history"
 in_default_graph = false
 reads = []

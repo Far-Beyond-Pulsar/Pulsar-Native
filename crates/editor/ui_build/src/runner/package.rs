@@ -1,0 +1,102 @@
+//! Packaging a finished build into what a device installs.
+//!
+//! What that is belongs to the target's platform plugin
+//! (`PlatformSupport::package`): this gathers what the build left and hands it
+//! over. A target whose platform has no `package` is left as Cargo built it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use engine_state::build_config::{BuildProfile, TargetPlatform};
+use pulsar_platforms::{PackageRequest, Packaging, support_for};
+use rust_i18n::t;
+
+use super::cargo::{Progress, StepError};
+use super::output::{layout, output_dir, package_of};
+use crate::text::platform_label;
+
+/// The folder, in a platform's build output, artifacts are made in.
+const PACKAGE_DIR: &str = "package";
+
+/// How often a packaging is checked for a cancelled build.
+const CANCEL_POLL: Duration = Duration::from_millis(200);
+
+/// One platform's finished build: what a run of it needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Built {
+    /// The target Cargo was given; `None` for a build for this machine.
+    pub triple: Option<TargetPlatform>,
+    /// The platform whose plugin built it.
+    pub platform: TargetPlatform,
+    /// The manifest the platform had built, when it prepares one.
+    pub manifest: Option<PathBuf>,
+    /// What the platform packaged it as, when it packages.
+    pub artifact: Option<PathBuf>,
+}
+
+/// The `package` of `platform`'s support, when it has one.
+pub(crate) fn packager(platform: TargetPlatform) -> Option<fn(PackageRequest) -> Packaging> {
+    support_for(platform).and_then(|support| support.package)
+}
+
+/// Return once the running build is asked to stop.
+pub(super) async fn until_cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Acquire) {
+        smol::Timer::after(CANCEL_POLL).await;
+    }
+}
+
+/// Package the build of `platform` with `package`, on the calling (worker)
+/// thread. `packed` is whether this build packed its content.
+pub(crate) fn run(
+    package: fn(PackageRequest) -> Packaging,
+    platform: TargetPlatform,
+    // The target Cargo was given; `None` for a build for this machine.
+    triple: Option<TargetPlatform>,
+    profile: BuildProfile,
+    cargo_args: &[String],
+    manifest: Option<PathBuf>,
+    packed: bool,
+    project_root: &Path,
+    progress: &Progress,
+    cancel: &Arc<AtomicBool>,
+) -> Result<PathBuf, StepError> {
+    progress.status(t!("Build.Progress.FindingOutput"));
+    let mut layout = layout(project_root).map_err(StepError::Failed)?;
+    // What was built is the platform's package; where it went is the project's.
+    if let Some(manifest) = &manifest {
+        layout.package = package_of(project_root, manifest).map_err(StepError::Failed)?;
+    }
+    let build_dir = output_dir(&layout.target_directory, triple, profile);
+    let request = PackageRequest {
+        platform,
+        project_root: project_root.to_path_buf(),
+        profile,
+        cargo_args: cargo_args.to_vec(),
+        manifest,
+        content_dir: packed.then(|| build_dir.join(pulsar_content::CONTENT_DIR_NAME)),
+        output_dir: build_dir.join(PACKAGE_DIR),
+        build_dir,
+        game: layout.package,
+    };
+    progress.status(t!(
+        "Build.Progress.Packaging",
+        platform = platform_label(platform)
+    ));
+    let cancelled = async {
+        until_cancelled(cancel).await;
+        Err(StepError::Cancelled)
+    };
+    let packaging = package(request);
+    let packaged = async {
+        packaging.await.map_err(|error| {
+            tracing::error!(target: "package", "{error}");
+            StepError::Failed(error)
+        })
+    };
+    let path = smol::block_on(smol::future::or(packaged, cancelled))?;
+    tracing::info!(target: "package", "Packaged {}", path.display());
+    Ok(path)
+}

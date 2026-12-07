@@ -56,12 +56,12 @@
 //! game loop's project root, the trait index). A `plugins/` folder the
 //! project has on disk is shadowed and reported ([`mount_problems`]).
 //!
-//! How others do it: Unreal stacks `IPlatformFile` layers (the pak layer over
+//! How others do it: another engine stacks `IPlatformFile` layers (the pak layer over
 //! the physical one) and registers a mount point per plugin's content
 //! (`FPackageName::RegisterMountPoint("/<Plugin>/", ...)`), opt-in through the
 //! plugin's `CanContainContent`, and cooks plugin content into the game's
 //! paks; Unity shows packages under `Packages/<name>` and refuses edits to
-//! immutable ones. Ours is Unreal's opt-in mount points layered over
+//! immutable ones. Ours is another engine's opt-in mount points layered over
 //! whichever provider is active, with the plugin, not a directory, as the
 //! source of its folder.
 

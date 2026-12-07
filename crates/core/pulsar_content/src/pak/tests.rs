@@ -149,9 +149,11 @@ fn an_unchanged_set_writes_nothing_and_a_change_writes_only_itself() {
         (same.written, same.reused, same.rewritten),
         (0, files.len(), false)
     );
-    assert!(!events
-        .iter()
-        .any(|e| matches!(e, PackEvent::ContainerWritten { .. })));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, PackEvent::ContainerWritten { .. }))
+    );
     assert_eq!(same.containers, first.containers);
 
     files.insert("scene/default.level".into(), payload(9, 20_000));
@@ -205,10 +207,12 @@ fn too_much_dead_content_rewrites_the_whole_set() {
     files.insert("assets/meshes/big.mesh".into(), payload(77, 100_000));
     let (report, events) = pack(dir.path(), &files, settings);
     assert!(report.rewritten, "{events:?}");
-    assert!(report
-        .containers
-        .iter()
-        .all(|c| !first.containers.contains(c)));
+    assert!(
+        report
+            .containers
+            .iter()
+            .all(|c| !first.containers.contains(c))
+    );
     assert_eq!(report.removed.len(), first.containers.len());
     assert_eq!(read_all(dir.path()), files);
 }

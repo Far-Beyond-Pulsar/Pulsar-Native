@@ -23,7 +23,7 @@
 //!   polling, no TTL), by the exact files a source read and the extensions it
 //!   asked to watch, so a stale catalog cannot be served.
 //!
-//! How others do it: Unreal finds each module's assets through its asset
+//! How others do it: another engine finds each module's assets through its asset
 //! registry; Unity's Animation
 //! Events are method names. Ours is the asset kind's own catalog, reached by
 //! the property's type.

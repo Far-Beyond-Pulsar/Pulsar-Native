@@ -540,17 +540,26 @@ impl SceneRenderer {
     /// content publishes. `size` is the frame's in pixels.
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
-        self.follow_pipeline();
+        {
+            profiling::profile_scope!("helio_follow_pipeline");
+            self.follow_pipeline();
+        }
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             let _vram_owner = helio_core::vram::root_scope(*owner);
+            // One scope a part, named by its video-memory owner.
+            let _part_scope = profiling::ProfileScope::new_static(*owner);
             part.prepare_frame(&self.scene);
         }
-        let read = self.scene_read();
+        let read = {
+            profiling::profile_scope!("helio_scene_read");
+            self.scene_read()
+        };
         // The CPU payloads the scene's content publishes for the features
         // (a voxel world's volumes), by contract key.
         let published = {
+            profiling::profile_scope!("helio_scene_payloads");
             let store = self.scene.read();
             pulsar_world_registry::scene_payloads(&store.world)
         };
@@ -563,19 +572,19 @@ impl SceneRenderer {
         }
 
         // The live settings: the TSR preset (the scene content's under
-        // "Automatic") and the render scale while TSR is off.
+        // "Automatic") and the render scale while TSR is off. The renderer
+        // decides which applies; both setters act only on a change.
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
-        let tsr_quality = super::project_settings::tsr_quality(
-            settings,
-            temporal_quality(published.temporal, size),
-        );
-        self.renderer.set_tsr_quality(tsr_quality);
-        if tsr_quality.is_none() {
-            let render_scale = (settings.number("render_scale") as f32).clamp(0.25, 1.0);
-            if (self.renderer.render_scale() - render_scale).abs() > f32::EPSILON {
-                self.renderer.set_render_scale(render_scale);
-            }
+        {
+            profiling::profile_scope!("helio_apply_render_settings");
+            self.renderer
+                .set_render_scale(settings.number("render_scale") as f32);
+            self.renderer
+                .set_tsr_quality(super::project_settings::tsr_quality(
+                    settings,
+                    temporal_quality(published.temporal, size),
+                ));
         }
 
         // Every frame is camera-relative: its world origin follows the eye
@@ -588,6 +597,7 @@ impl SceneRenderer {
                 // empty space around the eye): they say nothing about other
                 // content (authored meshes), whose close plane is kept.
                 let certified = {
+                    profiling::profile_scope!("helio_ground_clip_range");
                     let mut scene = self.scene.write();
                     self.ground.clip_range(&mut scene.world, view.eye)
                 };
@@ -628,11 +638,14 @@ impl SceneRenderer {
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
         // (`ViewOverscanRegistration`).
-        let overscan = super::render_features::view_overscan(
-            &self.scene.read().world,
-            camera.view_id,
-            view.aspect,
-        );
+        let overscan = {
+            profiling::profile_scope!("helio_view_overscan");
+            super::render_features::view_overscan(
+                &self.scene.read().world,
+                camera.view_id,
+                view.aspect,
+            )
+        };
         let camera = camera.with_overscan(overscan);
         let camera = view.crop.map_or(camera.clone(), |crop| {
             camera.with_pixel_crop(crop.full_size, crop.origin, crop.tile_size)
@@ -641,8 +654,11 @@ impl SceneRenderer {
         // members' rows never change when a frame moves; this table does.
         // Producers publish what their passes read about the frame (the
         // portals' openings; each pass culls what its own view sees).
-        self.spaces
-            .sync(&self.scene, origin, &mut self.renderer, &mut payloads);
+        {
+            profiling::profile_scope!("helio_coordinate_spaces_sync");
+            self.spaces
+                .sync(&self.scene, origin, &mut self.renderer, &mut payloads);
+        }
         self.renderer.set_scene_payloads(payloads);
 
         let errors = published.problems;

@@ -9,6 +9,8 @@
 //!   [`pulsar_mcp::ToolProvider`], and keeps the server in step with the Editor
 //!   Settings (`editor / mcp`: enabled, port): turning it on starts it, off stops
 //!   it, a new port restarts it.
+//! - `performance`: `show_performance`, the frame time and render statistics
+//!   of every render runtime.
 //! - `inspect`: the tools that describe the editor itself (tasks, threads,
 //!   problems, plugins and why one did not load).
 //!
@@ -18,6 +20,7 @@
 mod ai_tools;
 mod inspect;
 mod lifecycle;
+mod performance;
 
 pub use lifecycle::{Endpoint, current_endpoint};
 

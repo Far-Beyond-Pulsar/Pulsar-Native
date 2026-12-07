@@ -9,7 +9,8 @@ description = "The six shared libraries and the feature pin, as one package: `ca
 wgpui_dylib = { workspace = true }
 ui_dylib = { workspace = true }
 profiling = { workspace = true }
-reflection_dylib = { workspace = true }
+# The released libraries are the editor's: reflection with its UI.
+reflection_dylib = { workspace = true, features = ["gpui"] }
 scenedb_api = { workspace = true }
 helio_dylib = { workspace = true }
 pulsar_workspace_hack = { path = "../workspace_hack" }

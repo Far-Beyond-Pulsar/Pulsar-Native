@@ -5,7 +5,7 @@
 //! library behind a stable C ABI ([`pulsar_pie_abi`]). This module is the editor
 //! side: it loads the library, verifies the ABI version, hands the game the
 //! editor's `wgpu::Device`/`Queue`, and forwards tick/resize/input each frame.
-//! The game runs independently once initialized (Unreal-style PIE) — the editor
+//! The game runs independently once initialized (conventional PIE) — the editor
 //! only displays its frames; there is no scene writeback.
 //!
 //! ## Threading

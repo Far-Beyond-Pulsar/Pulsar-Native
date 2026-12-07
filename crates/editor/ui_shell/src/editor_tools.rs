@@ -6,7 +6,7 @@
 //! (git, the flamegraph, Mission Control, Fab search), and `ui_core` and the
 //! loading screen read them here.
 //!
-//! How others do it: Unreal's editor modules extend the level editor's
+//! How others do it: another engine's editor modules extend the level editor's
 //! toolbar and menus through `UToolMenus` from their own `StartupModule`;
 //! VS Code contributes status-bar items and commands from an extension's
 //! manifest. Ours is the same idea through the registrations every plugin

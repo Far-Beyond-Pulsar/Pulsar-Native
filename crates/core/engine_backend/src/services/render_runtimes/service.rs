@@ -138,6 +138,7 @@ impl RenderRuntimes {
             state: Mutex::new(RuntimeState::Starting),
             held: Mutex::new(None),
             visible: AtomicBool::new(true),
+            hidden_since: Mutex::new(None),
             presence: std::sync::atomic::AtomicU8::new(super::Presence::default().to_bits()),
             kind: std::sync::atomic::AtomicU8::new(super::FrameKind::Interactive.to_bits()),
             demanded: AtomicU32::new(demanded),

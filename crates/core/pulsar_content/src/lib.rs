@@ -26,6 +26,7 @@
 //!
 //! | Module | What |
 //! |--------|------|
+//! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
 //! | [`root`] | [`ContentRoot`]: where content comes from, found at startup ([`ContentRoot::discover`]) |
 //! | [`packer`] | [`ContentPacker`]: the host's cook-and-pack, for the editor's build |
@@ -34,6 +35,8 @@
 //! | [`registry`] | [`AssetRegistry`]: `Pulsar/asset_registry.json` |
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
+pub mod bundle;
+pub mod device_log;
 pub mod packer;
 pub mod pak;
 pub mod provider;
@@ -41,22 +44,22 @@ pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use packer::{packer, ContentPacker, PackJob};
+pub use packer::{ContentPacker, PackJob, packer};
 pub use pak::{
-    install_content_key, installed_content_key, write_pak_set, ContentKey, ContentKeyError,
-    PackEvent, PackReport, PackSettings, PakEntry, PakError, PakSet, CONTENT_KEY_FILE, PAK_VERSION,
-    TOC_FILE_NAME,
+    CONTENT_KEY_FILE, ContentKey, ContentKeyError, PAK_VERSION, PackEvent, PackReport,
+    PackSettings, PakEntry, PakError, PakSet, TOC_FILE_NAME, install_content_key,
+    installed_content_key, write_pak_set,
 };
 pub use provider::ContentFsProvider;
-pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
+pub use registry::{ASSET_REGISTRY_FILE, AssetKind, AssetRecord, AssetRegistry};
 pub use root::{
-    current, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
-    PROJECT_ROOT_ENV,
+    CONTENT_DIR_ENV, CONTENT_DIR_NAME, ContentRoot, PROJECT_ROOT_ENV, RootError, current,
+    set_current,
 };
 pub use settings::{
-    default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,
+    BuildProfile, DEFAULT_LEVELS, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE, PresentModeSetting,
     ProjectSettings, ScriptProfileLimits, ScriptSettings, SimulationSettings, StartupChoice,
-    WindowSettings, DEFAULT_LEVELS, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
+    WindowSettings, default_level, edit_project_file, read_project_file,
 };
 
 /// Class GUID -> class directory index a packaged game reads instead of

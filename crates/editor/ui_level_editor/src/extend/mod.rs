@@ -538,7 +538,7 @@ pub enum WorldSettingKind {
 /// runtime reads from the level (`pulsar_traits::WorldRoles::setting`). A
 /// disabled plugin's fields are absent and their saved values are kept.
 ///
-/// Unreal's details panel builds its rows from `AWorldSettings`' reflected
+/// another engine's details panel builds its rows from `AWorldSettings`' reflected
 /// properties by type; these are the same rows, declared by the plugin that
 /// owns the setting rather than by the World Settings class.
 pub struct WorldSettingField {

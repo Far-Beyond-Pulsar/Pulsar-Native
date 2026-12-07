@@ -17,7 +17,7 @@ ui_common.workspace = true
 window_manager.workspace = true
 engine_backend = { workspace = true }
 
-# Profiling - instrumentation-based (Unreal Insights style)
+# Profiling - instrumentation-based (engine-trace-viewer style)
 profiling = { workspace = true }
 # The indexed recording format (`.pprec`).
 profiling_store = { workspace = true }

@@ -12,6 +12,7 @@
 use engine_state::build_config::build_configurations;
 use engine_state::playback::{playback, PlaybackState};
 use gpui::*;
+use pulsar_platforms::connected_devices;
 use ui::{
     button::{Button, ButtonVariants as _},
     dock::PanelEvent,
@@ -19,7 +20,7 @@ use ui::{
     popover::Popover,
     ActiveTheme as _, Sizable as _,
 };
-use ui_build::BuildPicker;
+use ui_build::{BuildPicker, DevicePicker};
 
 use super::actions::SetTimeScale;
 use super::multiplayer_panel::{summary, trigger_icon, MultiplayerPanel};
@@ -34,6 +35,7 @@ pub struct GlobalToolbarView {
     focus_handle: FocusHandle,
     multiplayer: Entity<MultiplayerPanel>,
     build_picker: Entity<BuildPicker>,
+    device_picker: Entity<DevicePicker>,
     /// Re-render this view when the playback state or the build
     /// configurations change; dropped (and so cancelled) with the view.
     _watches: Vec<Task<()>>,
@@ -67,11 +69,16 @@ where
 impl GlobalToolbarView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         ui_build::init();
-        let watches = vec![watch(playback(), cx), watch(build_configurations(), cx)];
+        let watches = vec![
+            watch(playback(), cx),
+            watch(build_configurations(), cx),
+            watch(connected_devices(), cx),
+        ];
         Self {
             focus_handle: cx.focus_handle(),
             multiplayer: cx.new(MultiplayerPanel::new),
             build_picker: cx.new(|cx| BuildPicker::new(window, cx)),
+            device_picker: cx.new(|cx| DevicePicker::new(window, cx)),
             _watches: watches,
         }
     }
@@ -87,6 +94,7 @@ impl Render for GlobalToolbarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = playback().get();
         let configs = build_configurations().get();
+        let devices = connected_devices().get();
 
         let separator = |cx: &App| div().h_4().w_px().bg(cx.theme().border.opacity(0.4));
         let background = cx.theme().background;
@@ -102,8 +110,10 @@ impl Render for GlobalToolbarView {
             .bg(background)
             .on_action(cx.listener(|this, a: &SetTimeScale, _, _| this.set(|s| s.time_scale = a.0)))
             .child({
-                let play = ui_build::play_button(&state, &configs, &self.build_picker, cx);
-                PlaybackControls::render(&state, play)
+                let play = ui_build::play_button(&state, &configs, &self.build_picker);
+                let device =
+                    ui_build::device_button(&devices, &configs, &state, &self.device_picker);
+                PlaybackControls::render(&state, play, device)
             })
             .child(separator(cx))
             .child(TimeScaleDropdown::render(&state, cx))

@@ -18,7 +18,7 @@ use ui::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::form::section;
 use super::{BuildConfiguratorWindow, Palette};
-use crate::text::{family_label, platform_label};
+use crate::text::{family_icon, family_label, platform_label};
 
 /// The "Desktop" preset: the three platforms most games ship on.
 const DESKTOP: [TargetPlatform; 3] = [
@@ -135,6 +135,7 @@ impl BuildConfiguratorWindow {
                     .size(px(14.))
                     .text_color(p.muted),
                 )
+                .child(Icon::new(family_icon(family)).size(px(14.)))
                 .child(
                     div()
                         .flex_1()
@@ -166,6 +167,7 @@ impl BuildConfiguratorWindow {
             groups.push(v_flex().child(header).children(rows).into_any_element());
         }
         let nothing_found = groups.is_empty();
+        let requirements = self.render_requirements(&selected, p, cx);
 
         section(
             t!("Build.Platforms.Title").to_string(),
@@ -219,7 +221,8 @@ impl BuildConfiguratorWindow {
                             &self.platform_scroll_state,
                             &self.platform_scroll,
                         )),
-                ),
+                )
+                .children(requirements),
         )
     }
 }

@@ -46,6 +46,10 @@ engine_state = { workspace = true }
 # The project's plugin set (`activate_project`), so the plugin folders it snapshots are the game's.
 pulsar_plugins = { workspace = true }
 pulsar_settings = { workspace = true }
+# The platform plugins, which give a built game its entry point.
+pulsar_platforms = { workspace = true }
+# Waits for the platform contract's tool runs.
+smol = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 clap = { workspace = true }

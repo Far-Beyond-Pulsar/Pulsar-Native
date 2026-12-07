@@ -49,6 +49,7 @@ pub(super) fn render_file_content(
     // by render_grid_item for visible rows only, so opening a large folder does
     // not enqueue work for every offscreen or filtered asset.
     if let Some(folder) = d.selected_folder.clone() {
+        d.request_folder_listing(&folder, cx);
         let folder_items = d.cached_items_for_folder(&folder);
         d.refresh_import_states(&folder, &folder_items, cx);
     }

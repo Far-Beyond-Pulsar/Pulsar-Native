@@ -207,6 +207,8 @@ const MAX_KEPT_PROBLEMS: usize = 256;
 
 /// The simulation step of one [`TickLoop::step`] in variable-timestep mode.
 const STEP_DELTA: std::time::Duration = std::time::Duration::from_micros(16_667);
+/// How often the loop looks whether the game is back from the background.
+const BACKGROUND_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 fn new_component_event_hub() -> pulsar_events::EventHub {
     let hub = pulsar_events::EventHub::new();
@@ -618,7 +620,19 @@ impl TickLoop {
         // loop that fell far behind (a stall) starts over instead of racing to
         // catch up.
         let mut due = std::time::Instant::now();
+        let mut away = false;
         while self.running.load(Ordering::Relaxed) {
+            // Nothing is simulated in the background, and the time away is not
+            // game time.
+            if self.control.in_background() {
+                away = true;
+                std::thread::sleep(BACKGROUND_POLL);
+                continue;
+            }
+            if std::mem::take(&mut away) {
+                self.clock.skip_to_now();
+                due = std::time::Instant::now();
+            }
             // Inside its window, the moment the tick ends just before the next
             // frame reads the world; when due without a prediction.
             let now = std::time::Instant::now();
@@ -924,18 +938,46 @@ impl TickLoop {
     /// `primary_window` and starts the tick thread, which loads the level.
     /// See [`run_with_windows`](Self::run_with_windows).
     pub fn run_with_content(
-        mut self,
+        self,
         event_loop: winit::event_loop::EventLoop<WindowCommand>,
         primary_window: WindowDescriptor,
         content: pulsar_content::ContentRoot,
     ) {
+        let (mut app, running_flag) = self.into_app(
+            event_loop.create_proxy(),
+            event_loop.owned_display_handle(),
+            primary_window,
+            content,
+        );
+
+        // Main thread: drive the winit event loop (required on macOS).
+        event_loop
+            .run_app(&mut app)
+            .expect("Winit event loop error");
+
+        // The event loop has exited (all windows closed) — stop the ECS thread.
+        running_flag.store(false, Ordering::SeqCst);
+        // The tick thread ends the session (components, scripts, the physics
+        // thread) on its way out: wait for it before the process may exit.
+        app.join_ecs_thread(&running_flag);
+    }
+
+    /// The windowed session of [`run_with_content`](Self::run_with_content),
+    /// ready for an event loop whose proxy and display these are, and the flag
+    /// that stops its tick thread.
+    pub(crate) fn into_app(
+        mut self,
+        proxy: winit::event_loop::EventLoopProxy<WindowCommand>,
+        display: winit::event_loop::OwnedDisplayHandle,
+        primary_window: WindowDescriptor,
+        content: pulsar_content::ContentRoot,
+    ) -> (crate::windowed_app::PulsarApp, Arc<AtomicBool>) {
         use crate::windowed_app::PulsarApp;
 
         self.render_loop_pumps_assets = true;
 
         // Build the bridge using the event loop proxy so the ECS thread can
         // send window commands without polling.
-        let proxy = event_loop.create_proxy();
         let bridge = Arc::new(WindowBridge::new(proxy));
 
         // Inject the WindowManager so game code can reach it.
@@ -967,19 +1009,8 @@ impl TickLoop {
         // *after* all initial windows are open. The renderer shares THIS
         // loop's scene store (cloned handle) -- one world for gameplay and
         // rendering.
-        let display = event_loop.owned_display_handle();
-        let mut app = PulsarApp::new(bridge, self, initial_windows, content, display);
-
-        // Main thread: drive the winit event loop (required on macOS).
-        event_loop
-            .run_app(&mut app)
-            .expect("Winit event loop error");
-
-        // The event loop has exited (all windows closed) — stop the ECS thread.
-        running_flag.store(false, Ordering::SeqCst);
-        // The tick thread ends the session (components, scripts, the physics
-        // thread) on its way out: wait for it before the process may exit.
-        app.join_ecs_thread(&running_flag);
+        let app = PulsarApp::new(bridge, self, initial_windows, content, display);
+        (app, running_flag)
     }
 }
 

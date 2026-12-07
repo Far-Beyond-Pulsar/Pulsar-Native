@@ -8,12 +8,16 @@
 //! - **Processes**: the running cargo command and everything it started
 //!   (rustc per crate, build scripts, linkers), busiest first.
 //! - **Resources**: the build's CPU and memory, and the machine's, over time.
+//!   Once the build's game runs, they show what the game and the device it
+//!   runs on use instead, as the platform plugin reports it; what a platform
+//!   does not report, its chart says.
 //!
 //! It follows the latest build ([`crate::runner::session::current`]): a new
 //! build in an open dashboard replaces the old one in place. Sampling runs
 //! off the UI thread, once a second, and the process tree is only walked
 //! while a cargo command runs.
 
+mod game;
 mod sampler;
 
 use std::collections::VecDeque;
@@ -31,6 +35,7 @@ use ui::resizable::{ResizableState, h_resizable, resizable_panel};
 use ui::scroll::ScrollbarAxis;
 use ui::{ActiveTheme as _, IconName, StyledExt as _, TitleBar, h_flex, v_flex};
 
+use crate::runner::game::GameResources;
 use crate::runner::session::{self, BuildSession, Outcome};
 use sampler::{ProcessKind, ProcessRow, Sample, Sampler};
 
@@ -87,6 +92,8 @@ pub struct BuildDashboard {
     shown: Option<(Arc<BuildSession>, Option<AnyView>)>,
     sample: Sample,
     history: History,
+    /// The game of the build shown, once it has started.
+    game: Option<Arc<GameResources>>,
     split: Entity<ResizableState>,
     _poll: Task<()>,
 }
@@ -122,6 +129,7 @@ impl BuildDashboard {
             shown: None,
             sample: Sample::default(),
             history: History::default(),
+            game: None,
             split: ResizableState::new(cx),
             _poll: poll,
         };
@@ -157,6 +165,12 @@ impl BuildDashboard {
         self.follow_latest(cx);
         self.history.push(&sample, running);
         self.sample = sample;
+        // A game started since this build did is this build's.
+        self.game = crate::runner::game::resources().filter(|game| {
+            self.shown
+                .as_ref()
+                .is_some_and(|(build, _)| game.started >= build.started)
+        });
         cx.notify();
     }
 }
@@ -217,16 +231,19 @@ impl Render for BuildDashboard {
 }
 
 impl BuildDashboard {
-    fn sidebar(&self, outcome: Outcome, cx: &App) -> impl IntoElement {
+    fn sidebar(&self, outcome: Outcome, cx: &App) -> AnyElement {
         let theme = cx.theme();
         let sample = &self.sample;
         let history = &self.history;
         let running = outcome == Outcome::Running;
-        v_flex()
-            .size_full()
-            .bg(theme.sidebar)
-            .p_3()
-            .gap_3()
+        let column = v_flex().size_full().bg(theme.sidebar).p_3().gap_3();
+        if let Some(game) = &self.game {
+            return column
+                .scrollable(ScrollbarAxis::Vertical)
+                .children(game::charts(game, cx))
+                .into_any_element();
+        }
+        column
             .scrollable(ScrollbarAxis::Vertical)
             .child(chart_card(
                 t!("Build.Dashboard.BuildCpu").to_string(),
@@ -236,6 +253,7 @@ impl BuildDashboard {
                     "—".to_owned()
                 },
                 &history.build_cpu,
+                None,
                 theme.info,
                 cx,
             ))
@@ -251,6 +269,7 @@ impl BuildDashboard {
                     .to_string()
                 },
                 &history.build_memory,
+                None,
                 theme.success,
                 cx,
             ))
@@ -258,6 +277,7 @@ impl BuildDashboard {
                 t!("Build.Dashboard.SystemCpu").to_string(),
                 format!("{:.0}%", sample.system_cpu),
                 &history.system_cpu,
+                None,
                 theme.warning,
                 cx,
             ))
@@ -269,6 +289,7 @@ impl BuildDashboard {
                     format_bytes(sample.system_memory_total)
                 ),
                 &history.system_memory,
+                None,
                 theme.danger,
                 cx,
             ))
@@ -278,6 +299,7 @@ impl BuildDashboard {
                 history.peak_processes,
                 cx,
             ))
+            .into_any_element()
     }
 }
 
@@ -364,6 +386,8 @@ fn chart_card(
     label: String,
     value: String,
     series: &VecDeque<Point>,
+    // What to say in place of a chart without samples.
+    note: Option<String>,
     color: Hsla,
     cx: &App,
 ) -> impl IntoElement {
@@ -390,6 +414,14 @@ fn chart_card(
                 )
                 .child(div().text_sm().font_bold().text_color(color).child(value)),
         )
+        .when_some(note, |this, note| {
+            this.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(note),
+            )
+        })
         .when(!data.is_empty(), |this| {
             this.child(
                 div().h(px(48.0)).w_full().child(

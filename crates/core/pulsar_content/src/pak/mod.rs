@@ -61,10 +61,10 @@ mod reader;
 mod writer;
 
 pub use key::{
-    install_content_key, installed_content_key, ContentKey, ContentKeyError, CONTENT_KEY_FILE,
+    CONTENT_KEY_FILE, ContentKey, ContentKeyError, install_content_key, installed_content_key,
 };
 pub use reader::PakSet;
-pub use writer::{write_pak_set, PackEvent, PackReport, PackSettings};
+pub use writer::{PackEvent, PackReport, PackSettings, write_pak_set};
 
 use std::io;
 

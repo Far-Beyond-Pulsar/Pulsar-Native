@@ -56,6 +56,8 @@ pub struct FileManagerDrawer {
     pub(crate) file_filter_state: Entity<InputState>,
     pub(crate) directory_cache: Option<(PathBuf, Vec<FileItem>)>,
     pub(crate) directory_cache_dirty: bool,
+    /// The folder being read for the listing, and its task (dropping it skips the result).
+    pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
     /// [`Self::files_in`] listings, by folder; cleared with the directory cache.
     pub(crate) tree_files:
         std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<Vec<FileItem>>>>,
@@ -226,6 +228,7 @@ impl FileManagerDrawer {
             file_filter_state,
             directory_cache: None,
             directory_cache_dirty: true,
+            directory_load: None,
             tree_files: Default::default(),
             content_revision: 0,
             pending_reveal: None,

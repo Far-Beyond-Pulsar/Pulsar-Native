@@ -38,6 +38,8 @@ impl Feature for VrOverlayFeature {
                     Ok(())
                 },
             )
+            // A game has no VR editor: its pipelines leave the node out.
+            .editor_only()
             // Over the selection outline and editor sprites, under the
             // performance overlay.
             .in_slot(Slot::Display, 18),

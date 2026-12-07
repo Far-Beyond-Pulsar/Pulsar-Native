@@ -62,6 +62,7 @@ pulsar_findings::publish("My source", vec![
 | Texture slots | `helio_component/src/texture_slots.rs`, a `FindingSource` with the engine's origin, collected about once a second | A scene's texture table at 90 percent (Warning) and each image that got no slot (Error, subject the image, with its attempts): the count is kept as binds are refused (no log per attempt; one log line when the table becomes full), the last 8 images are named |
 | Plugins | `ui_core/src/app/findings/project.rs` | The project's plugin resolution problems and the plugin catalog's problems |
 | Editor tasks | `ui_core/src/app/findings/editor.rs` | Stalled tasks, recent failed tasks, UI freezes and slow UI work |
+| Virtual geometry | `meshes_component::virtual_geometry_host`: a mesh whose virtual geometry could not be built (Performance) |
 | A plugin's own check | `pulsar_findings::FindingSource { origin, id, label, collect }` from its root `build` | Whatever the plugin knows. The editor runs `collect` on a worker about once a second while the plugin is enabled |
 
 A render pass that wants to report something only needs a `WARNING:` line in

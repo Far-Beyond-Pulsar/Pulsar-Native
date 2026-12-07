@@ -5,6 +5,7 @@ use engine_state::build_config::{
     BuildConfiguration, BuildProfile, BuildSteps, PlatformFamily, TargetPlatform,
 };
 use rust_i18n::t;
+use ui::IconName;
 
 pub fn profile_label(profile: BuildProfile) -> String {
     match profile {
@@ -31,12 +32,28 @@ pub fn family_label(family: PlatformFamily) -> String {
         PlatformFamily::MacOs => t!("Build.Family.MacOs"),
         PlatformFamily::Ios => t!("Build.Family.Ios"),
         PlatformFamily::Android => t!("Build.Family.Android"),
+        PlatformFamily::Quest => t!("Build.Family.Quest"),
+        PlatformFamily::Web => t!("Build.Family.Web"),
         PlatformFamily::Bsd => t!("Build.Family.Bsd"),
         PlatformFamily::Unix => t!("Build.Family.Unix"),
         PlatformFamily::Other => t!("Build.Family.Other"),
         PlatformFamily::Console => t!("Build.Family.Console"),
     }
     .to_string()
+}
+
+/// The logo beside a family of platforms.
+pub fn family_icon(family: PlatformFamily) -> IconName {
+    match family {
+        PlatformFamily::Windows => IconName::Windows,
+        PlatformFamily::Linux => IconName::Linux,
+        PlatformFamily::MacOs | PlatformFamily::Ios => IconName::AppleMac,
+        PlatformFamily::Android => IconName::Android,
+        PlatformFamily::Quest => IconName::VrTag,
+        PlatformFamily::Web => IconName::Globe,
+        PlatformFamily::Console => IconName::PlaystationGamepad,
+        PlatformFamily::Bsd | PlatformFamily::Unix | PlatformFamily::Other => IconName::Computer,
+    }
 }
 
 /// Keyed by the platform's saved id: `Build.Target.WindowsX86_64Msvc`.

@@ -3,9 +3,12 @@
 //! [`run_configuration`] turns the configuration into a [`plan::Plan`], runs
 //! its steps on a worker thread, and reports through one notification:
 //! progress while it works, then success, failure (with the compiler errors) or
-//! cancellation. If the plan ends in a run step the game is launched and
-//! watched. While anything here is running, `PlaybackState::build_running` is
-//! set; [`cancel_build`] stops it.
+//! cancellation. A build that is run, or targets a device, is not done until
+//! the target's platform plugin has put it there (and started it, for a run):
+//! that failing is the build failing. The plugin starts and watches the game
+//! wherever it runs; what the game says follows the build's own log
+//! ([`game`]). While anything here is running,
+//! `PlaybackState::build_running` is set; [`cancel_build`] stops it.
 //!
 //! Each build publishes a [`session::BuildSession`] and opens the build
 //! dashboard (`crate::dashboard`), which shows it: cargo's output (the build
@@ -13,9 +16,12 @@
 
 mod audio;
 pub mod cargo;
+mod deploy;
 pub mod failure;
 pub mod game;
+mod output;
 mod pack;
+mod package;
 pub mod plan;
 pub mod process_tree;
 pub mod session;
@@ -25,19 +31,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use engine_state::build_config::{BuildConfiguration, TargetPlatform, build_cancel};
+use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform, build_cancel};
 use engine_state::playback::playback;
 use gpui::{
     Animation, AnimationExt as _, AnyWindowHandle, App, AppContext as _, AsyncApp, IntoElement,
     ParentElement as _, Styled as _, Window, radians,
 };
 use parking_lot::Mutex;
+use pulsar_platforms::{BuildSettings, ConnectedDevice, TargetContext, connected_devices};
 use rust_i18n::t;
 use ui::ContextModal as _;
 use ui::notification::Notification;
 use ui::{Icon, IconName, Sizable as _, h_flex};
 
 use cargo::{Progress, StepError};
+use package::Built;
 use plan::{Plan, Step, progress_ranges};
 
 /// Notification identity: one progress notification per build, replaced in place.
@@ -49,19 +57,10 @@ pub fn cancel_build() {
     build_cancel().read().0.store(true, Ordering::Release);
 }
 
-/// Stop the game a run launched: every instance, with the processes it started
-/// (`cargo run`'s child is the game itself). The Stop button and the MCP
-/// `build_stop` tool call this. Returns how many instances it stopped.
+/// Stop the game a run started, wherever its platform runs it. The Stop button
+/// and the MCP `build_stop` tool call this. Returns how many runs it stopped.
 pub fn stop_game() -> usize {
-    let game = engine_state::playback::game_process();
-    let children = std::mem::take(&mut *game.read().0.lock());
-    let stopped = children.len();
-    for mut child in children {
-        process_tree::kill_tree(&mut child);
-        let _ = child.wait();
-    }
-    playback().update(|s| s.game_running = false);
-    stopped
+    usize::from(game::stop())
 }
 
 /// The text of the progress notification.
@@ -73,6 +72,9 @@ fn progress_message(title: &str, detail: &str, pct: u32) -> String {
     }
 }
 
+/// How a build ended, with what it built.
+type BuildResult = Result<Vec<Built>, StepError>;
+
 /// The state the worker thread writes and the watching task reads.
 struct ProgressWatch {
     pct: Arc<AtomicU32>,
@@ -81,14 +83,30 @@ struct ProgressWatch {
 }
 
 impl ProgressWatch {
+    /// The build is compiled; what follows is putting it on `device`.
+    fn show_deploying(
+        &self,
+        device: &str,
+        window_handle: AnyWindowHandle,
+        async_app: &mut AsyncApp,
+    ) {
+        let title = t!("Build.Deploy.Task", device = device).to_string();
+        *self.step_title.lock() = title.clone();
+        self.detail.lock().clear();
+        let message = progress_message(&title, "", 100);
+        let _ = async_app.update_window(window_handle, |_, window, cx| {
+            window.update_notification::<BuildNotification>(message, 1.0, cx);
+        });
+    }
+
     /// Mirrors the worker's progress into the build notification until the
     /// worker reports its result. `None` when the worker went away without one.
     async fn wait_for_result(
         &self,
-        result_rx: &smol::channel::Receiver<Result<(), StepError>>,
+        result_rx: &smol::channel::Receiver<BuildResult>,
         window_handle: AnyWindowHandle,
         async_app: &mut AsyncApp,
-    ) -> Option<Result<(), StepError>> {
+    ) -> Option<BuildResult> {
         let mut last = (u32::MAX, String::new(), String::new());
         loop {
             match result_rx.try_recv() {
@@ -123,7 +141,16 @@ struct BuildRun {
     plan: Plan,
     project_root: PathBuf,
     window_handle: AnyWindowHandle,
+    /// What to ship where once the build succeeds, when the chosen target is
+    /// not this machine.
+    shipment: Option<Shipment>,
+    /// The build task's log: what shipping and running say goes after the
+    /// build's output.
+    log: BuildLog,
 }
+
+/// The span of the build task, once the task runs.
+type BuildLog = Arc<std::sync::OnceLock<tracing::Span>>;
 
 /// Run `config` against the current project.
 pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &mut App) {
@@ -136,12 +163,9 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
         );
         return;
     };
-    let plan = match plan::plan(config, TargetPlatform::host()) {
-        Ok(plan) => plan,
-        Err(error) => {
-            window.push_notification(Notification::warning(error.to_string()).title(name), cx);
-            return;
-        }
+
+    let Some((plan, shipment)) = target_plan(config, &name, window, cx) else {
+        return;
     };
 
     let state = playback();
@@ -171,13 +195,15 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
     ));
     session::begin(Arc::clone(&session));
 
-    let (result_tx, result_rx) = smol::channel::bounded::<Result<(), StepError>>(1);
+    let (result_tx, result_rx) = smol::channel::bounded::<BuildResult>(1);
+    let log = BuildLog::default();
     let task_id = submit_build_task(
         &plan,
         &project_root,
         &name,
         &progress,
         &step_title,
+        &log,
         result_tx,
     );
     session.set_task(task_id);
@@ -194,23 +220,115 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
         plan,
         project_root,
         window_handle: window.window_handle(),
+        shipment,
+        log,
     };
     cx.spawn(async move |async_app: &mut AsyncApp| {
+        let mut run = run;
         let result = watch
             .wait_for_result(&result_rx, run.window_handle, async_app)
             .await;
+        let (result, deployed) = match (result, run.shipment.take()) {
+            (Some(Ok(built)), Some(shipment)) => {
+                watch.show_deploying(&shipment.device.name, run.window_handle, async_app);
+                let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
+                match ship_after_build(shipment, built, &run.project_root, log, async_app).await {
+                    Ok(deployed) => (Some(Ok(Vec::new())), Some(deployed)),
+                    Err(error) => (Some(Err(error)), None),
+                }
+            }
+            (result, _) => (result, None),
+        };
 
         // The build is over whatever happened; free the button first.
         playback().update(|s| s.build_running = false);
         session.finish(match &result {
-            Some(Ok(())) => session::Outcome::Succeeded,
+            Some(Ok(_)) => session::Outcome::Succeeded,
             Some(Err(StepError::Failed(_))) => session::Outcome::Failed,
             Some(Err(StepError::Cancelled)) | None => session::Outcome::Cancelled,
         });
 
-        report_build_result(run, result, async_app).await;
+        report_build_result(run, result, deployed, async_app).await;
     })
     .detach();
+}
+
+/// The plan for `config`, and what to run once it is built: on the device the
+/// toolbar targets, or here. Reports why there is none.
+fn target_plan(
+    config: &BuildConfiguration,
+    name: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(Plan, Option<Shipment>)> {
+    // The toolbar's target device: this machine runs the build when the plan
+    // ends in a run step, any other is shipped it once it is built.
+    let steps = config.steps.normalized();
+    let host = TargetPlatform::host();
+    let mut device = connected_devices().read().target_for(Some(config)).clone();
+    // A run of something this machine cannot run goes to the connected device
+    // that can, when there is just one.
+    let elsewhere = !config.platforms.is_empty()
+        && !config
+            .platforms
+            .iter()
+            .any(|platform| Some(*platform) == host);
+    if device.is_this_device() && steps.run && steps.build && elsewhere {
+        let mut others = connected_devices().read().others_for(config);
+        if others.len() > 1 {
+            let message = t!("Build.Deploy.ChooseDevice").to_string();
+            window.push_notification(Notification::warning(message).title(name.to_owned()), cx);
+            return None;
+        }
+        if let Some(only) = others.pop() {
+            device = only;
+        }
+    }
+    let remote = !device.is_this_device() && steps.build;
+    let plan = if remote {
+        plan::plan_for_remote(config, host)
+    } else {
+        plan::plan(config, host)
+    };
+    let plan = match plan {
+        Ok(plan) => plan,
+        Err(error) => {
+            window.push_notification(
+                Notification::warning(error.to_string()).title(name.to_owned()),
+                cx,
+            );
+            return None;
+        }
+    };
+    let shipment = if remote {
+        device.platform_for(config).map(|platform| Shipment {
+            device: device.clone(),
+            platform,
+            profile: config.profile,
+            launch: steps.run,
+            game: None,
+        })
+    } else {
+        plan.steps.iter().find_map(|step| match step {
+            Step::Run {
+                platform,
+                invocation,
+            } => platform.or(host).map(|platform| Shipment {
+                device: ConnectedDevice::this_device(),
+                platform,
+                profile: config.profile,
+                launch: true,
+                game: Some(invocation.clone()),
+            }),
+            _ => None,
+        })
+    };
+    if remote && shipment.is_none() {
+        let message = t!("Build.Deploy.NoPlatform", device = device.name).to_string();
+        window.push_notification(Notification::warning(message).title(name.to_owned()), cx);
+        return None;
+    }
+    Some((plan, shipment))
 }
 
 /// Queue the build on the task queue; the worker sends its result on
@@ -221,8 +339,10 @@ fn submit_build_task(
     name: &str,
     progress: &Progress,
     step_title: &Arc<Mutex<String>>,
-    result_tx: smol::channel::Sender<Result<(), StepError>>,
+    log: &BuildLog,
+    result_tx: smol::channel::Sender<BuildResult>,
 ) -> editor_task_queue::TaskId {
+    let log = Arc::clone(log);
     let plan = plan.clone();
     let root = project_root.to_path_buf();
     let step_title = Arc::clone(step_title);
@@ -235,6 +355,7 @@ fn submit_build_task(
             editor_task_queue::TaskDuration::Long,
         ),
         move |task| {
+            let _ = log.set(task.span());
             task.report_progress(0.0, t!("Build.Task.Starting"));
             let result = execute(
                 &plan,
@@ -243,8 +364,8 @@ fn submit_build_task(
                 &step_title,
             );
             match result {
-                Ok(()) => {
-                    let _ = result_tx.send_blocking(Ok(()));
+                Ok(built) => {
+                    let _ = result_tx.send_blocking(Ok(built));
                     Ok(())
                 }
                 Err(StepError::Failed(error)) => {
@@ -294,11 +415,103 @@ fn show_starting_notification(name: &str, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// Tells the user how the build ended and, when it succeeded and the plan
-/// ends in a run step, launches the game.
+/// A finished build to run: on a device, or here.
+struct Shipment {
+    device: ConnectedDevice,
+    platform: TargetPlatform,
+    profile: BuildProfile,
+    /// Whether to start it there: the configuration has a run step.
+    launch: bool,
+    /// The run step, for a game started here: its arguments and variables.
+    game: Option<plan::Invocation>,
+}
+
+/// Hand a finished build to the target's platform plugin, as an editor task.
+async fn ship_after_build(
+    shipment: Shipment,
+    built: Vec<Built>,
+    project_root: &std::path::Path,
+    log: tracing::Span,
+    async_app: &mut AsyncApp,
+) -> Result<Ran, StepError> {
+    let device_name = shipment.device.name.clone();
+    let description = editor_task_queue::TaskDescription::new(
+        t!("Build.Deploy.Task", device = device_name).to_string(),
+        "Devices",
+        editor_task_queue::TaskDuration::Long,
+    );
+    let executor = async_app.background_executor().clone();
+    let project_root = project_root.to_path_buf();
+    let cancel = build_cancel().read().0.clone();
+    let cancelled = cancel.clone();
+    let launching = shipment.launch;
+    let build_log = log.clone();
+    let root = project_root.clone();
+    let result = editor_task_queue::tracked(description, async move {
+        executor
+            .spawn(async move {
+                let Shipment {
+                    device,
+                    platform,
+                    profile,
+                    launch,
+                    game,
+                } = shipment;
+                let name = device.name.clone();
+                let launch = launch
+                    .then(|| game::launch_request(game.as_ref(), &project_root, build_log.clone()));
+                tracing::info!(
+                    target: "build",
+                    parent: &build_log,
+                    "{}",
+                    t!("Build.Deploy.Task", device = name)
+                );
+                let shipping =
+                    deploy::ship(device, platform, profile, &project_root, &built, launch);
+                let stopped = async {
+                    package::until_cancelled(&cancelled).await;
+                    Err(t!("Build.Notification.Cancelled").to_string())
+                };
+                let deployed = smol::future::or(shipping, stopped).await?;
+                Ok(Ran {
+                    message: deployed.message,
+                    device: name,
+                    game: deployed.game,
+                })
+            })
+            .await
+    })
+    .await;
+    result.map_err(|error: String| {
+        if cancel.load(Ordering::Acquire) {
+            return StepError::Cancelled;
+        }
+        tracing::warn!(parent: &log, "[deploy] {error}");
+        if launching {
+            crate::findings::game_launch_failed(&root, &error);
+        }
+        StepError::Failed(
+            t!("Build.Deploy.Failed", device = device_name, error = error).to_string(),
+        )
+    })
+}
+
+/// What running a build came to.
+struct Ran {
+    /// What to tell the user, for a build that went to a device.
+    message: Option<String>,
+    /// Where it went.
+    device: String,
+    /// The game its platform started, to watch.
+    game: Option<pulsar_platforms::RunningGame>,
+}
+
+/// Tells the user how the build ended and, when running it started a game,
+/// watches it. `ran` is what running the build came to.
 async fn report_build_result(
     run: BuildRun,
-    result: Option<Result<(), StepError>>,
+    result: Option<BuildResult>,
+    ran: Option<Ran>,
     async_app: &mut AsyncApp,
 ) {
     let BuildRun {
@@ -306,17 +519,26 @@ async fn report_build_result(
         plan,
         project_root,
         window_handle,
+        shipment: _,
+        log,
     } = run;
+    let cancelled = result.is_some();
     match result {
-        Some(Ok(())) => {
+        Some(Ok(_)) => {
             audio::play_build_success();
+            let (message, started) = ran.map_or((None, None), |ran| {
+                let device = ran.device;
+                (ran.message, ran.game.map(|game| (game, device)))
+            });
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 window.push_notification(
-                    Notification::success(t!("Build.Notification.Succeeded").to_string())
-                        .id::<BuildNotification>()
-                        .title(name.clone())
-                        .progress(1.0)
-                        .autohide_delay(Duration::from_secs(3)),
+                    Notification::success(
+                        message.unwrap_or_else(|| t!("Build.Notification.Succeeded").to_string()),
+                    )
+                    .id::<BuildNotification>()
+                    .title(name.clone())
+                    .progress(1.0)
+                    .autohide_delay(Duration::from_secs(3)),
                     cx,
                 );
                 for warning in &plan.warnings {
@@ -326,12 +548,9 @@ async fn report_build_result(
                     );
                 }
             });
-            let run = plan.steps.iter().find_map(|step| match step {
-                Step::Run { invocation, .. } => Some(invocation.clone()),
-                _ => None,
-            });
-            if let Some(invocation) = run {
-                game::launch_and_monitor(invocation, project_root, window_handle, async_app).await;
+            if let Some((started, device)) = started {
+                let log = log.get().cloned().unwrap_or_else(tracing::Span::none);
+                game::monitor(started, device, log, project_root, window_handle, async_app).await;
             }
         }
         Some(Err(StepError::Failed(message))) => {
@@ -348,7 +567,6 @@ async fn report_build_result(
             });
         }
         Some(Err(StepError::Cancelled)) | None => {
-            let cancelled = result.is_some();
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 let note = if cancelled {
                     t!("Build.Notification.Cancelled")
@@ -373,9 +591,11 @@ fn execute(
     project_root: &std::path::Path,
     progress: &Progress,
     step_title: &Mutex<String>,
-) -> Result<(), StepError> {
+) -> BuildResult {
     // The flag `cancel_build` raises; each cargo command watches it too.
     let cancel = build_cancel().read().0.clone();
+    let platforms = check_platforms(plan, project_root, step_title)?;
+    let mut made = Vec::new();
     let ranges = progress_ranges(plan);
     let total = plan
         .steps
@@ -406,14 +626,135 @@ fn execute(
             Step::Update(invocation) | Step::Clean(invocation) => {
                 cargo::run_plain(invocation, project_root, &slice, &cancel)?
             }
-            Step::Check { invocation, .. } | Step::Build { invocation, .. } => {
-                cargo::run_compiling(invocation, project_root, &slice, &cancel)?
+            Step::Check {
+                platform,
+                invocation,
+            } => {
+                let invocation = for_platform(invocation, *platform, &platforms);
+                let (invocation, _) = prepared(invocation, *platform, project_root)?;
+                cargo::run_compiling(&invocation, project_root, &slice, &cancel)?
+            }
+            Step::Build {
+                platform,
+                invocation,
+            } => {
+                let invocation = for_platform(invocation, *platform, &platforms);
+                let (invocation, manifest) = prepared(invocation, *platform, project_root)?;
+                cargo::run_compiling(&invocation, project_root, &slice, &cancel)?;
+                let Some(target) = platform.or(TargetPlatform::host()) else {
+                    continue;
+                };
+                let artifact = match package::packager(target) {
+                    Some(package) => Some(package::run(
+                        package,
+                        target,
+                        *platform,
+                        plan.profile,
+                        &invocation.args,
+                        manifest.clone(),
+                        match platform {
+                            Some(_) => plan.packs(target),
+                            None => plan.packs_host(),
+                        },
+                        project_root,
+                        &slice,
+                        &cancel,
+                    )?),
+                    None => None,
+                };
+                made.push(Built {
+                    triple: *platform,
+                    platform: target,
+                    manifest,
+                    artifact,
+                });
             }
             Step::Run { .. } => unreachable!("handled above"),
         }
     }
     progress.slice((0, 100)).set(100);
-    Ok(())
+    Ok(made)
+}
+
+/// Check what every platform the plan compiles for needs, and get its build
+/// settings, before the first step: something missing stops the build here,
+/// saying what, not in the middle of a compiler's output.
+fn check_platforms(
+    plan: &Plan,
+    project_root: &std::path::Path,
+    step_title: &Mutex<String>,
+) -> Result<Vec<(TargetPlatform, BuildSettings)>, StepError> {
+    let mut checked: Vec<(TargetPlatform, BuildSettings)> = Vec::new();
+    for step in &plan.steps {
+        let (Step::Check {
+            platform: Some(platform),
+            ..
+        }
+        | Step::Build {
+            platform: Some(platform),
+            ..
+        }) = step
+        else {
+            continue;
+        };
+        if checked.iter().any(|(done, _)| done == platform) {
+            continue;
+        }
+        *step_title.lock() = t!(
+            "Build.Step.Requirements",
+            platform = crate::text::platform_label(*platform)
+        )
+        .to_string();
+        let context = TargetContext {
+            platform: *platform,
+            project_root,
+        };
+        let settings = pulsar_platforms::preflight(&context).map_err(StepError::Failed)?;
+        checked.push((*platform, settings));
+    }
+    Ok(checked)
+}
+
+/// `invocation` with the environment its platform asked for.
+fn for_platform(
+    invocation: &plan::Invocation,
+    platform: Option<TargetPlatform>,
+    settings: &[(TargetPlatform, BuildSettings)],
+) -> plan::Invocation {
+    let mut invocation = invocation.clone();
+    if let Some((_, found)) = settings.iter().find(|(p, _)| Some(*p) == platform) {
+        invocation.envs.extend(found.env.iter().cloned());
+    }
+    invocation
+}
+
+/// `invocation` building what `platform` prepared for the project, when it
+/// prepares something, with the manifest it made.
+fn prepared(
+    mut invocation: plan::Invocation,
+    platform: Option<TargetPlatform>,
+    project_root: &std::path::Path,
+) -> Result<(plan::Invocation, Option<PathBuf>), StepError> {
+    // A build for this machine is the host platform's.
+    let Some((platform, prepare)) = platform
+        .or(TargetPlatform::host())
+        .and_then(|p| Some((p, pulsar_platforms::support_for(p)?.prepare?)))
+    else {
+        return Ok((invocation, None));
+    };
+    let preparation = prepare(&TargetContext {
+        platform,
+        project_root,
+    })
+    .map_err(StepError::Failed)?;
+    // Before what the configuration gives the program (`-- ...`).
+    let at = invocation
+        .args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(invocation.args.len());
+    invocation.args.splice(at..at, preparation.cargo_args());
+    Ok((invocation, Some(preparation.manifest)))
 }
 
 #[cfg(test)]

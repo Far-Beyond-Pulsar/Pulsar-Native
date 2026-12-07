@@ -28,8 +28,8 @@ use std::sync::Arc;
 use engine_fs::virtual_fs;
 use parking_lot::RwLock;
 
-use crate::pak::{installed_content_key, PakSet, TOC_FILE_NAME};
-use crate::settings::{ProjectSettings, PROJECT_SETTINGS_FILE};
+use crate::pak::{PakSet, TOC_FILE_NAME, installed_content_key};
+use crate::settings::{PROJECT_SETTINGS_FILE, ProjectSettings};
 
 /// The content directory next to a packaged game's executable.
 pub const CONTENT_DIR_NAME: &str = "Content";
@@ -285,7 +285,18 @@ impl ContentRoot {
                     .strip_prefix(crate::ENGINE_SETTINGS_DIR)
                     .is_some_and(|rest| rest.starts_with('/'))
         };
-        for path in pak.entries().keys().filter(|p| wanted(p)) {
+        let entries = pak.entries();
+        let files: Vec<_> = entries.iter().filter(|(path, _)| wanted(path)).collect();
+        let total: u64 = files.iter().map(|(_, entry)| entry.len).sum();
+        // This can take minutes, with nothing else happening: say so.
+        tracing::info!(
+            files = files.len(),
+            mib = total >> 20,
+            dir = %dir.display(),
+            "Unpacking pak assets"
+        );
+        let (mut written, mut reported) = (0u64, 0);
+        for (path, entry) in files {
             let out = dir.join(path);
             if let Some(parent) = out.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -295,11 +306,44 @@ impl ContentRoot {
             std::fs::write(&tmp, pak.read(path).map_err(io::Error::from)?)?;
             std::fs::rename(&tmp, &out)?;
             unpacked += 1;
+            written += entry.len;
+            let tenth = written * 10 / total.max(1);
+            if tenth > reported {
+                reported = tenth;
+                tracing::info!("Unpacking pak assets: {}0%", tenth);
+            }
         }
         std::fs::create_dir_all(&dir)?;
         std::fs::write(&complete, b"")?;
         tracing::info!(dir = %dir.display(), files = unpacked, "Unpacked pak assets for file-based loaders");
         Ok(dir)
+    }
+
+    /// Delete what other content unpacked into `base`, so that an updated game
+    /// does not keep a copy of its assets for every build it has run. Only for
+    /// a cache that is one game's alone: a shared one holds other games'.
+    // std::fs allowed: the same real cache directory `asset_root_in` writes
+    #[allow(clippy::disallowed_methods)]
+    pub fn remove_other_assets(&self, base: &Path) -> io::Result<()> {
+        let current = self.pak().map(|pak| format!("{:032x}", pak.content_id()));
+        let entries = match std::fs::read_dir(base) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_name().to_str() == current.as_deref() {
+                continue;
+            }
+            tracing::info!(dir = %entry.path().display(), "Removing assets unpacked from earlier content");
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -342,7 +386,7 @@ pub fn set_current(root: Option<ContentRoot>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pak::{install_content_key, write_pak_set, ContentKey, PackSettings};
+    use crate::pak::{ContentKey, PackSettings, install_content_key, write_pak_set};
 
     /// Pack `files` into `dir` under the key these tests install.
     fn pack(dir: &Path, files: &[(&str, &[u8])]) {
@@ -404,6 +448,22 @@ mod tests {
             project
         );
         assert!(ContentRoot::discover_from(&lost, None).is_err());
+    }
+
+    #[test]
+    fn assets_unpacked_from_earlier_content_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = tmp.path().join(CONTENT_DIR_NAME);
+        pack(&content, &[("assets/meshes/a.mesh", b"mesh")]);
+        let root = ContentRoot::packaged(&content).unwrap();
+        let cache = tmp.path().join("cache");
+        root.remove_other_assets(&cache).unwrap();
+        let current = root.asset_root_in(&cache).unwrap();
+        std::fs::create_dir_all(cache.join("earlier/assets")).unwrap();
+
+        root.remove_other_assets(&cache).unwrap();
+        assert!(current.join("assets/meshes/a.mesh").is_file());
+        assert!(!cache.join("earlier").exists());
     }
 
     #[test]

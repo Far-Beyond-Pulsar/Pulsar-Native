@@ -1,0 +1,29 @@
+[package]
+name = "pulsar_platforms"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Target platforms, build configurations and the resource store.
+engine_state = { workspace = true }
+# The registration every platform plugin makes.
+pulsar_plugins = { workspace = true }
+serde_json = { workspace = true }
+# The entry package: the project's files, its content key, its manifest and the
+# setting saying where entry files go.
+engine_fs = { workspace = true }
+pulsar_content = { workspace = true }
+pulsar_settings = { workspace = true }
+toml = { workspace = true }
+# Bounded, non-blocking runs of the platform tools.
+smol = { workspace = true }
+# What a game running here uses.
+sysinfo = "0.39"
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

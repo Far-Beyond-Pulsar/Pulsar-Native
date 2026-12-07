@@ -9,136 +9,129 @@
 </p>
 
 <div align="center">
-  <h1>
-    <a href="https://pulsarnative.com/">
-      Pulsar Engine
-    </a>
-  </h1>
+  <h1><a href="https://pulsarnative.com/">Pulsar Engine</a></h1>
 </div>
 
 <p align="center">
   <strong>A next‑generation, experimental game engine focused on scalability, modularity, and modern systems design.</strong>
 </p>
-<img width="3384" height="1283" alt="image" src="https://github.com/user-attachments/assets/abf89535-0b8e-42d7-a405-73500797a902" />
 
-New to the code? Start with [ARCHITECTURE.md](ARCHITECTURE.md): the layers, the plugin model, startup, scene data and one traced editor action.
-
----
-
-## ⚡ Beyond the Standard
-
-Pulsar Engine is built by developers who believe core engine tech should be more than just a collection of legacy features. We are rebuilding the foundation of world simulation with clarity and intent.
-
-*   **Scalable World Simulation:** Advanced spatial partitioning for high-fidelity environments.
-*   **Rust-First Tooling:** Leveraging modern memory safety and performance from the ground up.
-*   **Explicit Architecture:** Modular design that favors maintainability over short-term hacks.
-*   **In-Editor Stability:** prioritizing a reliable workspace for creators as a first-class citizen.
+<p align="center">
+  <img width="800" alt="Pulsar Screenshot" src="https://github.com/user-attachments/assets/abf89535-0b8e-42d7-a405-73500797a902" />
+</p>
 
 ---
 
-## ⚠️ Project Status
+## Table of Contents
 
-> [!IMPORTANT]  
-> **Pulsar is in early-stage development.** You likely cannot build a full production game yet. The codebase is experimental, subject to heavy architectural shifts, and open to community contributions.
-
-**Current Roadmap:** [View Projects & Milestones](https://github.com/orgs/Far-Beyond-Pulsar/projects/1)
-
----
-
-## 🤝 Join the Movement
-
-Development happens in the open. Whether you're a systems engineer or a technical artist, your input helps shape the engine.
-
-*   💬 **[Discord](https://discord.gg/5eAKDC53SX):** Real-time dev updates and brainstorming.
-*   🧠 **[GitHub Discussions](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/discussions):** Long-form design proposals.
-*   ⭐ **Support:** Star, Watch, or Fork the repository to boost visibility.
+- [Why Pulsar?](#why-pulsar)
+- [Project Status](#project-status)
+- [Get Involved](#get-involved)
+- [Installation](#installation)
+  - [Pre‑built Binaries](#pre-built-binaries)
+  - [Build from Source](#build-from-source)
+- [Running the Engine](#running-the-engine)
+- [Related Projects](#related-projects)
+- [License & Credits](#license--credits)
 
 ---
 
-## Instalaltion
+## Why Pulsar?
 
-- Download the appropriate binary for your machine from the `Releases` page.
-- Ensure you have the rust language installed [How to install](https://rust-lang.org/tools/install/)
-- Run the engine binary
+Pulsar is built for developers who want a clean, **Rust‑first** foundation that scales:
 
-## Source Build
+- **Scalable World Simulation** – Advanced spatial partitioning and data‑driven pipelines.
+- **Explicit Architecture** – Layered design that favors long‑term maintainability.
+- **In‑Editor Stability** – The editor is the runtime; workspaces stay responsive.
+- **Modular Plugin Model** – Drop‑in subsystems without recompiling the core.
 
-The Pulsar-Native repo consists of many crates and git sub modules leading to a multi-step setup to build from source.
+---
 
-### Clone the repo
+## Project Status
 
-Cloning out repo gives you a full copy of the entire project hsitory locally right on your machine
+> **⚠️ Early‑stage development** – The engine is experimental and subject to breaking changes. It is not yet ready for production games, but it is a fertile ground for contributions.
 
-```bash
-git clone https://github.com/Far-Beyond-Pulsar/Pulsar-Native
-```
+Current roadmap: [Projects & Milestones](https://github.com/orgs/Far-Beyond-Pulsar/projects/1)
 
-### Pull the Submodules
+---
 
-Sub modules allow us to store code in other GitHub repos and reference them in the main repo helping to reduce repo bloat and enforce separation
+## Get Involved
 
-```bash
-git submodule update --init
-```
+- **Discord:** <https://discord.gg/5eAKDC53SX>
+- **GitHub Discussions:** <https://github.com/Far-Beyond-Pulsar/Pulsar-Native/discussions>
+- **Star / Fork / Watch** the repo to help visibility.
 
-### Install Deps (Linux)
+---
 
-On linux you may need to install some packages to allow the build to complete properly; here are the ones we needed on Ubuntu Desktop:
+## Installation
 
-```bash
-sudo apt update
+### Pre‑built Binaries
 
-sudo apt install -y \
-  gcc g++ clang libfontconfig-dev libwayland-dev \
-  libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
-  libssl-dev libzstd-dev \
-  vulkan-validationlayers libvulkan1
-```
+Download the latest release for your platform from the [Releases](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/releases) page.
 
-### Build via Cargo
+### Build from Source
 
-```bash
-cargo build --release
-```
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/Far-Beyond-Pulsar/Pulsar-Native
+   cd Pulsar-Native
+   ```
+2. **Initialize submodules**
+   ```bash
+   git submodule update --init --recursive
+   ```
+3. **Install system dependencies (Linux only)**
+   ```bash
+   sudo apt update && sudo apt install -y \
+     gcc g++ clang libfontconfig-dev libwayland-dev \
+     libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev \
+     libssl-dev libzstd-dev vulkan-validationlayers libvulkan1
+   ```
+4. **Build**
+   ```bash
+   cargo build --release
+   ```
 
-### Open an example
+---
 
-The voxel worlds are ready-made projects in `assets/examples`: `voxel_planet`
-(Earth with woods, meadow, clouds and haze), `voxel_moon`, `voxel_desert` and
-`voxel_blocks` (flat grassland to build on).
+## Running the Engine
 
 ```bash
 cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_planet
 ```
 
-With [just](https://github.com/casey/just): `just example voxel_planet`.
+Or, using `just` (requires [just](https://github.com/casey/just)):
 
-### Start a voxel world in your own project
+```bash
+just example voxel_planet
+```
 
-Open any level, choose **Terrain** in the tool mode menu, and in the
-**World** tab click one of the **Create Voxel Terrain** presets: Earth-like
-planet, Moon, Desert planet or Flat block world. One click adds the same
-world as the matching example: the terrain with its layers and features,
-the sky and clouds, the sun, the haze, the grass and wind, the look, and
-the camera over the ground (Ctrl+Z undoes it). Then fly with the right
-mouse button and WASD, sculpt with **Sculpt with Voxel Sculpt**, and tweak
-the terrain's layers, features and air in the Properties panel.
+The engine ships with several voxel‑world examples (`voxel_planet`, `voxel_moon`, `voxel_desert`, `voxel_blocks`). Open any level, select **Terrain** in the tool menu, and use the **Create Voxel Terrain** presets to drop a ready‑made world into your scene.
 
-## 🛰️ Related Ecosystems
+---
 
-### **Helio Renderer**
-Pulsar's rendering is powered by **Helio**, a modular GPU-driven renderer designed for scalable real-time graphics.
+## Related Projects
+
+### Helio Renderer
+Pulsar’s rendering pipeline is powered by **Helio**, a modular GPU renderer.
 
 <a href="https://github.com/Far-Beyond-Pulsar/Helio">
   <img src="https://github.com/user-attachments/assets/e36bfc3b-f5e8-437e-a50a-967ee254a0eb" alt="Helio Renderer" width="64" />
 </a>
 
-### **Horizon Game Server**
-If you are interested in massive multiplayer scaling, check out **Horizon**, developed by many of the same contributors.
+### Horizon Game Server
+For massive‑multiplayer back‑ends, see **Horizon**.
 
 <a href="https://github.com/Far-Beyond-Dev/Horizon">
   <img src="https://github.com/user-attachments/assets/54a8e1a6-32ce-42fb-853f-04e38a52ae00" alt="Horizon Game Server" width="400" />
 </a>
+
+## Trademarks
+
+Platform names and logos identify the targets Pulsar builds for. All trademarks belong to their
+owners; no endorsement or affiliation is implied. The Android robot is reproduced or modified from
+work created and shared by Google and used according to terms described in the Creative Commons 3.0
+Attribution License.
 
 ---
 

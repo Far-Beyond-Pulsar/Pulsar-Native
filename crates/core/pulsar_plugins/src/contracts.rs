@@ -23,7 +23,7 @@
 //! (`plugins/installed/tests/contracts.rs`); a runtime kind is reached by
 //! name and needs no crate edge.
 //!
-//! How others do it: Unreal's `.uplugin` `Plugins` list and Unity's package
+//! How others do it: another engine's plugin descriptor `Plugins` list and Unity's package
 //! manifest name the plugin (package) depended on, with a version range, so
 //! replacing a provider means editing every consumer; OSGi's
 //! `Import-Package`/`Export-Package` name what is shared, and the resolver

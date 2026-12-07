@@ -9,7 +9,7 @@
 
 use engine_state::build_config::{BuildConfigurations, build_configurations};
 use engine_state::playback::{PlayPhase, PlaybackState};
-use gpui::{App, Corner, Entity, IntoElement, ParentElement as _, Styled as _};
+use gpui::{Corner, Entity, IntoElement, ParentElement as _, Styled as _};
 use pulsar_events::{PlaybackCommand, publish_playback_command};
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
@@ -22,7 +22,7 @@ use crate::runner::{cancel_build, run_configuration};
 /// Longest name shown on the button before it is cut with an ellipsis.
 const MAX_LABEL: usize = 22;
 
-fn shorten(name: &str) -> String {
+pub(crate) fn shorten(name: &str) -> String {
     if name.chars().count() <= MAX_LABEL {
         return name.to_owned();
     }
@@ -35,7 +35,6 @@ pub fn play_button(
     state: &PlaybackState,
     configs: &BuildConfigurations,
     picker: &Entity<BuildPicker>,
-    _cx: &mut App,
 ) -> impl IntoElement {
     // Building: the only sensible action is to cancel.
     if state.build_running {

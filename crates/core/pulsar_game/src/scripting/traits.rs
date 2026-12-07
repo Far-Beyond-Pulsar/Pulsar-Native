@@ -30,7 +30,7 @@
 //! a default body is optional and reacts to nothing when no node is placed.
 //! Native implementers are checked when the index loads (its problems).
 //!
-//! Unreal works the same way: one interface call (`Execute_<Method>`)
+//! another engine works the same way: one interface call (`Execute_<Method>`)
 //! dispatches to a C++ or a Blueprint implementation, and the interfaces live
 //! on the generated class, so a cooked game needs no graph.
 

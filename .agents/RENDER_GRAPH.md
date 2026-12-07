@@ -52,6 +52,22 @@ state, and a node errors by name when what it needs has not been built
   **SceneDB buffers** (`scenedb.<key>`, titled `SceneDB::GPU::<key>`) are one node
   per buffer. A pass that consumes one has an input for it.
 
+## Editor-only nodes
+
+A node that draws what only an editor shows is registered `.editor_only()`
+(`NodeDescriptor::editor_only`): the VR editor's overlay (`vr_overlay`), the selection
+outline, the editor grid (`debug_draw_scene`) and the portal openings checkerboard. Every
+node of an editor-only draw phase (`Phase::editor_only`: the selection mask) is one too, so
+a plugin's drawer there needs no mark of its own.
+
+The editor's graphs and the shipped files keep these nodes. **A packaged game's graphs do
+not**: the packager passes every `.rendergraph` it ships (plugin snapshot, selected
+pipelines, cooked assets) through `pipelines::pipeline_for_game`
+(`helio_graph_asset::without_editor_only`), which removes them, joins the flow chain over
+each, and rewires what read something they wrote to what they read or to the last earlier
+writer. A graph it changes ships with its sections expanded. So a game need not register an
+editor's node, and does not pay for the passes it would not see.
+
 ## Plugin nodes
 
 A plugin's pass is a node of its feature, not a registry call of its own. The

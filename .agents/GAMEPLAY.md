@@ -15,25 +15,207 @@ log = the build's output, shown live in the Build Dashboard):
 
 1. **Regenerate core project files** (`engine_backend::services::ensure_core_bootstrap`): the game
    crate's `Cargo.toml` (the enabled plugins' root crates, `pulsar_game`, the baked `[patch]` table), `src/`
-   glue, `scripts/`. It also aligns the game's `Cargo.lock` with the engine's git pins (below).
+   glue, `scripts/`. The project is a library with no program of its own: a `src/main.rs` the engine
+   generated before is removed. It also aligns the game's `Cargo.lock` with the engine's git pins (below).
 2. **Pack content** (`pulsar_package::pack_content`, through the `pulsar_content::ContentPacker`
    registration): compile every class with each language plugin (`ScriptLanguage::compile_project`),
    verify and link every module against the engine's natives and the project's declared events, cook
    levels and classes, snapshot the plugins' folders (`plugins/<Name>/`, the Gameplay plugin's
    `PlayerCharacter.class`), and write the pak set to `<target dir>/<profile>/Content/` next to where
    the game binary will be.
-3. **Build** `cargo build` of the game crate (`CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured:
-   the output folder is Cargo's own answer).
-4. **Run**: `cargo run` per multiplayer instance (`launch_and_monitor`), a `Game: Run` editor task. Every
-   line the game writes on stdout and stderr is a line of that task's log (and so of the live log, the
-   Build Dashboard and the MCP log tools); stderr's tail is kept for a crash report
-   (`.pulsar/crash-reports/`). The Stop button and `build_stop` kill the game's whole process tree.
+3. **Build** `cargo build` of the package the target platform made around the project ("Entry points"
+   below; `CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured: the output folder is Cargo's own
+   answer).
+4. **Run**: the platform plugin starts the game, watches it and collects what it says, wherever it
+   runs; the engine starts no game itself. `ship` is given a `LaunchRequest` (arguments, variables,
+   copies, a `GameOutput` sink) and answers `ShipOutcome::Running` with a `RunningGame`, a future that
+   passes lines on until the game ends; dropping it stops the game (the Stop button, `build_stop`).
+   `ui_build` (`runner/game.rs`) writes those lines into the **build task's log**, after the build's own
+   output and a "Running the game on <device> now" line, so the Build Dashboard shows one log. A
+   failure keeps its last error output as a crash report (`.pulsar/crash-reports/`).
+   - This machine (`pulsar_platforms::ship_here`: Windows, Linux, macOS): the program with its
+     libraries' folders on the library path, once per multiplayer instance, stdout and stderr piped.
+   - Android and Quest (`platform_android_api`): install and start with `adb`, then follow `adb
+     logcat` (main, system, crash and events buffers) from before the install: every line logged
+     under the app's user (the game's, Android's, the graphics driver's), every other line naming
+     the app, its user or its process (install, start, windows, end), and a native crash's report. The game's standard output and error are among those lines, under
+     `RustStdoutStderr` (the native activity's glue forwards them).
+     The game writes how it ended (`pulsar_content::device_log`); a crash or a vanished process is
+     found too. When the watch ends the app is force-stopped. The run step's arguments are not passed.
+     **Adreno shader rule:** on the Galaxy S25 (Adreno 830) a pipeline whose shader hands a large
+     struct to a function **by value** can fail with `VK_ERROR_UNKNOWN` ("Failed to link shaders"),
+     every time or only sometimes, and the device is lost. `Camera` and `SkyFrame` did; pass the
+     fields the function reads (`helio_view_clipped`, `gbuffer_motion`, `cloud_layer_params`,
+     `sky_has_clouds` do). The SPIR-V is valid: only the device shows it.
+   - iOS: `simctl launch --console-pty` / `devicectl ... --console` (never run).
+   `cargo run` in a project folder does not start the game.
 
 Failures are not silent: a failed step shows the failure dialog (one card per compiler error) and is a
 **finding** in the Problems panel (`ui_build/src/findings.rs`: sources `Build` and `Game`, replaced by
 the next build or run): a failed build, a game that could not start, a game that crashed. The task log
 keeps a multi-line error as one row per line (`editor_task_queue::TaskLog::push`), so the dashboard shows
 all of it.
+
+### Entry points
+
+A project holds no `main`. Before every check or build the target platform's `prepare` makes a package
+in `<target dir>/pulsar/entry/<platform>/` (`pulsar_platforms::entry`) that Cargo is given with
+`--manifest-path` and the project's `--target-dir`: the project's dependencies, patches, profiles,
+features and lockfile (paths made absolute, dev dependencies and the project's own targets left out),
+and a minimal `pmain.rs`. `pmain.rs` compiles in the generated `src/engine_main.rs`, `src/plugins.rs` and
+`src/classes/` and holds the content key. Desktop, web and iOS platforms make a program
+(`<package>_game`); Android and Quest a `cdylib` with `android_main`. The project's own `lib.rs` and
+`main.rs` are not part of the game: gameplay code belongs in script crates and plugins. Dependencies
+inherited from a workspace are refused.
+
+`pmain.rs` is hidden in that folder by default. The project setting "Entry Files" (project settings,
+Build) writes it to `platforms/<platform>/pmain.rs` instead; removing its generated marker keeps the
+user's edits. `pulsar_package`'s command line builds the game through the same `prepare`, so it needs a
+platform plugin for its target.
+
+The shared APIs load their implementations at run time (`scenedb_impl`, `profiling_impl`:
+`entry::IMPLEMENTATION_LIBRARIES`), and nothing links them. `prepare` therefore adds them to the made
+manifest, from where each API comes and with the API's features, and `Preparation::cargo_args` names
+them with `--package` beside the game. Every package carries them.
+
+### Target platforms and devices
+
+The engine knows no platform's tools. A platform is a plugin that makes one `PlatformSupport`
+registration (`crates/core/pulsar_platforms`): which targets it handles, the requirements a build of
+them has, the settings Cargo needs, and, optionally, how to package a finished build, find devices and
+put the package on one.
+Shipped, one plugin each (`plugins/vendor/platform_*`): Windows, macOS, iOS, Linux, Android, Meta
+Quest and Web. A target no plugin handles (BSD, Solaris, Redox, Fuchsia, consoles) builds with plain
+Cargo and is not checked; consoles cannot be built at all, their SDKs being under non-disclosure.
+Code two platforms share is in a plugin's `api` crate: `platform_android_api` (Android, Meta Quest),
+`platform_macos_api` (macOS, iOS).
+
+**Requirements.** Before the first step of a build, every platform the plan compiles for is checked
+(`pulsar_platforms::preflight`); something missing stops the build there, naming it and how to get it.
+The configurator lists the same checks under the selected platforms. Nothing is downloaded or
+installed and no licence is accepted on the user's behalf.
+
+| Platform | Checked | Build settings |
+|---|---|---|
+| Windows | the Rust target; Visual Studio C++ tools and the Windows SDK (MSVC), or MinGW-w64 (GNU) | none |
+| Android, Meta Quest | the Rust target; the SDK; an NDK with the target's compiler at API level 26; `cargo-apk`; a JDK (`JAVA_HOME`, else Android Studio's) | exactly the compilers and compiler flags `cargo-apk` gives its own Cargo run (below), `CARGO_TARGET_DIR`, `ANDROID_NDK_HOME`/`ROOT`, `ANDROID_HOME`, `JAVA_HOME`, the NDK's tools first on `PATH` |
+| macOS, iOS | a Mac, the Xcode SDK, the Rust target | none |
+| Linux | the Rust target; on Linux, `cc` and `pkg-config`; elsewhere a cross linker, reported but not required | linker flags: search the program's own folder (`$ORIGIN`), the engine's `--allow-multiple-definition`, `lld` on arm64 |
+| Web | the Rust target; "Web runtime", always missing | none |
+
+The Rust target is asked of the toolchain the *project* builds with (`rustup`, run in its folder),
+which need not be the engine's.
+
+**Devices.** Beside the Build button the toolbar has a target-device control (`ui_build::device`),
+"This device" by default. Each platform plugin looks for its own devices (`adb`, from which the Quest plugin
+takes the headsets; `xcrun` on a Mac, elsewhere Apple devices on USB, listed but greyed because iOS
+builds ship from a Mac), and each answer joins the list as it arrives. A device two plugins report
+under one id is listed once. It rescans when the list is opened. A device is greyed, with the
+reason, unless the selected configuration's platform checkboxes include a platform it runs (a
+configuration with none checked means this machine). A run of a configuration this machine
+cannot run goes to the connected device that can, without choosing it, when there is just one; with
+several the user is asked to choose. With another device chosen, a successful build is
+followed by a `Shipping to <device>` task: the platform plugin installs it, and starts it when the
+configuration has a run step.
+
+**Packaging.** What a device installs is the platform's business. After each successful Cargo build of
+a target, `ui_build` calls the platform's `package` (when it has one) with a `PackageRequest`: the build
+folder, the game package as Cargo describes it, the profile and Cargo arguments, the packed content
+(when the build packed it) and an output folder (`<target dir>/<triple>/<profile>/package/`). It returns
+the artifact, which `ship` is given, or the error the build fails with. `ui_build` knows no format.
+
+**Desktop packages** (`pulsar_platforms::folder`, Windows and Linux): a folder
+`package/<game>/` with the program, the shared libraries it names (followed from the program and the
+implementations through the build folder, `deps/` and the toolchain's libraries) and `Content/` (hard
+linked where the disk can). A Run starts that program (`ship_here`). `pulsar_package`'s command line
+copies the libraries beside the program for this machine's target only. A Windows MSVC package also
+carries Visual Studio's redistributable C++ runtime; the project settings `project.windows` say whether
+release builds open a console window (not by default; the entry's `windows_subsystem`) and name a
+certificate thumbprint and timestamp server that `signtool` signs the package's own files with.
+
+**Apple packages** (`platform_macos_api::bundle`): `<game>.app` with an `Info.plist`, the libraries
+found beside the program (`@loader_path`) and the content. macOS apps keep program and libraries in
+`Contents/MacOS` and content in `Contents/Resources` (the macOS entry sets `PULSAR_CONTENT_DIR` to
+it), and are signed ad hoc, for this machine, unless the project settings `project.macos` name a
+signing identity (hardened runtime, secure timestamp; optional entitlements) and a `notarytool`
+keychain profile (submitted, waited for, stapled). iOS apps are flat; a simulator's is signed ad hoc, a device's needs the project settings
+`project.ios` (bundle id, signing identity, provisioning profile).
+
+**Android app settings** (`project.android`) include the app icon (a PNG, packaged as
+`mipmap-xxxhdpi/ic_launcher`) and the target SDK (unset: the manifest's, else `cargo-apk`'s 30).
+A game whose process vanishes without saying it ended is looked up in `dumpsys activity exit-info`
+(Android 11+), so that a kill for memory is reported as one.
+
+**Measurements of a running game.** `LaunchRequest::metrics` takes `GameSample`s (the game's memory,
+resident and swapped, and processor use; the device's), every field optional. `ship_here` samples the
+copies it started (sysinfo); the Android plugins read `/proc` over `adb`; the iOS plugin reports
+none. Once the game of a build runs, the Build Dashboard's resource charts show these in place of the
+build's, and a chart nothing is reported for says so. Graphics memory is not in them.
+
+**Web** cannot be built: the runtime loads shared libraries (the API dylibs and their
+implementations), reads content from disk, links SQLite and native code, and runs its own threads. The
+platform reports a missing "Web runtime", so a build stops before Cargo.
+
+**Running on a device** is the platform's too (`ship`, step 4 above). Installing and starting are
+part of the build: the build dashboard stays running until the device has the game, and a failure is a
+failed build, with the failure dialog and a finding.
+
+An Android game is set up (`engine_main::setup`) only once its content is unpacked, and ends by
+returning from `android_main`: ending the process made Android start a failed game again, endlessly.
+
+**Android packages** (`platform_android_api::apk`, shared by Android and Meta Quest) are made with
+`cargo-apk`, which wraps the game's library in a `NativeActivity` app:
+
+- A project needs nothing Android-specific in it: the entry package ("Entry points" above) is built as
+  a library.
+- `cargo-apk` reads only `[package.metadata.android]` and runs Cargo itself. Packaging adds what it
+  needs to the made manifest (never the project's). The build step uses the same compilers,
+  `CARGO_ENCODED_RUSTFLAGS` and target directory (`sdk::build_settings`), so the second run compiles
+  nothing. The first build after an NDK or settings change compiles the whole game.
+- The shared libraries the game loads (`libscenedb_api.so`, `libreflection_dylib.so`,
+  `libprofiling_api.so`, `libstd-<hash>.so`) stay shared. `cargo-apk` does not look in the Rust
+  toolchain, so the standard library is handed to it, and the finished APK is checked for every library
+  the game needs and every content file.
+- Project settings (`project.android`, Project Settings, Plugins, Android): where content goes
+  (automatic, inside the APK, beside it; automatic puts it inside up to 2048 MiB), the package id, the
+  app's name, the orientation. What a manifest's `[package.metadata.android]` already says is kept
+  except where a setting says otherwise.
+- Signing: Debug and Release builds use the Android debug key (`~/.android/debug.keystore`, made if
+  missing); `CARGO_APK_RELEASE_KEYSTORE` and `CARGO_APK_RELEASE_KEYSTORE_PASSWORD` replace it. A
+  Shipping build requires them.
+
+**Content on Android.** Inside the APK it is assets with an index (`pulsar_content::bundle`); the game
+unpacks it into its own storage the first time it starts, on a thread of its own while the event loop
+runs (`pulsar_game::android`), and again after an install with other content. Its assets are unpacked
+once more for the file-based loaders (`ContentRoot::asset_root`; what earlier content unpacked is
+removed first, `remove_other_assets`), so content takes its space up to
+three times on the device (the compressed APK included). Beside the APK, installing from the editor
+pushes `Content/` to `/sdcard/Android/data/<id>/files/Content` (changed files only) and opens it to
+the game (`chmod -R a+rX`: a folder the shell makes is closed to the app, which then finds no content
+in it; seen after a fresh install), and the APK alone does not run. An APK holds at most about 4 GB.
+
+**Linking.** A game compiles and links for `aarch64-linux-android` (NDK 28). It needs winit's
+`android-native-activity` (`pulsar_game`), SQLite exported by the profiling library
+(`profiling_api/build.rs`, as on Linux) and LLVM's C++ runtime for `meshopt` (`helio-vg-build`'s build
+script; the NDK's `libstdc++` is a stub).
+
+**Background** (Android, iOS): on `suspended` the window drops its surface and the tick loop stops
+simulating (`GameControl::in_background`); on return it makes a new surface on the same device and
+the time away is not game time. Nothing tells gameplay or audio, so sounds already playing go on.
+
+**Missing:** an APK from this packaging has not yet been installed or started on a device. There are
+no touch controls. The Quest package is the flat Android app: no VR manifest, and `pulsar_game` has no
+OpenXR path (the editor's VR runtime depends on the editor's renderer and a desktop device). Desktop
+folders and Apple apps have not been made or run since they were written, and the Apple paths have
+never run on a Mac. The list of targets itself is still
+`engine_state::build_config::TargetPlatform`, not something plugins add to.
+
+**Logos.** Each platform plugin's icon (`icon.svg`) shows the platform's logo to identify the target
+it builds for. They are drawn in-tree, not the owners' artwork, except Meta's, which is the
+Simple Icons 16.38.0 tracing (CC0 artwork). The Android robot is reproduced or
+modified from work created and shared by Google and used according to terms described in the Creative
+Commons 3.0 Attribution License. The other marks belong to their owners and are used without a
+licence from them; nothing implies their endorsement.
 
 ### What was broken (found by running it)
 

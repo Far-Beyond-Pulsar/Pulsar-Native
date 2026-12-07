@@ -4,7 +4,7 @@
 //! A viewport that draws at the display's rate whatever is happening spends
 //! the GPU on frames nobody looks at (a level viewport at 146 Hz held about 70
 //! percent of the GPU while the editor sat in the background). The policy
-//! below is what Unreal's "use less CPU when in background" and Unity's
+//! below is what another engine's "use less CPU when in background" and Unity's
 //! on-demand editor repaint do, decided once for every runtime the service
 //! draws instead of per viewport:
 //!
@@ -96,6 +96,11 @@ pub struct PacingPolicy {
     /// Frames a second when only content that moves on its own changes. 0
     /// keeps the output's pace (the viewport free-runs).
     pub ambient_fps: f32,
+    /// Seconds a tab (a [`UpdateMode::WhenVisible`](super::UpdateMode)
+    /// runtime) may stay hidden before its renderer's GPU resources are freed;
+    /// they are built again when it is shown. 0 never frees them, and then a
+    /// hidden tab still builds at once.
+    pub hidden_release_secs: f32,
 }
 
 impl Default for PacingPolicy {
@@ -103,8 +108,23 @@ impl Default for PacingPolicy {
         Self {
             unfocused_fps: 8.0,
             ambient_fps: 15.0,
+            hidden_release_secs: 0.0,
         }
     }
+}
+
+/// What the scheduler does with a [`UpdateMode::WhenVisible`](super::UpdateMode)
+/// runtime before its build and frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HiddenStep {
+    /// Shown, or the policy keeps hidden tabs built: the normal path.
+    Normal,
+    /// Hidden and built: free its GPU resources now.
+    Release,
+    /// Hidden and built: free them at this instant if still hidden.
+    ReleaseAt(Instant),
+    /// Hidden and holding no GPU resources: build nothing until it is shown.
+    Skip,
 }
 
 /// How often a viewport polls for a change while it has nothing to draw.
@@ -147,6 +167,35 @@ impl PacingPolicy {
         }
     }
 
+    /// What to do with a runtime that is (not) shown, given when it was
+    /// first seen hidden (`hidden_since` is kept by the caller; cleared once
+    /// shown) and whether its renderer holds GPU resources.
+    pub(super) fn hidden_step(
+        &self,
+        visible: bool,
+        built: bool,
+        hidden_since: &mut Option<Instant>,
+        now: Instant,
+    ) -> HiddenStep {
+        if visible {
+            *hidden_since = None;
+            return HiddenStep::Normal;
+        }
+        if self.hidden_release_secs <= 0.0 {
+            return HiddenStep::Normal;
+        }
+        if !built {
+            return HiddenStep::Skip;
+        }
+        let since = *hidden_since.get_or_insert(now);
+        let due = since + Duration::from_secs_f32(self.hidden_release_secs);
+        if now >= due {
+            HiddenStep::Release
+        } else {
+            HiddenStep::ReleaseAt(due)
+        }
+    }
+
     /// The policy from the editor's settings.
     pub fn from_settings() -> Self {
         let config = engine_state::settings::global_config();
@@ -161,6 +210,7 @@ impl PacingPolicy {
         Self {
             unfocused_fps: read("unfocused_fps", defaults.unfocused_fps),
             ambient_fps: read("ambient_fps", defaults.ambient_fps),
+            hidden_release_secs: read("hidden_release_seconds", defaults.hidden_release_secs),
         }
     }
 }
@@ -274,6 +324,7 @@ mod tests {
         let policy = PacingPolicy {
             unfocused_fps: 60.0,
             ambient_fps: 60.0,
+            ..PacingPolicy::default()
         };
         assert_eq!(
             policy.pace(slow, BACKGROUND, FrameKind::Interactive),
@@ -282,6 +333,43 @@ mod tests {
         assert_eq!(
             policy.pace(slow, FOCUSED, FrameKind::Ambient),
             Pace::Every(slow)
+        );
+    }
+
+    #[test]
+    fn hidden_tabs_keep_their_renderer_unless_the_policy_frees_it() {
+        let now = Instant::now();
+        let mut since = None;
+        // Default: 0 seconds = never; a hidden tab builds and stays built.
+        let off = PacingPolicy::default();
+        assert_eq!(off.hidden_step(false, true, &mut since, now), HiddenStep::Normal);
+        assert_eq!(off.hidden_step(false, false, &mut since, now), HiddenStep::Normal);
+        assert_eq!(since, None);
+    }
+
+    #[test]
+    fn a_tab_hidden_past_the_limit_frees_and_stays_unbuilt_until_shown() {
+        let policy = PacingPolicy {
+            hidden_release_secs: 30.0,
+            ..PacingPolicy::default()
+        };
+        let t0 = Instant::now();
+        let mut since = None;
+        let due = t0 + Duration::from_secs(30);
+        assert_eq!(policy.hidden_step(false, true, &mut since, t0), HiddenStep::ReleaseAt(due));
+        let later = t0 + Duration::from_secs(10);
+        assert_eq!(policy.hidden_step(false, true, &mut since, later), HiddenStep::ReleaseAt(due));
+        assert_eq!(policy.hidden_step(false, true, &mut since, due), HiddenStep::Release);
+        // Freed (or never built): nothing builds while it stays hidden.
+        assert_eq!(policy.hidden_step(false, false, &mut since, due), HiddenStep::Skip);
+        // Shown: the timer resets and the normal path builds it again.
+        assert_eq!(policy.hidden_step(true, false, &mut since, due), HiddenStep::Normal);
+        assert_eq!(since, None);
+        // Hidden again: a fresh limit, not the old one.
+        let again = due + Duration::from_secs(1);
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, again),
+            HiddenStep::ReleaseAt(again + Duration::from_secs(30))
         );
     }
 

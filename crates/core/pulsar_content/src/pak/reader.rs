@@ -9,10 +9,10 @@ use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 
 use super::cipher;
-use super::format::{Codec, Toc, TocEntry, CONTAINER_HEADER_LEN};
+use super::format::{CONTAINER_HEADER_LEN, Codec, Toc, TocEntry};
 use super::{
-    container_file_name, content_hash, ContentKey, PakEntry, PakError, CONTAINER_MAGIC,
-    PAK_VERSION, TOC_FILE_NAME,
+    CONTAINER_MAGIC, ContentKey, PAK_VERSION, PakEntry, PakError, TOC_FILE_NAME,
+    container_file_name, content_hash,
 };
 
 /// An open pak set.

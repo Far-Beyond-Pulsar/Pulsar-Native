@@ -236,7 +236,16 @@ impl Frame {
     }
 }
 
+/// The open project and its settings are the process's, and the tests set both:
+/// they run one at a time, however the suite is run.
+static PROJECT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A hold on [`PROJECT`], shared by a test's harnesses.
+type Held = std::rc::Rc<std::sync::MutexGuard<'static, ()>>;
+
 struct Harness {
+    /// [`PROJECT`], until the last harness of the test goes.
+    held: Held,
     device: wgpu::Device,
     queue: wgpu::Queue,
     texture: wgpu::Texture,
@@ -244,7 +253,7 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+    fn new(held: Held, device: wgpu::Device, queue: wgpu::Queue) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vg-acceptance-target"),
             size: wgpu::Extent3d {
@@ -267,6 +276,7 @@ impl Harness {
             pitch: (-(height / distance)).atan() as f32,
         };
         Self {
+            held,
             device,
             queue,
             texture,
@@ -443,6 +453,11 @@ fn setup() -> Option<Harness> {
 }
 
 fn setup_with(rt: bool) -> Option<Harness> {
+    let held = Held::new(
+        PROJECT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .with_test_writer()
@@ -460,7 +475,7 @@ fn setup_with(rt: bool) -> Option<Harness> {
     }
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
-    Some(Harness::new(device, queue))
+    Some(Harness::new(held, device, queue))
 }
 
 #[test]
@@ -562,6 +577,7 @@ fn authored_lod_is_ignored_while_virtual_geometry_is_active() {
     };
     // `frames` resets the pose each frame, so the far view needs its own harness.
     let harness = Harness {
+        held: harness.held.clone(),
         device: harness.device.clone(),
         queue: harness.queue.clone(),
         texture: harness.texture.clone(),
@@ -745,6 +761,7 @@ fn virtual_geometry_debug_views_register_and_render() {
     // The far camera for the LOD comparison.
     let far_distance = harness.camera.position[2] * 4.0;
     let far = Harness {
+        held: harness.held.clone(),
         device: harness.device.clone(),
         queue: harness.queue.clone(),
         texture: harness.texture.clone(),
@@ -1455,7 +1472,9 @@ fn resident_bytes(state: &LevelEditorState, key: u128) -> u64 {
     let vertices = store
         .interned_var_len_pool::<helio_mesh_api::PackedVertex>(helio_mesh_api::MESH_VERTICES.key())
         .and_then(|pool| pool.resolve(id))
-        .map_or(0, |(_, count)| u64::from(count) * 40);
+        .map_or(0, |(_, count)| {
+            u64::from(count) * std::mem::size_of::<helio_mesh_api::PackedVertex>() as u64
+        });
     let indices = store
         .interned_var_len_pool::<u32>(helio_mesh_api::MESH_INDICES.key())
         .and_then(|pool| pool.resolve(id))

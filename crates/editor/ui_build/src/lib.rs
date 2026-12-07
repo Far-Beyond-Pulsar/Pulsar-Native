@@ -17,6 +17,8 @@ rust_i18n::i18n!("locales", fallback = "en");
 pub mod button;
 pub mod configurator;
 pub mod dashboard;
+pub mod device;
+pub mod devices;
 mod findings;
 mod mcp;
 pub mod picker;
@@ -25,6 +27,7 @@ mod text;
 
 pub use button::play_button;
 pub use configurator::BuildConfiguratorWindow;
+pub use device::{DevicePicker, device_button};
 pub use picker::BuildPicker;
 pub use runner::{cancel_build, run_configuration, stop_game};
 

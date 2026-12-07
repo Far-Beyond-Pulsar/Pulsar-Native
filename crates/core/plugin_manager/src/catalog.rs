@@ -36,7 +36,7 @@
 //! its counts, filters, dependencies and enabled state cannot disagree.
 //!
 //! How others do it: IntelliJ's extension area lists every extension point
-//! and each extension's plugin descriptor; Unreal's plugin browser shows
+//! and each extension's plugin descriptor; another engine's plugin browser shows
 //! descriptors only, and VS Code's extensions view reads a hand-written
 //! `contributes` manifest. Ours is IntelliJ's: contributions are read from
 //! the registrations, so the view cannot drift from what is registered.
