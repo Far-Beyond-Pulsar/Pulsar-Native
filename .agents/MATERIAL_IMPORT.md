@@ -50,8 +50,28 @@ imported surface does not stack on it.
 
 - Images read from a second UV set are read from set 0 (`MaterialInput`).
 - Normal scale and occlusion strength.
-- The transparent drawer does not run the graph: a blended material draws the
-  row's tint and base colour texture.
+- glTF `doubleSided`: no material row carries it (`FLAG_DOUBLE_SIDED` is set nowhere), so the G-buffer
+  culls the back of two-sided panes and leaves; the transparent drawer draws both sides.
+
+## Glass (specular transmission)
+
+A graph is glass when its output sets `specular_transmission` (0 to 1, glTF `KHR_materials_transmission`).
+Its other glass properties: `ior` (1.5), `thickness` (mesh units; 0 a thin wall), `attenuation_color` and
+`attenuation_distance` (`KHR_materials_volume`; none: clear), `specular_transmission_texture` (a texture
+whose red scales the share by texel). None is a shader pin: other graphs compile as they did.
+
+- The importer writes them from the glTF extensions (`gltf_extras`, the companion's `add_coverage`), with
+  `blend` and the source's own opacity (alpha 1 for opaque glass). The transmission texture is an image of
+  role `SourceImageRole::Transmission`. The volume's absorption is no longer baked into the base colour.
+- The row carries it (`helio_mats::MaterialGlass`, `FLAG_SPECULAR_TRANSMISSION`, `class_params[1..3]`,
+  the IOR in `roughness_metallic[2]`): `material_glass` in WGSL. A texel's share comes from the graph
+  (`material_graph_transmission`).
+- The transparent drawer (`helio-pass-transparent`) runs the material's own template and graph and draws
+  glass refracted, tinted and absorbed over the opaque scene (see `.agents/RENDER_GRAPH.md`, Transparency).
+- The traced scene traces glass as sheets: probe and reflection rays pass it, shadow rays and the sun are
+  tinted (`MaterialGlass::shadow_transmittance`); `transparency.opaque_shadows` makes it stop the sun.
+- Not imported: the thickness texture (the drawer measures the body's thickness from its back faces), the
+  transmission texture's UV transform and UV set.
 
 ## Thin surfaces that let light through (foliage translucency)
 

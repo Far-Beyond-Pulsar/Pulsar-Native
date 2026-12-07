@@ -143,8 +143,8 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | meshes | `helio.pass.gbuffer` | Geometry: GBuffer | opens phase GBuffer |
 | meshes | `helio.pass.forward_lit` | Geometry: Forward Lit | opens phase Forward (builds only where no G-buffer phase runs) |
 | meshes | `helio.pass.virtual_geometry` | Geometry: Virtual Geometry | phase GBuffer drawer, 30 |
-| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer; weighted blended OIT accumulation |
-| meshes | `helio.pass.transparent_composite` | Transparency: Composite | resolves accumulation/revealage into the advancing scene colour |
+| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer: the transparent meshes' back faces (depth, the glass thickness), then weighted blended OIT with coloured transmittance and refraction (radiance, transmittance, refraction targets); materials shaded with their own template and graph |
+| meshes | `helio.pass.transparent_composite` | Transparency: Composite | the opaque scene behind, refracted and blurred behind rough glass (blur levels made only while the scene has glass), times the transmittance, plus the layers' radiance, into the advancing scene colour. Settings: group `transparency` (refraction, blur levels, opaque glass sun shadows) |
 | meshes | `helio.pass.mesh_selection_select` | Selection: Selected Meshes | before phase SelectionMask (editor only) |
 | meshes | `helio.pass.mesh_selection_mask` | Selection: Mesh Mask | phase SelectionMask drawer, 0 (editor only) |
 | decals | `helio.pass.decal` | Geometry: Decals | phase GBuffer drawer, 100 |

@@ -268,6 +268,7 @@ level is **UNVERIFIED** (only `post` declares `consumes`; see surprise 5).
 | fog | lights | `helio-pass-volumetric-fog` => `helio-light-api` | light rows |
 | lens | lights | `helio-pass-flare` => `helio-light-api` | light rows |
 | lights | materials | `helio-pass-deferred-light` => `helio-mats` | material table |
+| meshes | foliage | `helio-pass-mesh-rays` => `helio-foliage-api` | foliage ground (meshes marked `foliage_ground` answer placement's ground queries by ray query) |
 | meshes | lights | `helio-asset-compat`, `helio-mesh-host`, forward-lit, gbuffer, object-batch, shadow, shadow-dirty, transparent, vg-shade => `helio-light-api` | light rows |
 | meshes | materials | asset-compat, mesh-host, passes, `meshes_component` => `helio-mats` | material table, material instance |
 | meshes | skm_editor | `meshes_component` => `skeletal_assets` | skeleton and skinning asset formats |

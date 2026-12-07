@@ -33,6 +33,10 @@ pub enum SourceImageRole {
     MetallicRoughness,
     Occlusion,
     Emissive,
+    /// How much of the light glass lets through, by texel (red channel;
+    /// glTF's `KHR_materials_transmission` texture), scaling its
+    /// specular transmission.
+    Transmission,
 }
 
 /// How a source surface maps its mesh UVs onto one of its images, as the
@@ -138,6 +142,9 @@ pub struct SourceFactors {
     pub thickness: f32,
     pub attenuation_color: [f32; 3],
     pub attenuation_distance: f32,
+    /// The surface is seen from both sides (glTF `doubleSided`): drawn
+    /// without back-face culling.
+    pub double_sided: bool,
     /// The sheen layer of a cloth (`KHR_materials_sheen`): its colour (black:
     /// none) and roughness.
     pub sheen_color: [f32; 3],

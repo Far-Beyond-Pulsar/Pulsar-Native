@@ -67,3 +67,13 @@ A watcher must not wake on what the engine writes
   32768) is enforced only when a project opens, so a session can pass it.
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
+
+## Generated files beside assets
+
+Impostor atlases (`meshes_component::impostor_store`) are written beside the `.mesh` they belong to: one file a mesh and a
+set of materials (`tree.mesh.impostor`, `tree.mesh.<variant>.impostor`). They ship with the mesh. Each is rewritten in place
+when the mesh, its materials or the bake settings change, so they never accumulate (`DoesNotAccumulate` in kind; the gate does
+not see `assets/`). One file's size is bounded by the bake settings: the 12x12 views at most `bake_max_resolution` (448)
+texels a side. With the texel-size default (`bake_texel_cm` 5.5) a 20 m tree's file is about 440 MB raw, about 2.2 times a
+fixed 256 frame. A mesh whose folder cannot be written keeps its atlas in `.pulsar/cache/impostor/` instead, capped by
+`impostor_store::CACHE` (16 GB, 1 024 files, enforced after each save).
