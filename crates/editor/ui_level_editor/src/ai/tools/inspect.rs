@@ -37,6 +37,36 @@ pub fn level_editor_set_camera(
     Ok(json!({ "position": [x, y, z], "yaw": yaw, "pitch": pitch }))
 }
 
+/// The viewport camera's pose as `level_editor_set_camera` takes it: eye
+/// position in metres, yaw and pitch in radians. The viewport answers on its
+/// next frame.
+#[tool(category = "level_editor")]
+pub fn level_editor_get_camera(ctx: &ToolContext) -> Result<Value> {
+    let state = open_scene(ctx)?;
+    let camera = query_camera(&state, std::time::Duration::from_secs(10))?;
+    Ok(json!({ "x": camera.position[0], "y": camera.position[1], "z": camera.position[2],
+               "yaw": camera.yaw, "pitch": camera.pitch }))
+}
+
+/// Leave a query for the viewport and wait for its answer. Holds the state lock
+/// only to leave the query, never while waiting.
+pub(crate) fn query_camera(
+    state: &StateArc,
+    timeout: std::time::Duration,
+) -> Result<EditorCameraState> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    state.write().build.pending_camera_query = Some(reply);
+    // A viewport that is resting draws no frame until asked.
+    let _ = ui_common::ui_call::call(std::time::Duration::from_secs(2), |cx| cx.refresh_windows());
+    match answer.recv_timeout(timeout) {
+        Ok(camera) => Ok(camera),
+        Err(_) => {
+            state.write().build.pending_camera_query = None;
+            bail!("The viewport did not answer within {} s: is the level's viewport drawing?", timeout.as_secs())
+        }
+    }
+}
+
 /// Switch the viewport to one of the render graph's debug views (the view
 /// mode menu's), by its debug mode number; 0 is the lit view.
 ///
@@ -96,4 +126,42 @@ pub fn level_editor_set_session_setting(
         .set(&key, parsed)
         .map_err(|e| anyhow!("{owner}/{key}: {e}"))?;
     Ok(json!({ "owner": owner, "key": key, "value": value }))
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn editor() -> StateArc {
+        Arc::new(parking_lot::RwLock::new(crate::LevelEditorState::new()))
+    }
+
+    #[test]
+    fn the_viewport_answers_a_camera_query() {
+        let state = editor();
+        let viewport = {
+            let state = state.clone();
+            std::thread::spawn(move || loop {
+                let query = state.write().build.pending_camera_query.take();
+                if let Some(reply) = query {
+                    let _ = reply.send(EditorCameraState { position: [1.0, 2.0, 3.0], yaw: 0.5, pitch: -0.25 });
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            })
+        };
+        let camera = query_camera(&state, Duration::from_secs(30)).unwrap();
+        viewport.join().unwrap();
+        assert_eq!(camera.position, [1.0, 2.0, 3.0]);
+        assert_eq!((camera.yaw, camera.pitch), (0.5, -0.25));
+    }
+
+    #[test]
+    fn an_unanswered_query_times_out_and_is_cleared() {
+        let state = editor();
+        let error = query_camera(&state, Duration::from_millis(200)).unwrap_err().to_string();
+        assert!(error.contains("did not answer"), "{error}");
+        assert!(state.read().build.pending_camera_query.is_none());
+    }
 }

@@ -134,7 +134,9 @@ impl HelioViewport {
     pub(super) fn apply_tool_requests(&mut self) {
         let pending = {
             let state = self.shared_state.read();
-            state.build.pending_camera.is_some() || state.build.pending_keep_rendering.is_some()
+            state.build.pending_camera.is_some()
+                || state.build.pending_keep_rendering.is_some()
+                || state.build.pending_camera_query.is_some()
         };
         if !pending {
             return;
@@ -148,6 +150,12 @@ impl HelioViewport {
         }
         if let Some(keep) = state.build.pending_keep_rendering.take() {
             engine.set_keep_rendering(keep);
+        }
+        // After a pose asked for in the same frame, so the answer is that pose.
+        if let Some(reply) = state.build.pending_camera_query.take() {
+            if let Some(camera) = engine.editor_camera_state() {
+                let _ = reply.send(camera);
+            }
         }
     }
 

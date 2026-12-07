@@ -103,6 +103,7 @@ data so a plugin library built with other `serde_json` features cannot disagree 
 | `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. See "Screenshots" below |
 | `asset_import_options`, `asset_import_source` | `ui_file_manager/src/mcp.rs` | The import window without the window: a source file's importer, option fields and companions; import it (link or convert in place) as an editor task |
 | `level_editor_*`, `blueprint_*`, `code_editor_*` | existing AI tools, through the provider | Objects, components, hierarchy, selection, transforms, spawn and delete, undo and redo, save, play control, Blueprint graph editing, code editing |
+| `level_editor_set_camera`, `level_editor_get_camera` | `ui_level_editor/src/ai/tools/inspect.rs` | The viewport camera's pose: eye position (metres), yaw and pitch (radians). Set is applied and get is answered by the viewport on its next frame (`BuildDomain::pending_camera`, `pending_camera_query`, `apply_tool_requests`), so a script can place the camera and then `viewport_screenshot` |
 
 Reading the build while it runs: `build_start`, then `build_status` and `logs_wait` with
 `task_title: "Build"` (and `"Game"` for the launched game: its stdout and stderr are the `Game: Run`
@@ -230,8 +231,7 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
 
 ## Not built yet
 
-- Viewport camera get/set and focus an object: the camera lives in the viewport's panel entity, not in
-  the shared state the tools reach. Tracked in `.agents/GAMEPLAY.md` (issues).
+- Focusing an object (framing it in the viewport). Tracked in `.agents/GAMEPLAY.md` (issues).
 - Input injection into the game; use OS-level input for now.
 - `tools/list` pagination, resources and prompts, server-initiated notifications.
 

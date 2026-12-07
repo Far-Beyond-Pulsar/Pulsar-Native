@@ -58,6 +58,10 @@ pub struct BuildDomain {
     /// A camera pose a tool asked for (`level_editor_set_camera`), which the
     /// viewport applies on its next frame.
     pub pending_camera: Option<engine_backend::subsystems::render::EditorCameraState>,
+    /// A tool waiting for the viewport camera's pose (`level_editor_get_camera`):
+    /// the viewport answers on its next frame.
+    pub pending_camera_query:
+        Option<Sender<engine_backend::subsystems::render::EditorCameraState>>,
     /// A tool's request to keep the viewport drawing every frame, or stop
     /// (`level_editor_set_keep_rendering`).
     pub pending_keep_rendering: Option<bool>,
