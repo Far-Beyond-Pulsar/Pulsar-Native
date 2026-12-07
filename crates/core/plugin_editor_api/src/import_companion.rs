@@ -127,8 +127,17 @@ pub struct SourceFactors {
     /// 1; leaves, paper): the material graph's `transmission`. 0 for an opaque one.
     pub transmission: f32,
     /// The share of light a surface lets straight through (0 to 1; glass): the
-    /// graph draws it as blended coverage. 0 for an opaque one.
+    /// graph's `specular_transmission`, drawn refracted and tinted. 0 for an
+    /// opaque one.
     pub specular_transmission: f32,
+    /// Glass's index of refraction (1.5 for none stated).
+    pub ior: f32,
+    /// The volume under a glass surface: its thickness in the mesh's units (0:
+    /// a thin wall) and the colour white light keeps after crossing
+    /// `attenuation_distance` of it (0: no absorption).
+    pub thickness: f32,
+    pub attenuation_color: [f32; 3],
+    pub attenuation_distance: f32,
     /// The sheen layer of a cloth (`KHR_materials_sheen`): its colour (black:
     /// none) and roughness.
     pub sheen_color: [f32; 3],
