@@ -268,7 +268,4 @@ arguments, 127 no such command. Tools of a `ToolProvider` (the editor's AI tools
 copy of `pulsar_mcp`: reachable when the plugin is linked into the editor (`--features link-plugins`),
 not from a plugin loaded as its own library.
 
-Structured results: a tool result that is JSON text (an object or list), or `--json` / `--format json|plain`
-after any command, is shown indented and highlighted with the code editor's syntax highlighter and theme in
-the terminal's block view (`ui::highlighter::highlight_text`). Colour only reaches a reader: pipes,
-redirects and the character grid get plain text. See the terminal plugin README.
+Structured results: a tool result with structured content (or JSON text) is printed as aligned tables and key/value rows by default; `--json`, `--format table|json|plain` and `--wide` work on every command, with the dispatcher doing it (no per-tool code). JSON is never the default. Colour only reaches a reader (pipes, redirects and the grid get plain text). See the terminal plugin README.

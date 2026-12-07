@@ -31,25 +31,53 @@ fn window(arguments: &str) -> Result<Duration, String> {
     }
 }
 
+/// A reading rounded for people: two decimals.
+fn round(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// One row of the `runtimes` table: scalars only, units in the names, so the
+/// result reads as a table and as JSON.
 fn runtime_json(runtime: &RuntimePerformance) -> Value {
-    let stats: serde_json::Map<String, Value> = runtime
-        .stats
-        .iter()
-        .map(|(name, value)| (name.clone(), json!(value)))
-        .collect();
     json!({
         "id": runtime.id,
         "label": runtime.label,
         "state": runtime.state,
         "frames": runtime.frames,
-        "fps": runtime.fps,
-        "frame_ms": runtime.fps.filter(|fps| *fps > 0.0).map(|fps| 1000.0 / fps),
-        "cpu_ms_last_frame": runtime.last_frame_cpu_ms,
-        "cpu_ms_mean": runtime.mean_frame_cpu_ms,
-        "gpu_ms": runtime.gpu_ms,
-        "gpu_memory_bytes": runtime.gpu_memory_bytes,
+        "fps": runtime.fps.map(round),
+        "frame_ms": runtime.fps.filter(|fps| *fps > 0.0).map(|fps| round(1000.0 / fps)),
+        "cpu_ms": runtime.mean_frame_cpu_ms.map(round),
+        "cpu_ms_last": round(runtime.last_frame_cpu_ms),
+        "gpu_ms": runtime.gpu_ms.map(round),
+        "gpu_memory_mb": runtime.gpu_memory_bytes.map(|b| round(b as f64 / 1_048_576.0)),
+    })
+}
+
+/// The whole result: `runtimes`, one row each; `stats`, one row per runtime and
+/// counted stat; `warnings`, one row per render-graph warning.
+fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
+    let stats: Vec<Value> = runtimes
+        .iter()
+        .flat_map(|runtime| {
+            runtime.stats.iter().map(move |(stat, value)| {
+                json!({ "runtime": runtime.label, "stat": stat, "value": value })
+            })
+        })
+        .collect();
+    let warnings: Vec<Value> = runtimes
+        .iter()
+        .flat_map(|runtime| {
+            runtime
+                .warnings
+                .iter()
+                .map(move |warning| json!({ "runtime": runtime.label, "warning": warning }))
+        })
+        .collect();
+    json!({
+        "window_ms": window.as_millis() as u64,
+        "runtimes": runtimes.iter().map(runtime_json).collect::<Vec<_>>(),
         "stats": stats,
-        "warnings": runtime.warnings,
+        "warnings": warnings,
     })
 }
 
@@ -91,10 +119,7 @@ fn show_performance(arguments: &str) -> ToolResult {
         Err(message) => return ToolResult::error(message),
     };
     let runtimes = render_runtimes::global().performance(window);
-    let json = json!({
-        "window_ms": window.as_millis() as u64,
-        "runtimes": runtimes.iter().map(runtime_json).collect::<Vec<_>>(),
-    });
+    let json = report(window, &runtimes);
     let mut result = ToolResult::text(if runtimes.is_empty() {
         "No render runtime exists (no viewport or game renderer is open).\n".to_owned()
     } else {
@@ -158,6 +183,10 @@ mod tests {
         assert!(text.contains("fps          n/a"), "{text}");
         assert!(text.contains("draw_calls"), "{text}");
         assert!(runtime_json(&runtime)["gpu_ms"].is_null());
+        let all = report(Duration::from_millis(500), &[runtime]);
+        assert_eq!(all["stats"][0]["stat"], "draw_calls");
+        assert_eq!(all["stats"][0]["runtime"], "Level viewport");
+        assert_eq!(all["runtimes"][0]["cpu_ms_last"], 1.5);
     }
 
     #[test]
