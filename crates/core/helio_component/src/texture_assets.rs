@@ -180,7 +180,7 @@ impl LoadedTexture {
             TEXTURE_ASSET_KIND,
             self.held.source.clone(),
             crate::texture_groups::cook_settings(self.held.cap, format, usage),
-            COOK_VERSION,
+            cook_version(&self.held.source, self.held.cap, usage),
             Box::new(move || this.cooked_for(format, usage).map(|_| ())),
         )?;
         Ok(Arc::new(source))
@@ -846,12 +846,12 @@ fn cook_from_source(
         kind: TEXTURE_ASSET_KIND,
         source: path,
         settings: &settings,
-        version: COOK_VERSION,
+        version: cook_version(path, cap, usage),
     };
     let cook_now = || -> Result<CookedTexture, String> {
         let (width, height, rgba) = {
             profiling::profile_scope!("Texture::decode");
-            decode_rgba(path, cap)?
+            decode_rgba(path, cap, usage)?
         };
         profiling::profile_scope!("Texture::cook (mips and compression)");
         cook_as(&rgba, width, height, format, usage)
@@ -879,7 +879,11 @@ fn cook_from_source(
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
 /// The scale-down happens before the RGBA conversion so a 4K RGB source never
 /// becomes a 64 MiB RGBA buffer on the way to a 16 MiB one.
-fn decode_rgba(path: &std::path::Path, cap: u32) -> Result<(u32, u32, Vec<u8>), String> {
+fn decode_rgba(
+    path: &std::path::Path,
+    cap: u32,
+    usage: TextureUse,
+) -> Result<(u32, u32, Vec<u8>), String> {
     let shown = path.display();
     let bytes = engine_fs::virtual_fs::read_file(path)
         .map_err(|error| format!("could not read '{shown}': {error}"))?;
@@ -895,14 +899,108 @@ fn decode_rgba(path: &std::path::Path, cap: u32) -> Result<(u32, u32, Vec<u8>), 
     // The size the file's full image scales to, whichever level was decoded.
     let (scaled_width, scaled_height) = capped_dimensions(width, height, cap);
     if (scaled_width, scaled_height) != (decoded.width(), decoded.height()) {
-        decoded = decoded.resize_exact(
-            scaled_width,
-            scaled_height,
-            image::imageops::FilterType::Triangle,
-        );
+        if usage.is_srgb() {
+            // A colour is averaged in linear light, as its mips are: a
+            // one-texel checker of two colours scales to their mean, not to
+            // the mean of their encoded bytes (which reads far too dark).
+            decoded = resize_in_linear_light(&decoded, scaled_width, scaled_height);
+        } else {
+            decoded = decoded.resize_exact(
+                scaled_width,
+                scaled_height,
+                image::imageops::FilterType::Triangle,
+            );
+        }
     }
-    let rgba = decoded.to_rgba8();
+    let rgba = decoded.into_rgba8();
     Ok((rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// `image` scaled down to `width` x `height`, each output texel the mean of
+/// the source area it covers, with the sRGB colour averaged in linear light
+/// (alpha is linear already). Besides the source and the result it holds one
+/// row of floats, so loader threads can cook large textures side by side.
+fn resize_in_linear_light(
+    image: &image::DynamicImage,
+    width: u32,
+    height: u32,
+) -> image::DynamicImage {
+    let converted;
+    let (texels, channels): (&[u8], usize) = if let Some(rgb) = image.as_rgb8() {
+        (rgb.as_raw(), 3)
+    } else if let Some(rgba) = image.as_rgba8() {
+        (rgba.as_raw(), 4)
+    } else {
+        converted = image.to_rgba8();
+        (converted.as_raw(), 4)
+    };
+    let (source_width, source_height) = (image.width() as usize, image.height() as usize);
+    let mut decode = [0.0f32; 256];
+    for (byte, value) in decode.iter_mut().enumerate() {
+        let c = byte as f32 / 255.0;
+        *value = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+    }
+    let encode = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let e = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (e * 255.0 + 0.5) as u8
+    };
+    // The source texels output texel `at` of an axis covers, with how much of
+    // each it covers.
+    let covered = |at: u32, source: usize, target: u32| {
+        let scale = source as f64 / f64::from(target);
+        let (from, to) = (f64::from(at) * scale, f64::from(at + 1) * scale);
+        (from as usize..(to.ceil() as usize).min(source))
+            .map(move |i| (i, (to.min(i as f64 + 1.0) - from.max(i as f64)) as f32))
+    };
+    let mut out = image::RgbaImage::new(width, height);
+    let mut row = vec![[0.0f32; 4]; width as usize];
+    for (y, line) in out.chunks_exact_mut(width as usize * 4).enumerate() {
+        row.fill([0.0; 4]);
+        let mut rows = 0.0;
+        for (source_y, weight_y) in covered(y as u32, source_height, height) {
+            rows += weight_y;
+            let start = source_y * source_width * channels;
+            let source = &texels[start..start + source_width * channels];
+            for (x, sum) in row.iter_mut().enumerate() {
+                for (source_x, weight_x) in covered(x as u32, source_width, width) {
+                    let texel = &source[source_x * channels..][..channels];
+                    let weight = weight_x * weight_y;
+                    for c in 0..3 {
+                        sum[c] += decode[texel[c] as usize] * weight;
+                    }
+                    let alpha = texel.get(3).map_or(1.0, |&a| f32::from(a) / 255.0);
+                    sum[3] += alpha * weight;
+                }
+            }
+        }
+        let area = rows * (source_width as f32 / width as f32);
+        for (to, sum) in line.chunks_exact_mut(4).zip(&row) {
+            for c in 0..3 {
+                to[c] = encode(sum[c] / area);
+            }
+            to[3] = ((sum[3] / area).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+    }
+    image::DynamicImage::ImageRgba8(out)
+}
+
+/// The derived-data version of `path` cooked at `cap`. A colour image the cap
+/// scales down was once scaled on its encoded bytes: only those have a newer
+/// version, so every other cooked texture stays valid.
+fn cook_version(path: &std::path::Path, cap: u32, usage: TextureUse) -> u32 {
+    let scaled = usage.is_srgb()
+        && cap > 0
+        && image_dimensions(path).is_ok_and(|(width, height)| width.max(height) > cap);
+    COOK_VERSION + u32::from(scaled)
 }
 
 /// Bind the asset `view` into `bound` when it is the image `path` names: the
@@ -3422,11 +3520,53 @@ mod residency_tests {
             .unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let path = write_png(dir.path(), "big.png", 300, 150);
-        let (width, height, rgba) = decode_rgba(&path, 100).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 100, TextureUse::Color).unwrap();
         assert_eq!((width, height), (100, 50));
         assert_eq!(rgba.len(), 100 * 50 * 4);
-        let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 0, TextureUse::Color).unwrap();
         assert_eq!((width, height, rgba.len()), (300, 150, 300 * 150 * 4));
+    }
+
+    /// A one-texel checker of white and black capped to half its size is the
+    /// mean of the two in linear light (0.5, byte 188), not the mean of their
+    /// encoded bytes (byte 128, which reads 0.216 and darkens every scene).
+    #[test]
+    fn a_colour_texture_scaled_by_the_cap_keeps_its_linear_mean() {
+        let _residency = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("checker.png");
+        let mut image = image::RgbImage::new(64, 64);
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            let v = if (x + y) % 2 == 0 { 255 } else { 0 };
+            *pixel = image::Rgb([v, v, v]);
+        }
+        image.save(&path).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 16, TextureUse::Color).unwrap();
+        assert_eq!((width, height), (16, 16));
+        let linear = |byte: u8| {
+            let c = f32::from(byte) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let mean = rgba.chunks(4).map(|p| linear(p[0])).sum::<f32>() / (16.0 * 16.0);
+        assert!((mean - 0.5).abs() < 0.02, "linear mean {mean}");
+        // A ratio that is not whole keeps a flat colour (and alpha) exactly.
+        let flat = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            50,
+            30,
+            image::Rgba([188, 40, 7, 100]),
+        ));
+        let scaled = resize_in_linear_light(&flat, 17, 11).into_rgba8();
+        assert!(scaled.pixels().all(|p| p.0 == [188, 40, 7, 100]));
+        // Only a colour image the cap scales down gets a new cooked version.
+        assert_eq!(cook_version(&path, 16, TextureUse::Color), COOK_VERSION + 1);
+        assert_eq!(cook_version(&path, 16, TextureUse::Data), COOK_VERSION);
+        assert_eq!(cook_version(&path, 64, TextureUse::Color), COOK_VERSION);
+        assert_eq!(cook_version(&path, 0, TextureUse::Color), COOK_VERSION);
+        let (_, _, data) = decode_rgba(&path, 16, TextureUse::Data).unwrap();
+        let mean = data.chunks(4).map(|p| f32::from(p[0]) / 255.0).sum::<f32>() / 256.0;
+        assert!((mean - 0.5).abs() < 0.02, "data mean {mean}");
     }
 
     #[test]
@@ -3817,7 +3957,7 @@ mod shared_upload_tests {
                 (wgpu::TextureFormat::Bc5RgUnorm, MODE_NORMAL_RG)
             );
             // The default project's upload is byte for byte the BC7 cook of before.
-            let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
+            let (width, height, rgba) = decode_rgba(&path, 0, TextureUse::Color).unwrap();
             let before =
                 cook_as(&rgba, width, height, CookFormat::Bc7, TextureUse::Normal).unwrap();
             let uploaded = bc7.cooked_for(CookFormat::Bc7, TextureUse::Normal).unwrap();
