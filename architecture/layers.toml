@@ -104,6 +104,7 @@ lights = ["light component", "lights", "point light", "spot light", "light type"
 materials = ["material", "materials"]
 sky = ["sky", "atmosphere", "volumetric cloud", "volumetric clouds", "cloud layer", "cloud layers"]
 fog = ["fog"]
+fluids = ["fluid", "fluids"]
 post = ["post process volume", "post process volumes", "pp volume"]
 lens = ["lens flare", "lens profile", "lens element", "lens elements", "lens optics", "flare"]
 water = ["water", "caustic", "caustics", "buoyancy"]

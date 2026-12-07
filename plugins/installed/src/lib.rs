@@ -36,6 +36,7 @@ pub use default_pipelines_plugin;
 pub use editor_table_plugin;
 #[cfg(feature = "editor")]
 pub use editor_terminal;
+pub use fluids_plugin;
 pub use fog_plugin;
 pub use foliage_plugin;
 pub use gameplay_plugin;

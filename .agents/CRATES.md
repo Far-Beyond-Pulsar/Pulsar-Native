@@ -283,6 +283,7 @@ cargo cannot load the workspace without them.
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
+| `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: fluids (water, air, clouds, smoke) as one conserved state; today the integer solvers (`fluids_sim`) and the substance table asset (`*.substances.toml`, its findings) |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
 | `water` | [Plugin_Water](https://github.com/Far-Beyond-Pulsar/Plugin_Water) | `pulsar.water`: water volumes, their simulation, caustics |

@@ -146,6 +146,9 @@ members = [
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
+    "plugins/vendor/fluids",
+    "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
@@ -458,6 +461,10 @@ cables_plugin                      = { path = "plugins/vendor/cables" }
 cables_api                         = { package = "helio-cables-api", path = "plugins/vendor/cables/api" }
 cables_feature                    = { package = "helio-pass-cables", path = "plugins/vendor/cables/feature" }
 # The media and placement kinds' plugins, the same way.
+# Fluids: the root, the substance table asset and the integer solvers.
+fluids_plugin                      = { path = "plugins/vendor/fluids" }
+fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_component                      = { path = "plugins/vendor/fog/component" }
 character_plugin                   = { path = "plugins/vendor/character" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }

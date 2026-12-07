@@ -4452,6 +4452,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluids_component"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "engine_state",
+ "fluids_sim",
+ "parking_lot",
+ "pulsar-config",
+ "pulsar_events",
+ "pulsar_findings",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "serde",
+ "toml 1.1.4+spec-1.1.0",
+ "ui_types_common",
+]
+
+[[package]]
+name = "fluids_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "fluids_component",
+ "plugin_editor_api",
+ "pulsar_findings",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "tempfile",
+]
+
+[[package]]
+name = "fluids_sim"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "flume"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8250,6 +8288,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "fluids_plugin",
  "fog_plugin",
  "foliage_plugin",
  "gameplay_plugin",

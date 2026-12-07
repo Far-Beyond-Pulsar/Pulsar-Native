@@ -147,3 +147,6 @@
 [submodule "plugins/vendor/ai"]
 	path = plugins/vendor/ai
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_AI
+[submodule "plugins/vendor/fluids"]
+	path = plugins/vendor/fluids
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Fluids

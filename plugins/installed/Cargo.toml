@@ -20,6 +20,7 @@ character_plugin = { workspace = true }
 script_editor_plugin = { workspace = true, optional = true }
 decals_plugin = { workspace = true }
 default_pipelines_plugin = { workspace = true }
+fluids_plugin = { workspace = true }
 fog_plugin = { workspace = true }
 foliage_plugin = { workspace = true }
 gameplay_plugin = { workspace = true }
@@ -68,6 +69,7 @@ editor = [
     "dep:script_editor_plugin",
     "decals_plugin/editor",
     "default_pipelines_plugin/editor",
+    "fluids_plugin/editor",
     "fog_plugin/editor",
     "foliage_plugin/editor",
     "gameplay_plugin/editor",
