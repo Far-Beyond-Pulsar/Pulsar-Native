@@ -10,6 +10,9 @@ gpui-ce.workspace = true
 engine_fs = { workspace = true }
 ui = { workspace = true }
 ui_common = { workspace = true }
+# A publisher's "configure" opens its settings page, and is checked again when that changes.
+ui_settings = { workspace = true }
+pulsar_settings = { workspace = true }
 window_manager = { workspace = true }
 engine_state = { workspace = true }
 engine_backend = { workspace = true }

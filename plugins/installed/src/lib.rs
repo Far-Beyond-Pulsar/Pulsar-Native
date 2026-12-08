@@ -70,6 +70,8 @@ pub use plugin_typescript;
 pub use portals_plugin;
 pub use post_plugin;
 #[cfg(feature = "editor")]
+pub use publisher_steam_plugin;
+#[cfg(feature = "editor")]
 pub use render_bps_plugin;
 #[cfg(feature = "editor")]
 pub use rust_plugin;

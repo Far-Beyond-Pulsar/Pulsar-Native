@@ -24,6 +24,7 @@ mod pack;
 mod package;
 pub mod plan;
 pub mod process_tree;
+mod publish;
 pub mod session;
 
 use std::path::PathBuf;
@@ -99,6 +100,22 @@ impl ProgressWatch {
         });
     }
 
+    /// The build is compiled; what follows is uploading it.
+    fn show_publishing(
+        &self,
+        publisher: &str,
+        window_handle: AnyWindowHandle,
+        async_app: &mut AsyncApp,
+    ) {
+        let title = t!("Build.Publish.Task", publisher = publisher).to_string();
+        *self.step_title.lock() = title.clone();
+        self.detail.lock().clear();
+        let message = progress_message(&title, "", 100);
+        let _ = async_app.update_window(window_handle, |_, window, cx| {
+            window.update_notification::<BuildNotification>(message, 1.0, cx);
+        });
+    }
+
     /// Mirrors the worker's progress into the build notification until the
     /// worker reports its result. `None` when the worker went away without one.
     async fn wait_for_result(
@@ -144,6 +161,8 @@ struct BuildRun {
     /// What to ship where once the build succeeds, when the chosen target is
     /// not this machine.
     shipment: Option<Shipment>,
+    /// Who the build is uploaded to once it succeeds, for a publish.
+    publication: Option<&'static pulsar_platforms::Publisher>,
     /// The build task's log: what shipping and running say goes after the
     /// build's output.
     log: BuildLog,
@@ -156,11 +175,7 @@ type BuildLog = Arc<std::sync::OnceLock<tracing::Span>>;
 pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &mut App) {
     let name = config.name.clone();
 
-    let Some(project_root) = engine_state::get_project_path().map(PathBuf::from) else {
-        window.push_notification(
-            Notification::warning(t!("Build.Notification.NoProject").to_string()).title(name),
-            cx,
-        );
+    let Some(project_root) = project_root(&name, window, cx) else {
         return;
     };
 
@@ -168,6 +183,52 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
         return;
     };
 
+    start(name, project_root, plan, shipment, None, window, cx);
+}
+
+/// Build `config` and, once it succeeds, upload what it packaged with
+/// `publisher`. Nothing is run. The caller has asked the user first.
+pub fn publish_configuration(
+    config: &BuildConfiguration,
+    publisher: &'static pulsar_platforms::Publisher,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let name = format!("{} → {}", config.name, publisher.label);
+    let Some(project_root) = project_root(&name, window, cx) else {
+        return;
+    };
+    match publish::plan(config, publisher, TargetPlatform::host()) {
+        Ok(plan) => start(name, project_root, plan, None, Some(publisher), window, cx),
+        Err(reason) => {
+            window.push_notification(Notification::warning(reason).title(name), cx);
+        }
+    }
+}
+
+/// The open project, or a notification saying there is none.
+fn project_root(name: &str, window: &mut Window, cx: &mut App) -> Option<PathBuf> {
+    let root = engine_state::get_project_path().map(PathBuf::from);
+    if root.is_none() {
+        window.push_notification(
+            Notification::warning(t!("Build.Notification.NoProject").to_string())
+                .title(name.to_owned()),
+            cx,
+        );
+    }
+    root
+}
+
+/// Run `plan`, then ship or publish what it built.
+fn start(
+    name: String,
+    project_root: PathBuf,
+    plan: Plan,
+    shipment: Option<Shipment>,
+    publication: Option<&'static pulsar_platforms::Publisher>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let state = playback();
     if state.read().build_running {
         window.push_notification(
@@ -221,6 +282,7 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
         project_root,
         window_handle: window.window_handle(),
         shipment,
+        publication,
         log,
     };
     cx.spawn(async move |async_app: &mut AsyncApp| {
@@ -238,6 +300,26 @@ pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &
                 }
             }
             (result, _) => (result, None),
+        };
+        let (result, deployed) = match (result, run.publication) {
+            (Some(Ok(built)), Some(publisher)) => {
+                let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
+                watch.show_publishing(publisher.label, run.window_handle, async_app);
+                match publish::after_build(publisher, built, &run.plan, &run.project_root, log, async_app)
+                    .await
+                {
+                    Ok(message) => (
+                        Some(Ok(Vec::new())),
+                        Some(Ran {
+                            message: Some(message),
+                            device: publisher.label.to_owned(),
+                            game: None,
+                        }),
+                    ),
+                    Err(error) => (Some(Err(error)), None),
+                }
+            }
+            (result, _) => (result, deployed),
         };
 
         // The build is over whatever happened; free the button first.
@@ -520,6 +602,7 @@ async fn report_build_result(
         project_root,
         window_handle,
         shipment: _,
+        publication: _,
         log,
     } = run;
     let cancelled = result.is_some();

@@ -91,6 +91,9 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         Policy::DoesNotAccumulate("a path the MCP bridge checks; no file is made there"),
     ),
     at("trash", Policy::UserData { warn_bytes: GIB }),
+    // A publisher's upload scripts, logs and chunk cache, a folder each: all
+    // made again by the next publish.
+    at("publish", capped(4 * GIB, 16, 1, DAY)),
     at("plugins", Policy::UserData { warn_bytes: 2 * GIB }),
     at(
         "sdk",

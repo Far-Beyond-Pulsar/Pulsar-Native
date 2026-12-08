@@ -1,5 +1,5 @@
 //! The engine-global toolbar: playback (with its Play and build button), speed
-//! and multiplayer controls.
+//! and multiplayer controls, and publishing at the right end.
 //!
 //! These controls belong to the engine, not to any editor. They show and drive
 //! `engine_state::playback` and know nothing about which editors are open: the
@@ -12,7 +12,7 @@
 use engine_state::build_config::build_configurations;
 use engine_state::playback::{playback, PlaybackState};
 use gpui::*;
-use pulsar_platforms::connected_devices;
+use pulsar_platforms::{connected_devices, publishers};
 use ui::{
     button::{Button, ButtonVariants as _},
     dock::PanelEvent,
@@ -20,7 +20,7 @@ use ui::{
     popover::Popover,
     ActiveTheme as _, Sizable as _,
 };
-use ui_build::{BuildPicker, DevicePicker};
+use ui_build::{BuildPicker, DevicePicker, PublisherPicker};
 
 use super::actions::SetTimeScale;
 use super::multiplayer_panel::{summary, trigger_icon, MultiplayerPanel};
@@ -36,6 +36,7 @@ pub struct GlobalToolbarView {
     multiplayer: Entity<MultiplayerPanel>,
     build_picker: Entity<BuildPicker>,
     device_picker: Entity<DevicePicker>,
+    publisher_picker: Entity<PublisherPicker>,
     /// Re-render this view when the playback state or the build
     /// configurations change; dropped (and so cancelled) with the view.
     _watches: Vec<Task<()>>,
@@ -73,12 +74,14 @@ impl GlobalToolbarView {
             watch(playback(), cx),
             watch(build_configurations(), cx),
             watch(connected_devices(), cx),
+            watch(publishers(), cx),
         ];
         Self {
             focus_handle: cx.focus_handle(),
             multiplayer: cx.new(MultiplayerPanel::new),
             build_picker: cx.new(|cx| BuildPicker::new(window, cx)),
             device_picker: cx.new(|cx| DevicePicker::new(window, cx)),
+            publisher_picker: cx.new(|cx| PublisherPicker::new(window, cx)),
             _watches: watches,
         }
     }
@@ -95,6 +98,7 @@ impl Render for GlobalToolbarView {
         let state = playback().get();
         let configs = build_configurations().get();
         let devices = connected_devices().get();
+        let published = publishers().get();
 
         let separator = |cx: &App| div().h_4().w_px().bg(cx.theme().border.opacity(0.4));
         let background = cx.theme().background;
@@ -132,5 +136,13 @@ impl Render for GlobalToolbarView {
                     )
                     .content(move |_, _| panel.clone())
             })
+            // Publishing sits at the far end, opposite the build and device controls.
+            .child(div().flex_1())
+            .child(ui_build::publish_button(
+                &published,
+                &configs,
+                &state,
+                &self.publisher_picker,
+            ))
     }
 }

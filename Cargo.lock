@@ -8385,6 +8385,7 @@ dependencies = [
  "profiling_api",
  "profiling_store",
  "psgc",
+ "publisher_steam_plugin",
  "pulsar-config",
  "pulsar_class",
  "pulsar_content",
@@ -13407,6 +13408,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
+]
+
+[[package]]
+name = "publisher_steam_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "engine_state",
+ "plugin_editor_api",
+ "pulsar_platforms",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "smol",
+ "tempfile",
 ]
 
 [[package]]
@@ -19901,6 +19916,7 @@ dependencies = [
  "pulsar_mcp",
  "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_settings",
  "rodio",
  "rust-i18n",
  "serde_json",
@@ -19910,6 +19926,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
+ "ui_settings",
  "window_manager",
 ]
 

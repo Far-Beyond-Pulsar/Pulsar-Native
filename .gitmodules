@@ -168,3 +168,6 @@
 [submodule "plugins/vendor/platform_windows"]
 	path = plugins/vendor/platform_windows
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Windows
+[submodule "plugins/vendor/publisher_steam"]
+	path = plugins/vendor/publisher_steam
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Steam

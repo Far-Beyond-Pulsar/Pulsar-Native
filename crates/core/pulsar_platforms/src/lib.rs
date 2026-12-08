@@ -13,6 +13,9 @@
 //! - **device discovery** and **shipping**: running the game, on a device or
 //!   here ([`ship_here`]).
 //!
+//! Publishing a packaged build to a store is a separate registration,
+//! [`Publisher`].
+//!
 //! This crate owns that contract, what is shared by every implementation (the
 //! device model and the editor's device list, the Rust target check, bounded
 //! tool runs), and the calls the editor makes across all registered
@@ -23,6 +26,7 @@ pub mod entry;
 pub mod folder;
 mod local;
 mod model;
+mod publish;
 mod registry;
 mod requirement;
 mod run;
@@ -32,6 +36,10 @@ pub mod tool;
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
 pub use local::ship_here;
 pub use model::{Blocker, ConnectedDevice, DeviceKind, Readiness, THIS_DEVICE_ID};
+pub use publish::{
+    PublishBuild, PublishRequest, Publisher, PublisherState, Publishers, Publishing,
+    check_publishers, publisher, publishers,
+};
 pub use registry::{Devices, connected_devices};
 pub use requirement::{Requirement, RequirementState, rust_target};
 pub use run::{
