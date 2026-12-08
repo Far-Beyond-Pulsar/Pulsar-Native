@@ -53,7 +53,8 @@ fn runtime_json(runtime: &RuntimePerformance) -> Value {
     })
 }
 
-/// The whole result: `runtimes`, one row each; `stats`, one row per runtime and
+/// The whole result: `runtimes`, one row each; `passes`, one row per runtime
+/// and timed render pass; `stats`, one row per runtime and
 /// counted stat; `warnings`, one row per render-graph warning.
 fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
     let stats: Vec<Value> = runtimes
@@ -61,6 +62,14 @@ fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
         .flat_map(|runtime| {
             runtime.stats.iter().map(move |(stat, value)| {
                 json!({ "runtime": runtime.label, "stat": stat, "value": value })
+            })
+        })
+        .collect();
+    let passes: Vec<Value> = runtimes
+        .iter()
+        .flat_map(|runtime| {
+            runtime.passes.iter().map(move |(pass, ms)| {
+                json!({ "runtime": runtime.label, "pass": pass, "gpu_ms": round(*ms) })
             })
         })
         .collect();
@@ -76,6 +85,7 @@ fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
     json!({
         "window_ms": window.as_millis() as u64,
         "runtimes": runtimes.iter().map(runtime_json).collect::<Vec<_>>(),
+        "passes": passes,
         "stats": stats,
         "warnings": warnings,
     })
@@ -103,6 +113,10 @@ fn line(runtime: &RuntimePerformance) -> String {
             "  gpu memory   {:.0} MB\n",
             bytes as f64 / 1_048_576.0
         ));
+    }
+    for (name, ms) in &runtime.passes {
+        text.push_str(&format!("  pass {name:<34}{ms:.2} ms
+"));
     }
     for (name, value) in &runtime.stats {
         text.push_str(&format!("  {name:<22}{value}\n"));
@@ -138,7 +152,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "show_performance",
         title: "Show performance",
-        description: "Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances and whatever a pass counts) for every render runtime the engine runs (the level viewports, a game preview). Rates are measured over a short window of real frames, so the call takes about that long. A value the renderer does not report (no GPU timestamps, no allocator report) is null, never zero. With no runtime it says so.",
+        description: "Frame rate, frame time, CPU time per frame, GPU time (total and per render pass) and the renderer's named frame statistics (draw calls, vertices, instances and whatever a pass counts) for every render runtime the engine runs (the level viewports, a game preview). Rates are measured over a short window of real frames, so the call takes about that long. A value the renderer does not report (no GPU timestamps, no allocator report) is null, never zero. With no runtime it says so.",
         input_schema: r#"{"type":"object","properties":{"window_ms":{"type":"integer","description":"How long to measure, in milliseconds. Default 500, clamped to 50..5000.","minimum":50,"maximum":5000}}}"#,
         annotations: Annotations::READ_ONLY,
         call: show_performance,
@@ -176,12 +190,14 @@ mod tests {
             mean_frame_cpu_ms: None,
             gpu_ms: None,
             gpu_memory_bytes: None,
+            passes: vec![("GBuffer".into(), 1.25)],
             stats: vec![("draw_calls".into(), 42)],
             warnings: Vec::new(),
         };
         let text = line(&runtime);
         assert!(text.contains("fps          n/a"), "{text}");
         assert!(text.contains("draw_calls"), "{text}");
+        assert!(text.contains("pass GBuffer"), "{text}");
         assert!(runtime_json(&runtime)["gpu_ms"].is_null());
         let all = report(Duration::from_millis(500), &[runtime]);
         assert_eq!(all["stats"][0]["stat"], "draw_calls");

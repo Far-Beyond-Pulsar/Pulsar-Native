@@ -26,6 +26,9 @@ pub struct RuntimePerformance {
     /// The GPU time of the renderer's latest measured frame, when the device
     /// reports timestamps.
     pub gpu_ms: Option<f64>,
+    /// The GPU time of each render pass of that frame, in graph order; empty
+    /// when the device reports no timestamps.
+    pub passes: Vec<(String, f64)>,
     /// Bytes the device's allocator holds, when the backend reports it.
     pub gpu_memory_bytes: Option<u64>,
     /// The newest frame's named statistics (`helio::stats`), by name.
@@ -107,6 +110,16 @@ impl RenderRuntimes {
                         .and_then(|d| d.profiler.as_ref())
                         .and_then(|p| p.total_gpu_ms)
                         .map(f64::from),
+                    passes: details
+                        .as_ref()
+                        .and_then(|d| d.profiler.as_ref())
+                        .map(|p| {
+                            p.render_metrics
+                                .iter()
+                                .filter_map(|m| Some((m.name.to_string(), f64::from(m.gpu_ms?))))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                     gpu_memory_bytes: details.as_ref().and_then(|d| d.gpu_memory_bytes),
                     stats: details
                         .as_ref()

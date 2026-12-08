@@ -355,25 +355,19 @@ The cull's per-tile block lives in its `history` buffer, which `VgCullBuffers::w
 - **Deforming static meshes in the engine TLAS (2026-11-22, #1744's last item)**. `meshes_component::ray_scene`: a `StaticMeshComponent` whose movability is `Dynamic` gets its own BLAS (`BlasKey::Deforming`, per entity, built `Movability::Dynamic`), may hold geometry with no content key (written in place, a private range), and each journaled change hashes its vertices and indices (xxh3) into the BLAS's positions and topology revisions: positions refit, topology rebuilds (`BlasManager::build`), and until the build is recorded it stays traced as it was (the BLAS is kept across the re-evaluation, `refit_due`). A failed refit takes it out of the TLAS. Rigid meshes keep one shared BLAS per loaded geometry, never re-read.
 - **Tier 3 dense keys readable by the resolve; the ray tracer draws (2026-11-22, #1667)**. Cause of the black RT frame: both Tier-3 backends wrote `dense_key` through `vg_raster_key`, which returned `vec2(depth bits, id)`, while `vis_resolve` (and the Rust contract `helio_vg_format::raster_key`, and the software keys) read the words as `[id, depth bits]`. Every dense pixel's depth was an id reinterpreted as a float (denormal, never nearer) and its id was a depth, so nothing Tier 3 resolved was ever shown. The peel merges by depth, so Tier 1/2 still covered its tiles and the bug stayed hidden; the ray tracer replaces Tier 1/2 inside its tiles, so the crowd vanished (no NaN, no validation error: a GPU readback showed 813 correct ray hits per frame). Fix at the owner: `vg_raster_key` in `vg_format.wgsl` now returns the `raster_key` words `[id, depth bits]`, with `vg_raster_key_depth` / `vg_raster_key_id` accessors (the masked peel's merge reads through them); `helio_pass_vg_dense::dense_key_words` decodes a read-back key through `raster_key_depth`/`raster_key_id` for the tests. `VgDensePass` now publishes `merge` from the backend that actually drew (a ray-traced frame whose recording fails falls back to the peel, which merges; it used to publish the planned RT backend's replace). Acceptance: the RT frame equals the peel's (`color_pixels: 0`, coverage 4835 = 4835), 1365 pixels come from the ray tracer in the tier view (now asserted, was informational), the test waits for a batch of complete ray-traced frames (`frames_rt` grows, `frames_nonrt` and `rt_incomplete_frames` do not) before capturing, and asserts the capture window holds no peel or incomplete frame. Contract test: `vg-dense` `dense_key_is_the_raster_key` (GPU: the WGSL key equals the Rust key word for word). This resolves item 4 above.
 
-## Open bug (2026-12-07): the editor shows a dense forest as specks while clusters stream
+## Open bug (2026-12-07): distant leaf trees draw as specks without impostors
 
-Level: a scatter forest of aspens and beeches, editor on DX12, default settings. Most
-trunks and crowns are missing: scattered leaf specks and tree shadows remain. With
-`virtual_geometry.mode = "off"` the same view renders fully.
+Level: a scatter forest of aspens and beeches (about 27,000 instances), editor on DX12.
+Seen only until the impostor atlases are loaded (about a minute after opening); a
+headless harness that waited for the atlases before capturing never showed it.
 
-Seen:
-- The same without impostors, without two-phase occlusion, and in builds without the
-  load-time fallback and streaming changes of this date, so those are not the cause.
-- The 64-bit atomic raster path is in use (not the tiled fallback).
-- Streaming runs: at 76 stream steps about 1050 pages are resident, none evicted or
-  failed, and the feedback list overflows on almost every readback. The editor draws
-  only a few frames a second meanwhile.
-- A headless harness that waits some hundreds of frames before capturing draws the
-  same trees correctly.
-
-Likely, not confirmed: an instance leaves its classic geometry for the clusters as soon
-as the root pages are resident, the root cut of these trees is too sparse to stand for
-them, and the finer pages take minutes to arrive at that frame rate and upload budget.
-To confirm, hold one view until the resident page count stops rising (memory ran out
-first on the machine used) and compare. Also unexplained: the editor's render graph
-warns that the virtual-geometry passes' results never reach the output.
+Two causes, measured:
+- The visible-cluster bins overflowed (about 18 million clusters asked for, 4 million
+  held), and the overflow dropped whichever clusters came last: trunks and crowns
+  missing. Fixed: the cull raises its error threshold until the cut fits, small
+  instances first (vg-cull, "Budget"). No cluster is dropped in the same view now.
+- Still open: the builder's simplified levels of disconnected leaf cards do not stand
+  for the tree. Their stored errors are so large that a distant beech keeps 1.57 of 2.2
+  million triangles at 5 cm of allowed error, and the coarsest cut of an aspen (about
+  1,200 triangles) draws as scattered flecks. This is why the budget is exceeded, and
+  why distant trees still look sparse when it is met.
