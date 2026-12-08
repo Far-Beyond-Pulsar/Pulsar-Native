@@ -43,6 +43,8 @@ pulsar_script_runtime = { workspace = true }
 pulsar_game = { workspace = true }
 pulsar_events = { workspace = true }
 engine_state = { workspace = true }
+# What has to be made from an asset before it ships.
+asset_preparation = { workspace = true }
 # The project's plugin set (`activate_project`), so the plugin folders it snapshots are the game's.
 pulsar_plugins = { workspace = true }
 pulsar_settings = { workspace = true }

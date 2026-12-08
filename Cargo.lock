@@ -605,6 +605,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "asset_preparation"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "inventory",
+ "parking_lot",
+ "pulsar_plugins",
+ "tracing",
+]
+
+[[package]]
 name = "asset_viewer_plugin"
 version = "0.1.1"
 dependencies = [
@@ -9747,6 +9758,7 @@ name = "meshes_component"
 version = "0.1.0"
 dependencies = [
  "asset_import",
+ "asset_preparation",
  "bytemuck",
  "engine_backend",
  "engine_class_derive",
@@ -9781,6 +9793,7 @@ dependencies = [
  "helio_component",
  "image",
  "naga",
+ "parking_lot",
  "plugin_editor_api",
  "pollster 0.4.0",
  "profiling_api",
@@ -9833,6 +9846,7 @@ name = "meshes_plugin"
 version = "0.1.1"
 dependencies = [
  "asset_import",
+ "asset_preparation",
  "bytemuck",
  "editor_task_queue",
  "engine_backend",
@@ -13853,6 +13867,7 @@ dependencies = [
 name = "pulsar_package"
 version = "0.1.0"
 dependencies = [
+ "asset_preparation",
  "clap",
  "editor_task_queue",
  "engine_backend",

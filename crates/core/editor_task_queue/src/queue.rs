@@ -217,6 +217,29 @@ impl TaskQueue {
         track::run_scope(&ctx, work)
     }
 
+    /// Run `work` inline as a task on a thread that exists to do such work
+    /// (see [`blocking_scope`](crate::blocking_scope)).
+    #[track_caller]
+    pub fn blocking_scope<R: TaskOutcome>(
+        &self,
+        description: TaskDescription,
+        work: impl FnOnce(&TaskContext) -> R,
+    ) -> R {
+        let origin = Location::caller();
+        let description = TaskDescription {
+            duration: TaskDuration::Long,
+            ..description
+        };
+        let shared = self
+            .inner
+            .create(&description, TaskModel::Blocking, false, origin);
+        let ctx = TaskContext {
+            inner: Arc::clone(&self.inner),
+            shared,
+        };
+        track::run_scope(&ctx, work)
+    }
+
     pub fn snapshots(&self) -> Vec<TaskSnapshot> {
         let thresholds = *self.inner.thresholds.lock();
         let state = self.inner.state.lock();

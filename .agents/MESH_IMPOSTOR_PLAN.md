@@ -117,7 +117,7 @@ only.
 |---|---|
 | `impostor/format` (`helio-impostor-format`) | Hemi-octahedral and octahedral view mapping, cropped frames, four RGBA8 maps with mips, the `PIMP` v3 file |
 | `impostor/bake` (`helio-impostor-bake`) | The atlas plan (views and frames), the binned SAH BVH, coverage-weighted mips with per-level edge dilation, and the CPU reference tracer and march the GPU is tested against |
-| `feature/impostor` (`helio-pass-impostor`) | Feature `helio.mesh.impostor`: the `ImpostorBake` pass (the compute bake: `bake_trace.wgsl` and `bake_surface.wgsl`), atlas upload, march, `ImpostorCull` and `ImpostorGBuffer` passes, settings (`impostors`: enabled, switch pixels, per-sample leaf normals) |
+| `feature/impostor` (`helio-pass-impostor`) | Feature `helio.mesh.impostor`: the compute baker (`bake_trace.wgsl` and `bake_surface.wgsl`, driven by the preparation thread), atlas upload, march, `ImpostorCull` and `ImpostorGBuffer` passes, settings (`impostors`: enabled, switch pixels, per-sample leaf normals) |
 | `api` | Per-view representation contract: representation rows, `mesh_impostor_takes`, instance flags |
 | `component` | `StaticMeshComponent::impostor` (seeded by the asset setting), `impostor_host` (change journal, key, background bake task, `impostor_ready`), `impostor_store` (the files beside meshes, the capped cache), `impostor_materials` (the bake's batches, material slots and wait for texture levels), instance rows |
 
@@ -1115,6 +1115,28 @@ derivation takes. Tests: `the_upload_budget_grows_with_the_frame_time_and_zero_s
 and `a_slow_frame_finishes_an_atlas_in_bounded_wall_time` (`feature/impostor/src/lib.rs`).
 Trade-off 1 above now reads: an atlas appears about 0.8 s after it is loaded, at any frame rate.
 
+### Bake pacing and cost (2026-12-07)
+
+**Pacing.** Bakes no longer run in a renderer's frames: they are prepared on the preparation thread
+(`.agents/ASSET_PREPARATION.md`), which also removed the per-frame batch pacing and the `ImpostorBake` node the
+sections above describe.
+
+**Cut-out layers.** A batch records a trace, a material evaluation and a resolve per see-through layer, whether or not
+a ray reaches it. Measured on 8000 blades (RTX 4090, 16 batches): all rays done by layer 16, yet a batch took 5 ms at
+24 layers and 26 ms at 192 (GPU and recording). One ray running out used to double the layers of every batch after
+it. The shader now reports the deepest layer that had a ray (`BakeAnswer::deepest`); later batches record a few more
+than that (`cutout_layers`), and only the batch that ran out is traced again at twice as many. Same texels
+(`tests/layers.rs`). The bake's log line says how deep its rays went. Not measured: a whole level.
+
+**Interrupted bakes carry on.** Accepted batches are kept, exactly as traced, as segments in
+`.pulsar/cache/impostor/<content>.v<format>.partial/` (`impostor_progress`), written every 2 s or 16 MiB, checked
+against the mesh, options, materials and textures, and removed once the atlas is saved. Closing the editor or
+switching level loses about two seconds. Up to 52 bytes a covered texel (under 500 MiB for a 256 px, 12 x 12 atlas),
+within the cache's 16 GiB.
+
+Still open: the bake's material programs compile once a session (about 20 s before the first batch in the user's
+forest), and 36 occlusion rays a texel are traced (4 a sub-sample); fewer would change the atlas.
+
 ## Earlier switch with a dissolve band (night 2026-12-06, step 5, impl-diff WP3, built, off by default)
 
 Setting `impostors.dissolve_band` (project, Mesh Impostors; a fraction of the switch width, default 0 = the instant
@@ -1211,6 +1233,24 @@ with the meshes' shared `cut_out_shadow` (`helio_mesh_api::RAY_CUT_OUT_SNIPPET`:
 at most `shadows.sun_ray_cut_outs` a ray (0-16, default 16; past them the ray is blocked, 0 = every cut-out solid; the forest pays
 about +0.7 ms at 16 on a 4090). No spatial denoiser: the frame's temporal filter averages. Not covered: alpha-cut geometry that is
 not in the TLAS, other suns than the primary (they keep their maps), stereo.
+
+**No maps for a traced sun nobody samples (2026-12-07).** The forest drew the sun's cascades (4.7 ms average, 14 ms
+redraw bursts on a 4090, from a recording of the user's editor) while the lighting read none of them. The shadow
+allocator (`shadow_casters.wgsl`) now gives the primary sun no faces while the sun ray pass reports it is tracing
+(`SunTraced`) and no pass declares the frame demand `helio_light_api::SUN_SHADOW_MAPS`. Demanded by: fog with live media,
+transparent layers drawn last frame, tinted shadow casters, a live lens flare, and any view whose sun is not traced (the
+graph now counts its view graphs' demands as its own). Without a ray scene or a ray pass the maps are drawn as before.
+**Rule: a new pass that samples a directional light's maps must declare that demand.** A reader that appears gets the maps
+back with the usual fade-in (12 frames) after one full draw. Other suns keep their maps.
+
+**Cut-out alpha stays resident (2026-12-07).** Shadows of leaves came and went with where the camera had been. Rays alpha-test
+cut-outs from the finest resident level, but rays are no view: texture feedback never named those textures, so once no raster
+sampled one (a tree drawn as an impostor, or off screen) it fell to the coarse tier (128 px) after the shrink delay, thin
+leaves read below the cutoff and let the sun through. `WorldRayScene::stream` now asks every frame for the finest level of the
+base-colour texture of every cut-out surface; the texture budget still limits the level. Cost: those textures stay in video
+memory as they already were whenever the camera was near. **Rule: a texture read by something that is not a view must be
+asked for by its reader.** Not changed, and also a source of shadows that appear as the camera approaches: meshes past
+`ray_tracing.culling_radius` (300 m) spanning less than `culling_angle` (1 degree) are not in the ray-traced scene.
 
 **Paged virtual shadow map (partly built).** The sun already has a virtual clipmap contract (`helio_light_api::sun_occlusion`: pages,
 epochs, filter, coarser fallback) produced only for voxel terrain (`voxel/.../sun_pages.rs`); mesh casters become a second producer of

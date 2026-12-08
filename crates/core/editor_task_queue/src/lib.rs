@@ -45,7 +45,7 @@ pub use threads::{
     spawn_thread, thread_snapshots, ThreadGuard, ThreadHandle, ThreadRole, ThreadSnapshot,
     ThreadSpec, ThreadState,
 };
-pub use track::{scope, tracked, TaskOutcome, Tracked};
+pub use track::{blocking_scope, scope, tracked, TaskOutcome, Tracked};
 pub use ui_watch::{
     record_slow_ui_work, set_ui_activity_source, ui_beat, BEAT_EVERY as UI_BEAT_EVERY,
     UNRESPONSIVE_AFTER as UI_UNRESPONSIVE_AFTER,

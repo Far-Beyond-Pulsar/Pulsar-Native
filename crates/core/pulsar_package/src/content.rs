@@ -61,6 +61,8 @@ pub(crate) fn cook_content(
     }
 
     let mut cooked_assets = BTreeMap::new();
+    // A preparation that failed earlier in this session is tried again.
+    asset_preparation::retry_failed();
     collect_asset_dependencies(
         project,
         options.optimization,
@@ -620,6 +622,14 @@ fn collect_asset_dependencies(
         };
         let handler = cook_handler_for_path(file_types, source)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
+        // What has to be made from this asset ships with it, and a game makes
+        // nothing. The editor prepares assets as it uses them; this makes what
+        // it never did, before the cook gathers the files.
+        asset_preparation::prepare_asset(project, source)
+            .wait()
+            .map_err(|error| {
+                PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
+            })?;
         let output = handler(&context)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
         if output.files.is_empty() {
