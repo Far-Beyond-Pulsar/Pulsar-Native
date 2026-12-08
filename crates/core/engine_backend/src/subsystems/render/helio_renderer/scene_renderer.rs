@@ -552,7 +552,7 @@ impl SceneRenderer {
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             // One scope a part, named by its video-memory owner.
-            let _part_scope = profiling::ProfileScope::new_static(*owner);
+            let _part_scope = profiling::ProfileScope::new_static(owner);
             part.prepare_frame(&self.scene);
         }
         let read = {
@@ -726,6 +726,8 @@ impl SceneRenderer {
         // ray-traced scene).
         profiling::profile_scope!("helio_publish_host_parts");
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
+            // One scope a plugin, under its name.
+            let _part = profiling::ProfileScope::new_static(owner);
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
