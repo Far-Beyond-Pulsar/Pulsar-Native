@@ -12,40 +12,44 @@
 //!
 //! ## Usage Example
 //!
-//! ```rust
-//! // Initialize the manager (once at app startup)
-//! PaletteManager::init(cx);
+//! Call this from an existing GPUI window. The example is compiled but
+//! does not open a window when running documentation tests.
 //!
-//! // Register a new palette
-//! let (palette_id, palette_ref) = PaletteManager::register_palette("my_palette", window, cx);
+//! ```no_run
+//! use gpui::{App, AppContext as _, Entity, Window};
+//! use ui::IconName;
+//! use ui_common::command_palette::{GenericPalette, PaletteManager, PaletteViewDelegate};
 //!
-//! // Add items with callbacks
-//! palette_ref.update(cx, |palette, cx| {
-//!     let item_id = palette.add_item(
-//!         "My Command",
-//!         "Description of the command",
-//!         IconName::Star,
-//!         "Category",
-//!         |window, cx| {
-//!             // Execute action
-//!             window.dispatch_action(Box::new(MyAction), cx);
-//!         },
-//!         cx,
-//!     );
-//! });
+//! fn build_palette(
+//!     window: &mut Window,
+//!     cx: &mut App,
+//! ) -> Result<Entity<GenericPalette<PaletteViewDelegate>>, String> {
+//!     PaletteManager::init(cx);
+//!     let (_, palette) = PaletteManager::register_palette("my_palette", window, cx);
 //!
-//! // Show the palette
-//! let delegate = PaletteViewDelegate::new(palette_ref.clone(), cx);
-//! let view = cx.new(|cx| GenericPalette::new(delegate, window, cx));
+//!     let item_id = palette.update(cx, |palette, cx| {
+//!         palette.add_item(
+//!             "My Command",
+//!             "Description of the command",
+//!             IconName::Star,
+//!             "Category",
+//!             |_window, _cx| println!("Command executed"),
+//!             cx,
+//!         )
+//!     });
 //!
-//! // Rebind a callback later
-//! palette_ref.update(cx, |palette, cx| {
-//!     palette.rebind_callback(item_id, |window, cx| {
-//!         // New implementation
-//!     }, cx)
-//! });
+//!     palette.update(cx, |palette, cx| {
+//!         palette.rebind_callback(
+//!             item_id,
+//!             |_window, _cx| println!("Updated command executed"),
+//!             cx,
+//!         )
+//!     })?;
+//!
+//!     let delegate = PaletteViewDelegate::new(palette, cx);
+//!     Ok(cx.new(|cx| GenericPalette::new(delegate, window, cx)))
+//! }
 //! ```
-
 // Core palette traits
 mod palette_trait;
 
