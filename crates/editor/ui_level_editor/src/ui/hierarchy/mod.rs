@@ -779,7 +779,11 @@ impl HierarchyPanel {
         self.history_revision = Some(history);
         self.pending.structure |= changes.structure || edited;
         self.pending.selection |= changes.selection;
-        !self.built || self.pending.structure || self.pending.selection
+        // A loading level changes every frame, and rebuilding the rows holds
+        // the scene for a pass over every object. The changes stay pending
+        // and show when the load ends.
+        let loading = state.editor_loading.snapshot().is_some();
+        !loading && (!self.built || self.pending.structure || self.pending.selection)
     }
 
     fn refresh_cache(
@@ -789,6 +793,9 @@ impl HierarchyPanel {
     ) {
         let _scope = gpui::render_stats::scope("hierarchy: refresh cache");
         self.poll_changes(state);
+        if state.editor_loading.snapshot().is_some() {
+            return;
+        }
         let pending = std::mem::take(&mut self.pending);
         if self.built && !pending.structure && !pending.selection {
             return;

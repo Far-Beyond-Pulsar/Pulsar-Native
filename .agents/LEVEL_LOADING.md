@@ -90,6 +90,16 @@ loader); a texture's GPU copy is replaced when its finer version is whole, not
 patched mip by mip (the coarse tier shows until then); the material rebind that follows a bind
 still runs on the frame thread.
 
+## Large levels: nothing per object may search the level
+
+A load does a few things per object; any of them that scans the world makes it quadratic.
+
+- Id lookups (`entity_for`, `attachments::instance_by_id`) go through a per-world index that follows the change journal (`pulsar_scene_model` `id_index`, held in SceneDB `World::extension`).
+- `children_of` still scans every object. Clearing a level and listing every object (`get_all_objects`, so saving and history) build the child lists in one pass instead.
+- The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
+
+Not measured on a real level yet. Single-object deletes still pay one `children_of` scan each.
+
 ## Still blocking or not yet done
 
 - `standalone::select_level_pipeline` still reads the startup level and may

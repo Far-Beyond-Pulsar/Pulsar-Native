@@ -19,7 +19,7 @@ use pulsar_scenedb::World;
 
 use pulsar_world_registry::InstanceSnapshot;
 
-use super::objects::{clear, collect_dfs, spawn_raw};
+use super::objects::{clear, get_all_objects, spawn_raw};
 use super::{ObjectId, SceneObjectData};
 
 /// Opaque capture produced by [`capture_history_snapshot`], consumed by
@@ -77,8 +77,7 @@ impl SceneHistoryDelta {
 /// together so a restore can't reintroduce one half stale relative to the other.
 pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
     profiling::profile_scope!("scene_edit::capture_history_snapshot");
-    let mut objects = Vec::new();
-    collect_dfs(world, None, &mut objects);
+    let objects = get_all_objects(world);
     let components = objects
         .iter()
         .map(|obj| (obj.id.clone(), snapshot_components(world, &obj.id)))

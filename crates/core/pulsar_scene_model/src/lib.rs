@@ -9,6 +9,7 @@
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+mod id_index;
 pub mod attachments;
 pub mod components;
 pub mod frames;

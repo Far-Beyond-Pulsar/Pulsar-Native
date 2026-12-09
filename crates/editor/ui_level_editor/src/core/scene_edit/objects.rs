@@ -22,6 +22,12 @@ use super::{find_script_path, ComponentInstance, ObjectId, SceneObjectData, Tran
 /// / `scene_path`. `props` are the object's own render props only: component
 /// values are read from their instances, never copied into them.
 pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObjectData {
+    scene_object_data(world, entity, &world.children_of(Some(entity)))
+}
+
+/// [`entity_to_scene_object_data`] for a caller that already has the children
+/// (finding them searches every object).
+fn scene_object_data(world: &World, entity: Entity, children: &[Entity]) -> SceneObjectData {
     let transform = world
         .get::<WorldTransform>(entity)
         .copied()
@@ -47,11 +53,7 @@ pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObject
         visible: visibility.visible,
         locked: visibility.locked,
         parent: world.parent_of(entity).and_then(id_of),
-        children: world
-            .children_of(Some(entity))
-            .into_iter()
-            .filter_map(id_of)
-            .collect(),
+        children: children.iter().copied().filter_map(id_of).collect(),
         scene_path: scene_path(world, entity),
         props: render_props.props,
         component_instances: None,
@@ -78,11 +80,28 @@ fn scene_path(world: &World, entity: Entity) -> String {
     parts.join("/")
 }
 
-pub(super) fn collect_dfs(world: &World, parent: Option<Entity>, out: &mut Vec<SceneObjectData>) {
-    for entity in world.children_of(parent) {
-        out.push(entity_to_scene_object_data(world, entity));
-        collect_dfs(world, Some(entity), out);
+/// Every parent's children (roots under `None`), in `children_of` order, from
+/// one pass over the world.
+fn child_map(world: &World) -> std::collections::HashMap<Option<Entity>, Vec<Entity>> {
+    use engine_backend::scene::{Parent, SiblingIndex};
+
+    let mut children: std::collections::HashMap<Option<Entity>, Vec<(SiblingIndex, Entity)>> =
+        Default::default();
+    for (entity, _) in world.query::<&StableId>() {
+        let parent = world.get::<Parent>(entity).map(|parent| parent.0);
+        let order = world
+            .get::<SiblingIndex>(entity)
+            .copied()
+            .unwrap_or_default();
+        children.entry(parent).or_default().push((order, entity));
     }
+    children
+        .into_iter()
+        .map(|(parent, mut kids)| {
+            kids.sort_by_key(|(order, entity)| (*order, entity.bits()));
+            (parent, kids.into_iter().map(|(_, entity)| entity).collect())
+        })
+        .collect()
 }
 
 // ── Queries ────────────────────────────────────────────────────────────────
@@ -90,8 +109,15 @@ pub(super) fn collect_dfs(world: &World, parent: Option<Entity>, out: &mut Vec<S
 /// All objects in depth-first order.
 pub fn get_all_objects(world: &World) -> Vec<SceneObjectData> {
     profiling::profile_scope!("scene_edit::get_all_objects");
+    let children = child_map(world);
+    let of = |parent| children.get(&parent).map(Vec::as_slice).unwrap_or(&[]);
     let mut out = Vec::new();
-    collect_dfs(world, None, &mut out);
+    let mut stack: Vec<Entity> = of(None).iter().rev().copied().collect();
+    while let Some(entity) = stack.pop() {
+        let kids = of(Some(entity));
+        out.push(scene_object_data(world, entity, kids));
+        stack.extend(kids.iter().rev().copied());
+    }
     out
 }
 
@@ -113,29 +139,14 @@ pub fn get_root_objects(world: &World) -> Vec<SceneObjectData> {
 /// object, so calling it per object made this O(n²) -- seconds on a large level,
 /// paid on every selection change since selecting bumps the world revision.)
 pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection>, Vec<ObjectId>) {
-    use engine_backend::scene::{Parent, SiblingIndex};
     use std::collections::HashMap;
 
     profiling::profile_scope!("scene_edit::get_hierarchy_projection");
 
-    let mut children: HashMap<Option<Entity>, Vec<(SiblingIndex, Entity)>> = HashMap::new();
-    let mut ids: HashMap<Entity, &str> = HashMap::new();
-    for (entity, stable_id) in world.query::<&StableId>() {
-        ids.insert(entity, stable_id.0.as_str());
-        let parent = world.get::<Parent>(entity).map(|parent| parent.0);
-        let order = world
-            .get::<SiblingIndex>(entity)
-            .copied()
-            .unwrap_or_default();
-        children.entry(parent).or_default().push((order, entity));
-    }
-    // Same order as `children_of`.
-    let children: HashMap<Option<Entity>, Vec<Entity>> = children
-        .into_iter()
-        .map(|(parent, mut kids)| {
-            kids.sort_by_key(|(order, entity)| (*order, entity.bits()));
-            (parent, kids.into_iter().map(|(_, entity)| entity).collect())
-        })
+    let children = child_map(world);
+    let ids: HashMap<Entity, &str> = world
+        .query::<&StableId>()
+        .map(|(entity, stable_id)| (entity, stable_id.0.as_str()))
         .collect();
 
     let icons = crate::extend::object_icon_registrations();
@@ -563,17 +574,17 @@ pub fn remove_object(world: &mut World, id: &str) -> bool {
     true
 }
 
-/// Remove every object. Despawn is recursive, so one pass over all ids is enough.
+/// Remove every object. Each one is despawned on its own: walking each tree
+/// would search the whole level once per object.
 pub fn clear(world: &mut World) {
     profiling::profile_scope!("scene_edit::clear");
-    let ids: Vec<ObjectId> = world
+    let objects: Vec<Entity> = world
         .query::<&StableId>()
-        .map(|(_, id)| id.0.clone())
+        .map(|(entity, _)| entity)
         .collect();
-    for id in ids {
-        if let Some(entity) = world.entity_for(&id) {
-            world.despawn_tree(entity);
-        }
+    for entity in objects {
+        engine_backend::scene::attachments::detach_all(world, entity);
+        world.despawn(entity);
     }
     tracing::info!("Scene cleared – ready for new level");
 }
