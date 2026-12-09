@@ -114,6 +114,17 @@ pub fn hardware_ray_queries() -> bool {
         .unwrap_or(renderer::HARDWARE_RAY_QUERIES_DEFAULT)
 }
 
+/// The `editor.renderer.static_blas_build` setting: `auto`, `fast_trace` or
+/// `fast_build` (the renderer maps it; this crate knows no renderer).
+pub fn static_blas_build() -> String {
+    use pulsar_settings::editor::renderer;
+    global_config()
+        .get(NS_EDITOR, renderer::OWNER, renderer::STATIC_BLAS_BUILD)
+        .ok()
+        .and_then(|value| value.as_str().ok().map(str::to_owned))
+        .unwrap_or_else(|| renderer::STATIC_BLAS_BUILD_DEFAULT.to_owned())
+}
+
 // ─── Disk persistence ─────────────────────────────────────────────────────────
 
 /// Engine-wide (editor) settings backed by PulsarConfig's [`ConfigStore`].
