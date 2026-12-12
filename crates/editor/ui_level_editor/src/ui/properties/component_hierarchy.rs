@@ -173,13 +173,16 @@ impl HierarchyItem for ComponentItem {
         })
         .menu_handler_with_icon("Delete", IconName::Trash, move |_, app| {
             let _ = app;
+            let mut state = delete_state.write();
             execute_command(
-                &mut delete_state.write(),
+                &mut state,
                 SceneCommand::RemoveComponent {
                     id: delete_object_id.clone(),
                     component_index: delete_index,
                 },
             );
+            // Indices past the removed one shift down: drop the selection.
+            state.hierarchy.selected_component = None;
         })
     }
 }
@@ -225,7 +228,7 @@ impl ComponentHierarchyPanel {
     fn build_items(
         &self,
         components: &[ComponentInstance],
-        _selected_component: Option<usize>,
+        selected_component: Option<usize>,
         state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,
     ) -> Vec<ComponentItem> {
         // A facade's members are the facade, to the user: not listed.
@@ -243,7 +246,7 @@ impl ComponentHierarchyPanel {
                     instance: instance.clone(),
                     object_id: self.object_id.clone(),
                     state_arc: state_arc.clone(),
-                    selected: false, // TODO(#2317): Implement selection
+                    selected: selected_component == Some(idx),
                     children_indices,
                 }
             })
@@ -258,7 +261,7 @@ impl ComponentHierarchyPanel {
     pub fn render<V>(
         &self,
         components: &[ComponentInstance],
-        _state: &LevelEditorState,
+        state: &LevelEditorState,
         state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         add_button: AnyElement,
         cx: &mut Context<V>,
@@ -266,7 +269,13 @@ impl ComponentHierarchyPanel {
     where
         V: 'static + Render,
     {
-        let items = self.build_items(components, None, &state_arc);
+        let selected = state
+            .hierarchy
+            .selected_component
+            .as_ref()
+            .filter(|(id, _)| *id == self.object_id)
+            .map(|(_, idx)| *idx);
+        let items = self.build_items(components, selected, &state_arc);
 
         // Get root-level components (those without parents)
         let root_ids: Vec<usize> = components
@@ -286,6 +295,7 @@ impl ComponentHierarchyPanel {
         let state_arc_for_drop = state_arc.clone();
         let state_arc_for_expand = state_arc.clone();
         let state_arc_for_nest = state_arc.clone();
+        let state_arc_for_select = state_arc.clone();
         let notify_entity = cx.entity().downgrade();
 
         let config = HierarchyConfig {
@@ -352,7 +362,17 @@ impl ComponentHierarchyPanel {
                     }
                 }
             }),
-            on_select: Arc::new(|_: &usize, _window, _cx| {}),
+            on_select: Arc::new({
+                let object_id = self.object_id.clone();
+                let entity = notify_entity.clone();
+                move |idx: &usize, _window, cx| {
+                    state_arc_for_select.write().hierarchy.selected_component =
+                        Some((object_id.clone(), *idx));
+                    if let Some(e) = entity.upgrade() {
+                        cx.notify(e.entity_id());
+                    }
+                }
+            }),
             on_drop: Arc::new({
                 let object_id = self.object_id.clone();
                 let entity = notify_entity.clone();
@@ -379,6 +399,8 @@ impl ComponentHierarchyPanel {
                             parent_index: None,
                         }
                     } else if modifiers.alt {
+                        // Reordering shifts indices: drop the selection.
+                        state_arc_for_drop.write().hierarchy.selected_component = None;
                         SceneCommand::ReorderComponent {
                             id: object_id.clone(),
                             from_index: from_idx,

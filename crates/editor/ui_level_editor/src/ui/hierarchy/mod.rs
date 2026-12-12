@@ -971,7 +971,6 @@ impl HierarchyPanel {
             header_buttons,
 
             // Root drop zone - NOTE: This callback doesn't have access to cx, so it still uses RwLock
-            // TODO(#2317): Update DropArea to pass window and cx to callbacks
             root_drop_zone: Some((
                 "Root".to_string(),
                 Arc::new(move |payload: HierarchyDragPayload| {
