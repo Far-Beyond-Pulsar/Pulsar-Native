@@ -271,7 +271,9 @@ two editor tools is its own repository, a git submodule at the same path. The
 plugins' crates stay members of this workspace (`workspace = true`
 dependencies; the root `Cargo.toml` names each one by path, never by a glob),
 so they build only inside a
-Pulsar-Native checkout. Clone with `--recursive` (or `just submodule-init`):
+Pulsar-Native checkout. That includes crates a plugin vendors under its own
+directory (Nebula's, in `bake/vendor/nebula`): Cargo's `exclude` cannot
+override a member path above them, so they are named too. Clone with `--recursive` (or `just submodule-init`):
 cargo cannot load the workspace without them.
 
 | Path | Repository | Plugin |
