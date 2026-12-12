@@ -66,6 +66,11 @@ The release body is the AI-written notes; if that job fails, the commit list sin
 fits a release body; otherwise "Release notes coming soon." (edit the release afterwards). Missing notes
 never stop a release.
 
+`.github/scripts/generate_release_notes.py` checks each response (the compare or commits call, then
+GitHub Models) before parsing it: a non-200 status, an empty body, a non-JSON content type or invalid
+JSON fails the job with the request's name, the status, the content type and the first 300 characters
+of the body.
+
 ## Release packages
 
 The editor ships as one archive per platform: `pulsar_engine-windows-<arch>.zip`,
