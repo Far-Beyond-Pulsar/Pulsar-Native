@@ -71,6 +71,11 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/PLATFORM_PLUGINS_PLAN.md` | Where each target platform plugin stands (nothing verified end to end yet) and the plans for Android, Windows, Linux, macOS, iOS, Meta Quest and Web |
 | `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
 | `.agents/ANIMATION.md` | Animation assets (`.animseq` v5, `.blendspace`, `.montage`, `.animgraph` on Graphy, `.animretarget`, `.ikrig`, `.ikretarget`, `.posedb`): schema/ownership table, migrations, node catalogue, mesh-owned skeleton authority, dependency index and validators, runtime, notify/Montage event delivery, root motion, physics bone ownership, hot reload |
+| `.agents/RAY_FOG_PLAN.md` | The ray fog plan: a medium seen only where light crosses it (canopy shafts, beams in local volumes), global and local kinds, data model, algorithm, compositing, the shadow requirement, settings, phases, P0 results |
+| `.agents/INSTANCE_PICKING_PLAN.md` | The instance picking plan (P0-P1 built): a kind-neutral, hierarchical picking contract so a component with millions of sub-objects (foliage) answers ray hits from its own spatial structure and hands back handles; migration, scale, selection and undo, phases, "As built" |
+| `.agents/TERRAIN_CULLING_PLAN.md` | Large static mesh culling plan (terrain first, nothing built): how the forest terrain is authored and drawn, the options for culling it with no change of look, recommendation, unverified list |
+| `.agents/IMPOSTOR_HULL_PLAN.md` | Impostor coverage hull plan (CPU-measured, nothing built): fragments a tighter proxy than the box would save, measured on the forest's atlases; recommends a per-fragment occupancy early-out first |
+| `.agents/2D_PLAN.md` | 2D plan: sprite levels, 2D passes as plugins, a 2D default pipeline; what exists, gaps, target design, phases, decisions, "As built", P6 physics and lighting |
 
 ## Skills (`.claude/commands/`)
 
