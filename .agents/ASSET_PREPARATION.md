@@ -34,6 +34,23 @@ level's are) on the engine's device, a submission of `impostors.bake_batches_per
 renderer's graph bakes: the `ImpostorBake` node and its frame pacing are gone. Interrupted bakes carry on
 (`impostor_progress`).
 
+## Stored atlases on a device without BC
+
+A stored atlas is kept block compressed (BC7 and BC5) when the project compresses atlases. A host whose device
+cannot sample BC (`ImpostorHost` sees no `TEXTURE_COMPRESSION_BC`) decodes it to RGBA8 when it loads
+(`impostor_host::decoded_texels`, logged once per atlas with the time and both sizes): about four times the
+compressed size in video memory, but the stored atlas is drawn. Before 2026-12-11 such a host could not read the
+compressed file, asked for a bake, saved the compressed form again and then drew no atlas at all.
+
+## Material fingerprints are stable (2026-12-11)
+
+An atlas is current for the fingerprint of its materials, which includes each graph's generated WGSL. Graphy
+ordered independent nodes by the order of a hash map with a random seed, so the same graph compiled to different
+source from one load to the next (measured: 1 to 8 of 8 recompiles of the forest's leaf graphs differed), and
+atlases kept turning stale. Graphy now breaks ties by node id, and chained reroutes resolve to their real source.
+**The change of order changes every graph's source once: every stored atlas made before it is stale once and is
+baked again once** (editor and packaging; a shipped game checks the shape only and is not affected).
+
 ## Why it is faster
 
 Measured 2026-12-07 on an RTX 4090, two grass meshes of the user's forest (8,090 and 13,140 triangles), the baker

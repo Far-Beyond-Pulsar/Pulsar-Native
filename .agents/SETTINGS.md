@@ -37,8 +37,7 @@ that plugin.
 
 The editor loads the open project's `project` files in `publish_project_path`
 (`ui_core::app::construction`), before the level editor and its renderer exist. A host that
-opens a project must load them: unloaded, it runs on schema defaults, and a save from Project
-Settings writes those defaults over the files.
+opens a project must load them: unloaded, it runs on schema defaults. When saving from Project Settings, only values that differ from their registered defaults are written to disk; unchanged defaults are omitted so they can pick up future engine default changes (see issue #2222).
 
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
@@ -252,6 +251,12 @@ for its own limit, and the method says how the shared read honours it:
 A texture two groups claim takes the larger limit unless either inherits (the project's value is not known to the group registry,
 so inherit wins). A project with neither key reads, writes and renders exactly as before.
 
+### Parallax occlusion (`texture_sampling.parallax_steps`)
+
+| Key | Default | Range | Reader | Applies |
+|---|---|---|---|---|
+| `texture_sampling.parallax_steps` | `64` | `0` (off), `16`, `32`, `64`, `128` | `helio_mats::Parallax::current` (`RadiantTemplate::compose` writes it into the helper of a graph that calls a parallax node) | rebuilds the graph, as the other keys of `texture_sampling`. The cap on a pixel's march; the march takes half a step per pixel of shift, so the cap binds only up close at grazing views. `0` reads every texture at its plain UV. Materials without a parallax node are unaffected (plugin README, "Parallax occlusion") |
+
 ### Tiled residency (`texture_quality.<group>_residency`, `streaming.texture_tiled_*`; phase E1)
 
 A group holds its textures whole (the default: one GPU texture each, trimmed and grown by demand) or tiled (128 by 128 texel
@@ -293,6 +298,7 @@ the impostor host each frame by the meshes host part.
 | `drawn_leaf_normals` | true | - | drawer globals | live |
 | `depth_shell`, `max_march_steps`, `refine_steps` | 0.3, 64, 6 | 0.05 to 1, 8 to 128, 0 to 10 | `IMPOSTOR_SHELL`, `IMPOSTOR_MAX_STEPS`, `IMPOSTOR_REFINE_STEPS` pipeline constants of the drawer, its debug program and the shadow caster | rebuild |
 | `mip_bias`, `trilinear` | -0.75, true (approved 2026-12-06; were 0, false) | -2 to 2, - | `IMPOSTOR_LOD_BIAS`, `IMPOSTOR_TRILINEAR` (`impostor_lod`, `impostor_shade_lod`): the level a pixel reads; colour, normal and material from two blended levels | rebuild |
+| `settle_magnified_coverage` (coverage threshold and normal spread) | true (2026-12-09) | - | `IMPOSTOR_SETTLE_MAGNIFIED` (`impostor_settled_random`): a pixel smaller than an atlas texel draws its edge at the coverage ramp's middle instead of a random level, so a magnified impostor has no texel-wide dither band | rebuild |
 | `bake_views`, `bake_resolution`, `bake_views_from`, `bake_supersample`, `bake_occlusion_rays`, `bake_occlusion_range` | 12, 256, hemisphere, 3, 0 (2026-12-07; was 4: the baked ray occlusion made impostors darker than the geometry they replace, sheet 20-far-band), 0.25 | 4 to 32, 64 to 1024, hemisphere/sphere, 1 to 4, 0 to 16, 0.05 to 1 | `BakeOptions` of the impostor host's bakes; another value gives every atlas up and loads or bakes it again (`ImpostorHost::set_bake_settings`). The built-in options keep the stored identity, so existing atlas files stay current | live |
 | `bake_texel_cm`, `bake_max_resolution` | 5.5 (2026-12-07 with the 512 switch; was 0, a fixed `bake_resolution` frame), 448 | 0 to 50 cm, 64 to 1024 | `BakeOptions::texel`, `max_resolution`: a mesh's frame resolution follows its size. Any texel other than 0 is part of the atlas identity, so atlases baked at a fixed frame are baked again once, on the first load after the change. On the Fab forest that rebake (15 atlases, one at a time) took about 3.5 min beside the level's load: ready in 268 s against about 120 s warm. The files beside each mesh are rewritten in place, so they never accumulate, but they grow about 2.2x (beech_A 201 -> 440 MB). Atlases in the project cache stay under `impostor_store::CACHE` (16 GB, `disk_budget::enforce`) | live |
 | `bake_batches_per_submission` | 4 | 1 to 12 | `ImpostorRuntime::bake_batches` (the preparation thread, per GPU submission) | live |
@@ -322,3 +328,32 @@ dead band and ceiling; the demand margin, timers, frame budget and eviction pres
 settings; slot warning and list limits; overrides limit and check; `auto_tier`; and, on a GPU, a live
 margin change, the master switch (textures held coarse come back with nothing measured), 20 000 idle
 frames with no database read, and a budget or ceiling change moving the detail with nothing published.
+
+### Stored foliage impostors (`foliage` group, 2026-12-09)
+
+| Key | Default | Range | Read by | Applies |
+|---|---|---|---|---|
+| `thin_distant_impostors` | false | - | `StoredExpandPass::with_budget`: past the rows, drop the smallest plants by a stable rank and enlarge the rest | rebuild |
+| `impostor_row_budget_mb` | 256 | 16 to 2048 | the most the impostor rows grow to (212 bytes a plant) | rebuild |
+| `impostor_depth_bands` | 8 | 1 to 8 | `StoredExpandPass::with_bands`: the depth bands the impostors are drawn in, nearest first | rebuild |
+| `impostor_row_shrink_frames` | 600 | 0 to 100000 | `next_rows`: frames of needing under a quarter of the rows before they shrink (0: never) | rebuild |
+
+### Stored foliage near geometry (`foliage` group, 2026-12-09)
+
+| Key | Default | Range | Read by | Applies |
+|---|---|---|---|---|
+| `near_geometry` | true | - | `foliage_stored_near` node (`StoredNearPass`) and `stored_host` (which asks the meshes' host for each type's mesh as real geometry) | rebuild; the wants follow at once |
+| `near_max_plants` | 8192 | 64 to 65536 | `StoredNearPass::new`: rows of 208 bytes are `near_max_plants` times 4 (sections a plant); past them the rows are dropped and counted | rebuild |
+| `near_leaf_alpha` | hashed | hashed, test | `segments_of`: `RASTER_FLAG_HASHED_ALPHA` on the segments of alpha-tested materials, read by the G-buffer (`MESH_HASHED_ALPHA`) | rebuild |
+
+The hand-over distance and its band are not here: they are the shared impostor switch
+(`impostors.switch_pixels`, `impostors.dissolve_band`), which scales with the plant's size and is one rule
+for every kind (a second metre-based rule would have to agree with the impostor march). `near_pixel_error`
+and `plane_cards_double_sided` are not registered: nothing implements them yet (no reduced levels, no
+back-face normal flip for cards), and a setting that reaches nothing is not added.
+
+## Viewport field of view (2026-12-10)
+
+`rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
+editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
+`SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.

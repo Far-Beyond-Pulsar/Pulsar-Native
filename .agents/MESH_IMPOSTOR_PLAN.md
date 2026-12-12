@@ -178,16 +178,23 @@ settings: the impostor and virtual geometry suites hold a lock, so they also
 run correctly in parallel; the others are to be run with `--test-threads=1`
 (in parallel the render tests also run out of GPU memory).
 
-The march differs from the reference in two measured ways:
+The march differs from the reference in one measured way (the shell was 0.3 radius here for a while, raising
+coverage 2 to 5% on three trees; the divergence ledger in `FOLIAGE_STORED_PLAN.md` reverted it to the
+references' 0.12, and the steps to their 40, because a metric on three meshes is not a match of the look):
 
-- **Shell 0.3 radius, not 0.12.** On `tree_small_02`, `pine_tree_01` and
-  `island_tree_01` the thicker shell raised coverage by 2 to 5% with equal or
-  lower coverage error.
+- **Shell 0.12 radius and at most 40 steps, as the references.** Same as the reference; no divergence left.
 - **One normal drawn per sample** from the cap whose mean is the texel's averaged
   normal (the `drawn_leaf_normals` setting, on by default; off lights the
   average). Lighting the averaged normal left foliage down to 0.74 of the
   triangles' luminance; drawing from the cap gives 0.98 to 1.05 on two trees.
   It adds per-pixel normal noise that only a temporal resolve removes (I3).
+  Close up (a pixel smaller than an atlas texel, a tree tens of metres away) the draw's
+  cap narrows with the pixel's size in texels (`impostor_settled_spread`, under
+  `settle_magnified_coverage`): a single unresolved frame (the editor's screenshot, a resting
+  viewport) showed trunks as salt-and-pepper, dark where a drawn normal faced from the sun.
+  The screenshot path (`capture_viewport_tile`) drew one frame with no history; as the references average
+  the frames a still camera draws, it now draws `capture_settling_frames()` frames (the passes'
+  `settling_frames`, 90 with the resolve) of the frozen scene before the one it keeps. Not yet seen live.
 
 Measurements (RTX 4090, Windows; `tree_small_02`, 2.06M triangles):
 
@@ -374,7 +381,7 @@ Target: the reference's default temperate forest, as
 `scene/smartimposter_forest.level` in the test project
 (`voxel-reference-project`). The globe, lawn and flight modes are separate scenes
 and out of scope unless asked for.
-- **Assets are not in their repository** (Quixel Megaplants and Megascans from
+- **Assets are not in their repository** (Quixel Clade and Megascans from
   Fab, whose licence the README says forbids redistribution) and the local clone
   has no `assets` folder. The user downloads them with their own account and
   the marketplace's own tool, then their converters make `assets/species/*.mtree`. Nothing from
@@ -716,8 +723,10 @@ their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pi
   slot below 128, world radius at most 64 m. `ShadowProxyState::traced` makes the caster cull leave exactly these
   out of the sun's orthographic faces. Everything else (terrain, grass, meshes with no atlas or one not resident,
   movables, which keep casting geometry into the dynamic layer, point and spot faces) keeps its shadow maps.
-- **Grid** (GPU, `ImpostorTraceGrid`): 512 x 512 cells of 8 m in the plane across the brightest directional
-  shadow-casting root-space light, the window snapped by 512 m round the camera. A ray towards the sun is one
+- **Grid** (GPU, `ImpostorTraceGrid`): 512 x 512 cells of 8 m in the plane across the lights' primary sun
+  (`helio_light_api::DIRECTIONAL_LIGHTS`, row 0; no grid when it casts no shadow), the window snapped by 512 m round
+  the camera. (It scanned the light list for the brightest light with a shadow index before 2026-12-10, which a
+  ray-traced sun has none of: with `shadows.sun_mode = rays` nothing was ever traced.) A ray towards the sun is one
   point of that plane, so it reads one cell and walks nothing, whatever the sun's height or the world's up (the
   reference's ground grid with a pyramid of tree tops walks cells, further the lower the sun). A GPU key (sun,
   window, atlas revision, static caster generation, count) decides through indirect dispatches whether it is
@@ -739,6 +748,34 @@ their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pi
 - **Tests**: `tests/traced.rs` (every receiver's ray through the GPU grid against a brute force march of every
   caster, high and low sun, 2400 casters with every excluded kind: no ray differs), `tests/traced_backends.rs`
   (every pipeline on Vulkan and DX12; a rejected shader is an answer), `tests/shaders.rs` (naga, all four).
+
+**Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
+`helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
+word 0), after the instances' `gather` and before `allot`, each source records its own dispatches that append
+`TracedTree` rows with `instance = TRACED_PLACED` and their own placement (frame-space `origin`, the rotation's
+first two columns as snorm16 pairs in `turn`, `inverse_scale`) and add to the cells' counts. The grid's rows
+(`TracedFrame`, `TracedTree`, 64 bytes now, `mesh_traced_cells`, `mesh_traced_turn`/`_rotation`) moved into
+`TRACED_SHADOWS_SNIPPET`, the one place both sides read them (layout test `wgsl_rows::the_traced_grid_rows_match_the_rust`).
+`fill` runs over the whole tree list (its own dispatch word), so it covers the sources' casters. A source's
+revision folds into the grid key. Placed casters cast into no face, so every receiver traces them, including
+those nearer than `traced_near` (where the cascades keep the instances' casters, which are skipped there); with no
+cull leaving instance casters out of the faces only the placed ones are listed, and the receivers' reach is the
+window less half a snap (1792 m) instead of the last cascade. The stored foliage offers its plants as such a source
+(`foliage/feature/place`, `stored_traced.rs`, `stored_traced.wgsl`; setting `foliage.stored_traced_shadows`, on,
+and `foliage.stored_traced_casters_k`, 1024): one lane a plant of the stored cells the window reaches, only on a
+building frame. The lights' canopy cover stand-in starts past `shadows.sun_far_cover_from` (1800 m) so it does not
+shade what the tracer already shades.
+
+**Grid cell size and the world origin (2026-12-10, second parity pass).** The grid is 512 cells across; a cell's
+side is the setting `impostors.traced_cell_metres` (8 m default, 4 to 32, rebuilds the renderer), handed to the
+builder in `GridParams.cascades.y` (f32 bits) and to the trace through `TracedFrame.u.w` as before; the reach is
+`traced_reach(instances_traced, cell)` (8 m: 1792 m, 16 m: 3584 m). A wider cell lists the plants of a window four
+times the area (the casters grow with the square) and a ray tests more casters a cell; the trace's per-pixel
+cost and the rebuilds (every 64 cells of eye travel) are otherwise the same. **Fixed:** the grid holds casters in the
+frame's space but its build key had no world origin, so after the origin moved with the eye (a jump between
+stations) the window could come out the same, nothing rebuilt, and every ray missed every caster (debug view 74
+black, no traced shadow anywhere: the "first capture after a setting change showed no traced shadows" of the
+stored-foliage plan, and later a persistent one). The origin's bits now fold into the grid's revision.
 
 **Fixed 2026-12-05:** a tree built between two edits of `traced_grid.wgsl` held a reserved word (`from`); the
 pipeline was then made inside the graph build, so the whole default Deferred pipeline failed with the setting
@@ -902,7 +939,7 @@ commands.
 
 All are local and reversible; nothing is committed.
 
-1. Shell 0.3 instead of the reference's 0.12 (measured above).
+1. Shell 0.3 instead of the reference's 0.12 (measured above). Returned to 0.12 on 2026-12-09 (divergence ledger row 1): the 3-tree coverage metric did not justify the difference.
 2. Normals drawn from the texel's distribution by default; made a setting on the user's instruction.
 3. New crates `impostor/format`, `impostor/bake`, `feature/impostor`.
 4. Raw RGBA8 maps for now; defaults 12x12 views, 256 texels, 3x3 sub-samples,
@@ -953,6 +990,19 @@ CPU tracer, then by a compute tracer (D9). The choices:
   once the first is accepted; the pass records at most 4 a frame, once every
   program they name has compiled (never the table-driven stand-in). A mesh
   whose slots are all opaque tables skips material evaluation on occlusion rays.
+- Sky visibility (2026-12-10, `bake_visibility_rays`, default 12): after its
+  occlusion rays a sample traces that many rays uniform over the sphere through
+  the whole mesh (2.2 radii, cut-outs passed as for any occlusion ray), and the
+  texel's stored occlusion is multiplied by `mix(0.7, 1, v)`, `v` the reference's
+  visibility fit `a + 2/3 b.y` (the mean of `V(L) (1 + 2 L.y)`: sky seen,
+  weighted about up). SmartImposter keeps the fit in a fourth map and applies it
+  in the hit shader; a rooted plant only turns about up, so `v` is one number a
+  texel and folds into the occlusion channel, which (like the reference's `ao`)
+  scales only the sky's light: no new map, no format version, no runtime read.
+  The blocked rays share the sample's `blocked` word (occlusion count in bits
+  0..8, visibility count 8..16, weights in 16ths 16..32). The option joins the
+  stored identity only when above 0, so atlases baked without it keep theirs and
+  every atlas bakes again once with it.
 - `impostor_materials` (`component`) maps slots to material rows and programs
   and accepts a batch only when every texture level it read was resident both
   when it was sent and when it came back. Otherwise it asks the residency for
@@ -1312,6 +1362,12 @@ impostor bake, whose atlas already stored it (`BakeResult.transmission`, the fou
 surface texture, so no channel was added and `impostor_gbuffer.wgsl` needed no change).
 A graph without the property compiles, keys its atlases and shades exactly as before.
 
+Update 2026-12-10 (all-foliage lighting audit, `.agents/FOLIAGE_STORED_PLAN.md`): the share now runs to
+`helio_mats::TRANSMISSION_MAX` (8, a multiple of the colour), bounded by energy in the frame's
+`surface_transmission_bound` (colour plus light through at most one). The atlas stores it over
+`helio_impostor_format::TRANSMISSION_SCALE` (8; WGSL `IMPOSTOR_TRANSMISSION_SCALE` of `mesh_impostor_mean`), decoded in
+`impostor_gbuffer.wgsl`, the mean rows and the far points; atlas `FORMAT_VERSION` 4.
+
 Choices to confirm:
 1. **Leaf share 0.4 on the forest's 16 tree leaf materials** (`assets/fab/trees/*/*_leaf.material`,
    property set in the saved graph, the same place `blend` and `alpha_cutoff` live; no importer rule,
@@ -1360,7 +1416,7 @@ code used before, so nothing changes for a project until a key is set. New keys 
   `impostor_trace_lod` reads colour, normal and material at it while the depth march stays on a whole level (the reference's
   `LOD_BIAS` and trilinear read). The traced shadow prototype keeps the defaults.
 - Bake: `bake_views`, `bake_resolution`, `bake_views_from` (hemisphere or full sphere), `bake_supersample`,
-  `bake_occlusion_rays`, `bake_occlusion_range` (the host's `BakeOptions`; other values are folded into the stored identity by
+  `bake_occlusion_rays`, `bake_occlusion_range`, `bake_visibility_rays` (the host's `BakeOptions`; other values are folded into the stored identity by
   `baked_with`, the built-in ones leave it as it was so stored atlases stay current; a change gives every atlas up),
   `bake_batches_per_frame` (`ImpostorRuntime::bake_batches`, was the constant 4), `bakes_at_once` (was `AT_ONCE` 2).
 - Memory: `atlas_budget_mb` (the host leaves an atlas past it out of the runtime and publishes a warning finding; lowering it
@@ -1410,3 +1466,110 @@ and the 16-frame average converges to their mean transmittance: one flat dark sh
 (`traced_near`, `ScreenParams::near`), so each caster is in exactly one system for each receiver. In the lookup's blend zone
 at the split each side errs by half the band. Cost: those cascades redraw the near trees when the camera moves (the
 spread redraws of 4e), the far ones stay traced.
+
+## Stored plants: why they looked fuzzy, banded draws, and what the cost is made of (2026-12-09, impostor perf agent)
+
+Details of the stored side are in `FOLIAGE_STORED_PLAN.md` ("Impostor cost, capacity and thinning"). Here: the drawer.
+
+**Fuzzy impostors in the 10 km walk image (`forest10km_stored_v2_walk.png`): cause, with evidence.**
+1. *Not a bug in the atlas lookup.* The march, mip choice and view blend are the entity path's, unchanged
+   (`stored_expand.wgsl::instance_of` writes the same row an entity does; `flags` and the dissolve band are the same
+   bits; the atlas is shared by key with the entity of the same mesh).
+2. *The plants are impostors at every distance.* With virtual geometry off (the project default and the 10 km run),
+   `stored_cull.wgsl` turns every near plant into far, so a tree 5 to 30 m away is drawn from the 12x12-view
+   atlas whose texel is `2 * radius / 256` metres (about 8 to 12 cm for a 16 to 24 m tree). A pixel at 20 m is 1.2 cm:
+   the atlas is magnified about 8 to 10 times. The mip is clamped at level 0 (`impostor_lod` clamps to 0), so the
+   bilinear read is as sharp as the atlas gets: no bark, blobby crowns. `impostors.switch_pixels` (512) is the size
+   *below* which the impostor is meant to draw, i.e. an impostor is sharp from about its switch distance outward;
+   the entity path draws geometry nearer. Nothing replaces it in a stored layer without `virtual_geometry`
+   (the classic near-mesh path for stored plants is a separate task, not built here).
+3. *The stipple on trunk edges is the random coverage threshold.* A hit needs the baked coverage `g` of the texel to
+   exceed `0.03 + 0.94 * random`. Magnified, `g` is a bilinear ramp across one texel (10 or more pixels wide), so
+   every silhouette gets a dither band that wide, per pixel and per frame. The temporal resolve averages it away
+   only while the camera is still: the walk screenshot is taken at the end of 300 moving frames, the centre and
+   aerial shots after 300 still ones (and look clean). Fix (no cost): `impostor_pixel` pulls the threshold to 0.5
+   as the pixel gets smaller than a texel (`xi.y = mix(0.5, xi.y, saturate(footprint / texel))`), so the edge is
+   the ramp's middle, stable and not noisy. The shared CPU reference (`helio_impostor_bake::reference`) takes `xi`
+   as input, so its parity does not change; only the drawer's call site did (the shadow and batch callers are as
+   before).
+4. *The harness atlas upload knob is not a resolution.* `FOREST_ATLAS_MB=0` is `impostors.atlas_upload_mb`: 0 is
+   the old single-write upload of the full atlas, not a smaller one. Resolution per atlas is the bake setting
+   (`resolution` 256 by default, `texel` 0 = sphere diameter over 256; `max_resolution` 448).
+5. *What would make magnified impostors sharp:* more texels (a bake `texel` of 5.5 cm gives about 448 at 24 m, 2.4x
+   the memory per atlas), or geometry. Not changed: both cost. Open decision for the user.
+6. *The v2 screenshot predates the frame-origin fix* (see the stored plan): the plants it shows are the ones of a
+   place `world_origin` away from the camera. The magnification argument does not depend on it, but the image should
+   be re-taken after the fix before judging anything else about it.
+
+**Banded draws.** `ImpostorSourceBuffers::bands` (at most `IMPOSTOR_MAX_BANDS` = 8): a source's draw table is band by
+slot (`(band * IMPOSTOR_MAX_SLOTS + slot)` draws). The drawer issues band 0 first and rebinds a slot's atlas for each
+band that has it. A source with one band is unchanged. The object batch's own draws are one band.
+
+**What the drawer's time is made of** (code reading; the harness runs below measure it):
+fragments marched = sum over boxes of the box's projected area (overdrawn boxes included) x steps (6 to 64, plus 6
+refine), each a BC5 fetch from an atlas whose view cell changes per pixel. Per-plant cost is small (1M vertices
+for 30k plants); the 8 ms of the walk is the nearest few thousand plants' area.
+Experiments for the harness, one variable at a time, same camera, interleaved A/B on the pipelined GPU time of the
+pass `FoliageGBuffer+ImpostorGBuffer`:
+(a) bands on vs one band; (b) `IMPOSTOR_CONSERVATIVE_DEPTH` off (no early depth) to see what early depth already
+saves; (c) one fixed view cell for all pixels of a box (coherent fetches) to measure the cache cost of the random
+view pick; (d) march steps clamp 16 instead of 64; (e) walk camera but with the plants within 40 m removed, to see
+the near boxes' share. None is built as a knob.
+
+### Stratified view and coverage draws (2026-12-09, grain at ground level)
+The G-buffer drew the view pick and the coverage threshold of each pixel from a white hash re-seeded every
+frame: with the temporal resolve's history short (the camera moving, a rejected history) the average had not
+converged and the leaves showed as grain. `impostor_stratified` (`impostor_proxy.wgsl`) draws both from the pixel's
+interleaved-gradient value, moved every frame by the golden ratio's steps: neighbouring pixels differ like blue
+noise and a pixel's draws over 16 frames cover 0..1 evenly (test `tests/stratified.rs`, software adapter, runs
+the function out of the shader file). Same cost as the hash; only the view pick and the threshold use it (the
+normal's spread stays random). The mip bias default (-0.75, `impostors.mip_bias`) is sharper than the pixel
+footprint on purpose; it is the other source of grain while the history is short and is not changed here.
+Unverified: how it looks (the user's eye, the walk and mid-range views with the camera moving, against the old
+build); whether `mip_bias` -0.5 is wanted is a quality trade-off to confirm.
+Near plants (about 10 m and closer) are the magnified-atlas case of the earlier section; real geometry is the near
+agent's work, not this.
+
+### Render CPU per frame (2026-12-09)
+`show_performance`'s "cpu per frame" is the wall time of the scheduler's `draw` (`render_runtimes/scheduler.rs`,
+`frame_us`: lock, prepare, `output.draw` with the whole render and submit), not a sum of pass CPU timers. It
+therefore holds whatever the frame waits on (surface acquire, submit permission, the in-flight limit's backpressure)
+as well as the recording. Read-only data on hand: `meshes.cpu.impostors_sync_us` 2, `ray_scene_prepare_us` 19,
+`virtual_geometry_sync_us` 23 (microseconds); the impostor and stored-foliage passes record a handful of
+dispatches and 8 x slots indirect draws (0.21 ms measured, `tests/encode_cost.rs`). Not enough to name the owner of
+the other 30 ms.
+
+**Recorded (editor, 20 s, 159 frames, `.pulsar/profiling/flamegraph/flamegraph_2026-12-09_21-04-31.pprec`):** the
+frame period is a steady 125.7 ms (8 fps), the `helio_frame` cost 52.7 ms, and 43.3 ms of it is one scope with no
+child: `RenderGraph: queue.submit (graph)` (p50 42.6, max 77.6). All recording, `encoder.finish` (each under 1 ms) and
+prepare is about 2.5 ms. The bench project's `.pulsar/project/rendering.toml` has `gpu_pass_stepping = true` (set
+2026-12-09 19:17, the "Enable Debug Logging for GPU Driver Failures" toggle): with it the graph submits every segment on
+its own and waits for it (`graph/stepping.rs`), so the submit scope is the GPU's own time, the compute and graphics
+streams no longer overlap, and every GPU figure read in that editor (31, 42 ms) is pessimistic. It is a diagnostic
+("makes rendering much slower"), not real CPU work. Measure with it off; the settings entry says so.
+
+## Traced shadow lookup bound (2026-12-11, as built)
+`traced_lookup` (`shaders/traced_core.wgsl`) walked every reference in the pixel's grid cell, and each could run a
+whole `traced_march`; the count was bounded only by the reference capacity (8 M). A crowded cell made one pixel's
+work unbounded, a suspect for the device loss that hits the showcase and the Clade-on `forest_ref_layout` once the
+atlases become resident (frames of 0.7-1.3 s, then DXGI 0x887A0005; not yet confirmed).
+
+The lookup now stops at two bounds, both mirrored in `src/traced.rs` and tested to match the shader:
+`TRACED_MAX_REFS` (512 references walked) and `TRACED_PIXEL_STEPS` (328 = eight whole marches of
+`TRACED_MAX_STEPS + 1`). A ray already stopped for every threshold is never counted as cut. Two GPU counters show
+what the bound costs: `impostors.traced_lookups_cut` (pixels whose lookup stopped with casters left unwalked) and
+`impostors.traced_pixel_steps_most` (the most march steps one pixel took). The trace screen group gains binding 8,
+the stats buffer (a no-op buffer when stats are off); each workgroup adds once.
+
+Test numbers (`tests/traced.rs`, 4090):
+- Grid vs trace-of-every-caster, two scenes (2160 casters; 7882 and 7762 references; longest cell 8 and 27): 0 differ, 0 cut,
+  most steps 40 and 51, against the 328 budget.
+- Crowded cell, 3000 casters stacked within 1 m: 4096 receivers, 2048 above the stack are cut with mask 0 (they pass every caster
+  by depth along the sun, so they walk the 512-reference bound), the most steps one lookup took is 46 to 60 (the bound plus one
+  march), where a trace of every caster takes 17598.
+- Sparse stack (24-triangle crowns, so the rays under it are not stopped early): asserts at least one receiver reaches the
+  328-step budget and is cut. This test was added after the last GPU run of that file; its numbers are recorded below when it runs.
+
+Verified: `tests/traced.rs` (as above), naga and fxc shader tests, and the 4090 bench on
+`forest_ref_layout` (3440x1440, editor flags): cut 0 at walk, canopy and far, most steps 114-117, ImpostorTrace
+0.89/0.82/0.63 ms before and after, images within run noise. Not verified: whether it ends the showcase device loss.
