@@ -551,7 +551,7 @@ light2d_plugin = { path = "plugins/vendor/light2d" }
 plugin_matter = { path = "plugins/vendor/matter_editor" }
 render_bps_plugin = { path = "plugins/vendor/render_bps", features = ["builtin"] }
 script_editor_plugin = { path = "plugins/vendor/code_editor", features = ["builtin"] }
-skeletal_animation_plugin = { path = "plugins/vendor/skm_editor" }
+skeletal_animation_plugin = { path = "plugins/vendor/skm_editor", features = ["builtin"] }
 skeletal_animation_editor = { path = "plugins/vendor/skm_editor/editor", features = ["builtin"] }
 ui_editor_plugin = { path = "plugins/vendor/ui_editor", features = ["builtin"] }
 widget_asset = { path = "plugins/vendor/ui_editor/asset" }
