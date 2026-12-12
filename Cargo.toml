@@ -69,6 +69,9 @@ members = [
     # Physics (`pulsar.physics`): its root crate, and its api (the .physasset schema).
     "plugins/vendor/physics_plugin",
     "plugins/vendor/physics_plugin/api",
+    "plugins/vendor/physics2d",
+    "plugins/vendor/light2d",
+    "plugins/vendor/light2d/feature/radiance-cascades-2d",
     # Widget assets (.widget) and the WYSIWYG widget editor; built-in plugin of the editor.
     "plugins/vendor/ui_editor",
     "plugins/vendor/ui_editor/asset",
@@ -232,6 +235,7 @@ members = [
     "plugins/vendor/meshes/plant/build",
     "plugins/vendor/meshes/plant/format",
     "plugins/vendor/meshes/plant/editor",
+    "plugins/vendor/plant_species/gen",
     "plugins/vendor/meshes/asset-compat",
     "plugins/vendor/meshes/host",
     "plugins/vendor/meshes/snapshot",
@@ -522,6 +526,8 @@ pulsar_shell = { path = "plugins/vendor/terminal/shell" }
 input_plugin = { path = "plugins/vendor/input_plugin", features = ["builtin"] }
 physics_plugin = { path = "plugins/vendor/physics_plugin", features = ["builtin"] }
 physics_api = { path = "plugins/vendor/physics_plugin/api" }
+physics2d_plugin = { path = "plugins/vendor/physics2d" }
+light2d_plugin = { path = "plugins/vendor/light2d" }
 plugin_matter = { path = "plugins/vendor/matter_editor" }
 render_bps_plugin = { path = "plugins/vendor/render_bps", features = ["builtin"] }
 script_editor_plugin = { path = "plugins/vendor/code_editor", features = ["builtin"] }
@@ -667,7 +673,7 @@ helio-pass-decal = { path = "plugins/vendor/decals/feature" }
 helio-pass-sprite-batch = { path = "plugins/vendor/sprites/feature/batch" }
 helio-pass-sprite-cull = { path = "plugins/vendor/sprites/feature/cull" }
 helio-pass-sprite-simulate = { path = "plugins/vendor/sprites/feature/simulate" }
-helio-pass-radiance-cascades-2d = { path = "plugins/vendor/sprites/feature/radiance-cascades-2d" }
+helio-pass-radiance-cascades-2d = { path = "plugins/vendor/light2d/feature/radiance-cascades-2d" }
 helio-lens-api = { path = "plugins/vendor/lens/api" }
 helio-pass-lens = { path = "plugins/vendor/lens/feature/lens" }
 helio-pass-flare = { path = "plugins/vendor/lens/feature/flare" }
@@ -802,6 +808,7 @@ lsp-types = "0.97.0"
 directories = "6.0.0"
 itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
+rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
