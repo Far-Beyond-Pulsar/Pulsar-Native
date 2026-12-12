@@ -543,11 +543,12 @@ impl ProjectSettings {
                 .toml_path(NS_PROJECT, &owner_segs_from_path(&owner_path));
 
             // Read existing file to preserve unknown entries
-            let mut merged_table = match std::fs::read_to_string(&path) {
-                Ok(content) => toml::from_str::<toml::Table>(&content)
-                    .context("failed to parse existing project settings TOML")?,
-                Err(e) if e.kind() == ErrorKind::NotFound => toml::Table::new(),
-                Err(e) => return Err(e.into()),
+            let mut merged_table = if engine_fs::virtual_fs::is_file(&path) {
+                let content = engine_fs::virtual_fs::read_to_string(&path)?;
+                toml::from_str::<toml::Table>(&content)
+                    .context("failed to parse existing project settings TOML")?
+            } else {
+                toml::Table::new()
             };
 
             // Merge in the changed values (overwrites existing keys, preserves unknown ones)
@@ -572,10 +573,10 @@ impl ProjectSettings {
                 .context("failed to serialize project settings as TOML")?;
 
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+                engine_fs::virtual_fs::create_dir_all(parent)?;
             }
 
-            std::fs::write(&path, format!("{header}{body}"))?;
+            engine_fs::virtual_fs::write_file(&path, format!("{header}{body}").as_bytes())?;
         }
 
         Ok(())

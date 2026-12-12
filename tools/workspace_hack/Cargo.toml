@@ -686,7 +686,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = [] }
+io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -880,7 +880,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = [] }
+io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -1764,7 +1764,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = [] }
+io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -1958,7 +1958,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = [] }
+io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
