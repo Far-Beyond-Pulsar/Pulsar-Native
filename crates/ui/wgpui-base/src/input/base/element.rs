@@ -626,7 +626,7 @@ impl<M: InputModeKind> TextElement<M> {
                             scroll_offset.y = -cursor_start.y;
                         }
                     } else {
-                        // TODO: Consider to remove this part,
+                        // TODO(#2317): Consider to remove this part,
                         // maybe is not necessary (But selection_reversed is needed).
                         if scroll_offset.x + cursor_end.x <= px(0.) {
                             // selection end is out of left
@@ -2067,7 +2067,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
             .max(bounds.size.height),
         );
 
-        // TODO: should be add some gap to right, to convenient to focus on boundary position
+        // TODO(#2317): should be add some gap to right, to convenient to focus on boundary position
         if last_layout.text_align == TextAlign::Right || last_layout.text_align == TextAlign::Center
         {
             scroll_size.width = longest_line_width + line_number_width;

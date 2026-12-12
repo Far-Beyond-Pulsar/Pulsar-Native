@@ -611,7 +611,7 @@ impl MultiplayerWindow {
         });
 
         // For now, handle single chunk only
-        // TODO: Handle multi-chunk transfers by buffering
+        // TODO(#2317): Handle multi-chunk transfers by buffering
         if session_logic::is_single_chunk_transfer(chunk_index, total_chunks) {
             if let Some(project_root) = Self::read_project_root(this, cx) {
                 // Update progress - starting sync
