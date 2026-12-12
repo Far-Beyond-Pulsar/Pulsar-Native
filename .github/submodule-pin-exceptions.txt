@@ -7,3 +7,13 @@
 # upstream default branch, and delete the line. The check reports a line as
 # stale once its pin has landed upstream. Add lines only with an upstream PR
 # (or a note why there is none), never to wave a new PR through.
+crates/renderer/helio fdc01c0b02 draft PR https://github.com/Far-Beyond-Pulsar/Helio/pull/422 (re-pin after merge)
+plugins/vendor/materials b023865996 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Materials/pull/12 (re-pin after merge)
+plugins/vendor/sky 1c06e974ac draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Sky/pull/17 (re-pin after merge)
+plugins/vendor/lights dc855cd978 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Lights/pull/17 (re-pin after merge)
+plugins/vendor/default_pipelines 03f47ff25b draft PR https://github.com/Far-Beyond-Pulsar/Plugin_DefaultPipelines/pull/3 (re-pin after merge)
+plugins/vendor/meshes a9bc52c914 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Meshes/pull/25 (re-pin after merge)
+plugins/vendor/foliage 3e072a0907 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Foliage/pull/11 (re-pin after merge)
+plugins/vendor/water 903ca9a7c9 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Water/pull/16 (re-pin after merge)
+plugins/vendor/lens 5c01318f74 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Lens/pull/9 (re-pin after merge)
+plugins/vendor/fog 87aadcdad6 draft PR https://github.com/Far-Beyond-Pulsar/Plugin_Fog/pull/7 (re-pin after merge)
