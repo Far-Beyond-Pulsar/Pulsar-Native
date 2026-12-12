@@ -75,6 +75,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/INSTANCE_PICKING_PLAN.md` | The instance picking plan (P0-P1 built): a kind-neutral, hierarchical picking contract so a component with millions of sub-objects (foliage) answers ray hits from its own spatial structure and hands back handles; migration, scale, selection and undo, phases, "As built" |
 | `.agents/TERRAIN_CULLING_PLAN.md` | Large static mesh culling plan (terrain first, nothing built): how the forest terrain is authored and drawn, the options for culling it with no change of look, recommendation, unverified list |
 | `.agents/IMPOSTOR_HULL_PLAN.md` | Impostor coverage hull plan (CPU-measured, nothing built): fragments a tighter proxy than the box would save, measured on the forest's atlases; recommends a per-fragment occupancy early-out first |
+| `.agents/CLADE_EDITOR_PLAN.md` | The Clade editor plan (design, nothing built): see what Clade does live (C1), change every Clade setting project-wide and per plant (C2), edit twig and leaf placement with gizmos and undo (C3), then the A/B gate panel and species generator (C4, C5) |
 | `.agents/2D_PLAN.md` | 2D plan: sprite levels, 2D passes as plugins, a 2D default pipeline; what exists, gaps, target design, phases, decisions, "As built", P6 physics and lighting |
 
 ## Skills (`.claude/commands/`)
