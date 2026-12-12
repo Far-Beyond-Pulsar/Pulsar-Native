@@ -77,17 +77,28 @@ const TOOLCHAIN_MANAGER: &str = concat!("rust", "up");
 /// this may not be the engine's). Every platform needs it.
 pub fn std_target(platform: TargetPlatform, project_root: &Path) -> Requirement {
     let Some(triple) = platform.triple() else {
-        return Requirement::unknown("Target standard library", "this platform has no standard library target");
+        return Requirement::unknown(
+            "Target standard library",
+            "this platform has no standard library target",
+        );
     };
     let name = format!("Standard library for {triple}");
     let query = |args: &'static [&'static str]| {
-        smol::block_on(tool::run_in(project_root, TOOLCHAIN_MANAGER, args, QUERY_TIMEOUT))
+        smol::block_on(tool::run_in(
+            project_root,
+            TOOLCHAIN_MANAGER,
+            args,
+            QUERY_TIMEOUT,
+        ))
     };
     let installed = match query(&["target", "list", "--installed"]) {
         Ok(output) if output.success => output.stdout,
         Ok(output) => return Requirement::unknown(name, output.stderr.trim()),
         Err(ToolError::Missing) => {
-            return Requirement::unknown(name, format!("{TOOLCHAIN_MANAGER} is not installed, so it was not checked"));
+            return Requirement::unknown(
+                name,
+                format!("{TOOLCHAIN_MANAGER} is not installed, so it was not checked"),
+            );
         }
         Err(ToolError::Failed(why)) => return Requirement::unknown(name, why),
     };
@@ -132,7 +143,9 @@ mod tests {
             judge("wasm32-unknown-unknown").state,
             RequirementState::Missing {
                 problem: "not installed on stable-x".into(),
-                remedy: format!("{TOOLCHAIN_MANAGER} target add wasm32-unknown-unknown --toolchain stable-x"),
+                remedy: format!(
+                    "{TOOLCHAIN_MANAGER} target add wasm32-unknown-unknown --toolchain stable-x"
+                ),
             }
         );
     }
