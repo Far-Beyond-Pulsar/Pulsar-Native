@@ -103,8 +103,11 @@ the display's pace. A
 renderer's first build (seconds: pipelines compile) runs as a pooled task,
 **one build at a time** (a split layout's viewports would otherwise contend in
 the driver), so other runtimes keep drawing. A pipeline swap or a
-graph-affecting settings change rebuilds at the runtime's next frame boundary on
-the scheduler.
+graph-affecting settings change is still applied at a frame boundary. Helio
+signals the scheduler after publishing the build result, so an idle viewport
+does not need to draw while it waits. A visible unfocused viewport set to 0 FPS
+gets a frame when Helio can start or apply a pipeline change, then goes quiet
+again. Hidden and minimized viewports still wait until shown.
 
 Unreal draws every viewport from its one render thread; Godot's
 `RenderingServer` draws all viewports in order each frame. Per-viewport loops on
@@ -176,7 +179,7 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 |---|---|
 | hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer. With `editor.viewport.hidden_release_seconds` above 0 (default 0: off) a tab hidden that long also frees its renderer's GPU resources (state Stopped, `scheduler::hidden_step`), and a tab that starts hidden builds only when shown; showing it builds the renderer again |
 | window minimized | nothing (the same) |
-| window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
+| window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses regular frames, with frames for pipeline transitions) |
 | focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at the output's pace |
 | focused, `Ambient` (only content that moves on its own: wind, water, particles) | at `editor.viewport.ambient_fps` (default 15; 0: the output's pace, free-run) |
 | focused, `Idle` (the renderer found nothing to draw and skipped the frame) | a 60 Hz poll for the next change; no GPU work, no published frame |
@@ -207,21 +210,18 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
 `WhenVisible` (`Always`, `OnDemand`) and the driven game runtimes are the owner's pace, not the policy's.
 `PacingPolicy` is a pure function with tests (`pacing::tests`); the settings are in `.agents/SETTINGS.md`.
 
-## Known issues
+## Pipeline rebuild regression
 
-- **A setting change can leave the viewport on "Building the render pipeline" until a debug view changes**
-  (found 2026-12-10, not fixed).
-  - Repro: release linked editor, bench forest project, the `forest_showcase.level` viewport, started with
-    `PULSAR_VIEWPORT_AMBIENT_FPS=0` and `HELIO_SHADER_HOT_RELOAD=0`, the window not focused (driven over MCP).
-    Set `ambient_occlusion.intensity` to `0.0` with `level_editor_set_session_setting`, then take
-    `viewport_screenshot` captures for a minute or more: every capture shows the loading card ("Building the
-    render pipeline", `Deferred.rendergraph`).
-  - Not cleared by: setting the value back, `ambient_occlusion.quality` off then medium,
-    `rendering.motion_blur_quality`, `rendering.tsr_quality`, `ray_tracing.canopy_return_model` (that change
-    starts the same stall from a good state).
-  - Cleared by: `level_editor_set_debug_view` to any mode and back to 0; the next capture is the lit view.
-  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, and whether the build is
-    still running or finished and unapplied. Suspects: a finished graph build that only a frame with
-    activity applies, while captures and setting changes do not count as activity; or a second rebuild
-    request superseding the first without restarting it.
-  - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
+[#2283](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/2283) reported
+a loading card that persisted after changing `ambient_occlusion.intensity`
+in `forest_showcase.level` with an unfocused editor,
+`PULSAR_VIEWPORT_AMBIENT_FPS=0` and `HELIO_SHADER_HOT_RELOAD=0`. Changing
+the debug view restored the scene.
+
+The offscreen regression exercises the same build handoff using a
+graph-affecting setting and an idle viewport. A visible unfocused viewport
+with `editor.viewport.unfocused_fps=0` previously went to sleep before it
+could run the frame that starts the build. The completion wake also lets
+the viewport publish a build that finishes after it falls asleep. The
+test covers both one-shot frames, a superseded build, and a build failure
+and recovery without a debug-view change.

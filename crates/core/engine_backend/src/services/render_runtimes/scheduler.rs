@@ -249,7 +249,19 @@ impl RenderRuntimes {
             .mode
             == UpdateMode::WhenVisible;
         let interval = if windowed {
-            match super::pacing::current().pace(base, runtime.presence(), runtime.frame_kind()) {
+            let presence = runtime.presence();
+            match super::pacing::current().pace(base, presence, runtime.frame_kind()) {
+                // A visible unfocused viewport pauses regular drawing at zero FPS.
+                // A pipeline transition still needs a frame to start or install.
+                super::Pace::Asleep
+                    if !presence.minimized
+                        && runtime
+                            .renderer
+                            .try_lock()
+                            .is_ok_and(|r| r.pipeline_update_ready()) =>
+                {
+                    base
+                }
                 super::Pace::Asleep => {
                     runtime.set_quiet(true);
                     return Step::Idle;

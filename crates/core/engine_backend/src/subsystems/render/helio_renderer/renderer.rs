@@ -1195,6 +1195,12 @@ impl HelioRenderer {
         self.inner.as_ref().map(|inner| inner.scene.health())
     }
 
+    pub(crate) fn pipeline_status(&self) -> Option<&helio::PipelineStatus> {
+        self.inner
+            .as_ref()
+            .map(|inner| inner.scene.renderer.pipeline_status())
+    }
+
     /// The camera's view direction in world space.
     pub fn camera_forward(&self) -> Vec3 {
         self.camera_basis().0
@@ -1448,6 +1454,12 @@ impl HelioRenderer {
         settings_changed
             || *applied
                 != super::pipelines::pipeline_state(self.requested_pipeline.get().as_deref())
+    }
+
+    pub(crate) fn pipeline_update_ready(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.scene.renderer.pipeline_update_ready())
     }
 
     /// Drop the Helio renderer (graph, passes and their GPU resources). The

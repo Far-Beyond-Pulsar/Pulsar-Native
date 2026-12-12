@@ -6,7 +6,7 @@
 //! The pipeline here is an empty graph whose build is held at its start by a
 //! gate the test opens, so the frames in between prove nothing waited for it.
 
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use helio::{
@@ -257,4 +257,43 @@ fn apply_pending_pipeline_still_waits_for_the_build() {
     renderer.apply_pending_pipeline();
     assert_eq!(renderer.pipeline_status(), &PipelineStatus::Ready);
     assert_eq!(renderer.pipeline_id(), Some("test.sync"));
+}
+
+#[test]
+fn a_finished_build_wakes_a_host_that_stopped_drawing() {
+    let Some(gpu) = gpu() else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: pipeline completion waker");
+        return;
+    };
+    let mut renderer = renderer(&gpu);
+    let (wake, wakes) = mpsc::channel();
+    renderer.set_pipeline_build_waker(Arc::new(move || {
+        let _ = wake.send(());
+    }));
+    let (pipeline, gate, _) = gated("test.wake");
+    renderer.set_pipeline(Some(pipeline));
+    assert!(renderer.needs_frame(), "the assignment needs a frame");
+
+    frame(&gpu, &mut renderer);
+    assert!(matches!(
+        renderer.pipeline_status(),
+        PipelineStatus::Building { .. }
+    ));
+    assert!(
+        !renderer.needs_frame(),
+        "waiting on the worker needs no frames"
+    );
+
+    gate.open();
+    wakes
+        .recv_timeout(Duration::from_secs(15))
+        .expect("the build wakes the host");
+    assert!(
+        renderer.pipeline_update_ready(),
+        "the result was published before the wake"
+    );
+    assert!(renderer.needs_frame());
+    frame(&gpu, &mut renderer);
+    assert!(renderer.pipeline_status().is_ready());
+    assert!(!renderer.needs_frame());
 }

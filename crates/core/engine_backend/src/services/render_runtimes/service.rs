@@ -220,7 +220,7 @@ impl RenderRuntimes {
         }
     }
 
-    pub(super) fn wake(&self) {
+    pub(crate) fn wake(&self) {
         let (flag, condvar) = &self.wake;
         *flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
         condvar.notify_all();

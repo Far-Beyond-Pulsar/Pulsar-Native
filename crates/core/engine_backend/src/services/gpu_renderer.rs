@@ -62,6 +62,7 @@ impl GpuRendererBuilder {
             fps: 0.0,
             stats_feed: RendererStatsFeed::default(),
             details_published: None,
+            published_pipeline_status: None,
             gpu_memory: None,
             findings: super::renderer_findings::RendererFindings::default(),
             frame_budget_ms: None,
@@ -181,6 +182,7 @@ pub struct GpuRenderer {
     fps: f32,
     stats_feed: RendererStatsFeed,
     details_published: Option<Instant>,
+    published_pipeline_status: Option<helio::PipelineStatus>,
     gpu_memory: Option<(Instant, Option<u64>)>,
     /// What this renderer reports to the Problems panel.
     findings: super::renderer_findings::RendererFindings,
@@ -322,13 +324,21 @@ impl GpuRenderer {
     /// [`DETAILS_PUBLISH`] (memory every [`GPU_MEMORY_REFRESH`]).
     fn publish_details(&mut self, device: &wgpu::Device) {
         let now = Instant::now();
-        if self
-            .details_published
-            .is_some_and(|at| now - at < DETAILS_PUBLISH)
+        let pipeline_status = self
+            .helio_renderer
+            .as_ref()
+            .and_then(HelioRenderer::pipeline_status);
+        // The final build frame may be the last one an idle viewport draws.
+        // Publish its error or recovery even inside the stats throttle.
+        if pipeline_status == self.published_pipeline_status.as_ref()
+            && self
+                .details_published
+                .is_some_and(|at| now - at < DETAILS_PUBLISH)
         {
             return;
         }
         self.details_published = Some(now);
+        self.published_pipeline_status = pipeline_status.cloned();
         let gpu_memory_bytes = match self.gpu_memory {
             Some((at, bytes)) if now - at < GPU_MEMORY_REFRESH => bytes,
             _ => {
@@ -421,6 +431,12 @@ impl GpuRenderer {
         self.helio_renderer
             .as_mut()
             .is_some_and(|renderer| renderer.needs_build())
+    }
+
+    pub(super) fn pipeline_update_ready(&self) -> bool {
+        self.helio_renderer
+            .as_ref()
+            .is_some_and(HelioRenderer::pipeline_update_ready)
     }
 
     /// What the last frame was for: drawn for the user or the scene, drawn

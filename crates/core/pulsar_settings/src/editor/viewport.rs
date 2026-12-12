@@ -66,7 +66,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(
             "unfocused_fps",
             SchemaEntry::new(
-                "Frames a second a visible viewport draws while its window is not focused (0 pauses it until the window is focused again). A minimized window or a hidden tab draws nothing",
+                "Frames a second a visible viewport draws while its window is not focused. At 0, only render-pipeline changes draw. A minimized window or a hidden tab draws nothing",
                 8.0_f64,
             )
             .label("Unfocused Viewport FPS")

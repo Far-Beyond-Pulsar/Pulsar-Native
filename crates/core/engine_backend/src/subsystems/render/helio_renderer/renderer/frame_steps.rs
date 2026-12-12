@@ -291,6 +291,7 @@ impl HelioRenderer {
                 Err(e) => tracing::error!("Helio render error: {:?}", e),
             }
             inner.scene.note_gpu_submit(submitting);
+            inner.scene.follow_pipeline();
         }
         // The graph's own submission carries the frame. Only when Helio
         // submitted nothing (an error) fall back to an empty submit, which

@@ -11,6 +11,7 @@ gpu-device = { max-threads = 1 }
 filter = """
 (package(helio-pass-sky) & binary(sky_gpu))
 | (package(helio-pass-voxel-planet) & binary(voxel_pass_graph))
+| (package(engine_backend) & binary(viewport_pipeline_rebuild))
 """
 test-group = "gpu-device"
 

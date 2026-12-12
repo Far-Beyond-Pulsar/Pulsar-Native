@@ -396,9 +396,9 @@ impl SceneRenderer {
     /// Reports how the pipeline change [`Self::set_pipeline_state`] asked for
     /// went, once, when the renderer is done with it: the state could not run
     /// (said as the reason), the pipeline did not build, or it did (its routing
-    /// findings, from the installed graph). Called each frame, it does nothing
-    /// while the pipeline builds.
-    fn follow_pipeline(&mut self) {
+    /// findings, from the installed graph). Called after rendering, so a
+    /// viewport that goes idle after installing a graph still reports it.
+    pub(super) fn follow_pipeline(&mut self) {
         use super::pipelines;
         if self.pipeline_reported || self.renderer.pipeline_change_pending() {
             return;
@@ -559,10 +559,6 @@ impl SceneRenderer {
 
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
-        {
-            profiling::profile_scope!("helio_follow_pipeline");
-            self.follow_pipeline();
-        }
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
@@ -789,6 +785,7 @@ impl SceneRenderer {
             self.note_gpu_submit(submitting);
             rendered
         };
+        self.follow_pipeline();
         self.report_gpu_passes();
         rendered
     }

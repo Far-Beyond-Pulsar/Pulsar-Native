@@ -193,6 +193,11 @@ impl HelioRenderer {
                 pipeline_build: self.pipeline_build,
             },
         );
+        if self.pipeline_build == super::super::scene_renderer::PipelineBuildMode::Background {
+            scene.renderer.set_pipeline_build_waker(Arc::new(|| {
+                crate::services::render_runtimes::global().wake();
+            }));
+        }
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
         let (view, stream) = self.profiler_names.for_build();
         scene.set_profiler_view(view);
