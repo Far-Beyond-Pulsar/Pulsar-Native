@@ -72,6 +72,7 @@ fn surface(color: [f32; 3], roughness: f32) -> ImportedSurfaceMaterial {
         emissive: [0.0; 3],
         emissive_intensity: 0.0,
         alpha: 1.0,
+        ..Default::default()
     }
 }
 

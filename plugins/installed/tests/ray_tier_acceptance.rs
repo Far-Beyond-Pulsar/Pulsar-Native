@@ -154,6 +154,7 @@ fn mesh_box(
                 emissive: [0.0; 3],
                 emissive_intensity: 0.0,
                 alpha: 1.0,
+                ..Default::default()
             }),
             ..Default::default()
         }

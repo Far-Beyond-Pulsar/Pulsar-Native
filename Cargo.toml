@@ -159,6 +159,7 @@ members = [
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
+    "plugins/vendor/fog/feature/ray",
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
     "plugins/vendor/post",
@@ -228,6 +229,9 @@ members = [
     "plugins/vendor/meshes/vg/build",
     "plugins/vendor/meshes/vg/format",
     "plugins/vendor/meshes/vg/stream",
+    "plugins/vendor/meshes/plant/build",
+    "plugins/vendor/meshes/plant/format",
+    "plugins/vendor/meshes/plant/editor",
     "plugins/vendor/meshes/asset-compat",
     "plugins/vendor/meshes/host",
     "plugins/vendor/meshes/snapshot",
@@ -675,6 +679,7 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # crates, and plugins that read their contracts (voxel reads foliage's and
 # water's apis; physics water's), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
+helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
@@ -711,6 +716,9 @@ helio-frame-api = { path = "crates/renderer/helio/crates/helio-frame-api" }
 helio-impostor-bake = { path = "plugins/vendor/meshes/impostor/bake" }
 helio-impostor-format = { path = "plugins/vendor/meshes/impostor/format" }
 helio-vg-format = { path = "plugins/vendor/meshes/vg/format" }
+helio-clade-format = { path = "plugins/vendor/meshes/plant/format" }
+helio-clade-build = { path = "plugins/vendor/meshes/plant/build" }
+clade_editor = { path = "plugins/vendor/meshes/plant/editor" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }
 scenedb-inspector-agent = { path = "crates/renderer/helio/crates/scenedb-inspector-agent" }

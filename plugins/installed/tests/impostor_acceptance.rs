@@ -150,6 +150,7 @@ fn lumpy_mesh(impostor: bool) -> StaticMeshComponent {
             emissive: [0.0; 3],
             emissive_intensity: 0.0,
             alpha: 1.0,
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1078,6 +1079,7 @@ fn ground() -> StaticMeshComponent {
                     emissive: [0.0; 3],
                     emissive_intensity: 0.0,
                     alpha: 1.0,
+                    ..Default::default()
                 }),
                 ..Default::default()
             }],
