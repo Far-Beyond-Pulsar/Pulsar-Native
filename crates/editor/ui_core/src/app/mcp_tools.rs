@@ -3,28 +3,68 @@
 //! `editor_open_file` opens a file in its default editor tab, as double-clicking
 //! it in the Content browser does (the same `create_editor_for_file` and
 //! `add_panel` the chat panel's `open_file_in_default_editor` tool uses), so an
-//! AI client can put an asset in front of the person.
+//! AI client can put an asset in front of the person. A file that already has a
+//! tab anywhere in the dock gets that tab activated, as the Content browser does,
+//! instead of a second editor.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global};
+use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{json, Value};
-use ui::dock::TabPanel;
+use ui::dock::{DockArea, TabPanel};
 
-/// Where an opened file's editor goes: the main window's center tab area. Set
-/// once the app is built.
+/// Where an opened file's editor goes: the main window's center tab area, and
+/// the dock searched for a tab that already has the file. Set once the app is
+/// built.
 struct OpenTarget {
     tabs: Entity<TabPanel>,
+    dock: Entity<DockArea>,
     window: AnyWindowHandle,
 }
 
 impl Global for OpenTarget {}
 
-/// Remember the tab area files open into.
-pub(super) fn set_open_target(tabs: Entity<TabPanel>, window: AnyWindowHandle, cx: &mut App) {
-    cx.set_global(OpenTarget { tabs, window });
+/// Remember the tab area files open into and the dock it belongs to.
+pub(super) fn set_open_target(
+    tabs: Entity<TabPanel>,
+    dock: Entity<DockArea>,
+    window: AnyWindowHandle,
+    cx: &mut App,
+) {
+    cx.set_global(OpenTarget { tabs, dock, window });
+}
+
+/// Show `path` in the editor window: activate the tab that already has it
+/// open, or build its editor into the center tab area. `Ok(true)` when an
+/// open tab was activated.
+fn show_file(
+    path: &Path,
+    project: Option<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<bool, String> {
+    let (tabs, dock) = {
+        let target = cx
+            .try_global::<OpenTarget>()
+            .ok_or_else(|| "the editor window is not ready".to_owned())?;
+        (target.tabs.clone(), target.dock.clone())
+    };
+    let items = dock.read(cx).items().clone();
+    if super::tab_management::activate_editor_for_path(&items, path, window, cx) {
+        return Ok(true);
+    }
+    let manager =
+        plugin_manager::global().ok_or_else(|| "the plugin manager is not available".to_owned())?;
+    let mut manager = manager.write();
+    manager.set_project_root(project);
+    super::refresh_plugin_editor_settings(&mut manager);
+    let panel = manager
+        .create_editor_for_file(path, window, cx)
+        .map_err(|error| error.to_string())?;
+    tabs.update(cx, |tabs, cx| tabs.add_panel(panel, window, cx));
+    Ok(false)
 }
 
 fn open_file(arguments: &str) -> ToolResult {
@@ -51,28 +91,20 @@ fn open_file(arguments: &str) -> ToolResult {
     let shown = path.display().to_string();
     let project = engine_state::get_project_path().map(PathBuf::from);
     let opened = ui_common::ui_call::call(Duration::from_secs(60), move |cx| {
-        let (tabs, window) = {
-            let target = cx
-                .try_global::<OpenTarget>()
-                .ok_or_else(|| "the editor window is not ready".to_owned())?;
-            (target.tabs.clone(), target.window)
-        };
+        let window = cx
+            .try_global::<OpenTarget>()
+            .ok_or_else(|| "the editor window is not ready".to_owned())?
+            .window;
         cx.update_window(window, |_root, window, cx| {
-            let manager = plugin_manager::global()
-                .ok_or_else(|| "the plugin manager is not available".to_owned())?;
-            let mut manager = manager.write();
-            manager.set_project_root(project);
-            super::refresh_plugin_editor_settings(&mut manager);
-            let panel = manager
-                .create_editor_for_file(&path, window, cx)
-                .map_err(|error| error.to_string())?;
-            tabs.update(cx, |tabs, cx| tabs.add_panel(panel, window, cx));
-            Ok::<(), String>(())
+            show_file(&path, project, window, cx)
         })
         .map_err(|error| error.to_string())?
     });
     match opened {
-        Ok(Ok(())) => ToolResult::json(&json!({ "opened": shown })),
+        Ok(Ok(already_open)) => ToolResult::json(&json!({
+            "opened": shown,
+            "already_open": already_open,
+        })),
         Ok(Err(message)) | Err(message) => {
             ToolResult::error(format!("could not open {shown}: {message}"))
         }
@@ -84,9 +116,159 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "editor_open_file",
         title: "Open a file in its editor",
-        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path is absolute or relative to the project; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person.",
+        description: "Open a file in the editor that handles its type, in a tab of the main window, as double-clicking it in the Content browser does: a .class folder opens in the Blueprint editor, a .level in the level editor, a material in the shader editor. The path is absolute or relative to the project; a plugin's mounted files (plugins/Gameplay/classes/PlayerCharacter.class) are valid. Shows the file to the person; a file that already has a tab gets that tab activated, not a second editor.",
         input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The file or class folder to open, absolute or project-relative (e.g. classes/Hero.class or plugins/Gameplay/classes/PlayerCharacter.class)."}},"required":["path"]}"#,
         annotations: Annotations::WRITES_IDEMPOTENT,
         call: open_file,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! `editor_open_file` on a file that already has a tab activates that tab.
+
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use gpui::{
+        div, point, px, size, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
+        Focusable, IntoElement, Render, TestAppContext, Window, WindowBounds, WindowOptions,
+    };
+    use ui::dock::{Panel, PanelEvent, PanelView, TabPanel};
+
+    use super::show_file;
+    use crate::app::PulsarApp;
+
+    /// A stand-in editor tab for one file.
+    struct Page {
+        file: PathBuf,
+        focus: FocusHandle,
+    }
+
+    impl EventEmitter<PanelEvent> for Page {}
+
+    impl Focusable for Page {
+        fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+            self.focus.clone()
+        }
+    }
+
+    impl Panel for Page {
+        fn panel_name(&self) -> &'static str {
+            "Test Editor"
+        }
+        fn panel_file_path(&self, _: &gpui::App) -> Option<PathBuf> {
+            Some(self.file.clone())
+        }
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    /// An editor window (no level editor) with a tab for each of `files`, the
+    /// last one active.
+    fn editor_with_tabs(
+        cx: &mut TestAppContext,
+        root: &Path,
+        files: &[PathBuf],
+    ) -> (gpui::AnyWindowHandle, Entity<TabPanel>) {
+        // As the engine binary does at startup, for the window's HTTP clients.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        engine_state::EngineContext::new().set_global();
+        cx.update(|cx| {
+            cx.set_global(window_manager::WindowManager::new());
+            cx.set_global(window_manager::WindowRegistry::new());
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let root = root.to_path_buf();
+        let files = files.to_vec();
+        let mut center = None;
+        let window = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(1280.), px(800.)),
+                ))),
+                ..Default::default()
+            };
+            cx.open_window(options, |window, cx| {
+                let view = cx.new(|cx| {
+                    let mut app = PulsarApp::new_internal(Some(root), false, window, cx);
+                    app.state.shown_welcome_notification = true;
+                    app
+                });
+                let tabs = view.read(cx).state.center_tabs.clone();
+                for file in files {
+                    let page = cx.new(|cx| Page {
+                        file,
+                        focus: cx.focus_handle(),
+                    });
+                    tabs.update(cx, |tabs, cx| {
+                        tabs.add_panel(Arc::new(page) as Arc<dyn PanelView>, window, cx)
+                    });
+                }
+                center = Some(tabs);
+                cx.new(|cx| ui::Root::new(view.into(), window, cx))
+            })
+            .expect("window")
+        });
+        cx.run_until_parked();
+        (window.into(), center.expect("center tabs"))
+    }
+
+    fn tab_files(tabs: &Entity<TabPanel>, cx: &mut TestAppContext) -> Vec<Option<PathBuf>> {
+        cx.read(|cx| {
+            tabs.read(cx)
+                .all_panels()
+                .iter()
+                .map(|panel| panel.panel_file_path(cx))
+                .collect()
+        })
+    }
+
+    fn active_file(tabs: &Entity<TabPanel>, cx: &mut TestAppContext) -> Option<PathBuf> {
+        cx.read(|cx| {
+            tabs.read(cx)
+                .active_panel(cx)
+                .and_then(|panel| panel.panel_file_path(cx))
+        })
+    }
+
+    #[gpui::test]
+    fn opening_an_open_file_activates_its_tab_and_adds_none(cx: &mut TestAppContext) {
+        // Only the tabs' paths are compared: the files need not exist.
+        let project = tempfile::tempdir().unwrap();
+        let maps = project.path().join("Content").join("Maps");
+        let arena = maps.join("Arena.level");
+        let canyon = maps.join("Canyon.level");
+
+        let (window, tabs) = editor_with_tabs(cx, project.path(), &[arena.clone(), canyon.clone()]);
+        let before = tab_files(&tabs, cx);
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(canyon.as_path()));
+
+        let shown = cx
+            .update_window(window, |_, window, cx| show_file(&arena, None, window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(shown, Ok(true), "the open tab is activated");
+        assert_eq!(tab_files(&tabs, cx), before, "no second editor");
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(arena.as_path()));
+
+        // A project-relative path joined with `/` (as an MCP client sends it)
+        // names the same tab on Windows too.
+        let spelled = project.path().join("Content/Maps/Canyon.level");
+        let shown = cx
+            .update_window(window, |_, window, cx| {
+                show_file(&spelled, None, window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(shown, Ok(true));
+        assert_eq!(tab_files(&tabs, cx), before);
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(canyon.as_path()));
     }
 }
