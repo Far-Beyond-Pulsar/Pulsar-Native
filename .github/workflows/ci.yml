@@ -176,8 +176,10 @@ jobs:
             | jq -r '.packages[] | select(.manifest_path | contains("/crates/third-party/")) | "--exclude=" + .name')
           # The same lints as release.yml's clippy job: warnings do not fail the
           # run (the submodules carry hundreds); errors and deny-level lints do.
+          # The libraries and binaries are linted without `-A warnings` (nothing
+          # denies warnings, so they still do not fail it) and as JSON, so the next
+          # step can count the warnings of Pulsar-Native's own crates (#2295).
           allowed=(
-            -A warnings
             -A dead_code
             -A clippy::too_many_arguments
             -A clippy::type_complexity
@@ -189,14 +191,25 @@ jobs:
             -A clippy::doc_overindented_list_items
             -A clippy::approx_constant
           )
+          status=0
           # shellcheck disable=SC2086 # one --exclude per word
-          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}"
+          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --lib --bins \
+            --message-format=json -- "${allowed[@]}" > clippy-lib.json || status=$?
+          # The log shows the errors as clippy prints them; the warnings come in the next step.
+          jq -r 'select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' clippy-lib.json
+          [ "$status" = 0 ] || exit "$status"
           # Tests, benches and examples may touch the real disk (clippy.toml): the
           # std::fs ban is for the libraries and binaries, linted above (#1931).
           # `--benches` is here, not above: it lints a library in test mode, so
           # its `#[cfg(test)]` code too.
           # shellcheck disable=SC2086
-          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
+          cargo clippy --workspace --exclude pulsar_docs $third_party --features scenedb_impl/telemetry --tests --benches --examples -- -A warnings "${allowed[@]}" -A clippy::disallowed-methods
+
+      # Warnings in Pulsar-Native's own crates (not the submodules') may not grow:
+      # architecture/clippy-warnings.txt holds the number (#2295).
+      - name: clippy warning count (own crates)
+        shell: pwsh
+        run: ./scripts/clippy-warning-count.ps1 clippy-lib.json
 
       # Check for stray TODO comments without issue reference
       - name: todo comment check

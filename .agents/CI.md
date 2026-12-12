@@ -52,7 +52,10 @@ editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
 
 Clippy in `ci.yml` uses `release.yml`'s allow list (`-A warnings` and a few named lints), so warnings
 are reported but do not fail the run; errors and deny-level lints do. `just clippy` still denies warnings,
-for local use.
+for local use. So that new warnings in this repository's own crates are not hidden among the submodules',
+`ci.yml` lints the libraries and binaries without `-A warnings` and counts the warnings of the crates
+outside the submodules (`scripts/clippy-warning-count.ps1`, a table in the job summary). The step fails
+when the count is above the number in `architecture/clippy-warnings.txt`, which may only go down (#2295).
 
 The whole-workspace test build links only while `tools/workspace_hack` is current: see
 `.agents/BUILD_LESSONS.md`, section 2.
