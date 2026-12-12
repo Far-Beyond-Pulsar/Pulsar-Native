@@ -21,6 +21,31 @@ def get_args():
     parser.add_argument("--model", default="gpt-4o", help="Model to use (default: gpt-4o).")
     return parser.parse_args()
 
+
+BODY_PREVIEW_CHARS = 300
+
+
+def read_json(response, request_name):
+    """Return the parsed JSON body, or raise naming the request and the start of the body."""
+    content_type = response.headers.get("Content-Type", "")
+    body = response.text
+    preview = body[:BODY_PREVIEW_CHARS]
+    details = (
+        f"status {response.status_code}, content-type '{content_type or 'none'}', "
+        f"{len(response.content)} bytes, body starts: {preview!r}"
+    )
+    if response.status_code != 200:
+        raise Exception(f"{request_name} failed: {details}")
+    if not body.strip():
+        raise Exception(f"{request_name} returned an empty body: {details}")
+    if "json" not in content_type.lower():
+        raise Exception(f"{request_name} did not return JSON: {details}")
+    try:
+        return response.json()
+    except ValueError as e:
+        raise Exception(f"{request_name} returned invalid JSON ({e}): {details}")
+
+
 def fetch_commits(github_token, repo_owner, repo_name, prev_tag, current_tag="HEAD"):
     """Fetch commits between two refs using the GitHub REST API."""
     headers = {
@@ -30,17 +55,13 @@ def fetch_commits(github_token, repo_owner, repo_name, prev_tag, current_tag="HE
     if prev_tag:
         url = f"https://api.github.com/repos/{repo_owner}/{repo_name}/compare/{prev_tag}...{current_tag}"
         response = requests.get(url, headers=headers, timeout=30)
-        if response.status_code != 200:
-            raise Exception(f"GitHub compare API failed. Status: {response.status_code}, Response: {response.text}")
-        data = response.json()
+        data = read_json(response, f"GitHub compare API ({prev_tag}...{current_tag})")
         raw_commits = data.get("commits", [])
     else:
         # No previous tag — fetch the most recent 100 commits
         url = f"https://api.github.com/repos/{repo_owner}/{repo_name}/commits?per_page=100"
         response = requests.get(url, headers=headers, timeout=30)
-        if response.status_code != 200:
-            raise Exception(f"GitHub commits API failed. Status: {response.status_code}, Response: {response.text}")
-        raw_commits = response.json()
+        raw_commits = read_json(response, "GitHub commits API")
 
     commits = []
     for c in raw_commits:
@@ -126,11 +147,12 @@ def generate_release_notes(github_token, model, prompt):
         timeout=30
     )
     
-    if response.status_code != 200:
-        raise Exception(f"GitHub Models API request failed. Status: {response.status_code}, Response: {response.text}")
-    
-    result = response.json()
-    return result['choices'][0]['message']['content'].strip()
+    request_name = f"GitHub Models API (model '{model}')"
+    result = read_json(response, request_name)
+    try:
+        return result['choices'][0]['message']['content'].strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise Exception(f"{request_name} returned no message content: {response.text[:BODY_PREVIEW_CHARS]!r}")
 
 def main():
     args = get_args()
