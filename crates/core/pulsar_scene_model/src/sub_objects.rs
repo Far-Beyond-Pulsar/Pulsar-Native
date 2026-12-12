@@ -21,7 +21,9 @@ impl HandleSet {
 
     /// The set holding only `handle`.
     pub fn single(handle: InstanceHandle) -> Self {
-        Self { ranges: vec![(handle.0, 1)] }
+        Self {
+            ranges: vec![(handle.0, 1)],
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -53,7 +55,9 @@ impl HandleSet {
             return;
         }
         let end = start.saturating_add(len);
-        let first = self.ranges.partition_point(|&(s, l)| s.saturating_add(l) < start);
+        let first = self
+            .ranges
+            .partition_point(|&(s, l)| s.saturating_add(l) < start);
         let mut last = first;
         let (mut lo, mut hi) = (start, end);
         while last < self.ranges.len() && self.ranges[last].0 <= end {
@@ -91,7 +95,9 @@ impl HandleSet {
 
     /// Every handle in order. A large set is a long iteration: callers that only count use [`Self::len`].
     pub fn iter(&self) -> impl Iterator<Item = InstanceHandle> + '_ {
-        self.ranges.iter().flat_map(|&(start, len)| (start..start + len).map(InstanceHandle))
+        self.ranges
+            .iter()
+            .flat_map(|&(start, len)| (start..start + len).map(InstanceHandle))
     }
 }
 

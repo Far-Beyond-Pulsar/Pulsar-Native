@@ -124,7 +124,8 @@ pub fn object_join_context(editor: bool) -> ObjectJoinContext {
     }
 }
 
-static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Hide (or show again) the editor's icons, such as the lights', for the frames
 /// drawn from now on: a capture hides them with the other editor overlays.

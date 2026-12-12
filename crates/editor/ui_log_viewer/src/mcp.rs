@@ -363,7 +363,8 @@ fn heap(arguments: &str) -> ToolResult {
             let top = arguments.get("top").and_then(Value::as_u64).unwrap_or(30) as usize;
             let snapshot = large_allocs::build_snapshot();
             let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
-            let live = caller_tracking::GLOBAL_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+            let live =
+                caller_tracking::GLOBAL_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed);
             let mut text = format!(
                 "live heap since start: {:.0} MiB; in allocations >= {} KiB: {:.0} MiB ({} blocks, peak {:.0} MiB)\n",
                 mib(live.max(0) as u64),
@@ -380,7 +381,13 @@ fn heap(arguments: &str) -> ToolResult {
                     mib(group.largest),
                     group.label
                 ));
-                for frame in group.stack.iter().skip_while(|f| **f != group.label).skip(1).take(10) {
+                for frame in group
+                    .stack
+                    .iter()
+                    .skip_while(|f| **f != group.label)
+                    .skip(1)
+                    .take(10)
+                {
                     text.push_str(&format!("    {frame}\n"));
                 }
             }
@@ -501,7 +508,9 @@ fn process(_arguments: &str) -> ToolResult {
             g.name
         ));
     }
-    text.push_str("\nGPU memory in system RAM, by allocation size (equal sizes are one driver pool):\n");
+    text.push_str(
+        "\nGPU memory in system RAM, by allocation size (equal sizes are one driver pool):\n",
+    );
     for (bytes, count, resident) in attribution.gpu_system_allocations.iter().take(16) {
         text.push_str(&format!(
             "{:>6} x {:>8.1} MiB = {:>8.2} GiB resident\n",

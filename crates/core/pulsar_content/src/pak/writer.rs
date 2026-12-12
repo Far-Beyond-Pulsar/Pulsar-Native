@@ -16,10 +16,10 @@ use rayon::prelude::*;
 
 use super::cipher::{self, MAX_CONTAINERS};
 use super::format::{
-    Block, CONTAINER_HEADER_LEN, Codec, MAX_BLOCK_LEN, Toc, TocEntry, container_header,
+    container_header, Block, Codec, Toc, TocEntry, CONTAINER_HEADER_LEN, MAX_BLOCK_LEN,
 };
 use super::{
-    ContentKey, PakError, TOC_FILE_NAME, container_file_name, container_index, content_hash,
+    container_file_name, container_index, content_hash, ContentKey, PakError, TOC_FILE_NAME,
 };
 
 /// The single-file pak of format 1, replaced by a pak set.

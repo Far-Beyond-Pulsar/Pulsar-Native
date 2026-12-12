@@ -792,8 +792,15 @@ fn every_debug_view_id_is_one_view() {
     for (mode, (name, _)) in &named {
         eprintln!("debug view {mode:3}: {name}");
     }
-    assert!(clashes.is_empty(), "ids that name two views:\n{}", clashes.join("\n"));
+    assert!(
+        clashes.is_empty(),
+        "ids that name two views:\n{}",
+        clashes.join("\n")
+    );
     for mode in (72..=75).chain(140..=157) {
-        assert!(named.contains_key(&mode), "mesh impostor view {mode} is missing");
+        assert!(
+            named.contains_key(&mode),
+            "mesh impostor view {mode} is missing"
+        );
     }
 }

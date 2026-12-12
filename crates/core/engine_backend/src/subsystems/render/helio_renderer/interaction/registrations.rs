@@ -16,7 +16,9 @@ use pulsar_scenedb::{Entity, World};
 /// primitive components answer `LineTraceComponent` and give `Bounds`;
 /// Bevy's picking backends (the mesh backend among them) each test their
 /// own content. Ours is a backend per kind, by registration.
-#[deprecated(note = "submit a `PickRegistration` (`shape`, optional `hit` and `triangles`); this is read for one more release")]
+#[deprecated(
+    note = "submit a `PickRegistration` (`shape`, optional `hit` and `triangles`); this is read for one more release"
+)]
 pub struct ContentGeometryRegistration {
     /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
     /// while that package's plugin is disabled.

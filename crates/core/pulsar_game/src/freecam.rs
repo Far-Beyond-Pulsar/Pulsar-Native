@@ -107,7 +107,11 @@ impl FreeCam {
     /// `half_height` metres above and below it. The keys pan it in the plane;
     /// the mouse does not look.
     pub fn place_orthographic(mut self, centre: [f64; 2], half_height: f32) -> Self {
-        self.pose = FlyCamera::new(DVec3::new(centre[0], centre[1], ORTHOGRAPHIC_EYE_Z), 0.0, 0.0);
+        self.pose = FlyCamera::new(
+            DVec3::new(centre[0], centre[1], ORTHOGRAPHIC_EYE_Z),
+            0.0,
+            0.0,
+        );
         self.orthographic_half_height = Some(half_height.max(0.01));
         self
     }
@@ -120,7 +124,9 @@ impl FreeCam {
         saved: Option<engine_backend::scene::runtime_level::EditorCamera>,
     ) -> Option<Self> {
         if let Some(half_height) = engine_backend::scene::level_view::level_view_for(level) {
-            let centre = saved.map_or([0.0, 0.0], |camera| [camera.position[0], camera.position[1]]);
+            let centre = saved.map_or([0.0, 0.0], |camera| {
+                [camera.position[0], camera.position[1]]
+            });
             return Some(Self::default().place_orthographic(centre, half_height));
         }
         let camera = saved?;
@@ -300,13 +306,22 @@ mod tests {
         assert!(view.forward.abs_diff_eq(Vec3::NEG_Z, 1e-6));
         assert!(view.up.abs_diff_eq(Vec3::Y, 1e-6));
         camera.on_mouse_delta(400.0, 400.0);
-        assert!(camera.to_render_camera().forward.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        assert!(camera
+            .to_render_camera()
+            .forward
+            .abs_diff_eq(Vec3::NEG_Z, 1e-6));
         press(&mut camera, KeyCode::KeyW);
         press(&mut camera, KeyCode::KeyD);
         camera.update(1.0);
         let moved = camera.position();
-        assert!(moved.x > 3.0 && moved.y > 4.0, "panned right and up: {moved}");
-        assert!((moved.z - 10.0).abs() < 1e-6, "stayed in front of the plane");
+        assert!(
+            moved.x > 3.0 && moved.y > 4.0,
+            "panned right and up: {moved}"
+        );
+        assert!(
+            (moved.z - 10.0).abs() < 1e-6,
+            "stayed in front of the plane"
+        );
     }
 
     /// Without ground the camera keeps +Y up and its base speed.

@@ -118,7 +118,13 @@ impl SceneInteraction {
 
     /// The sub-object of the object id (a layer's plant) that a ray hits first: the sub-object a click
     /// on the picked object selects. None when the kind has none there, or the object has no sub-objects.
-    pub fn pick_sub_object(&self, world: &World, origin: DVec3, direction: Vec3, id: &str) -> Option<InstanceHandle> {
+    pub fn pick_sub_object(
+        &self,
+        world: &World,
+        origin: DVec3,
+        direction: Vec3,
+        id: &str,
+    ) -> Option<InstanceHandle> {
         let direction = direction.normalize_or_zero();
         if direction == Vec3::ZERO {
             return None;
@@ -189,7 +195,12 @@ impl SceneInteraction {
 
 /// The ray in the object's local space (rotation and scale undone, so the direction's length keeps a hit
 /// parameter a world distance); None for a degenerate scale.
-fn local_ray(transform: Transform, view: View, origin: Vec3, direction: Vec3) -> Option<(Vec3, Vec3)> {
+fn local_ray(
+    transform: Transform,
+    view: View,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<(Vec3, Vec3)> {
     let rotation = rotation_matrix(transform);
     let scale = Vec3::from_array(transform.scale);
     if scale.abs().min_element() <= 1e-8 || !scale.is_finite() {

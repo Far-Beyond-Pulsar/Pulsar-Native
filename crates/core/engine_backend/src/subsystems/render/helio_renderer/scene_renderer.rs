@@ -549,7 +549,12 @@ impl SceneRenderer {
     /// The editor viewport's vertical field of view in radians: the project setting
     /// `rendering.camera_fov_y_degrees` (live, default 45).
     pub fn viewport_fov_y(&mut self) -> f32 {
-        (self.project_settings.load().renderer.number("camera_fov_y_degrees") as f32).to_radians()
+        (self
+            .project_settings
+            .load()
+            .renderer
+            .number("camera_fov_y_degrees") as f32)
+            .to_radians()
     }
 
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {

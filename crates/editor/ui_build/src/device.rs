@@ -18,7 +18,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
-use pulsar_platforms::{Blocker, ConnectedDevice, DeviceKind, Devices, Readiness, connected_devices};
+use pulsar_platforms::{
+    Blocker, ConnectedDevice, DeviceKind, Devices, Readiness, connected_devices,
+};
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::popover::Popover;

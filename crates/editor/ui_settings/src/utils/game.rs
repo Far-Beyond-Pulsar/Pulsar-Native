@@ -307,12 +307,17 @@ mod tests {
         assert!(game.is_changed(LEVELS) && game.is_dirty());
         game.save().unwrap();
         let file = pulsar_content::read_project_file(dir.path()).unwrap();
-        assert_eq!(file["levels"], serde_json::json!(["scene/b.level2d", "c.level"]));
+        assert_eq!(
+            file["levels"],
+            serde_json::json!(["scene/b.level2d", "c.level"])
+        );
         assert_eq!(file["startup_level"], serde_json::json!("a.level"));
         game.remove_level("scene/b.level2d");
         game.remove_level("c.level");
         game.save().unwrap();
-        assert!(!pulsar_content::read_project_file(dir.path()).unwrap().contains_key("levels"));
+        assert!(!pulsar_content::read_project_file(dir.path())
+            .unwrap()
+            .contains_key("levels"));
     }
 
     fn project(json: &str) -> tempfile::TempDir {

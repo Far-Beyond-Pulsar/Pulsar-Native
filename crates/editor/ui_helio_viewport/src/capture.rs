@@ -63,12 +63,17 @@ impl PointerCapture {
         let (window_x, window_y): (f32, f32) = (position.x.into(), position.y.into());
         // The OS pointer location directly: converting window coordinates to screen coordinates can introduce a
         // DPI-scaled offset, visible when the capture ends and the pointer is put back.
-        let anchor = cursor::get_cursor_position().or_else(|| cursor::window_to_screen_position(window, window_x, window_y));
+        let anchor = cursor::get_cursor_position()
+            .or_else(|| cursor::window_to_screen_position(window, window_x, window_y));
         match anchor {
             Some((screen_x, screen_y)) => {
                 #[cfg(target_os = "windows")]
                 {
-                    let locked = if cursor::uses_raw_mouse_input() { cursor::lock_cursor_to_point(screen_x, screen_y, 0) } else { cursor::lock_cursor_to_window(window) };
+                    let locked = if cursor::uses_raw_mouse_input() {
+                        cursor::lock_cursor_to_point(screen_x, screen_y, 0)
+                    } else {
+                        cursor::lock_cursor_to_window(window)
+                    };
                     if !locked {
                         cursor::unlock_cursor();
                         return None;
@@ -91,7 +96,12 @@ impl PointerCapture {
             }
         }
         cursor::begin_relative_mouse_mode();
-        Some(Self { button, anchor, first: true, ended: false })
+        Some(Self {
+            button,
+            anchor,
+            first: true,
+            ended: false,
+        })
     }
 
     pub fn button(&self) -> Button {
@@ -124,27 +134,43 @@ impl PointerCapture {
                 if dx != 0.0 || dy != 0.0 {
                     cursor::set_cursor_position(ax, ay);
                 }
-                if first { (0.0, 0.0) } else { (dx, dy) }
+                if first {
+                    (0.0, 0.0)
+                } else {
+                    (dx, dy)
+                }
             };
             Polled::Delta(dx, dy)
         }
         #[cfg(target_os = "macos")]
         {
             let (dx, dy) = cursor::take_mouse_delta();
-            if first { Polled::Delta(0.0, 0.0) } else { Polled::Delta(dx, dy) }
+            if first {
+                Polled::Delta(0.0, 0.0)
+            } else {
+                Polled::Delta(dx, dy)
+            }
         }
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         {
             if cursor::uses_relative_deltas() {
                 let (dx, dy) = cursor::take_mouse_delta();
-                return if first { Polled::Delta(0.0, 0.0) } else { Polled::Delta(dx, dy) };
+                return if first {
+                    Polled::Delta(0.0, 0.0)
+                } else {
+                    Polled::Delta(dx, dy)
+                };
             }
             // X11: the pointer's offset from the lock point, then warp it back.
             if let (Some((ax, ay)), Some((x, y))) = (self.anchor, cursor::get_cursor_position()) {
                 let (dx, dy) = ((x - ax) as f32, (y - ay) as f32);
                 if dx != 0.0 || dy != 0.0 {
                     cursor::set_cursor_position(ax, ay);
-                    return if first { Polled::Delta(0.0, 0.0) } else { Polled::Delta(dx, dy) };
+                    return if first {
+                        Polled::Delta(0.0, 0.0)
+                    } else {
+                        Polled::Delta(dx, dy)
+                    };
                 }
             }
             Polled::Delta(0.0, 0.0)
@@ -189,7 +215,11 @@ pub enum Interrupt {
 
 /// Whether `interrupt` ends a capture that is `active`.
 pub fn ends(active: bool, interrupt: Interrupt) -> bool {
-    active && matches!(interrupt, Interrupt::FocusLost | Interrupt::Escape | Interrupt::Hidden | Interrupt::Released)
+    active
+        && matches!(
+            interrupt,
+            Interrupt::FocusLost | Interrupt::Escape | Interrupt::Hidden | Interrupt::Released
+        )
 }
 
 #[cfg(test)]
@@ -204,7 +234,12 @@ mod tests {
 
     #[test]
     fn every_interrupt_ends_an_active_capture_and_none_ends_an_idle_one() {
-        for i in [Interrupt::FocusLost, Interrupt::Escape, Interrupt::Hidden, Interrupt::Released] {
+        for i in [
+            Interrupt::FocusLost,
+            Interrupt::Escape,
+            Interrupt::Hidden,
+            Interrupt::Released,
+        ] {
             assert!(ends(true, i), "{i:?}");
             assert!(!ends(false, i), "{i:?}");
         }

@@ -41,7 +41,11 @@ pub enum EditError {
 
 /// Applies `edit` to `object`'s sub-objects through the kind that holds them and returns the edit
 /// that undoes it (the history entry). The proxy move of the editor ends here.
-pub fn commit_instance_edit(world: &mut World, object: Entity, edit: &InstanceEdit) -> Result<InstanceEdit, EditError> {
+pub fn commit_instance_edit(
+    world: &mut World,
+    object: Entity,
+    edit: &InstanceEdit,
+) -> Result<InstanceEdit, EditError> {
     let apply = pulsar_plugins::registered::<PickRegistration>()
         .find_map(|registration| registration.sub_objects.and_then(|fns| fns.apply));
     match apply {
@@ -58,7 +62,11 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
     let at = world_transform_of(world, layer)?;
     // The object-local pose into the world: scale, then the object's rotation, then its position.
     let scale = Vec3::from_array(at.scale);
-    let local = Vec3::new(info.position[0] as f32, info.position[1] as f32, info.position[2] as f32);
+    let local = Vec3::new(
+        info.position[0] as f32,
+        info.position[1] as f32,
+        info.position[2] as f32,
+    );
     let moved = rotation_matrix(at) * (local * scale);
     let proxy = world.spawn();
     world.insert(
@@ -73,7 +81,13 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
             scale: info.scale,
         },
     );
-    world.insert(proxy, Visibility { visible: true, locked: false });
+    world.insert(
+        proxy,
+        Visibility {
+            visible: true,
+            locked: false,
+        },
+    );
     world.insert(proxy, Transient);
     world.insert(proxy, InstanceProxy { layer, set });
     Some(proxy)
@@ -81,7 +95,10 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
 
 /// Removes every selection proxy; how many.
 pub fn despawn_instance_proxies(world: &mut World) -> usize {
-    let proxies: Vec<Entity> = world.query::<&InstanceProxy>().map(|(entity, _)| entity).collect();
+    let proxies: Vec<Entity> = world
+        .query::<&InstanceProxy>()
+        .map(|(entity, _)| entity)
+        .collect();
     for &proxy in &proxies {
         world.despawn(proxy);
     }

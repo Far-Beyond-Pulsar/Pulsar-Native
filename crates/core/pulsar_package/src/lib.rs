@@ -537,7 +537,10 @@ fn build_game(project: &Path, out: &Path, target: Option<&str>) -> Result<PathBu
                 .map_err(|e| PackageError::Build(format!("copy {}: {e}", library.display())))?;
         }
     } else {
-        tracing::warn!("The libraries of a {} build were not copied", platform.label());
+        tracing::warn!(
+            "The libraries of a {} build were not copied",
+            platform.label()
+        );
     }
     Ok(dest)
 }

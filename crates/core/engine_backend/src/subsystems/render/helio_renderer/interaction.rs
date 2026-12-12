@@ -11,13 +11,17 @@ mod registrations;
 mod tests;
 
 pub use pick::{
-    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit, PickRegistration, PickShape,
-    SubObjectFns, SubObjectSummary,
+    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
+    PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
 };
 pub use proxy::{
-    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit, InstanceProxy,
+    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
+    InstanceProxy,
 };
-#[allow(deprecated, reason = "the old registration is exported for one release")]
+#[allow(
+    deprecated,
+    reason = "the old registration is exported for one release"
+)]
 pub use registrations::ContentGeometryRegistration;
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 

@@ -779,7 +779,9 @@ impl PulsarApp {
                     // The editor camera saved in the level file, so the first
                     // frame without a game camera matches the editor view; a 2D
                     // level's kind is looked at straight on instead.
-                    if let (Some(cam), Some(window)) = (FreeCam::for_level(&level, editor_camera), primary) {
+                    if let (Some(cam), Some(window)) =
+                        (FreeCam::for_level(&level, editor_camera), primary)
+                    {
                         window.freecam = cam;
                     }
                 }

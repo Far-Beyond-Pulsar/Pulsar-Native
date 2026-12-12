@@ -154,12 +154,19 @@ impl ObjectHeaderSection {
         let scene = self.scene_db.read();
         let world = &scene.world;
         let entity = world.entity_for(&self.object_id)?;
-        let selected = world.get::<engine_backend::scene::InstanceSelection>(entity)?.set.len();
+        let selected = world
+            .get::<engine_backend::scene::InstanceSelection>(entity)?
+            .set
+            .len();
         if selected == 0 {
             return None;
         }
-        let summary = engine_backend::subsystems::render::helio_renderer::sub_object_summary(world, entity)?;
-        Some(format!("{selected} of {} {} selected", summary.total, summary.noun))
+        let summary =
+            engine_backend::subsystems::render::helio_renderer::sub_object_summary(world, entity)?;
+        Some(format!(
+            "{selected} of {} {} selected",
+            summary.total, summary.noun
+        ))
     }
 }
 
@@ -187,7 +194,12 @@ impl Render for ObjectHeaderSection {
             )
             // How many of the object's sub-objects (a layer's plants) are selected
             .when_some(sub_objects, |this, row| {
-                this.child(div().text_sm().text_color(cx.theme().muted_foreground).child(row))
+                this.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(row),
+                )
             })
     }
 }

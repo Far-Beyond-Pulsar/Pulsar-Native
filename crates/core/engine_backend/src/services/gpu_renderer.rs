@@ -444,7 +444,10 @@ impl GpuRenderer {
     /// The scene renderer's host part of type `T` (a plugin's), read through `f`, once the renderer is built.
     /// Kind-neutral: the engine names no plugin; a plugin's editor asks for its own part (a runtime handle it
     /// clones out, its counters).
-    pub fn with_host_part<T: crate::subsystems::render::helio_renderer::RenderHostPart, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
+    pub fn with_host_part<T: crate::subsystems::render::helio_renderer::RenderHostPart, R>(
+        &self,
+        f: impl FnOnce(&T) -> R,
+    ) -> Option<R> {
         self.helio_renderer.as_ref()?.host_part::<T>().map(f)
     }
 

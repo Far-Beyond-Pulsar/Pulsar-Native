@@ -522,7 +522,9 @@ fn fill_kind_pipeline(level: &mut serde_json::Value, path: &Path) {
         );
         settings.insert(
             "pipeline_version".into(),
-            serde_json::json!(engine_backend::subsystems::render::helio_renderer::pipelines::PIPELINE_VERSION),
+            serde_json::json!(
+                engine_backend::subsystems::render::helio_renderer::pipelines::PIPELINE_VERSION
+            ),
         );
     }
 }

@@ -305,8 +305,15 @@ fn start(
             (Some(Ok(built)), Some(publisher)) => {
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
                 watch.show_publishing(publisher.label, run.window_handle, async_app);
-                match publish::after_build(publisher, built, &run.plan, &run.project_root, log, async_app)
-                    .await
+                match publish::after_build(
+                    publisher,
+                    built,
+                    &run.plan,
+                    &run.project_root,
+                    log,
+                    async_app,
+                )
+                .await
                 {
                     Ok(message) => (
                         Some(Ok(Vec::new())),

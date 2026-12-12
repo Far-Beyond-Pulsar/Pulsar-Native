@@ -167,7 +167,10 @@ impl ProjectGraphSettings {
         for (a, b) in std::iter::once((&self.renderer, &other.renderer))
             .chain(self.features.iter().zip(&other.features))
         {
-            reasons.extend(a.rebuild_changes(b).map(|key| format!("{}.{key}", a.group().key)));
+            reasons.extend(
+                a.rebuild_changes(b)
+                    .map(|key| format!("{}.{key}", a.group().key)),
+            );
         }
         reasons
     }

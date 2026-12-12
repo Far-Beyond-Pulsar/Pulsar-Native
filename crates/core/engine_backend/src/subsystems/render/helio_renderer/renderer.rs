@@ -1684,7 +1684,9 @@ impl HelioRenderer {
                 .map(|(held_by, _)| held_by)
                 .collect();
             for held_by in stale {
-                scene.world.remove::<crate::scene::InstanceSelection>(held_by);
+                scene
+                    .world
+                    .remove::<crate::scene::InstanceSelection>(held_by);
             }
             scene_db_id.is_none() || entity.is_some()
         };
@@ -1780,7 +1782,9 @@ impl HelioRenderer {
             .pick(&store.world, ray_origin, ray_direction);
         // What the click hit inside the object, when it holds sub-objects (a layer's plants).
         let handle = target.as_deref().and_then(|id| {
-            inner.interaction.pick_sub_object(&store.world, ray_origin, ray_direction, id)
+            inner
+                .interaction
+                .pick_sub_object(&store.world, ray_origin, ray_direction, id)
         });
         drop(store);
         self.select_object_atomic(target.clone());
@@ -1789,7 +1793,9 @@ impl HelioRenderer {
             if let Some(entity) = scene.world.entity_for(&id) {
                 scene.world.insert(
                     entity,
-                    crate::scene::InstanceSelection { set: crate::scene::HandleSet::single(handle) },
+                    crate::scene::InstanceSelection {
+                        set: crate::scene::HandleSet::single(handle),
+                    },
                 );
             }
         }
@@ -2367,7 +2373,11 @@ mod pivot_distance_tests {
         // The top edge's centre is half the field of view from the forward axis.
         let (_, top) = narrow.build_pick_ray(0.5, 0.0);
         let angle = top.angle_between(forward);
-        assert!((angle - 6.8f32.to_radians()).abs() < 1e-4, "{}", angle.to_degrees());
+        assert!(
+            (angle - 6.8f32.to_radians()).abs() < 1e-4,
+            "{}",
+            angle.to_degrees()
+        );
         // And a click's ray is the pointer's ray (the one the lens's own picking uses).
         let (_, click) = narrow.build_pick_ray(0.9, 0.2);
         let (_, pointer) = narrow.pointer_ray(0.9, 0.2);

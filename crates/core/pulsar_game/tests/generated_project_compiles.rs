@@ -173,7 +173,10 @@ fn generated_project_compiles_against_current_pins() {
         &["--manifest-path", manifest.to_str().expect("a UTF-8 path")],
     )
     .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
-    assert!(entry.success(), "the program made of the project does not compile");
+    assert!(
+        entry.success(),
+        "the program made of the project does not compile"
+    );
     println!(
         "cargo check of the generated project finished in {:?} ({status})",
         started.elapsed()

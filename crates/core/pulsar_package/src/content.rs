@@ -374,9 +374,9 @@ impl Cook<'_> {
         let mut levels = std::collections::BTreeSet::new();
         for level in listed {
             let Some(rel) = pulsar_content::normalize_rel(&level.replace('\\', "/")) else {
-                self.report
-                    .warnings
-                    .push(format!("included level `{level}` is not a project path; not shipped"));
+                self.report.warnings.push(format!(
+                    "included level `{level}` is not a project path; not shipped"
+                ));
                 continue;
             };
             if virtual_fs::is_file(&self.project.join(&rel)) {

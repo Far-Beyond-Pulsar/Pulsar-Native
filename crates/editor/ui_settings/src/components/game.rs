@@ -12,9 +12,9 @@ use gpui::{
 };
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
+    h_flex,
     popover::Popover,
-    Disableable as _, Sizable as _,
+    v_flex, Disableable as _, Sizable as _,
 };
 use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 
@@ -141,11 +141,10 @@ impl SettingsScreen {
         let listed = settings.levels();
         let mut column = v_flex().gap_1().items_end();
         if let Some(default) = default {
-            column = column.child(
-                gpui::div()
-                    .text_sm()
-                    .child(SharedString::from(format!("{} (default level)", file_name(&default)))),
-            );
+            column = column.child(gpui::div().text_sm().child(SharedString::from(format!(
+                "{} (default level)",
+                file_name(&default)
+            ))));
         }
         for (index, level) in listed.into_iter().enumerate() {
             let removed = level.clone();
@@ -153,7 +152,11 @@ impl SettingsScreen {
                 h_flex()
                     .gap_1()
                     .items_center()
-                    .child(gpui::div().text_sm().child(SharedString::from(file_name(&level))))
+                    .child(
+                        gpui::div()
+                            .text_sm()
+                            .child(SharedString::from(file_name(&level))),
+                    )
                     .child(
                         Button::new(SharedString::from(format!("game-level-remove-{index}")))
                             .label("Remove")

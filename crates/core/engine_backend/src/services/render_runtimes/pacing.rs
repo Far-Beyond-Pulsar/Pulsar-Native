@@ -256,7 +256,11 @@ fn ambient_fps_override() -> Option<f32> {
 }
 
 fn parse_fps(text: &str) -> Option<f32> {
-    text.trim().parse::<f32>().ok().filter(|fps| fps.is_finite()).map(|fps| fps.max(0.0))
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|fps| fps.is_finite())
+        .map(|fps| fps.max(0.0))
 }
 
 /// The policy now, from the settings, read at most four times a second.
@@ -310,7 +314,12 @@ mod tests {
         assert!(!yields_to_interactive(light, false, 1, fresh));
         assert!(!yields_to_interactive(heavy, false, 0, fresh));
         // It still draws once a second.
-        assert!(!yields_to_interactive(heavy, false, 3, BACKGROUND_STARVE_LIMIT));
+        assert!(!yields_to_interactive(
+            heavy,
+            false,
+            3,
+            BACKGROUND_STARVE_LIMIT
+        ));
     }
 
     #[test]
@@ -410,8 +419,14 @@ mod tests {
         let mut since = None;
         // Default: 0 seconds = never; a hidden tab builds and stays built.
         let off = PacingPolicy::default();
-        assert_eq!(off.hidden_step(false, true, &mut since, now), HiddenStep::Normal);
-        assert_eq!(off.hidden_step(false, false, &mut since, now), HiddenStep::Normal);
+        assert_eq!(
+            off.hidden_step(false, true, &mut since, now),
+            HiddenStep::Normal
+        );
+        assert_eq!(
+            off.hidden_step(false, false, &mut since, now),
+            HiddenStep::Normal
+        );
         assert_eq!(since, None);
     }
 
@@ -424,14 +439,29 @@ mod tests {
         let t0 = Instant::now();
         let mut since = None;
         let due = t0 + Duration::from_secs(30);
-        assert_eq!(policy.hidden_step(false, true, &mut since, t0), HiddenStep::ReleaseAt(due));
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, t0),
+            HiddenStep::ReleaseAt(due)
+        );
         let later = t0 + Duration::from_secs(10);
-        assert_eq!(policy.hidden_step(false, true, &mut since, later), HiddenStep::ReleaseAt(due));
-        assert_eq!(policy.hidden_step(false, true, &mut since, due), HiddenStep::Release);
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, later),
+            HiddenStep::ReleaseAt(due)
+        );
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, due),
+            HiddenStep::Release
+        );
         // Freed (or never built): nothing builds while it stays hidden.
-        assert_eq!(policy.hidden_step(false, false, &mut since, due), HiddenStep::Skip);
+        assert_eq!(
+            policy.hidden_step(false, false, &mut since, due),
+            HiddenStep::Skip
+        );
         // Shown: the timer resets and the normal path builds it again.
-        assert_eq!(policy.hidden_step(true, false, &mut since, due), HiddenStep::Normal);
+        assert_eq!(
+            policy.hidden_step(true, false, &mut since, due),
+            HiddenStep::Normal
+        );
         assert_eq!(since, None);
         // Hidden again: a fresh limit, not the old one.
         let again = due + Duration::from_secs(1);

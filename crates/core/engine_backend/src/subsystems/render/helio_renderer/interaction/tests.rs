@@ -1,8 +1,11 @@
 //! Tests for gizmo hit-testing, dragging and picking.
-#![allow(deprecated, reason = "TestBox is the adapter test: a kind still on the old registration")]
+#![allow(
+    deprecated,
+    reason = "TestBox is the adapter test: a kind still on the old registration"
+)]
 use super::math::projected_ring_angle;
-use super::registrations::ContentGeometryRegistration;
 use super::pick::{PickRegistration, PickShape};
+use super::registrations::ContentGeometryRegistration;
 use super::*;
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
@@ -64,7 +67,10 @@ fn the_handles_keep_their_size_on_screen_at_any_field_of_view() {
         let centre = interaction.view.project(at).unwrap();
         let tip = interaction.view.project(at + up * length).unwrap();
         let pixels = (tip - centre).length();
-        assert!((pixels - HANDLE_PIXELS).abs() < 1.0, "{fov} deg: {pixels} px");
+        assert!(
+            (pixels - HANDLE_PIXELS).abs() < 1.0,
+            "{fov} deg: {pixels} px"
+        );
     }
 }
 
@@ -679,7 +685,12 @@ inventory::submit! {
     }
 }
 
-fn spawn_marked<T: pulsar_scenedb::Component>(world: &mut World, id: &str, z: f64, marker: T) -> Entity {
+fn spawn_marked<T: pulsar_scenedb::Component>(
+    world: &mut World,
+    id: &str,
+    z: f64,
+    marker: T,
+) -> Entity {
     let object = world
         .spawn_object(SpawnObject::new(id).with_id(id).with_transform(Transform {
             position: [0.0, 0.0, z],
@@ -696,15 +707,24 @@ fn a_kind_with_a_box_and_a_ray_test_is_picked_by_the_ray_test() {
     spawn_marked(&mut world, "refined", -3.0, TestRefined);
     let interaction = SceneInteraction::default();
     // The face is at z = -2.5 (the object is at -3): x >= 0 hits, x < 0 is inside the box and misses.
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(0.2, 0.0, -3.0)), Some("refined".into()));
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(-0.2, 0.0, -3.0)), None);
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.2, 0.0, -3.0)),
+        Some("refined".into())
+    );
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(-0.2, 0.0, -3.0)),
+        None
+    );
 }
 
 #[test]
 fn a_kind_with_triangles_only_is_not_picked_but_its_triangles_are_visited() {
     let mut world = World::new();
     let floor = spawn_marked(&mut world, "floor", -3.0, TestTrianglesOnly);
-    assert_eq!(SceneInteraction::default().pick(&world, DVec3::ZERO, -Vec3::Z), None);
+    assert_eq!(
+        SceneInteraction::default().pick(&world, DVec3::ZERO, -Vec3::Z),
+        None
+    );
     let mut seen = Vec::new();
     super::pick::content_triangles(&world, &mut |object, _| {
         seen.push(object);
@@ -718,8 +738,14 @@ fn an_icon_is_picked_by_its_quad() {
     let mut world = World::new();
     spawn_marked(&mut world, "icon", -3.0, TestIcon);
     let interaction = SceneInteraction::default();
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)), Some("icon".into()));
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(0.3, 0.0, -3.0)), None);
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)),
+        Some("icon".into())
+    );
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.3, 0.0, -3.0)),
+        None
+    );
 }
 
 /// One object with both an icon and content: the icon is tested and the content is not
@@ -731,7 +757,10 @@ fn an_object_with_an_icon_and_content_is_picked_by_its_icon_only() {
     let both = spawn_marked(&mut world, "both", -3.0, TestIcon);
     world.insert(both, TestBox);
     let interaction = SceneInteraction::default();
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)), Some("both".into()));
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)),
+        Some("both".into())
+    );
     assert_eq!(
         interaction.pick(&world, DVec3::ZERO, Vec3::new(0.4, 0.0, -3.0)),
         None,
@@ -744,9 +773,15 @@ fn a_kind_with_a_sphere_shape_is_picked_by_the_sphere_not_its_box() {
     let mut world = World::new();
     spawn_marked(&mut world, "ball", -5.0, TestSphere);
     let interaction = SceneInteraction::default();
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, -Vec3::Z), Some("ball".into()));
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, -Vec3::Z),
+        Some("ball".into())
+    );
     // The sphere's box corner (0.9, 0.9) is outside the unit sphere.
-    assert_eq!(interaction.pick(&world, DVec3::ZERO, Vec3::new(0.9, 0.9, -5.0)), None);
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.9, 0.9, -5.0)),
+        None
+    );
 }
 
 // ── Sub-objects and their selection proxy (P2 and P4 of `.agents/INSTANCE_PICKING_PLAN.md`) ──
@@ -790,23 +825,34 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
     use crate::scene::{HandleSet, InstanceHandle, InstanceSelection, Transient};
     let mut world = World::new();
     let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
-    world.insert(layer, InstanceSelection { set: HandleSet::single(InstanceHandle(1)) });
+    world.insert(
+        layer,
+        InstanceSelection {
+            set: HandleSet::single(InstanceHandle(1)),
+        },
+    );
     let listed = world.query::<&StableId>().count();
 
-    let proxy = super::proxy::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
+    let proxy =
+        super::proxy::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
     // The layer is at (0, 0, -10): the sub-object at (2, 2, 3) local is at (2, 2, -7).
     let at = world.get::<Transform>(proxy).unwrap();
     assert_eq!(at.position, [2.0, 2.0, -7.0]);
     assert_eq!((at.rotation, at.scale), ([0.0, 90.0, 0.0], [2.0; 3]));
     assert!(world.get::<Transient>(proxy).is_some());
-    assert!(world.get::<StableId>(proxy).is_none(), "the hierarchy and the save list objects by StableId");
+    assert!(
+        world.get::<StableId>(proxy).is_none(),
+        "the hierarchy and the save list objects by StableId"
+    );
     assert_eq!(world.query::<&StableId>().count(), listed);
 
     // The editor's gizmo moves entities: it holds the proxy.
     world.select(Some(proxy));
     let mut interaction = SceneInteraction::default();
     interaction.set_mode(GizmoType::Translate);
-    let (_, pivot) = interaction.selected(&world).expect("the gizmo has the proxy");
+    let (_, pivot) = interaction
+        .selected(&world)
+        .expect("the gizmo has the proxy");
     assert_eq!(pivot.position, [2.0, 2.0, -7.0]);
 
     assert_eq!(super::proxy::despawn_instance_proxies(&mut world), 1);
@@ -819,8 +865,13 @@ fn no_selected_sub_object_means_no_proxy_and_an_edit_without_a_kind_that_edits_i
     let mut world = World::new();
     let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
     assert!(super::proxy::spawn_instance_proxy(&mut world, layer).is_none());
-    let edit = super::proxy::InstanceEdit::Delete { set: HandleSet::single(InstanceHandle(0)) };
-    assert_eq!(super::proxy::commit_instance_edit(&mut world, layer, &edit), Err(super::proxy::EditError::Unsupported));
+    let edit = super::proxy::InstanceEdit::Delete {
+        set: HandleSet::single(InstanceHandle(0)),
+    };
+    assert_eq!(
+        super::proxy::commit_instance_edit(&mut world, layer, &edit),
+        Err(super::proxy::EditError::Unsupported)
+    );
     let summary = super::pick::sub_object_summary(&world, layer).expect("things");
     assert_eq!((summary.noun, summary.total), ("things", 3));
 }

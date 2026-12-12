@@ -99,7 +99,10 @@ pub(super) async fn after_build(
         project_root: project_root.to_path_buf(),
         profile: plan.profile,
         builds,
-        work_dir: project_root.join(".pulsar").join("publish").join(publisher.id),
+        work_dir: project_root
+            .join(".pulsar")
+            .join("publish")
+            .join(publisher.id),
         log: lines_tx,
     });
     let description = editor_task_queue::TaskDescription::new(
@@ -143,7 +146,12 @@ pub(super) async fn after_build(
         }
         tracing::error!(target: "publish", parent: &build_log, "{error}");
         StepError::Failed(
-            t!("Build.Publish.Failed", publisher = publisher.label, error = error).to_string(),
+            t!(
+                "Build.Publish.Failed",
+                publisher = publisher.label,
+                error = error
+            )
+            .to_string(),
         )
     })
 }
@@ -184,7 +192,19 @@ mod tests {
 
     #[test]
     fn an_unpackaged_build_or_none_at_all_is_not_uploaded() {
-        assert!(builds(&PUBLISHER, &[built(TargetPlatform::WindowsX86_64Msvc, None)]).is_err());
-        assert!(builds(&PUBLISHER, &[built(TargetPlatform::AndroidAarch64, Some("apk"))]).is_err());
+        assert!(
+            builds(
+                &PUBLISHER,
+                &[built(TargetPlatform::WindowsX86_64Msvc, None)]
+            )
+            .is_err()
+        );
+        assert!(
+            builds(
+                &PUBLISHER,
+                &[built(TargetPlatform::AndroidAarch64, Some("apk"))]
+            )
+            .is_err()
+        );
     }
 }

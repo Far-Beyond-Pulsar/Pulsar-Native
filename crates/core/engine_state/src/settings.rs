@@ -496,49 +496,52 @@ impl ProjectSettings {
     }
 
     /// Save all project-namespace owners to disk, writing only values that differ from their defaults.
-    /// 
+    ///
     /// This ensures that when the engine changes a default (e.g., for impostors), existing projects
     /// don't keep pinning the old value. Only user-modified settings are persisted; unchanged defaults
     /// are omitted so they can pick up future engine default changes.
     pub fn save_all(&self) -> anyhow::Result<()> {
         use std::collections::BTreeMap;
-        
+
         // Collect all project owners and their changed values
         let mut owner_changes: BTreeMap<String, toml::Table> = BTreeMap::new();
-        
+
         for (ns, owner_segs) in global_config().list_all_owners() {
             if ns != NS_PROJECT {
                 continue;
             }
-            
+
             let owner_path = owner_segs.join("/");
             let Some(handle) = global_config().owner_handle(&ns, &owner_path) else {
                 continue;
             };
-            
+
             // Build a table of only the settings that differ from their defaults
             let mut changed_table = toml::Table::new();
             for info in handle.list_settings() {
                 if info.read_only {
                     continue;
                 }
-                
+
                 // Only write values that differ from the schema default
                 if info.current_value != info.default_value {
-                    changed_table.insert(info.key.clone(), config_value_to_toml(&info.current_value));
+                    changed_table
+                        .insert(info.key.clone(), config_value_to_toml(&info.current_value));
                 }
             }
-            
+
             // Always include this owner (even if empty) to preserve existing file structure
             owner_changes.insert(owner_path, changed_table);
         }
-        
+
         // Write each owner's changes
         let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
-        
+
         for (owner_path, table) in owner_changes {
-            let path = self.store.toml_path(NS_PROJECT, &owner_segs_from_path(&owner_path));
-            
+            let path = self
+                .store
+                .toml_path(NS_PROJECT, &owner_segs_from_path(&owner_path));
+
             // Read existing file to preserve unknown entries
             let mut merged_table = match std::fs::read_to_string(&path) {
                 Ok(content) => toml::from_str::<toml::Table>(&content)
@@ -546,35 +549,35 @@ impl ProjectSettings {
                 Err(e) if e.kind() == ErrorKind::NotFound => toml::Table::new(),
                 Err(e) => return Err(e.into()),
             };
-            
+
             // Merge in the changed values (overwrites existing keys, preserves unknown ones)
             for (key, value) in table {
                 merged_table.insert(key, value);
             }
-            
+
             let owner_display = if owner_path.is_empty() {
                 NS_PROJECT.to_owned()
             } else {
                 format!("{}/{}", NS_PROJECT, owner_path)
             };
-            
+
             let header = format!(
                 "# PulsarConfig - {owner_display}\n\
                  # Edit this file to override application defaults.\n\
                  # Missing keys fall back to the schema default.\n\
                  # Read-only settings are managed by the application and are not listed here.\n\n"
             );
-            
+
             let body = toml::to_string(&merged_table)
                 .context("failed to serialize project settings as TOML")?;
-            
+
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            
+
             std::fs::write(&path, format!("{header}{body}"))?;
         }
-        
+
         Ok(())
     }
 
@@ -846,30 +849,31 @@ mod tests {
                 "pulsar_project_settings_{label}_{}_{id}",
                 std::process::id()
             ));
-            
+
             // Register a test owner in the project namespace
             let owner = format!("tests/{label}");
             let schema = NamespaceSchema::new("Test", "")
                 .setting("alpha", SchemaEntry::new("Alpha", 10_i64))
                 .setting("beta", SchemaEntry::new("Beta", "default"))
                 .setting("gamma", SchemaEntry::new("Gamma", true));
-            
+
             let _ = global_config()
                 .register(NS_PROJECT, &owner, schema)
                 .expect("register project test owner");
-            
+
             let settings = ProjectSettings::new(&project_dir).expect("create project settings");
-            
+
             Self {
                 settings,
                 project_dir,
             }
         }
-        
+
         fn path_for_owner(&self, owner: &str) -> PathBuf {
-            self.settings
-                .store
-                .toml_path(NS_PROJECT, &owner.split('/').map(str::to_owned).collect::<Vec<_>>())
+            self.settings.store.toml_path(
+                NS_PROJECT,
+                &owner.split('/').map(str::to_owned).collect::<Vec<_>>(),
+            )
         }
     }
 
@@ -883,45 +887,53 @@ mod tests {
     fn project_save_writes_only_changed_values() {
         let fixture = ProjectFixture::new("changed_only");
         let owner = "tests/changed_only";
-        
+
         // Set one value to something different from default (10)
         global_config()
             .owner_handle(NS_PROJECT, owner)
             .expect("handle")
             .set("alpha", 42_i64)
             .expect("set alpha");
-        
+
         fixture.settings.save_all().expect("save all");
-        
+
         let path = fixture.path_for_owner(owner);
         assert!(path.exists(), "settings file should exist");
-        
-        let table: toml::Table =
-            toml::from_str(&fs::read_to_string(&path).expect("read settings"))
-                .expect("parse settings");
-        
+
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&path).expect("read settings"))
+            .expect("parse settings");
+
         // Only alpha should be written (beta and gamma are at defaults)
         assert_eq!(table.len(), 1, "only changed values should be written");
         assert_eq!(table["alpha"].as_integer(), Some(42));
-        assert!(!table.contains_key("beta"), "unchanged default beta should not be written");
-        assert!(!table.contains_key("gamma"), "unchanged default gamma should not be written");
+        assert!(
+            !table.contains_key("beta"),
+            "unchanged default beta should not be written"
+        );
+        assert!(
+            !table.contains_key("gamma"),
+            "unchanged default gamma should not be written"
+        );
     }
 
     #[test]
     fn project_save_omits_all_defaults_when_nothing_changed() {
         let fixture = ProjectFixture::new("all_defaults");
-        
+
         // Don't change anything - all values stay at defaults
         fixture.settings.save_all().expect("save all");
-        
+
         let owner = "tests/all_defaults";
         let path = fixture.path_for_owner(owner);
-        
+
         // File should exist but be empty (or have only header)
         if path.exists() {
             let content = fs::read_to_string(&path).expect("read settings");
             let table: toml::Table = toml::from_str(&content).expect("parse settings");
-            assert!(table.is_empty(), "no values should be written when all are at defaults");
+            assert!(
+                table.is_empty(),
+                "no values should be written when all are at defaults"
+            );
         }
     }
 
@@ -930,7 +942,7 @@ mod tests {
         let fixture = ProjectFixture::new("old_pinned");
         let owner = "tests/old_pinned";
         let path = fixture.path_for_owner(owner);
-        
+
         // Simulate an old-style fully-pinned file (all values written, even defaults)
         fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
         let old_content = r#"
@@ -940,14 +952,14 @@ beta = "custom"
 gamma = false
 "#;
         fs::write(&path, old_content).expect("write old file");
-        
+
         // Load should apply all values from the file
         fixture.settings.load_all();
-        
+
         let handle = global_config()
             .owner_handle(NS_PROJECT, owner)
             .expect("handle");
-        
+
         assert_eq!(handle.get_int("alpha"), Ok(99));
         assert_eq!(handle.get_string("beta"), Ok("custom".to_string()));
         assert_eq!(handle.get_bool("gamma"), Ok(false));
@@ -958,7 +970,7 @@ gamma = false
         let fixture = ProjectFixture::new("preserve_unknown");
         let owner = "tests/preserve_unknown";
         let path = fixture.path_for_owner(owner);
-        
+
         // Write a file with an unknown entry
         fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
         fs::write(
@@ -968,20 +980,19 @@ unknown_extension = "keep me"
 "#,
         )
         .expect("write initial");
-        
+
         // Change alpha to a new value
         global_config()
             .owner_handle(NS_PROJECT, owner)
             .expect("handle")
             .set("alpha", 77_i64)
             .expect("set alpha");
-        
+
         fixture.settings.save_all().expect("save all");
-        
-        let table: toml::Table =
-            toml::from_str(&fs::read_to_string(&path).expect("read settings"))
-                .expect("parse settings");
-        
+
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&path).expect("read settings"))
+            .expect("parse settings");
+
         // Alpha should be updated, unknown_extension preserved
         assert_eq!(table["alpha"].as_integer(), Some(77));
         assert_eq!(table["unknown_extension"].as_str(), Some("keep me"));
@@ -990,48 +1001,48 @@ unknown_extension = "keep me"
     #[test]
     fn project_save_multiple_owners_independently() {
         let fixture = ProjectFixture::new("multi_owner");
-        
+
         // Register two owners
         let owner1 = "tests/multi_owner/first";
         let owner2 = "tests/multi_owner/second";
-        
-        let schema1 = NamespaceSchema::new("First", "")
-            .setting("x", SchemaEntry::new("X", 1_i64));
-        let schema2 = NamespaceSchema::new("Second", "")
-            .setting("y", SchemaEntry::new("Y", 2_i64));
-        
+
+        let schema1 = NamespaceSchema::new("First", "").setting("x", SchemaEntry::new("X", 1_i64));
+        let schema2 = NamespaceSchema::new("Second", "").setting("y", SchemaEntry::new("Y", 2_i64));
+
         global_config()
             .register(NS_PROJECT, owner1, schema1)
             .expect("register first");
         global_config()
             .register(NS_PROJECT, owner2, schema2)
             .expect("register second");
-        
+
         // Change only owner1's value
         global_config()
             .owner_handle(NS_PROJECT, owner1)
             .expect("handle1")
             .set("x", 100_i64)
             .expect("set x");
-        
+
         fixture.settings.save_all().expect("save all");
-        
+
         let path1 = fixture.path_for_owner(owner1);
         let path2 = fixture.path_for_owner(owner2);
-        
+
         // Owner1 should have its changed value
         if path1.exists() {
             let table: toml::Table =
-                toml::from_str(&fs::read_to_string(&path1).expect("read 1"))
-                    .expect("parse 1");
+                toml::from_str(&fs::read_to_string(&path1).expect("read 1")).expect("parse 1");
             assert_eq!(table["x"].as_integer(), Some(100));
         }
-        
+
         // Owner2 should have no file (or empty) since nothing changed
         if path2.exists() {
             let content = fs::read_to_string(&path2).expect("read 2");
             let table: toml::Table = toml::from_str(&content).expect("parse 2");
-            assert!(table.is_empty(), "owner2 had no changes, should be empty or absent");
+            assert!(
+                table.is_empty(),
+                "owner2 had no changes, should be empty or absent"
+            );
         }
     }
 }

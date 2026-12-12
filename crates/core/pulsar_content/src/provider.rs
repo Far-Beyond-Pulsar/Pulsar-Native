@@ -167,7 +167,7 @@ impl FsProvider for ContentFsProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pak::{ContentKey, PackSettings, write_pak_set};
+    use crate::pak::{write_pak_set, ContentKey, PackSettings};
 
     #[test]
     fn pak_paths_read_from_the_pak_and_others_from_disk() {

@@ -329,11 +329,7 @@ impl RenderRuntimes {
     /// frees its renderer's GPU resources once hidden that long and builds
     /// nothing until it is shown (the scene stays; showing it builds the
     /// renderer again on the task pool). `None`: the normal path.
-    fn hidden_step(
-        &self,
-        runtime: &Arc<Runtime>,
-        now: Instant,
-    ) -> Option<Step> {
+    fn hidden_step(&self, runtime: &Arc<Runtime>, now: Instant) -> Option<Step> {
         let windowed = runtime
             .description
             .lock()
@@ -366,7 +362,10 @@ impl RenderRuntimes {
         let step = super::pacing::current().hidden_step(
             visible,
             built,
-            &mut runtime.hidden_since.lock().unwrap_or_else(|e| e.into_inner()),
+            &mut runtime
+                .hidden_since
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
             now,
         );
         match step {

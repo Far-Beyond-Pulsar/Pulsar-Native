@@ -274,7 +274,10 @@ pub fn attribute(regions: &[ResidentRegion]) -> Attribution {
                 MAPPED
             }
             RegionKind::Private if is_write_combined(r.region.protect) => {
-                if by_allocation.get(&r.allocation_base).is_some_and(|a| a.1 > 0) {
+                if by_allocation
+                    .get(&r.allocation_base)
+                    .is_some_and(|a| a.1 > 0)
+                {
                     GPU_SYSTEM_RAM
                 } else {
                     VRAM_WINDOWS
@@ -503,13 +506,55 @@ mod tests {
         };
         let regions = [
             // Two 32 MiB driver blocks in RAM, one 256 MiB VRAM window.
-            region(0x1000_0000, 32 * MB, RegionKind::Private, 0x404, 0x1000_0000, 32 * MB),
-            region(0x2000_0000, 32 * MB, RegionKind::Private, 0x404, 0x2000_0000, 30 * MB),
-            region(0x3000_0000, 256 * MB, RegionKind::Private, 0x404, 0x3000_0000, 0),
+            region(
+                0x1000_0000,
+                32 * MB,
+                RegionKind::Private,
+                0x404,
+                0x1000_0000,
+                32 * MB,
+            ),
+            region(
+                0x2000_0000,
+                32 * MB,
+                RegionKind::Private,
+                0x404,
+                0x2000_0000,
+                30 * MB,
+            ),
+            region(
+                0x3000_0000,
+                256 * MB,
+                RegionKind::Private,
+                0x404,
+                0x3000_0000,
+                0,
+            ),
             // Heap split over two regions of one allocation.
-            region(0x4000_0000, 8 * MB, RegionKind::Private, 0x04, 0x4000_0000, 8 * MB),
-            region(0x4080_0000, 8 * MB, RegionKind::Private, 0x04, 0x4000_0000, 2 * MB),
-            region(0x5000_0000, 4 * MB, RegionKind::Image, 0x20, 0x5000_0000, MB),
+            region(
+                0x4000_0000,
+                8 * MB,
+                RegionKind::Private,
+                0x04,
+                0x4000_0000,
+                8 * MB,
+            ),
+            region(
+                0x4080_0000,
+                8 * MB,
+                RegionKind::Private,
+                0x04,
+                0x4000_0000,
+                2 * MB,
+            ),
+            region(
+                0x5000_0000,
+                4 * MB,
+                RegionKind::Image,
+                0x20,
+                0x5000_0000,
+                MB,
+            ),
         ];
         let a = attribute(&regions);
         let group = |name| a.groups.iter().find(|g| g.name == name).unwrap();

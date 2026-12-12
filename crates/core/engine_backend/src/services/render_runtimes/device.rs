@@ -65,11 +65,13 @@ pub fn engine_device_descriptor<'a>(
         }
     );
     // A device-level choice the plugins' BLAS managers read when they are made.
-    helio_core::set_default_static_build(match engine_state::settings::static_blas_build().as_str() {
-        "fast_trace" => Some(helio_core::StaticBuild::FastTrace),
-        "fast_build" => Some(helio_core::StaticBuild::FastBuild),
-        _ => None,
-    });
+    helio_core::set_default_static_build(
+        match engine_state::settings::static_blas_build().as_str() {
+            "fast_trace" => Some(helio_core::StaticBuild::FastTrace),
+            "fast_build" => Some(helio_core::StaticBuild::FastBuild),
+            _ => None,
+        },
+    );
     let wanted = engine_state::settings::hardware_ray_queries();
     let helio_features = if wanted {
         helio::required_wgpu_features(adapter_features)
