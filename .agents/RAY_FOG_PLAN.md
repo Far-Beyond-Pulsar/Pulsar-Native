@@ -1,4 +1,4 @@
-# Ray fog plan (design, not built, 2026-12-11)
+# Ray fog plan (built, default off, 2026-12-12; see section 9 "As built")
 
 Ray fog is a medium that is **only seen where light crosses it**. It adds in-scattered light and nothing
 else: it does not dim or tint what is behind it, adds no ambient or sky glow, and so cannot wash a picture
@@ -6,7 +6,8 @@ out or impair vision. There is a global kind and a local (volume) kind, and the 
 The target shots: standing under a canopy looking up while the sun filters through the leaves as shafts, and
 point and spot lights drawn as beams inside local volumes.
 
-Status: nothing is built. Everything under "Cost" is a model, not a measurement. "Unverified" lists what
+Status: built in Plugin_Fog#7, default off, verified on the probe scene only (section 9). Everything under
+"Cost" is still a model, not a measurement. "Unverified" lists what
 the plan rests on and has not been read on a GPU. This document follows the helio-architecture skill
 (`crates/renderer/helio/.agents/skills/helio-architecture/SKILL.md`); its report section is at the end.
 
@@ -461,6 +462,74 @@ optional exact tier with its stored-plant gap stated.** The numbers behind it:
 
 The cheapest next step, before building P1's passes, is a small stat-only check in the editor on the forest
 level (cascade 0/1 casters per face), then P1.
+
+## 9. As built (2026-12-12, Plugin_Fog#7, merged as `b539379`)
+
+Read from the code at that commit. Verified on the probe scene only: the forest level was not run with ray fog on.
+
+**Where it lives.** D1 as recommended: a second feature in `pulsar.fog`, crate `helio-pass-ray-fog`
+(`plugins/vendor/fog/feature/ray`). Feature id `helio.ray_fog`, one graph node `ray_fog` ("Fog: Ray Fog") in
+`Slot::Media` at order 20, after the froxel fog's composite (10). The node's build adds nothing while the
+setting is off: the graph has no ray fog pass. On, it reads the current scene colour and writes
+`ray_fogged_hdr`. It consumes `SCENE_LIGHTS` and the two row buffers `ray_fog_global` and `ray_fog_volumes`.
+
+**Passes, in order** (`pass.rs`, `execute`):
+1. Noise: a compute pass that fills the tiling wisp noise once (`noise_ready`), not every frame.
+2. Resolve: one workgroup.
+3. March: compute at the reduced grid (frame size / divisor).
+4. Temporal: compute at the same grid. History is dropped unless the frame follows the previous one with the
+   same camera and the same world origin.
+5. Composite: a full-screen render pass that adds the light.
+
+Sun visibility uses `helio_light_api`'s `SHADOW_ATLAS_SNIPPET`, `SHADOW_LOOKUP_SNIPPET` and
+`SHADOW_VISIBILITY_SNIPPET` (D2: the cascades only). When no shadow pass publishes an atlas, a cleared fallback
+stands in, so everything is lit. The `sun_visibility = rays` tier from section 8 was not built. Loop bounds
+are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per pixel, 8 lights per volume,
+2 suns, 256 lights scanned, 32 steps and 64 visibility taps per pixel (the rest are dropped and counted).
+
+**Settings** (`RAY_FOG` group, `settings.rs`; project settings, read in `src/runtime.rs`):
+
+| Key | Default | Range |
+|---|---|---|
+| `enabled` | off | |
+| `resolution` | quarter | quarter, third, half |
+| `steps` | 16 | 8, 12, 16, 24, 32 (a component's own count replaces it) |
+| `max_distance` | 120 m | 20-500 m, a cap over every component |
+| `local_lights` | on | point and spot lights light local volumes |
+| `temporal_blend` | 0.1 | 0.03-0.5 |
+| `flutter` | 0.1 | 0-0.3, a slow noise that dims the sun's shafts |
+
+**Components** (`fog_component::ray_fog`; editor entries `environment_ray_fog` and
+`environment_ray_fog_volume`; rows from the plugin's derivation):
+- `RayFogComponent` (global): density, intensity, anisotropy, max distance, height falloff and height, steps
+  (0 uses the setting), tint, and `max_brightness` (the soft cap).
+- `RayFogVolumeComponent` (local): shape (box or ellipsoid), size (scaled by the owner), which lights, uniform
+  or wispy mode, and the wisp controls (speed, contrast, warp, detail, drift, wind follow).
+
+There is no extinction (D3): nothing behind the fog is dimmed.
+
+**Debug views** 400-404: Scatter, Shadow Provider, Taps Used, Cap Hits, Volumes. Stats: `ray_fog.pixels`,
+`taps`, `taps_cut`, `cap_hits`, `grid_pixels`.
+
+**Regression cases** (`plugins/vendor/fog/regression/cases.toml`; `ray_fog_probe` at 640x360). All six were
+blessed with 3 runs each, every run giving the same value:
+
+| Case | Blessed values |
+|---|---|
+| `ray_fog_off_identical` | off_identical 1.0 (pixel-identical with the feature off) |
+| `ray_fog_canopy_baseline` | image `canopy_off` |
+| `ray_fog_canopy_shafts` | image `canopy_on`; scatter mean 0.08379; scatter max 0.45996; non-finite 0; frame 11.9 ms (report only) |
+| `ray_fog_zero_density` | scatter mean 0 (exact) |
+| `ray_fog_local_beam` | image `beam`; scatter max 128.75; non-finite 0 |
+| `ray_fog_wispy_smoke` | image `wispy`; scatter mean 0.20154 |
+
+**Not verified:**
+- The forest level with ray fog on: no shaft image, and no measured cost there. Section 2's cost table is
+  still a model.
+- The final-state gates (clippy, `just arch`, `plugin_pass_lists`, `one_owner`, `installed_plugins`, a
+  re-bless): #2280.
+- Non-Windows backends.
+- Whether the fog shader's old copy of the visibility functions was deleted (section 6, P1) was not checked.
 
 ## Sources (technique references; not fetched beyond the search listings unless noted)
 
