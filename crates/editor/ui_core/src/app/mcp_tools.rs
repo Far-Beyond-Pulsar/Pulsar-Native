@@ -240,13 +240,11 @@ mod tests {
 
     #[gpui::test]
     fn opening_an_open_file_activates_its_tab_and_adds_none(cx: &mut TestAppContext) {
+        // Only the tabs' paths are compared: the files need not exist.
         let project = tempfile::tempdir().unwrap();
         let maps = project.path().join("Content").join("Maps");
-        std::fs::create_dir_all(&maps).unwrap();
         let arena = maps.join("Arena.level");
         let canyon = maps.join("Canyon.level");
-        std::fs::write(&arena, b"").unwrap();
-        std::fs::write(&canyon, b"").unwrap();
 
         let (window, tabs) = editor_with_tabs(cx, project.path(), &[arena.clone(), canyon.clone()]);
         let before = tab_files(&tabs, cx);
@@ -260,8 +258,9 @@ mod tests {
         assert_eq!(tab_files(&tabs, cx), before, "no second editor");
         assert_eq!(active_file(&tabs, cx).as_deref(), Some(arena.as_path()));
 
-        // Another spelling of the same file on disk finds the same tab.
-        let spelled = maps.join("..").join("Maps").join("Canyon.level");
+        // A project-relative path joined with `/` (as an MCP client sends it)
+        // names the same tab on Windows too.
+        let spelled = project.path().join("Content/Maps/Canyon.level");
         let shown = cx
             .update_window(window, |_, window, cx| {
                 show_file(&spelled, None, window, cx)

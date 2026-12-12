@@ -31,17 +31,6 @@ fn class_source_file(
         .find(|source| engine_fs::virtual_fs::is_file(source) && claimed(source))
 }
 
-/// Whether a tab's file is `target`: the same path, or two spellings of one
-/// file on disk (case, `..`, a `\\?\` prefix). A virtual path that is not on
-/// disk matches only itself.
-fn is_same_file(tab_file: &Path, target: &Path) -> bool {
-    tab_file == target
-        || matches!(
-            (std::fs::canonicalize(tab_file), std::fs::canonicalize(target)),
-            (Ok(a), Ok(b)) if a == b
-        )
-}
-
 /// Activate the tab that already edits `target_path`, anywhere in the dock
 /// tree under `item`. `false` when no tab has that file open.
 pub(super) fn activate_editor_for_path(
@@ -59,7 +48,7 @@ pub(super) fn activate_editor_for_path(
             if let Some(index) = panels.iter().position(|panel| {
                 panel
                     .panel_file_path(cx)
-                    .is_some_and(|file| is_same_file(&file, target_path))
+                    .is_some_and(|file| file == target_path)
             }) {
                 view.update(cx, |tabs, cx| {
                     tabs.set_active_tab(index, window, cx);
