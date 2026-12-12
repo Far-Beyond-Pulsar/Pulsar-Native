@@ -1195,6 +1195,14 @@ impl HelioRenderer {
         self.inner.as_ref().map(|inner| inner.scene.health())
     }
 
+    /// Whether the newest frame ran with GPU pass stepping on (see
+    /// `SceneRenderer::pass_stepping`); `false` before the renderer is built.
+    pub fn pass_stepping(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.scene.pass_stepping())
+    }
+
     /// The camera's view direction in world space.
     pub fn camera_forward(&self) -> Vec3 {
         self.camera_basis().0

@@ -200,6 +200,9 @@ pub struct SceneRenderer {
     profiler_stream: Option<String>,
     /// Which view this renderer draws, in profiler recordings ([`Self::set_profiler_view`]).
     profiler_view: Option<String>,
+    /// Whether the newest frame ran with GPU pass stepping
+    /// (`gpu_pass_stepping`), see [`Self::pass_stepping`].
+    pass_stepping: bool,
 }
 
 impl SceneRenderer {
@@ -335,6 +338,7 @@ impl SceneRenderer {
             gpu_submits: Default::default(),
             profiler_view: None,
             profiler_stream: None,
+            pass_stepping: false,
         };
         this.set_pipeline_state(super::pipelines::pipeline_state(
             options.pipeline.as_deref(),
@@ -508,6 +512,14 @@ impl SceneRenderer {
         )
     }
 
+    /// Whether the newest frame ran with GPU pass stepping on: every pass
+    /// submitted on its own and waited for, so the frame is much slower than
+    /// its passes' times add up to. What the Problems panel and the viewport
+    /// stats report while the setting is left on.
+    pub fn pass_stepping(&self) -> bool {
+        self.pass_stepping
+    }
+
     /// Advance `scene` (this renderer's) a frame: SceneDB steps the
     /// subsystems plugins added to every scene, and flushes its GPU mirror.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
@@ -605,8 +617,8 @@ impl SceneRenderer {
                     settings,
                     temporal_quality(published.temporal, size),
                 ));
-            self.renderer
-                .set_pass_stepping(settings.bool("gpu_pass_stepping"));
+            self.pass_stepping = settings.bool("gpu_pass_stepping");
+            self.renderer.set_pass_stepping(self.pass_stepping);
         }
 
         // Every frame is camera-relative: its world origin follows the eye

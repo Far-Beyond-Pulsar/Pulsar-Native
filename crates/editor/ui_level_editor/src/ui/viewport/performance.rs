@@ -64,6 +64,9 @@ struct Totals {
 #[derive(Default)]
 pub struct LiveStats {
     totals: [Totals; Metric::COUNT],
+    /// The renderer's newest details say GPU pass stepping is on: its frame
+    /// rate and GPU time measure the stepping, not the scene.
+    pub pass_stepping: bool,
 }
 
 /// One reader's position in [`LiveStats`].
@@ -401,6 +404,7 @@ impl FrameSampler {
             None => {}
         }
         if let Some(details) = renderer.details {
+            stats.pass_stepping = details.pass_stepping;
             if let Some(gpu_ms) = details.profiler.as_ref().and_then(|p| p.total_gpu_ms) {
                 stats.record(Metric::GpuMs, f64::from(gpu_ms));
             }

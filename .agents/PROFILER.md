@@ -371,3 +371,9 @@ graph then submits each pass on its own, in the usual order, and waits for it
 uploads, scene copies, acceleration structure builds, other renderers. The
 mode stalls every frame, so its times are not frame-rate measurements, and a
 hang that needs two passes in flight together may not show.
+
+While it is on, the Problems panel lists a Performance finding ("GPU pass
+stepping is on", `engine_backend` `services/renderer_findings.rs`) and the
+viewport's performance overlay badges its Rendering card **Pass stepping on**.
+Both read `RendererDetails::pass_stepping`, the value the frame applied
+(`SceneRenderer::pass_stepping`).

@@ -114,6 +114,9 @@ pub struct RendererDetails {
     pub frame_stats: Option<Arc<helio::StatsSnapshot>>,
     /// Active render-graph warnings published for editor diagnostics panels.
     pub warnings: Vec<String>,
+    /// GPU pass stepping is on (`gpu_pass_stepping`): every pass waits for
+    /// the GPU, so the frame time is far above what its passes add up to.
+    pub pass_stepping: bool,
 }
 
 /// The renderer's statistics, for diagnostics overlays.
@@ -360,6 +363,10 @@ impl GpuRenderer {
                         .map(str::to_owned)
                         .collect()
                 }),
+            pass_stepping: self
+                .helio_renderer
+                .as_ref()
+                .is_some_and(|renderer| renderer.pass_stepping()),
         };
         let health = self
             .helio_renderer
@@ -370,6 +377,7 @@ impl GpuRenderer {
             &details.warnings,
             self.frame_budget_ms,
             health.as_ref(),
+            details.pass_stepping,
         );
         self.stats_feed.publish_details(details);
     }
