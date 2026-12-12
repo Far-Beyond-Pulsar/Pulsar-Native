@@ -17,7 +17,15 @@ members = [
     "tools/load_tester",
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
     "plugins/vendor/ai",
-    "plugins/vendor/ai/providers/*",
+    "plugins/vendor/ai/providers/anthropic",
+    "plugins/vendor/ai/providers/aws_bedrock",
+    "plugins/vendor/ai/providers/demo_random",
+    "plugins/vendor/ai/providers/docker_model_runner",
+    "plugins/vendor/ai/providers/gemini",
+    "plugins/vendor/ai/providers/github_copilot",
+    "plugins/vendor/ai/providers/openai",
+    "plugins/vendor/ai/providers/opencode",
+    "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
     "plugins/vendor/blueprint_editor/compiler",
     # The editor-tool plugins in their own repositories (Blueprints, the code,
@@ -108,7 +116,9 @@ members = [
     "tools/render_regress",
     "plugins/vendor/sprites",
     "plugins/vendor/sprites/component",
-    "plugins/vendor/sprites/feature/*",
+    "plugins/vendor/sprites/feature/batch",
+    "plugins/vendor/sprites/feature/cull",
+    "plugins/vendor/sprites/feature/simulate",
     "plugins/vendor/sprites/editor",
     "plugins/vendor/sprites/examples",
     "plugins/vendor/decals",
@@ -188,11 +198,24 @@ members = [
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
     # Baked lighting (p24): Nebula bakes and the feature that renders them
-    # through the frame's contracts; Nebula itself is excluded below.
+    # through the frame's contracts. Nebula is a Cargo workspace of its own,
+    # but its crates sit under the bake plugin's member path, so Cargo makes
+    # them members here (an `exclude` cannot override a member path); they
+    # are named like every other crate inside a plugin repository.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-core",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-gpu",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-serialize",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-light",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-ao",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-probe",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-audio",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-visibility",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-nav",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -316,9 +339,6 @@ exclude = [
     # owned and resolved by WGPUI rather than polluting Pulsar's workspace graph.
     "crates/ui/wgpui",
     "crates/renderer/helio",
-    # Nebula (the bake plugin's baker) is its own Cargo workspace; the bake
-    # feature consumes its crates as path dependencies.
-    "plugins/vendor/bake/vendor/nebula",
 ]
 
 default-members = ["crates/core/engine"]
