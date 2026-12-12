@@ -658,6 +658,16 @@ mod tests {
             .filter_map(|e| e.id)
             .collect();
         ids.sort();
-        assert_eq!(ids, ["door-guid", "lamp-guid"]);
+        // The third id is the Gameplay plugin's default player character
+        // (`plugins/Gameplay/classes/PlayerCharacter.class`, served from the
+        // plugin's embedded file provider; its committed class.json holds this
+        // id). Every project's registry includes it by design: `find_class_dirs`
+        // keeps plugin-owned classes outside `examples/` (the roles system
+        // spawns this character), and this test binary links every installed
+        // plugin through the `installed_plugins` dev-dependency.
+        assert_eq!(
+            ids,
+            ["3f6b2c1e-7a54-4d0e-9c21-5e8a6d4b1f07", "door-guid", "lamp-guid"]
+        );
     }
 }
