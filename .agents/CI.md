@@ -34,6 +34,14 @@ comment markers without an issue reference, such as `#123` or a GitHub issue
 URL. Existing unreferenced TODOs are reported too; they must be linked to
 issues before this check can pass.
 
+## Release versions
+
+The engine version (`crates/core/engine/Cargo.toml`) has no suffix. Every version below 1.0.0 is an
+alpha by policy, but it is released normally: a full release, the Latest release, the `:latest` image
+and the normal Discord post. A suffix (`0.4.0-beta.1`) is only for a declared beta: `release.yml` then
+publishes a pre-release that is not Latest, pushes no `:latest` image and posts a pre-release message.
+The Hub and the update check follow Latest.
+
 ## Tests below 1.0.0
 
 While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests run: `ci.yml` skips its
