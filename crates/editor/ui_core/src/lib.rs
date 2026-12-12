@@ -104,6 +104,13 @@ pub fn init(cx: &mut gpui::App) {
     // `#[register_window]` macro — register their name-openers so
     // `WindowRegistry::open("…")` keeps working for menus and embedders.
     ui_settings::ProjectSettingsWindow::init(cx);
+    // The level kinds plugins bring are levels for the default-level picker too.
+    ui_settings::set_level_extensions(|| {
+        ui_level_editor::extend::level_kinds()
+            .into_iter()
+            .map(|kind| kind.extension.to_owned())
+            .collect()
+    });
     // The optional tools the editor binary links (git, the flamegraph, ...):
     // their windows and background work (`ui_common::editor_tools`).
     ui_common::editor_tools::init_editor_tools(cx);

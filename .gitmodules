@@ -171,3 +171,12 @@
 [submodule "plugins/vendor/publisher_steam"]
 	path = plugins/vendor/publisher_steam
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Steam
+[submodule "plugins/vendor/physics2d"]
+	path = plugins/vendor/physics2d
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Physics2D
+[submodule "plugins/vendor/light2d"]
+	path = plugins/vendor/light2d
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Light2D
+[submodule "plugins/vendor/plant_species"]
+	path = plugins/vendor/plant_species
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_PlantSpecies

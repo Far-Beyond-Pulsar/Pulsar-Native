@@ -18,8 +18,8 @@ use engine_state::build_config::{BuildConfiguration, BuildConfigurations, build_
 use engine_state::playback::{PlayPhase, PlaybackState};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
-    Focusable, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
     ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Task, Window, div,
     img, px,
 };
@@ -113,7 +113,9 @@ fn logo(state: &PublisherState, size: f32) -> AnyElement {
     let icon = pulsar_plugins::plugin_of(state.origin)
         .and_then(|plugin| pulsar_plugins::icon_of(&plugin.id));
     let Some(icon) = icon else {
-        return Icon::new(IconName::Package).size(px(size)).into_any_element();
+        return Icon::new(IconName::Package)
+            .size(px(size))
+            .into_any_element();
     };
     let format = match icon.format {
         pulsar_plugins::IconFormat::Png => ImageFormat::Png,
@@ -176,8 +178,7 @@ fn confirm_publish(id: &'static str, window: &mut Window, cx: &mut App) {
             .confirm()
             .title(title.clone())
             .button_props(
-                ModalButtonProps::default()
-                    .ok_text(t!("Build.Publish.Button").to_string()),
+                ModalButtonProps::default().ok_text(t!("Build.Publish.Button").to_string()),
             )
             .child(div().text_sm().child(body.clone()))
             .on_ok(move |_, window, cx| {
@@ -243,7 +244,11 @@ pub fn publish_button(
             picker.clone()
         });
 
-    h_flex().gap_px().items_center().child(publish).child(choose)
+    h_flex()
+        .gap_px()
+        .items_center()
+        .child(publish)
+        .child(choose)
 }
 
 /// The dropdown: every enabled publisher, configured or not.
@@ -351,12 +356,10 @@ impl PublisherPicker {
                 el.child(Icon::new(IconName::Check).size(px(14.)).text_color(fg))
             });
         let choice = if ready {
-            choice
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| this.choose(id, cx)),
-                )
+            choice.cursor_pointer().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| this.choose(id, cx)),
+            )
         } else {
             choice.opacity(0.55)
         };

@@ -137,6 +137,10 @@ Five views, because no single tool covers a process whose "RAM" is half VRAM:
   are GPU-visible memory (VRAM windows, upload heaps), never ordinary heap. A
   256 MB write-combined block is a `gpu-allocator` device block; 64 MB is a host block.
 
+The same process split, with what is resident and the driver's share, is the MCP tool `memory_process`
+(`.agents/RAM_ATTRIBUTION.md`: on NVIDIA DX12 the 32 MiB write-combined resident blocks and ~15.6 MiB
+heap segments of driver objects are command-allocator memory, one share per wgpu command encoder).
+
 "Export report" writes all of it (the owners' tables and the textures section included) to
 `<project>/.pulsar/profiling/memory/memory_report_<unix>.md`.
 

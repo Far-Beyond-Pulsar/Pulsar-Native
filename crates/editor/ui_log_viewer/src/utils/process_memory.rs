@@ -193,6 +193,269 @@ pub fn scan() -> ProcessMemory {
     ProcessMemory::default()
 }
 
+/// One committed region with how much of it is in physical memory.
+#[derive(Clone, Debug)]
+pub struct ResidentRegion {
+    pub region: RawRegion,
+    /// The `VirtualAlloc`/heap/section allocation the region belongs to.
+    pub allocation_base: usize,
+    /// Bytes of the region in the working set (in RAM now).
+    pub resident: u64,
+}
+
+/// Where the process's committed and resident memory is, by what backs it.
+///
+/// The split that matters for "RAM much larger than VRAM": write-combined
+/// private memory is GPU memory either way, but when it is *resident* it is
+/// system RAM the graphics driver handed out (upload heaps, command buffers,
+/// descriptor memory: Windows' "shared GPU memory"), and when it is not it is
+/// a window onto video memory that costs no RAM.
+#[derive(Clone, Debug, Default)]
+pub struct Attribution {
+    pub working_set: u64,
+    pub private_bytes: u64,
+    pub groups: Vec<AttributionGroup>,
+    /// Allocations of system-RAM GPU memory, by size: (allocation bytes,
+    /// how many, resident bytes of them). Equal sizes are one driver pool.
+    pub gpu_system_allocations: Vec<(u64, usize, u64)>,
+    /// The mapped files holding the most RAM: (name, committed, resident).
+    pub mapped_files: Vec<(String, u64, u64)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AttributionGroup {
+    pub name: &'static str,
+    pub committed: u64,
+    pub resident: u64,
+    pub regions: usize,
+}
+
+/// Group name of driver-allocated GPU memory that lives in system RAM.
+pub const GPU_SYSTEM_RAM: &str = "GPU memory in system RAM (write-combined, resident)";
+/// Group name of CPU windows onto video memory.
+pub const VRAM_WINDOWS: &str = "Video memory windows (write-combined, not in RAM)";
+/// Group name of heap and other private memory.
+pub const HEAP: &str = "Heap and other private memory";
+/// Group name of mapped files and sections.
+pub const MAPPED: &str = "Mapped files and sections";
+/// Group name of executables and libraries.
+pub const IMAGES: &str = "Executables and libraries";
+
+/// Sort `regions` into [`Attribution`] groups. A write-combined allocation
+/// counts as system RAM when any of it is resident (the driver commits these
+/// in whole and they are touched as written).
+pub fn attribute(regions: &[ResidentRegion]) -> Attribution {
+    let mut by_allocation: std::collections::HashMap<usize, (u64, u64)> = Default::default();
+    for r in regions
+        .iter()
+        .filter(|r| r.region.kind == RegionKind::Private && is_write_combined(r.region.protect))
+    {
+        let entry = by_allocation.entry(r.allocation_base).or_default();
+        entry.0 += r.region.bytes;
+        entry.1 += r.resident;
+    }
+    let mut groups: Vec<AttributionGroup> = [GPU_SYSTEM_RAM, VRAM_WINDOWS, HEAP, MAPPED, IMAGES]
+        .into_iter()
+        .map(|name| AttributionGroup {
+            name,
+            committed: 0,
+            resident: 0,
+            regions: 0,
+        })
+        .collect();
+    let mut mapped: std::collections::HashMap<usize, (u64, u64)> = Default::default();
+    for r in regions {
+        let group = match r.region.kind {
+            RegionKind::Image => IMAGES,
+            RegionKind::Mapped => {
+                let entry = mapped.entry(r.allocation_base).or_default();
+                entry.0 += r.region.bytes;
+                entry.1 += r.resident;
+                MAPPED
+            }
+            RegionKind::Private if is_write_combined(r.region.protect) => {
+                if by_allocation
+                    .get(&r.allocation_base)
+                    .is_some_and(|a| a.1 > 0)
+                {
+                    GPU_SYSTEM_RAM
+                } else {
+                    VRAM_WINDOWS
+                }
+            }
+            RegionKind::Private => HEAP,
+        };
+        let g = groups
+            .iter_mut()
+            .find(|g| g.name == group)
+            .expect("every group is listed");
+        g.committed += r.region.bytes;
+        g.resident += r.resident;
+        g.regions += 1;
+    }
+    let mut sizes: std::collections::BTreeMap<u64, (usize, u64)> = Default::default();
+    for (bytes, resident) in by_allocation.values().filter(|a| a.1 > 0) {
+        let entry = sizes.entry(*bytes).or_default();
+        entry.0 += 1;
+        entry.1 += resident;
+    }
+    let mut gpu_system_allocations: Vec<(u64, usize, u64)> = sizes
+        .into_iter()
+        .map(|(bytes, (count, resident))| (bytes, count, resident))
+        .collect();
+    gpu_system_allocations.sort_unstable_by(|a, b| b.2.cmp(&a.2));
+    let mut mapped_files: Vec<(usize, u64, u64)> = mapped
+        .into_iter()
+        .map(|(base, (committed, resident))| (base, committed, resident))
+        .collect();
+    mapped_files.sort_unstable_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
+    mapped_files.truncate(12);
+    Attribution {
+        groups,
+        gpu_system_allocations,
+        mapped_files: mapped_files
+            .into_iter()
+            .map(|(base, committed, resident)| (mapped_name(base), committed, resident))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The pseudo handle of the current process (what `GetCurrentProcess` returns).
+#[cfg(windows)]
+fn current_process() -> windows::Win32::Foundation::HANDLE {
+    windows::Win32::Foundation::HANDLE(-1isize as *mut core::ffi::c_void)
+}
+
+#[cfg(windows)]
+fn mapped_name(base: usize) -> String {
+    let mut name = [0u16; 512];
+    // SAFETY: `name` is a valid out-buffer of the length passed.
+    let len = unsafe {
+        windows::Win32::System::ProcessStatus::GetMappedFileNameW(
+            current_process(),
+            base as *const _,
+            &mut name,
+        )
+    } as usize;
+    if len == 0 {
+        "(unnamed section)".to_owned()
+    } else {
+        String::from_utf16_lossy(&name[..len.min(name.len())])
+    }
+}
+
+#[cfg(not(windows))]
+fn mapped_name(_base: usize) -> String {
+    String::new()
+}
+
+/// Walk this process's address space and count, page by page, what is in
+/// RAM (`QueryWorkingSetEx`). Blocking and a few hundred milliseconds for a
+/// process of tens of GB: call it off the UI and frame threads, on request.
+#[cfg(windows)]
+pub fn scan_attribution() -> Attribution {
+    use windows::Win32::System::Memory::{
+        VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE,
+    };
+    use windows::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, K32QueryWorkingSetEx, PROCESS_MEMORY_COUNTERS,
+        PROCESS_MEMORY_COUNTERS_EX,
+    };
+
+    const PAGE: usize = 4096;
+    /// Pages asked about per call: 64 Ki entries, a 1 MiB buffer.
+    const BATCH: usize = 64 * 1024;
+    // One entry per page: (address, attributes); bit 0 of the attributes is
+    // "valid" (in the working set). The layout of PSAPI_WORKING_SET_EX_INFORMATION.
+    let mut query: Vec<[usize; 2]> = Vec::with_capacity(BATCH);
+    let mut regions = Vec::new();
+    let mut address = 0usize;
+    loop {
+        let mut info = MEMORY_BASIC_INFORMATION::default();
+        // SAFETY: `info` is a valid out-buffer of the size passed.
+        let written = unsafe {
+            VirtualQuery(
+                Some(address as *const _),
+                &mut info,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if written == 0 {
+            break;
+        }
+        let base = info.BaseAddress as usize;
+        let size = info.RegionSize;
+        let kind = match info.Type {
+            MEM_PRIVATE => Some(RegionKind::Private),
+            MEM_MAPPED => Some(RegionKind::Mapped),
+            MEM_IMAGE => Some(RegionKind::Image),
+            _ => None,
+        };
+        if let (true, Some(kind)) = (info.State == MEM_COMMIT, kind) {
+            let mut resident_pages = 0u64;
+            let pages = size / PAGE;
+            let mut page = 0;
+            while page < pages {
+                let n = BATCH.min(pages - page);
+                query.clear();
+                query.extend((0..n).map(|i| [base + (page + i) * PAGE, 0]));
+                // SAFETY: `query` holds `n` entries of the documented layout
+                // (two pointer-sized words); the call writes only within them.
+                let ok = unsafe {
+                    K32QueryWorkingSetEx(
+                        current_process(),
+                        query.as_mut_ptr().cast(),
+                        (n * std::mem::size_of::<[usize; 2]>()) as u32,
+                    )
+                };
+                if ok.as_bool() {
+                    resident_pages += query.iter().filter(|e| e[1] & 1 != 0).count() as u64;
+                }
+                page += n;
+            }
+            regions.push(ResidentRegion {
+                region: RawRegion {
+                    base,
+                    bytes: size as u64,
+                    kind,
+                    protect: info.Protect.0,
+                },
+                allocation_base: info.AllocationBase as usize,
+                resident: resident_pages * PAGE as u64,
+            });
+        }
+        match base.checked_add(size) {
+            Some(next) if next > address => address = next,
+            _ => break,
+        }
+    }
+    let mut attribution = attribute(&regions);
+    let mut counters = PROCESS_MEMORY_COUNTERS_EX {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `counters` is a PROCESS_MEMORY_COUNTERS_EX whose `cb` says so;
+    // the call writes within it.
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            current_process(),
+            (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+            counters.cb,
+        )
+    };
+    if ok.as_bool() {
+        attribution.working_set = counters.WorkingSetSize as u64;
+        attribution.private_bytes = counters.PrivateUsage as u64;
+    }
+    attribution
+}
+
+#[cfg(not(windows))]
+pub fn scan_attribution() -> Attribution {
+    Attribution::default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +490,81 @@ mod tests {
         assert_eq!(memory.largest.len(), 2, "only regions of 32 MB or more");
         assert_eq!(memory.largest[0].bytes, 256 * MB);
         assert!(memory.totals[0].write_combined);
+    }
+
+    #[test]
+    fn resident_write_combined_memory_is_system_ram_and_the_rest_is_a_vram_window() {
+        let region = |base, bytes, kind, protect, allocation_base, resident| ResidentRegion {
+            region: RawRegion {
+                base,
+                bytes,
+                kind,
+                protect,
+            },
+            allocation_base,
+            resident,
+        };
+        let regions = [
+            // Two 32 MiB driver blocks in RAM, one 256 MiB VRAM window.
+            region(
+                0x1000_0000,
+                32 * MB,
+                RegionKind::Private,
+                0x404,
+                0x1000_0000,
+                32 * MB,
+            ),
+            region(
+                0x2000_0000,
+                32 * MB,
+                RegionKind::Private,
+                0x404,
+                0x2000_0000,
+                30 * MB,
+            ),
+            region(
+                0x3000_0000,
+                256 * MB,
+                RegionKind::Private,
+                0x404,
+                0x3000_0000,
+                0,
+            ),
+            // Heap split over two regions of one allocation.
+            region(
+                0x4000_0000,
+                8 * MB,
+                RegionKind::Private,
+                0x04,
+                0x4000_0000,
+                8 * MB,
+            ),
+            region(
+                0x4080_0000,
+                8 * MB,
+                RegionKind::Private,
+                0x04,
+                0x4000_0000,
+                2 * MB,
+            ),
+            region(
+                0x5000_0000,
+                4 * MB,
+                RegionKind::Image,
+                0x20,
+                0x5000_0000,
+                MB,
+            ),
+        ];
+        let a = attribute(&regions);
+        let group = |name| a.groups.iter().find(|g| g.name == name).unwrap();
+        assert_eq!(group(GPU_SYSTEM_RAM).resident, 62 * MB);
+        assert_eq!(group(GPU_SYSTEM_RAM).committed, 64 * MB);
+        assert_eq!(group(VRAM_WINDOWS).committed, 256 * MB);
+        assert_eq!(group(VRAM_WINDOWS).resident, 0);
+        assert_eq!(group(HEAP).resident, 10 * MB);
+        assert_eq!(group(IMAGES).resident, MB);
+        assert_eq!(a.gpu_system_allocations, vec![(32 * MB, 2, 62 * MB)]);
     }
 
     #[test]

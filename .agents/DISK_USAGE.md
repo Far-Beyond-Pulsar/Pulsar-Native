@@ -77,3 +77,25 @@ not see `assets/`). One file's size is bounded by the bake settings: the 12x12 v
 texels a side. With the texel-size default (`bake_texel_cm` 5.5) a 20 m tree's file is about 440 MB raw, about 2.2 times a
 fixed 256 frame. A mesh whose folder cannot be written keeps its atlas in `.pulsar/cache/impostor/` instead, capped by
 `impostor_store::CACHE` (16 GB, 1 024 files, enforced after each save).
+Cook reports (`.cladereport`, `helio_clade_build::report`, written by `clade_prepare` through `Store::report` beside the
+`.clade`) are rewritten in place with the cook, so they never accumulate; each is bounded by
+`report::MAX_REPORT_BYTES` (16 MiB: `encode` truncates past it and sets the truncated flag). A report whose folder cannot be
+written goes to `.pulsar/cache/clade/` under the same `clade_store::CACHE`. A stored plant that loads keeps the report
+it already has. The plant's edit layer (`.plantedit`, `helio_clade_build::layer`) is written by the Clade editor beside
+the source, rewritten in place (`*.tmp`, then a rename), and refused above `layer::MAX_EDIT_BYTES` (16 MiB) on read and write.
+
+Instanced plant sources (`.plantsrc`, `helio_clade_format::source`: a plant's pieces and the transforms that place
+them, the Clade cook's input) are the user's assets, written beside the model they come from or by the species
+generator, through `*.tmp` and a rename. They are never deleted by a budget; each file is bounded by
+`helio_clade_format::source::MAX_SOURCE_BYTES` (512 MiB): encoding and decoding refuse a larger one. A composed
+52 M-triangle beech is 6.3 MB.
+
+Cooked Clade (`.clade`, `helio_clade_format::cooked`, written by the meshes' `clade_prepare` through
+`meshes_component::clade_store`) are written beside their source (`beech_B.plantsrc` -> `beech_B.clade`) and ship
+with it. Each is rewritten in place when the source, the cook revision or the cook options change, so they never
+accumulate (`DoesNotAccumulate` in kind); each file is bounded by `helio_clade_format::cooked::MAX_ASSET_BYTES`
+(256 MiB), refused on encode and decode (beech_B: 9.2 MB). A source whose folder cannot be written keeps its cooked
+file in `.pulsar/cache/clade/`, capped by `clade_store::CACHE` (8 GiB, 1 024 files, enforced after each save).
+The Clade editor's preview writes three files in `.pulsar/cache/clade_preview/`: `a.foliage` and `b.foliage` (the layer,
+alternating) and `preview.level.json`, rewritten in place by every edit (never more than three files); a `.plantedit`
+layer beside a plant's source is rewritten in place and bounded by `edit::MAX_EDIT_BYTES` (16 MiB).

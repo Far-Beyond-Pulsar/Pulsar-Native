@@ -1,5 +1,10 @@
 //! Tests for gizmo hit-testing, dragging and picking.
+#![allow(
+    deprecated,
+    reason = "TestBox is the adapter test: a kind still on the old registration"
+)]
 use super::math::projected_ring_angle;
+use super::pick::{PickRegistration, PickShape};
 use super::registrations::ContentGeometryRegistration;
 use super::*;
 use crate::scene::{SpawnObject, StableId};
@@ -39,6 +44,34 @@ fn distant_planet_origin_has_no_gizmo_beyond_camera_far_plane() {
         .view
         .length(DVec3::from_array(planet.position).as_vec3())
         .is_none());
+}
+
+#[test]
+fn the_handles_keep_their_size_on_screen_at_any_field_of_view() {
+    let (_, mut interaction, _) = setup(GizmoType::Translate);
+    let pivot = Vec3::new(0.0, 0.0, -10.0);
+    // 45 degrees (the setup), an 85 mm lens's 13.6 and a 17.5 mm lens's 60, tilted.
+    for fov in [45.0f32, 13.6, 60.0] {
+        let rotation = Mat4::from_rotation_x(0.3) * Mat4::from_rotation_y(0.5);
+        interaction.set_view(
+            DVec3::ZERO,
+            rotation.inverse().transform_vector3(-Vec3::Z),
+            glam::camera::rh::proj::directx::perspective(fov.to_radians(), 1.0, 0.1, 10000.0)
+                * rotation,
+            Vec2::splat(900.0),
+            10_000.0,
+        );
+        let at = rotation.inverse().transform_point3(pivot);
+        let length = interaction.view.length(at).unwrap();
+        let up = rotation.inverse().transform_vector3(Vec3::Y);
+        let centre = interaction.view.project(at).unwrap();
+        let tip = interaction.view.project(at + up * length).unwrap();
+        let pixels = (tip - centre).length();
+        assert!(
+            (pixels - HANDLE_PIXELS).abs() < 1.0,
+            "{fov} deg: {pixels} px"
+        );
+    }
 }
 
 #[test]
@@ -575,4 +608,270 @@ fn a_selected_child_moves_with_its_selected_parent_only_once() {
         "the child rides along with its parent"
     );
     assert_eq!(targets.objects[0].0, left);
+}
+
+// ── The pick contract per kind of registration (M0 of `.agents/INSTANCE_PICKING_PLAN.md`) ──
+// Each pins what picking does today, so the migration to one registration changes nothing.
+
+/// A kind whose box is refined by a ray test: it misses the left half of its box.
+struct TestRefined;
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.refined",
+        shape: |world, object| {
+            world
+                .get::<TestRefined>(object)
+                .map(|_| PickShape::Custom { min: Vec3::splat(-0.5), max: Vec3::splat(0.5) })
+        },
+        hit: Some(|world, object, origin, direction| {
+            world.get::<TestRefined>(object)?;
+            // The right half only (x >= 0), at the box's front face.
+            let t = (0.5 - origin.z) / direction.z;
+            let x = origin.x + direction.x * t;
+            Some((t >= 0.0 && x >= 0.0).then_some(t))
+        }),
+        triangles: None,
+        sub_objects: None,
+    }
+}
+
+/// A kind that only supplies triangles (the placement code): it is never picked.
+struct TestTrianglesOnly;
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.triangles_only",
+        shape: |_, _| None,
+        hit: None,
+        triangles: Some(|world, visit| {
+            for (object, _) in world.query::<&TestTrianglesOnly>() {
+                let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+                if !visit(object, [at(-1.0, -1.0), at(-1.0, 1.0), at(1.0, 1.0)]) {
+                    return;
+                }
+            }
+        }),
+        sub_objects: None,
+    }
+}
+
+/// A kind picked by a native sphere shape (no ray test of its own).
+struct TestSphere;
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.sphere",
+        shape: |world, object| {
+            world.get::<TestSphere>(object).map(|_| PickShape::Sphere { center: Vec3::ZERO, radius: 1.0 })
+        },
+        hit: None,
+        triangles: None,
+        sub_objects: None,
+    }
+}
+
+/// A kind with an editor icon (a small quad), as lights and audio have.
+struct TestIcon;
+
+inventory::submit! {
+    super::registrations::ViewIconRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.icon",
+        icon: |world, object| world.get::<TestIcon>(object).map(|_| [0.1, 0.1]),
+    }
+}
+
+fn spawn_marked<T: pulsar_scenedb::Component>(
+    world: &mut World,
+    id: &str,
+    z: f64,
+    marker: T,
+) -> Entity {
+    let object = world
+        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(Transform {
+            position: [0.0, 0.0, z],
+            ..Default::default()
+        }))
+        .unwrap();
+    world.insert(object, marker);
+    object
+}
+
+#[test]
+fn a_kind_with_a_box_and_a_ray_test_is_picked_by_the_ray_test() {
+    let mut world = World::new();
+    spawn_marked(&mut world, "refined", -3.0, TestRefined);
+    let interaction = SceneInteraction::default();
+    // The face is at z = -2.5 (the object is at -3): x >= 0 hits, x < 0 is inside the box and misses.
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.2, 0.0, -3.0)),
+        Some("refined".into())
+    );
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(-0.2, 0.0, -3.0)),
+        None
+    );
+}
+
+#[test]
+fn a_kind_with_triangles_only_is_not_picked_but_its_triangles_are_visited() {
+    let mut world = World::new();
+    let floor = spawn_marked(&mut world, "floor", -3.0, TestTrianglesOnly);
+    assert_eq!(
+        SceneInteraction::default().pick(&world, DVec3::ZERO, -Vec3::Z),
+        None
+    );
+    let mut seen = Vec::new();
+    super::pick::content_triangles(&world, &mut |object, _| {
+        seen.push(object);
+        true
+    });
+    assert_eq!(seen, vec![floor]);
+}
+
+#[test]
+fn an_icon_is_picked_by_its_quad() {
+    let mut world = World::new();
+    spawn_marked(&mut world, "icon", -3.0, TestIcon);
+    let interaction = SceneInteraction::default();
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)),
+        Some("icon".into())
+    );
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.3, 0.0, -3.0)),
+        None
+    );
+}
+
+/// One object with both an icon and content: the icon is tested and the content is not
+/// (a ray inside the box but outside the icon's quad misses). Recorded as today's behaviour;
+/// icons stay a separate path (the user's decision), so this stays.
+#[test]
+fn an_object_with_an_icon_and_content_is_picked_by_its_icon_only() {
+    let mut world = World::new();
+    let both = spawn_marked(&mut world, "both", -3.0, TestIcon);
+    world.insert(both, TestBox);
+    let interaction = SceneInteraction::default();
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.1, 0.0, -3.0)),
+        Some("both".into())
+    );
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.4, 0.0, -3.0)),
+        None,
+        "inside the content's box, outside the icon: the content is not tested"
+    );
+}
+
+#[test]
+fn a_kind_with_a_sphere_shape_is_picked_by_the_sphere_not_its_box() {
+    let mut world = World::new();
+    spawn_marked(&mut world, "ball", -5.0, TestSphere);
+    let interaction = SceneInteraction::default();
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, -Vec3::Z),
+        Some("ball".into())
+    );
+    // The sphere's box corner (0.9, 0.9) is outside the unit sphere.
+    assert_eq!(
+        interaction.pick(&world, DVec3::ZERO, Vec3::new(0.9, 0.9, -5.0)),
+        None
+    );
+}
+
+// ── Sub-objects and their selection proxy (P2 and P4 of `.agents/INSTANCE_PICKING_PLAN.md`) ──
+
+/// A kind that holds three sub-objects ("things"), the first at (1, 2, 3) in its object's space.
+struct TestThings;
+
+static TEST_THINGS: super::pick::SubObjectFns = super::pick::SubObjectFns {
+    noun: "things",
+    pick_ray: |_, _, _, _, _, _| {},
+    resolve: |_, _, handle| {
+        (handle.0 < 3).then(|| super::pick::InstanceInfo {
+            position: [1.0 + handle.0 as f64, 2.0, 3.0],
+            rotation: [0.0, 90.0, 0.0],
+            scale: [2.0; 3],
+            bounds: (Vec3::splat(-1.0), Vec3::splat(1.0)),
+            label: format!("thing #{}", handle.0),
+        })
+    },
+    count: |_, _| 3,
+    apply: None,
+};
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.things",
+        shape: |world, object| {
+            world
+                .get::<TestThings>(object)
+                .map(|_| PickShape::Box { min: Vec3::splat(-0.5), max: Vec3::splat(0.5) })
+        },
+        hit: None,
+        triangles: None,
+        sub_objects: Some(&TEST_THINGS),
+    }
+}
+
+#[test]
+fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_construction() {
+    use crate::scene::{HandleSet, InstanceHandle, InstanceSelection, Transient};
+    let mut world = World::new();
+    let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
+    world.insert(
+        layer,
+        InstanceSelection {
+            set: HandleSet::single(InstanceHandle(1)),
+        },
+    );
+    let listed = world.query::<&StableId>().count();
+
+    let proxy =
+        super::proxy::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
+    // The layer is at (0, 0, -10): the sub-object at (2, 2, 3) local is at (2, 2, -7).
+    let at = world.get::<Transform>(proxy).unwrap();
+    assert_eq!(at.position, [2.0, 2.0, -7.0]);
+    assert_eq!((at.rotation, at.scale), ([0.0, 90.0, 0.0], [2.0; 3]));
+    assert!(world.get::<Transient>(proxy).is_some());
+    assert!(
+        world.get::<StableId>(proxy).is_none(),
+        "the hierarchy and the save list objects by StableId"
+    );
+    assert_eq!(world.query::<&StableId>().count(), listed);
+
+    // The editor's gizmo moves entities: it holds the proxy.
+    world.select(Some(proxy));
+    let mut interaction = SceneInteraction::default();
+    interaction.set_mode(GizmoType::Translate);
+    let (_, pivot) = interaction
+        .selected(&world)
+        .expect("the gizmo has the proxy");
+    assert_eq!(pivot.position, [2.0, 2.0, -7.0]);
+
+    assert_eq!(super::proxy::despawn_instance_proxies(&mut world), 1);
+    assert!(!world.is_alive(proxy));
+}
+
+#[test]
+fn no_selected_sub_object_means_no_proxy_and_an_edit_without_a_kind_that_edits_is_refused() {
+    use crate::scene::{HandleSet, InstanceHandle};
+    let mut world = World::new();
+    let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
+    assert!(super::proxy::spawn_instance_proxy(&mut world, layer).is_none());
+    let edit = super::proxy::InstanceEdit::Delete {
+        set: HandleSet::single(InstanceHandle(0)),
+    };
+    assert_eq!(
+        super::proxy::commit_instance_edit(&mut world, layer, &edit),
+        Err(super::proxy::EditError::Unsupported)
+    );
+    let summary = super::pick::sub_object_summary(&world, layer).expect("things");
+    assert_eq!((summary.noun, summary.total), ("things", 3));
 }

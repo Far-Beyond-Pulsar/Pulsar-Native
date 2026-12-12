@@ -44,22 +44,22 @@ pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use packer::{ContentPacker, PackJob, packer};
+pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
-    CONTENT_KEY_FILE, ContentKey, ContentKeyError, PAK_VERSION, PackEvent, PackReport,
-    PackSettings, PakEntry, PakError, PakSet, TOC_FILE_NAME, install_content_key,
-    installed_content_key, write_pak_set,
+    install_content_key, installed_content_key, write_pak_set, ContentKey, ContentKeyError,
+    PackEvent, PackReport, PackSettings, PakEntry, PakError, PakSet, CONTENT_KEY_FILE, PAK_VERSION,
+    TOC_FILE_NAME,
 };
 pub use provider::ContentFsProvider;
-pub use registry::{ASSET_REGISTRY_FILE, AssetKind, AssetRecord, AssetRegistry};
+pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
-    CONTENT_DIR_ENV, CONTENT_DIR_NAME, ContentRoot, PROJECT_ROOT_ENV, RootError, current,
-    set_current,
+    current, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
+    PROJECT_ROOT_ENV,
 };
 pub use settings::{
-    BuildProfile, DEFAULT_LEVELS, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE, PresentModeSetting,
+    default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,
     ProjectSettings, ScriptProfileLimits, ScriptSettings, SimulationSettings, StartupChoice,
-    WindowSettings, default_level, edit_project_file, read_project_file,
+    WindowSettings, DEFAULT_LEVELS, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
 };
 
 /// Class GUID -> class directory index a packaged game reads instead of

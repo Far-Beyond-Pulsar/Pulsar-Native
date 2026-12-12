@@ -4,8 +4,8 @@
 //!
 //! [`ContentKey`]: super::ContentKey
 
-use chacha20::ChaCha20Rng;
 use chacha20::rand_core::{SeedableRng, TryRng};
+use chacha20::ChaCha20Rng;
 
 /// Stream of the table of contents' body.
 pub(super) const TOC_STREAM: u64 = u64::MAX;

@@ -26,7 +26,9 @@ fn window(arguments: &str) -> Result<Duration, String> {
             let ms = value
                 .as_u64()
                 .ok_or("`window_ms` must be a whole number of milliseconds")?;
-            Ok(Duration::from_millis(ms.clamp(MIN_WINDOW_MS, MAX_WINDOW_MS)))
+            Ok(Duration::from_millis(
+                ms.clamp(MIN_WINDOW_MS, MAX_WINDOW_MS),
+            ))
         }
     }
 }
@@ -115,8 +117,10 @@ fn line(runtime: &RuntimePerformance) -> String {
         ));
     }
     for (name, ms) in &runtime.passes {
-        text.push_str(&format!("  pass {name:<34}{ms:.2} ms
-"));
+        text.push_str(&format!(
+            "  pass {name:<34}{ms:.2} ms
+"
+        ));
     }
     for (name, value) in &runtime.stats {
         text.push_str(&format!("  {name:<22}{value}\n"));

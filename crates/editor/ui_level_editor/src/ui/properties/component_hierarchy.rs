@@ -243,7 +243,7 @@ impl ComponentHierarchyPanel {
                     instance: instance.clone(),
                     object_id: self.object_id.clone(),
                     state_arc: state_arc.clone(),
-                    selected: false, // TODO: Implement selection
+                    selected: false, // TODO(#2317): Implement selection
                     children_indices,
                 }
             })

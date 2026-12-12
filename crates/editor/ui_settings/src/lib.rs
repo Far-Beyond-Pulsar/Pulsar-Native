@@ -10,5 +10,6 @@ pub mod utils;
 pub mod window;
 
 pub use components::SettingsScreen;
+pub use utils::game::set_level_extensions;
 pub use utils::model::WindowKind;
 pub use window::{EditorSettingsWindow, ProjectSettingsWindow, SettingsParams};

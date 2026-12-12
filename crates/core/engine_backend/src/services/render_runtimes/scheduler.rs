@@ -49,6 +49,8 @@ const HEADSET_CHECK: Duration = Duration::from_millis(100);
 
 /// How soon a runtime whose frames are still on the GPU looks again.
 const GPU_BEHIND_CHECK: Duration = Duration::from_millis(1);
+/// How soon a heavy runtime that stood aside for an interactive one looks again.
+const YIELD_CHECK: Duration = Duration::from_millis(8);
 /// The scheduler's longest sleep when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
 impl RenderRuntimes {
@@ -82,8 +84,12 @@ impl RenderRuntimes {
             self.report_memory(&mut memory, now);
             let mut next = now + IDLE_WAIT;
             let mut drew = false;
+            let interactive = runtimes
+                .iter()
+                .filter(|runtime| runtime.is_interactive())
+                .count();
             for runtime in &runtimes {
-                match self.step(runtime, now) {
+                match self.step(runtime, now, interactive) {
                     Step::Drew(at) => {
                         drew = true;
                         next = next.min(at);
@@ -135,7 +141,9 @@ impl RenderRuntimes {
     }
 
     /// One runtime's turn in a pass.
-    fn step(&self, runtime: &Arc<Runtime>, now: Instant) -> Step {
+    /// `interactive` is how many runtimes are being used right now (this one
+    /// included when it is one).
+    fn step(&self, runtime: &Arc<Runtime>, now: Instant, interactive: usize) -> Step {
         let held = runtime
             .held
             .lock()
@@ -255,6 +263,27 @@ impl RenderRuntimes {
         if let Err(at) = runtime.due(now, interval) {
             return Step::DueAt(at);
         }
+        // One thread draws every runtime: a heavy one that is not being used
+        // gives way to one that is (it still draws once a second).
+        if windowed {
+            let own = runtime.is_interactive();
+            let since = runtime
+                .last_frame
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .map_or(super::pacing::BACKGROUND_STARVE_LIMIT, |last| {
+                    now.saturating_duration_since(last)
+                });
+            let cost = Duration::from_micros(runtime.frame_us.load(Ordering::Relaxed));
+            if super::pacing::yields_to_interactive(
+                cost,
+                own,
+                interactive - usize::from(own),
+                since,
+            ) {
+                return Step::DueAt(now + YIELD_CHECK);
+            }
+        }
         if !output.ready() {
             // The consumer still holds the last frame: its waker
             // (`set_ready_waker`) wakes the scheduler when it takes it; this
@@ -300,11 +329,7 @@ impl RenderRuntimes {
     /// frees its renderer's GPU resources once hidden that long and builds
     /// nothing until it is shown (the scene stays; showing it builds the
     /// renderer again on the task pool). `None`: the normal path.
-    fn hidden_step(
-        &self,
-        runtime: &Arc<Runtime>,
-        now: Instant,
-    ) -> Option<Step> {
+    fn hidden_step(&self, runtime: &Arc<Runtime>, now: Instant) -> Option<Step> {
         let windowed = runtime
             .description
             .lock()
@@ -337,7 +362,10 @@ impl RenderRuntimes {
         let step = super::pacing::current().hidden_step(
             visible,
             built,
-            &mut runtime.hidden_since.lock().unwrap_or_else(|e| e.into_inner()),
+            &mut runtime
+                .hidden_since
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
             now,
         );
         match step {

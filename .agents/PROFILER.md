@@ -352,3 +352,22 @@ are enabled by `helio_xr::create_wgpu_device_for` where the GPU has them, and
 The compositor and headset link have no source. Runtime numbers
 (`XR_META_performance_metrics`, **not checked**) would be `Record::Counter`s,
 one lane per name.
+
+## GPU timeouts (driver resets)
+
+Timestamps of a frame that hung never come back, so the profiler cannot name
+the pass. Turn on **Project Settings > Rendering > Advanced > Enable Debug Logging for GPU
+Driver Failures** (`rendering.gpu_pass_stepping`, live, off by default). The
+graph then submits each pass on its own, in the usual order, and waits for it
+(`helio-core` `graph/stepping.rs`). `engine.log` gets lines starting with
+`GPU pass stepping:`:
+
+- `still running after 500 ms: <pass>`: written while the GPU is still busy;
+  before a device loss, this is the pass to look at.
+- `<n> ms: <pass>`: work of 200 ms or more.
+- `frame <n> ms; slowest: ...`: at most every 2 s, for frames over 100 ms.
+
+`work submitted outside this graph` is whatever the queue already held:
+uploads, scene copies, acceleration structure builds, other renderers. The
+mode stalls every frame, so its times are not frame-rate measurements, and a
+hang that needs two passes in flight together may not show.

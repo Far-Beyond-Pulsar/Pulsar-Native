@@ -625,13 +625,12 @@ impl EmbeddedGame {
                 LevelEvent::Begun { .. } | LevelEvent::Failed { .. } => {
                     self.renderer.follow_level_pipeline();
                 }
-                LevelEvent::Loaded { editor_camera, .. } => {
-                    if let Some(camera) = editor_camera {
-                        self.freecam = FreeCam::default().place(
-                            glam::DVec3::from_array(camera.position),
-                            camera.yaw,
-                            camera.pitch,
-                        );
+                LevelEvent::Loaded {
+                    level,
+                    editor_camera,
+                } => {
+                    if let Some(camera) = FreeCam::for_level(&level, editor_camera) {
+                        self.freecam = camera;
                     }
                 }
             }

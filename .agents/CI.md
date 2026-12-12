@@ -42,6 +42,10 @@ test steps (the SceneDB test gates, both nextest steps) and the packaging smoke 
 check and the audit run and block as always, and `package-engine.yml` still checks that the packaged
 editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
 
+Clippy in `ci.yml` uses `release.yml`'s allow list (`-A warnings` and a few named lints), so warnings
+are reported but do not fail the run; errors and deny-level lints do. `just clippy` still denies warnings,
+for local use.
+
 The whole-workspace test build links only while `tools/workspace_hack` is current: see
 `.agents/BUILD_LESSONS.md`, section 2.
 

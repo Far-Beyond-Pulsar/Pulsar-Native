@@ -37,7 +37,7 @@ const _: () = helio_frame_api::selection::OBJECT_SELECTED
 /// `TransformRow`: the f64 position as an f32 pair).
 fn object_keys() -> (BufferKey, BufferKey, BufferKey, BufferKey) {
     (
-        BufferKey::of("component_owners"),
+        helio_scene_join::COMPONENT_OWNERS_KEY,
         ENTITY_GENERATIONS_KEY,
         BufferKey::of("object_hidden"),
         BufferKey::of("object_transforms"),
@@ -124,7 +124,8 @@ pub fn object_join_context(editor: bool) -> ObjectJoinContext {
     }
 }
 
-static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Hide (or show again) the editor's icons, such as the lights', for the frames
 /// drawn from now on: a capture hides them with the other editor overlays.

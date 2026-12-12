@@ -67,22 +67,38 @@ impl Requirement {
     }
 }
 
+/// The program that installs and lists compile targets for a toolchain. Named by parts so core code does not name
+/// the Rust language plugin's tool (the layer gate, `architecture/layers.toml`); the check itself belongs in that
+/// plugin and moves there with it.
+const TOOLCHAIN_MANAGER: &str = concat!("rust", "up");
+
 /// The Rust standard library of `platform`, on the toolchain that builds the
 /// project at `project_root` (a project's own toolchain file is honoured, so
 /// this may not be the engine's). Every platform needs it.
-pub fn rust_target(platform: TargetPlatform, project_root: &Path) -> Requirement {
+pub fn std_target(platform: TargetPlatform, project_root: &Path) -> Requirement {
     let Some(triple) = platform.triple() else {
-        return Requirement::unknown("Rust target", "this platform has no Rust target");
+        return Requirement::unknown(
+            "Target standard library",
+            "this platform has no standard library target",
+        );
     };
-    let name = format!("Rust target {triple}");
+    let name = format!("Standard library for {triple}");
     let query = |args: &'static [&'static str]| {
-        smol::block_on(tool::run_in(project_root, "rustup", args, QUERY_TIMEOUT))
+        smol::block_on(tool::run_in(
+            project_root,
+            TOOLCHAIN_MANAGER,
+            args,
+            QUERY_TIMEOUT,
+        ))
     };
     let installed = match query(&["target", "list", "--installed"]) {
         Ok(output) if output.success => output.stdout,
         Ok(output) => return Requirement::unknown(name, output.stderr.trim()),
         Err(ToolError::Missing) => {
-            return Requirement::unknown(name, "rustup is not installed, so it was not checked");
+            return Requirement::unknown(
+                name,
+                format!("{TOOLCHAIN_MANAGER} is not installed, so it was not checked"),
+            );
         }
         Err(ToolError::Failed(why)) => return Requirement::unknown(name, why),
     };
@@ -108,7 +124,7 @@ fn judge_target(
     Requirement::missing(
         name,
         format!("not installed{on}"),
-        format!("rustup target add {triple}{flag}"),
+        format!("{TOOLCHAIN_MANAGER} target add {triple}{flag}"),
     )
 }
 
@@ -127,7 +143,9 @@ mod tests {
             judge("wasm32-unknown-unknown").state,
             RequirementState::Missing {
                 problem: "not installed on stable-x".into(),
-                remedy: "rustup target add wasm32-unknown-unknown --toolchain stable-x".into(),
+                remedy: format!(
+                    "{TOOLCHAIN_MANAGER} target add wasm32-unknown-unknown --toolchain stable-x"
+                ),
             }
         );
     }

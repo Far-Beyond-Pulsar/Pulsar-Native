@@ -121,6 +121,30 @@ fn capture_viewport_tile(
         origin,
         tile_size,
     };
+    // A still camera converges: the references average the frames a still view draws, and a capture
+    // is one still view. Frames drawn before the kept one give the temporal resolve its history
+    // (scene time is frozen, so they are the same picture drawn again with fresh stochastic draws).
+    // At most `SETTLING_FRAMES_IN_FLIGHT` of them are on the GPU at once, as for a viewport's own frames
+    // (`render_runtimes::in_flight`). Submitted back to back they all were (90 for the temporal resolve):
+    // each holds its command encoders until the GPU finishes it, so one capture put about a thousand
+    // encoders in flight, and wgpu keeps every encoder it made, with the driver's command memory (about
+    // 10 GB of system RAM measured, `.agents/RAM_ATTRIBUTION.md`). Waiting costs nothing: the GPU is the
+    // bottleneck of a capture either way.
+    const SETTLING_FRAMES_IN_FLIGHT: usize = 2;
+    let mut in_flight = std::collections::VecDeque::with_capacity(SETTLING_FRAMES_IN_FLIGHT + 1);
+    for _ in 0..engine.capture_settling_frames() {
+        let submission = engine
+            .render_capture_tile(device, queue, &view, width, height, format, crop)
+            .ok_or_else(|| "Helio did not submit a screenshot warm-up frame".to_string())?;
+        in_flight.push_back(submission);
+        if in_flight.len() > SETTLING_FRAMES_IN_FLIGHT {
+            let oldest = in_flight.pop_front();
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: oldest,
+                timeout: None,
+            });
+        }
+    }
     engine
         .render_capture_tile(device, queue, &view, width, height, format, crop)
         .ok_or_else(|| "Helio did not submit the screenshot tile".to_string())?;

@@ -79,9 +79,10 @@ impl BuildConfiguratorWindow {
                 let status: Vec<AnyElement> = match support_for(platform) {
                     None => vec![note(t!("Build.Requirements.Unchecked").to_string(), p)],
                     Some(_) => match self.requirements.get(&platform) {
-                        Some(Some(found)) => {
-                            found.iter().map(|requirement| row(requirement, p)).collect()
-                        }
+                        Some(Some(found)) => found
+                            .iter()
+                            .map(|requirement| row(requirement, p))
+                            .collect(),
                         _ => vec![note(t!("Build.Requirements.Checking").to_string(), p)],
                     },
                 };

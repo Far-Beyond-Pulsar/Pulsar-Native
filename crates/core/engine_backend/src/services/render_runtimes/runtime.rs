@@ -131,6 +131,23 @@ impl Runtime {
         super::Presence::from_bits(self.presence.load(Ordering::Acquire))
     }
 
+    /// Shown, in a focused window and drawing for the user or an edit: the
+    /// runtime other runtimes' heavy frames must not delay.
+    pub(super) fn is_interactive(&self) -> bool {
+        let presence = self.presence();
+        self.state() == RuntimeState::Running
+            && self.wants_frames()
+            && presence.focused
+            && !presence.minimized
+            && self.frame_kind() == super::FrameKind::Interactive
+            && self
+                .description
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .mode
+                == UpdateMode::WhenVisible
+    }
+
     pub(super) fn frame_kind(&self) -> super::FrameKind {
         super::FrameKind::from_bits(self.kind.load(Ordering::Acquire))
     }

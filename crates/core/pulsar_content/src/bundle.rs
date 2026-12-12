@@ -154,17 +154,13 @@ mod tests {
     fn a_bundle_that_does_not_match_its_index_is_not_complete() {
         let storage = tempfile::tempdir().unwrap();
         let storage = storage.path().join("content");
-        assert!(
-            index("c3", &[("game.toc", 9)])
-                .unpack(&storage, bytes, |_| {})
-                .is_err()
-        );
+        assert!(index("c3", &[("game.toc", 9)])
+            .unpack(&storage, bytes, |_| {})
+            .is_err());
         assert!(!virtual_fs::is_file(&storage.join("c3").join(COMPLETE)));
-        assert!(
-            index("d4", &[("../x", 4)])
-                .unpack(&storage, bytes, |_| {})
-                .is_err()
-        );
+        assert!(index("d4", &[("../x", 4)])
+            .unpack(&storage, bytes, |_| {})
+            .is_err());
         assert!(index("../d", &[]).unpack(&storage, bytes, |_| {}).is_err());
     }
 }

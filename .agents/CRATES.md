@@ -296,6 +296,8 @@ cargo cannot load the workspace without them.
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |
 | `splines` | [Plugin_Splines](https://github.com/Far-Beyond-Pulsar/Plugin_Splines) | `pulsar.splines`: authored curves and their editor lines |
 | `physics_plugin` | [Plugin_Physics](https://github.com/Far-Beyond-Pulsar/Plugin_Physics) | `pulsar.physics`: physics components and the Rapier simulation, the first model's components (`legacy`), the `.physasset` schema (`api`, `physics_api`) |
+| `physics2d_plugin` | in-tree (`plugins/vendor/physics2d`, not yet its own repository) | `pulsar.physics2d`: 2D rigid body and collider components and their Rapier 2D simulation; no render pass (`.agents/2D_PLAN.md`) |
+| `light2d_plugin` | in-tree (`plugins/vendor/light2d`, not yet its own repository) | `pulsar.light2d`: 2D light and occluder components, their rows, and the radiance cascades pass (`feature/radiance-cascades-2d`, moved from sprites) |
 | `skm_editor` | [Plugin_SKM](https://github.com/Far-Beyond-Pulsar/Plugin_SKM) | Animation: skeletal assets, the animator (`animation_component`) and its editors (`.agents/ANIMATION.md`) |
 | `input_plugin` | [Plugin_Input](https://github.com/Far-Beyond-Pulsar/Plugin_Input) | Input actions and mappings, their editors and runtime |
 | `mocap` | [Plugin_Mocap](https://github.com/Far-Beyond-Pulsar/Plugin_Mocap) | `pulsar.mocap`: motion capture: camera and sensor sources, body tracking, multi-camera calibration, the fused scene and the `.mocap` take editor (`.agents/MOCAP.md`) |

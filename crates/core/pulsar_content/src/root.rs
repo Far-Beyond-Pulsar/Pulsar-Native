@@ -28,8 +28,8 @@ use std::sync::Arc;
 use engine_fs::virtual_fs;
 use parking_lot::RwLock;
 
-use crate::pak::{PakSet, TOC_FILE_NAME, installed_content_key};
-use crate::settings::{PROJECT_SETTINGS_FILE, ProjectSettings};
+use crate::pak::{installed_content_key, PakSet, TOC_FILE_NAME};
+use crate::settings::{ProjectSettings, PROJECT_SETTINGS_FILE};
 
 /// The content directory next to a packaged game's executable.
 pub const CONTENT_DIR_NAME: &str = "Content";
@@ -386,7 +386,7 @@ pub fn set_current(root: Option<ContentRoot>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pak::{ContentKey, PackSettings, install_content_key, write_pak_set};
+    use crate::pak::{install_content_key, write_pak_set, ContentKey, PackSettings};
 
     /// Pack `files` into `dir` under the key these tests install.
     fn pack(dir: &Path, files: &[(&str, &[u8])]) {

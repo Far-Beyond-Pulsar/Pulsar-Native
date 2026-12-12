@@ -3547,7 +3547,11 @@ mod residency_tests {
         assert_eq!((width, height), (16, 16));
         let linear = |byte: u8| {
             let c = f32::from(byte) / 255.0;
-            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         };
         let mean = rgba.chunks(4).map(|p| linear(p[0])).sum::<f32>() / (16.0 * 16.0);
         assert!((mean - 0.5).abs() < 0.02, "linear mean {mean}");

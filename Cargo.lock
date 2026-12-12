@@ -2061,6 +2061,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a77b57ca5f8cc834a94656d3186a8c515a7ba9026af03cf7694c29908b169205"
 
 [[package]]
+name = "clade_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_preparation",
+ "editor_task_queue",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "helio-clade-build",
+ "helio-clade-format",
+ "helio-foliage-api",
+ "helio-pass-impostor",
+ "helio-settings",
+ "helio-vg-format",
+ "helio-vg-stream",
+ "meshes_component",
+ "parking_lot",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_install_layout",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "serde_json",
+ "toml 1.1.4+spec-1.1.0",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_helio_viewport",
+ "wgpu",
+]
+
+[[package]]
 name = "clang-sys"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4514,6 +4548,7 @@ dependencies = [
  "helio-pass-gi",
  "helio-pass-object-batch",
  "helio-pass-post-volumes",
+ "helio-pass-ray-fog",
  "helio-pass-shadow-matrix",
  "helio-pass-sky",
  "helio-pass-volumetric-fog",
@@ -4536,6 +4571,7 @@ dependencies = [
  "bytemuck",
  "engine_class_derive",
  "helio-feature-api",
+ "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
  "helio-scene-join",
  "helio_component",
@@ -4570,6 +4606,7 @@ dependencies = [
  "helio",
  "helio-core",
  "helio-graph-asset",
+ "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
  "helio-presets",
  "helio-scene-join",
@@ -4632,10 +4669,14 @@ dependencies = [
  "bytemuck",
  "engine_backend",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "helio",
+ "helio-core",
  "helio-feature-api",
  "helio-foliage-api",
+ "helio-mesh-api",
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
  "helio-scene-join",
@@ -4679,10 +4720,12 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-foliage-api",
  "helio-graph-asset",
  "helio-pass-foliage-place",
  "helio-presets",
  "helio-scene-join",
+ "helio_component",
  "plugin_editor_api",
  "pollster 0.4.0",
  "pulsar_plugins",
@@ -6111,6 +6154,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-clade-build"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-clade-format",
+ "image",
+ "meshopt",
+ "rayon",
+ "serde_json",
+]
+
+[[package]]
+name = "helio-clade-format"
+version = "0.1.0"
+dependencies = [
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-components"
 version = "0.1.0"
 dependencies = [
@@ -6479,6 +6542,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6526,6 +6590,8 @@ dependencies = [
  "helio-feature-api",
  "helio-foliage-api",
  "helio-frame-api",
+ "helio-light-api",
+ "helio-mesh-api",
  "helio-pass-foliage-place",
  "helio-portal-api",
  "log",
@@ -6543,10 +6609,13 @@ dependencies = [
  "helio-core",
  "helio-foliage-api",
  "helio-frame-api",
+ "helio-light-api",
+ "helio-mesh-api",
  "helio-portal-api",
  "helio-scene-join",
  "helio-settings",
  "log",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
  "serde_json",
@@ -6958,7 +7027,29 @@ dependencies = [
  "glam 0.33.5",
  "helio-core",
  "log",
+ "naga",
  "pollster 0.4.0",
+ "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-ray-fog"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-components",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-scene-join",
+ "helio-settings",
+ "naga",
+ "pulsar_reflection",
+ "pulsar_scenedb_derive",
+ "scenedb_api",
  "wgpu",
 ]
 
@@ -7278,6 +7369,7 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-vg-cull",
  "helio-portal-api",
+ "helio-tasks",
  "helio-vg-format",
  "log",
  "naga",
@@ -7300,6 +7392,7 @@ dependencies = [
  "helio-pass-vg-cull",
  "helio-pass-vg-dense",
  "helio-pass-vg-raster",
+ "helio-tasks",
  "helio-vg-format",
  "helio-vg-stream",
  "log",
@@ -7541,6 +7634,7 @@ name = "helio-vg-format"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "helio-clade-format",
  "naga",
 ]
 
@@ -8360,6 +8454,7 @@ dependencies = [
  "input_plugin",
  "lens_plugin",
  "lifecycle_fixture_plugin",
+ "light2d_plugin",
  "lights_plugin",
  "materials_plugin",
  "meshes_plugin",
@@ -8367,6 +8462,7 @@ dependencies = [
  "openxr",
  "parking_lot",
  "particles_plugin",
+ "physics2d_plugin",
  "physics_plugin",
  "platform_android_plugin",
  "platform_ios_plugin",
@@ -9052,6 +9148,35 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "light2d_plugin"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_backend",
+ "engine_class_derive",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-graph-asset",
+ "helio-pass-radiance-cascades-2d",
+ "helio-presets",
+ "helio-scene-join",
+ "helio-settings",
+ "plugin_editor_api",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_scenedb_derive",
+ "pulsar_settings",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]
@@ -9760,7 +9885,9 @@ version = "0.1.0"
 dependencies = [
  "asset_import",
  "asset_preparation",
+ "bcdec_rs",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -9769,6 +9896,8 @@ dependencies = [
  "gpui-ce",
  "helio",
  "helio-asset-compat",
+ "helio-clade-build",
+ "helio-clade-format",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -9849,12 +9978,14 @@ dependencies = [
  "asset_import",
  "asset_preparation",
  "bytemuck",
+ "clade_editor",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
  "helio",
+ "helio-clade-format",
  "helio-core",
  "helio-feature-api",
  "helio-graph-asset",
@@ -9874,9 +10005,11 @@ dependencies = [
  "naga",
  "parking_lot",
  "plugin_editor_api",
+ "plugin_manager",
  "pollster 0.4.0",
  "pulsar_class",
  "pulsar_game",
+ "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -11950,6 +12083,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "parry2d"
+version = "0.30.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7637d1087885e0bd9421938e79b66b4eb2e08afcb0c717a312ed917daefa528"
+dependencies = [
+ "approx",
+ "arrayvec",
+ "bitflags 2.13.1",
+ "downcast-rs 2.0.2",
+ "either",
+ "ena",
+ "foldhash 0.2.0",
+ "glamx",
+ "hashbrown 0.17.1",
+ "log",
+ "num-derive",
+ "num-traits",
+ "ordered-float",
+ "simba 0.10.2",
+ "slab",
+ "smallvec",
+ "spade",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "parry3d"
 version = "0.13.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12434,6 +12593,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "physics2d_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "engine_class_derive",
+ "plugin_editor_api",
+ "profiling_api",
+ "pulsar_events",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "rapier2d",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "physics_api"
 version = "0.1.0"
 dependencies = [
@@ -12560,6 +12738,13 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "plant_species_gen"
+version = "0.1.0"
+dependencies = [
+ "helio-clade-format",
+]
 
 [[package]]
 name = "platform_android_api"
@@ -15391,6 +15576,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d"
 
 [[package]]
+name = "rapier2d"
+version = "0.35.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da2cd77e3c7385ae61bac2357edd4e4775a149c8610fda2c7fc4477cabe0487"
+dependencies = [
+ "approx",
+ "arrayvec",
+ "bitflags 2.13.1",
+ "glamx",
+ "log",
+ "nalgebra 0.35.0",
+ "num-traits",
+ "parry2d",
+ "profiling",
+ "serde",
+ "simba 0.10.2",
+ "static_assertions",
+ "thiserror 2.0.20",
+ "wide 1.6.1",
+]
+
+[[package]]
 name = "rapier3d"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17767,10 +17974,13 @@ dependencies = [
  "bytemuck",
  "engine_class_derive",
  "engine_state",
+ "glam 0.33.5",
  "helio-feature-api",
  "helio-pass-sprite-batch",
  "helio-scene-join",
  "helio_component",
+ "image",
+ "parking_lot",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
@@ -17785,6 +17995,7 @@ dependencies = [
 name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "sprites_component",
  "ui",
  "ui_level_editor",
@@ -20237,11 +20448,23 @@ dependencies = [
 name = "ui_helio_viewport"
 version = "0.1.0"
 dependencies = [
+ "core-foundation-sys 0.8.7",
+ "core-graphics2 0.6.1",
+ "device_query 4.0.1",
+ "editor_task_queue",
  "engine_backend",
  "gpui-ce",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "profiling_api",
+ "raw-window-handle",
  "tracing",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "wgpu",
+ "winapi",
 ]
 
 [[package]]
@@ -21328,6 +21551,8 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "helio",
  "helio-feature-api",
  "helio-foliage-api",
@@ -21370,6 +21595,7 @@ dependencies = [
  "helio-pass-water-sim",
  "helio-presets",
  "helio-scene-join",
+ "helio_component",
  "lights_component",
  "lights_plugin",
  "meshes_component",

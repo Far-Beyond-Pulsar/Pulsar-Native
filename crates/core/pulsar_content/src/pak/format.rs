@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::cipher::{self, TOC_STREAM};
-use super::{PAK_VERSION, PakError, TOC_MAGIC, content_hash};
+use super::{content_hash, PakError, PAK_VERSION, TOC_MAGIC};
 
 pub(super) const TOC_HEADER_LEN: usize = 56;
 pub(super) const CONTAINER_HEADER_LEN: u64 = 16;

@@ -12,9 +12,9 @@ pub use helio_renderer::{
     FlyCamera, FrameCrop, FrameProjection, FrameView, GpuProfilerAvailability, GpuProfilerData,
     HelioEditorMailbox, HelioRenderer, PadAction, PadInput, PendingPointerEvent, PipelineBuildMode,
     PreparedFrame, RayAction, RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig,
-    SceneRenderer, SceneRendererOptions, StaticDragWarning, ToolRay, ViewKind,
-    ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
-    CAMERA_PIVOT_DISTANCE,
+    SceneRenderer, SceneRendererOptions, StaticDragWarning, ToolRay, ViewFieldOfViewRegistration,
+    ViewKind, ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView,
+    ViewportEdit, CAMERA_PIVOT_DISTANCE,
 };
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};
 

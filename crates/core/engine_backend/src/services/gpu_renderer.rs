@@ -269,6 +269,14 @@ impl GpuRenderer {
         self.render_frame_to_surface_inner(device, queue, view, width, height, format, Some(crop))
     }
 
+    /// Frames a capture draws before the one it keeps, so temporal histories settle
+    /// (see `HelioRenderer::capture_settling_frames`).
+    pub fn capture_settling_frames(&self) -> u32 {
+        self.helio_renderer
+            .as_ref()
+            .map_or(0, |r| r.capture_settling_frames())
+    }
+
     #[allow(clippy::too_many_arguments)] // render_frame_to_surface's and render_capture_tile's shared body
     fn render_frame_to_surface_inner(
         &mut self,
@@ -433,6 +441,16 @@ impl GpuRenderer {
             .unwrap_or(false)
     }
 
+    /// The scene renderer's host part of type `T` (a plugin's), read through `f`, once the renderer is built.
+    /// Kind-neutral: the engine names no plugin; a plugin's editor asks for its own part (a runtime handle it
+    /// clones out, its counters).
+    pub fn with_host_part<T: crate::subsystems::render::helio_renderer::RenderHostPart, R>(
+        &self,
+        f: impl FnOnce(&T) -> R,
+    ) -> Option<R> {
+        self.helio_renderer.as_ref()?.host_part::<T>().map(f)
+    }
+
     pub fn get_render_metrics(&self) -> Option<RenderMetrics> {
         self.helio_renderer.as_ref().map(|r| r.get_metrics())
     }
@@ -509,6 +527,12 @@ impl GpuRenderer {
         self.helio_renderer
             .as_ref()
             .map(|r| r.editor_camera_state())
+    }
+
+    /// The vertical field of view the viewport draws with, radians (`rendering.camera_fov_y_degrees`, or the
+    /// one the view's lens sets).
+    pub fn editor_fov_y(&self) -> Option<f32> {
+        self.helio_renderer.as_ref().map(|r| r.drawn_fov_y())
     }
 
     /// Resolve a normalized viewport pixel to the editor ground plane.

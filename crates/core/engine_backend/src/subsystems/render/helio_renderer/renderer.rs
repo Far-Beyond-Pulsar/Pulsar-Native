@@ -810,6 +810,10 @@ pub struct HelioRenderer {
     // Smoothed local-space velocity: x=right, y=up, z=forward (units/sec).
     cam_local_velocity: Vec3,
     viewport_size: (u32, u32),
+    /// The vertical field of view the last frame drew with (`rendering.camera_fov_y_degrees`, or the one the
+    /// view's lens sets, `PreparedFrame::fov_y`): what picking
+    /// and the gizmo project with, so a click lands where the picture shows.
+    drawn_fov_y: f32,
 
     // ── TAA reset ──
     pub reset_taa_next_frame: bool,
@@ -1048,6 +1052,7 @@ impl HelioRenderer {
             active_space_traversal: false,
             cam_local_velocity: Vec3::ZERO,
             viewport_size: (0, 0),
+            drawn_fov_y: std::f32::consts::FRAC_PI_4,
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
             gpu_profiler_instance: 0,
@@ -1073,6 +1078,11 @@ impl HelioRenderer {
             last_stats_log: Instant::now(),
             stats_frames: (0, 0.0),
         }
+    }
+
+    /// The vertical field of view the last frame drew with, radians.
+    pub fn drawn_fov_y(&self) -> f32 {
+        self.drawn_fov_y
     }
 
     /// Camera pose with yaw and pitch of the world-space view direction
@@ -1530,7 +1540,7 @@ impl HelioRenderer {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let (forward, right, up) = self.camera_basis();
-        let tan = (std::f32::consts::FRAC_PI_4 * 0.5).tan();
+        let tan = (self.drawn_fov_y * 0.5).tan();
         let x = norm_x.clamp(0.0, 1.0) * 2.0 - 1.0;
         let y = 1.0 - norm_y.clamp(0.0, 1.0) * 2.0;
         let direction = (forward + right * x * aspect * tan + up * y * tan)
@@ -1667,6 +1677,17 @@ impl HelioRenderer {
                 .as_deref()
                 .and_then(|id| scene.world.entity_for(id));
             scene.world.select(entity);
+            // Selecting an object drops the sub-objects selected inside the last one.
+            let stale: Vec<_> = scene
+                .world
+                .query::<&crate::scene::InstanceSelection>()
+                .map(|(held_by, _)| held_by)
+                .collect();
+            for held_by in stale {
+                scene
+                    .world
+                    .remove::<crate::scene::InstanceSelection>(held_by);
+            }
             scene_db_id.is_none() || entity.is_some()
         };
         if let Some(inner) = &mut self.inner {
@@ -1677,13 +1698,13 @@ impl HelioRenderer {
     }
 
     /// A world-space ray from normalized viewport coordinates: from the
-    /// camera, along its basis through the pixel (a 45 degree view). No
-    /// matrix holds the camera's position: on a planet an f32 one is off by
-    /// metres.
+    /// camera, along its basis through the pixel, with the field of view the
+    /// last frame drew with (a lens may set it). No matrix holds the camera's
+    /// position: on a planet an f32 one is off by metres.
     fn build_pick_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, Vec3) {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let tan = std::f32::consts::FRAC_PI_8.tan();
+        let tan = (self.drawn_fov_y * 0.5).tan();
         let (forward, right, up) = self.camera_basis();
         if self.active_view.is_orthographic() {
             // Parallel rays: each pixel's ray starts on the image plane.
@@ -1759,8 +1780,25 @@ impl HelioRenderer {
         let target = inner
             .interaction
             .pick(&store.world, ray_origin, ray_direction);
+        // What the click hit inside the object, when it holds sub-objects (a layer's plants).
+        let handle = target.as_deref().and_then(|id| {
+            inner
+                .interaction
+                .pick_sub_object(&store.world, ray_origin, ray_direction, id)
+        });
         drop(store);
-        self.select_object_atomic(target);
+        self.select_object_atomic(target.clone());
+        if let (Some(handle), Some(id)) = (handle, target) {
+            let mut scene = self.scene_store.write();
+            if let Some(entity) = scene.world.entity_for(&id) {
+                scene.world.insert(
+                    entity,
+                    crate::scene::InstanceSelection {
+                        set: crate::scene::HandleSet::single(handle),
+                    },
+                );
+            }
+        }
     }
 
     pub fn handle_mouse_move(&mut self, norm_x: f32, norm_y: f32) {
@@ -1908,7 +1946,7 @@ impl HelioRenderer {
                 10_000.0,
             ),
             None => glam::camera::rh::proj::directx::perspective(
-                std::f32::consts::FRAC_PI_4,
+                self.drawn_fov_y,
                 aspect,
                 0.1,
                 10_000.0,
@@ -2323,5 +2361,26 @@ mod pivot_distance_tests {
         // And centres on the point 900 ahead of the perspective camera.
         let ahead = perspective.cam.position + perspective.camera_basis().0.as_dvec3() * 900.0;
         assert!((side.cam.position - ahead).length() < 1e-6);
+    }
+
+    #[test]
+    fn a_click_picks_along_the_field_of_view_the_frame_drew_with() {
+        // An 85 mm lens: 13.6 degrees vertically, far from the 45 degree default.
+        let mut narrow = renderer();
+        narrow.viewport_size = (1600, 900);
+        narrow.drawn_fov_y = 13.6f32.to_radians();
+        let forward = narrow.camera_basis().0;
+        // The top edge's centre is half the field of view from the forward axis.
+        let (_, top) = narrow.build_pick_ray(0.5, 0.0);
+        let angle = top.angle_between(forward);
+        assert!(
+            (angle - 6.8f32.to_radians()).abs() < 1e-4,
+            "{}",
+            angle.to_degrees()
+        );
+        // And a click's ray is the pointer's ray (the one the lens's own picking uses).
+        let (_, click) = narrow.build_pick_ray(0.9, 0.2);
+        let (_, pointer) = narrow.pointer_ray(0.9, 0.2);
+        assert!(click.as_dvec3().angle_between(pointer) < 1e-5);
     }
 }

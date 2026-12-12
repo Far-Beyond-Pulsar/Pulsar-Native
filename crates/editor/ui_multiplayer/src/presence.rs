@@ -100,13 +100,13 @@ impl MultiplayerWindow {
             // If they're editing a file, we could open that file in the editor
             if let Some(file_path) = &presence.editing_file {
                 tracing::debug!("{} is editing: {}", peer_id, file_path);
-                // TODO: Open this file in the main editor
+                // TODO(#2317): Open this file in the main editor
             }
 
             // If they have a cursor position, we could navigate there
             if let Some(pos) = presence.cursor_position {
                 tracing::debug!("{}'s cursor at: {:?}", peer_id, pos);
-                // TODO: Move camera/view to this position
+                // TODO(#2317): Move camera/view to this position
             }
         } else {
             tracing::warn!("No presence data for peer {}", peer_id);

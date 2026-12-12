@@ -11,6 +11,28 @@ tracing.workspace = true
 engine_backend = { workspace = true }
 wgpu = { workspace = true }
 profiling = { workspace = true }
+# The pointer capture (`cursor`: raw mouse input, cursor lock and hide), shared by every viewport that flies a
+# camera with the mouse: the level editor and the Clade editor. Versions as the level editor had them.
+# The raw input window runs as a registered thread.
+editor_task_queue = { workspace = true }
+device_query = "4.0.1"
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics2 = "0.6"
+core-foundation-sys = { workspace = true }
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { workspace = true, features = ["winuser", "shellapi"] }
+
 
 [lints]
 workspace = true

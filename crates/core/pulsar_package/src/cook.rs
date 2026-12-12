@@ -383,36 +383,6 @@ pub fn asset_record(id: &str, source: &Path, project: &Path, bytes: &[u8]) -> As
     }
 }
 
-/// Every `*.level` file of the project, content-relative, skipping build
-/// output and version-control directories.
-pub fn find_levels(project: &Path, skip: &[PathBuf]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let mut stack = vec![project.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = virtual_fs::list_dir(&dir) else {
-            continue;
-        };
-        for entry in entries {
-            let path = dir.join(&entry.name);
-            let name = entry.name;
-            if entry.is_dir {
-                let skipped = matches!(
-                    name.as_str(),
-                    "target" | ".git" | "node_modules" | ".pulsar" | "scripts"
-                ) || skip.iter().any(|s| path.starts_with(s));
-                if !skipped {
-                    stack.push(path);
-                }
-            } else if path.extension().is_some_and(|e| e == "level") {
-                if let Ok(rel) = path.strip_prefix(project) {
-                    out.insert(rel.to_string_lossy().replace('\\', "/"));
-                }
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

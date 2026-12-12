@@ -32,6 +32,8 @@ plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
 particles_plugin = { workspace = true }
+light2d_plugin = { workspace = true }
+physics2d_plugin = { workspace = true }
 physics_plugin = { workspace = true }
 platform_android_plugin = { workspace = true, optional = true }
 platform_ios_plugin = { workspace = true, optional = true }
@@ -88,6 +90,8 @@ editor = [
     "meshes_plugin/editor",
     "dep:mocap_plugin",
     "particles_plugin/editor",
+    "light2d_plugin/editor",
+    "physics2d_plugin/editor",
     "physics_plugin/editor",
     "dep:platform_android_plugin",
     "dep:platform_ios_plugin",

@@ -11,6 +11,7 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+pub mod level_view;
 pub mod runtime_level;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
@@ -91,6 +92,7 @@ pub use pulsar_scene_model::{
     ObjectType, Parent, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
     SpawnObject, StableId, Transform, Visibility,
 };
+pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
     EditorCamera, HydrationProgress, LevelExtras, LevelHydration, PreparedLevelFile, RuntimeLevel,
     RuntimeLevelError,

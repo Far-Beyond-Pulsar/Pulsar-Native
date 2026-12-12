@@ -53,7 +53,7 @@ pub(crate) fn cook_content(
     cook.add_plugin_snapshot();
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
-    cook.cook_levels(&registry, &startup)?;
+    cook.cook_levels(&registry, &startup, &settings.levels)?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
     if game_instance.is_some() || !matches!(startup, Startup::Level(_)) {
@@ -362,13 +362,31 @@ impl Cook<'_> {
         }
     }
 
-    /// Levels: every `.level` file, plus the startup level.
+    /// Levels: the project's level list, plus the startup level.
     fn cook_levels(
         &mut self,
         registry: &ClassRegistry,
         startup: &Startup,
+        listed: &[String],
     ) -> Result<(), PackageError> {
-        let mut levels = cook::find_levels(self.project, &[self.options.out.clone()]);
+        // The levels the project lists (Project Settings > Game), and the
+        // startup level below: only these are cooked, so only their assets ship.
+        let mut levels = std::collections::BTreeSet::new();
+        for level in listed {
+            let Some(rel) = pulsar_content::normalize_rel(&level.replace('\\', "/")) else {
+                self.report.warnings.push(format!(
+                    "included level `{level}` is not a project path; not shipped"
+                ));
+                continue;
+            };
+            if virtual_fs::is_file(&self.project.join(&rel)) {
+                levels.insert(rel);
+            } else {
+                self.report
+                    .warnings
+                    .push(format!("included level `{rel}` not found; not shipped"));
+            }
+        }
         match startup {
             Startup::Level(startup) => {
                 if !virtual_fs::is_file(&self.project.join(startup)) {

@@ -17,7 +17,7 @@
 //! [`Publisher`].
 //!
 //! This crate owns that contract, what is shared by every implementation (the
-//! device model and the editor's device list, the Rust target check, bounded
+//! device model and the editor's device list, the standard library target check, bounded
 //! tool runs), and the calls the editor makes across all registered
 //! platforms ([`preflight`], [`scan`]). A target no plugin handles builds with
 //! plain Cargo and is not checked.
@@ -41,7 +41,7 @@ pub use publish::{
     check_publishers, publisher, publishers,
 };
 pub use registry::{Devices, connected_devices};
-pub use requirement::{Requirement, RequirementState, rust_target};
+pub use requirement::{Requirement, RequirementState, std_target};
 pub use run::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
     SAMPLE_EVERY, Tail, follow,

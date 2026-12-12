@@ -336,6 +336,9 @@ mod tests {
     fn a_panicking_job_leaves_the_thread_working() {
         let ticket = request(Job::new("panics", "Panic", |_| panic!("on purpose")));
         assert!(ticket.wait().is_err());
-        assert_eq!(request(Job::new("after", "After", |_| Ok(()))).wait(), Ok(()));
+        assert_eq!(
+            request(Job::new("after", "After", |_| Ok(()))).wait(),
+            Ok(())
+        );
     }
 }

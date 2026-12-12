@@ -82,9 +82,15 @@ impl<C: Identifies> IdIndex<C> {
         C::Id: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        let mut state = self.state.lock().unwrap_or_else(|poison| poison.into_inner());
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         self.catch_up(world, &mut state);
-        state.by_id.get(id).and_then(|holders| holders.first().copied())
+        state
+            .by_id
+            .get(id)
+            .and_then(|holders| holders.first().copied())
     }
 
     fn catch_up(&self, world: &World, state: &mut State<C::Id>) {
@@ -177,7 +183,10 @@ mod tests {
         for i in 0..count {
             last = named(&mut world, &i.to_string());
         }
-        assert_eq!(find::<Tag, str>(&world, &(count - 1).to_string()), Some(last));
+        assert_eq!(
+            find::<Tag, str>(&world, &(count - 1).to_string()),
+            Some(last)
+        );
         assert_eq!(find::<Tag, str>(&world, "first"), Some(first));
         assert_eq!(find::<Tag, str>(&world, "missing"), None);
     }
