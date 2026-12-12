@@ -585,7 +585,8 @@ jobs:
           name: Release v${{ needs.check-version.outputs.version }}
           body_path: ${{ steps.compose_body.outputs.body_path }}
           draft: true
-          # A version with a suffix (0.3.3-alpha.1) is a pre-release and never the Latest release: the Hub and
+          # Version policy (.agents/CI.md, "Release versions"): no suffix, and every 0.x version is a normal
+          # release. A suffix (0.4.0-beta.1) is only for a declared beta: a pre-release, never Latest. The Hub and
           # the update check follow Latest.
           prerelease: ${{ contains(needs.check-version.outputs.version, '-') }}
           make_latest: ${{ contains(needs.check-version.outputs.version, '-') && 'false' || 'true' }}
@@ -794,10 +795,10 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           username: ${{ env.DISCORD_USERNAME }}
-          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release (alpha)' || 'Released' }}"
+          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release' || 'Released' }}"
           embed-url: "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}"
           embed-description: |
-            ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release (alpha)** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
+            ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
             [View release notes](${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }})
           embed-color: ${{ env.DISCORD_EMBED_COLOR }}
           embed-footer-text: "${{ github.repository }} • ${{ github.sha }}"
