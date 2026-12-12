@@ -140,7 +140,6 @@ fn parse_mark_color(value: &str) -> Option<Hsla> {
 }
 
 /// Get style properties to HashMap
-/// TODO(#2317): Use cssparser to parse style attribute.
 fn style_attrs(attrs: &RefCell<Vec<html5ever::Attribute>>) -> HashMap<String, String> {
     let mut styles = HashMap::new();
     let Some(css_text) = attr_value(attrs, local_name!("style")) else {

@@ -610,8 +610,8 @@ impl MultiplayerWindow {
             });
         });
 
-        // For now, handle single chunk only
-        // TODO(#2317): Handle multi-chunk transfers by buffering
+        // Single chunk only: the one sender (`guest_serve_files` below) always
+        // sends every file in one chunk.
         if session_logic::is_single_chunk_transfer(chunk_index, total_chunks) {
             if let Some(project_root) = Self::read_project_root(this, cx) {
                 // Update progress - starting sync
