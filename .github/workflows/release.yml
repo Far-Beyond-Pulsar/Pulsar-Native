@@ -585,7 +585,10 @@ jobs:
           name: Release v${{ needs.check-version.outputs.version }}
           body_path: ${{ steps.compose_body.outputs.body_path }}
           draft: true
-          prerelease: false
+          # A version with a suffix (0.3.3-alpha.1) is a pre-release and never the Latest release: the Hub and
+          # the update check follow Latest.
+          prerelease: ${{ contains(needs.check-version.outputs.version, '-') }}
+          make_latest: ${{ contains(needs.check-version.outputs.version, '-') && 'false' || 'true' }}
 
   # One archive per platform, the shared libraries beside the editor (package-engine.yml and
   # scripts/package-release.sh).
@@ -704,7 +707,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:latest
+            ${{ !contains(needs.check-version.outputs.version, '-') && format('ghcr.io/{0}/{1}:latest', steps.owner.outputs.lc, matrix.name) || '' }}
             ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:v${{ needs.check-version.outputs.version }}
           labels: |
             org.opencontainers.image.title=${{ matrix.name }}
@@ -730,8 +733,12 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           DOCKER_RESULT: ${{ needs.docker-release.result }}
+          PRERELEASE: ${{ contains(needs.check-version.outputs.version, '-') }}
         run: |
           TAG="v${VERSION}"
+          # A pre-release is published as one and is not made the Latest release.
+          PUBLISH_FLAGS=(--draft=false)
+          if [ "$PRERELEASE" = "true" ]; then PUBLISH_FLAGS=(--draft=false --prerelease --latest=false); fi
           # A release without the Windows editor is not published: it stays a draft.
           if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
             echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
@@ -740,7 +747,7 @@ jobs:
           # Images are advertised only when they were pushed.
           if [ "$DOCKER_RESULT" != "success" ]; then
             echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
-            gh release edit "$TAG" --repo "$REPO" --draft=false
+            gh release edit "$TAG" --repo "$REPO" "${PUBLISH_FLAGS[@]}"
             exit 0
           fi
           OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
@@ -779,7 +786,7 @@ jobs:
           gh release edit "$TAG" \
             --repo "$REPO" \
             --notes-file release-notes-final.md \
-            --draft=false
+            "${PUBLISH_FLAGS[@]}"
 
       - name: Notify Discord
         if: env.DISCORD_NOTIFY == 'true'
@@ -787,10 +794,10 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           username: ${{ env.DISCORD_USERNAME }}
-          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} Released"
+          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release (alpha)' || 'Released' }}"
           embed-url: "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}"
           embed-description: |
-            A new release of **Pulsar Native** is now available.
+            ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release (alpha)** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
             [View release notes](${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }})
           embed-color: ${{ env.DISCORD_EMBED_COLOR }}
           embed-footer-text: "${{ github.repository }} • ${{ github.sha }}"
