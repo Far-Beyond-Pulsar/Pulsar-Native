@@ -667,7 +667,11 @@ mod tests {
         // plugin through the `installed_plugins` dev-dependency.
         assert_eq!(
             ids,
-            ["3f6b2c1e-7a54-4d0e-9c21-5e8a6d4b1f07", "door-guid", "lamp-guid"]
+            [
+                "3f6b2c1e-7a54-4d0e-9c21-5e8a6d4b1f07",
+                "door-guid",
+                "lamp-guid"
+            ]
         );
     }
 }
