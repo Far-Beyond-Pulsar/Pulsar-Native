@@ -17,7 +17,7 @@ impl LevelEditorPanel {
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let dialog = rfd::AsyncFileDialog::new()
             .set_title("Open Scene")
-            .add_filter("Level file", &["level", "json"])
+            .add_filter("Level file", &crate::extend::level_file_extensions())
             .set_directory(default_dir);
         cx.spawn(async move |this, cx| {
             if let Some(handle) = dialog.pick_file().await {

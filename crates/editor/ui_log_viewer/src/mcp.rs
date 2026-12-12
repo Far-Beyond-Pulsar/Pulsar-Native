@@ -427,6 +427,138 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
+/// Where the whole process's memory is: what backs each committed byte and
+/// how much of it is in RAM, the OS's account of video and shared GPU memory,
+/// and each engine device's object counts and allocator totals.
+fn process(_arguments: &str) -> ToolResult {
+    use crate::utils::{gpu_info, process_memory};
+    let attribution = process_memory::scan_attribution();
+    let gib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    let explained: u64 = attribution.groups.iter().map(|g| g.resident).sum();
+
+    let groups: Vec<Value> = attribution
+        .groups
+        .iter()
+        .map(|g| {
+            json!({"group": g.name, "committed_bytes": g.committed, "resident_bytes": g.resident,
+                   "regions": g.regions})
+        })
+        .collect();
+    let gpu_system: Vec<Value> = attribution
+        .gpu_system_allocations
+        .iter()
+        .map(|(bytes, count, resident)| {
+            json!({"allocation_bytes": bytes, "count": count, "resident_bytes": resident})
+        })
+        .collect();
+    let mapped: Vec<Value> = attribution
+        .mapped_files
+        .iter()
+        .map(|(name, committed, resident)| {
+            json!({"name": name, "committed_bytes": committed, "resident_bytes": resident})
+        })
+        .collect();
+    let video = gpu_info::query_video_memory();
+    let devices: Vec<Value> = engine_backend::services::device_loss::watched_devices()
+        .iter()
+        .enumerate()
+        .map(|(index, device)| {
+            let hal = device.get_internal_counters().hal;
+            let report = device.generate_allocator_report();
+            json!({
+                "device": index,
+                "command_encoders": hal.command_encoders.read(),
+                "buffers": hal.buffers.read(),
+                "textures": hal.textures.read(),
+                "bind_groups": hal.bind_groups.read(),
+                "buffer_memory_bytes": hal.buffer_memory.read(),
+                "texture_memory_bytes": hal.texture_memory.read(),
+                "acceleration_structure_memory_bytes": hal.acceleration_structure_memory.read(),
+                "allocator_allocated_bytes": report.as_ref().map(|r| r.total_allocated_bytes),
+                "allocator_reserved_bytes": report.as_ref().map(|r| r.total_reserved_bytes),
+            })
+        })
+        .collect();
+
+    let mut text = format!(
+        "working set {:.2} GiB, private bytes {:.2} GiB; resident memory by what backs it adds up to {:.2} GiB ({:.0}% of the working set)\n\n",
+        gib(attribution.working_set),
+        gib(attribution.private_bytes),
+        gib(explained),
+        if attribution.working_set > 0 {
+            100.0 * explained as f64 / attribution.working_set as f64
+        } else {
+            0.0
+        },
+    );
+    for g in &attribution.groups {
+        text.push_str(&format!(
+            "{:>8.2} GiB resident {:>8.2} GiB committed  {:>6} regions  {}\n",
+            gib(g.resident),
+            gib(g.committed),
+            g.regions,
+            g.name
+        ));
+    }
+    text.push_str("\nGPU memory in system RAM, by allocation size (equal sizes are one driver pool):\n");
+    for (bytes, count, resident) in attribution.gpu_system_allocations.iter().take(16) {
+        text.push_str(&format!(
+            "{:>6} x {:>8.1} MiB = {:>8.2} GiB resident\n",
+            count,
+            mib(*bytes),
+            gib(*resident)
+        ));
+    }
+    text.push_str("\nMapped files holding the most RAM:\n");
+    for (name, committed, resident) in &attribution.mapped_files {
+        text.push_str(&format!(
+            "{:>8.1} MiB resident {:>8.1} MiB committed  {}\n",
+            mib(*resident),
+            mib(*committed),
+            name
+        ));
+    }
+    if let Some(v) = video {
+        text.push_str(&format!(
+            "\nOS video memory accounting (first adapter, this process): local (VRAM) {:.2} GiB of a {:.2} GiB budget; non-local (system RAM, 'shared GPU memory') {:.2} GiB of {:.2} GiB\n",
+            gib(v.local.1),
+            gib(v.local.0),
+            gib(v.non_local.1),
+            gib(v.non_local.0)
+        ));
+    }
+    for d in &devices {
+        text.push_str(&format!("\nengine device: {d}\n"));
+    }
+    ToolResult::json(&json!({
+        "summary": text,
+        "working_set_bytes": attribution.working_set,
+        "private_bytes": attribution.private_bytes,
+        "explained_resident_bytes": explained,
+        "groups": groups,
+        "gpu_system_ram_allocations": gpu_system,
+        "mapped_files": mapped,
+        "video_memory": video.map(|v| json!({
+            "local_budget_bytes": v.local.0, "local_usage_bytes": v.local.1,
+            "non_local_budget_bytes": v.non_local.0, "non_local_usage_bytes": v.non_local.1,
+        })),
+        "devices": devices,
+    }))
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "memory_process",
+        title: "Where the whole process's memory is",
+        description: "Attribute the editor process's memory by what backs it: walks the address space and counts what is in RAM (heap and private memory; GPU memory the driver placed in system RAM, write-combined and resident, grouped by allocation size; windows onto video memory, which cost no RAM; mapped files; executables), the OS's video memory accounting (local and non-local usage and budget), and each engine device's object counts (command encoders, buffers, textures) and allocator totals. Takes a few hundred milliseconds on a process of tens of GB; nothing runs until it is called.",
+        input_schema: r#"{"type":"object","properties":{}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: process,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,6 +22,7 @@ fn world_position_on_ground_plane(
     screen: gpui::Point<gpui::Pixels>,
     bounds: gpui::Bounds<gpui::Pixels>,
     camera: engine_backend::subsystems::render::EditorCameraState,
+    fov_y: f32,
 ) -> Option<[f64; 3]> {
     let width: f32 = bounds.size.width.into();
     let height: f32 = bounds.size.height.into();
@@ -40,8 +41,8 @@ fn world_position_on_ground_plane(
     let forward = [sin_yaw * cos_pitch, sin_pitch, -cos_yaw * cos_pitch];
     let right = [cos_yaw, 0.0, sin_yaw];
     let up = [-sin_yaw * sin_pitch, cos_pitch, cos_yaw * sin_pitch];
-    // Helio's editor camera uses a 45 degree vertical perspective FOV.
-    let tan_half_fov = (45.0_f32.to_radians() * 0.5).tan();
+    // `fov_y`: the vertical field of view the viewport draws with (`rendering.camera_fov_y_degrees`).
+    let tan_half_fov = (fov_y * 0.5).tan();
     let aspect = width / height;
     let ray = [
         forward[0] + right[0] * ndc_x * tan_half_fov * aspect + up[0] * ndc_y * tan_half_fov,
@@ -492,7 +493,7 @@ impl ViewportPanel {
             let world_position = placement_bounds.borrow().and_then(|bounds| {
                 let gpu = placement_gpu.lock().ok()?;
                 let camera = gpu.editor_camera_state()?;
-                world_position_on_ground_plane(position, bounds, camera)
+                world_position_on_ground_plane(position, bounds, camera, gpu.editor_fov_y()?)
             });
             // With objects selected, the menu acts on them; the usual
             // level menu moves into a submenu.

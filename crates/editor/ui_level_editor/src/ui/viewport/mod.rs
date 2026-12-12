@@ -13,7 +13,8 @@ mod build_handlers;
 mod build_mouse;
 pub mod components;
 mod controller;
-pub mod cursor;
+// The pointer capture moved to `ui_helio_viewport` (the Clade editor's preview uses it too); same code.
+pub use ui_helio_viewport::cursor;
 pub mod game_viewport;
 pub mod helio_viewport;
 pub(crate) mod input_latch;
@@ -146,19 +147,20 @@ fn dispatch_tool_pointer(
 }
 
 /// Build a [`CameraFrame`](crate::tool_modes::CameraFrame) from
-/// the renderer's editor camera. Falls back to the default frame when the
+/// the renderer's editor camera and the vertical field of view its last frame
+/// drew with (`GpuRenderer::editor_fov_y`: the viewport's setting, or the one
+/// the view's lens sets). Falls back to the default frame when the
 /// state is unavailable, which makes any ray built from it miss -- the correct
 /// failure mode, since a wrong camera would place the brush somewhere the user
 /// did not click.
-fn tool_camera_frame(
-    state: Option<engine_backend::subsystems::render::EditorCameraState>,
-) -> crate::tool_modes::CameraFrame {
-    state
-        .map(|c| crate::tool_modes::CameraFrame {
+pub(crate) fn tool_camera_frame(engine: Option<&GpuRenderer>) -> crate::tool_modes::CameraFrame {
+    engine
+        .and_then(|engine| Some((engine.editor_camera_state()?, engine.editor_fov_y()?)))
+        .map(|(c, fov_y)| crate::tool_modes::CameraFrame {
             position: c.position.map(|coordinate| coordinate as f32),
             yaw: c.yaw,
             pitch: c.pitch,
-            fov: 60.0,
+            fov: fov_y.to_degrees(),
         })
         .unwrap_or_default()
 }

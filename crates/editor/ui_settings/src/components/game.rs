@@ -12,7 +12,7 @@ use gpui::{
 };
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex,
+    h_flex, v_flex,
     popover::Popover,
     Disableable as _, Sizable as _,
 };
@@ -73,8 +73,10 @@ impl SettingsScreen {
         }
         let settings = self.game.as_ref()?;
         let root = settings.root().to_path_buf();
-        let level = key == game::STARTUP_LEVEL;
-        let selected = if level {
+        let level = key == game::STARTUP_LEVEL || key == game::LEVELS;
+        let selected = if key == game::LEVELS {
+            String::new()
+        } else if level {
             match settings.default_level(default_map().as_deref()) {
                 DefaultLevel::Level(level) | DefaultLevel::Automatic(Some(level)) => level,
                 _ => String::new(),
@@ -83,7 +85,15 @@ impl SettingsScreen {
             settings.game_instance().unwrap_or_default().to_owned()
         };
         let (builtins, queries) = if level {
-            (Vec::new(), vec![AssetQuery::extension("level")])
+            // The editor's own `.level`, and every level kind a plugin brought
+            // (a 2D world's file): what the level editor opens is a level.
+            let mut queries = vec![AssetQuery::extension("level")];
+            queries.extend(
+                game::level_extensions()
+                    .into_iter()
+                    .map(AssetQuery::extension),
+            );
+            (Vec::new(), queries)
         } else {
             (game::game_instance_classes(&root), Vec::new())
         };
@@ -95,6 +105,8 @@ impl SettingsScreen {
             if let Some(settings) = this.game.as_mut() {
                 if name == game::STARTUP_LEVEL {
                     settings.set_level(&chosen);
+                } else if name == game::LEVELS {
+                    settings.add_level(&chosen);
                 } else {
                     settings.set_game_instance(&chosen);
                 }
@@ -112,6 +124,68 @@ impl SettingsScreen {
         Some(picker)
     }
 
+    /// The Included Levels row: the default level (always shipped, not
+    /// removable), each level added to the list with a remove button, and an
+    /// Add Level picker.
+    fn render_levels_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(picker) = self.game_picker(game::LEVELS, window, cx) else {
+            return gpui::div().child("No project is open").into_any_element();
+        };
+        let Some(settings) = self.game.as_ref() else {
+            return gpui::div().into_any_element();
+        };
+        let default = match settings.default_level(default_map().as_deref()) {
+            DefaultLevel::Level(level) | DefaultLevel::Automatic(Some(level)) => Some(level),
+            _ => None,
+        };
+        let listed = settings.levels();
+        let mut column = v_flex().gap_1().items_end();
+        if let Some(default) = default {
+            column = column.child(
+                gpui::div()
+                    .text_sm()
+                    .child(SharedString::from(format!("{} (default level)", file_name(&default)))),
+            );
+        }
+        for (index, level) in listed.into_iter().enumerate() {
+            let removed = level.clone();
+            column = column.child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(gpui::div().text_sm().child(SharedString::from(file_name(&level))))
+                    .child(
+                        Button::new(SharedString::from(format!("game-level-remove-{index}")))
+                            .label("Remove")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(settings) = this.game.as_mut() {
+                                    settings.remove_level(&removed);
+                                    crate::handlers::mark_changed(this, false);
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+            );
+        }
+        column
+            .child(
+                Popover::<AssetPicker>::new(SharedString::from("game-levels-picker"))
+                    .anchor(Corner::TopRight)
+                    .trigger(
+                        Button::new(SharedString::from("game-levels-add"))
+                            .label("Add Level")
+                            .dropdown_caret(true)
+                            .outline()
+                            .small()
+                            .min_w(px(200.0)),
+                    )
+                    .content(move |_, _| picker.clone()),
+            )
+            .into_any_element()
+    }
+
     /// The control of a Game page row.
     pub(crate) fn render_game_field(
         &mut self,
@@ -119,6 +193,9 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if key == game::LEVELS {
+            return self.render_levels_field(window, cx);
+        }
         let Some(picker) = self.game_picker(key, window, cx) else {
             return gpui::div().child("No project is open").into_any_element();
         };

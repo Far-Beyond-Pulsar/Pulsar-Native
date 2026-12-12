@@ -124,7 +124,7 @@ impl LevelEditorPanel {
         let editor_camera = self.current_editor_camera_state();
         let dialog = rfd::AsyncFileDialog::new()
             .set_title("Save Scene As")
-            .add_filter("Level file", &["level", "json"])
+            .add_filter("Level file", &crate::extend::level_file_extensions())
             .set_file_name("untitled.level");
         cx.spawn_in(window, async move |_this, cx| {
             if let Some(handle) = dialog.save_file().await {

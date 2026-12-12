@@ -26,6 +26,14 @@ impl HelioRenderer {
         })
     }
 
+    /// Frames the passes' temporal histories (the resolve, stochastic draws) need to settle on a
+    /// still view: what a capture draws before the frame it keeps.
+    pub fn capture_settling_frames(&self) -> u32 {
+        self.inner
+            .as_ref()
+            .map_or(0, |inner| inner.scene.renderer.settling_frames())
+    }
+
     /// Draw one crop of a larger output while keeping scene time fixed.
     #[allow(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
     pub fn render_capture_tile(

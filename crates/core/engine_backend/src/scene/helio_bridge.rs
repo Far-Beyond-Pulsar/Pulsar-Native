@@ -37,7 +37,7 @@ const _: () = helio_frame_api::selection::OBJECT_SELECTED
 /// `TransformRow`: the f64 position as an f32 pair).
 fn object_keys() -> (BufferKey, BufferKey, BufferKey, BufferKey) {
     (
-        BufferKey::of("component_owners"),
+        helio_scene_join::COMPONENT_OWNERS_KEY,
         ENTITY_GENERATIONS_KEY,
         BufferKey::of("object_hidden"),
         BufferKey::of("object_transforms"),

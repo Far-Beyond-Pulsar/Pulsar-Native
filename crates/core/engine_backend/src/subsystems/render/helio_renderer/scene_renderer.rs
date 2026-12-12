@@ -143,6 +143,11 @@ pub enum FrameProjection {
 /// A frame placed by [`SceneRenderer::prepare_frame`].
 pub struct PreparedFrame {
     pub camera: Camera,
+    /// The vertical field of view, radians, a perspective frame drew with,
+    /// before any overscan widening: the view's own, or the one its optics
+    /// set (`ViewFieldOfViewRegistration`). What picking and screen-space
+    /// tools project with. `None` for an orthographic or XR eye frame.
+    pub fov_y: Option<f32>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -541,6 +546,12 @@ impl SceneRenderer {
 
     /// Place this frame's camera and hand the renderer what the scene's
     /// content publishes. `size` is the frame's in pixels.
+    /// The editor viewport's vertical field of view in radians: the project setting
+    /// `rendering.camera_fov_y_degrees` (live, default 45).
+    pub fn viewport_fov_y(&mut self) -> f32 {
+        (self.project_settings.load().renderer.number("camera_fov_y_degrees") as f32).to_radians()
+    }
+
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {
@@ -575,8 +586,9 @@ impl SceneRenderer {
         }
 
         // The live settings: the TSR preset (the scene content's under
-        // "Automatic") and the render scale while TSR is off. The renderer
-        // decides which applies; both setters act only on a change.
+        // "Automatic"), the render scale while TSR is off (the renderer
+        // decides which applies) and the pass-by-pass diagnostic. Each
+        // setter acts only on a change.
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
         {
@@ -588,6 +600,8 @@ impl SceneRenderer {
                     settings,
                     temporal_quality(published.temporal, size),
                 ));
+            self.renderer
+                .set_pass_stepping(settings.bool("gpu_pass_stepping"));
         }
 
         // Every frame is camera-relative: its world origin follows the eye
@@ -637,6 +651,27 @@ impl SceneRenderer {
             ),
         };
         camera.coordinate_space = view.coordinate_space;
+        // A perspective view whose optics set its field of view (a lens: the
+        // field of view of its focal length on its sensor) renders that one,
+        // as a physical camera would (`ViewFieldOfViewRegistration`).
+        let fov_y = match view.projection {
+            FrameProjection::Perspective { fov_y, .. } => {
+                let optics_fov_y = {
+                    profiling::profile_scope!("helio_view_field_of_view");
+                    super::render_features::view_field_of_view(
+                        &self.scene.read().world,
+                        camera.view_id,
+                        view.aspect,
+                    )
+                };
+                if let Some(optics_fov_y) = optics_fov_y {
+                    camera.proj =
+                        helio_core::depth::perspective(optics_fov_y, view.aspect, camera.near);
+                }
+                Some(optics_fov_y.unwrap_or(fov_y))
+            }
+            FrameProjection::Orthographic { .. } | FrameProjection::Eye { .. } => None,
+        };
         // A view that maps past the frame (a fisheye or barrel-distorted
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
@@ -676,8 +711,10 @@ impl SceneRenderer {
             eye: view.eye.to_array(),
             forward: view.forward.normalize_or_zero().to_array(),
             tan_half_fov: match view.projection {
-                FrameProjection::Perspective { fov_y, .. } => {
-                    let up = (fov_y * 0.5).tan();
+                FrameProjection::Perspective {
+                    fov_y: authored, ..
+                } => {
+                    let up = (fov_y.unwrap_or(authored) * 0.5).tan();
                     [up * view.aspect, up]
                 }
                 // An orthographic view sees a slab, not a cone: ranking by
@@ -694,7 +731,11 @@ impl SceneRenderer {
             },
         });
         self.camera = Some(camera.clone());
-        PreparedFrame { camera, new_errors }
+        PreparedFrame {
+            camera,
+            fov_y,
+            new_errors,
+        }
     }
 
     /// Bring the GPU up to date with the scene: bind the assets that

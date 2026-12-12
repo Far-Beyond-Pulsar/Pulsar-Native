@@ -1,9 +1,14 @@
-//! The registrations a kind submits so the editor can pick and frame its
-//! content: geometry ([`ContentGeometryRegistration`]) and editor icons
-//! ([`ViewIconRegistration`]).
+//! The registrations a kind submits so the editor can pick its content and show
+//! its icons: editor icons ([`ViewIconRegistration`]) and the old geometry
+//! registration ([`ContentGeometryRegistration`], replaced by
+//! [`super::pick::PickRegistration`] and read through an adapter for one release).
+// This file defines and registers the deprecated registration itself.
+#![allow(deprecated, reason = "defines the old registration kept one release")]
 use glam::{Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
 
+/// **Deprecated: submit a [`super::pick::PickRegistration`].** Read through an adapter for one release.
+///
 /// A kind's content geometry, as the editor's picking, framing and debug
 /// views read it (the meshes' triangles): its box in an object's local
 /// space, a ray against it, and its triangles. The kind's component crate
@@ -11,6 +16,7 @@ use pulsar_scenedb::{Entity, World};
 /// primitive components answer `LineTraceComponent` and give `Bounds`;
 /// Bevy's picking backends (the mesh backend among them) each test their
 /// own content. Ours is a backend per kind, by registration.
+#[deprecated(note = "submit a `PickRegistration` (`shape`, optional `hit` and `triangles`); this is read for one more release")]
 pub struct ContentGeometryRegistration {
     /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
     /// while that package's plugin is disabled.
@@ -31,21 +37,6 @@ pub struct ContentGeometryRegistration {
     /// Every enabled triangle of this kind in `world`, in its object's local
     /// space, until `visit` returns `false`: `visit(object, triangle)`.
     pub triangles: fn(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool),
-}
-
-/// Every content triangle in `world` (every [`ContentGeometryRegistration`]),
-/// in its object's local space, until `visit` returns `false`.
-pub fn content_triangles(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool) {
-    let mut going = true;
-    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
-        (registration.triangles)(world, &mut |object, triangle| {
-            going = going && visit(object, triangle);
-            going
-        });
-        if !going {
-            return;
-        }
-    }
 }
 
 impl pulsar_plugins::Contribution for ContentGeometryRegistration {

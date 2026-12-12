@@ -36,7 +36,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
     }
 
     fn file_types(&self) -> Vec<FileTypeDefinition> {
-        vec![
+        let mut types = vec![
             FileTypeDefinition {
                 id: FileTypeId::new("level"),
                 extension: "level".to_string(),
@@ -79,14 +79,53 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
 
                 categories: vec!["Levels".to_string()],
             },
-        ]
+        ];
+        // The kinds of level plugins bring: the same file, their extension
+        // and the pipeline they run.
+        for kind in ui_level_editor::extend::level_kinds() {
+            types.push(FileTypeDefinition {
+                id: FileTypeId::new(kind.extension),
+                extension: kind.extension.to_string(),
+                display_name: kind.display_name.to_string(),
+                icon: (kind.icon)(),
+                color: gpui::rgb(kind.color).into(),
+                structure: FileStructure::Standalone,
+                default_content: serde_json::json!({
+                    "version": "2.0",
+                    "objects": [],
+                    "metadata": {
+                        "created": "",
+                        "modified": "",
+                        "editor_version": ""
+                    },
+                    "world_settings": {
+                        "render_pipeline": (kind.render_pipeline)(),
+                        "pipeline_version": engine_backend::subsystems::render::helio_renderer::pipelines::PIPELINE_VERSION,
+                    }
+                }),
+                creation_directory: None,
+                cook: plugin_editor_api::file_types::copy_file_for_cook,
+                categories: vec!["Levels".to_string()],
+            });
+        }
+        types
     }
 
     fn editors(&self) -> Vec<EditorMetadata> {
         vec![EditorMetadata {
             id: EditorId::new("level-editor"),
             display_name: "Level Editor".into(),
-            supported_file_types: vec![FileTypeId::new("level"), FileTypeId::new("level.json")],
+            // The editor's own kinds and every enabled plugin's
+            // (`ui_level_editor::extend::LevelKindRegistration`).
+            supported_file_types: ["level", "level.json"]
+                .into_iter()
+                .map(FileTypeId::new)
+                .chain(
+                    ui_level_editor::extend::level_kinds()
+                        .into_iter()
+                        .map(|kind| FileTypeId::new(kind.extension)),
+                )
+                .collect(),
         }]
     }
 
@@ -102,7 +141,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
         let is_level_file = file_path
             .file_name()
             .and_then(|name| name.to_str())
-            .map(|name| name.ends_with(".level") || name.ends_with(".level.json"))
+            .map(ui_level_editor::extend::is_level_file_name)
             .unwrap_or(false);
 
         if is_level_file {

@@ -21,6 +21,7 @@ pub mod partitions;
 pub mod payload_catalog;
 pub mod pivots;
 pub mod runtime;
+pub mod sub_objects;
 pub mod sublevels;
 mod transform_script;
 pub mod world_ext;
@@ -42,6 +43,7 @@ pub use partitions::ContentSpace;
 pub use payload_catalog::{
     ContentId, PayloadCatalog, PayloadCatalogError, PayloadMutation, PayloadRef,
 };
+pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
 pub use world_ext::{SceneError, SceneWorldExt, SpawnObject};
 

@@ -769,18 +769,18 @@ impl PulsarApp {
                         window.renderer.follow_level_pipeline();
                     }
                 }
-                LevelEvent::Loaded { editor_camera, .. } => {
+                LevelEvent::Loaded {
+                    level,
+                    editor_camera,
+                } => {
                     let primary = self
                         .primary_window
                         .and_then(|handle| self.windows.get_mut(&handle));
                     // The editor camera saved in the level file, so the first
-                    // frame without a game camera matches the editor view.
-                    if let (Some(cam), Some(window)) = (editor_camera, primary) {
-                        window.freecam = FreeCam::default().place(
-                            glam::DVec3::from_array(cam.position),
-                            cam.yaw,
-                            cam.pitch,
-                        );
+                    // frame without a game camera matches the editor view; a 2D
+                    // level's kind is looked at straight on instead.
+                    if let (Some(cam), Some(window)) = (FreeCam::for_level(&level, editor_camera), primary) {
+                        window.freecam = cam;
                     }
                 }
             }

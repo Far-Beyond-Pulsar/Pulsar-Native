@@ -27,6 +27,8 @@ pub struct CameraFrame {
     pub position: [f32; 3],
     pub yaw: f32,
     pub pitch: f32,
+    /// The vertical field of view the viewport's last frame drew with, in
+    /// degrees (the viewport's setting, or the one the view's lens sets).
     pub fov: f32,
 }
 

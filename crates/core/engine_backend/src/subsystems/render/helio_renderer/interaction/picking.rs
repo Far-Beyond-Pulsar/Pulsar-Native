@@ -1,11 +1,13 @@
 //! Picking in the viewport: the object under a ray, the objects inside a
 //! screen box, and the surface point a placement follows.
 use super::math::{ray_aabb, ray_plane_intersection, rotation_matrix};
-use super::registrations::{view_icon, ContentGeometryRegistration};
+use super::pick::{local_bounds, local_hits, nearest_sub_object};
+use super::registrations::view_icon;
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::{SceneWorldExt, StableId, Transform, Visibility};
 use glam::{DVec3, Vec2, Vec3};
+use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
 
 impl SceneInteraction {
@@ -114,6 +116,20 @@ impl SceneInteraction {
             .map(|(_, _, stable_id)| stable_id)
     }
 
+    /// The sub-object of the object id (a layer's plant) that a ray hits first: the sub-object a click
+    /// on the picked object selects. None when the kind has none there, or the object has no sub-objects.
+    pub fn pick_sub_object(&self, world: &World, origin: DVec3, direction: Vec3, id: &str) -> Option<InstanceHandle> {
+        let direction = direction.normalize_or_zero();
+        if direction == Vec3::ZERO {
+            return None;
+        }
+        let entity = world.entity_for(id)?;
+        let transform = world_transform_of(world, entity)?;
+        let origin = self.view.relative(origin.to_array());
+        let (local_origin, local_direction) = local_ray(transform, self.view, origin, direction)?;
+        nearest_sub_object(world, entity, local_origin, local_direction).map(|hit| hit.handle)
+    }
+
     /// Surface point beneath a viewport ray, ignoring the object currently
     /// being placed (and its descendants) so a live placement cannot hit
     /// itself while following the cursor.
@@ -171,7 +187,20 @@ impl SceneInteraction {
     }
 }
 
-/// Test the ray against the object's content (every [`ContentGeometryRegistration`]).
+/// The ray in the object's local space (rotation and scale undone, so the direction's length keeps a hit
+/// parameter a world distance); None for a degenerate scale.
+fn local_ray(transform: Transform, view: View, origin: Vec3, direction: Vec3) -> Option<(Vec3, Vec3)> {
+    let rotation = rotation_matrix(transform);
+    let scale = Vec3::from_array(transform.scale);
+    if scale.abs().min_element() <= 1e-8 || !scale.is_finite() {
+        return None;
+    }
+    let object_origin = view.relative(transform.position);
+    let inverse = |v: Vec3| (rotation.transpose() * v) / scale;
+    Some((inverse(origin - object_origin), inverse(direction)))
+}
+
+/// Test the ray against the object's content (every kind's [`super::pick::PickRegistration`]).
 /// The AABB above is a broad phase only: treating it as the hit made empty
 /// space inside concave meshes selectable. The ray goes into the object's
 /// local space so the content's test stays well-conditioned under rotation
@@ -185,32 +214,22 @@ fn content_hit_distance(
     origin: Vec3,
     direction: Vec3,
 ) -> (bool, Option<f32>) {
-    let rotation = rotation_matrix(transform);
-    let scale = Vec3::from_array(transform.scale);
-    let degenerate = scale.abs().min_element() <= 1e-8 || !scale.is_finite();
-    let object_origin = view.relative(transform.position);
-    let inverse = |v: Vec3| (rotation.transpose() * v) / scale;
-    let (local_origin, local_direction) = if degenerate {
-        (Vec3::ZERO, Vec3::Z)
-    } else {
-        (inverse(origin - object_origin), inverse(direction))
-    };
+    let degenerate = local_ray(transform, view, origin, direction).is_none();
+    let (local_origin, local_direction) =
+        local_ray(transform, view, origin, direction).unwrap_or((Vec3::ZERO, Vec3::Z));
     let mut has_content = false;
     let mut nearest: Option<f32> = None;
-    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
-        let Some(hit) = (registration.hit)(world, entity, local_origin, local_direction) else {
-            continue;
-        };
+    local_hits(world, entity, local_origin, local_direction, |hit| {
         has_content = true;
         if degenerate {
-            continue;
+            return;
         }
         // The local direction is the inverse transform of a unit world
         // direction, so a hit parameter is a world distance.
         if let Some(t) = hit.filter(|t| *t >= 0.0 && t.is_finite()) {
             nearest = Some(nearest.map_or(t, |best| best.min(t)));
         }
-    }
+    });
     (has_content, nearest)
 }
 
@@ -240,7 +259,7 @@ fn icon_hit(
 }
 
 /// Box of what the object draws, in `view`'s coordinates: its content's
-/// local boxes ([`ContentGeometryRegistration::local_bounds`]: its enabled mesh
+/// local boxes ([`super::pick::PickRegistration::shape`]: its enabled mesh
 /// instances' bounding spheres); `None` without any.
 fn object_bounds(
     world: &World,
@@ -248,15 +267,7 @@ fn object_bounds(
     transform: Transform,
     view: View,
 ) -> Option<(Vec3, Vec3)> {
-    let mut local: Option<(Vec3, Vec3)> = None;
-    for (min, max) in pulsar_plugins::registered::<ContentGeometryRegistration>()
-        .filter_map(|registration| (registration.local_bounds)(world, entity))
-    {
-        local = Some(match local {
-            Some((lo, hi)) => (lo.min(min), hi.max(max)),
-            None => (min, max),
-        });
-    }
+    let local = local_bounds(world, entity);
     let (min, max) = local?;
     let rotation = rotation_matrix(transform);
     let scale = Vec3::from_array(transform.scale);

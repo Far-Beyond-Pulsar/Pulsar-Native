@@ -30,6 +30,9 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 
 use crate::window::RenderCamera;
 
+/// How far in front of a 2D world's plane its orthographic camera stands.
+const ORTHOGRAPHIC_EYE_Z: f64 = 10.0;
+
 /// Bitflags for currently-held movement keys.
 #[derive(Default, Clone, Copy)]
 struct KeyState {
@@ -57,6 +60,9 @@ pub struct FreeCam {
     pub fov_y: f32,
     pub near: f32,
     pub far: f32,
+    /// Orthographic view, half the visible height in metres: a 2D world's
+    /// ([`place_orthographic`](Self::place_orthographic)).
+    pub orthographic_half_height: Option<f32>,
 
     /// The ground under the eye, from the last frame.
     ground: CameraGround,
@@ -79,6 +85,7 @@ impl Default for FreeCam {
             fov_y: std::f32::consts::FRAC_PI_4,
             near: 0.05,
             far: 2000.0,
+            orthographic_half_height: None,
             ground: CameraGround::default(),
             keys: KeyState::default(),
             suspended: false,
@@ -93,6 +100,31 @@ impl FreeCam {
     pub fn place(mut self, position: DVec3, yaw: f32, pitch: f32) -> Self {
         self.pose = FlyCamera::new(position, yaw, pitch);
         self
+    }
+
+    /// A camera for a level viewed straight on (a 2D world): orthographic,
+    /// looking down -Z with +Y up, centred on `centre`, showing
+    /// `half_height` metres above and below it. The keys pan it in the plane;
+    /// the mouse does not look.
+    pub fn place_orthographic(mut self, centre: [f64; 2], half_height: f32) -> Self {
+        self.pose = FlyCamera::new(DVec3::new(centre[0], centre[1], ORTHOGRAPHIC_EYE_Z), 0.0, 0.0);
+        self.orthographic_half_height = Some(half_height.max(0.01));
+        self
+    }
+
+    /// The camera a level starts with: orthographic when the level's kind is
+    /// viewed that way (`level_view_for`), else the free camera at the editor's
+    /// saved view.
+    pub fn for_level(
+        level: &str,
+        saved: Option<engine_backend::scene::runtime_level::EditorCamera>,
+    ) -> Option<Self> {
+        if let Some(half_height) = engine_backend::scene::level_view::level_view_for(level) {
+            let centre = saved.map_or([0.0, 0.0], |camera| [camera.position[0], camera.position[1]]);
+            return Some(Self::default().place_orthographic(centre, half_height));
+        }
+        let camera = saved?;
+        Some(Self::default().place(DVec3::from_array(camera.position), camera.yaw, camera.pitch))
     }
 
     /// The eye in world space.
@@ -141,7 +173,7 @@ impl FreeCam {
     /// `dx` is raw horizontal pixels (right = positive), `dy` is raw vertical
     /// pixels (down = positive in winit).
     pub fn on_mouse_delta(&mut self, dx: f64, dy: f64) {
-        if self.suspended {
+        if self.suspended || self.orthographic_half_height.is_some() {
             return;
         }
         // Match the editor camera: moving the mouse right increases yaw, and
@@ -172,6 +204,18 @@ impl FreeCam {
             return;
         }
         let axis = |positive: bool, negative: bool| f32::from(positive) - f32::from(negative);
+        if let Some(half_height) = self.orthographic_half_height {
+            // Panning in the view's plane at a pace of the view's size.
+            let pan = Vec3::new(
+                axis(self.keys.right, self.keys.left),
+                axis(self.keys.forward, self.keys.backward),
+                0.0,
+            );
+            if pan != Vec3::ZERO {
+                self.pose.fly(pan * half_height * 1.5, dt);
+            }
+            return;
+        }
         let direction = Vec3::new(
             axis(self.keys.right, self.keys.left),
             axis(self.keys.up, self.keys.down),
@@ -196,7 +240,7 @@ impl FreeCam {
             fov_y: self.fov_y,
             near: self.near,
             far: self.far,
-            orthographic_half_height: None,
+            orthographic_half_height: self.orthographic_half_height,
         }
     }
 }
@@ -244,6 +288,25 @@ mod tests {
         assert!(camera.position().y > start.y);
         camera.on_mouse_delta(100.0, 0.0);
         assert!(!camera.to_render_camera().forward.abs_diff_eq(forward, 1e-3));
+    }
+
+    /// A 2D world's camera looks straight down -Z through an orthographic lens,
+    /// the keys pan it in the plane and the mouse does not turn it.
+    #[test]
+    fn an_orthographic_camera_pans_in_its_plane_and_does_not_look() {
+        let mut camera = FreeCam::default().place_orthographic([3.0, 4.0], 10.0);
+        let view = camera.to_render_camera();
+        assert_eq!(view.orthographic_half_height, Some(10.0));
+        assert!(view.forward.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        assert!(view.up.abs_diff_eq(Vec3::Y, 1e-6));
+        camera.on_mouse_delta(400.0, 400.0);
+        assert!(camera.to_render_camera().forward.abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        press(&mut camera, KeyCode::KeyW);
+        press(&mut camera, KeyCode::KeyD);
+        camera.update(1.0);
+        let moved = camera.position();
+        assert!(moved.x > 3.0 && moved.y > 4.0, "panned right and up: {moved}");
+        assert!((moved.z - 10.0).abs() < 1e-6, "stayed in front of the plane");
     }
 
     /// Without ground the camera keeps +Y up and its base speed.

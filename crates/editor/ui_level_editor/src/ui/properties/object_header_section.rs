@@ -10,13 +10,16 @@ use ui::{h_flex, v_flex, ActiveTheme};
 use super::bindings::bound_field::{BoolBoundField, StringBoundField};
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::state::LevelEditorState;
-use engine_backend::scene::SharedScene;
+use engine_backend::scene::{SceneWorldExt, SharedScene};
 
 /// Object header section showing name, visibility, and locked status
 pub struct ObjectHeaderSection {
     name_field: Entity<StringBoundField>,
     visible_field: Entity<BoolBoundField>,
     locked_field: Entity<BoolBoundField>,
+    /// What the sub-object count row reads: the object and its scene.
+    object_id: String,
+    scene_db: SharedScene,
 }
 
 impl ObjectHeaderSection {
@@ -96,6 +99,7 @@ impl ObjectHeaderSection {
         });
 
         // Locked field
+        let (row_id, row_db) = (object_id.clone(), scene_db.clone());
         let locked_field = cx.new(|cx| {
             BoolBoundField::new(
                 BoolFieldBinding::new_with_db(
@@ -128,6 +132,8 @@ impl ObjectHeaderSection {
             name_field,
             visible_field,
             locked_field,
+            object_id: row_id,
+            scene_db: row_db,
         }
     }
 
@@ -142,8 +148,24 @@ impl ObjectHeaderSection {
     }
 }
 
+impl ObjectHeaderSection {
+    /// "3 of 4,007,012 plants selected" when the object holds selected sub-objects (a layer's plants).
+    fn sub_object_row(&self) -> Option<String> {
+        let scene = self.scene_db.read();
+        let world = &scene.world;
+        let entity = world.entity_for(&self.object_id)?;
+        let selected = world.get::<engine_backend::scene::InstanceSelection>(entity)?.set.len();
+        if selected == 0 {
+            return None;
+        }
+        let summary = engine_backend::subsystems::render::helio_renderer::sub_object_summary(world, entity)?;
+        Some(format!("{selected} of {} {} selected", summary.total, summary.noun))
+    }
+}
+
 impl Render for ObjectHeaderSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sub_objects = self.sub_object_row();
         v_flex()
             .w_full()
             .gap_0p5()
@@ -163,5 +185,9 @@ impl Render for ObjectHeaderSection {
                     .child(div().flex_1().child(self.visible_field.clone()))
                     .child(div().flex_1().child(self.locked_field.clone())),
             )
+            // How many of the object's sub-objects (a layer's plants) are selected
+            .when_some(sub_objects, |this, row| {
+                this.child(div().text_sm().text_color(cx.theme().muted_foreground).child(row))
+            })
     }
 }

@@ -247,6 +247,14 @@ impl LevelEditorPanel {
                         Ok((editor_state, world_settings)) => {
                             panel.apply_editor_camera_state(editor_state.camera.as_ref());
                             let mut state = state_arc.write();
+                            // A plugin's kind of level opens in its own view
+                            // (a 2D world: looking straight along -Z).
+                            if let Some(kind) = path
+                                .as_deref()
+                                .and_then(crate::extend::level_kind_for_path)
+                            {
+                                state.editor.set_camera_mode((kind.camera_mode)());
+                            }
                             state.scene.set_current_scene(path, false);
                             state.scene.world_settings = world_settings;
                             crate::extend::load_editor_data(&mut state, Some(&editor_state));

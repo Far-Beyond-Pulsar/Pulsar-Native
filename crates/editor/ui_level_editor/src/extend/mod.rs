@@ -103,6 +103,56 @@ pub fn tool_modes() -> Vec<&'static ToolModeRegistration> {
     sorted::<ToolModeRegistration>(|mode| mode.order)
 }
 
+// ── Level kinds ─────────────────────────────────────────────────────────────
+
+/// A kind of level a plugin brings, with its own file extension: the level
+/// editor opens it like a `.level` (the same objects, components, hierarchy,
+/// properties, undo and saving), looking through the view the kind names and
+/// running the pipeline the kind names when the file holds none. The 3D level
+/// is the editor's own kind; a 2D world is the sprites plugin's.
+pub struct LevelKindRegistration {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sprites.level2d"`).
+    pub id: &'static str,
+    /// The file extension, without the dot (`"level2d"`).
+    pub extension: &'static str,
+    /// What the file browser calls the file type.
+    pub display_name: &'static str,
+    /// Its icon and colour (`0xRRGGBB`).
+    pub icon: fn() -> ui::IconName,
+    pub color: u32,
+    /// The view a level of this kind opens in.
+    pub camera_mode: fn() -> crate::state::CameraMode,
+    /// The pipeline a level of this kind runs when its file names none: the id
+    /// a new file of the kind is written with.
+    pub render_pipeline: fn() -> String,
+}
+
+/// Every registered level kind.
+pub fn level_kinds() -> Vec<&'static LevelKindRegistration> {
+    sorted::<LevelKindRegistration>(|kind| kind.extension.len() as i32)
+}
+
+/// The level kind whose extension `path` ends with (`a.level2d`), if a
+/// plugin registered one. The editor's own `.level` and `.level.json` are no
+/// registered kind.
+pub fn level_kind_for_path(path: &std::path::Path) -> Option<&'static LevelKindRegistration> {
+    let name = path.file_name()?.to_str()?;
+    level_kinds().into_iter().find(|kind| {
+        name.len() > kind.extension.len() + 1
+            && name.ends_with(kind.extension)
+            && name[..name.len() - kind.extension.len()].ends_with('.')
+    })
+}
+
+/// Whether `name` is a file the level editor opens: a `.level`,
+/// a `.level.json` or a registered kind's.
+pub fn is_level_file_name(name: &str) -> bool {
+    name.ends_with(".level")
+        || name.ends_with(".level.json")
+        || level_kind_for_path(std::path::Path::new(name)).is_some()
+}
+
 // ── Object icons ────────────────────────────────────────────────────────────
 
 /// How the hierarchy shows an object a kind's components make (a light, a
@@ -564,6 +614,7 @@ pub fn world_setting_fields() -> Vec<&'static WorldSettingField> {
 }
 
 extension_point!(
+    LevelKindRegistration: "editor.level_kind", |r| r.id, r.display_name;
     ObjectIconRegistration: "editor.object_icon", |r| r.id, r.id;
     ToolModeRegistration: "editor.tool_mode", |r| r.id, r.id;
     CreateEntry: "editor.create_entry", |r| r.id, r
@@ -590,3 +641,12 @@ pub type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
 /// the shared state, and the action that switches tool modes.
 pub use crate::ui::frame_pump::spawn_frame_pump;
 pub use crate::ui::SetToolMode;
+
+/// The extensions a level file dialog offers: the editor's own and every
+/// registered kind's.
+pub fn level_file_extensions() -> Vec<&'static str> {
+    ["level", "json"]
+        .into_iter()
+        .chain(level_kinds().into_iter().map(|kind| kind.extension))
+        .collect()
+}

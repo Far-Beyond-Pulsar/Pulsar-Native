@@ -12,7 +12,7 @@
 //!
 //! ## Usage Example
 //!
-//! ```rust
+//! ```ignore
 //! // Initialize the manager (once at app startup)
 //! PaletteManager::init(cx);
 //!

@@ -26,6 +26,9 @@ pub const NAMESPACE: &str = "project_file";
 pub const OWNER: &str = "game";
 pub const STARTUP_LEVEL: &str = "startup_level";
 pub const GAME_INSTANCE: &str = "game_instance";
+/// The levels a packaged game ships besides the default level (a JSON array of
+/// content-relative paths); the packager cooks only these.
+pub const LEVELS: &str = "levels";
 
 /// What the default level row shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +55,7 @@ impl GameSettings {
     pub fn load(root: &Path) -> Self {
         let keys = |map: Map<String, Value>| {
             map.into_iter()
-                .filter(|(key, _)| key == STARTUP_LEVEL || key == GAME_INSTANCE)
+                .filter(|(key, _)| key == STARTUP_LEVEL || key == GAME_INSTANCE || key == LEVELS)
                 .collect::<Map<_, _>>()
         };
         let saved = pulsar_content::read_project_file(root)
@@ -92,6 +95,48 @@ impl GameSettings {
     /// The game instance class folder, as edited.
     pub fn game_instance(&self) -> Option<&str> {
         self.text(GAME_INSTANCE).filter(|class| !class.is_empty())
+    }
+
+    /// The levels the game ships besides the default level, as edited.
+    pub fn levels(&self) -> Vec<String> {
+        self.edited
+            .get(LEVELS)
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Add `level` to the shipped levels (once).
+    pub fn add_level(&mut self, level: &str) {
+        let level = level.replace('\\', "/");
+        let mut levels = self.levels();
+        if !levels.contains(&level) {
+            levels.push(level);
+            self.set_levels(levels);
+        }
+    }
+
+    /// Take `level` off the shipped levels.
+    pub fn remove_level(&mut self, level: &str) {
+        let mut levels = self.levels();
+        levels.retain(|held| held != level);
+        self.set_levels(levels);
+    }
+
+    fn set_levels(&mut self, levels: Vec<String>) {
+        if levels.is_empty() {
+            self.edited.shift_remove(LEVELS);
+        } else {
+            self.edited.insert(
+                LEVELS.into(),
+                Value::Array(levels.into_iter().map(Value::String).collect()),
+            );
+        }
     }
 
     /// Pick `level` as the default level.
@@ -139,7 +184,7 @@ impl GameSettings {
         }
         let (edited, saved) = (&self.edited, &self.saved);
         pulsar_content::edit_project_file(&self.root, |file| {
-            for key in [STARTUP_LEVEL, GAME_INSTANCE] {
+            for key in [STARTUP_LEVEL, GAME_INSTANCE, LEVELS] {
                 if edited.get(key) == saved.get(key) {
                     continue;
                 }
@@ -156,6 +201,20 @@ impl GameSettings {
         self.saved = self.edited.clone();
         Ok(())
     }
+}
+
+static LEVEL_EXTENSIONS: std::sync::OnceLock<fn() -> Vec<String>> = std::sync::OnceLock::new();
+
+/// Tells the settings which file extensions are levels beyond `.level` (the
+/// kinds plugins bring). The settings crate cannot see the level editor, so the
+/// editor shell hands the list over once at start-up.
+pub fn set_level_extensions(extensions: fn() -> Vec<String>) {
+    let _ = LEVEL_EXTENSIONS.set(extensions);
+}
+
+/// The extra level extensions ([`set_level_extensions`]); none before it is set.
+pub fn level_extensions() -> Vec<String> {
+    LEVEL_EXTENSIONS.get().map_or_else(Vec::new, |list| list())
 }
 
 /// The class folders of the project that implement the Game Instance trait
@@ -216,12 +275,18 @@ pub fn rows() -> Vec<SettingInfo> {
             0,
         ),
         row(
+            LEVELS,
+            "Included Levels",
+            "The levels the game ships besides the default level, which is always included.              Only these levels are packaged, and only the assets they use ship with them: add              every level a script loads.",
+            1,
+        ),
+        row(
             GAME_INSTANCE,
             "Game Instance",
             "A Blueprint class implementing the Game Instance trait. It is spawned when the \
              game starts, before any level, and stays across level loads: main menus and \
              state that outlives a level belong to it.",
-            1,
+            2,
         ),
     ]
 }
@@ -229,6 +294,26 @@ pub fn rows() -> Vec<SettingInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_level_list_is_added_to_removed_from_and_saved() {
+        let dir = project(r#"{ "startup_level": "a.level" }"#);
+        let mut game = GameSettings::load(dir.path());
+        assert!(game.levels().is_empty());
+        game.add_level("scene\\b.level2d");
+        game.add_level("scene/b.level2d");
+        game.add_level("c.level");
+        assert_eq!(game.levels(), ["scene/b.level2d", "c.level"]);
+        assert!(game.is_changed(LEVELS) && game.is_dirty());
+        game.save().unwrap();
+        let file = pulsar_content::read_project_file(dir.path()).unwrap();
+        assert_eq!(file["levels"], serde_json::json!(["scene/b.level2d", "c.level"]));
+        assert_eq!(file["startup_level"], serde_json::json!("a.level"));
+        game.remove_level("scene/b.level2d");
+        game.remove_level("c.level");
+        game.save().unwrap();
+        assert!(!pulsar_content::read_project_file(dir.path()).unwrap().contains_key("levels"));
+    }
 
     fn project(json: &str) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();

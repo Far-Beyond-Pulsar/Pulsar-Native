@@ -855,6 +855,44 @@ pub fn fallback_pipeline() -> Option<String> {
         .map(|fallback| (fallback.id)())
 }
 
+/// The pipeline a plugin that ships pipelines offers for a role a kind of
+/// content needs (`"world2d"`: a 2D world's), by the role's name. The engine
+/// names no role: the plugin that needs one asks for it
+/// ([`pipeline_for_role`]), the plugin that ships pipelines answers.
+pub struct RolePipeline {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// What the pipeline is for (a plugin-agreed name, `"world2d"`).
+    pub role: &'static str,
+    /// The pipeline's id (a project-relative `.rendergraph` path).
+    pub id: fn() -> String,
+}
+
+impl pulsar_plugins::Contribution for RolePipeline {
+    const CATEGORY: &'static str = "render.role_pipeline";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.role.to_owned()
+    }
+
+    fn label(&self) -> String {
+        format!("Pipeline for `{}`", self.role)
+    }
+}
+
+pulsar_plugins::registration!(RolePipeline);
+
+/// The pipeline an enabled plugin offers for `role`, if any does.
+pub fn pipeline_for_role(role: &str) -> Option<String> {
+    pulsar_plugins::registered::<RolePipeline>()
+        .find(|offered| offered.role == role)
+        .map(|offered| (offered.id)())
+}
+
 /// Shared slot a UI thread writes and the render thread reads: the pipeline
 /// the level asks for. A change rebuilds the renderer at the next frame
 /// boundary, like the project's graph settings.

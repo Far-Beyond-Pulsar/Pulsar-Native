@@ -76,10 +76,7 @@ pub(super) fn handle_mouse_move(
     // Read the live camera in the same non-blocking pass for
     // tool-mode dispatch. Gizmo interaction itself is queued
     // above and runs on the render thread.
-    let mut camera_state = None;
-    if let Ok(engine) = gpu_engine_move.try_lock() {
-        camera_state = engine.editor_camera_state();
-    }
+    let camera = tool_camera_frame(gpu_engine_move.try_lock().ok().as_deref());
 
     // Tool-mode dispatch for continuous input. `Drag` is what
     // makes a sculpt stroke continuous; `Hover` only refreshes
@@ -97,7 +94,7 @@ pub(super) fn handle_mouse_move(
     let tool_result = dispatch_tool_pointer(
         &state_arc_move,
         &gpu_engine_move,
-        tool_camera_frame(camera_state),
+        camera,
         (viewport_width, viewport_height),
         kind,
         event.pressed_button,
@@ -473,12 +470,7 @@ pub(super) fn handle_left_mouse_down(
     // is queued below; waiting for a whole frame here makes a
     // press look like it only registered after the user has
     // already started dragging.
-    let camera = tool_camera_frame(
-        gpu_engine_click
-            .try_lock()
-            .ok()
-            .and_then(|e| e.editor_camera_state()),
-    );
+    let camera = tool_camera_frame(gpu_engine_click.try_lock().ok().as_deref());
     let dispatch_result = dispatch_tool_pointer(
         &state_arc_click,
         &gpu_engine_click,
