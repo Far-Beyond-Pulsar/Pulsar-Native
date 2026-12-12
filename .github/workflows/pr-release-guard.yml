@@ -2,7 +2,9 @@ name: PR Release Guard
 
 # `pull_request`, not `pull_request_target`: GitHub restricts `pull_request_target` on public
 # repositories by default, and every run since 2026-12-02 ended in startup_failure (#2292). The guard
-# only reads the PR's commit messages, so it needs no secrets and no write token to decide.
+# only reads the PR's commit messages, so it needs no secrets and no write token to decide. Trade-off:
+# `pull_request` runs the PR's own copy of this file, so a PR could edit the guard away; to keep the
+# base-branch copy instead, allow `pull_request_target` in the repository's Actions policy and revert this.
 on:
   pull_request:
     types:
