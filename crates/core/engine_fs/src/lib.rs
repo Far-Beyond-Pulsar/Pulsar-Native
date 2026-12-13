@@ -25,6 +25,7 @@ pub mod disk_budget;
 pub mod events;
 pub mod file_index;
 pub mod import_options;
+pub mod picker;
 pub mod providers;
 pub mod virtual_fs;
 pub mod watchers;

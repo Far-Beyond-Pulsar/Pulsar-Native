@@ -116,10 +116,43 @@ pub enum ContentRow {
     File { file: ContentFile, depth: usize },
 }
 
+/// What the activity bar's drawer shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarSection {
+    /// The editors and content panes, as before the activity bar.
+    #[default]
+    Files,
+    /// The plugin manager's catalog.
+    Extensions,
+    /// The agent chat panel (embedded in the sidebar rather than toggling the dock).
+    Agents,
+    /// The editor tasks list.
+    Tasks,
+}
+
+impl SidebarSection {
+    pub fn is_files(&self) -> bool {
+        *self == SidebarSection::Files
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            SidebarSection::Files => "Navigation",
+            SidebarSection::Extensions => "Extensions",
+            SidebarSection::Agents => "Agent Chat",
+            SidebarSection::Tasks => "Tasks",
+        }
+    }
+}
+
 /// What a project saves about its sidebar, in `.pulsar/layout.json`. Paths
 /// inside the project are stored relative to it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedSidebar {
+    /// The activity bar's selected section.
+    #[serde(default, skip_serializing_if = "SidebarSection::is_files")]
+    pub section: SidebarSection,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<TabKey>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -131,6 +164,10 @@ pub struct SavedSidebar {
     /// The panes' order, sizes and collapsed state.
     #[serde(default, skip_serializing_if = "PaneStack::is_default")]
     pub panes: PaneStack,
+    /// The drawer's width once the user has dragged its edge; `None` keeps
+    /// each section's default width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawer_width: Option<f32>,
 }
 
 /// A [`CustomGroup`] as saved; ids are given out again on restore.
@@ -145,11 +182,13 @@ pub struct SavedGroup {
 
 impl SavedSidebar {
     pub fn is_empty(&self) -> bool {
-        self.pinned.is_empty()
+        self.section.is_files()
+            && self.pinned.is_empty()
             && self.groups.is_empty()
             && self.collapsed_groups.is_empty()
             && self.expanded_folders.is_empty()
             && self.panes.is_default()
+            && self.drawer_width.is_none()
     }
 }
 
@@ -158,6 +197,8 @@ pub(super) const SKIPPED_FOLDERS: &[&str] = &["target"];
 
 #[derive(Debug, Default)]
 pub struct SidebarModel {
+    /// The activity bar's selected section.
+    pub section: SidebarSection,
     /// In the order they were pinned.
     pinned: Vec<TabKey>,
     /// In the order they were made.
@@ -170,6 +211,9 @@ pub struct SidebarModel {
     folder_revision: u64,
     /// The panes the drawer stacks.
     pub panes: PaneStack,
+    /// The drawer's width once the user has dragged its edge; `None` keeps
+    /// each section's default ([`NavSidebar::drawer_width`](super::NavSidebar::drawer_width)).
+    pub drawer_width: Option<f32>,
 }
 
 impl SidebarModel {
@@ -370,6 +414,7 @@ impl SidebarModel {
             other => other.clone(),
         };
         SavedSidebar {
+            section: self.section,
             pinned: self.pinned.iter().map(save_key).collect(),
             groups: self
                 .groups
@@ -387,6 +432,7 @@ impl SidebarModel {
                 .map(|path| relative_to(path, project_root))
                 .collect(),
             panes: self.panes.clone(),
+            drawer_width: self.drawer_width,
         }
     }
 
@@ -395,6 +441,7 @@ impl SidebarModel {
             TabKey::File(path) => TabKey::File(project_root.join(path)),
             other => other,
         };
+        self.section = saved.section;
         self.pinned = saved.pinned.into_iter().map(restore_key).collect();
         self.groups.clear();
         for saved_group in saved.groups {
@@ -411,6 +458,7 @@ impl SidebarModel {
             .map(|path| project_root.join(path))
             .collect();
         self.panes = PaneStack::restored(saved.panes);
+        self.drawer_width = saved.drawer_width;
     }
 }
 
@@ -728,6 +776,30 @@ mod tests {
         assert!(moved.is_pinned(&TabKey::Panel("Level Editor".into())));
         assert!(moved.folder_expanded(Path::new("/elsewhere/Content/Maps")));
         assert!(moved.sections(&[])[0].collapsed);
+    }
+
+    #[test]
+    fn the_selected_section_is_saved_and_restored() {
+        let mut model = SidebarModel::default();
+        assert!(
+            model.save(Path::new("/p")).is_empty(),
+            "the Files section saves nothing"
+        );
+        model.section = SidebarSection::Tasks;
+        let saved = model.save(Path::new("/p"));
+        assert_eq!(saved.section, SidebarSection::Tasks);
+        let json = serde_json::to_string(&saved).unwrap();
+        let back: SavedSidebar = serde_json::from_str(&json).unwrap();
+
+        let mut restored = SidebarModel::default();
+        restored.restore(back, Path::new("/p"));
+        assert_eq!(restored.section, SidebarSection::Tasks);
+
+        // An old layout without the field starts on Files.
+        let old: SavedSidebar = serde_json::from_str("{}").unwrap();
+        let mut fresh = SidebarModel::default();
+        fresh.restore(old, Path::new("/p"));
+        assert!(fresh.section.is_files());
     }
 
     fn labels(sections: &[TabSection]) -> Vec<&str> {

@@ -3,6 +3,14 @@
 //! With `editor.navigation.unified_sidebar` on, the centre tab strip is hidden
 //! and a sidebar on the left lists the open editors and the project's content:
 //!
+//! - **Activity bar.** On the far left, VS Code style: one icon per section —
+//!   Files (the editors and content panes below), Extensions (the plugin
+//!   manager) and Tasks (the editor tasks list) — plus the agent chat toggle
+//!   that moved here from the footer. A section's view replaces the panes in
+//!   the drawer, which widens for it; the selected section is saved with the
+//!   project's layout. With this mode on the bottom file drawer goes away:
+//!   its toggles leave the footer and the content tree offers no "open in
+//!   file drawer" actions.
 //! - **Rail.** By default only a thin column of icons shows, one per open
 //!   editor, so the viewport keeps its width.
 //! - **Drawer.** Hovering the rail opens the full sidebar *over* the editor
@@ -26,7 +34,9 @@
 //!   "Reveal in file drawer" lists a file's folder with the file selected,
 //!   "Open in file drawer" lists a folder. The right-click menu has both, and
 //!   renames, deletes, cuts, copies and pastes, through the file drawer's
-//!   operations and clipboard.
+//!   operations and clipboard. With the mode on there is no file drawer: the
+//!   reveal icons and those two menu entries do not exist, and a plain folder
+//!   only expands.
 //!
 //! The sidebar is its own entity, [`NavSidebar`]: hovering, expanding a
 //! folder, selecting a row or renaming notify the sidebar, not [`PulsarApp`].
@@ -62,7 +72,9 @@ use ui::dock::{DockPlacement, DragPanel, PanelView, TabPanel};
 use ui::input::{InputEvent, InputState};
 use ui_file_manager::FileManagerDrawer;
 
-use self::model::{HoverAction, HoverState, SidebarModel, SidebarTab, TabKey, HOVER_CLOSE_DELAY};
+use self::model::{
+    HoverAction, HoverState, SidebarModel, SidebarSection, SidebarTab, TabKey, HOVER_CLOSE_DELAY,
+};
 use self::panes::PaneKind;
 use super::PulsarApp;
 
@@ -136,12 +148,20 @@ pub struct NavSidebar {
     pane_views: std::collections::HashMap<PaneKind, PaneView>,
     /// The pane border being dragged.
     border_drag: Option<BorderDrag>,
+    /// The drawer's right edge being dragged to resize it.
+    width_drag: Option<WidthDrag>,
     /// The content tree's rows, rebuilt when `content_key` changes.
     content_list: std::rc::Rc<content_list::ContentList>,
     /// The top row of the content tree, which is not part of the list.
     content_root_row: Option<model::FolderRow>,
     /// `(expanded folders, drawer content)` revisions `content_list` was built at.
     content_key: Option<(u64, u64)>,
+    /// The Extensions pane's view, made the first time its section opens.
+    extensions_view: Option<Entity<ui_plugin_manager::PluginManagerWindow>>,
+    /// The Agents pane's view (the agent chat panel), made on first open.
+    agents_view: Option<Entity<crate::app::agent_chat_panel::AgentChatPanel>>,
+    /// The Tasks pane's view, made the first time its section opens.
+    tasks_view: Option<Entity<ui_log_viewer::TaskQueuePanel>>,
     /// The editors pane's rows, set each time the drawer is drawn.
     editor_list: std::rc::Rc<render::EditorList>,
     previews: HashMap<TabKey, Arc<gpui::RenderImage>>,
@@ -168,6 +188,30 @@ struct BorderDrag {
     start_y: gpui::Pixels,
     heights: (f32, f32),
     weights: (f32, f32),
+}
+
+/// The drawer's right edge being dragged to resize it: where the pointer
+/// started and what the drawer was worth then.
+struct WidthDrag {
+    start_x: gpui::Pixels,
+    start_width: f32,
+}
+
+/// The drawer edge's drag value. Once a drag of this type is active, gpui
+/// delivers every mouse move to the handle's `on_drag_move` — inside or
+/// outside it — which is what lets the width follow the pointer over the
+/// editor. Its preview renders nothing.
+#[derive(Clone)]
+pub(crate) struct DragResizeDrawer;
+
+impl gpui::Render for DragResizeDrawer {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::Empty
+    }
 }
 
 impl NavSidebar {
@@ -200,9 +244,13 @@ impl NavSidebar {
                 })
                 .collect(),
             border_drag: None,
+            width_drag: None,
             content_list: Default::default(),
             content_root_row: None,
             content_key: None,
+            extensions_view: None,
+            agents_view: None,
+            tasks_view: None,
             editor_list: Default::default(),
             previews: HashMap::new(),
             preview_hover_key: None,
@@ -422,6 +470,46 @@ impl NavSidebar {
             .is_some_and(|drag| drag.panes.0 <= index && index < drag.panes.1)
     }
 
+    /// Start dragging the drawer's right edge to resize it.
+    pub(crate) fn start_width_drag(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
+        self.width_drag = Some(WidthDrag {
+            start_x: x,
+            start_width: self.drawer_width(),
+        });
+        // The pointer may leave the hover drawer while dragging.
+        self.hold_open(true, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn drag_width(&mut self, x: gpui::Pixels, cx: &mut Context<Self>) {
+        let Some(drag) = &self.width_drag else {
+            return;
+        };
+        let delta = f32::from(x - drag.start_x);
+        // A press without movement must not pin the section's default width.
+        if delta == 0. && self.model.drawer_width.is_none() {
+            return;
+        }
+        let width = (drag.start_width + delta).clamp(
+            render::MIN_DRAWER_WIDTH,
+            render::MAX_DRAWER_WIDTH,
+        );
+        if self.model.drawer_width != Some(width) {
+            self.model.drawer_width = Some(width);
+            cx.notify();
+            // The drawer's width changed, so the editor beside it moves.
+            _ = self.app.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    pub(crate) fn end_width_drag(&mut self, cx: &mut Context<Self>) {
+        if self.width_drag.take().is_some() {
+            self.hold_open(false, cx);
+            self.save_layout(cx);
+            cx.notify();
+        }
+    }
+
     /// Keep the hover drawer open while a menu opened from it is up.
     pub(crate) fn hold_open(&mut self, held: bool, cx: &mut Context<Self>) {
         let action = self.hover.set_held(held);
@@ -572,8 +660,59 @@ impl NavSidebar {
         _ = self.app.update(cx, |_, cx| cx.notify());
     }
 
-    pub(crate) fn toggle_file_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        _ = self.app.update(cx, |app, cx| app.toggle_drawer(window, cx));
+    // ---- Activity bar sections -----------------------------------------
+
+    /// The drawer sits beside the editor rather than opening on hover: kept
+    /// open, or showing a section whose view is not the editors and content.
+    pub(crate) fn drawer_inline(&self) -> bool {
+        pinned_open() || !self.model.section.is_files()
+    }
+
+    /// The sidebar's total width: the activity bar plus its rail or drawer.
+    pub(crate) fn total_width(&self) -> f32 {
+        render::ACTIVITY_WIDTH
+            + if self.drawer_inline() {
+                self.drawer_width()
+            } else {
+                render::RAIL_WIDTH
+            }
+    }
+
+    /// The drawer's width: the one the user dragged it to, or the section's
+    /// default — the wide one for an embedded section's view.
+    pub(crate) fn drawer_width(&self) -> f32 {
+        let default = if self.model.section.is_files() {
+            render::DRAWER_WIDTH
+        } else {
+            render::WIDE_DRAWER_WIDTH
+        };
+        self.model
+            .drawer_width
+            .unwrap_or(default)
+            .clamp(render::MIN_DRAWER_WIDTH, render::MAX_DRAWER_WIDTH)
+    }
+
+    /// The activity bar picked a section: the drawer shows its view. Clicking
+    /// the Files icon while it is already selected toggles the pinned drawer,
+    /// as VS Code's explorer icon does.
+    pub(crate) fn select_section(&mut self, section: SidebarSection, cx: &mut Context<Self>) {
+        if section.is_files() && self.model.section.is_files() {
+            self.set_pinned_open(!pinned_open(), cx);
+            return;
+        }
+        if self.model.section == section {
+            return;
+        }
+        self.model.section = section;
+        self.hover.close();
+        self.save_layout(cx);
+        // Notify both the sidebar (to re-render its content) and the app
+        // (so `with_nav_sidebar` recomputes the cached view's width). The
+        // app notify also invalidates gpui's view cache for this subtree.
+        cx.notify();
+        _ = self.app.update(cx, |_, cx| {
+            cx.notify();
+        });
     }
 
     // ---- Content tree --------------------------------------------------
@@ -614,15 +753,23 @@ impl NavSidebar {
         cx.notify();
     }
 
-    /// List a folder's assets in the bottom file drawer.
+    /// List a folder's assets in the bottom file drawer. With the unified
+    /// sidebar on there is no file drawer: this does nothing.
     pub(crate) fn open_in_drawer(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
+        if enabled() {
+            return;
+        }
         self.drawer
             .update(cx, |drawer, cx| drawer.show_folder(folder, cx));
         self.show_file_drawer(cx);
     }
 
     /// List a file's folder in the bottom file drawer, with the file selected.
+    /// With the unified sidebar on there is no file drawer: this does nothing.
     pub(crate) fn reveal_in_drawer(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if enabled() {
+            return;
+        }
         self.drawer.update(cx, |drawer, cx| drawer.reveal(path, cx));
         self.show_file_drawer(cx);
     }
@@ -799,16 +946,16 @@ impl PulsarApp {
 
     /// `editor_area` (the dock and its overlays) with the sidebar beside it, or
     /// unchanged while the sidebar is off.
-    pub(crate) fn with_nav_sidebar(&self, editor_area: gpui::Div) -> gpui::AnyElement {
+    pub(crate) fn with_nav_sidebar(
+        &self,
+        editor_area: gpui::Div,
+        cx: &gpui::App,
+    ) -> gpui::AnyElement {
         use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _};
         if !enabled() {
             return editor_area.into_any_element();
         }
-        let width = if pinned_open() {
-            render::DRAWER_WIDTH
-        } else {
-            render::RAIL_WIDTH
-        };
+        let width = self.state.nav_sidebar.read(cx).total_width();
         ui::h_flex()
             .flex_1()
             .min_h_0()
@@ -968,7 +1115,10 @@ impl PulsarApp {
             .collect();
         let drawer = self.state.file_manager_drawer.clone();
         let drawer_stale = drawer.read(cx).folder_tree_hidden() != on;
-        if stale.is_empty() && !drawer_stale {
+        // The bottom file drawer goes away with the mode: close it if open.
+        let app = cx.weak_entity();
+        let close_drawer = on && self.state.chrome.drawer_open;
+        if stale.is_empty() && !drawer_stale && !close_drawer {
             return;
         }
         // Applied after this frame: the entities are not updated mid-render.
@@ -977,6 +1127,14 @@ impl PulsarApp {
                 tabs.update(cx, |tabs, cx| tabs.set_tab_bar_hidden(on, cx));
             }
             drawer.update(cx, |drawer, cx| drawer.set_folder_tree_hidden(on, cx));
+            if close_drawer {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.state.chrome.drawer_open = false;
+                        cx.notify();
+                    });
+                }
+            }
         });
     }
 

@@ -27,6 +27,7 @@ pub(super) fn render_combined_toolbar(
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
     let vm = d.view_mode;
+    let picking = d.picker.is_some();
     let current_commit = d
         .selected_deleted_commit
         .clone()
@@ -43,7 +44,11 @@ pub(super) fn render_combined_toolbar(
         .border_b_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
-        .child(render_clickable_breadcrumb(d, items, w, cx))
+        .child(if picking {
+            d.picker_navigation(cx).into_any_element()
+        } else {
+            render_clickable_breadcrumb(d, items, w, cx).into_any_element()
+        })
         .child(
             h_flex()
                 .w(px(180.))
@@ -78,7 +83,7 @@ pub(super) fn render_combined_toolbar(
                 .text_color(cx.theme().foreground)
                 .child(t!("FileManager.Items", count => items.len()).to_string()),
         )
-        .when(engine_fs::virtual_fs::is_remote(), |e| {
+        .when(!picking && engine_fs::virtual_fs::is_remote(), |e| {
             e.child(
                 div()
                     .px_2()
@@ -131,72 +136,80 @@ pub(super) fn render_combined_toolbar(
                     // Button order matches `ViewMode::ALL`.
                     if let Some(mode) = s.first().and_then(|ix| ViewMode::ALL.get(*ix)) {
                         d.view_mode = *mode;
-                        d.persist_preference("view_mode", ConfigValue::String(mode.key().into()));
+                        if d.picker.is_none() {
+                            d.persist_preference(
+                                "view_mode",
+                                ConfigValue::String(mode.key().into()),
+                            );
+                        }
                     }
                     cx.notify();
                 })),
         )
-        .child(
-            Button::new("create-item")
-                .icon(IconName::Plus)
-                .ghost()
-                .tooltip("Create file or folder")
-                .popup_menu(move |menu, _, _| {
-                    menu.action_context(create_menu_focus.clone())
-                        .menu_with_icon(
-                            t!("FileManager.NewFile").to_string(),
-                            Icon::new(IconName::PagePlus),
-                            Box::new(NewFile::default()),
-                        )
-                        .menu_with_icon(
-                            t!("FileManager.NewFolder").to_string(),
-                            Icon::new(IconName::FolderPlus),
-                            Box::new(NewFolder::default()),
-                        )
-                })
-                .anchor(Corner::BottomRight),
-        )
-        .child(
-            Button::new("file-manager-more")
-                .icon(IconName::Ellipsis)
-                .ghost()
-                .tooltip("More file options")
-                .popup_menu(move |menu, _, _| {
-                    menu.action_context(more_menu_focus.clone())
-                        .menu_with_check(
-                            if show_hidden_files {
-                                "Hide hidden files"
-                            } else {
-                                "Show hidden files"
-                            },
-                            show_hidden_files,
-                            Box::new(ToggleHiddenFiles),
-                        )
-                        .separator()
-                        .menu_with_icon(
-                            t!("FileManager.Refresh").to_string(),
-                            Icon::new(IconName::Refresh),
-                            Box::new(RefreshFileManager),
-                        )
-                        .menu_with_icon(
-                            t!("FileManager.OpenInFileManager").to_string(),
-                            Icon::new(IconName::ExternalLink),
-                            Box::new(OpenInFileManager::default()),
-                        )
-                        .separator()
-                        .menu_with_icon(
-                            "Pop out to new window",
-                            Icon::new(IconName::ArrowUpRightSquare),
-                            Box::new(PopoutFileManager),
-                        )
-                        .menu_with_icon(
-                            "Dock at bottom",
-                            Icon::new(IconName::PanelBottom),
-                            Box::new(DockFileManager),
-                        )
-                })
-                .anchor(Corner::BottomRight),
-        )
+        .when(!picking, |toolbar| {
+            toolbar
+                .child(
+                    Button::new("create-item")
+                        .icon(IconName::Plus)
+                        .ghost()
+                        .tooltip("Create file or folder")
+                        .popup_menu(move |menu, _, _| {
+                            menu.action_context(create_menu_focus.clone())
+                                .menu_with_icon(
+                                    t!("FileManager.NewFile").to_string(),
+                                    Icon::new(IconName::PagePlus),
+                                    Box::new(NewFile::default()),
+                                )
+                                .menu_with_icon(
+                                    t!("FileManager.NewFolder").to_string(),
+                                    Icon::new(IconName::FolderPlus),
+                                    Box::new(NewFolder::default()),
+                                )
+                        })
+                        .anchor(Corner::BottomRight),
+                )
+                .child(
+                    Button::new("file-manager-more")
+                        .icon(IconName::Ellipsis)
+                        .ghost()
+                        .tooltip("More file options")
+                        .popup_menu(move |menu, _, _| {
+                            menu.action_context(more_menu_focus.clone())
+                                .menu_with_check(
+                                    if show_hidden_files {
+                                        "Hide hidden files"
+                                    } else {
+                                        "Show hidden files"
+                                    },
+                                    show_hidden_files,
+                                    Box::new(ToggleHiddenFiles),
+                                )
+                                .separator()
+                                .menu_with_icon(
+                                    t!("FileManager.Refresh").to_string(),
+                                    Icon::new(IconName::Refresh),
+                                    Box::new(RefreshFileManager),
+                                )
+                                .menu_with_icon(
+                                    t!("FileManager.OpenInFileManager").to_string(),
+                                    Icon::new(IconName::ExternalLink),
+                                    Box::new(OpenInFileManager::default()),
+                                )
+                                .separator()
+                                .menu_with_icon(
+                                    "Pop out to new window",
+                                    Icon::new(IconName::ArrowUpRightSquare),
+                                    Box::new(PopoutFileManager),
+                                )
+                                .menu_with_icon(
+                                    "Dock at bottom",
+                                    Icon::new(IconName::PanelBottom),
+                                    Box::new(DockFileManager),
+                                )
+                        })
+                        .anchor(Corner::BottomRight),
+                )
+        })
         .when_some(d.project_path.as_ref(), |el, _| {
             el.child(ui::divider::Divider::vertical().h(px(24.)))
                 .child(

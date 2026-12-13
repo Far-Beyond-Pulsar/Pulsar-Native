@@ -32,7 +32,11 @@ pub(super) fn render_content(
         .state(d.resizable_state.clone())
         .child(
             resizable_panel()
-                .child(sidebar::render_folder_tree(d, window, cx))
+                .child(if d.picker.is_some() {
+                    crate::picker::places::render(d, cx).into_any_element()
+                } else {
+                    sidebar::render_folder_tree(d, window, cx).into_any_element()
+                })
                 .size(px(250.)),
         )
         .child(resizable_panel().child(render_file_content(d, window, cx)))
@@ -48,7 +52,8 @@ pub(super) fn render_file_content(
     // Import-state discovery runs in the background. Thumbnails are requested
     // by render_grid_item for visible rows only, so opening a large folder does
     // not enqueue work for every offscreen or filtered asset.
-    if let Some(folder) = d.selected_folder.clone() {
+    let picking = d.picker.is_some();
+    if let Some(folder) = d.selected_folder.clone().filter(|_| !picking) {
         d.request_folder_listing(&folder, cx);
         let folder_items = d.cached_items_for_folder(&folder);
         d.refresh_import_states(&folder, &folder_items, cx);
@@ -84,40 +89,43 @@ pub(super) fn render_file_content(
                         d.hovered_drop_folder = None;
                         d.show_drop_hint = false;
                     }
-                }))
-                .context_menu(move |m, w, cx| {
-                    if let Some(p) = sf.clone() {
-                        match engine_fs::virtual_fs::mount_of(&p) {
-                            Some(mount) => {
-                                crate::components::context_menus::read_only_context_menu(mount)(
-                                    m, w, cx,
-                                )
+                }));
+            if !picking {
+                cd = cd
+                    .context_menu(move |m, w, cx| {
+                        if let Some(p) = sf.clone() {
+                            match engine_fs::virtual_fs::mount_of(&p) {
+                                Some(mount) => {
+                                    crate::components::context_menus::read_only_context_menu(mount)(
+                                        m, w, cx,
+                                    )
+                                }
+                                None => crate::components::context_menus::folder_context_menu(
+                                    p,
+                                    hc,
+                                    ft.clone(),
+                                )(m, w, cx),
                             }
-                            None => crate::components::context_menus::folder_context_menu(
-                                p,
-                                hc,
-                                ft.clone(),
-                            )(m, w, cx),
+                        } else {
+                            m
                         }
-                    } else {
-                        m
-                    }
-                })
-                .on_drag_hover::<plugin_editor_api::AssetPayload>(cx.listener(
-                    move |d, is_hovered: &bool, _w, cx| {
-                        if !*is_hovered && !d.asset_drag_emitted {
-                            d.asset_drag_emitted = true;
-                            if let Some(payload) =
-                                cx.active_drag_value::<plugin_editor_api::AssetPayload>()
-                            {
-                                cx.emit(ui_types_common::DragEvent::AssetDragStarted(
-                                    payload.clone().into(),
-                                ));
+                    })
+                    .on_drag_hover::<plugin_editor_api::AssetPayload>(cx.listener(
+                        move |d, is_hovered: &bool, _w, cx| {
+                            if !*is_hovered && !d.asset_drag_emitted {
+                                d.asset_drag_emitted = true;
+                                if let Some(payload) =
+                                    cx.active_drag_value::<plugin_editor_api::AssetPayload>()
+                                {
+                                    cx.emit(ui_types_common::DragEvent::AssetDragStarted(
+                                        payload.clone().into(),
+                                    ));
+                                }
                             }
-                        }
-                    },
-                ));
-            if d.selected_folder.is_some() {
+                        },
+                    ));
+            }
+            if !picking && d.selected_folder.is_some() {
                 cd = cd
                     .on_drag_move(
                         cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {

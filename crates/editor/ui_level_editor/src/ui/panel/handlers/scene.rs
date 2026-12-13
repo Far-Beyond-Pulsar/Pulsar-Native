@@ -7,21 +7,24 @@ impl LevelEditorPanel {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state_arc = self.shared_state.clone();
-        let default_dir = state_arc
+        use ui_common::file_picker::{pick, Options, Scope, Selection};
+        let scope = engine_state::get_project_path()
+            .map(|path| Scope::Sandboxed(path.into()))
+            .unwrap_or(Scope::Unsandboxed);
+        let mut options = Options::new(
+            scope,
+            Selection::files(crate::extend::level_file_extensions()),
+        );
+        options.start_directory = self
+            .shared_state
             .read()
             .scene
             .current_scene
             .as_ref()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Open Scene")
-            .add_filter("Level file", &crate::extend::level_file_extensions())
-            .set_directory(default_dir);
+            .and_then(|path| path.parent().map(ToOwned::to_owned));
+        let picked = pick("Open Scene", options, cx);
         cx.spawn(async move |this, cx| {
-            if let Some(handle) = dialog.pick_file().await {
-                let path = handle.path().to_path_buf();
+            if let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) {
                 cx.update(|cx| {
                     let _ = this.update(cx, |panel, cx| {
                         panel.begin_scene_load(path, cx);

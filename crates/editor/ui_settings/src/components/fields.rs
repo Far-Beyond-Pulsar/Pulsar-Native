@@ -140,7 +140,7 @@ fn to_color(hsla: Hsla) -> Color {
 }
 
 /// Write `value` and mark the window changed; log a refused value.
-fn commit(
+pub(super) fn commit(
     this: &mut SettingsScreen,
     id: &SettingId,
     value: ConfigValue,
@@ -305,6 +305,14 @@ impl SettingsScreen {
                     .into_any_element()
             }
             Some(FieldType::PathSelector { .. }) => {
+                use pulsar_settings::editor::{editor_background as keys, NS};
+                if id.namespace == NS && id.key == keys::BACKGROUND_IMAGE {
+                    if let Some(target) = ui_common::code_background::Target::from_owner(&id.owner) {
+                        return super::background::background_image_button(
+                            element_id, id, &current, target, cx,
+                        );
+                    }
+                }
                 let input = self.text_state(&id, &current, None, false, restart, window, cx);
                 TextInput::new(&input)
                     .small()

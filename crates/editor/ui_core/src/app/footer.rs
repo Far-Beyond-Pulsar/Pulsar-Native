@@ -270,10 +270,12 @@ impl PulsarApp {
             )
     }
 
-    /// The footer's left group: the drawer, task, problem, type, multiplayer,
-    /// agent chat and plugin manager toggles, then the editor tools' and the
-    /// plugins' buttons.
+    /// The footer's left group: the problem, type and multiplayer toggles,
+    /// then the editor tools' and the plugins' buttons. With the unified
+    /// sidebar on, the drawer, task, agent chat and plugin manager toggles
+    /// live in its activity bar instead.
     fn footer_toggle_buttons(&self, drawer_open: bool, cx: &mut Context<Self>) -> Div {
+        let unified_sidebar = super::nav_sidebar::enabled();
         let error_count = self
             .state
             .problems_drawer
@@ -305,13 +307,19 @@ impl PulsarApp {
         h_flex()
             .gap_1()
             .items_center()
-            .child(files_button(drawer_open, cx))
-            .child(tasks_button(active_task_count, cx))
+            // The unified sidebar's activity bar carries these; the bottom
+            // file drawer goes away with it.
+            .when(!unified_sidebar, |this| {
+                this.child(files_button(drawer_open, cx))
+                    .child(tasks_button(active_task_count, cx))
+            })
             .child(problems_button(error_count, warning_count, cx))
             .child(type_debugger_button(type_count, cx))
             .child(multiplayer_button(cx))
-            .child(agent_chat_button(is_agent_chat_open, cx))
-            .child(plugin_manager_button(cx))
+            .when(!unified_sidebar, |this| {
+                this.child(agent_chat_button(is_agent_chat_open, cx))
+                    .child(plugin_manager_button(cx))
+            })
             // The editor tools' buttons (`ui_common::editor_tools`).
             .children(self.render_editor_tool_buttons(cx))
             // Render plugin statusbar buttons for left position

@@ -12,7 +12,8 @@ use super::PulsarApp;
 
 impl PulsarApp {
     pub(super) fn toggle_drawer(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.chrome.drawer_docked {
+        if self.state.chrome.drawer_docked || super::nav_sidebar::enabled() {
+            // The unified sidebar's content tree replaces the file drawer.
             return;
         }
         self.state.chrome.drawer_open = !self.state.chrome.drawer_open;
@@ -27,6 +28,9 @@ impl PulsarApp {
 
     /// Open the file manager drawer (respects suppress_drawer_for_drag flag)
     pub(super) fn open_drawer(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if super::nav_sidebar::enabled() {
+            return;
+        }
         if !self.state.chrome.suppress_drawer_for_drag {
             self.state.chrome.drawer_open = true;
             cx.notify();

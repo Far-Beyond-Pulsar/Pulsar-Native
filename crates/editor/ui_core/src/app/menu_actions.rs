@@ -153,15 +153,15 @@ impl PulsarApp {
     /// Pick files and copy them into the file manager's folder; source
     /// models among them are offered for import.
     fn import_assets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut dialog = rfd::AsyncFileDialog::new().set_title("Import");
-        if let Some(root) = self.state.project_path.as_deref() {
-            dialog = dialog.set_directory(root);
-        }
+        use ui_common::file_picker::{pick, Options, Scope, Selection};
+        let mut options = Options::new(Scope::Unsandboxed, Selection::Files(Vec::new()));
+        options.start_directory = self.state.project_path.clone();
+        options.multiple = true;
+        let picked = pick("Import", options, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let Some(handles) = dialog.pick_files().await else {
+            let Some(paths) = picked.await else {
                 return;
             };
-            let paths: Vec<PathBuf> = handles.iter().map(|h| h.path().to_path_buf()).collect();
             this.update_in(cx, |this, window, cx| {
                 this.state
                     .file_manager_drawer

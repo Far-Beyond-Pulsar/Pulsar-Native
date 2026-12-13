@@ -307,20 +307,16 @@ impl FlamegraphWindow {
     }
 
     fn open_picker(&mut self, cx: &mut Context<Self>) {
-        let directory =
-            engine_state::get_project_path().map(|p| crate::library::recordings_dir(&p));
+        use ui_common::file_picker::{pick, Options, Scope, Selection};
+        let mut options = Options::new(
+            Scope::Unsandboxed,
+            Selection::files([profiling_store::EXTENSION, crate::library::LEGACY_EXTENSION]),
+        );
+        options.start_directory =
+            engine_state::get_project_path().map(|path| crate::library::recordings_dir(&path));
+        let picked = pick("Open profiling recording", options, cx);
         cx.spawn(async move |this, cx| {
-            let mut dialog = rfd::AsyncFileDialog::new()
-                .set_title("Open profiling recording")
-                .add_filter(
-                    "Profiling recording",
-                    &[profiling_store::EXTENSION, crate::library::LEGACY_EXTENSION],
-                );
-            if let Some(directory) = directory.filter(|d| d.is_dir()) {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(file) = dialog.pick_file().await {
-                let path = file.path().to_path_buf();
+            if let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) {
                 let _ = this.update(cx, |this, cx| this.open_recording(path, cx));
             }
         })

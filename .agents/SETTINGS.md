@@ -90,6 +90,14 @@ scrollbars) applies at once: `ui_common::appearance::apply` runs at startup and 
 in the window. The title bars' light/dark toggles persist the theme through
 `ui_common::appearance::set_theme_mode`.
 
+**Code Editor → Background** uses the EngineFS picker for a machine-local
+image. Blur and transparency apply to open source and diff panes when the
+slider is released. Resetting Background Image removes the image. Save keeps
+the settings for future sessions. The loader streams the image with a decoded
+memory limit and prepares blur and alpha on a worker when the settings change.
+The editor paints the result as an image behind the document. The setting
+shows decode errors beside the image button.
+
 ## In a built game
 
 The packager ships `<project>/.pulsar/project/*.toml` (`pulsar_content::ENGINE_SETTINGS_DIR`) and a

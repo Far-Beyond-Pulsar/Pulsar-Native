@@ -14,6 +14,13 @@ use crate::components::{
 use crate::handlers;
 use crate::model::{Entry, Extensions, Filter, Sort};
 
+/// Below this width the viewer switches from side-by-side list and details to
+/// one pane at a time (the list, then an entry's details on click): narrow
+/// enough that both panes cannot share the space, e.g. the sidebar's drawer.
+/// The same rule applies wherever the view is laid out — standalone window or
+/// embedded panel — so there is only one layout to keep in step.
+const NARROW_BREAKPOINT: f32 = 760.;
+
 /// The Extensions viewer: every installed plugin, loaded plugin library and
 /// the engine's own registrations, with what each contributes and the
 /// contracts it provides and requires, all from one catalog snapshot
@@ -21,6 +28,16 @@ use crate::model::{Entry, Extensions, Filter, Sort};
 pub struct PluginManagerWindow {
     pub(crate) model: Extensions,
     pub(crate) selected: Option<String>,
+    /// Whether the view is laid out narrower than [`NARROW_BREAKPOINT`] px
+    /// (measured each frame from the width it is given).
+    narrow: bool,
+    /// In the narrow layout, whether the details pane shows instead of the
+    /// list. Reset when the layout goes back to wide.
+    pub(crate) detail_open: bool,
+    /// Whether the view is embedded in another surface (the editor's sidebar)
+    /// rather than crowning its own window: its title bar then hides the
+    /// window controls instead of showing them.
+    embedded: bool,
     /// The selected entry's sections, and the measured list that shows them.
     detail_rows: Vec<DetailRow>,
     details: ListState,
@@ -71,6 +88,9 @@ impl PluginManagerWindow {
         let mut this = Self {
             model: Extensions::default(),
             selected: None,
+            narrow: false,
+            detail_open: false,
+            embedded: false,
             detail_rows: Vec::new(),
             details: ListState::new(0, ListAlignment::Top, px(600.)),
             details_scrollbar: ui::scroll::ScrollbarState::default(),
@@ -84,6 +104,14 @@ impl PluginManagerWindow {
             focus_handle: cx.focus_handle(),
         };
         this.reload();
+        this
+    }
+
+    /// The view embedded in another surface, such as the editor's sidebar:
+    /// same viewer, but its title bar hides the window controls.
+    pub fn new_embedded(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::new_global(window, cx);
+        this.embedded = true;
         this
     }
 
@@ -106,9 +134,14 @@ impl PluginManagerWindow {
     }
 
     pub(crate) fn select(&mut self, entry: Option<String>, cx: &mut Context<Self>) {
+        let opens_detail = entry.is_some();
         if self.selected != entry {
             self.selected = entry;
             self.refresh_details();
+        }
+        // In the narrow layout a click navigates to the entry's details.
+        if self.narrow {
+            self.detail_open = opens_detail;
         }
         cx.notify();
     }
@@ -217,12 +250,41 @@ impl Render for PluginManagerWindow {
         let filter = self.filter;
         let sort = self.sort;
         let counts = Filter::ALL.map(|filter| (filter, self.model.count(filter)));
+        let narrow = self.narrow;
+
+        // Measure the width this view is laid out at — a standalone window or
+        // an embedded panel such as the sidebar's drawer. Zero height, so it
+        // only feeds the narrow/wide choice below.
+        let weak = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let Some(this) = weak.upgrade() else { return };
+                this.update(cx, |this, cx| {
+                    let narrow = bounds.size.width < px(NARROW_BREAKPOINT);
+                    if this.narrow != narrow {
+                        this.narrow = narrow;
+                        if !narrow {
+                            this.detail_open = false;
+                        }
+                        cx.notify();
+                    }
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.));
 
         v_flex()
             .size_full()
             .bg(cx.theme().background)
+            .child(measure)
             .child(
-                TitleBar::new().child(
+                (if self.embedded {
+                    TitleBar::new().embedded()
+                } else {
+                    TitleBar::new()
+                }).child(
                     h_flex()
                         .w_full()
                         .items_center()
@@ -266,19 +328,20 @@ impl Render for PluginManagerWindow {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(render_page_header(cx))
+                    .when(!narrow, |this| this.child(render_page_header(cx)))
                     .child(render_extension_toolbar(
                         &search_input,
                         filter,
                         sort,
                         &counts,
+                        narrow,
                         cx,
                     ))
                     .when(!self.model.unattributed_problems.is_empty(), |this| {
                         this.child(render_problem_banner(&self.model.unattributed_problems, cx))
                     })
                     .child(render_extension_workspace(self, selected.as_ref(), cx))
-                    .child(render_footer(self.visible.len(), total, cx)),
+                    .child(render_footer(self.visible.len(), total, narrow, cx)),
             )
     }
 }
@@ -316,20 +379,65 @@ fn render_extension_toolbar(
     filter: Filter,
     sort: Sort,
     counts: &[(Filter, usize)],
+    narrow: bool,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
-    let buttons = counts.iter().map(|(option, count)| {
-        let option = *option;
-        Button::new(SharedString::from(format!("filter-{}", option.label())))
-            .small()
-            .ghost()
-            .selected(filter == option)
-            .label(format!("{} · {count}", option.label()))
-            .when(option == Filter::NeedsAttention && *count > 0, |button| {
-                button.text_color(cx.theme().warning)
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.set_filter(option, cx)))
-    });
+    let buttons: Vec<AnyElement> = counts
+        .iter()
+        .map(|(option, count)| {
+            let option = *option;
+            Button::new(SharedString::from(format!("filter-{}", option.label())))
+                .small()
+                .ghost()
+                .selected(filter == option)
+                .label(format!("{} · {count}", option.label()))
+                .when(option == Filter::NeedsAttention && *count > 0, |button| {
+                    button.text_color(cx.theme().warning)
+                })
+                .on_click(cx.listener(move |this, _, _, cx| this.set_filter(option, cx)))
+                .into_any_element()
+        })
+        .collect();
+    let sort_button = Button::new("extension-sort")
+        .small()
+        .ghost()
+        .icon(IconName::List)
+        .label(match sort {
+            Sort::Name => "Name",
+            Sort::Contributions => "Contributions",
+        })
+        .tooltip("Toggle sort order")
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_sort(cx)));
+    let search = TextInput::new(search_input).small().cleanable().prefix(
+        Icon::new(IconName::Search)
+            .size(px(14.))
+            .text_color(cx.theme().muted_foreground),
+    );
+
+    if narrow {
+        // Search on its own row, filters wrapping below it: the drawer is too
+        // narrow for one toolbar row.
+        return v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .px_3()
+            .py_2()
+            .gap_2()
+            .border_b_1()
+            .border_color(cx.theme().border.opacity(0.8))
+            .child(div().w_full().child(search))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_1()
+                    .items_center()
+                    .children(buttons)
+                    .child(sort_button),
+            )
+            .into_any_element();
+    }
+
     h_flex()
         .w_full()
         .flex_shrink_0()
@@ -339,29 +447,11 @@ fn render_extension_toolbar(
         .items_center()
         .border_b_1()
         .border_color(cx.theme().border.opacity(0.8))
-        .child(
-            div().w(px(300.)).child(
-                TextInput::new(search_input).small().cleanable().prefix(
-                    Icon::new(IconName::Search)
-                        .size(px(14.))
-                        .text_color(cx.theme().muted_foreground),
-                ),
-            ),
-        )
+        .child(div().w(px(300.)).child(search))
         .children(buttons)
         .child(div().flex_1())
-        .child(
-            Button::new("extension-sort")
-                .small()
-                .ghost()
-                .icon(IconName::List)
-                .label(match sort {
-                    Sort::Name => "Name",
-                    Sort::Contributions => "Contributions",
-                })
-                .tooltip("Toggle sort order")
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_sort(cx))),
-        )
+        .child(sort_button)
+        .into_any_element()
 }
 
 /// Problems that name no entry (a registration from an unknown origin).
@@ -400,7 +490,11 @@ fn render_extension_workspace(
     this: &mut PluginManagerWindow,
     selected: Option<&Entry>,
     cx: &mut Context<PluginManagerWindow>,
-) -> impl IntoElement {
+) -> AnyElement {
+    if this.narrow {
+        return render_narrow_workspace(this, selected, cx);
+    }
+
     let total_count = this.model.entries.len();
     let visible_count = this.visible.len();
     let details = this.render_details(cx);
@@ -418,76 +512,7 @@ fn render_extension_workspace(
                 .overflow_hidden()
                 .border_r_1()
                 .border_color(cx.theme().border)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(36.))
-                        .flex_shrink_0()
-                        .px_3()
-                        .items_center()
-                        .justify_between()
-                        .border_b_1()
-                        .border_color(cx.theme().border.opacity(0.7))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(cx.theme().muted_foreground)
-                                .child("EXTENSIONS"),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_family("monospace")
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("{visible_count} / {total_count}")),
-                        ),
-                )
-                .child(if visible_count == 0 {
-                    v_flex()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Icon::new(IconName::Search).size_5())
-                        .child("No extensions match this search")
-                        .into_any_element()
-                } else {
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .child(
-                            uniform_list(
-                                "plugin-manager-list",
-                                visible_count,
-                                cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                                    range
-                                        .filter_map(|visible_index| {
-                                            this.visible
-                                                .get(visible_index)
-                                                .and_then(|index| this.model.entries.get(*index))
-                                        })
-                                        .map(|entry| {
-                                            let is_selected =
-                                                this.selected.as_ref() == Some(&entry.id);
-                                            div()
-                                                .w_full()
-                                                .h(px(76.))
-                                                .px_2()
-                                                .child(render_plugin_item(entry, is_selected, cx))
-                                                .into_any_element()
-                                        })
-                                        .collect::<Vec<_>>()
-                                }),
-                            )
-                            .size_full(),
-                        )
-                        .into_any_element()
-                }),
+                .child(render_list_pane(total_count, visible_count, cx)),
         )
         .child(
             v_flex()
@@ -500,14 +525,158 @@ fn render_extension_workspace(
                     this.child(render_empty_state(cx))
                 }),
         )
+        .into_any_element()
+}
+
+/// The narrow layout: one pane at a time. The list fills the width; clicking
+/// an entry navigates to its details behind a back bar, instead of the
+/// side-by-side panes of the wide layout.
+fn render_narrow_workspace(
+    this: &mut PluginManagerWindow,
+    selected: Option<&Entry>,
+    cx: &mut Context<PluginManagerWindow>,
+) -> AnyElement {
+    if this.detail_open && selected.is_some() {
+        let details = this.render_details(cx);
+        return v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                h_flex()
+                    // gpui dispatches clicks only to elements with an id.
+                    .id("extensions-narrow-back")
+                    .w_full()
+                    .h(px(36.))
+                    .flex_shrink_0()
+                    .px_2()
+                    .items_center()
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border.opacity(0.7))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(cx.theme().secondary.opacity(0.4)))
+                    .on_click(cx.listener(handlers::on_close_detail))
+                    .child(
+                        Icon::new(IconName::ChevronLeft)
+                            .size(px(16.))
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("All extensions"),
+                    ),
+            )
+            .child(details)
+            .into_any_element();
+    }
+
+    let total_count = this.model.entries.len();
+    let visible_count = this.visible.len();
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_hidden()
+        .child(render_list_pane(total_count, visible_count, cx))
+        .into_any_element()
+}
+
+/// The extensions list: its header row and the uniform list (or the empty
+/// search state). Shared by both layouts.
+fn render_list_pane(
+    total_count: usize,
+    visible_count: usize,
+    cx: &mut Context<PluginManagerWindow>,
+) -> AnyElement {
+    v_flex()
+        .w_full()
+        .flex_1()
+        .min_h_0()
+        .overflow_hidden()
+        .child(
+            h_flex()
+                .w_full()
+                .h(px(36.))
+                .flex_shrink_0()
+                .px_3()
+                .items_center()
+                .justify_between()
+                .border_b_1()
+                .border_color(cx.theme().border.opacity(0.7))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("EXTENSIONS"),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .font_family("monospace")
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{visible_count} / {total_count}")),
+                ),
+        )
+        .child(if visible_count == 0 {
+            v_flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(Icon::new(IconName::Search).size_5())
+                .child("No extensions match this search")
+                .into_any_element()
+        } else {
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(
+                    uniform_list(
+                        "plugin-manager-list",
+                        visible_count,
+                        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                            range
+                                .filter_map(|visible_index| {
+                                    this.visible
+                                        .get(visible_index)
+                                        .and_then(|index| this.model.entries.get(*index))
+                                })
+                                .map(|entry| {
+                                    let is_selected = this.selected.as_ref() == Some(&entry.id);
+                                    div()
+                                        .w_full()
+                                        .h(px(76.))
+                                        .px_2()
+                                        .child(render_plugin_item(entry, is_selected, cx))
+                                        .into_any_element()
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .size_full(),
+                )
+                .into_any_element()
+        })
+        .into_any_element()
 }
 
 fn render_footer(
     visible_count: usize,
     total: usize,
+    narrow: bool,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
-    h_flex()
+    let mut footer = h_flex()
         .w_full()
         .h(px(26.))
         .flex_shrink_0()
@@ -520,8 +689,11 @@ fn render_footer(
         .text_color(cx.theme().muted_foreground)
         .child(format!(
             "{visible_count} of {total} shown · a project enables plugins in its Pulsar.toml"
-        ))
-        .child("Plugin libraries stay loaded until the editor restarts")
+        ));
+    if !narrow {
+        footer = footer.child("Plugin libraries stay loaded until the editor restarts");
+    }
+    footer
 }
 
 #[window_manager::register_window]

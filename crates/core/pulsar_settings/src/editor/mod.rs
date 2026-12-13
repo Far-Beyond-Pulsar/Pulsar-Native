@@ -6,6 +6,7 @@ pub mod advanced;
 pub mod appearance;
 pub mod build_notifications;
 pub mod code_editor;
+pub mod editor_background;
 pub mod debugger;
 pub mod file_manager;
 pub mod mcp;
@@ -27,6 +28,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     appearance::register(cfg);
     build_notifications::register(cfg);
     code_editor::register(cfg);
+    editor_background::register_blueprints(cfg);
     file_manager::register(cfg);
     navigation::register(cfg);
     renderer::register(cfg);

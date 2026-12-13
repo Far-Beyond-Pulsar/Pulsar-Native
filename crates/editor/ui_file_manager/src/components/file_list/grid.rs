@@ -133,12 +133,15 @@ pub(super) fn render_grid_item(
     _w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
+    let picker_entry = d.picker_entry(item);
+    let picking = picker_entry.is_some();
+    let selectable = picker_entry.is_none_or(|entry| entry.selectable);
+    let interactive = picker_entry.is_none_or(|entry| entry.can_open || entry.selectable);
     let sel = d.selected_items.contains(&item.path);
     let ren = d.renaming_item.as_ref() == Some(&item.path);
     let icon = get_icon_for_file_type(item);
     let ic = get_icon_color_for_file_type(item, cx.theme(), &mut d.fs_metadata);
     let icl = item.clone();
-    let idc = item.clone();
     let irc = item.clone();
     let irc_path = item.path.clone();
     let ip = item.path.clone();
@@ -150,7 +153,7 @@ pub(super) fn render_grid_item(
     let read_only = item.read_only_mount.clone();
     let import = d.import_state(&item.path).cloned();
     let out_of_date = import.as_ref().is_some_and(|state| state.is_out_of_date());
-    if !fld {
+    if !picking && !fld {
         d.ensure_thumbnail(&item.path, cx);
     }
     let thumb = d.thumbnails.get(&item.path).and_then(|t| t.clone());
@@ -171,14 +174,14 @@ pub(super) fn render_grid_item(
         .h_full()
         .items_stretch()
         .justify_start();
-    if fld {
+    if !picking && fld {
         inner = inner.on_drag(dd, move |d, pos, _, cx| {
             let mut x = d.clone();
             x.drag_start_position = Some(pos);
             cx.stop_propagation();
             cx.new(|_| x)
         });
-    } else {
+    } else if !picking {
         let ap = if cls {
             plugin_editor_api::AssetPayload {
                 engine_path: icl.path.to_string_lossy().replace('\\', "/"),
@@ -194,7 +197,7 @@ pub(super) fn render_grid_item(
             cx.new(|_| d.clone())
         });
     }
-    if fld {
+    if !picking && fld {
         let (d1, d2, d3, d4, d5) = (
             ifd.path.clone(),
             ifd.path.clone(),
@@ -254,44 +257,12 @@ pub(super) fn render_grid_item(
                 d.handle_external_drop_on_folder(&d4, ext.paths(), w, cx);
             }));
     }
-    div()
-        .w(px(cw))
-        .h(px(144.0))
-        .flex_none()
-        .rounded_lg()
-        .overflow_hidden()
-        .border_1()
-        .when(ghost, |e| e.opacity(0.45))
-        .when(sel, |e| {
-            e.border_color(cx.theme().accent)
-                .bg(cx.theme().secondary)
-                .shadow_md()
-        })
-        .when(!sel, |e| {
-            e.border_color(cx.theme().border.opacity(0.3))
-                .bg(cx.theme().sidebar.opacity(0.5))
-        })
-        .cursor_pointer()
-        .hover(|s| {
-            s.bg(cx.theme().secondary.opacity(0.7))
-                .border_color(cx.theme().accent.opacity(0.7))
-                .shadow_lg()
-        })
+    card_frame(cw, sel, interactive, cx)
+        .when(ghost || !selectable, |e| e.opacity(0.45))
         .child(
             inner
                 .child(
-                    div()
-                        .w_full()
-                        .flex_1()
-                        .min_h_0()
-                        .rounded_tl(px(8.0))
-                        .rounded_tr(px(8.0))
-                        .bg(ic.opacity(0.15))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .overflow_hidden()
+                    card_preview(ic)
                         .map(|e| match thumb {
                             Some(ref img) => e.child(
                                 gpui::img(gpui::ImageSource::Render(img.clone()))
@@ -324,77 +295,126 @@ pub(super) fn render_grid_item(
                         .child(TextInput::new(&d.rename_input_state).xsmall())
                         .into_any_element()
                 } else {
-                    div()
-                        .w_full()
-                        .h(px(30.0))
-                        .px_2()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(cx.theme().background.opacity(0.9))
-                        .text_xs()
-                        .text_center()
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(cx.theme().foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .line_height(rems(1.3))
-                        .child(item.name.clone())
-                        .into_any_element()
+                    card_label(item.name.clone(), cx).into_any_element()
                 })
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(move |d, e: &MouseDownEvent, w: &mut Window, cx| {
-                        if ren {
-                            cx.stop_propagation();
-                            return;
-                        }
-                        if d.renaming_item.is_some() {
-                            d.commit_rename(cx);
-                        }
-                        d.focus_handle.clone().focus(w, cx);
-                        if e.click_count == 2 {
-                            crate::handlers::handle_item_double_click(d, &idc, cx);
-                        } else {
-                            crate::handlers::handle_item_click(d, &icl, &e.modifiers, cx);
-                        }
-                    }),
-                )
-                .on_mouse_down(
-                    gpui::MouseButton::Right,
-                    cx.listener(move |d, _: &MouseDownEvent, _w: &mut Window, cx| {
-                        if !d.selected_items.contains(&irc_path) {
-                            d.selected_items.clear();
-                            d.selected_items.insert(irc_path.clone());
-                            cx.notify();
-                        }
-                        cx.stop_propagation();
-                    }),
-                )
-                .on_drag_move(
-                    cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
-                        d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
-                        d.show_drop_hint = fld;
-                        if fld {
-                            d.start_breadcrumb_hover_timer(&ihp, cx);
-                        }
-                        cx.notify();
-                    }),
-                )
-                .context_menu(move |m, w, cx| {
-                    if ghost {
-                        crate::components::context_menus::deleted_item_context_menu(&irc)(m, w, cx)
-                    } else if let Some(mount) = read_only.clone() {
-                        crate::components::context_menus::read_only_context_menu(mount)(m, w, cx)
-                    } else {
-                        crate::components::context_menus::item_context_menu(
-                            ip.clone(),
-                            hc,
-                            cls,
-                            import.clone(),
-                        )(m, w, cx)
-                    }
+                .when(interactive, |inner| {
+                    inner.on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |d, e: &MouseDownEvent, w: &mut Window, cx| {
+                            if ren {
+                                cx.stop_propagation();
+                                return;
+                            }
+                            if d.renaming_item.is_some() {
+                                d.commit_rename(cx);
+                            }
+                            d.focus_handle.clone().focus(w, cx);
+                            d.activate_entry(&icl, e, w, cx);
+                        }),
+                    )
+                })
+                .when(!picking, |inner| {
+                    inner
+                        .on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |d, _: &MouseDownEvent, _w: &mut Window, cx| {
+                                if !d.selected_items.contains(&irc_path) {
+                                    d.selected_items.clear();
+                                    d.selected_items.insert(irc_path.clone());
+                                    cx.notify();
+                                }
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .on_drag_move(cx.listener(
+                            move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
+                                d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
+                                d.show_drop_hint = fld;
+                                if !picking && fld {
+                                    d.start_breadcrumb_hover_timer(&ihp, cx);
+                                }
+                                cx.notify();
+                            },
+                        ))
+                        .context_menu(move |m, w, cx| {
+                            if ghost {
+                                crate::components::context_menus::deleted_item_context_menu(&irc)(
+                                    m, w, cx,
+                                )
+                            } else if let Some(mount) = read_only.clone() {
+                                crate::components::context_menus::read_only_context_menu(mount)(
+                                    m, w, cx,
+                                )
+                            } else {
+                                crate::components::context_menus::item_context_menu(
+                                    ip.clone(),
+                                    hc,
+                                    cls,
+                                    import.clone(),
+                                )(m, w, cx)
+                            }
+                        })
                 }),
         )
+}
+
+fn card_frame(width: f32, selected: bool, interactive: bool, cx: &App) -> Div {
+    div()
+        .w(px(width))
+        .h(px(144.0))
+        .flex_none()
+        .rounded_lg()
+        .overflow_hidden()
+        .border_1()
+        .when(selected, |e| {
+            e.border_color(cx.theme().accent)
+                .bg(cx.theme().secondary)
+                .shadow_md()
+        })
+        .when(!selected, |e| {
+            e.border_color(cx.theme().border.opacity(0.3))
+                .bg(cx.theme().sidebar.opacity(0.5))
+        })
+        .when(interactive, |e| {
+            e.cursor_pointer().hover(|s| {
+                s.bg(cx.theme().secondary.opacity(0.7))
+                    .border_color(cx.theme().accent.opacity(0.7))
+                    .shadow_lg()
+            })
+        })
+}
+
+fn card_preview(color: Hsla) -> Div {
+    div()
+        .w_full()
+        .flex_1()
+        .min_h_0()
+        .rounded_tl(px(8.0))
+        .rounded_tr(px(8.0))
+        .bg(color.opacity(0.15))
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+}
+
+fn card_label(name: String, cx: &App) -> Div {
+    div()
+        .w_full()
+        .h(px(30.0))
+        .px_2()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(cx.theme().background.opacity(0.9))
+        .text_xs()
+        .text_center()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().foreground)
+        .overflow_hidden()
+        .text_ellipsis()
+        .line_height(rems(1.3))
+        .child(name)
 }

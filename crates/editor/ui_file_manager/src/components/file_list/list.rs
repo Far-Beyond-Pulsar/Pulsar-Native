@@ -49,8 +49,10 @@ impl FileManagerDrawer {
             SortOrder::Ascending => "ascending",
             SortOrder::Descending => "descending",
         };
-        self.persist_preference("sort_by", ConfigValue::String(by_key.into()));
-        self.persist_preference("sort_order", ConfigValue::String(order_key.into()));
+        if self.picker.is_none() {
+            self.persist_preference("sort_by", ConfigValue::String(by_key.into()));
+            self.persist_preference("sort_order", ConfigValue::String(order_key.into()));
+        }
         cx.notify();
     }
 }
@@ -217,12 +219,15 @@ pub(super) fn render_list_item(
     mode: ViewMode,
     wide: bool,
 ) -> impl IntoElement {
+    let picker_entry = d.picker_entry(item);
+    let picking = picker_entry.is_some();
+    let selectable = picker_entry.is_none_or(|entry| entry.selectable);
+    let interactive = picker_entry.is_none_or(|entry| entry.can_open || entry.selectable);
     let sel = d.selected_items.contains(&item.path);
     let ren = d.renaming_item.as_ref() == Some(&item.path);
     let icon = get_icon_for_file_type(item);
     let ic = get_icon_color_for_file_type(item, cx.theme(), &mut d.fs_metadata);
     let icl = item.clone();
-    let idc = item.clone();
     let irc = item.clone();
     let irc_path = item.path.clone();
     let ip = item.path.clone();
@@ -255,24 +260,29 @@ pub(super) fn render_list_item(
         .items_center()
         .rounded_md()
         .border_1()
-        .cursor_pointer()
+        .when(interactive, |row| row.cursor_pointer())
+        .when(!selectable, |row| row.opacity(0.45))
         .when(sel, |e| {
             e.bg(cx.theme().secondary)
                 .border_l_2()
                 .border_color(cx.theme().accent)
         })
         .when(!sel, |e| e.border_color(gpui::transparent_black()))
-        .hover(|e| {
-            e.bg(cx.theme().secondary.opacity(0.5))
-                .border_color(cx.theme().accent.opacity(0.2))
+        .when(interactive, |row| {
+            row.hover(|e| {
+                e.bg(cx.theme().secondary.opacity(0.5))
+                    .border_color(cx.theme().accent.opacity(0.2))
+            })
         });
-    row = row.on_drag(dd, move |d, pos, _, cx| {
-        let mut x = d.clone();
-        x.drag_start_position = Some(pos);
-        cx.stop_propagation();
-        cx.new(|_| x)
-    });
-    if !fld {
+    if !picking {
+        row = row.on_drag(dd, move |d, pos, _, cx| {
+            let mut x = d.clone();
+            x.drag_start_position = Some(pos);
+            cx.stop_propagation();
+            cx.new(|_| x)
+        });
+    }
+    if !picking && !fld {
         let ap = if cls {
             plugin_editor_api::AssetPayload {
                 engine_path: icl.path.to_string_lossy().replace('\\', "/"),
@@ -288,7 +298,7 @@ pub(super) fn render_list_item(
             cx.new(|_| d.clone())
         });
     }
-    if fld {
+    if !picking && fld {
         let (d1, d2, d3, d4, d5) = (
             ifd.path.clone(),
             ifd.path.clone(),
@@ -460,53 +470,56 @@ pub(super) fn render_list_item(
     .when(columns, |e| {
         e.child(column(SIZE_COL, size_text.clone()).text_right())
     })
-    .on_mouse_down(
-        gpui::MouseButton::Left,
-        cx.listener(move |d, e: &MouseDownEvent, _w: &mut Window, cx| {
-            if ren {
+    .when(interactive, |row| {
+        row.on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |d, e: &MouseDownEvent, w: &mut Window, cx| {
+                if ren {
+                    cx.stop_propagation();
+                    return;
+                }
+                if d.renaming_item.is_some() {
+                    d.commit_rename(cx);
+                }
+                d.activate_entry(&icl, e, w, cx);
+            }),
+        )
+    })
+    .when(!picking, |row| {
+        row.on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |d, _: &MouseDownEvent, _w: &mut Window, cx| {
+                if !d.selected_items.contains(&irc_path) {
+                    d.selected_items.clear();
+                    d.selected_items.insert(irc_path.clone());
+                    cx.notify();
+                }
                 cx.stop_propagation();
-                return;
-            }
-            if d.renaming_item.is_some() {
-                d.commit_rename(cx);
-            }
-            if e.click_count == 2 {
-                crate::handlers::handle_item_double_click(d, &idc, cx);
-            } else {
-                crate::handlers::handle_item_click(d, &icl, &e.modifiers, cx);
-            }
-        }),
-    )
-    .on_mouse_down(
-        gpui::MouseButton::Right,
-        cx.listener(move |d, _: &MouseDownEvent, _w: &mut Window, cx| {
-            if !d.selected_items.contains(&irc_path) {
-                d.selected_items.clear();
-                d.selected_items.insert(irc_path.clone());
+            }),
+        )
+        .on_drag_move(
+            cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
+                d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
+                d.show_drop_hint = fld;
+                if !picking && fld {
+                    d.start_breadcrumb_hover_timer(&ihp, cx);
+                }
                 cx.notify();
+            }),
+        )
+        .context_menu(move |m, w, cx| {
+            if ghost {
+                crate::components::context_menus::deleted_item_context_menu(&irc)(m, w, cx)
+            } else if let Some(mount) = read_only.clone() {
+                crate::components::context_menus::read_only_context_menu(mount)(m, w, cx)
+            } else {
+                crate::components::context_menus::item_context_menu(
+                    ip.clone(),
+                    hc,
+                    cls,
+                    import.clone(),
+                )(m, w, cx)
             }
-            cx.stop_propagation();
-        }),
-    )
-    .on_drag_move(
-        cx.listener(move |d, _: &DragMoveEvent<DraggedFile>, _w, cx| {
-            d.hovered_drop_folder = if fld { Some(ihp.clone()) } else { None };
-            d.show_drop_hint = fld;
-            if fld {
-                d.start_breadcrumb_hover_timer(&ihp, cx);
-            }
-            cx.notify();
-        }),
-    )
-    .context_menu(move |m, w, cx| {
-        if ghost {
-            crate::components::context_menus::deleted_item_context_menu(&irc)(m, w, cx)
-        } else if let Some(mount) = read_only.clone() {
-            crate::components::context_menus::read_only_context_menu(mount)(m, w, cx)
-        } else {
-            crate::components::context_menus::item_context_menu(ip.clone(), hc, cls, import.clone())(
-                m, w, cx,
-            )
-        }
+        })
     })
 }

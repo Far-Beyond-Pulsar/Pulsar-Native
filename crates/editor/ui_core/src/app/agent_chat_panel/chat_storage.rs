@@ -1,3 +1,5 @@
+mod import;
+
 use super::*;
 use agent_chat_core::ChatRole;
 use agent_chat_tools::ToolRegistry;
@@ -591,58 +593,6 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 tracing::warn!("Could not export chat to {}: {error}", save_path.display());
             }
         }
-    }
-
-    // Allowed std::fs: the source is a file picked in a native open dialog on
-    // this machine, not a project file; the copy into the project uses the VFS.
-    #[allow(clippy::disallowed_methods)]
-    pub(super) fn import_chat(&mut self, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
-            return;
-        }
-        let file = rfd::FileDialog::new()
-            .add_filter("JSON Chat Files", &["json"])
-            .add_filter("All Files", &["*"])
-            .pick_file();
-
-        let Some(file_path) = file else {
-            return;
-        };
-        let raw = match std::fs::read_to_string(&file_path) {
-            Ok(raw) => raw,
-            Err(error) => {
-                tracing::warn!("Could not read {}: {error}", file_path.display());
-                return;
-            }
-        };
-        let mut chat = match serde_json::from_str::<ChatSessionFile>(&raw) {
-            Ok(chat) => chat,
-            Err(error) => {
-                tracing::warn!("{} is not a chat file: {error}", file_path.display());
-                return;
-            }
-        };
-        // The file's own id is untrusted (it would name the file written
-        // here) and may collide with an existing chat: the copy gets a fresh
-        // one.
-        chat.id = format!("chat-{}", Self::now_epoch_nanos());
-        let Some(save_path) = Self::ensure_chats_dir().and_then(|_| Self::chat_file_path(&chat.id))
-        else {
-            return;
-        };
-        let serialized = match serde_json::to_string_pretty(&chat) {
-            Ok(serialized) => serialized,
-            Err(error) => {
-                tracing::warn!("Could not serialize the imported chat: {error}");
-                return;
-            }
-        };
-        if let Err(error) = write_chat_file(&vfs::provider(), &save_path, &serialized) {
-            tracing::warn!("Could not import chat to {}: {error}", save_path.display());
-            return;
-        }
-        self.update_chat_history_entry(&chat, cx);
-        self.load_chat_session(&chat.id, cx);
     }
 }
 

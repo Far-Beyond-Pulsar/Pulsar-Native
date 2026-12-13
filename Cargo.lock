@@ -20195,6 +20195,7 @@ dependencies = [
  "engine_state",
  "futures",
  "gpui-ce",
+ "graphy-gpui",
  "helio_component",
  "image",
  "plugin_editor_api",
@@ -20232,6 +20233,7 @@ dependencies = [
  "ui_keybindings",
  "ui_level_editor",
  "ui_loading_screen",
+ "ui_log_viewer",
  "ui_multiplayer",
  "ui_multiuser_status",
  "ui_plugin_manager",
@@ -20323,6 +20325,7 @@ dependencies = [
  "anyhow",
  "asset_import",
  "chrono",
+ "dirs 6.0.0",
  "editor_task_queue",
  "engine_fs",
  "engine_state",
@@ -20336,6 +20339,7 @@ dependencies = [
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_settings",
  "rust-i18n",
  "schemars",
  "serde",
@@ -20349,6 +20353,7 @@ dependencies = [
  "ui_common",
  "ui_types_common",
  "window_manager",
+ "windows 0.62.2",
 ]
 
 [[package]]

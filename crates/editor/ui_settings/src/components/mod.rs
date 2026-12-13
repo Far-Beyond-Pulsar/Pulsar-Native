@@ -3,6 +3,7 @@
 //! page on the right (a measured `list`, so rows of any height never overlap
 //! and a section jump lands exactly on its heading).
 
+mod background;
 mod content;
 mod fields;
 mod game;
@@ -94,6 +95,11 @@ impl SettingsScreen {
             // The enabled plugins' editor settings, also where no project has
             // been opened.
             engine_state::settings::GlobalSettings::new().sync_plugin_settings();
+            use ui_common::code_background::{entity_for, Target};
+            for target in [Target::Code, Target::Blueprint] {
+                let background = entity_for(target, cx);
+                cx.observe(&background, |_, _, cx| cx.notify()).detach();
+            }
         }
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let search_subscription = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {

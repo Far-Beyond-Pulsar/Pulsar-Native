@@ -7,6 +7,7 @@ pub mod components;
 pub mod configurator;
 mod handlers;
 mod mcp;
+mod picker;
 pub mod preload;
 mod screen;
 pub mod utils;
@@ -20,6 +21,8 @@ pub use utils::{DockFileManagerEvent, FileSelected, FolderNode, PopoutFileManage
 /// key context so they only fire while the file browser is focused (and don't
 /// shadow global copy/paste elsewhere). Call once during app init.
 pub fn init(cx: &mut gpui::App) {
+    ui_common::file_picker::install(picker::open, cx);
+    picker::install_path_prompt(cx);
     use crate::utils::actions::{Copy, Cut, Paste, SelectAll};
     const CTX: Option<&str> = Some("FileManagerDrawer");
     cx.bind_keys([

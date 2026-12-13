@@ -99,6 +99,11 @@ pub fn init(cx: &mut gpui::App) {
 
     // File-browser shortcuts (Ctrl/Cmd + C/X/V/A), scoped to the file manager focus.
     ui_file_manager::init(cx);
+    graphy_gpui::background::install(
+        |cx| ui_common::code_background::image_for(ui_common::code_background::Target::Blueprint, cx),
+        cx,
+    );
+    ui_common::code_background::entity_for(ui_common::code_background::Target::Blueprint, cx);
 
     // Parameterised windows (non-`()` Params) are not auto-registered by the
     // `#[register_window]` macro — register their name-openers so
