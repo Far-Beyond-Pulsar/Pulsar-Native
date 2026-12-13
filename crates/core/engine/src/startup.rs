@@ -152,7 +152,7 @@ pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
 /// Apply the editor's appearance settings (theme and color-blind mode, font
 /// size, corner radius, scrollbars) to the global theme.
 fn apply_appearance_settings(cx: &mut gpui::App) {
-    ui_common::appearance::apply(cx);
+    ui_common::appearance::init(cx);
 }
 
 /// Open the project the process was launched for: the one from a `pulsar://`

@@ -2,10 +2,8 @@ use agent_chat_core::{ChatMessage, ProviderCrate, ProviderEntry, ProviderRegistr
 use agent_chat_tools::ToolRegistry;
 use gpui::*;
 use std::{
-    cell::RefCell,
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    rc::Rc,
     sync::{Arc, RwLock},
 };
 use ui::{
@@ -18,37 +16,26 @@ use ui::{
 
 use super::types::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SubagentCompletionMode {
-    Auto,
-    Manual,
-}
-
 pub struct AgentChatPanel {
     pub(crate) dock_area: Entity<DockArea>,
     pub(crate) center_tabs: Entity<TabPanel>,
     pub(crate) parent_window_handle: AnyWindowHandle,
     pub(crate) focus_handle: FocusHandle,
+    pub(super) suggestion_focus: FocusHandle,
     pub(crate) messages_scroll_handle: VirtualListScrollHandle,
     pub(crate) messages_scroll_state: ScrollbarState,
     pub(crate) prompt_input: Entity<InputState>,
-    pub(crate) custom_provider_input: Entity<InputState>,
     pub(super) chat_history_entries: Vec<ChatHistoryEntry>,
     pub(crate) chat_history_list: Entity<SearchableList<ChatHistoryEntry>>,
-    pub(crate) provider_list: Entity<SearchableList<ProviderDefinition>>,
-    pub(crate) model_list: Entity<SearchableList<ModelDefinition>>,
     pub(crate) provider_catalog: Vec<ProviderDefinition>,
+    pub(super) provider_generation: u64,
     /// Saved connections made from provider templates.
     pub(crate) provider_instances: Vec<agent_chat_core::ProviderInstanceConfig>,
     pub(crate) provider_registry: ProviderRegistry,
     pub(crate) provider_states: HashMap<String, ProviderState>,
-    pub(crate) provider_states_shared: Rc<RefCell<HashMap<String, ProviderState>>>,
+    pub(super) model_discovery: HashMap<String, super::provider_selection::ModelDiscovery>,
     pub(crate) provider_entries: HashMap<String, ProviderEntry>,
     pub(crate) crate_instances: Vec<Box<dyn ProviderCrate>>,
-    pub(crate) configuring_provider: Option<String>,
-    pub(crate) configuring_field_index: usize,
-    pub(crate) config_values: HashMap<String, String>,
-    pub(crate) config_error: Option<String>,
     pub(crate) tool_registry: ToolRegistry,
     pub(crate) plugin_bridge: Option<Arc<RwLock<plugin_manager::PluginToolBridge>>>,
     pub(crate) current_chat_id: String,
@@ -68,9 +55,21 @@ pub struct AgentChatPanel {
     pub(crate) pending_subagent_events: VecDeque<serde_json::Value>,
     pub(crate) is_processing_subagent_event: bool,
     pub(crate) processing_subagent_id: Option<String>,
-    pub(crate) subagent_completion_mode: SubagentCompletionMode,
+
     pub(crate) auto_scroll: bool,
     pub(crate) chat_viewport_height: Pixels,
+    pub(super) panel_width: Pixels,
+    pub(super) history_open: Option<bool>,
+    pub(super) avatar_url: Option<String>,
+    pub(super) avatar_image: Option<Arc<RenderImage>>,
+    pub(super) next_steps: super::next_steps::NextSteps,
+    pub(super) reply_info: HashMap<usize, ReplyInfo>,
+    pub(super) reply_started: Option<std::time::Instant>,
+    pub(super) avatar_watch: Option<Task<()>>,
+    pub(super) copied_message: Option<(String, usize)>,
+    pub(super) show_system_prompt: bool,
+    pub(super) chat_being_opened: Option<String>,
+    pub(super) drafts: HashMap<String, String>,
     pub(crate) _subscriptions: Vec<Subscription>,
 }
 

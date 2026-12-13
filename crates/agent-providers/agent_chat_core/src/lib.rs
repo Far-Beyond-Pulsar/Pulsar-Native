@@ -56,6 +56,12 @@ pub struct ProviderEntry {
 
 pub trait ProviderCrate: Send + Sync {
     fn entries(&self) -> Vec<ProviderEntry>;
+
+    /// Optional square SVG artwork packaged by the plugin for this provider or template.
+    fn logo_svg(&self, _id: &str) -> Option<&'static [u8]> {
+        None
+    }
+
     fn create(&self, id: &str, config: ProviderConfig) -> anyhow::Result<Box<dyn ChatProvider>>;
 }
 

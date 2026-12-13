@@ -1,14 +1,55 @@
 //! The code editor's settings. The code editor plugin receives them in the
 //! editor settings snapshot the host hands every editor it creates
 //! (`plugin_editor_api::EditorSettingsSnapshot`). The background settings
-//! apply live through the shared editor appearance state.
+//! and typography apply live through shared editor appearance state.
 
 use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "code_editor";
+pub const FONT_FAMILY: &str = "font_family";
+pub const FONT_SIZE: &str = "font_size";
+pub const EXTRA_LINE_SPACING: &str = "extra_line_spacing";
+pub const DEFAULT_FONT_FAMILY: &str = "JetBrains Mono";
+pub const DEFAULT_FONT_SIZE: i64 = 14;
+pub const DEFAULT_EXTRA_LINE_SPACING: i64 = 6;
+
 pub fn register(cfg: &'static ConfigManager) {
+    use super::appearance::number;
     let schema = NamespaceSchema::new("Code Editor", "Source editor display and background")
+        .setting(
+            FONT_FAMILY,
+            SchemaEntry::new("Font for code and diff panes. Monospaced fonts align with the editor’s fixed-width columns.", "")
+                .label("Code Font Family")
+                .page("Typography")
+                .field_type(FieldType::TextInput {
+                    placeholder: None,
+                    multiline: false,
+                })
+                .validator(Validator::string_max_length(256)),
+        )
+        .setting(
+            FONT_SIZE,
+            number(
+                "Code Font Size",
+                "Source text size in pixels",
+                "Typography",
+                DEFAULT_FONT_SIZE,
+                8,
+                40,
+            ),
+        )
+        .setting(
+            EXTRA_LINE_SPACING,
+            number(
+                "Extra Line Spacing",
+                "Additional vertical space per line in pixels",
+                "Typography",
+                DEFAULT_EXTRA_LINE_SPACING,
+                0,
+                24,
+            ),
+        )
         .setting(
             "tab_width",
             SchemaEntry::new(

@@ -89,6 +89,7 @@ pub fn init(cx: &mut gpui::App) {
         gpui::KeyBinding::new::<ToggleFileManager>("ctrl-space", ToggleFileManager {}, None),
         gpui::KeyBinding::new::<GoBack>("alt-left", GoBack {}, None),
         gpui::KeyBinding::new::<GoForward>("alt-right", GoForward {}, None),
+        gpui::KeyBinding::new("ctrl-,", Preferences, None),
         gpui::KeyBinding::new::<ShowShortcuts>("ctrl-k ctrl-s", ShowShortcuts {}, None),
     ]);
 
@@ -109,6 +110,7 @@ pub fn init(cx: &mut gpui::App) {
     // `#[register_window]` macro — register their name-openers so
     // `WindowRegistry::open("…")` keeps working for menus and embedders.
     ui_settings::ProjectSettingsWindow::init(cx);
+    ui_settings::register_ai_connections(app::agent_chat_panel::build_ai_connections, cx);
     // The level kinds plugins bring are levels for the default-level picker too.
     ui_settings::set_level_extensions(|| {
         ui_level_editor::extend::level_kinds()

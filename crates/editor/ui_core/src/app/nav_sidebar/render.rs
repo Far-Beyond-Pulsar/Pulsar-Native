@@ -26,7 +26,7 @@ use super::{pinned_open, NavSidebar};
 /// Width of the collapsed icon rail.
 pub(crate) const RAIL_WIDTH: f32 = 48.;
 /// Width of the activity bar on the sidebar's far left, VS Code style.
-pub(crate) const ACTIVITY_WIDTH: f32 = 40.;
+pub(crate) const ACTIVITY_WIDTH: f32 = 48.;
 
 struct HorizontalTabPreviewTooltip {
     sidebar: Entity<NavSidebar>,
@@ -265,20 +265,16 @@ impl NavSidebar {
         let button = |id: &'static str, icon: IconName, tooltip: &'static str, active: bool| {
             let mut btn = Button::new(id)
                 .ghost()
-                // VS Code renders its activity icons larger; ~1.5x here reads
-                // better without widening the bar (the tighter padding keeps
-                // icon + padding inside ACTIVITY_WIDTH).
+                // Button applies its own icon size. Large gives a 24 px icon
+                // and a 44 px hit target inside the activity bar.
+                .large()
                 .icon(
-                    Icon::new(icon)
-                        .size(px(27.))
-                        .text_color(if active {
-                            theme.primary
-                        } else {
-                            theme.muted_foreground
-                        }),
+                    Icon::new(icon).text_color(if active {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    }),
                 )
-                .px_1()
-                .py_1()
                 .rounded(px(4.))
                 .tooltip(tooltip);
             if active {

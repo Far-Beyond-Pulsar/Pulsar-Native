@@ -226,7 +226,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 .trim()
                 .to_string()
         } else {
-            "New Chat".to_string()
+            "New conversation".to_string()
         }
     }
 
@@ -360,6 +360,8 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 })
                 .collect(),
             display_items: persisted_display_items,
+            next_steps: self.next_steps.cards(&self.current_chat_id).to_vec(),
+            reply_info: self.reply_info.clone(),
         };
 
         self.update_chat_history_entry(&payload, cx);
@@ -388,7 +390,9 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         let Some(path) = Self::chat_file_path(chat_id) else {
             return;
         };
+        self.cancel_next_steps(cx);
         let chat_id = chat_id.to_string();
+        self.chat_being_opened = Some(chat_id.clone());
         cx.spawn(async move |this, cx| {
             editor_task_queue::tracked(
                 TaskDescription::new("Open AI chat", "AI chat", TaskDuration::Short),
@@ -397,11 +401,16 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                         .background_executor()
                         .spawn(async move { read_chat_file(&path) })
                         .await;
-                    let Some(chat) = chat else { return };
                     cx.update(|cx| {
                         let _ = this.update(cx, |panel, cx| {
-                            if !panel.is_request_in_flight {
+                            if panel.chat_being_opened.as_deref() != Some(chat_id.as_str()) {
+                                return;
+                            }
+                            panel.chat_being_opened = None;
+                            if let Some(chat) = chat.filter(|_| !panel.is_request_in_flight) {
+                                panel.remember_chat_draft(cx);
                                 panel.apply_loaded_chat(&chat_id, chat, cx);
+                                panel.restore_chat_draft(cx);
                             }
                         });
                     });
@@ -418,6 +427,8 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         // written inside the file.
         self.current_chat_id = chat_id.to_string();
         self.current_chat_created_at = chat.created_at;
+        self.next_steps.restore(chat_id, chat.next_steps);
+        self.reply_info = chat.reply_info;
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
 
@@ -485,8 +496,12 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         if self.is_request_in_flight {
             return;
         }
+        self.cancel_next_steps(cx);
+        self.chat_being_opened = None;
+        self.remember_chat_draft(cx);
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
         self.current_chat_created_at = Self::now_epoch_secs();
+        self.reply_info.clear();
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
         let system_msg = Self::default_system_message(&self.tool_registry);
@@ -496,9 +511,34 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
             is_outdated: false,
         }];
         self.messages = vec![system_msg];
+        self.restore_chat_draft(cx);
         self.save_current_chat(cx);
         self.scroll_messages_to_bottom();
         cx.notify();
+    }
+
+    pub(super) fn remember_chat_draft(&mut self, cx: &App) {
+        let text = self.prompt_input.read(cx).text().to_string();
+        if text.is_empty() {
+            self.drafts.remove(&self.current_chat_id);
+        } else {
+            self.drafts.insert(self.current_chat_id.clone(), text);
+        }
+    }
+
+    pub(super) fn restore_chat_draft(&self, cx: &mut App) {
+        let value = self
+            .drafts
+            .get(&self.current_chat_id)
+            .cloned()
+            .unwrap_or_default();
+        let input = self.prompt_input.clone();
+        let window = self.parent_window_handle;
+        cx.defer(move |cx| {
+            let _ = cx.update_window(window, |_, window, cx| {
+                input.update(cx, |input, cx| input.set_value(&value, window, cx));
+            });
+        });
     }
 
     pub(super) fn bootstrap_chat_storage(&mut self, cx: &mut Context<Self>) {

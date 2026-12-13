@@ -3,6 +3,7 @@
 //! viewport.
 
 pub mod advanced;
+pub mod ai;
 pub mod appearance;
 pub mod build_notifications;
 pub mod code_editor;
@@ -24,6 +25,7 @@ use pulsar_config::ConfigManager;
 pub const NS: &str = "editor";
 
 pub fn register_all(cfg: &'static ConfigManager) {
+    ai::register(cfg);
     source_control::register(cfg);
     appearance::register(cfg);
     build_notifications::register(cfg);

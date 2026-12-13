@@ -11,9 +11,11 @@ impl AgentChatPanel {
             return;
         }
 
+        self.cancel_next_steps(cx);
         self.pending_rollback_confirm_ix = None;
         self.display_items.truncate(display_ix + 1);
         self.messages.truncate(message_index + 1);
+        self.reply_info.retain(|index, _| *index <= message_index);
         if self.messages.is_empty() {
             self.messages
                 .push(Self::default_system_message(&self.tool_registry));
@@ -37,6 +39,9 @@ impl AgentChatPanel {
             return;
         }
 
+        self.cancel_next_steps(cx);
+        self.chat_being_opened = None;
+        self.remember_chat_draft(cx);
         self.pending_rollback_confirm_ix = None;
         self.display_items.truncate(display_ix + 1);
         let mut forked_messages = self.messages[..=message_index].to_vec();
@@ -47,6 +52,8 @@ impl AgentChatPanel {
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
         self.current_chat_created_at = Self::now_epoch_secs();
         self.messages = forked_messages;
+        self.restore_chat_draft(cx);
+        self.reply_info.retain(|index, _| *index <= message_index);
         self.streaming_message_ix = None;
         self.streaming_display_item_ix = None;
         self.display_item_heights.clear();

@@ -1,13 +1,11 @@
 use crate::custom_providers;
 use agent_chat_core::{ChatMessage, ChatRole, ProviderConfig, ProviderCrate};
 use gpui::*;
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 use ui::{
     dock::{DockArea, TabPanel},
-    dropdown::{
-        SearchableList, SearchableListEvent, SearchableListItemAction, SearchableListItemState,
-    },
-    input::InputState,
+    dropdown::{SearchableList, SearchableListEvent},
+    input::{InputEvent, InputState},
     scroll::ScrollbarState,
     VirtualListScrollHandle,
 };
@@ -29,8 +27,6 @@ impl AgentChatPanel {
         let crate_instances: Vec<Box<dyn ProviderCrate>> = agent_chat_core::provider_crates();
 
         let mut provider_states: HashMap<String, ProviderState> = HashMap::new();
-        let provider_states_shared: Rc<RefCell<HashMap<String, ProviderState>>> =
-            Rc::new(RefCell::new(HashMap::new()));
         let mut provider_entries: HashMap<String, agent_chat_core::ProviderEntry> = HashMap::new();
         let disabled_providers = ["aws_bedrock", "vertex_ai"];
 
@@ -42,9 +38,6 @@ impl AgentChatPanel {
                 if entry.template {
                     let id = entry.id.to_string();
                     provider_states.insert(id.clone(), ProviderState::Template);
-                    provider_states_shared
-                        .borrow_mut()
-                        .insert(id.clone(), ProviderState::Template);
                     provider_entries.insert(id, entry);
                     continue;
                 }
@@ -52,22 +45,20 @@ impl AgentChatPanel {
                 let config = ProviderConfig {
                     values: std::collections::HashMap::new(),
                 };
+                let mut state = if disabled_providers.contains(&entry.id) {
+                    ProviderState::Disabled
+                } else if needs_config {
+                    ProviderState::Unconfigured
+                } else {
+                    ProviderState::Ready
+                };
                 if let Ok(provider) = crate_impl.create(entry.id, config) {
-                    let state = if disabled_providers.contains(&entry.id) {
-                        ProviderState::Disabled
-                    } else if needs_config {
-                        ProviderState::Unconfigured
-                    } else {
-                        ProviderState::Ready
-                    };
-                    let id = entry.id.to_string();
-                    provider_entries.insert(id.clone(), entry);
-                    provider_states.insert(id.clone(), state.clone());
-                    provider_states_shared
-                        .borrow_mut()
-                        .insert(id.clone(), state.clone());
                     provider_registry.register(Arc::from(provider));
+                } else if state == ProviderState::Ready {
+                    state = ProviderState::Disabled;
                 }
+                provider_states.insert(entry.id.to_owned(), state);
+                provider_entries.insert(entry.id.to_owned(), entry);
             }
         }
 
@@ -81,30 +72,36 @@ impl AgentChatPanel {
                     instance.name,
                     instance.template_id
                 );
+                provider_states.insert(instance.id.clone(), ProviderState::Disabled);
+                provider_entries.insert(instance.id.clone(), agent_chat_core::ProviderEntry {
+                    id: Self::static_str(instance.id.clone()),
+                    display_name: Self::static_str(instance.name.clone()),
+                    kind: agent_chat_core::ProviderKind::Local,
+                    default_endpoint: None,
+                    config_fields: Vec::new(),
+                    template: false,
+                });
                 continue;
             };
+            provider_entries.insert(instance.id.clone(), Self::instance_entry(&template, instance));
             match Self::instantiate_provider(&crate_instances, instance) {
                 Ok(provider) => {
                     provider_registry.register(Arc::from(provider));
                     provider_states.insert(instance.id.clone(), ProviderState::Ready);
-                    provider_states_shared
-                        .borrow_mut()
-                        .insert(instance.id.clone(), ProviderState::Ready);
-                    provider_entries.insert(
-                        instance.id.clone(),
-                        Self::instance_entry(&template, instance),
-                    );
                 }
-                Err(e) => tracing::warn!("Saved provider '{}' failed to load: {e}", instance.name),
+                Err(e) => {
+                    provider_states.insert(instance.id.clone(), ProviderState::Unconfigured);
+                    tracing::warn!("Saved provider '{}' failed to load: {e}", instance.name);
+                }
             }
         }
 
         let provider_catalog = Self::build_provider_catalog(
-            &provider_registry,
             &provider_entries,
             &provider_states,
             &provider_instances,
             &HashMap::new(),
+            &crate_instances,
         );
 
         let plugin_bridge = plugin_manager::global().map(|manager_lock| {
@@ -113,10 +110,12 @@ impl AgentChatPanel {
             ))
         });
 
-        let prompt_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Ask the engine assistant..."));
-        let custom_provider_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Enter provider field value..."));
+        let prompt_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .multi_line()
+                .rows(2)
+                .placeholder("Ask the agent…")
+        });
 
         let chat_history_list = cx.new(|cx| {
             SearchableList::new(window, cx, Vec::<ChatHistoryEntry>::new(), |chat| {
@@ -127,95 +126,12 @@ impl AgentChatPanel {
             .with_max_height(px(200.0))
         });
 
-        let states_shared = provider_states_shared.clone();
-        let provider_list = cx.new(|cx| {
-            SearchableList::new(
-                window,
-                cx,
-                provider_catalog.clone(),
-                |p: &ProviderDefinition| format!("{} ({})", p.label, p.id),
-            )
-            .with_empty_text("No providers found")
-            .with_max_width(px(220.0))
-            .with_max_height(px(320.0))
-            .with_icon_getter(|p: &ProviderDefinition| match p.kind {
-                ProviderKind::Cloud => ui::IconName::Cloud,
-                ProviderKind::Local => ui::IconName::Server,
-            })
-            .with_item_state(move |p: &ProviderDefinition| {
-                let map = states_shared.borrow();
-                match map.get(p.id) {
-                    Some(ProviderState::Ready | ProviderState::Template) => {
-                        SearchableListItemState::Enabled
-                    }
-                    Some(ProviderState::Unconfigured) => SearchableListItemState::Locked,
-                    Some(ProviderState::Disabled) | None => SearchableListItemState::Disabled,
-                }
-            })
-            .with_item_actions(|p: &ProviderDefinition| {
-                if p.deletable {
-                    vec![SearchableListItemAction {
-                        id: "delete".into(),
-                        icon: Some(ui::IconName::Trash),
-                        label: Some("Delete connection".into()),
-                        destructive: true,
-                    }]
-                } else {
-                    vec![]
-                }
-            })
-        });
-
-        let initial_models = provider_catalog
-            .first()
-            .map(|provider| provider.models.as_ref().clone())
-            .unwrap_or_default();
-        let model_list = cx.new(|cx| {
-            SearchableList::new(window, cx, initial_models.clone(), |m: &ModelDefinition| {
-                format!("{} ({})", m.label, m.id)
-            })
-            .with_empty_text("No models found")
-            .with_max_width(px(220.0))
-            .with_max_height(px(360.0))
-            .with_icon_getter(|_| ui::IconName::Cpu)
-        });
-
         let subscriptions = vec![
-            cx.subscribe(
-                &provider_list,
-                move |this, _, event: &SearchableListEvent<ProviderDefinition>, cx| match event {
-                    SearchableListEvent::Select(selected_provider) => {
-                        if let Some(index) = this
-                            .provider_catalog
-                            .iter()
-                            .position(|provider| provider.id == selected_provider.id)
-                        {
-                            this.set_provider(index, cx);
-                        }
-                    }
-                    SearchableListEvent::Action { item, action_id } => {
-                        if action_id.as_ref() == "delete" {
-                            this.delete_custom_provider(item.id, cx);
-                        }
-                    }
-                },
-            ),
-            cx.subscribe(
-                &model_list,
-                move |this, _, event: &SearchableListEvent<ModelDefinition>, cx| {
-                    if let SearchableListEvent::Select(selected_model) = event {
-                        if let Some(provider) = this.active_provider() {
-                            if let Some(index) = provider
-                                .models
-                                .iter()
-                                .position(|model| model.id == selected_model.id)
-                            {
-                                this.set_model(index, cx);
-                            }
-                        }
-                    }
-                },
-            ),
+            cx.subscribe(&prompt_input, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change | InputEvent::Focus | InputEvent::Blur) {
+                    cx.notify();
+                }
+            }),
             cx.subscribe(
                 &chat_history_list,
                 move |this, _, event: &SearchableListEvent<ChatHistoryEntry>, cx| {
@@ -231,25 +147,21 @@ impl AgentChatPanel {
             center_tabs,
             parent_window_handle: window.window_handle(),
             focus_handle: cx.focus_handle(),
+            suggestion_focus: cx.focus_handle(),
             messages_scroll_handle: VirtualListScrollHandle::new(),
             messages_scroll_state: ScrollbarState::default(),
             prompt_input,
-            custom_provider_input,
+
             chat_history_entries: Vec::new(),
             chat_history_list,
-            provider_list,
-            model_list,
             provider_catalog,
+            provider_generation: pulsar_plugins::generation(),
             provider_instances,
             provider_registry,
             provider_states,
-            provider_states_shared,
+            model_discovery: HashMap::new(),
             provider_entries,
             crate_instances,
-            configuring_provider: None,
-            configuring_field_index: 0,
-            config_values: HashMap::new(),
-            config_error: None,
             tool_registry: agent_chat_tools::build_default_registry(),
             plugin_bridge,
             current_chat_id: String::new(),
@@ -274,13 +186,31 @@ impl AgentChatPanel {
             pending_subagent_events: std::collections::VecDeque::new(),
             is_processing_subagent_event: false,
             processing_subagent_id: None,
-            subagent_completion_mode: super::panel::SubagentCompletionMode::Auto,
+
             auto_scroll: true,
             chat_viewport_height: px(0.0),
+            panel_width: px(0.0),
+            history_open: None,
+            avatar_url: None,
+            avatar_image: None,
+            next_steps: Default::default(),
+            reply_info: HashMap::new(),
+            reply_started: None,
+            avatar_watch: None,
+            copied_message: None,
+            show_system_prompt: false,
+            chat_being_opened: None,
+            drafts: HashMap::new(),
             _subscriptions: subscriptions,
         };
 
         this.bootstrap_chat_storage(cx);
+        if let Some(existing) = super::configuration::active_panel(cx) {
+            this.inherit_provider_catalog(existing.read(cx));
+        }
+        super::configuration::register_panel(cx.entity(), cx);
+        this.apply_saved_model(cx);
+        this.watch_chat_avatar(cx);
         this.sync_editor_llm();
         let initial_ix = this.active_provider_ix;
         this.fetch_models_in_background(initial_ix, cx);

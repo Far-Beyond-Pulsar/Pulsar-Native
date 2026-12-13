@@ -376,17 +376,45 @@ impl AgentChatPanel {
                 }
             }
         }
+        if let Some(started) = self.reply_started.take() {
+            if let Some(info) = self.reply_info.get_mut(&message_ix) {
+                info.elapsed_ms = Some(started.elapsed().as_millis() as u64);
+            }
+        }
         self.finish_turn(cx);
+        if self
+            .messages
+            .get(message_ix)
+            .is_some_and(|message| !message.content.trim().is_empty())
+        {
+            if super::settings::auto_next_steps() { self.request_next_steps(cx); }
+        }
     }
 
     /// The request failed: show the error in the bubble and the message.
     fn apply_failed(&mut self, err: &str, message_ix: usize, cx: &mut Context<Self>) {
+        self.reply_started = None;
         self.is_request_in_flight = false;
         self.streaming_message_ix = None;
         self.cancel_tx = None;
         self.complete_active_subagent_processing(false);
         self.is_processing_subagent_event = false;
         self.processing_subagent_id = None;
+        if err == "Request cancelled." {
+            if let Some(info) = self.reply_info.get_mut(&message_ix) {
+                info.status = Some("Stopped".into());
+            }
+            if let Some(index) = self.streaming_display_item_ix.take() {
+                if let Some(DisplayItem::AssistantMessage { is_streaming, .. }) =
+                    self.display_items.get_mut(index)
+                {
+                    *is_streaming = false;
+                    self.display_item_heights.remove(&index);
+                }
+            }
+            self.finish_turn(cx);
+            return;
+        }
         tracing::error!("[agent_chat] error: {err}");
         let error_text = format!("Request failed: {err}");
         if let Some(dix) = self.streaming_display_item_ix.take() {
@@ -426,7 +454,7 @@ impl AgentChatPanel {
     /// completion is automatic, and scroll to the end.
     fn finish_turn(&mut self, cx: &mut Context<Self>) {
         self.save_current_chat(cx);
-        if self.subagent_completion_mode == SubagentCompletionMode::Auto {
+        if !self.pending_subagent_events.is_empty() && super::settings::auto_subagent_queue() {
             self.maybe_start_next_subagent_processing(cx);
         }
         self.scroll_messages_to_bottom();

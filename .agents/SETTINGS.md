@@ -85,10 +85,17 @@ key), never per row index. A changed setting shows a dot and a reset button. Set
 `TAG_REQUIRES_RESTART` say so. Save writes the window's files (the editor's, or the project's
 and its plugin overrides).
 
-Appearance (`editor.appearance`: theme, color-blind mode, font size, corner radius,
-scrollbars) applies at once: `ui_common::appearance::apply` runs at startup and after any change
-in the window. The title bars' light/dark toggles persist the theme through
-`ui_common::appearance::set_theme_mode`.
+**Appearance** (`editor.appearance`) applies live through
+`ui_common::appearance`. Light and dark mode each keep a theme choice from the
+shared theme library. Typography lists the families available to GPUI on the
+current platform. Appearance also controls window materials, reduced motion,
+hover tooltips, dock tabs, and main-window chrome. The pop-out light/dark
+shortcuts use the same theme preferences. Open Editor Settings with `Ctrl+,`.
+
+**Code Editor → Typography** uses the same font catalogue and applies its own
+font family, size, and extra line spacing to open source and diff panes via the
+shared `CodeFont` app global. The source renderer uses fixed-width columns,
+so monospaced fonts give the most consistent caret and selection alignment.
 
 **Code Editor → Background** uses the EngineFS picker for a machine-local
 image. Blur and transparency apply to open source and diff panes when the

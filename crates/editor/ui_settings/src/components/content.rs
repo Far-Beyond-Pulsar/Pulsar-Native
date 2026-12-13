@@ -65,7 +65,7 @@ impl SettingsScreen {
             return div().into_any_element();
         };
         let body = match row {
-            ContentRow::PageHeader => self.render_page_header(cx),
+            ContentRow::PageHeader => self.render_page_header(window, cx),
             ContentRow::SectionHeader(section) => self.render_section_header(section, cx),
             ContentRow::Setting(section, setting) => {
                 self.render_setting(section, setting, window, cx)
@@ -79,7 +79,13 @@ impl SettingsScreen {
             .into_any_element()
     }
 
-    fn render_page_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_page_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let ai_page = self.current_page().is_some_and(|(_, page)| page.id == "editor:ai");
+        if ai_page && self.ai_connections.is_none() {
+            if let Some(factory) = cx.try_global::<crate::AiConnectionsFactory>().copied() {
+                self.ai_connections = Some((factory.0)(window, cx));
+            }
+        }
         let theme = cx.theme();
         let Some((_, page)) = self.current_page() else {
             return div().into_any_element();
@@ -101,6 +107,9 @@ impl SettingsScreen {
                         .text_color(theme.muted_foreground)
                         .child(description),
                 )
+            })
+            .when(ai_page, |this| {
+                this.child(div().pt_4().children(self.ai_connections.clone()))
             })
             .into_any_element()
     }
@@ -148,12 +157,16 @@ impl SettingsScreen {
             .unwrap_or_else(|| info.key.clone())
             .into();
         let changed = crate::handlers::is_changed(self, &id);
+        let prompt_editor = id.namespace == pulsar_settings::editor::NS
+            && id.owner == pulsar_settings::editor::ai::OWNER
+            && id.key == pulsar_settings::editor::ai::SYSTEM_PROMPT;
         let field = self.render_field(&info, window, cx);
 
         h_flex()
             .w_full()
             .py_3()
             .gap_6()
+            .when(prompt_editor, |el| el.flex_col().gap_2())
             .items_start()
             .justify_between()
             .border_b_1()
@@ -191,6 +204,7 @@ impl SettingsScreen {
             )
             .child(
                 h_flex()
+                    .when(prompt_editor, |el| el.w_full())
                     .flex_shrink_0()
                     .gap_1()
                     .items_center()
