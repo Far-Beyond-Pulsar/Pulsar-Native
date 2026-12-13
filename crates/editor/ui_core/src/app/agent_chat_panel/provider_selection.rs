@@ -40,6 +40,7 @@ impl AgentChatPanel {
         let (tx, rx) = smol::channel::bounded(1);
         self.model_discovery
             .insert(id.to_owned(), ModelDiscovery::Loading);
+        let requested_provider = provider.clone();
         editor_task_queue::global().submit(
             TaskDescription::new("Discover AI models", "AI chat", TaskDuration::Short),
             move |_| {
@@ -56,6 +57,13 @@ impl AgentChatPanel {
                 .unwrap_or_else(|_| Err("Model discovery was interrupted.".into()));
             let _ = cx.update(|cx| {
                 panel.update(cx, |panel, cx| {
+                    if !panel
+                        .provider_registry
+                        .get(id)
+                        .is_some_and(|current| Arc::ptr_eq(current, &requested_provider))
+                    {
+                        return;
+                    }
                     let Some(index) = panel
                         .provider_catalog
                         .iter()

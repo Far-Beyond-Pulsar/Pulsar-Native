@@ -9,7 +9,7 @@
 
 use super::request_prep::{PreparedRequest, RequestInputs};
 use super::stream_event::StreamEvent;
-use super::stream_worker::{run_agent_loop, send_finished_once, WorkerContext};
+use super::stream_worker::{WorkerContext, run_agent_loop, send_finished_once};
 use super::*;
 use agent_chat_core::{ChatMessage, ChatRole};
 use editor_task_queue::{TaskDescription, TaskDuration};
@@ -173,7 +173,8 @@ impl AgentChatPanel {
     }
 
     pub(super) fn send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
+        self.apply_saved_model(cx);
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
             return;
         }
 
@@ -453,7 +454,8 @@ impl AgentChatPanel {
     /// Remove the last assistant response and re-run the provider using the same
     /// message history (which ends with the last user message after truncation).
     pub(super) fn regenerate_response(&mut self, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
+        self.apply_saved_model(cx);
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
             return;
         }
         let provider_id = self.active_provider().map(|p| p.id).unwrap_or("unknown");

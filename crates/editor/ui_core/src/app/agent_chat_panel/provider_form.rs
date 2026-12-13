@@ -16,20 +16,28 @@ impl ProviderForm {
             .provider_instances
             .iter()
             .find(|instance| instance.id == id);
+        let mut error = None;
+        let values = match instance {
+            Some(instance) => panel.saved_instance_values(instance),
+            None if panel.provider_states.get(id) == Some(&ProviderState::Template) => {
+                Ok(HashMap::new())
+            }
+            None => crate::custom_providers::load_credentials(id),
+        }
+        .unwrap_or_else(|failure| {
+            error = Some(failure.to_string());
+            HashMap::new()
+        });
         let fields = panel
             .config_fields_for(id)
             .into_iter()
             .map(|field| {
-                let value = instance
-                    .and_then(|saved| {
-                        if field.key == super::custom_provider_wizard::CONNECTION_NAME_KEY {
-                            Some(&saved.name)
-                        } else {
-                            saved.values.get(field.key)
-                        }
-                    })
-                    .cloned()
-                    .unwrap_or_default();
+                let value = if field.key == super::custom_provider_wizard::CONNECTION_NAME_KEY {
+                    instance.map(|saved| saved.name.clone())
+                } else {
+                    values.get(field.key).cloned()
+                }
+                .unwrap_or_default();
                 let input = cx.new(|cx| {
                     InputState::new(window, cx)
                         .masked(field.sensitive)
@@ -43,7 +51,7 @@ impl ProviderForm {
             id: id.to_owned(),
             busy: false,
             fields,
-            error: None,
+            error,
         }
     }
 }

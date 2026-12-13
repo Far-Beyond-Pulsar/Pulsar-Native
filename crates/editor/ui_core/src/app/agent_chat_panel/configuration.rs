@@ -559,6 +559,12 @@ impl AgentChatPanel {
         for (_, provider) in source.provider_registry.all() {
             registry.register(provider.clone());
         }
+        self.model_discovery.retain(|id, _| {
+            self.provider_registry
+                .get(id)
+                .zip(registry.get(id))
+                .is_some_and(|(previous, current)| Arc::ptr_eq(previous, current))
+        });
         self.provider_registry = registry;
         self.provider_entries = source.provider_entries.clone();
         self.provider_states = source.provider_states.clone();

@@ -26,6 +26,7 @@ const CONNECTION_NAME_FIELD: ConfigField = ConfigField {
 pub(super) struct PreparedConnection {
     pub(super) provider: Arc<dyn ChatProvider>,
     instance: Option<ProviderInstanceConfig>,
+    built_in_config: Option<HashMap<String, String>>,
 }
 
 #[cfg(test)]
@@ -74,12 +75,16 @@ mod tests {
         let catalog =
             AgentChatPanel::build_provider_catalog(&entries, &states, &saved, &HashMap::new(), &[]);
         assert_eq!(catalog.len(), 4);
-        assert!(catalog
-            .iter()
-            .any(|provider| provider.id == "test_cloud" && !provider.deletable));
-        assert!(catalog
-            .iter()
-            .any(|provider| provider.id == "lm_studio" && !provider.deletable));
+        assert!(
+            catalog
+                .iter()
+                .any(|provider| provider.id == "test_cloud" && !provider.deletable)
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|provider| provider.id == "lm_studio" && !provider.deletable)
+        );
         for instance in saved {
             assert!(catalog.iter().any(|provider| provider.id == instance.id
                 && provider.label == instance.name
@@ -117,8 +122,93 @@ impl AgentChatPanel {
             .ok_or_else(|| {
                 anyhow::anyhow!("unknown provider template '{}'", instance.template_id)
             })?;
-        let inner = provider_crate.create(&instance.template_id, instance.provider_config())?;
+        let inner = provider_crate.create(
+            &instance.template_id,
+            ProviderConfig {
+                values: instance.values.clone(),
+            },
+        )?;
         Ok(Box::new(ProviderInstance::new(instance, inner)))
+    }
+
+    pub(super) fn saved_instance_values(
+        &self,
+        instance: &ProviderInstanceConfig,
+    ) -> anyhow::Result<HashMap<String, String>> {
+        Self::read_instance_values(&self.provider_entries, instance)
+    }
+
+    pub(super) fn read_instance_values(
+        entries: &HashMap<String, ProviderEntry>,
+        instance: &ProviderInstanceConfig,
+    ) -> anyhow::Result<HashMap<String, String>> {
+        if entries
+            .get(&instance.template_id)
+            .is_some_and(|entry| entry.config_fields.iter().any(|field| field.sensitive))
+        {
+            custom_providers::connection_values(instance)
+        } else {
+            Ok(instance.values.clone())
+        }
+    }
+
+    fn separate_credentials(
+        entry: &ProviderEntry,
+        instance: &mut ProviderInstanceConfig,
+    ) -> HashMap<String, String> {
+        entry
+            .config_fields
+            .iter()
+            .filter(|field| field.sensitive)
+            .filter_map(|field| {
+                instance
+                    .values
+                    .remove(field.key)
+                    .map(|value| (field.key.to_owned(), value))
+            })
+            .collect()
+    }
+
+    pub(super) fn migrate_provider_credentials(
+        entries: &HashMap<String, ProviderEntry>,
+        instances: &mut Vec<ProviderInstanceConfig>,
+    ) {
+        let mut migrated = instances.clone();
+        let mut changed = false;
+        for instance in &mut migrated {
+            let Some(entry) = entries.get(&instance.template_id) else {
+                continue;
+            };
+            let mut sanitized = instance.clone();
+            let mut legacy = Self::separate_credentials(entry, &mut sanitized);
+            if legacy.is_empty() {
+                continue;
+            }
+            let result = (|| {
+                legacy.extend(custom_providers::load_credentials(&instance.id)?);
+                custom_providers::store_credentials(&instance.id, &legacy)
+            })();
+            match result {
+                Ok(()) => {
+                    sanitized
+                        .values
+                        .insert(custom_providers::CREDENTIAL_MARKER.into(), "true".into());
+                    *instance = sanitized;
+                    changed = true;
+                }
+                Err(error) => {
+                    tracing::warn!(provider = %instance.id, %error, "Could not migrate AI credentials")
+                }
+            }
+        }
+        if changed {
+            match custom_providers::save_provider_instances(&migrated) {
+                Ok(()) => *instances = migrated,
+                Err(error) => {
+                    tracing::warn!(%error, "Could not remove migrated credentials from AI connection file")
+                }
+            }
+        }
     }
 
     /// The entry a saved connection is configured with: its template's
@@ -179,37 +269,77 @@ impl AgentChatPanel {
                 .iter()
                 .find(|adapter| adapter.entries().iter().any(|entry| entry.id == id))
                 .ok_or_else(|| anyhow::anyhow!("Unknown provider: {id}"))?;
-            adapter.create(id, ProviderConfig { values })?
+            adapter.create(
+                id,
+                ProviderConfig {
+                    values: values.clone(),
+                },
+            )?
         };
         Ok(PreparedConnection {
             provider: Arc::from(provider),
+            built_in_config: instance.is_none().then_some(values),
             instance,
         })
     }
 
-    /// Persist named instances through the existing provider store.
+    /// Persist the verified configuration before publishing it to the editor.
     pub(super) fn commit_connection(
         &mut self,
         ready: PreparedConnection,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<String> {
         let id = ready.provider.id().to_owned();
-        if let Some(instance) = ready.instance {
+        if let Some(mut instance) = ready.instance {
             let template = self
                 .provider_entries
                 .get(&instance.template_id)
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("The provider template is unavailable."))?;
+            let had_credentials = instance
+                .values
+                .remove(custom_providers::CREDENTIAL_MARKER)
+                .is_some()
+                || self.provider_instances.iter().any(|saved| {
+                    saved.id == id
+                        && saved
+                            .values
+                            .contains_key(custom_providers::CREDENTIAL_MARKER)
+                });
+            let credentials = Self::separate_credentials(&template, &mut instance);
+            if !credentials.is_empty() {
+                instance
+                    .values
+                    .insert(custom_providers::CREDENTIAL_MARKER.into(), "true".into());
+            }
+            let previous = if had_credentials || !credentials.is_empty() {
+                let previous = custom_providers::load_credentials(&id)?;
+                if !previous.is_empty() || !credentials.is_empty() {
+                    custom_providers::store_credentials(&id, &credentials)?;
+                }
+                Some(previous)
+            } else {
+                None
+            };
             let mut instances = self.provider_instances.clone();
             if let Some(saved) = instances.iter_mut().find(|saved| saved.id == id) {
                 *saved = instance.clone();
             } else {
                 instances.push(instance.clone());
             }
-            custom_providers::save_provider_instances(&instances)?;
+            if let Err(error) = custom_providers::save_provider_instances(&instances) {
+                if let Some(previous) = previous.filter(|previous| previous != &credentials) {
+                    if let Err(rollback) = custom_providers::store_credentials(&id, &previous) {
+                        tracing::error!(provider = %id, %rollback, "Could not restore AI credentials after a failed save");
+                    }
+                }
+                return Err(error);
+            }
             self.provider_instances = instances;
             self.provider_entries
                 .insert(id.clone(), Self::instance_entry(&template, &instance));
+        } else if let Some(config) = ready.built_in_config.filter(|values| !values.is_empty()) {
+            custom_providers::store_credentials(&id, &config)?;
         }
         self.provider_registry.register(ready.provider);
         self.provider_states
@@ -242,9 +372,20 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         tracing::debug!(provider = %provider_id, "delete_custom_provider: deleting");
+        let uses_store = self.provider_instances.iter().any(|saved| {
+            saved.id == provider_id
+                && saved
+                    .values
+                    .contains_key(custom_providers::CREDENTIAL_MARKER)
+        });
         let mut instances = self.provider_instances.clone();
         instances.retain(|p| p.id != provider_id);
         custom_providers::save_provider_instances(&instances)?;
+        let credential_removal = if uses_store {
+            custom_providers::store_credentials(provider_id, &HashMap::new())
+        } else {
+            Ok(())
+        };
         self.provider_instances = instances;
         self.provider_registry.remove(provider_id);
         self.provider_entries.remove(provider_id);
@@ -259,7 +400,7 @@ impl AgentChatPanel {
                 super::settings::save_model_choice(key, None)?;
             }
         }
-        Ok(())
+        credential_removal
     }
 
     /// The provider list: every registered provider plus one "New …
@@ -276,16 +417,22 @@ impl AgentChatPanel {
             Some(agent_chat_core::ProviderKind::Local) => ProviderKind::Local,
             _ => ProviderKind::Cloud,
         };
-        let logos: HashMap<_, _> = crates.iter()
-            .flat_map(|adapter| adapter.entries().into_iter().filter_map(|entry| {
-                adapter.logo_svg(entry.id).map(|logo| (entry.id, logo))
-            }))
+        let logos: HashMap<_, _> = crates
+            .iter()
+            .flat_map(|adapter| {
+                adapter
+                    .entries()
+                    .into_iter()
+                    .filter_map(|entry| adapter.logo_svg(entry.id).map(|logo| (entry.id, logo)))
+            })
             .collect();
         let mut catalog: Vec<ProviderDefinition> = entries
             .values()
             .map(|entry| ProviderDefinition {
                 logo: {
-                    let id = instances.iter().find(|instance| instance.id == entry.id)
+                    let id = instances
+                        .iter()
+                        .find(|instance| instance.id == entry.id)
                         .map_or(entry.id, |instance| instance.template_id.as_str());
                     super::provider_logo::image(id, logos.get(id).copied())
                 },

@@ -55,10 +55,12 @@ impl AgentChatPanel {
             return;
         };
         let preferred =
-            super::settings::model_choice(pulsar_settings::editor::ai::SUGGESTION_MODEL)
-                .filter(|(id, _)| self.provider_states.get(id) == Some(&ProviderState::Ready));
+            super::settings::model_choice(pulsar_settings::editor::ai::SUGGESTION_MODEL);
         let (provider_id, model) =
             preferred.unwrap_or_else(|| (provider.id.to_string(), model.id.to_string()));
+        if self.provider_states.get(&provider_id) != Some(&ProviderState::Ready) {
+            return;
+        }
         let Some(implementation) = self.provider_registry.get(&provider_id).cloned() else {
             return;
         };

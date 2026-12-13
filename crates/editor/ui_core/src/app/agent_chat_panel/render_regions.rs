@@ -299,6 +299,7 @@ impl AgentChatPanel {
         let queued = self.pending_subagent_events.len();
         let compact = self.panel_width < px(492.);
         let in_flight = self.is_request_in_flight;
+        let model_status = self.saved_chat_model_status();
         let focused = self
             .prompt_input
             .read(cx)
@@ -372,7 +373,7 @@ impl AgentChatPanel {
                                             .primary()
                                             .icon(IconName::Send)
                                             .label("Send")
-                                            .disabled(in_flight || empty)
+                                            .disabled(in_flight || empty || model_status.is_some())
                                             .tooltip("Send message (Enter)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.send_prompt(window, cx)
@@ -391,7 +392,7 @@ impl AgentChatPanel {
                                 } else if in_flight {
                                     "Generating…".into()
                                 } else {
-                                    "Ready".into()
+                                    model_status.unwrap_or("Ready").into()
                                 },
                             ))
                             .child(

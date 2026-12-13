@@ -3,11 +3,11 @@ use agent_chat_core::{ChatMessage, ChatRole, ProviderConfig, ProviderCrate};
 use gpui::*;
 use std::{collections::HashMap, sync::Arc};
 use ui::{
+    VirtualListScrollHandle,
     dock::{DockArea, TabPanel},
     dropdown::{SearchableList, SearchableListEvent},
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
-    VirtualListScrollHandle,
 };
 
 use super::panel::AgentChatPanel;
@@ -41,10 +41,23 @@ impl AgentChatPanel {
                     provider_entries.insert(id, entry);
                     continue;
                 }
-                let needs_config = entry.config_fields.iter().any(|f| f.required);
-                let config = ProviderConfig {
-                    values: std::collections::HashMap::new(),
+                let values = if entry.config_fields.is_empty()
+                    || disabled_providers.contains(&entry.id)
+                {
+                    HashMap::new()
+                } else {
+                    custom_providers::load_credentials(entry.id).unwrap_or_else(|error| {
+                        tracing::warn!(provider = entry.id, %error, "Could not restore AI provider configuration");
+                        HashMap::new()
+                    })
                 };
+                let needs_config = entry.config_fields.iter().any(|f| {
+                    f.required
+                        && values
+                            .get(f.key)
+                            .is_none_or(|value| value.trim().is_empty())
+                });
+                let config = ProviderConfig { values };
                 let mut state = if disabled_providers.contains(&entry.id) {
                     ProviderState::Disabled
                 } else if needs_config {
@@ -64,7 +77,8 @@ impl AgentChatPanel {
 
         // Saved connections (configured templates) from the engine data dir.
         // Validated lazily when selected, like every other Ready provider.
-        let provider_instances = custom_providers::load_provider_instances();
+        let mut provider_instances = custom_providers::load_provider_instances();
+        Self::migrate_provider_credentials(&provider_entries, &mut provider_instances);
         for instance in &provider_instances {
             let Some(template) = provider_entries.get(&instance.template_id).cloned() else {
                 tracing::warn!(
@@ -73,18 +87,40 @@ impl AgentChatPanel {
                     instance.template_id
                 );
                 provider_states.insert(instance.id.clone(), ProviderState::Disabled);
-                provider_entries.insert(instance.id.clone(), agent_chat_core::ProviderEntry {
-                    id: Self::static_str(instance.id.clone()),
-                    display_name: Self::static_str(instance.name.clone()),
-                    kind: agent_chat_core::ProviderKind::Local,
-                    default_endpoint: None,
-                    config_fields: Vec::new(),
-                    template: false,
-                });
+                provider_entries.insert(
+                    instance.id.clone(),
+                    agent_chat_core::ProviderEntry {
+                        id: Self::static_str(instance.id.clone()),
+                        display_name: Self::static_str(instance.name.clone()),
+                        kind: agent_chat_core::ProviderKind::Local,
+                        default_endpoint: None,
+                        config_fields: Vec::new(),
+                        template: false,
+                    },
+                );
                 continue;
             };
-            provider_entries.insert(instance.id.clone(), Self::instance_entry(&template, instance));
-            match Self::instantiate_provider(&crate_instances, instance) {
+            provider_entries.insert(
+                instance.id.clone(),
+                Self::instance_entry(&template, instance),
+            );
+            let restored =
+                Self::read_instance_values(&provider_entries, instance).and_then(|values| {
+                    let configured = agent_chat_core::ProviderInstanceConfig {
+                        values,
+                        ..instance.clone()
+                    };
+                    anyhow::ensure!(
+                        template.config_fields.iter().all(|field| !field.required
+                            || configured
+                                .values
+                                .get(field.key)
+                                .is_some_and(|value| !value.trim().is_empty())),
+                        "A required configuration field is missing"
+                    );
+                    Self::instantiate_provider(&crate_instances, &configured)
+                });
+            match restored {
                 Ok(provider) => {
                     provider_registry.register(Arc::from(provider));
                     provider_states.insert(instance.id.clone(), ProviderState::Ready);
@@ -128,7 +164,10 @@ impl AgentChatPanel {
 
         let subscriptions = vec![
             cx.subscribe(&prompt_input, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change | InputEvent::Focus | InputEvent::Blur) {
+                if matches!(
+                    event,
+                    InputEvent::Change | InputEvent::Focus | InputEvent::Blur
+                ) {
                     cx.notify();
                 }
             }),

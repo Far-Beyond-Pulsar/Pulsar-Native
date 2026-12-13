@@ -1,5 +1,5 @@
 use super::*;
-use engine_state::{settings::GlobalSettings, ConfigValue};
+use engine_state::{ConfigValue, settings::GlobalSettings};
 use pulsar_settings::editor::ai;
 
 fn read(key: &str) -> Option<ConfigValue> {
@@ -65,12 +65,26 @@ pub(super) fn save_model_choice(key: &str, choice: Option<(&str, &str)>) -> anyh
 
 impl AgentChatPanel {
     pub(super) fn apply_saved_model(&mut self, cx: &mut Context<Self>) {
+        let chat = model_choice(ai::CHAT_MODEL);
+        let suggestions = model_choice(ai::SUGGESTION_MODEL);
+        for (id, _) in chat.iter().chain(&suggestions) {
+            if let Some(index) = self.provider_catalog.iter().position(|provider| {
+                provider.id == id
+                    && provider.models.is_empty()
+                    && !self.model_discovery.contains_key(id)
+            }) {
+                self.fetch_models_in_background(index, cx);
+            }
+        }
         if self.is_request_in_flight {
             return;
         }
-        let Some((provider, model)) = model_choice(ai::CHAT_MODEL) else {
+        let Some((provider, model)) = chat else {
             return;
         };
+        if self.provider_states.get(&provider) != Some(&ProviderState::Ready) {
+            return;
+        }
         let Some(index) = self
             .provider_catalog
             .iter()
@@ -78,17 +92,6 @@ impl AgentChatPanel {
         else {
             return;
         };
-        if self.provider_states.get(&provider) != Some(&ProviderState::Ready) {
-            return;
-        }
-        if self.provider_catalog[index].models.is_empty() {
-            if self.active_provider_ix != index {
-                self.active_provider_ix = index;
-                self.active_model_ix = 0;
-                self.fetch_models_in_background(index, cx);
-            }
-            return;
-        }
         let Some(model_index) = self.provider_catalog[index]
             .models
             .iter()
@@ -101,6 +104,28 @@ impl AgentChatPanel {
             self.active_model_ix = model_index;
             self.sync_editor_llm();
         }
+    }
+
+    pub(super) fn saved_chat_model_status(&self) -> Option<&'static str> {
+        let (provider, model) = model_choice(ai::CHAT_MODEL)?;
+        if self.provider_states.get(&provider) != Some(&ProviderState::Ready) {
+            return Some("Reconnect the selected provider in AI settings.");
+        }
+        match self.model_discovery.get(&provider) {
+            Some(super::provider_selection::ModelDiscovery::Loading)
+                if self
+                    .provider_catalog
+                    .iter()
+                    .any(|entry| entry.id == provider && entry.models.is_empty()) =>
+            {
+                return Some("Loading the selected model…");
+            }
+            _ => {}
+        }
+        let active = self.active_provider().zip(self.active_model());
+        (!active
+            .is_some_and(|(entry, active_model)| entry.id == provider && active_model.id == model))
+        .then_some("The selected chat model is unavailable. Check AI settings.")
     }
 
     pub(super) fn workbench_history(
