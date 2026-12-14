@@ -4,6 +4,10 @@
 /// the project through `engine_fs::virtual_fs`.
 pub mod fs_tools;
 
+/// Tool risk policy and per-tool approval rules (`.pulsar/agent_permissions.json`).
+pub mod policy;
+
+mod chat_files;
 mod plugin_tools;
 mod subagent_tools;
 mod subagents;
@@ -11,6 +15,8 @@ mod task_manifest;
 mod tool_context;
 mod workspace_paths;
 
+pub use policy::{add_allow_rule, decide_for, effective_tool, risk_for, PermissionRules, PolicyDecision, ToolRisk};
+pub use chat_files::ChatFiles;
 pub use plugin_tools::*;
 pub use subagent_tools::*;
 pub use subagents::*;
@@ -22,6 +28,7 @@ pub use tool_registry::{ChatTool, PluginToolRegistry, ToolContext, ToolRegistry}
 pub fn build_default_registry() -> ToolRegistry {
     let mut registry = ToolRegistry::new();
     crate::fs_tools::register_tools(&mut registry);
+    chat_files::register(&mut registry);
     register_pulsar_tools(&mut registry);
     tool_registry_builtin::register_builtins(&mut registry);
     registry

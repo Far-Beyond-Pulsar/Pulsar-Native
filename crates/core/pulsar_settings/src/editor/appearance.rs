@@ -5,6 +5,8 @@ use pulsar_config::{
 pub const NS: &str = "editor";
 pub const OWNER: &str = "appearance";
 
+pub const INTERFACE_LANGUAGE: &str = "interface_language";
+
 pub const THEME_MODE: &str = "theme_mode";
 pub const COLOR_BLIND_MODE: &str = "color_blind_mode";
 pub const LIGHT_THEME: &str = "light_theme";
@@ -30,7 +32,6 @@ pub const TOOLTIP_SHORTCUTS: &str = "tooltip_shortcuts";
 pub const TAB_ICONS: &str = "tab_icons";
 pub const TAB_CLOSE_BUTTONS: &str = "tab_close_buttons";
 pub const STATUS_BAR: &str = "status_bar";
-pub const REPOSITORY_SHORTCUT: &str = "repository_shortcut";
 
 fn toggle(label: &str, description: &str, page: &str, default: bool) -> SchemaEntry {
     SchemaEntry::new(description, default)
@@ -80,7 +81,29 @@ pub(super) fn number(
 }
 
 pub fn register(cfg: &'static ConfigManager) {
-    let schema = NamespaceSchema::new("Appearance", "Editor-wide visual preferences")
+    let schema = NamespaceSchema::new("Appearance", "Editor-wide visual and interface preferences")
+        .setting(
+            INTERFACE_LANGUAGE,
+            choice("Interface Language", "Choose the language used by the editor interface", "Language", "en", &[
+                ("English", "en"),
+                ("简体中文 (Simplified Chinese)", "zh-CN"),
+                ("繁體中文 (Traditional Chinese)", "zh-HK"),
+                ("Русский (Russian)", "ru"),
+                ("Italiano (Italian)", "it"),
+                ("Deutsch (German)", "de"),
+                ("Polski (Polish)", "pl"),
+                ("Português (Portuguese)", "pt-BR"),
+                ("Français (French)", "fr"),
+                ("Français (Canadian French)", "fr-CA"),
+                ("हिन्दी (Hindi)", "hi"),
+                ("العربية (Arabic)", "ar"),
+                ("日本語 (Japanese)", "ja"),
+                ("Español (Spanish)", "es"),
+                ("한국어 (Korean)", "ko"),
+                ("Українська (Ukrainian)", "uk"),
+                ("Lolcat", "lol"),
+            ]),
+        )
         .setting(
             THEME_MODE,
             SchemaEntry::new("Use light or dark themes, or follow the operating system", "dark")
@@ -206,8 +229,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(TAB_CLOSE_BUTTONS, choice("Dock Tab Close Buttons", "Choose which tabs display a close button", "Tabs and Status Bar", "all", &[
             ("All Tabs", "all"), ("Active Tab", "active"), ("Hidden", "hidden"),
         ]))
-        .setting(STATUS_BAR, toggle("Status Bar", "Show the status bar at the bottom of the main window", "Tabs and Status Bar", true))
-        .setting(REPOSITORY_SHORTCUT, toggle("Repository Shortcut", "Show the GitHub shortcut in the main window title bar", "Windows", true));
+        .setting(STATUS_BAR, toggle("Status Bar", "Show the status bar at the bottom of the main window", "Tabs and Status Bar", true));
 
     let _ = cfg.register(NS, OWNER, schema);
 }

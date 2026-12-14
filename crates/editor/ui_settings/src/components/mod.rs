@@ -9,6 +9,7 @@ mod fields;
 mod game;
 mod save_bar;
 mod sidebar;
+mod temp_files;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ pub use save_bar::render_save_bar;
 const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
+    temp_files: temp_files::TempFiles,
     pub(crate) ai_connections: Option<gpui::AnyView>,
     pub(crate) kind: WindowKind,
     pub(crate) project_path: Option<PathBuf>,
@@ -132,6 +134,7 @@ impl SettingsScreen {
             .map(crate::utils::game::GameSettings::load);
         let mut this = Self {
             ai_connections: None,
+            temp_files: Default::default(),
             kind,
             project_path,
             game,

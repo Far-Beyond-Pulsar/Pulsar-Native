@@ -127,9 +127,13 @@ pub enum ChatRole {
 pub struct ChatMessage {
     pub role: ChatRole,
     pub content: String,
+    pub images: Vec<ChatImage>,
     pub tool_call_id: Option<String>,
     pub tool_calls: Vec<ToolCall>,
 }
+
+mod chat_image;
+pub use chat_image::ChatImage;
 
 #[derive(Clone, Debug)]
 pub struct ToolDefinition {

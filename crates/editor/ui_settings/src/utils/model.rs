@@ -114,7 +114,13 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
             pages
         }
         WindowKind::Project => {
-            let mut pages = vec![game_page()];
+            let mut pages = vec![game_page(), Page {
+                id: "project:temp-files".into(),
+                title: "Temp Files".into(),
+                description: None,
+                sections: Vec::new(),
+                plugin: false,
+            }];
             pages.extend(owner_pages(
                 NS_PROJECT,
                 |owner| pulsar_settings::project::owner_origin(owner).is_none(),

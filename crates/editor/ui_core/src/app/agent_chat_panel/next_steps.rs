@@ -100,6 +100,7 @@ impl AgentChatPanel {
         let message = |role, content| ChatMessage {
             role,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         };

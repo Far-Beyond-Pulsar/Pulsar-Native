@@ -12,6 +12,11 @@ impl AgentChatPanel {
         self.provider_catalog.get(self.active_provider_ix)
     }
 
+    pub(super) fn afk_requires_tool_model(&self) -> bool {
+        self.mode == super::afk::ChatMode::Afk
+            && self.active_model().is_some_and(|model| !model.supports_tools)
+    }
+
     pub(super) fn active_model(&self) -> Option<&ModelDefinition> {
         self.active_provider()
             .and_then(|provider| provider.models.get(self.active_model_ix))
@@ -79,6 +84,7 @@ impl AgentChatPanel {
                                 models
                                     .into_iter()
                                     .map(|model| ModelDefinition {
+                                        supports_tools: model.supports_tools,
                                         id: Self::static_str(model.id),
                                         label: Self::static_str(model.label),
                                         context_tokens: model.context_tokens,

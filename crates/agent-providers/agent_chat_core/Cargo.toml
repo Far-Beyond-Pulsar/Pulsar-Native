@@ -7,9 +7,10 @@ publish = false
 [dependencies]
 engine_fs = { workspace = true }
 anyhow = { workspace = true }
+base64.workspace = true
 # The providers register themselves (`AgentProviderRegistration`).
 pulsar_plugins = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]

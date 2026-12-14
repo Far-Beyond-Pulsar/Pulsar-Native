@@ -131,6 +131,12 @@ fn interface_preferences(follow_system_theme: bool) -> UiAppearance {
 
 /// Apply every appearance setting to the theme (and every open window).
 pub fn apply(cx: &mut App) {
+    let language = text(keys::INTERFACE_LANGUAGE);
+    let language = language.as_deref().unwrap_or("en");
+    if &*ui::locale() != language {
+        ui::set_locale(language);
+    }
+
     let mode_setting = text(keys::THEME_MODE);
     let mode = match mode_setting.as_deref() {
         Some("system") => cx.window_appearance().into(),

@@ -84,6 +84,42 @@ channel per open path (`ai::tools::register`) and answers on the UI thread
 (unsaved edits included). Edits are proposals: they open the inline review and
 return `awaiting_user_review`. One pending review per file.
 
+Files that are **not open** work too, without requiring the user to open them
+first. `_read` falls back to disk (the result says `"source": "disk"`; with a
+project open, reads stay inside it — containment mirrors the chat filesystem
+tools). `_propose_edit`, `_replace_file` and `_go_to` ask the editor holding
+the global open-handler slot — the most recently created `TextEditor`, which
+registers itself in its constructor and releases only its own slot — to open
+the path as an **unfocused** tab (`open_new_tab`) before proceeding, so every
+edit still lands in the inline review and focus is never stolen. A bad proposal
+is validated before anything opens. `_get_diagnostics` does not open anything:
+a closed file has no language server attached, and the answer says so instead.
+The chat agent never writes files directly — there is deliberately no general
+filesystem or shell tool for it; every mutation is a plugin tool call that ends
+in review.
+
+### Chat context assembly
+
+Two things ride along with every request so the AI does not need to be told what
+it is looking at (both configurable under Editor Settings → AI → Context):
+
+- **Project instructions** (`ai.project_instructions`, default `AGENTS.md`): the
+  listed files, relative to the project root, are read while assembling the request
+  and appended as a system block. Paths outside the project are refused (the check
+  canonicalises, so `..` cannot walk out); missing files are skipped silently; each
+  file is capped at 12 000 characters so instructions can never crowd out the dialog
+  under compaction.
+- **Active editor context** (`ai.active_editor_context`, default on): the file open
+  in the active editor panel is named in a system message, so "this file" / "the
+  selected code" has a referent without the user naming it.
+
+`@file` references in a prompt expand to fenced contents with three upgrades over
+a plain dump: `@file.rs:10-40` line ranges, directories become a bounded listing
+(200 entries) instead of every file's text, and each file is capped at
+`ai::FILE_REFERENCE_MAX_CHARS` (12 000) with a truncation notice pointing at
+`code_editor_read`. Reads stay inside the workspace root; anything outside is
+reported in the expansion rather than silently read.
+
 ## Not built yet
 
 - Inline completions (ghost text) -- Mockaco renders none; `mockaco-lsp` can

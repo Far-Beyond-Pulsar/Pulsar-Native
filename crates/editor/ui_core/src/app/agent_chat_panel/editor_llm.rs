@@ -27,6 +27,7 @@ impl EditorLlm for PanelLlm {
         let message = |role, content: String| ChatMessage {
             role,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         };

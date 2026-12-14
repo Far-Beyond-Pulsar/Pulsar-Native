@@ -42,7 +42,6 @@ mod input_mode_editor;
 pub mod inspector;
 pub mod inspector_model;
 mod kernel_asset_paths;
-pub mod locale_picker;
 pub mod menu;
 pub mod panel;
 pub mod popout_decorations;
@@ -77,7 +76,6 @@ pub mod reexports {
 
 // Re-export commonly used types
 pub use file_utils::{find_openable_files, FileInfo, FileType};
-pub use locale_picker::LocalePicker;
 pub use menu::{AppTitleBar, AppTitleBarEvent};
 pub use panel::{PanelBase, PanelEvent};
 pub use reflected_properties_panel::{

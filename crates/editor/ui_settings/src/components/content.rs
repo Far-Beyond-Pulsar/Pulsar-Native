@@ -86,6 +86,8 @@ impl SettingsScreen {
                 self.ai_connections = Some((factory.0)(window, cx));
             }
         }
+        let temp_files = self.current_page().is_some_and(|(_, page)| page.id == "project:temp-files");
+        let temp_files = temp_files.then(|| self.render_temp_files(cx));
         let theme = cx.theme();
         let Some((_, page)) = self.current_page() else {
             return div().into_any_element();
@@ -108,6 +110,7 @@ impl SettingsScreen {
                         .child(description),
                 )
             })
+            .children(temp_files)
             .when(ai_page, |this| {
                 this.child(div().pt_4().children(self.ai_connections.clone()))
             })

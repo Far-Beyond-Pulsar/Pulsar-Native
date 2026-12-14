@@ -66,6 +66,7 @@ fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext
             visual.run_until_parked();
         }
         let toolbar = visual.debug_bounds("agent-chat-toolbar").expect("toolbar");
+        assert_eq!(toolbar.size.height, px(34.5));
         let composer = visual
             .debug_bounds("agent-chat-composer")
             .expect("composer");

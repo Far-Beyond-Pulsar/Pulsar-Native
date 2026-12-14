@@ -20,6 +20,9 @@ impl AgentChatPanel {
         started_at_ms: u64,
         finished_at_ms: Option<u64>,
         render_now_ms: u64,
+        // Whether a request is live right now; restored transcripts show their
+        // historical state instead of pretending to still be waiting.
+        actionable: bool,
         panel: Entity<Self>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -218,10 +221,204 @@ impl AgentChatPanel {
                                                     .text_color(
                                                         cx.theme().muted_foreground.opacity(0.5),
                                                     )
-                                                    .child("running\u{2026}"),
+                                                    // Only while the request is live; a restored
+                                                    // row must not claim to be waiting forever.
+                                                    .child(if call.awaiting_approval && actionable {
+                                    "waiting for approval\u{2026}"
+                                } else {
+                                    "running\u{2026}"
+                                }),
                                             )
                                         })
                                 })),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Card for a mutating tool call waiting for the user's approval — or its
+    /// resolved badge once decided. Pending cards carry Approve / Always allow /
+    /// Deny; a card restored after the request ended shows "no longer waiting"
+    /// instead of dead buttons. Styled like the tool-call group card so it reads
+    /// as part of the same conversation, with the warning accent while pending.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_tool_approval_item(
+        ix: usize,
+        id: &str,
+        name: &str,
+        args_preview: &str,
+        risk_label: &str,
+        decision: Option<ToolApprovalDecision>,
+        _started_at_ms: u64,
+        actionable: bool,
+        panel: Entity<Self>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use super::stream_event::ApprovalDecision;
+
+        let (accent, icon, headline) = match decision {
+            Some(ToolApprovalDecision::Approved) => (cx.theme().success, IconName::CircleCheck, "Approved"),
+            Some(ToolApprovalDecision::AlwaysAllowed) => (
+                cx.theme().success,
+                IconName::CircleCheck,
+                "Always allowed — future calls run automatically",
+            ),
+            Some(ToolApprovalDecision::Denied) => (cx.theme().danger, IconName::CircleX, "Denied"),
+            None if actionable => (
+                cx.theme().warning,
+                IconName::TriangleAlert,
+                "Approval needed",
+            ),
+            None => (
+                cx.theme().muted_foreground,
+                IconName::TriangleAlert,
+                "No longer waiting",
+            ),
+        };
+
+        let approve_id = id.to_owned();
+        let always_id = id.to_owned();
+        let deny_id = id.to_owned();
+
+        div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .px_3()
+            .py_1()
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        panel.update(cx, |panel, cx| {
+                            let measured = bounds.size.height;
+                            if panel.display_item_heights.get(&ix).copied() != Some(measured) {
+                                panel.display_item_heights.insert(ix, measured);
+                                cx.notify();
+                            }
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_px()
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(accent.opacity(if actionable { 0.5 } else { 0.25 }))
+                    .bg(cx.theme().secondary)
+                    .overflow_hidden()
+                    // Header: what is happening and why it stopped the turn.
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_3()
+                            .py(px(6.0))
+                            .gap_2()
+                            .items_center()
+                            .child(Icon::new(icon).size_3().text_color(accent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(cx.theme().foreground)
+                                    .child(headline),
+                            )
+                            .child(
+                                div()
+                                    .px(px(6.))
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("{risk_label} tool")),
+                            ),
+                    )
+                    // Body: the exact call, so approval is informed.
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .gap_1()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .font_family("JetBrains Mono")
+                                    .text_color(cx.theme().foreground)
+                                    .child(name.to_owned()),
+                            )
+                            .when(!args_preview.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .font_family("JetBrains Mono")
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(args_preview.to_owned()),
+                                )
+                            }),
+                    )
+                    // Actions while pending; nothing once decided.
+                    .when(actionable, |el| {
+                        el.child(
+                            h_flex()
+                                .w_full()
+                                .gap_2()
+                                .px_3()
+                                .pb_2()
+                                .border_t_1()
+                                .border_color(cx.theme().border)
+                                .child(
+                                    Button::new(("tool-approval-approve", ix))
+                                        .primary()
+                                        .small()
+                                        .label("Approve")
+                                        .tooltip("Run this tool call once")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.resolve_tool_approval(
+                                                &approve_id,
+                                                ApprovalDecision::Approve,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    Button::new(("tool-approval-always", ix))
+                                        .ghost()
+                                        .small()
+                                        .label("Always allow")
+                                        .tooltip("Remember this choice for the tool; future calls run without asking")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.resolve_tool_approval(
+                                                &always_id,
+                                                ApprovalDecision::AlwaysAllow,
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    Button::new(("tool-approval-deny", ix))
+                                        .ghost()
+                                        .small()
+                                        .label("Deny")
+                                        .tooltip("Refuse this call; the AI sees the denial and adapts")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.resolve_tool_approval(
+                                                &deny_id,
+                                                ApprovalDecision::Deny,
+                                                cx,
+                                            );
+                                        })),
+                                ),
                         )
                     }),
             )
@@ -806,6 +1003,8 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
+        let attachments = self.messages.get(message_index).map(|message| message.images.as_slice()).unwrap_or_default();
+        let image_only = is_user && content.is_empty() && !attachments.is_empty();
         let content: SharedString = content.into();
         let msg_index = message_index;
         let confirming = self.pending_rollback_confirm_ix == Some(ix);
@@ -984,12 +1183,6 @@ impl AgentChatPanel {
                         panel.update(cx, |panel, cx| {
                             let measured = bounds.size.height;
                             if panel.display_item_heights.get(&ix).copied() != Some(measured) {
-                                // The final Markdown layout can arrive after the streaming
-                                // timer stops. Keep the bottom anchored if it was already visible.
-                                if ix + 1 == display_count && panel.distance_from_bottom() < px(8.0)
-                                {
-                                    panel.scroll_messages_to_bottom();
-                                }
                                 panel.display_item_heights.insert(ix, measured);
                                 cx.notify();
                             }
@@ -1040,7 +1233,8 @@ impl AgentChatPanel {
                                             .px(px(12.))
                                             .py(px(10.))
                                     })
-                                    .child(body),
+                                    .when(!image_only, |el| el.child(body))
+                                    .when(is_user, |el| el.children(attachments.iter().map(|image| self.render_chat_image(image, false, cx)))),
                             )
                             .when(!is_streaming, |el| el.child(actions)),
                     ),

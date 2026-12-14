@@ -25,7 +25,7 @@ impl AgentChatPanel {
         self.streaming_display_item_ix = None;
         self.display_item_heights.clear();
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
     }
 
@@ -59,7 +59,7 @@ impl AgentChatPanel {
         self.display_item_heights.clear();
 
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
     }
 
