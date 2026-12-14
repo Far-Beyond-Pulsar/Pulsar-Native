@@ -6606,6 +6606,7 @@ dependencies = [
  "helio-pass-light-sampler",
  "helio-pass-light-tree",
  "helio-pass-mesh-rays",
+ "helio-pass-reference",
  "helio-presets",
  "helio-settings",
  "helio-vg-build",
