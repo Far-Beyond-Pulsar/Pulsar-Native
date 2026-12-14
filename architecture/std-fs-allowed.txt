@@ -19,7 +19,6 @@ crates/editor/ui_flamegraph/src/export.rs | exports to a path picked in a native
 crates/editor/ui_flamegraph/src/library.rs | recording files (large, seekable, opened by profiling_store from real paths)
 crates/editor/ui_flamegraph/src/profile_db.rs | SQLite recordings and trace exports: files SQLite and the writers open from real paths
 crates/editor/ui_flamegraph/src/recorder.rs | the recording in progress: the file the collector streams into on this machine
-crates/editor/ui_flamegraph/src/window.rs | the starting folder of a native file dialog on this machine
 plugins/vendor/mocap/capture/build.rs | build script: downloads the pinned pose model with curl and caches it under CARGO_HOME
 crates/core/pulsar_dialog_embed/src/lib.rs | places the embedded dialog helper beside the engine's own executable, or in its per-user app data
 crates/core/pulsar_install_layout/src/lib.rs | the Hub/engine install contract: engine installs, their plugin dirs and the per-user app data, outside any project
