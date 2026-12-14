@@ -65,6 +65,29 @@ scheduler when the compositor takes its frame, through wgpui's
 
 ## The scheduler
 
+A runtime starts a frame only while the GPU still has fewer than two of its
+frames (`render_runtimes/in_flight.rs`). A texture output has no swapchain to
+push back, and frames queued beyond that hold upload staging, command memory,
+replaced bind groups and buffers: a heavy level ran the process out of memory
+and DX12 out of descriptors while it loaded.
+
+Video memory (`render_runtimes/memory.rs`): a destroyed runtime's renderer has
+its GPU resources freed by the scheduler even while something else still holds
+the renderer, and a runtime whose output's device is lost frees its renderer
+and drops that output at once, hidden or not. Every 30 s, and after freeing,
+`engine.log` gets a `GPU memory:` line: allocated and reserved on the live
+devices, how many renderers exist, the runtimes and the largest owners. A lost
+device is not in it; compare with the process's total (Task Manager).
+
+While a headset draws (`claim_for_headset`, `render_runtimes/headset.rs`), the
+viewport it was entered from shows a copy of one eye at about 30 a second and
+every other runtime waits, building nothing (`.agents/VR_EDITOR.md`).
+
+A panic while drawing or building one runtime does not stop the others: the
+scheduler catches it, clears the renderer's poisoned lock, frees its GPU
+resources and leaves the runtime failed until it gets a new output. Before
+this, one "Out of Memory" from a dying GPU ended every viewport for good.
+
 One persistent task, **Helio runtimes** (role Render), draws every runtime:
 each pass it takes the runtimes in priority order and draws each that is
 running, wants frames (its mode and visibility), is due at its output's pace and
@@ -151,12 +174,28 @@ was for (`GpuRenderer::frame_kind`, `FrameKind`).
 
 | State | Draws |
 |---|---|
-| hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer |
+| hidden tab, panel collapsed | nothing: the runtime is quiet, its task idle, no timer. With `editor.viewport.hidden_release_seconds` above 0 (default 0: off) a tab hidden that long also frees its renderer's GPU resources (state Stopped, `scheduler::hidden_step`), and a tab that starts hidden builds only when shown; showing it builds the renderer again |
 | window minimized | nothing (the same) |
 | window not focused | at `editor.viewport.unfocused_fps` (default 8; 0 pauses) |
 | focused, `Interactive` (the camera moved, the scene's revision changed, an editor command is pending, content is streaming in, the temporal resolve is settling, a resize) | at the output's pace |
 | focused, `Ambient` (only content that moves on its own: wind, water, particles) | at `editor.viewport.ambient_fps` (default 15; 0: the output's pace, free-run) |
 | focused, `Idle` (the renderer found nothing to draw and skipped the frame) | a 60 Hz poll for the next change; no GPU work, no published frame |
+
+Who tells a runtime its tab is hidden: the dock. `TabPanel` (`wgpui-component`) tells every panel whether it is the
+displayed tab, one reconcile per frame, from what it last told each panel (`schedule_active_sync`,
+`reconcile_active`); a panel never told anything is told its first state, true or false. A layout restore adds
+every tab and then sets the active index directly: before the reconcile the last tab of a group, not being the one
+switched to or from, never heard it was hidden, and a level viewport believes it is shown until told otherwise
+(`HelioViewport::editor_tab_active` starts true), so it drew at the unfocused rate behind another tab.
+
+One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the scheduler) of a
+runtime that is not being used (`Runtime::is_interactive`: shown, window focused, last frame interactive) stands
+aside while another runtime is being used, and draws anyway once a second (`pacing::yields_to_interactive`): a
+70 ms forest frame under wind no longer delays a 4 ms preview that is being dragged.
+
+For measuring GPU time at the display's pace without touching the shared setting, start the editor with
+`PULSAR_VIEWPORT_AMBIENT_FPS=0` (any rate; read once at startup, this process only, never persisted;
+`pacing::ambient_fps_override`).
 
 The renderer already knew whether it had anything new to draw (`detect_activity`: the SceneDB
 `World::revision`, the camera's velocity, the pending editor commands, the temporal resolve's budget,
@@ -167,3 +206,22 @@ and a change wakes the scheduler, so a window that is focused again draws on the
 renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hitch). Modes other than
 `WhenVisible` (`Always`, `OnDemand`) and the driven game runtimes are the owner's pace, not the policy's.
 `PacingPolicy` is a pure function with tests (`pacing::tests`); the settings are in `.agents/SETTINGS.md`.
+
+## Known issues
+
+- **A setting change can leave the viewport on "Building the render pipeline" until a debug view changes**
+  (found 2026-12-10, not fixed).
+  - Repro: release linked editor, bench forest project, the `forest_showcase.level` viewport, started with
+    `PULSAR_VIEWPORT_AMBIENT_FPS=0` and `HELIO_SHADER_HOT_RELOAD=0`, the window not focused (driven over MCP).
+    Set `ambient_occlusion.intensity` to `0.0` with `level_editor_set_session_setting`, then take
+    `viewport_screenshot` captures for a minute or more: every capture shows the loading card ("Building the
+    render pipeline", `Deferred.rendergraph`).
+  - Not cleared by: setting the value back, `ambient_occlusion.quality` off then medium,
+    `rendering.motion_blur_quality`, `rendering.tsr_quality`, `ray_tracing.canopy_return_model` (that change
+    starts the same stall from a good state).
+  - Cleared by: `level_editor_set_debug_view` to any mode and back to 0; the next capture is the lit view.
+  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, and whether the build is
+    still running or finished and unapplied. Suspects: a finished graph build that only a frame with
+    activity applies, while captures and setting changes do not count as activity; or a second rebuild
+    request superseding the first without restarting it.
+  - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).

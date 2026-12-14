@@ -122,6 +122,8 @@ pub(super) struct RequestInputs {
     pub(super) history_budget: usize,
     pub(super) compact_model: String,
     pub(super) messages: Vec<ChatMessage>,
+    pub(super) temperature: f32,
+    pub(super) output_tokens: u32,
 }
 
 impl RequestInputs {
@@ -136,6 +138,8 @@ impl RequestInputs {
             history_budget,
             compact_model,
             messages,
+            temperature,
+            output_tokens,
         } = self;
         let token = String::new();
         let provider_id = provider.id();
@@ -183,9 +187,9 @@ impl RequestInputs {
             // Enable tool calls for agentic loop
             enable_tool_calls: !tools.is_empty(),
             tools,
-            temperature: Some(0.2),
+            temperature: Some(temperature),
             top_p: Some(1.0),
-            max_tokens: Some(8192),
+            max_tokens: Some(output_tokens),
         };
         tracing::error!(
             "[agent_chat] start provider={} model={} messages={} compacted={}",

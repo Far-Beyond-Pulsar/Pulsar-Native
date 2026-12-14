@@ -1,5 +1,6 @@
-//! The standalone game entry point: what a generated project's `main.rs`
-//! calls, for `cargo run` and for packaged games alike.
+//! The standalone game entry point: what the `pmain.rs` a desktop platform
+//! gives a game calls (`pulsar_platforms::entry`), for editor runs and for
+//! packaged games alike.
 //!
 //! ```rust,ignore
 //! fn main() {

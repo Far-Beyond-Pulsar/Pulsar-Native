@@ -70,11 +70,11 @@
 //! are public to mix them (`ActorTable { tick: ActorTable::of_world::<W>().tick,
 //! ..ActorTable::of::<T>() }`).
 //!
-//! How others do it: Unreal's `UActorComponent::BeginPlay/TickComponent/
+//! How others do it: another engine's `UActorComponent::BeginPlay/TickComponent/
 //! EndPlay` and `OnRegister`; Unity's `Awake/Start/Update/OnDestroy`;
-//! Godot's `_ready/_process/_exit_tree`. Ours keeps Unreal's names and makes
+//! Godot's `_ready/_process/_exit_tree`. Ours keeps another engine's names and makes
 //! the world-less form the default, since the borrow checker is the guard
-//! Unreal's discipline is not.
+//! another engine's discipline is not.
 
 mod session;
 

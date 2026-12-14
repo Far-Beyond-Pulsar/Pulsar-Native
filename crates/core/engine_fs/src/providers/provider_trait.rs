@@ -220,11 +220,24 @@ pub trait FsProvider: Send + Sync + 'static {
         self.write_file(to, &bytes)
     }
 
+    /// Put the file `from` at `to` as well, without a second copy of its
+    /// bytes where the provider can; changing one in place changes the other.
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        self.copy(from, to)
+    }
+
     /// Open a file for streamed reading (large assets, archives).
     ///
     /// The fallback reads the whole file into memory.
     fn open_read(&self, path: &Path) -> Result<Box<dyn ReadSeek>> {
         Ok(Box::new(std::io::Cursor::new(self.read_file(path)?)))
+    }
+
+    /// Whether [`Self::open_read`] of `path` reads it where it lies, a range
+    /// at a time, rather than holding the whole file in memory: what a reader
+    /// that opens a large file again for each range asks first.
+    fn open_read_streams(&self, _path: &Path) -> bool {
+        false
     }
 
     /// Open `path` (created or truncated) as a stream when the provider can

@@ -153,9 +153,26 @@ pub fn follow_scroll(screen: &mut SettingsScreen, first: usize) -> bool {
 /// now (the appearance, applied after the current event, so every window
 /// can be refreshed).
 pub fn applied(id: &SettingId, cx: &mut gpui::App) {
-    use pulsar_settings::editor::appearance;
+    use pulsar_settings::editor::{ai, appearance, code_editor, editor_background, NS};
+    use ui_common::code_background::{self, Target};
+    if id.namespace == NS && id.owner == ai::OWNER && id.key == ai::AUTOMATIC_SUBAGENT_QUEUE {
+        cx.defer(gpui::App::refresh_windows);
+    }
     if id.namespace == appearance::NS && id.owner == appearance::OWNER {
         cx.defer(ui_common::appearance::apply);
+    }
+    if id.namespace == NS && id.owner == code_editor::OWNER
+        && matches!(id.key.as_str(), code_editor::FONT_FAMILY | code_editor::FONT_SIZE | code_editor::EXTRA_LINE_SPACING)
+    {
+        cx.defer(ui_common::appearance::apply_code_font);
+    }
+    if id.namespace == NS && matches!(
+        id.key.as_str(), editor_background::BACKGROUND_IMAGE
+            | editor_background::BACKGROUND_BLUR | editor_background::BACKGROUND_TRANSPARENCY
+    ) {
+        if let Some(target) = Target::from_owner(&id.owner) {
+            cx.defer(move |cx| code_background::apply(target, cx));
+        }
     }
 }
 

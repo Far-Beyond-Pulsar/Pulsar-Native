@@ -33,6 +33,9 @@ pub struct HierarchyDomain {
     pub expanded_objects: HashSet<String>,
     /// Expanded component entries keyed by `(object_id, component_index)`.
     pub expanded_components: HashSet<(String, usize)>,
+    /// Component row selected in the properties panel's component tree, keyed
+    /// by `(object_id, component_index)`. Only highlights the row.
+    pub selected_component: Option<(String, usize)>,
     /// Active drag operation state.
     pub drag_state: HierarchyDragState,
     /// Row a shift-click range extends from. Which objects are selected is
@@ -45,6 +48,7 @@ impl Default for HierarchyDomain {
         Self {
             expanded_objects: HashSet::new(),
             expanded_components: HashSet::new(),
+            selected_component: None,
             drag_state: HierarchyDragState::None,
             selection_anchor: None,
         }

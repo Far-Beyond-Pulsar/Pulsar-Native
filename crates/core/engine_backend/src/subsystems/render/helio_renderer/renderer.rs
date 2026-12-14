@@ -10,8 +10,8 @@ use crate::scene::{GizmoType, SceneWorldExt};
 
 use super::camera_ground::{altitude_speed_scale, CameraGround};
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
-use super::gpu_trace::emit_helio_gpu_passes;
 use super::interaction::SceneInteraction;
+use super::pad_control::{PadAction, PadInput};
 #[cfg(test)]
 use super::scene_renderer::ortho_camera;
 use super::scene_renderer::{
@@ -216,7 +216,12 @@ mod camera_move;
 mod frame;
 mod frame_report;
 mod frame_steps;
+mod headset;
+mod pad_move;
 mod prepare;
+mod stand_in;
+
+pub use headset::{EyeView, RayAction};
 
 // ── Compatibility types retained for existing UI wiring ───────────────────────
 
@@ -405,6 +410,10 @@ pub enum PendingPointerEvent {
         tool: ToolRay,
     },
     LeftRelease,
+    /// A game controller button, acting at the middle of the view.
+    Controller(PadAction),
+    /// A headset controller acting along a ray from the hand.
+    Ray(RayAction),
     /// A box dragged over the viewport with Shift held, then released:
     /// select the objects inside it (normalized viewport corners, either
     /// first). A box too small to be a drag adds or removes the object under
@@ -485,7 +494,7 @@ pub struct HelioEditorMailbox {
     viewport_debug_views: Arc<Mutex<Vec<ViewportDebugView>>>,
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
     static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
-    completed_drags: Arc<Mutex<Vec<CompletedDrag>>>,
+    edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
 }
 
@@ -513,6 +522,18 @@ pub struct CompletedDrag {
     /// Each object the drag moved, with the (parent-relative) transform it
     /// had when the drag started.
     pub moved: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+}
+
+/// What the viewport asks of the editor's edit history, in the order it
+/// happened: a move to record is queued before an undo that follows it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ViewportEdit {
+    /// A move of the selection to record as one undo step.
+    Moved(CompletedDrag),
+    /// The controller's undo button.
+    Undo,
+    /// The controller's redo button.
+    Redo,
 }
 
 /// A gizmo drag started on an object whose authored movability promises a
@@ -544,11 +565,12 @@ impl HelioEditorMailbox {
         self.static_drag_warning.lock().ok()?.take()
     }
 
-    /// The gizmo drags finished since the last call, oldest first.
-    pub fn take_completed_drags(&self) -> Vec<CompletedDrag> {
-        self.completed_drags
+    /// The moves finished and history steps asked for since the last call,
+    /// oldest first.
+    pub fn take_edits(&self) -> Vec<ViewportEdit> {
+        self.edits
             .lock()
-            .map(|mut drags| std::mem::take(&mut *drags))
+            .map(|mut edits| std::mem::take(&mut *edits))
             .unwrap_or_default()
     }
 
@@ -745,8 +767,15 @@ pub struct HelioRenderer {
     /// Written by the render thread when a gizmo drag starts on a fixed-
     /// movability object; taken by the UI (`HelioEditorMailbox`).
     pub static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
-    /// Gizmo drags that moved their object, taken by the UI for undo.
-    completed_drags: Arc<Mutex<Vec<CompletedDrag>>>,
+    /// Finished moves and history steps, taken by the UI (`ViewportEdit`).
+    edits: Arc<Mutex<Vec<ViewportEdit>>>,
+    /// The game controller's state between frames.
+    pad: pad_move::PadControl,
+    /// A headset's eye this renderer draws from, instead of its camera.
+    eye_view: Option<EyeView>,
+    /// A picture shown instead of the level, and what draws it.
+    stand_in: Option<crate::services::render_runtimes::Picture>,
+    blit: Option<crate::subsystems::render::picture_blit::PictureBlit>,
 
     // ── Host parts ──
     /// Applied to the plugins' render-host parts of every scene renderer
@@ -781,6 +810,10 @@ pub struct HelioRenderer {
     // Smoothed local-space velocity: x=right, y=up, z=forward (units/sec).
     cam_local_velocity: Vec3,
     viewport_size: (u32, u32),
+    /// The vertical field of view the last frame drew with (`rendering.camera_fov_y_degrees`, or the one the
+    /// view's lens sets, `PreparedFrame::fov_y`): what picking
+    /// and the gizmo project with, so a click lands where the picture shows.
+    drawn_fov_y: f32,
 
     // ── TAA reset ──
     pub reset_taa_next_frame: bool,
@@ -795,6 +828,9 @@ pub struct HelioRenderer {
     // ── Metrics ──
     pub metrics: Arc<Mutex<RenderMetrics>>,
     pub gpu_profiler: GpuProfilerData,
+    /// How profiler recordings name this renderer's work
+    /// ([`Self::set_profiler_part`]).
+    profiler_names: frame_report::ProfilerNames,
     gpu_profiler_instance: u64,
     last_frame: Instant,
     frame_count: u64,
@@ -994,7 +1030,11 @@ impl HelioRenderer {
             frame_kind: FrameKind::Interactive,
             last_driven: None,
             static_drag_warning: Arc::new(Mutex::new(None)),
-            completed_drags: Arc::new(Mutex::new(Vec::new())),
+            edits: Arc::new(Mutex::new(Vec::new())),
+            pad: Default::default(),
+            eye_view: None,
+            stand_in: None,
+            blit: None,
             host_part_setups: Vec::new(),
             reset_taa_next_frame: false,
             device_loss: None,
@@ -1012,9 +1052,11 @@ impl HelioRenderer {
             active_space_traversal: false,
             cam_local_velocity: Vec3::ZERO,
             viewport_size: (0, 0),
+            drawn_fov_y: std::f32::consts::FRAC_PI_4,
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
             gpu_profiler_instance: 0,
+            profiler_names: Default::default(),
             last_frame: Instant::now(),
             frame_count: 0,
             frame_budget: None,
@@ -1036,6 +1078,11 @@ impl HelioRenderer {
             last_stats_log: Instant::now(),
             stats_frames: (0, 0.0),
         }
+    }
+
+    /// The vertical field of view the last frame drew with, radians.
+    pub fn drawn_fov_y(&self) -> f32 {
+        self.drawn_fov_y
     }
 
     /// Camera pose with yaw and pitch of the world-space view direction
@@ -1146,6 +1193,14 @@ impl HelioRenderer {
     /// `SceneRenderer::health`); `None` before the renderer is built.
     pub fn health(&self) -> Option<(helio::PipelineStatus, Option<String>)> {
         self.inner.as_ref().map(|inner| inner.scene.health())
+    }
+
+    /// Whether the newest frame ran with GPU pass stepping on (see
+    /// `SceneRenderer::pass_stepping`); `false` before the renderer is built.
+    pub fn pass_stepping(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.scene.pass_stepping())
     }
 
     /// The camera's view direction in world space.
@@ -1408,6 +1463,10 @@ impl HelioRenderer {
     /// [`prepare_for_render`](Self::prepare_for_render) builds it again.
     pub fn release_gpu_resources(&mut self) {
         self.inner = None;
+        // Each also holds the device or something on it.
+        self.stand_in = None;
+        self.blit = None;
+        self.device_loss = None;
         self.applied_graph_settings = None;
         self.applied_pipeline = None;
         self.reset_taa_next_frame = true;
@@ -1489,7 +1548,7 @@ impl HelioRenderer {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
         let (forward, right, up) = self.camera_basis();
-        let tan = (std::f32::consts::FRAC_PI_4 * 0.5).tan();
+        let tan = (self.drawn_fov_y * 0.5).tan();
         let x = norm_x.clamp(0.0, 1.0) * 2.0 - 1.0;
         let y = 1.0 - norm_y.clamp(0.0, 1.0) * 2.0;
         let direction = (forward + right * x * aspect * tan + up * y * tan)
@@ -1517,7 +1576,7 @@ impl HelioRenderer {
             viewport_debug_views: self.viewport_debug_views.clone(),
             pending_view_payloads: self.pending_view_payloads.clone(),
             static_drag_warning: self.static_drag_warning.clone(),
-            completed_drags: self.completed_drags.clone(),
+            edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
         }
     }
@@ -1537,6 +1596,8 @@ impl HelioRenderer {
     /// (`CaptureView::default()`). Call it between frames, holding the renderer.
     pub fn set_capture_view(&mut self, view: CaptureView) {
         self.capture_view = view;
+        // The lights' icons are editor overlays: a capture leaves them out too.
+        crate::scene::helio_bridge::set_editor_icons_visible(!view.hide_overlays);
         if let Some(inner) = self.inner.as_mut() {
             inner
                 .scene
@@ -1624,6 +1685,17 @@ impl HelioRenderer {
                 .as_deref()
                 .and_then(|id| scene.world.entity_for(id));
             scene.world.select(entity);
+            // Selecting an object drops the sub-objects selected inside the last one.
+            let stale: Vec<_> = scene
+                .world
+                .query::<&crate::scene::InstanceSelection>()
+                .map(|(held_by, _)| held_by)
+                .collect();
+            for held_by in stale {
+                scene
+                    .world
+                    .remove::<crate::scene::InstanceSelection>(held_by);
+            }
             scene_db_id.is_none() || entity.is_some()
         };
         if let Some(inner) = &mut self.inner {
@@ -1634,13 +1706,13 @@ impl HelioRenderer {
     }
 
     /// A world-space ray from normalized viewport coordinates: from the
-    /// camera, along its basis through the pixel (a 45 degree view). No
-    /// matrix holds the camera's position: on a planet an f32 one is off by
-    /// metres.
+    /// camera, along its basis through the pixel, with the field of view the
+    /// last frame drew with (a lens may set it). No matrix holds the camera's
+    /// position: on a planet an f32 one is off by metres.
     fn build_pick_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, Vec3) {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let tan = std::f32::consts::FRAC_PI_8.tan();
+        let tan = (self.drawn_fov_y * 0.5).tan();
         let (forward, right, up) = self.camera_basis();
         if self.active_view.is_orthographic() {
             // Parallel rays: each pixel's ray starts on the image plane.
@@ -1653,6 +1725,18 @@ impl HelioRenderer {
             + right * ((norm_x * 2.0 - 1.0) * tan * aspect)
             + up * ((1.0 - norm_y * 2.0) * tan);
         (self.cam.position, direction.normalize_or_zero())
+    }
+
+    /// The point of the first object under a normalized viewport pixel;
+    /// `None` over empty space.
+    pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
+        let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
+        let inner = self.inner.as_ref()?;
+        let scene = self.scene_store.read();
+        inner
+            .interaction
+            .placement_point(&scene.world, origin, direction, None)
+            .map(|point| point.to_array())
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).
@@ -1688,6 +1772,7 @@ impl HelioRenderer {
     }
 
     pub fn handle_left_click(&mut self, norm_x: f32, norm_y: f32) {
+        self.finish_pad_move();
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
@@ -1697,38 +1782,31 @@ impl HelioRenderer {
             .interaction
             .try_start_drag(&store.world, ray_origin, ray_direction)
         {
-            // What the objects' mesh and light instances author: the flag
-            // the caches the drag would invalidate key on.
-            let fixed = store.world.selection().into_iter().find_map(|selected| {
-                // Each object itself, or anything dragging it would also move
-                // (a group's contents); a rigid frame's members stay fixed in
-                // its space.
-                let (entity, movability) =
-                    crate::scene::first_fixed_in_group(&store.world, selected)?;
-                Some(StaticDragWarning {
-                    object_id: store
-                        .world
-                        .stable_id_of(entity)
-                        .unwrap_or_default()
-                        .to_string(),
-                    object_name: store
-                        .world
-                        .get::<crate::scene::Name>(entity)
-                        .map(|name| name.0.clone())
-                        .unwrap_or_default(),
-                    movability,
-                })
-            });
-            if let (Some(warning), Ok(mut slot)) = (fixed, self.static_drag_warning.lock()) {
-                *slot = Some(warning);
-            }
+            self.warn_if_selection_is_fixed(&store.world);
             return;
         }
         let target = inner
             .interaction
             .pick(&store.world, ray_origin, ray_direction);
+        // What the click hit inside the object, when it holds sub-objects (a layer's plants).
+        let handle = target.as_deref().and_then(|id| {
+            inner
+                .interaction
+                .pick_sub_object(&store.world, ray_origin, ray_direction, id)
+        });
         drop(store);
-        self.select_object_atomic(target);
+        self.select_object_atomic(target.clone());
+        if let (Some(handle), Some(id)) = (handle, target) {
+            let mut scene = self.scene_store.write();
+            if let Some(entity) = scene.world.entity_for(&id) {
+                scene.world.insert(
+                    entity,
+                    crate::scene::InstanceSelection {
+                        set: crate::scene::HandleSet::single(handle),
+                    },
+                );
+            }
+        }
     }
 
     pub fn handle_mouse_move(&mut self, norm_x: f32, norm_y: f32) {
@@ -1750,12 +1828,45 @@ impl HelioRenderer {
         }
     }
 
+    /// Tell the UI when a move that is starting takes something authored not
+    /// to move.
+    fn warn_if_selection_is_fixed(&self, world: &pulsar_scenedb::World) {
+        // What the objects' mesh and light instances author: the flag the
+        // caches the move would invalidate key on.
+        let fixed = world.selection().into_iter().find_map(|selected| {
+            // Each object itself, or anything moving it would also move (a
+            // group's contents); a rigid frame's members stay fixed in its
+            // space.
+            let (entity, movability) = crate::scene::first_fixed_in_group(world, selected)?;
+            Some(StaticDragWarning {
+                object_id: world.stable_id_of(entity).unwrap_or_default().to_string(),
+                object_name: world
+                    .get::<crate::scene::Name>(entity)
+                    .map(|name| name.0.clone())
+                    .unwrap_or_default(),
+                movability,
+            })
+        });
+        if let (Some(warning), Ok(mut slot)) = (fixed, self.static_drag_warning.lock()) {
+            *slot = Some(warning);
+        }
+    }
+
     pub fn handle_left_release(&mut self) {
         self.gizmo_dirty = true;
         let Some(inner) = &mut self.inner else { return };
         let Some(started) = inner.interaction.finish_drag() else {
             return;
         };
+        self.report_completed_move(started);
+    }
+
+    /// Hand a finished move (each object with the transform it started from)
+    /// to the UI to record as one undo step, if anything ended elsewhere.
+    fn report_completed_move(
+        &self,
+        started: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+    ) {
         let moved: Vec<_> = {
             let store = self.scene_store.read();
             started
@@ -1769,9 +1880,13 @@ impl HelioRenderer {
                 .collect()
         };
         if !moved.is_empty() {
-            if let Ok(mut drags) = self.completed_drags.lock() {
-                drags.push(CompletedDrag { moved });
-            }
+            self.report_edit(ViewportEdit::Moved(CompletedDrag { moved }));
+        }
+    }
+
+    fn report_edit(&self, edit: ViewportEdit) {
+        if let Ok(mut edits) = self.edits.lock() {
+            edits.push(edit);
         }
     }
 
@@ -1787,6 +1902,7 @@ impl HelioRenderer {
         let size = Vec2::new(width.max(1) as f32, height.max(1) as f32);
         let (from, to) = (Vec2::from_array(from), Vec2::from_array(to));
         let click = ((to - from) * size).abs().max_element() < CLICK_PIXELS;
+        self.finish_pad_move();
         let (origin, direction) = self.build_pick_ray(to.x, to.y);
         let Some(inner) = &mut self.inner else { return };
         inner.interaction.cancel_drag();
@@ -1838,7 +1954,7 @@ impl HelioRenderer {
                 10_000.0,
             ),
             None => glam::camera::rh::proj::directx::perspective(
-                std::f32::consts::FRAC_PI_4,
+                self.drawn_fov_y,
                 aspect,
                 0.1,
                 10_000.0,
@@ -2133,6 +2249,72 @@ mod camera_sync_tests {
         assert!(near(b.cam.position, a.cam.position));
     }
 
+    /// The camera after a second of a controller flying and turning it, at
+    /// `fps` frames a second.
+    fn fly_by_pad(fps: u32) -> (DVec3, Vec3) {
+        let mut flown = renderer();
+        {
+            let mut input = flown.camera_input.lock().unwrap();
+            input.move_speed = 10.0;
+            input.pad = PadInput {
+                engaged: true,
+                move_stick: [0.0, 0.5],
+                vertical: 0.25,
+                ..Default::default()
+            };
+        }
+        for _ in 0..fps {
+            flown.apply_camera_input(1.0 / fps as f32);
+        }
+        let position = flown.cam.position;
+        flown.camera_input.lock().unwrap().pad = PadInput {
+            engaged: true,
+            look: [0.25, 0.1],
+            ..Default::default()
+        };
+        for _ in 0..fps {
+            flown.apply_camera_input(1.0 / fps as f32);
+        }
+        (position, flown.cam.forward())
+    }
+
+    #[test]
+    fn controller_speeds_do_not_depend_on_the_frame_rate() {
+        let (slow, fast) = (fly_by_pad(30), fly_by_pad(240));
+        let start = renderer().cam.position;
+        assert!((slow.0 - start).length() > 4.0, "the camera flew: {slow:?}");
+        assert!((slow.0 - fast.0).length() < 1e-3, "{slow:?} {fast:?}");
+        assert!((slow.1 - fast.1).length() < 1e-3, "{slow:?} {fast:?}");
+        assert!((slow.1 - renderer().cam.forward()).length() > 0.5);
+    }
+
+    #[test]
+    fn the_controllers_undo_and_redo_reach_the_editor_in_order() {
+        let mut viewport = renderer();
+        viewport.handle_pad_action(PadAction::Undo);
+        viewport.handle_pad_action(PadAction::Redo);
+        assert_eq!(
+            viewport.editor_mailbox().take_edits(),
+            [ViewportEdit::Undo, ViewportEdit::Redo]
+        );
+        assert!(viewport.editor_mailbox().take_edits().is_empty());
+    }
+
+    #[test]
+    fn a_disengaged_controller_leaves_the_camera_alone() {
+        let mut idle = renderer();
+        let (position, forward) = (idle.cam.position, idle.cam.forward());
+        idle.camera_input.lock().unwrap().pad = PadInput {
+            engaged: false,
+            move_stick: [1.0, 1.0],
+            vertical: 1.0,
+            look: [1.0, 1.0],
+            ..Default::default()
+        };
+        idle.apply_camera_input(0.1);
+        assert_eq!((idle.cam.position, idle.cam.forward()), (position, forward));
+    }
+
     #[test]
     fn scrolling_changes_the_boom_length_and_with_it_the_view() {
         let mut top = renderer();
@@ -2187,5 +2369,26 @@ mod pivot_distance_tests {
         // And centres on the point 900 ahead of the perspective camera.
         let ahead = perspective.cam.position + perspective.camera_basis().0.as_dvec3() * 900.0;
         assert!((side.cam.position - ahead).length() < 1e-6);
+    }
+
+    #[test]
+    fn a_click_picks_along_the_field_of_view_the_frame_drew_with() {
+        // An 85 mm lens: 13.6 degrees vertically, far from the 45 degree default.
+        let mut narrow = renderer();
+        narrow.viewport_size = (1600, 900);
+        narrow.drawn_fov_y = 13.6f32.to_radians();
+        let forward = narrow.camera_basis().0;
+        // The top edge's centre is half the field of view from the forward axis.
+        let (_, top) = narrow.build_pick_ray(0.5, 0.0);
+        let angle = top.angle_between(forward);
+        assert!(
+            (angle - 6.8f32.to_radians()).abs() < 1e-4,
+            "{}",
+            angle.to_degrees()
+        );
+        // And a click's ray is the pointer's ray (the one the lens's own picking uses).
+        let (_, click) = narrow.build_pick_ray(0.9, 0.2);
+        let (_, pointer) = narrow.pointer_ray(0.9, 0.2);
+        assert!(click.as_dvec3().angle_between(pointer) < 1e-5);
     }
 }

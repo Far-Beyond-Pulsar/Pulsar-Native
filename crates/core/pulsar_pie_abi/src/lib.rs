@@ -144,7 +144,7 @@ pub const LOG_TRACE: u32 = 4;
 
 // ── Callbacks (game → host) ─────────────────────────────────────────────────
 //
-// PiE v1 followed Unreal's model: the game received the *initial* scene state
+// PiE v1 followed another engine's model: the game received the *initial* scene state
 // and then ran independently — the editor only displayed its frames. ABI v2
 // inverts the ownership: the game operates on the EDITOR's world, so
 // besides logging it receives the phase-boundary lock callbacks below.

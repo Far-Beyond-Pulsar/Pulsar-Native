@@ -47,7 +47,9 @@ pub fn handle_item_click(
             }
             let (lo, hi) = if a <= c { (a, c) } else { (c, a) };
             for it in &items[lo..=hi] {
-                d.selected_items.insert(it.path.clone());
+                if d.picker_entry(it).is_none_or(|entry| entry.selectable) {
+                    d.selected_items.insert(it.path.clone());
+                }
             }
         } else {
             // Anchor no longer visible (e.g. filtered out): fall back to single-select.

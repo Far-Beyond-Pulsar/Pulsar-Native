@@ -222,11 +222,14 @@ fn a_library_allocates_with_the_host_allocator() {
         ],
     );
     let greet = greet.link(&registry);
-    // The returned string is allocated by the library, through the host,
-    // and freed here by the host.
+    // The call allocates in the library's own code, through the host, and the
+    // string the library returns is freed here by the host.
     let out = Harness::new()
         .run(&greet, "greet", &[Value::from("host")])
         .unwrap();
     assert_eq!(out, Value::from("hello host"));
-    assert!(COUNTED_ALLOCS.load(Ordering::Relaxed) > after_load);
+    assert!(
+        COUNTED_ALLOCS.load(Ordering::Relaxed) > after_load,
+        "a native's own allocation did not go through the host"
+    );
 }

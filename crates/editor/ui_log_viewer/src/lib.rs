@@ -10,6 +10,8 @@ mod screen;
 mod utils;
 
 pub use components::log_drawer::LogDrawer;
+// The Tasks window's panel, also embedded in the unified sidebar's activity bar.
+pub use components::task_panel::TaskQueuePanel;
 pub use components::panels::{
     AdvancedMetricsPanel, CallerSitesPanel, GpuMetricsPanel, LogsPanel, MemoryBreakdownPanel,
     MemoryExplorerPanel, ResourceMonitorPanel, SystemInfoPanel,

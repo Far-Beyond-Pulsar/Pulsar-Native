@@ -4,21 +4,21 @@ name: Release
 # RELEASE CONFIGURATION - Modify these to customize the release
 # ============================================================================
 env:
-  # Crates to build on each platform (newline-separated list)
-  # Examples: "crates/core/engine", "crates/core/plugin_manager", etc.
-  # First crate is used for version checking
+  # The crate whose version decides a release. What is built and shipped is in package-engine.yml.
   CRATES_TO_BUILD: |
     crates/core/engine
-    crates/core/pulsar-relay
 
-  # Crates to build examples for (newline-separated list)
-  CRATES_WITH_EXAMPLES: ""
-
-  # Enable/disable crate building (set to 'false' to skip crate builds)
-  BUILD_CRATES: "true"
-
-  # Generate example binaries for each platform (set to 'true' to enable, requires CRATES_WITH_EXAMPLES)
-  BUILD_EXAMPLES: "false"
+  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
+  # (`prefer-dynamic`, without which the shared libraries do not link). Each toolchain step passes
+  # `rustflags: ""` so the action does not set its default `-D warnings` either.
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+  # The toolchain action turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
+  # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
+  # file name (.agents/BUILD_LESSONS.md, section 2).
+  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
+  CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
   # Send a Discord notification when a release is published (set to 'false' to disable)
   DISCORD_NOTIFY: "true"
@@ -44,6 +44,11 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      validate_only:
+        description: Run the release checks only; create, build and publish nothing
+        required: false
+        default: false
+        type: boolean
       allow_dangerous_release:
         description: Skip fmt, clippy, tests, lockfile, and audit checks for this release run
         required: false
@@ -58,6 +63,7 @@ jobs:
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
       allow_dangerous_release: ${{ steps.override.outputs.allow_dangerous_release }}
+      validate_only: ${{ github.event.inputs.validate_only == 'true' }}
       version: ${{ steps.check.outputs.version }}
       package_name: ${{ steps.get-name.outputs.package_name }}
       first_crate: ${{ steps.get-crate.outputs.first_crate }}
@@ -116,13 +122,18 @@ jobs:
         shell: bash
         env:
           ALLOW_DANGEROUS_RELEASE: ${{ steps.override.outputs.allow_dangerous_release }}
+          VALIDATE_ONLY: ${{ github.event.inputs.validate_only || 'false' }}
         run: |
           CRATE_PATH="${{ steps.get-crate.outputs.first_crate }}"
           CURRENT_VERSION=$(grep -m1 version "$CRATE_PATH/Cargo.toml" | cut -d '"' -f2)
           PREVIOUS_VERSION=$(git show "HEAD^1:$CRATE_PATH/Cargo.toml" | grep -m1 version | cut -d '"' -f2)
           echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
           echo "previous_version=$PREVIOUS_VERSION" >> $GITHUB_OUTPUT
-          if [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
+          if [ "$VALIDATE_ONLY" = "true" ]; then
+            echo "should_release=true" >> $GITHUB_OUTPUT
+            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+            echo "Validation only: running the release checks for $CURRENT_VERSION"
+          elif [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
             echo "should_release=true" >> $GITHUB_OUTPUT
             echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
             echo "Version changed: $PREVIOUS_VERSION -> $CURRENT_VERSION"
@@ -152,13 +163,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust with rustfmt
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: rustfmt
+          rustflags: ""
+          cache: false
 
       - name: Check formatting
         run: scripts/fmt-check.sh
@@ -172,68 +181,117 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust with clippy
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: clippy
+          rustflags: ""
+          cache: false
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev clang libclang-dev \
+            mesa-vulkan-drivers
 
       - name: Run clippy
         run: |
-          cargo clippy --workspace --exclude pulsar_docs --all-targets -- \
-            -A warnings \
-            -A dead_code \
-            -A clippy::too_many_arguments \
-            -A clippy::type_complexity \
-            -A clippy::match_like_matches_macro \
-            -A clippy::only_used_in_recursion \
-            -A improper_ctypes_definitions \
-            -A clippy::field_reassign_with_default \
-            -A clippy::result_large_err \
-            -A clippy::doc_overindented_list_items \
+          # The implementation library SceneDB loads must be built with the features of its API;
+          # nothing depends on it, so a workspace command has to name its features (`telemetry`, which
+          # includes `gpu`: Helio's inspector agent, a member, turns it on in the API).
+          allowed=(
+            -A warnings
+            -A dead_code
+            -A clippy::too_many_arguments
+            -A clippy::type_complexity
+            -A clippy::match_like_matches_macro
+            -A clippy::only_used_in_recursion
+            -A improper_ctypes_definitions
+            -A clippy::field_reassign_with_default
+            -A clippy::result_large_err
+            -A clippy::doc_overindented_list_items
             -A clippy::approx_constant
+          )
+          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}"
+          # Tests, benches and examples may touch the real disk (clippy.toml).
+          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
+  # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
   unit-tests:
     needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 330
+    env:
+      # A full-debuginfo test build outgrows the hosted runners (ci.yml).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev clang libclang-dev \
+            mesa-vulkan-drivers
 
       - name: Install nextest
-        run: cargo nextest --version || cargo install cargo-nextest --locked
+        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: nextest
 
+      # In two steps, as ci.yml: the plugins' example packages each link the whole renderer, and
+      # together with the other test binaries they fill the runner's disk. Each step builds first:
+      # tests load the implementation libraries (`scenedb_impl`, `profiling_impl`) at run time, which
+      # `cargo test` does not build. Windows tests the release profile: a debug `wgpui_dylib` passes
+      # the linker's 65535 export limit (LNK1189).
       - name: Run unit tests
-        timeout-minutes: 60
-        run: cargo nextest run --profile ci --workspace --locked
+        timeout-minutes: 200
+        shell: bash
+        run: |
+          profile=()
+          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
+          cargo build "${profile[@]}" --workspace --exclude '*-examples' --features scenedb_impl/gpu --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --workspace --exclude '*-examples' --features scenedb_impl/gpu --locked --no-fail-fast
+
+      - name: Free the linked test binaries
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
+
+      - name: Run the examples' tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
+        shell: bash
+        run: |
+          profile=()
+          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
+          cargo build "${profile[@]}" --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --all-targets --locked
+          cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --locked --no-fail-fast
 
   check-lockfile:
     needs: [check-version, lint-and-test]
@@ -244,12 +302,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
 
       - name: Validate Cargo.lock is up to date
         run: |
@@ -271,12 +328,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
         with:
-          profile: minimal
-          toolchain: stable
-          override: true
+          rustflags: ""
+          cache: false
 
       - name: Run cargo audit and prepare release-note section
         id: audit
@@ -305,7 +361,8 @@ jobs:
             echo '```text'
             echo "cargo audit exit status: $AUDIT_STATUS"
             echo ""
-            echo "$AUDIT_OUTPUT"
+            # Bounded: the section travels in an environment variable and into the release body.
+            echo "${AUDIT_OUTPUT:0:20000}"
             echo '```'
             echo ""
             echo "</details>"
@@ -339,9 +396,20 @@ jobs:
             exit 0
           fi
 
+          # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
+          version="${{ needs.check-version.outputs.current_version }}"
+          unit_tests="${{ needs.unit-tests.result }}"
+          tests_ok=false
+          if [ "$unit_tests" = "success" ]; then
+            tests_ok=true
+          elif [ "${version%%.*}" = "0" ] && [ "$unit_tests" = "skipped" ]; then
+            tests_ok=true
+            echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
+          fi
+
           if [ "${{ needs.fmt-check.result }}" = "success" ] && \
              [ "${{ needs.clippy.result }}" = "success" ] && \
-             [ "${{ needs.unit-tests.result }}" = "success" ] && \
+             [ "$tests_ok" = "true" ] && \
              [ "${{ needs.check-lockfile.result }}" = "success" ] && \
              [ "${{ needs.cargo-audit.result }}" = "success" ]; then
             echo "release_allowed=true" >> "$GITHUB_OUTPUT"
@@ -354,7 +422,7 @@ jobs:
 
   get-changelog:
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -455,8 +523,8 @@ jobs:
 
   create-release:
     needs: [check-version, get-changelog, generate-notes, cargo-audit]
-    # Run even if generate-notes failed — we fall back to plain git log
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.get-changelog.result == 'success'
+    # Run even if the notes jobs failed: the notes fall back to the commit list, then to a placeholder.
+    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -468,34 +536,40 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      # The commit list goes through a file: after a long gap it is larger than an environment
+      # variable may be.
       - name: Generate fallback release notes
         if: needs.generate-notes.result != 'success'
-        id: fallback_notes
+        continue-on-error: true
+        shell: bash
+        env:
+          PREV_TAG: ${{ needs.get-changelog.outputs.prev_tag }}
         run: |
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "## What's Changed" >> $GITHUB_OUTPUT
-          echo "" >> $GITHUB_OUTPUT
-          PREV_TAG="${{ needs.get-changelog.outputs.prev_tag }}"
-          if [ -z "$PREV_TAG" ]; then
-            git log --format='* %s (%h)' >> $GITHUB_OUTPUT
-          else
-            git log "$PREV_TAG..HEAD" --format='* %s (%h)' >> $GITHUB_OUTPUT
-          fi
-          echo "EOF" >> $GITHUB_OUTPUT
+          # Without a previous tag there is no range to list.
+          [ -n "$PREV_TAG" ] || exit 0
+          git log "$PREV_TAG..HEAD" --format='* %s (%h)' > commits.txt
+          [ -s commits.txt ] || exit 0
+          { printf '## What'\''s Changed\n\n'; cat commits.txt; } > commit-notes.md
 
+      # The AI notes, else the commit list if it fits a release body (125,000 characters, with room
+      # left for the audit and container sections), else a placeholder.
       - name: Compose release body
         id: compose_body
         shell: bash
         env:
           NOTES_AI: ${{ needs.generate-notes.outputs.notes }}
-          NOTES_FALLBACK: ${{ steps.fallback_notes.outputs.notes }}
+          NOTES_RESULT: ${{ needs.generate-notes.result }}
           AUDIT_SECTION: ${{ needs.cargo-audit.outputs.audit_section }}
         run: |
           BODY_FILE="release-body.md"
-          if [ "${{ needs.generate-notes.result }}" = "success" ]; then
+          LIMIT=100000
+          if [ "$NOTES_RESULT" = "success" ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$LIMIT" ]; then
             printf '%s\n' "$NOTES_AI" > "$BODY_FILE"
+          elif [ "$NOTES_RESULT" != "success" ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$LIMIT" ]; then
+            cp commit-notes.md "$BODY_FILE"
           else
-            printf '%s\n' "$NOTES_FALLBACK" > "$BODY_FILE"
+            echo "::warning::No usable release notes: publishing the placeholder."
+            echo "Release notes coming soon." > "$BODY_FILE"
           fi
 
           printf '\n%s\n' "$AUDIT_SECTION" >> "$BODY_FILE"
@@ -511,443 +585,23 @@ jobs:
           name: Release v${{ needs.check-version.outputs.version }}
           body_path: ${{ steps.compose_body.outputs.body_path }}
           draft: true
-          prerelease: false
+          # Version policy (.agents/CI.md, "Release versions"): no suffix, and every 0.x version is a normal
+          # release. A suffix (0.4.0-beta.1) is only for a declared beta: a pre-release, never Latest. The Hub and
+          # the update check follow Latest.
+          prerelease: ${{ contains(needs.check-version.outputs.version, '-') }}
+          make_latest: ${{ contains(needs.check-version.outputs.version, '-') && 'false' || 'true' }}
 
+  # One archive per platform, the shared libraries beside the editor (package-engine.yml and
+  # scripts/package-release.sh).
   build-release:
     needs: [check-version, create-release, validation-gate]
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success' && needs.validation-gate.outputs.release_allowed == 'true'
     permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            bin_path: target/x86_64-unknown-linux-gnu/release
-            asset_name: -linux-x86_64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bin_path: target/x86_64-pc-windows-msvc/release
-            asset_name: -windows-x86_64.exe
-            extension: .exe
-          - os: windows-latest
-            target: i686-pc-windows-msvc
-            bin_path: target/i686-pc-windows-msvc/release
-            asset_name: -windows-i686.exe
-            extension: .exe
-          - os: windows-latest
-            target: aarch64-pc-windows-msvc
-            bin_path: target/aarch64-pc-windows-msvc/release
-            asset_name: -windows-arm64.exe
-            extension: .exe
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            bin_path: target/aarch64-apple-darwin/release
-            asset_name: -macos-arm64
-
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
-        with:
-          profile: minimal
-          toolchain: stable
-          target: ${{ matrix.target }}
-          override: true
-
-      # The repository pins its toolchain (rust-toolchain.toml), which is not the one set up above: the target must be
-      # installed for the pinned one.
-      - name: Install the target for the pinned toolchain
-        shell: bash
-        run: rustup target add "${{ matrix.target }}"
-
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        run: |
-          brew update
-          brew install openssl@3 protobuf
-          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> $GITHUB_ENV
-          echo "PATH=$(brew --prefix protobuf)/bin:$PATH" >> $GITHUB_ENV
-          brew link --force protobuf
-          protoc --version
-
-      - name: Install cargo-bundle
-        if: runner.os == 'macOS'
-        run: |
-          cargo install cargo-bundle --force
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libssl-dev libglib2.0-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev
-
-      # The released binaries of the tool: nothing is compiled here.
-      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
-        if: ${{ env.BUILD_CRATES == 'true' }}
-
-      # The crates inside the shared libraries, already compiled by the libraries' release (see
-      # library-release.yml). Without one the build below compiles them as it always did.
-      - name: Fetch the shared libraries' SDK
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          case "${{ matrix.target }}" in
-            x86_64-unknown-linux-gnu)  platform=linux-x86_64 ;;
-            x86_64-pc-windows-msvc)    platform=windows-x86_64 ;;
-            i686-pc-windows-msvc)      platform=windows-i686 ;;
-            aarch64-pc-windows-msvc)   platform=windows-arm64 ;;
-            x86_64-apple-darwin)       platform=macos-x86_64 ;;
-            aarch64-apple-darwin)      platform=macos-arm64 ;;
-          esac
-          tag=$(gh release list --repo Far-Beyond-Pulsar/Helio --limit 50 --json tagName --jq '[.[]|select(.tagName|startswith("shared-v"))][0].tagName' || true)
-          if [ -n "$tag" ] && cargo sdk fetch --repo Far-Beyond-Pulsar/Helio --tag "$tag" \
-               --asset "helio_dylib-$platform-sdk.tar.gz" --out "$RUNNER_TEMP/sdk"; then
-            echo "SDK_DIR=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
-          else
-            echo "::warning::no shared-library SDK for $platform: building every crate"
-          fi
-
-      - name: Build native
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        shell: bash
-        run: |
-          ARGS="--release --target ${{ matrix.target }}"
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              ARGS="$ARGS -p $crate_name"
-              echo "Added crate: $crate_name from $crate_path"
-            fi
-          done <<< "${{ env.CRATES_TO_BUILD }}"
-
-          echo "Building with args: $ARGS"
-          if [ -n "${SDK_DIR:-}" ]; then
-            cargo sdk exec --sdk "$SDK_DIR" --verbose -- cargo build $ARGS 2>&1 | tee "$RUNNER_TEMP/build.log"
-            echo "served from the SDK: $(grep -c 'sdk-rustc: served' "$RUNNER_TEMP/build.log" || true)"
-          else
-            cargo build $ARGS
-          fi
-        env:
-          RUST_BACKTRACE: 1
-
-      - name: Stage binaries for upload
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        shell: bash
-        run: |
-          mkdir -p release-artifacts
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              BIN_PATH="${{ matrix.bin_path }}/${crate_name}${{ matrix.extension || '' }}"
-              ASSET_NAME="${crate_name}${{ matrix.asset_name }}"
-              echo "Staging $BIN_PATH as $ASSET_NAME"
-              cp "$BIN_PATH" "release-artifacts/${ASSET_NAME}"
-            fi
-          done <<< "${{ env.CRATES_TO_BUILD }}"
-
-      - name: Upload native artifacts
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-native-${{ matrix.target }}
-          path: release-artifacts/
-          if-no-files-found: warn
-
-      - name: Create macOS ARM .app bundle
-        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin' && env.BUILD_CRATES == 'true'
-        shell: bash
-        run: |
-          PACKAGE_NAME="${{ needs.check-version.outputs.package_name }}"
-          cargo bundle --release --target aarch64-apple-darwin -p pulsar_engine
-          APP_DIR=$(find target/aarch64-apple-darwin/release/bundle -maxdepth 2 -name '*.app' | head -n 1)
-          if [ -z "$APP_DIR" ]; then
-            echo "❌ ERROR: .app bundle not found"
-            find target/aarch64-apple-darwin/release/bundle -maxdepth 3 -type d | sort
-            exit 1
-          fi
-          ZIP_NAME="${PACKAGE_NAME}-macos-arm64.app.zip"
-          ditto -c -k --keepParent "$APP_DIR" "$ZIP_NAME"
-          echo "APP_ZIP_PATH=$ZIP_NAME" >> $GITHUB_ENV
-          echo "Created .app archive: $ZIP_NAME"
-          ls -lh "$ZIP_NAME"
-
-      - name: Upload macOS .app artifact
-        if: runner.os == 'macOS' && matrix.target == 'aarch64-apple-darwin' && env.BUILD_CRATES == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-macos-app
-          path: ${{ env.APP_ZIP_PATH }}
-          if-no-files-found: warn
-
-      - name: Build examples
-        if: ${{ env.BUILD_EXAMPLES == 'true' }}
-        shell: bash
-        run: |
-          ARGS="--release --target ${{ matrix.target }}"
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              ARGS="$ARGS -p $crate_name"
-              echo "Added crate for examples: $crate_name from $crate_path"
-            fi
-          done <<< "${{ env.CRATES_WITH_EXAMPLES }}"
-
-          echo "Building examples with args: $ARGS"
-          cargo build $ARGS
-        env:
-          RUST_BACKTRACE: 1
-
-      - name: Create examples archive
-        if: ${{ env.BUILD_EXAMPLES == 'true' }}
-        shell: bash
-        run: |
-          BIN_DIR="target/${{ matrix.target }}/release"
-          ARCHIVE_NAME="examples${{ matrix.asset_name }}.tar.gz"
-
-          if [ -d "$BIN_DIR" ]; then
-            echo "Found release directory: $BIN_DIR"
-            echo "Looking for example binaries..."
-
-            # Find example binaries (handle both with and without .exe extension)
-            BINARIES=()
-            for pattern in "render_v2_basic" "render_v2_sky"; do
-              if [ -f "$BIN_DIR/$pattern.exe" ]; then
-                BINARIES+=("$pattern.exe")
-              elif [ -f "$BIN_DIR/$pattern" ]; then
-                BINARIES+=("$pattern")
-              fi
-            done
-
-            if [ ${#BINARIES[@]} -eq 0 ]; then
-              echo "⚠️ No example binaries found!"
-              echo "Available files in $BIN_DIR:"
-              ls -lh "$BIN_DIR" | grep -E "render_v2"
-              exit 1
-            fi
-
-            echo "Found binaries: ${BINARIES[@]}"
-            cd "$BIN_DIR"
-            tar -czf "../../../$ARCHIVE_NAME" "${BINARIES[@]}"
-            cd - > /dev/null
-
-            if [ -f "$ARCHIVE_NAME" ] && [ -s "$ARCHIVE_NAME" ]; then
-              echo "✅ Created archive: $ARCHIVE_NAME"
-              ls -lh "$ARCHIVE_NAME"
-              echo "EXAMPLES_ARCHIVE=$ARCHIVE_NAME" >> $GITHUB_ENV
-            else
-              echo "⚠️ Archive creation failed or is empty"
-              exit 1
-            fi
-          else
-            echo "⚠️ No release directory found at: $BIN_DIR"
-            exit 1
-          fi
-
-      - name: Upload examples artifact
-        if: ${{ env.BUILD_EXAMPLES == 'true' && env.EXAMPLES_ARCHIVE != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-examples-${{ matrix.target }}
-          path: ${{ env.EXAMPLES_ARCHIVE }}
-          if-no-files-found: warn
-
-  cross-builds:
-    needs: [check-version, create-release, validation-gate]
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success' && needs.validation-gate.outputs.release_allowed == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-unknown-linux-gnu
-            asset_suffix: -linux-arm64
-            openssl_arch: arm64
-          - target: i686-unknown-linux-gnu
-            asset_suffix: -linux-i686
-            openssl_arch: i386
-          - target: armv7-unknown-linux-gnueabihf
-            asset_suffix: -linux-armv7
-            openssl_arch: armhf
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-
-      - name: Install Rust
-        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1
-        with:
-          profile: minimal
-          toolchain: stable
-          target: ${{ matrix.target }}
-          override: true
-
-      - name: Install cross
-        run: |
-          cargo install cross --git https://github.com/cross-rs/cross
-
-      - name: Set variables
-        run: |
-          echo "Cross-build targets configured"
-          mkdir -p release-artifacts
-
-      - name: Configure cross for OpenSSL
-        if: ${{ !matrix.no_openssl }}
-        run: |
-          cat > Cross.toml << EOF
-          [target.${{ matrix.target }}]
-          pre-build = [
-              "dpkg --add-architecture ${{ matrix.openssl_arch }}",
-              "apt-get update",
-              "apt-get install -y libssl-dev:${{ matrix.openssl_arch }} libglib2.0-dev:${{ matrix.openssl_arch }} libxkbcommon-x11-0:${{ matrix.openssl_arch }} libxkbcommon-x11-dev:${{ matrix.openssl_arch }} || true"
-          ]
-          EOF
-          cat Cross.toml
-
-      - name: Build WebAssembly
-        if: ${{ matrix.target == 'wasm32-unknown-unknown' && env.BUILD_CRATES == 'true' }}
-        run: |
-          rustup target add wasm32-unknown-unknown
-          ARGS="--release --target wasm32-unknown-unknown"
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              ARGS="$ARGS -p $crate_name"
-              echo "Added crate: $crate_name from $crate_path"
-            fi
-          done <<< "${{ env.CRATES_TO_BUILD }}"
-          cargo build $ARGS
-
-      - name: Build with cross
-        if: ${{ matrix.target != 'wasm32-unknown-unknown' && env.BUILD_CRATES == 'true' }}
-        run: |
-          ARGS="--release --target ${{ matrix.target }}"
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              if [ -f "$crate_path/Cargo.toml" ]; then
-                crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-                ARGS="$ARGS -p $crate_name"
-                echo "Added crate: $crate_name from $crate_path"
-              else
-                echo "Skipping invalid crate path: $crate_path (Cargo.toml not found)"
-              fi
-            fi
-          done <<< "${{ env.CRATES_TO_BUILD }}"
-          cross build $ARGS
-
-      - name: Generate SHA256 and stage artifacts
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        shell: bash
-        run: |
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              BIN_PATH="target/${{ matrix.target }}/release/${crate_name}${{ matrix.extension || '' }}"
-              ASSET_NAME="${crate_name}${{ matrix.asset_suffix }}"
-              echo "Staging $BIN_PATH as $ASSET_NAME"
-              ls -l "$BIN_PATH" || (echo "❌ ERROR: Binary not found at $BIN_PATH" && exit 1)
-              echo "Generating SHA256 for $BIN_PATH"
-              sha256sum "$BIN_PATH" > "release-artifacts/$ASSET_NAME.sha256"
-              cp "$BIN_PATH" "release-artifacts/$ASSET_NAME"
-            fi
-          done <<< "${{ env.CRATES_TO_BUILD }}"
-          echo "Staged artifacts:"
-          ls -la release-artifacts/
-
-      - name: Upload cross-build artifacts
-        if: ${{ env.BUILD_CRATES == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-cross-${{ matrix.target }}
-          path: release-artifacts/
-          if-no-files-found: warn
-
-      - name: Build examples
-        if: ${{ env.BUILD_EXAMPLES == 'true' }}
-        run: |
-          ARGS="--release --target ${{ matrix.target }}"
-          while IFS= read -r crate_path; do
-            crate_path=$(echo "$crate_path" | xargs)
-            if [ -n "$crate_path" ]; then
-              crate_name=$(grep -m1 '^name' "$crate_path/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/' | tr -d '[:space:]')
-              ARGS="$ARGS -p $crate_name"
-              echo "Added crate for examples: $crate_name from $crate_path"
-            fi
-          done <<< "${{ env.CRATES_WITH_EXAMPLES }}"
-          cross build $ARGS
-
-      - name: Create examples archive
-        if: ${{ env.BUILD_EXAMPLES == 'true' }}
-        shell: bash
-        run: |
-          BIN_DIR="target/${{ matrix.target }}/release"
-          ARCHIVE_NAME="examples${{ matrix.asset_suffix }}.tar.gz"
-
-          if [ -d "$BIN_DIR" ]; then
-            echo "Found release directory: $BIN_DIR"
-            echo "Looking for example binaries..."
-
-            # Find example binaries (handle both with and without .exe extension)
-            BINARIES=()
-            for pattern in "render_v2_basic" "render_v2_sky"; do
-              if [ -f "$BIN_DIR/$pattern.exe" ]; then
-                BINARIES+=("$pattern.exe")
-              elif [ -f "$BIN_DIR/$pattern" ]; then
-                BINARIES+=("$pattern")
-              fi
-            done
-
-            if [ ${#BINARIES[@]} -eq 0 ]; then
-              echo "⚠️ No example binaries found!"
-              echo "Available files in $BIN_DIR:"
-              ls -lh "$BIN_DIR" | grep -E "render_v2"
-              exit 1
-            fi
-
-            echo "Found binaries: ${BINARIES[@]}"
-            cd "$BIN_DIR"
-            tar -czf "../../../$ARCHIVE_NAME" "${BINARIES[@]}"
-            cd - > /dev/null
-
-            if [ -f "$ARCHIVE_NAME" ] && [ -s "$ARCHIVE_NAME" ]; then
-              echo "✅ Created archive: $ARCHIVE_NAME"
-              ls -lh "$ARCHIVE_NAME"
-              echo "EXAMPLES_ARCHIVE=$ARCHIVE_NAME" >> $GITHUB_ENV
-            else
-              echo "⚠️ Archive creation failed or is empty"
-              exit 1
-            fi
-          else
-            echo "⚠️ No release directory found at: $BIN_DIR"
-            exit 1
-          fi
-
-      - name: Upload examples artifact
-        if: ${{ env.BUILD_EXAMPLES == 'true' && env.EXAMPLES_ARCHIVE != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-examples-cross-${{ matrix.target }}
-          path: ${{ env.EXAMPLES_ARCHIVE }}
-          if-no-files-found: warn
+      contents: read
+    uses: ./.github/workflows/package-engine.yml
 
   upload-release:
-    needs: [check-version, create-release, build-release, cross-builds]
+    needs: [check-version, create-release, build-release]
     # Run even if some build jobs failed — only upload what actually succeeded
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
@@ -972,21 +626,21 @@ jobs:
           echo "Artifacts staged for upload:"
           find all-artifacts -type f | sort
 
-      - name: Sign all artifacts
+      # One checksum file and one signature for the release, not two files beside every archive.
+      - name: Collect checksums and sign them
         shell: bash
         run: |
           shopt -s nullglob
-          files=(all-artifacts/*)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No artifacts found to sign."
+          sums=(all-artifacts/*.sha256)
+          if [ ${#sums[@]} -eq 0 ]; then
+            echo "No artifacts to sign."
             exit 0
           fi
-          for file in "${files[@]}"; do
-            if [ -f "$file" ]; then
-              echo "Signing: $file"
-              cosign sign-blob --yes "$file" --output-signature "$file.sig"
-            fi
-          done
+          cat "${sums[@]}" | LC_ALL=C sort -k2 > SHA256SUMS
+          rm -- "${sums[@]}"
+          (cd all-artifacts && sha256sum --check --strict ../SHA256SUMS)
+          cosign sign-blob --yes SHA256SUMS --output-signature SHA256SUMS.sig
+          mv SHA256SUMS SHA256SUMS.sig all-artifacts/
 
       - name: Upload all artifacts to release
         env:
@@ -1004,7 +658,7 @@ jobs:
               gh release upload "v${{ needs.check-version.outputs.version }}" \
                 "$file" \
                 --repo "${{ github.repository }}" \
-                --clobber || echo "⚠️ Upload failed for $file (continuing)"
+                --clobber
             fi
           done
 
@@ -1012,7 +666,7 @@ jobs:
     # Only depend on check-version so images build even on forced re-releases
     # where create-release might fail (tag already exists).
     needs: [check-version]
-    if: needs.check-version.outputs.should_release == 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1054,7 +708,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:latest
+            ${{ !contains(needs.check-version.outputs.version, '-') && format('ghcr.io/{0}/{1}:latest', steps.owner.outputs.lc, matrix.name) || '' }}
             ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:v${{ needs.check-version.outputs.version }}
           labels: |
             org.opencontainers.image.title=${{ matrix.name }}
@@ -1068,19 +722,35 @@ jobs:
   finalize-release:
     needs: [check-version, upload-release, docker-release]
     # Always run so the release is published even if some builds partially failed
-    if: always() && needs.check-version.outputs.should_release == 'true'
+    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Prepend container image links and publish release
+      - name: Publish release, with container image links if they were pushed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
+          DOCKER_RESULT: ${{ needs.docker-release.result }}
+          PRERELEASE: ${{ contains(needs.check-version.outputs.version, '-') }}
         run: |
           TAG="v${VERSION}"
+          # A pre-release is published as one and is not made the Latest release.
+          PUBLISH_FLAGS=(--draft=false)
+          if [ "$PRERELEASE" = "true" ]; then PUBLISH_FLAGS=(--draft=false --prerelease --latest=false); fi
+          # A release without the Windows editor is not published: it stays a draft.
+          if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
+            echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
+            exit 1
+          fi
+          # Images are advertised only when they were pushed.
+          if [ "$DOCKER_RESULT" != "success" ]; then
+            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
+            gh release edit "$TAG" --repo "$REPO" "${PUBLISH_FLAGS[@]}"
+            exit 0
+          fi
           OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
 
           # Fetch the current draft body
@@ -1117,7 +787,7 @@ jobs:
           gh release edit "$TAG" \
             --repo "$REPO" \
             --notes-file release-notes-final.md \
-            --draft=false
+            "${PUBLISH_FLAGS[@]}"
 
       - name: Notify Discord
         if: env.DISCORD_NOTIFY == 'true'
@@ -1125,10 +795,10 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           username: ${{ env.DISCORD_USERNAME }}
-          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} Released"
+          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release' || 'Released' }}"
           embed-url: "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}"
           embed-description: |
-            A new release of **Pulsar Native** is now available.
+            ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
             [View release notes](${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }})
           embed-color: ${{ env.DISCORD_EMBED_COLOR }}
           embed-footer-text: "${{ github.repository }} • ${{ github.sha }}"

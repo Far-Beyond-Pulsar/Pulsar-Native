@@ -209,7 +209,10 @@ mod tests {
         }
         let read = read_since(cursor, 2, |entry| entry.line.contains("tail-test"));
         let lines: Vec<&str> = read.entries.iter().map(|e| e.line.as_str()).collect();
-        assert!(lines[0].ends_with('3') && lines[1].ends_with('4'), "{lines:?}");
+        assert!(
+            lines[0].ends_with('3') && lines[1].ends_with('4'),
+            "{lines:?}"
+        );
     }
 
     #[test]
@@ -224,7 +227,10 @@ mod tests {
     fn waiting_returns_when_a_matching_line_arrives_and_times_out_when_none_does() {
         let cursor = end_cursor();
         let publisher = editor_task_queue::spawn_named(
-            editor_task_queue::ThreadSpec::new("live log test", editor_task_queue::ThreadRole::Other),
+            editor_task_queue::ThreadSpec::new(
+                "live log test",
+                editor_task_queue::ThreadRole::Other,
+            ),
             || {
                 std::thread::sleep(Duration::from_millis(150));
                 publish_live_log("2026-01-01 00:00:00.000 ERROR t: wait-test arrived");
@@ -235,7 +241,10 @@ mod tests {
             entry.line.contains("wait-test")
         });
         assert_eq!(read.entries.len(), 1);
-        assert!(started.elapsed() < Duration::from_secs(5), "returned on arrival");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "returned on arrival"
+        );
         publisher.join().unwrap();
 
         let none = wait_for_new(read.next_cursor, 10, Duration::from_millis(200), |entry| {

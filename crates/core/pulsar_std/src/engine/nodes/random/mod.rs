@@ -23,8 +23,7 @@ use std::hash::{BuildHasher, Hash, Hasher};
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_int() -> i64 {
     let state = RandomState::new();
-    
-    
+
     state.hash_one(&std::time::SystemTime::now()) as i64
 }
 
@@ -45,8 +44,7 @@ pub fn random_int_range(min: i64, max: i64) -> i64 {
         return min;
     }
     let state = RandomState::new();
-    
-    
+
     let range = (max - min) as u64;
     min + ((state.hash_one(&std::time::SystemTime::now()) % range) as i64)
 }
@@ -61,8 +59,7 @@ pub fn random_int_range(min: i64, max: i64) -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_float() -> f64 {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64)
 }
 
@@ -83,8 +80,7 @@ pub fn random_float_range(min: f64, max: f64) -> f64 {
         return min;
     }
     let state = RandomState::new();
-    
-    
+
     let t = (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
     min + (max - min) * t
 }
@@ -99,8 +95,7 @@ pub fn random_float_range(min: f64, max: f64) -> f64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_bool() -> bool {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&std::time::SystemTime::now()) & 1) == 1
 }
 
@@ -117,8 +112,7 @@ pub fn random_bool() -> bool {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_bool_probability(probability: f64) -> bool {
     let state = RandomState::new();
-    
-    
+
     let t = (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
     t < probability.clamp(0.0, 1.0)
 }
@@ -133,8 +127,7 @@ pub fn random_bool_probability(probability: f64) -> bool {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_angle_degrees() -> f64 {
     let state = RandomState::new();
-    
-    
+
     ((state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64)) * 360.0
 }
 
@@ -148,9 +141,9 @@ pub fn random_angle_degrees() -> f64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_angle_radians() -> f64 {
     let state = RandomState::new();
-    
-    
-    ((state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64)) * std::f64::consts::TAU
+
+    ((state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64))
+        * std::f64::consts::TAU
 }
 
 /// Generate a random sign (-1 or 1).
@@ -163,8 +156,7 @@ pub fn random_angle_radians() -> f64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_sign() -> i64 {
     let state = RandomState::new();
-    
-    
+
     if (state.hash_one(&std::time::SystemTime::now()) & 1) == 1 {
         1
     } else {
@@ -211,8 +203,7 @@ pub fn random_normal(mean: f64, std_dev: f64) -> f64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn shuffle_seed(value: i64) -> i64 {
     let state = RandomState::new();
-    
-    
+
     state.hash_one(&value) as i64
 }
 
@@ -226,8 +217,7 @@ pub fn shuffle_seed(value: i64) -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_color_component() -> i64 {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&std::time::SystemTime::now()) % 256) as i64
 }
 
@@ -241,8 +231,7 @@ pub fn random_color_component() -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_percentage() -> i64 {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&std::time::SystemTime::now()) % 101) as i64
 }
 
@@ -256,8 +245,7 @@ pub fn random_percentage() -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn random_dice() -> i64 {
     let state = RandomState::new();
-    
-    
+
     ((state.hash_one(&std::time::SystemTime::now()) % 6) + 1) as i64
 }
 
@@ -277,8 +265,7 @@ pub fn random_dice_custom(sides: i64) -> i64 {
         return 1;
     }
     let state = RandomState::new();
-    
-    
+
     ((state.hash_one(&std::time::SystemTime::now()) % (sides as u64)) + 1) as i64
 }
 
@@ -292,8 +279,7 @@ pub fn random_dice_custom(sides: i64) -> i64 {
 #[blueprint(type: crate::NodeTypes::pure, category: "Random", color: "#E74C3C")]
 pub fn coin_flip() -> bool {
     let state = RandomState::new();
-    
-    
+
     (state.hash_one(&std::time::SystemTime::now()) & 1) == 1
 }
 

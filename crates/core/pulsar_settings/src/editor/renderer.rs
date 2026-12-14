@@ -13,6 +13,11 @@ pub const OWNER: &str = "renderer";
 pub const HARDWARE_RAY_QUERIES: &str = "hardware_ray_queries";
 pub const HARDWARE_RAY_QUERIES_DEFAULT: bool = true;
 
+/// How static BLASes are built (`engine_state::settings::static_blas_build`
+/// reads it): `auto` (the platform's choice), `fast_trace` or `fast_build`.
+pub const STATIC_BLAS_BUILD: &str = "static_blas_build";
+pub const STATIC_BLAS_BUILD_DEFAULT: &str = "auto";
+
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new(
         "Renderer Device",
@@ -60,6 +65,25 @@ pub fn register(cfg: &'static ConfigManager) {
         .page("Renderer / Device")
         .requires_restart()
         .field_type(FieldType::Checkbox),
+    )
+    .setting(
+        STATIC_BLAS_BUILD,
+        SchemaEntry::new(
+            "How ray-traced static meshes build their acceleration structures. Automatic uses \
+             Fast Build on macOS, where Apple's driver aborts building the Fast Trace \
+             structures on some GPUs and OS versions, and Fast Trace elsewhere",
+            STATIC_BLAS_BUILD_DEFAULT,
+        )
+        .label("Static Mesh Ray Build")
+        .page("Renderer / Device")
+        .requires_restart()
+        .field_type(FieldType::Dropdown {
+            options: vec![
+                DropdownOption::new("Automatic", "auto"),
+                DropdownOption::new("Fast Trace", "fast_trace"),
+                DropdownOption::new("Fast Build", "fast_build"),
+            ],
+        }),
     )
     .setting(
         "max_frame_latency",

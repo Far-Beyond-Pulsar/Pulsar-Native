@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use gpui::{Context, Window};
 
+pub mod capture;
+pub mod cursor;
 mod surface_target;
 pub use surface_target::{SurfaceTarget, FALLBACK_REFRESH_HZ, FRAME_CONSUMER_WAIT_TIMEOUT};
 

@@ -52,6 +52,22 @@ state, and a node errors by name when what it needs has not been built
   **SceneDB buffers** (`scenedb.<key>`, titled `SceneDB::GPU::<key>`) are one node
   per buffer. A pass that consumes one has an input for it.
 
+## Editor-only nodes
+
+A node that draws what only an editor shows is registered `.editor_only()`
+(`NodeDescriptor::editor_only`): the VR editor's overlay (`vr_overlay`), the selection
+outline, the editor grid (`debug_draw_scene`) and the portal openings checkerboard. Every
+node of an editor-only draw phase (`Phase::editor_only`: the selection mask) is one too, so
+a plugin's drawer there needs no mark of its own.
+
+The editor's graphs and the shipped files keep these nodes. **A packaged game's graphs do
+not**: the packager passes every `.rendergraph` it ships (plugin snapshot, selected
+pipelines, cooked assets) through `pipelines::pipeline_for_game`
+(`helio_graph_asset::without_editor_only`), which removes them, joins the flow chain over
+each, and rewires what read something they wrote to what they read or to the last earlier
+writer. A graph it changes ships with its sections expanded. So a game need not register an
+editor's node, and does not pay for the passes it would not see.
+
 ## Plugin nodes
 
 A plugin's pass is a node of its feature, not a registry call of its own. The
@@ -126,8 +142,8 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | meshes | `helio.pass.gbuffer` | Geometry: GBuffer | opens phase GBuffer |
 | meshes | `helio.pass.forward_lit` | Geometry: Forward Lit | opens phase Forward (builds only where no G-buffer phase runs) |
 | meshes | `helio.pass.virtual_geometry` | Geometry: Virtual Geometry | phase GBuffer drawer, 30 |
-| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer; weighted blended OIT accumulation |
-| meshes | `helio.pass.transparent_composite` | Transparency: Composite | resolves accumulation/revealage into the advancing scene colour |
+| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer: the transparent meshes' back faces (depth, the glass thickness), then weighted blended OIT with coloured transmittance and refraction (radiance, transmittance, refraction targets); materials shaded with their own template and graph |
+| meshes | `helio.pass.transparent_composite` | Transparency: Composite | the opaque scene behind, refracted and blurred behind rough glass (blur levels made only while the scene has glass), times the transmittance, plus the layers' radiance, into the advancing scene colour. Settings: group `transparency` (refraction, blur levels, opaque glass sun shadows) |
 | meshes | `helio.pass.mesh_selection_select` | Selection: Selected Meshes | before phase SelectionMask (editor only) |
 | meshes | `helio.pass.mesh_selection_mask` | Selection: Mesh Mask | phase SelectionMask drawer, 0 (editor only) |
 | decals | `helio.pass.decal` | Geometry: Decals | phase GBuffer drawer, 100 |
@@ -163,6 +179,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | portals | `helio.pass.portal_instance` | Portals: Draw Through | `GBuffer` drawer 11 (needs Portal Cull) |
 | portals | `helio.pass.portal_editor_overlay` | Overlay: Portal Openings (Editor) | `Overlay` drawer 20 |
 | voxel | `helio.pass.voxel_chunks` | Voxel: Chunk Terrain | `GBuffer` drawer 40 |
+| voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
 | kernel (spine) | no node: `FrameSampling` (`helio-spine` `sampling`) | the frame's sampling masks (`helio_frame_api::sampling`: spatiotemporal blue noise, `//!use frame_sampling`; the frame's hash is `//!use frame_hash`, a snippet with no pass) | added by the first reader of a graph where it asks (`sampling::request`); no reader yet (the direct-light pass, rendering.md section 8, step 6); a graph without a reader schedules none, and a reader in a graph without the spine fails to build |
@@ -315,7 +332,7 @@ editor creates.
 
 The plugin `plugins/vendor/default_pipelines` owns the pipelines the engine ships.
 It serves them through an `engine_fs::FileProvider` at
-`plugins/pulsar.default_pipelines/default/` in every project:
+`plugins/Default Pipelines/default/` in every project (the folder is the plugin's display name; the id `pulsar.default_pipelines` is the legacy alias):
 
 | File | Preset | Replaces (old id) |
 |---|---|---|
@@ -333,7 +350,7 @@ The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `H
   node would fail with `missing node (plugin disabled)`). The folder is made again
   when `pulsar_plugins::generation()` changes; a changed file is reported through
   the folder's capability, the engine registers it again and the renderers running
-  it rebuild. No project setting is baked in: the anti-aliasing node
+  it rebuild. The folder is made on its first listing, and a listing that meets it being made waits for all its files (a lock held through the writes; before 2026-12-02 it read a half-made folder and the project registered no shipped pipeline, which showed as "The level names a pipeline no provider offers"). The engine's watcher listens before the first registration so a folder that fills itself after it is registered again. No project setting is baked in: the anti-aliasing node
   (`helio.pass.antialiasing`, "Anti-Aliasing: Project Setting") builds TSR at the
   project's quality when the project enables it and its fallback otherwise.
 - **Made, not authored.** Generating the files from the presets is the design, not a
@@ -608,3 +625,11 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - **Pin tooltip**: hovering a pin shows `Presenter::pin_tooltip` (default: name and type;
   render graphs: kind, persistence, resource, who binds it).
 
+
+## The Canvas slot and the 2D pipeline
+
+`Slot::Canvas` (before `Display`) is where a 2D world is drawn straight into the frame image. Only the
+`Sprites2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
+draws a canvas. The sprites plugin's `helio.pass.sprite2d_world` node ("Canvas: 2D World") is its content:
+cull and batch passes over the `sprite2d_instances` rows, following the frame's orthographic camera. A `.level2d`
+file selects this pipeline. Design, issues and what is unverified: `.agents/2D_PLAN.md`.

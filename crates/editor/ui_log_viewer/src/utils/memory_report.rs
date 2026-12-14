@@ -11,6 +11,7 @@ use crate::utils::gpu_alloc_report::GpuReport;
 use crate::utils::large_allocs::LargeSnapshot;
 use crate::utils::process_memory::{describe_protection, ProcessMemory};
 use engine_backend::services::memory_owners::MemoryTable;
+use helio_component::texture_report::TextureSnapshot;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,9 @@ pub struct ReportInput<'a> {
     pub process: &'a ProcessMemory,
     /// What the plugins report they own (`engine_backend::services::memory_owners`).
     pub owners: &'a [MemoryTable],
+    /// Every shared GPU texture (`helio_component::texture_report`), when the
+    /// export took the snapshot.
+    pub textures: Option<&'a TextureSnapshot>,
     pub cache: pulsar_scenedb::ResidencyStats,
     pub derived: pulsar_scenedb::DerivedStats,
     pub tracking_was_on: bool,
@@ -126,6 +130,14 @@ pub fn render(input: &ReportInput) -> String {
             let _ = writeln!(out, "| {} | {} |", row.label, bytes.join(" | "));
         }
         let _ = writeln!(out);
+    }
+
+    // ── Textures ────────────────────────────────────────────────────────────
+    if let Some(textures) = input.textures {
+        out.push_str(&crate::utils::texture_view::render_section(
+            textures,
+            crate::utils::texture_view::report_rows(),
+        ));
     }
 
     // ── GPU ─────────────────────────────────────────────────────────────────
@@ -316,6 +328,7 @@ mod tests {
                     bytes: vec![0, 2 * MB, 8 * MB],
                 }],
             }],
+            textures: None,
             cache: pulsar_scenedb::ResidencyStats {
                 budget: (1024 * MB) as usize,
                 resident_bytes: (256 * MB) as usize,
@@ -359,6 +372,28 @@ mod tests {
         assert!(report.contains("| hits (read from a file) | 40 |"));
         assert!(report.contains("| misses (cooked) | 8 |"));
         assert!(report.contains("note: after loading bazzar"));
+    }
+
+    #[test]
+    fn the_textures_section_is_in_the_report_only_when_a_snapshot_was_taken() {
+        assert!(!sample().contains("## Textures"));
+        let snapshot = TextureSnapshot::default();
+        let report = render(&ReportInput {
+            heap: &LargeSnapshot::default(),
+            gpu: &GpuReport::default(),
+            process: &ProcessMemory::default(),
+            owners: &[],
+            textures: Some(&snapshot),
+            cache: pulsar_scenedb::ResidencyStats::default(),
+            derived: pulsar_scenedb::DerivedStats::default(),
+            tracking_was_on: false,
+            label: "",
+            unix_time: 1,
+        });
+        let textures = report.find("## Textures").expect("the section is there");
+        let gpu = report.find("## GPU allocations").expect("the GPU section");
+        assert!(textures < gpu, "it comes before the GPU section");
+        assert!(report.contains("Listing the 0 textures"));
     }
 
     #[test]

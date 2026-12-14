@@ -497,6 +497,38 @@ pub(crate) fn prepare_new_level_for_hydration(
     }
 }
 
+/// A level of a plugin's kind (`.level2d`) that names no pipeline runs the
+/// kind's. This has to come before `WorldSettingsData::migrate_level`, which
+/// reads a missing pipeline as an old level's implicit one and fills in the
+/// deferred pipeline, which a 2D level does not want (and which takes seconds
+/// to build).
+fn fill_kind_pipeline(level: &mut serde_json::Value, path: &Path) {
+    let Some(kind) = crate::extend::level_kind_for_path(path) else {
+        return;
+    };
+    let Some(root) = level.as_object_mut() else {
+        return;
+    };
+    let settings = root
+        .entry("world_settings")
+        .or_insert_with(|| serde_json::json!({}));
+    let Some(settings) = settings.as_object_mut() else {
+        return;
+    };
+    if settings.get("render_pipeline").is_none_or(|v| v.is_null()) {
+        settings.insert(
+            "render_pipeline".into(),
+            serde_json::Value::String((kind.render_pipeline)()),
+        );
+        settings.insert(
+            "pipeline_version".into(),
+            serde_json::json!(
+                engine_backend::subsystems::render::helio_renderer::pipelines::PIPELINE_VERSION
+            ),
+        );
+    }
+}
+
 fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
     bytes: Vec<u8>,
     path: P,
@@ -515,6 +547,7 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
         );
     }
     log_record_migrations(&report.records, path.as_ref());
+    fill_kind_pipeline(&mut value, path.as_ref());
     WorldSettingsData::migrate_level(&mut value);
     let level_file: LevelFile =
         serde_json::from_value(value).map_err(|e| format!("Failed to parse JSON: {e}"))?;
@@ -524,13 +557,14 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
             level_file.version
         ));
     }
+    let world_settings = level_file.world_settings;
     Ok(PreparedLevel {
         path: path.as_ref().to_path_buf(),
         version: level_file.version,
         objects: level_file.objects,
         components: level_file.components,
         editor: level_file.editor.unwrap_or_default(),
-        world_settings: level_file.world_settings,
+        world_settings,
         registry: registry.clone(),
     })
 }

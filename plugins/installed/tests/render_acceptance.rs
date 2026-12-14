@@ -464,6 +464,7 @@ fn emissive_surface(
         emissive: [1.0, 0.5, 0.1],
         emissive_intensity: 4.0,
         alpha: 1.0,
+        ..Default::default()
     }
 }
 

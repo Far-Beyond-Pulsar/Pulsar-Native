@@ -132,8 +132,9 @@ pub fn call(name: &str, arguments: &str) -> Option<ToolResult> {
 
 /// A tool that panics is a failed call, not a dead worker.
 fn guarded(name: &str, run: impl FnOnce() -> ToolResult) -> ToolResult {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-        .unwrap_or_else(|_| ToolResult::error(format!("the tool `{name}` panicked; see the engine log")))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| {
+        ToolResult::error(format!("the tool `{name}` panicked; see the engine log"))
+    })
 }
 
 fn guarded_option(name: &str, run: impl FnOnce() -> Option<ToolResult>) -> Option<ToolResult> {

@@ -22,8 +22,10 @@ pub mod utils;
 pub mod window;
 
 // Re-export main types
+pub use pulsar_findings::{
+    Action as FindingActionKind, Category as FindingCategory, Severity as FindingSeverity,
+};
 pub use screen::ProblemsDrawer;
-pub use pulsar_findings::{Action as FindingActionKind, Category as FindingCategory, Severity as FindingSeverity};
 pub use utils::{Diagnostic, DiagnosticSeverity, Hint, NavigateToDiagnostic, RunFindingAction};
 pub use window::ProblemsWindow;
 

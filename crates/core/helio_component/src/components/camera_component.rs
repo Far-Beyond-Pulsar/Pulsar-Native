@@ -206,7 +206,13 @@ impl CameraComponent {
     /// The pitch limits as a usable range: finite, inside `[-89, 89]` degrees, min
     /// not above max.
     pub fn pitch_limits_deg(&self) -> (f32, f32) {
-        let clean = |v: f32, fallback: f32| if v.is_finite() { v.clamp(-89.0, 89.0) } else { fallback };
+        let clean = |v: f32, fallback: f32| {
+            if v.is_finite() {
+                v.clamp(-89.0, 89.0)
+            } else {
+                fallback
+            }
+        };
         let low = clean(self.pitch_min_deg, -80.0);
         let high = clean(self.pitch_max_deg, 80.0);
         (low.min(high), high.max(low))
@@ -216,12 +222,20 @@ impl CameraComponent {
     /// a limit tightened after the pitch was set still holds.
     pub fn rig(&self) -> CameraRig {
         let (low, high) = self.pitch_limits_deg();
-        let pitch = if self.pitch_deg.is_finite() { self.pitch_deg } else { 0.0 };
+        let pitch = if self.pitch_deg.is_finite() {
+            self.pitch_deg
+        } else {
+            0.0
+        };
         let eye = |v: f32| if v.is_finite() { v } else { 0.0 };
         CameraRig {
             eye_offset: self.eye_offset.map(eye),
             pitch: pitch.clamp(low, high).to_radians(),
-            arm_length: if self.arm_length.is_finite() { self.arm_length.max(0.0) } else { 0.0 },
+            arm_length: if self.arm_length.is_finite() {
+                self.arm_length.max(0.0)
+            } else {
+                0.0
+            },
             control_yaw: (self.use_pawn_control_rotation && self.control_yaw_deg.is_finite())
                 .then(|| self.control_yaw_deg.to_radians()),
         }
@@ -376,9 +390,15 @@ mod tests {
         camera.add_pitch(30.0);
         assert_eq!(camera.pitch_deg, 30.0);
         camera.add_pitch(500.0);
-        assert_eq!(camera.pitch_deg, 80.0, "looking up stops at the upper limit");
+        assert_eq!(
+            camera.pitch_deg, 80.0,
+            "looking up stops at the upper limit"
+        );
         camera.add_pitch(-1000.0);
-        assert_eq!(camera.pitch_deg, -80.0, "looking down stops at the lower limit");
+        assert_eq!(
+            camera.pitch_deg, -80.0,
+            "looking down stops at the lower limit"
+        );
         camera.pitch_min_deg = -20.0;
         camera.pitch_max_deg = 45.0;
         camera.set_pitch(-60.0);
@@ -549,12 +569,23 @@ mod control_rotation_tests {
 
     #[test]
     fn the_rig_follows_the_control_yaw_only_when_asked() {
-        let mut camera = CameraComponent { control_yaw_deg: 90.0, ..CameraComponent::default() };
-        assert_eq!(camera.rig().control_yaw, None, "off by default: the owner's rotation is the view's");
+        let mut camera = CameraComponent {
+            control_yaw_deg: 90.0,
+            ..CameraComponent::default()
+        };
+        assert_eq!(
+            camera.rig().control_yaw,
+            None,
+            "off by default: the owner's rotation is the view's"
+        );
         camera.use_pawn_control_rotation = true;
         let yaw = camera.rig().control_yaw.unwrap();
         assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         camera.control_yaw_deg = f32::NAN;
-        assert_eq!(camera.rig().control_yaw, None, "a bad value is not a view direction");
+        assert_eq!(
+            camera.rig().control_yaw,
+            None,
+            "a bad value is not a view direction"
+        );
     }
 }

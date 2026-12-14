@@ -155,10 +155,14 @@ impl PointerSampler {
         if dx == 0.0 && dy == 0.0 {
             return;
         }
-        self.total_dx.fetch_add((dx * SUBCOUNT).round() as i64, Ordering::AcqRel);
-        self.total_dy.fetch_add((dy * SUBCOUNT).round() as i64, Ordering::AcqRel);
-        self.view_dx.fetch_add((dx * SUBCOUNT).round() as i64, Ordering::AcqRel);
-        self.view_dy.fetch_add((dy * SUBCOUNT).round() as i64, Ordering::AcqRel);
+        self.total_dx
+            .fetch_add((dx * SUBCOUNT).round() as i64, Ordering::AcqRel);
+        self.total_dy
+            .fetch_add((dy * SUBCOUNT).round() as i64, Ordering::AcqRel);
+        self.view_dx
+            .fetch_add((dx * SUBCOUNT).round() as i64, Ordering::AcqRel);
+        self.view_dy
+            .fetch_add((dy * SUBCOUNT).round() as i64, Ordering::AcqRel);
         crate::latency::note_input_at(at);
         let _ = self
             .unhandled_motion

@@ -70,6 +70,7 @@ const MAX_KEPT_EVENTS: usize = 64;
 struct State {
     input_mode: AtomicU8,
     quit: AtomicBool,
+    in_background: AtomicBool,
     levels: Mutex<VecDeque<LevelEvent>>,
 }
 
@@ -98,6 +99,16 @@ impl GameControl {
 
     pub fn request_quit(&self) {
         self.0.quit.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the system put the game in the background: its loop simulates
+    /// nothing until it is back.
+    pub fn in_background(&self) -> bool {
+        self.0.in_background.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_in_background(&self, in_background: bool) {
+        self.0.in_background.store(in_background, Ordering::SeqCst);
     }
 
     fn levels(&self) -> MutexGuard<'_, VecDeque<LevelEvent>> {

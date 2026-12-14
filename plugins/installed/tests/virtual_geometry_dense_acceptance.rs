@@ -136,6 +136,7 @@ fn crowd_mesh() -> StaticMeshComponent {
                         emissive: [0.9, 0.55, 0.2],
                         emissive_intensity: 3.0,
                         alpha: 1.0,
+                        ..Default::default()
                     },
                 ),
                 ..Default::default()

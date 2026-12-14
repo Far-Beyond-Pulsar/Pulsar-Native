@@ -123,9 +123,10 @@ impl VramSnapshot {
     pub fn name_use(&self) -> HashMap<&str, NameUse> {
         let mut totals: HashMap<&str, (&str, u64, u64, bool)> = HashMap::new();
         for claim in &self.claims {
-            let entry = totals
-                .entry(claim.name.as_str())
-                .or_insert((claim.owner.as_str(), 0, 0, true));
+            let entry =
+                totals
+                    .entry(claim.name.as_str())
+                    .or_insert((claim.owner.as_str(), 0, 0, true));
             entry.1 += claim.capacity;
             match claim.used {
                 Some(used) => entry.2 += used.min(claim.capacity),
@@ -135,8 +136,7 @@ impl VramSnapshot {
         totals
             .into_iter()
             .map(|(name, (owner, capacity, used, known))| {
-                let used_fraction =
-                    (known && capacity > 0).then(|| used as f64 / capacity as f64);
+                let used_fraction = (known && capacity > 0).then(|| used as f64 / capacity as f64);
                 (
                     name,
                     NameUse {
@@ -255,7 +255,10 @@ mod tests {
 
     #[test]
     fn blocks_keep_their_allocations_in_offset_order_and_names_split_into_owner_and_label() {
-        let scoped = format!("Helio/shadow{}atlas", wgpu::wgt::allocation_owner::SEPARATOR);
+        let scoped = format!(
+            "Helio/shadow{}atlas",
+            wgpu::wgt::allocation_owner::SEPARATOR
+        );
         let report = AllocatorReport {
             allocations: vec![
                 allocation(&scoped, 64 * MB, 32 * MB),
@@ -279,7 +282,10 @@ mod tests {
         assert_eq!(device.blocks[0].allocations[0].name, "a");
         assert_eq!(device.blocks[0].allocations[0].owner, None);
         let atlas = &device.blocks[0].allocations[1];
-        assert_eq!((atlas.owner.as_deref(), atlas.name.as_str()), (Some("Helio/shadow"), "atlas"));
+        assert_eq!(
+            (atlas.owner.as_deref(), atlas.name.as_str()),
+            (Some("Helio/shadow"), "atlas")
+        );
         assert_eq!(device.blocks[0].allocated(), 96 * MB);
         assert_eq!(device.blocks[1].allocations[0].name, "<unnamed>");
         assert_eq!(device.reserved, 264 * MB);

@@ -66,6 +66,10 @@ impl AgentChatPanel {
     /// withdraws it while the provider is not ready. Call after anything
     /// that changes the selection or a provider's state.
     pub(super) fn sync_editor_llm(&self) {
+        if self.saved_chat_model_status().is_some() {
+            llm::set_editor_llm(None);
+            return;
+        }
         let selected = self
             .active_provider()
             .zip(self.active_model())

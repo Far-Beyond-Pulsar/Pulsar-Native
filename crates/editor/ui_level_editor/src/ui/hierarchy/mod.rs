@@ -189,7 +189,7 @@ fn ancestors(state: &LevelEditorState, id: &str) -> Vec<String> {
 /// The selected objects a move or group applies to, in tree order: objects
 /// under another selected object travel with it, and class-generated
 /// children and level-instance members (owned by something else) stay put.
-fn selection_roots(state: &LevelEditorState) -> Vec<String> {
+pub(crate) fn selection_roots(state: &LevelEditorState) -> Vec<String> {
     let picked = state.scene.selected_objects();
     let order = visible_order(state);
     let mut roots: Vec<String> = picked
@@ -779,7 +779,11 @@ impl HierarchyPanel {
         self.history_revision = Some(history);
         self.pending.structure |= changes.structure || edited;
         self.pending.selection |= changes.selection;
-        !self.built || self.pending.structure || self.pending.selection
+        // A loading level changes every frame, and rebuilding the rows holds
+        // the scene for a pass over every object. The changes stay pending
+        // and show when the load ends.
+        let loading = state.editor_loading.snapshot().is_some();
+        !loading && (!self.built || self.pending.structure || self.pending.selection)
     }
 
     fn refresh_cache(
@@ -789,6 +793,9 @@ impl HierarchyPanel {
     ) {
         let _scope = gpui::render_stats::scope("hierarchy: refresh cache");
         self.poll_changes(state);
+        if state.editor_loading.snapshot().is_some() {
+            return;
+        }
         let pending = std::mem::take(&mut self.pending);
         if self.built && !pending.structure && !pending.selection {
             return;
@@ -964,7 +971,6 @@ impl HierarchyPanel {
             header_buttons,
 
             // Root drop zone - NOTE: This callback doesn't have access to cx, so it still uses RwLock
-            // TODO: Update DropArea to pass window and cx to callbacks
             root_drop_zone: Some((
                 "Root".to_string(),
                 Arc::new(move |payload: HierarchyDragPayload| {

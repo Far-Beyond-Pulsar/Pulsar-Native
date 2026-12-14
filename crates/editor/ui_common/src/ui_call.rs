@@ -11,8 +11,8 @@
 //! thread, never the UI thread: calling it *from* the UI thread is refused (it
 //! would wait for itself).
 
-use std::sync::OnceLock;
 use std::sync::mpsc;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use gpui::{App, AsyncApp};

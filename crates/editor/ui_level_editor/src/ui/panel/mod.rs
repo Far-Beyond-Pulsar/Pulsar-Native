@@ -7,6 +7,8 @@
 
 mod camera;
 mod handlers;
+// The undo and redo every part of the editor shares.
+pub(crate) use handlers::step_history;
 mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;
@@ -187,11 +189,7 @@ impl Panel for LevelEditorPanel {
                         .file_stem()
                         .and_then(|s| s.to_str())
                         .unwrap_or("Untitled"),
-                    if state.unsaved {
-                        " *"
-                    } else {
-                        ""
-                    }
+                    if state.unsaved { " *" } else { "" }
                 )
             } else {
                 "Level Editor".to_string()
@@ -362,7 +360,7 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_top_view))
             .on_action(cx.listener(Self::on_front_view))
             .on_action(cx.listener(Self::on_side_view))
-            // Unreal-style tool shortcuts; camera navigation owns keys during capture.
+            // Conventional tool shortcuts; camera navigation owns keys during capture.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // Ignore repeats so releasing RMB while a movement key is still
                 // held cannot unexpectedly switch tools.

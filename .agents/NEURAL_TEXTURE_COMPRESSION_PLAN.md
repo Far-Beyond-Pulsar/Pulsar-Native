@@ -248,7 +248,7 @@ Pulsar configures the tiers with no materializations, and a search of
 caller of `touch_tier` or `release_tier`; `TextureStore` takes no part in the
 tier budget. `MEMORY.md` calls `streaming.texture_stream_pool_mb` that
 engine's VRAM budget; from this reading it does not bound texture VRAM
-(follow-up, 11).
+(follow-up, 11.) Update 2026-12-01: verified, and the setting is removed (`TEXTURE_STREAMING_PLAN.md`, phase 1); `streaming.texture_vram_budget_mb` is the texture limit.
 
 ## 2. "OS-allocator-style" transparent compression
 
@@ -794,7 +794,7 @@ video memory, **Mem** may well be worth more than H3.
 7. Is a packed mesh vertex (V) wanted at all?
 
 Follow-ups outside this plan: verify and fix or correct the documentation of
-`streaming.texture_stream_pool_mb`; per-texture mip streaming.
+`streaming.texture_stream_pool_mb` (done 2026-12-01: removed, it bounded no texture); per-texture mip streaming.
 
 ## 12. Not verified
 

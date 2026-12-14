@@ -166,6 +166,18 @@ pub fn scope<R: TaskOutcome>(
     global().scope(description, work)
 }
 
+/// Run `work` inline on a thread that exists to run it: a service thread
+/// working through a queue, one task per item. Unlike [`scope`] it is not a
+/// stall to hold the thread; it is judged like any blocking job, by the time
+/// since its last log line, progress or phase change.
+#[track_caller]
+pub fn blocking_scope<R: TaskOutcome>(
+    description: TaskDescription,
+    work: impl FnOnce(&TaskContext) -> R,
+) -> R {
+    global().blocking_scope(description, work)
+}
+
 /// Body of [`TaskQueue::scope`](crate::TaskQueue::scope).
 pub(crate) fn run_scope<R: TaskOutcome>(
     ctx: &TaskContext,

@@ -222,6 +222,32 @@ physical layer, explicitly, so a remote or P2P project's provider never
 captures them (Unreal's split between the pak-aware file API and the
 platform's physical file for saved config and logs).
 
+## Editor path picker
+
+`ui_common::file_picker::pick(title, options, cx).await` returns the selected
+paths or `None` on cancellation. Open the picker on the UI thread, then await
+the returned future in the caller's UI continuation. The File Manager uses its
+existing window, contents pane, sorting and view modes in a read-only picking
+mode. The picker sidebar groups bookmarks, locations, volumes and recent
+folders. Bookmarks are saved in File Manager preferences and the recent list
+lasts for the editor session. A sandboxed picker shows the project root and
+shortcuts within the sandbox. `engine_fs::picker` owns scoped listing and
+selection validation.
+
+- `Scope::Sandboxed(root)` browses the active project filesystem within the
+  supplied root, including virtual mounts. Local paths are checked against
+  the canonical root before navigation and again before confirmation.
+- `Scope::Unsandboxed` browses the machine through `LocalFsProvider`. Use it
+  for sources such as external imports and machine-local tools.
+- `Selection::files(["png", "jpg"])` accepts either extension, ignoring case.
+  `Selection::Files(Vec::new())` accepts all files. Use `Selection::Folders`
+  for folder selection, or `Selection::FilesAndFolders` for either.
+  Nonmatching entries stay visible and dimmed. Double-click a folder to
+  browse into it. Set `Options::multiple` to enable Ctrl/Cmd and Shift selection.
+
+The editor installs this window for GPUI's existing `prompt_for_paths` calls.
+Use the typed entry point when the caller supplies a sandbox or file filters.
+
 ## FsEvent
 
 File changes the editor makes are broadcast through `tokio::sync::broadcast`:

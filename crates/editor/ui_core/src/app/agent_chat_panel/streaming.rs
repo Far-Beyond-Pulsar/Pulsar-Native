@@ -9,7 +9,7 @@
 
 use super::request_prep::{PreparedRequest, RequestInputs};
 use super::stream_event::StreamEvent;
-use super::stream_worker::{run_agent_loop, send_finished_once, WorkerContext};
+use super::stream_worker::{WorkerContext, run_agent_loop, send_finished_once};
 use super::*;
 use agent_chat_core::{ChatMessage, ChatRole};
 use editor_task_queue::{TaskDescription, TaskDuration};
@@ -121,11 +121,14 @@ impl AgentChatPanel {
             .focus_handle(cx)
             .is_focused(window)
         {
+            cx.stop_propagation();
             self.send_prompt(window, cx);
         }
     }
 
     fn submit_user_prompt_text(&mut self, raw_prompt: String, cx: &mut Context<Self>) -> bool {
+        self.chat_being_opened = None;
+        self.cancel_next_steps(cx);
         let user_message_index = self.messages.len();
         self.messages.push(ChatMessage {
             role: ChatRole::User,
@@ -170,7 +173,8 @@ impl AgentChatPanel {
     }
 
     pub(super) fn send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
+        self.apply_saved_model(cx);
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
             return;
         }
 
@@ -195,12 +199,23 @@ impl AgentChatPanel {
         expand_message: Option<usize>,
         cx: &mut Context<Self>,
     ) {
+        self.cancel_next_steps(cx);
         let message_ix = self.begin_streaming_bubble();
 
         let model = self
             .active_model()
             .map(|model| model.id)
             .unwrap_or("default");
+        self.reply_info.insert(
+            message_ix,
+            ReplyInfo {
+                model: model.to_string(),
+                elapsed_ms: None,
+                status: None,
+            },
+        );
+        self.reply_started = Some(std::time::Instant::now());
+        let settings = super::settings::ChatSettings::load();
         let inputs = RequestInputs {
             model: model.to_string(),
             history_budget: self
@@ -211,7 +226,9 @@ impl AgentChatPanel {
                 .and_then(|model| model.compact_model)
                 .unwrap_or(model)
                 .to_string(),
-            messages: self.messages[..message_ix].to_vec(),
+            messages: self.workbench_history(message_ix, &settings),
+            temperature: settings.temperature,
+            output_tokens: settings.output_tokens,
         };
         let workspace_root = engine_state::get_project_path()
             .map(PathBuf::from)
@@ -437,9 +454,14 @@ impl AgentChatPanel {
     /// Remove the last assistant response and re-run the provider using the same
     /// message history (which ends with the last user message after truncation).
     pub(super) fn regenerate_response(&mut self, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
+        self.apply_saved_model(cx);
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
             return;
         }
+        let provider_id = self.active_provider().map(|p| p.id).unwrap_or("unknown");
+        let Some(provider) = self.provider_registry.get(provider_id).cloned() else {
+            return;
+        };
         // Find the last AssistantMessage in display_items and roll back to just before it.
         let last_assistant_dix =
             self.display_items
@@ -460,15 +482,17 @@ impl AgentChatPanel {
         // Truncate display_items and messages up to but NOT including this assistant.
         self.display_items.truncate(dix);
         self.messages.truncate(msg_ix);
+        self.chat_being_opened = None;
+        self.remember_chat_draft(cx);
+        self.reply_info.retain(|index, _| *index < msg_ix);
+        self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
+        self.current_chat_created_at = Self::now_epoch_secs();
+        self.restore_chat_draft(cx);
         if self.messages.is_empty() {
             return;
         }
         self.display_item_heights.clear();
 
-        let provider_id = self.active_provider().map(|p| p.id).unwrap_or("unknown");
-        let Some(provider) = self.provider_registry.get(provider_id).cloned() else {
-            return;
-        };
         self.launch_provider_request(provider, None, cx);
     }
 
@@ -489,11 +513,17 @@ impl AgentChatPanel {
             _ => return,
         };
         // Roll back to just before this user message.
-        if display_ix == 0 || message_index == 0 {
+        if message_index == 0 {
             return;
         }
+        self.cancel_next_steps(cx);
+        self.chat_being_opened = None;
+        self.remember_chat_draft(cx);
         self.display_items.truncate(display_ix);
         self.messages.truncate(message_index);
+        self.reply_info.retain(|index, _| *index < message_index);
+        self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
+        self.current_chat_created_at = Self::now_epoch_secs();
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
         self.streaming_message_ix = None;
@@ -501,6 +531,7 @@ impl AgentChatPanel {
         self.scroll_messages_to_bottom();
         self.prompt_input.update(cx, |input, cx| {
             input.set_value(&content, window, cx);
+            input.focus(window, cx);
         });
         cx.notify();
     }

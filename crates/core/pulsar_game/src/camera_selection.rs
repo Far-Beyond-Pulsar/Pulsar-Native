@@ -26,11 +26,11 @@
 
 use crate::freecam::FreeCam;
 use crate::window::RenderCamera;
+use engine_backend::scene::game_hooks::ViewTurn;
 use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt};
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
-use engine_backend::scene::game_hooks::ViewTurn;
 use pulsar_scenedb::{Entity, World};
 
 /// `rig` turned by a look no tick has applied yet: the control yaw and pitch the
@@ -38,14 +38,21 @@ use pulsar_scenedb::{Entity, World};
 /// that applies it will move the control rotation (`ViewTurn`, the character's
 /// own rule), so the next tick's view is this one. A rig that does not follow the
 /// control rotation is not turned.
-pub fn turned_rig(rig: CameraRig, camera: &helio_component::components::CameraComponent, turn: &ViewTurn) -> CameraRig {
+pub fn turned_rig(
+    rig: CameraRig,
+    camera: &helio_component::components::CameraComponent,
+    turn: &ViewTurn,
+) -> CameraRig {
     let Some(yaw) = rig.control_yaw else {
         return rig;
     };
     let (low, high) = camera.pitch_limits_deg();
     CameraRig {
         control_yaw: Some(yaw + turn.yaw_degrees.to_radians()),
-        pitch: turn.pitched(rig.pitch.to_degrees()).clamp(low, high).to_radians(),
+        pitch: turn
+            .pitched(rig.pitch.to_degrees())
+            .clamp(low, high)
+            .to_radians(),
         ..rig
     }
 }
@@ -517,14 +524,26 @@ mod tests {
             let late = camera_for_frame_turned(None, &store, Some(pawn), Some(&turn)).unwrap();
 
             // What the tick writes to the camera: the control yaw and pitch.
-            let mut ticked = store.world.get::<CameraComponent>(instance).unwrap().clone();
+            let mut ticked = store
+                .world
+                .get::<CameraComponent>(instance)
+                .unwrap()
+                .clone();
             ticked.control_yaw_deg += yaw;
             ticked.pitch_deg = turn.pitched(ticked.pitch_deg);
             store.world.insert(instance, ticked);
             let written = camera_for_frame(None, &store, Some(pawn)).unwrap();
-            assert!(late.forward.abs_diff_eq(written.forward, 1e-4), "{yaw} {pitch}: {:?} vs {:?}", late.forward, written.forward);
+            assert!(
+                late.forward.abs_diff_eq(written.forward, 1e-4),
+                "{yaw} {pitch}: {:?} vs {:?}",
+                late.forward,
+                written.forward
+            );
             assert!(late.up.abs_diff_eq(written.up, 1e-4));
-            assert!((late.position - written.position).length() < 1e-4, "the arm follows the view");
+            assert!(
+                (late.position - written.position).length() < 1e-4,
+                "the arm follows the view"
+            );
 
             // The next look turns the view the tick wrote.
             store.world.insert(

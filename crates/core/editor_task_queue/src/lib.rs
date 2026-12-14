@@ -27,11 +27,11 @@ mod blocking;
 pub mod helio;
 mod log;
 mod micro;
-mod reveal;
 pub mod pools;
+mod reveal;
 mod services;
-pub mod threads;
 pub mod thread_stack;
+pub mod threads;
 mod track;
 mod ui_watch;
 
@@ -45,7 +45,7 @@ pub use threads::{
     spawn_thread, thread_snapshots, ThreadGuard, ThreadHandle, ThreadRole, ThreadSnapshot,
     ThreadSpec, ThreadState,
 };
-pub use track::{scope, tracked, TaskOutcome, Tracked};
+pub use track::{blocking_scope, scope, tracked, TaskOutcome, Tracked};
 pub use ui_watch::{
     record_slow_ui_work, set_ui_activity_source, ui_beat, BEAT_EVERY as UI_BEAT_EVERY,
     UNRESPONSIVE_AFTER as UI_UNRESPONSIVE_AFTER,

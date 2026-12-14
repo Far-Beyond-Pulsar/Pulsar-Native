@@ -84,8 +84,10 @@ impl FramePacer {
             return;
         }
         let jitter = self.jitter.load(Ordering::Relaxed);
-        self.jitter.store((jitter * 7 + error) / 8, Ordering::Relaxed);
-        self.period.store((period * 15 + gap) / 16, Ordering::Release);
+        self.jitter
+            .store((jitter * 7 + error) / 8, Ordering::Relaxed);
+        self.period
+            .store((period * 15 + gap) / 16, Ordering::Release);
     }
 
     /// A tick took `cost`.
@@ -93,12 +95,17 @@ impl FramePacer {
         let cost = cost.as_nanos().min(u128::from(u64::MAX / 4)) as u64;
         let mean = self.tick_cost.load(Ordering::Relaxed);
         self.tick_cost.store(
-            if mean == 0 { cost } else { (mean * 7 + cost) / 8 },
+            if mean == 0 {
+                cost
+            } else {
+                (mean * 7 + cost) / 8
+            },
             Ordering::Relaxed,
         );
         let high = self.tick_high.load(Ordering::Relaxed);
         // A high mark that forgets slowly: up at once, down by a 64th a tick.
-        self.tick_high.store(cost.max(high - high / 64), Ordering::Relaxed);
+        self.tick_high
+            .store(cost.max(high - high / 64), Ordering::Relaxed);
     }
 
     /// The smoothed time between frames, when known.
@@ -148,7 +155,10 @@ impl FramePacer {
 pub fn sleep_until(at: Instant) {
     const SPIN: Duration = Duration::from_micros(700);
     let now = Instant::now();
-    if let Some(sleep) = at.checked_duration_since(now).and_then(|d| d.checked_sub(SPIN)) {
+    if let Some(sleep) = at
+        .checked_duration_since(now)
+        .and_then(|d| d.checked_sub(SPIN))
+    {
         std::thread::sleep(sleep);
     }
     while Instant::now() < at {
@@ -222,7 +232,9 @@ mod tests {
     #[test]
     fn frames_that_stopped_keep_the_timer() {
         let (pacer, start) = paced(7, 11);
-        assert!(pacer.next_start(start + ms(500), ms(7), start + ms(500)).is_none());
+        assert!(pacer
+            .next_start(start + ms(500), ms(7), start + ms(500))
+            .is_none());
     }
 
     #[test]

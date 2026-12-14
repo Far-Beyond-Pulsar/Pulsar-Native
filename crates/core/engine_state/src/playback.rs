@@ -16,10 +16,8 @@
 //! [`claim_playback_host`].
 
 use std::path::{Path, PathBuf};
-use std::process::Child;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{EngineContext, ResourceHandle};
@@ -112,7 +110,7 @@ pub struct PlaybackState {
     /// Target frame rate for the game loop (0 = uncapped).
     pub target_fps: u32,
     pub multiplayer: MultiplayerSettings,
-    /// A standalone game process launched by Build + Run is alive.
+    /// A game a Build + Run started is running, wherever its platform runs it.
     pub game_running: bool,
     /// A build is running (see `build_config`); the Build button shows Stop.
     pub build_running: bool,
@@ -142,14 +140,6 @@ impl PlaybackState {
         self.phase == PlayPhase::Stopped
     }
 }
-
-/// The standalone game processes started by Build + Run: one per player the
-/// multiplayer settings ask for.
-///
-/// A resource of its own because [`Child`] is neither `Clone` nor `PartialEq`;
-/// whether any is alive is mirrored in [`PlaybackState::game_running`].
-#[derive(Default)]
-pub struct GameProcess(pub Mutex<Vec<Child>>);
 
 impl MultiplayerSettings {
     /// How many copies of the built game a run starts: the player count where
@@ -279,14 +269,6 @@ pub fn playback() -> ResourceHandle<PlaybackState> {
         .expect("engine initialized")
         .store
         .get_or_init::<PlaybackState>()
-}
-
-/// The launched game's process handle resource.
-pub fn game_process() -> ResourceHandle<GameProcess> {
-    EngineContext::global()
-        .expect("engine initialized")
-        .store
-        .get_or_init::<GameProcess>()
 }
 
 /// Set `f` on the playback state, but only publish a change (version bump and

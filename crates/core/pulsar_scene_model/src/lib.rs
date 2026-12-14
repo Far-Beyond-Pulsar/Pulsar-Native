@@ -13,6 +13,7 @@ pub mod attachments;
 pub mod components;
 pub mod frames;
 pub mod hierarchy_transform;
+mod id_index;
 pub mod instance;
 pub mod level_instances;
 pub mod motion;
@@ -20,6 +21,7 @@ pub mod partitions;
 pub mod payload_catalog;
 pub mod pivots;
 pub mod runtime;
+pub mod sub_objects;
 pub mod sublevels;
 mod transform_script;
 pub mod world_ext;
@@ -41,6 +43,7 @@ pub use partitions::ContentSpace;
 pub use payload_catalog::{
     ContentId, PayloadCatalog, PayloadCatalogError, PayloadMutation, PayloadRef,
 };
+pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
 pub use world_ext::{SceneError, SceneWorldExt, SpawnObject};
 

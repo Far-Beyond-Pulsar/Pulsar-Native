@@ -2,14 +2,28 @@
 mod drag_update;
 mod gizmo_draw;
 mod math;
+mod nudge;
+mod pick;
 mod picking;
+mod proxy;
 mod registrations;
 #[cfg(test)]
 mod tests;
 
-pub use registrations::{
-    content_triangles, ContentGeometryRegistration, ViewIconImageRegistration, ViewIconRegistration,
+pub use pick::{
+    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
+    PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
 };
+pub use proxy::{
+    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
+    InstanceProxy,
+};
+#[allow(
+    deprecated,
+    reason = "the old registration is exported for one release"
+)]
+pub use registrations::ContentGeometryRegistration;
+pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
@@ -38,6 +52,17 @@ pub(super) fn set_snap_settings(location: f32, rotation: f32, scale: f32) {
         SCALE_SNAP.store(scale.to_bits(), Ordering::Relaxed);
     }
 }
+/// The tangent of half the vertical field of view of `matrix`, a
+/// perspective times a rotation: the rotation keeps the length of the
+/// projection's y row, `1 / tan(fov_y / 2)`.
+fn tan_half_fov_y(matrix: Mat4) -> f32 {
+    let row_y = Vec3::new(matrix.x_axis.y, matrix.y_axis.y, matrix.z_axis.y).length();
+    if row_y.is_finite() && row_y > 1e-6 {
+        1.0 / row_y
+    } else {
+        std::f32::consts::FRAC_PI_8.tan()
+    }
+}
 const HANDLE_PIXELS: f32 = 112.0;
 const PICK_MARGIN: f32 = 7.0;
 #[derive(Clone, Copy, Debug)]
@@ -56,6 +81,9 @@ struct View {
     /// Half the visible world height of an orthographic view; `0` for a
     /// perspective one.
     ortho_half_height: f32,
+    /// The tangent of half the perspective's vertical field of view (a lens
+    /// may narrow or widen it), so the handles keep their size on screen.
+    tan_half_fov_y: f32,
 }
 impl Default for View {
     fn default() -> Self {
@@ -67,6 +95,7 @@ impl Default for View {
             size: Vec2::new(1600.0, 900.0),
             far: 10_000.0,
             ortho_half_height: 0.0,
+            tan_half_fov_y: std::f32::consts::FRAC_PI_8.tan(),
         }
     }
 }
@@ -100,7 +129,7 @@ impl View {
         let world_height = if self.ortho_half_height > 0.0 {
             2.0 * self.ortho_half_height
         } else {
-            2.0 * depth * std::f32::consts::FRAC_PI_8.tan()
+            2.0 * depth * self.tan_half_fov_y
         };
         (depth > 0.1 && depth < self.far).then_some(world_height * HANDLE_PIXELS / self.size.y)
     }
@@ -126,7 +155,7 @@ struct GizmoTargets {
     objects: Vec<(Entity, Transform)>,
     /// One object: its own world transform, so the handles follow its axes,
     /// placed at its pivot. Several: the average of their pivots on world
-    /// axes at unit scale, as Unreal and Blender place a multi-object gizmo
+    /// axes at unit scale, as Other engines and Blender place a multi-object gizmo
     /// by default.
     pivot: Transform,
 }
@@ -160,6 +189,8 @@ pub struct SceneInteraction {
     drag: Option<DragState>,
     /// The objects the drag in progress moves (empty without one).
     drag_targets: Vec<DragTarget>,
+    /// A move of the selection without a cursor (`nudge`).
+    nudge: Option<nudge::Nudge>,
     view: View,
 }
 impl Default for SceneInteraction {
@@ -169,6 +200,7 @@ impl Default for SceneInteraction {
             hovered: None,
             drag: None,
             drag_targets: Vec::new(),
+            nudge: None,
             view: View::default(),
         }
     }
@@ -191,6 +223,7 @@ impl SceneInteraction {
             size: size.max(Vec2::ONE),
             far,
             ortho_half_height: 0.0,
+            tan_half_fov_y: tan_half_fov_y(matrix),
         };
     }
     /// Mark the view set by [`Self::set_view`] as orthographic, `half_height`
@@ -223,6 +256,11 @@ impl SceneInteraction {
         if self.mode == GizmoType::None {
             return None;
         }
+        self.selection_targets(world)
+    }
+
+    /// What of the selection a move acts on, whatever tool is chosen.
+    fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
         let movable = |entity: Entity| {
             world

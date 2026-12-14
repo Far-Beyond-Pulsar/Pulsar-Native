@@ -55,9 +55,17 @@ fn render_empty(drawer: &ProblemsDrawer, cx: &mut Context<ProblemsDrawer>) -> im
         || drawer.filtered_severity.is_some()
         || drawer.filtered_source.is_some()
     {
-        (IconName::Search, "Nothing matches", "Try another search or filter.")
+        (
+            IconName::Search,
+            "Nothing matches",
+            "Try another search or filter.",
+        )
     } else if drawer.dismissed_only {
-        (IconName::EyeOff, "Nothing dismissed", "Findings this project dismisses are listed here.")
+        (
+            IconName::EyeOff,
+            "Nothing dismissed",
+            "Findings this project dismisses are listed here.",
+        )
     } else {
         match drawer.tab {
             Category::Code => (IconName::CircleCheck, "No code problems", "Language servers and script checks report here."),
@@ -117,9 +125,13 @@ impl ProblemsDrawer {
             .cursor_pointer()
             .hover(|s| s.bg(theme.secondary.opacity(0.4)))
             .child(
-                Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown })
-                    .size_3p5()
-                    .text_color(theme.muted_foreground),
+                Icon::new(if collapsed {
+                    IconName::ChevronRight
+                } else {
+                    IconName::ChevronDown
+                })
+                .size_3p5()
+                .text_color(theme.muted_foreground),
             )
             .child(div().size(px(6.0)).rounded_full().bg(color))
             .child(div().min_w_0().truncate().child(title))
@@ -133,7 +145,12 @@ impl ProblemsDrawer {
             .into_any_element()
     }
 
-    fn render_item(&mut self, item_ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_item(
+        &mut self,
+        item_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(item) = self.items.get(item_ix).cloned() else {
             return div().into_any_element();
         };
@@ -189,7 +206,9 @@ impl ProblemsDrawer {
                     .border_l_2()
                     .border_color(color)
             })
-            .when(!open, |this| this.hover(|s| s.bg(theme.secondary.opacity(0.25))))
+            .when(!open, |this| {
+                this.hover(|s| s.bg(theme.secondary.opacity(0.25)))
+            })
             .child(line);
         if open {
             row = row.child(self.render_details(item_ix, window, cx));
@@ -198,7 +217,12 @@ impl ProblemsDrawer {
     }
 
     /// The open item's details.
-    fn render_details(&mut self, item_ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_details(
+        &mut self,
+        item_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let item = self.items[item_ix].clone();
         let theme = cx.theme().clone();
         let mut body = v_flex().w_full().pl(px(50.0)).pr_4().pb_3().gap_2();
@@ -215,14 +239,26 @@ impl ProblemsDrawer {
 
         let place = match &item.location {
             Location::None => None,
-            Location::File { path, line, .. } if *line > 0 => {
-                Some(format!("{}:{line}", crate::utils::filter::display_path(self.project_root.as_deref(), &path.display().to_string())))
+            Location::File { path, line, .. } if *line > 0 => Some(format!(
+                "{}:{line}",
+                crate::utils::filter::display_path(
+                    self.project_root.as_deref(),
+                    &path.display().to_string()
+                )
+            )),
+            Location::File { path, .. } | Location::Asset(path) => {
+                Some(crate::utils::filter::display_path(
+                    self.project_root.as_deref(),
+                    &path.display().to_string(),
+                ))
             }
-            Location::File { path, .. } | Location::Asset(path) => Some(
-                crate::utils::filter::display_path(self.project_root.as_deref(), &path.display().to_string()),
-            ),
             Location::Object { id } => Some(format!("Object {id}")),
-            Location::Setting { namespace, owner, key, .. } => Some(format!("Setting {namespace}.{owner}.{key}")),
+            Location::Setting {
+                namespace,
+                owner,
+                key,
+                ..
+            } => Some(format!("Setting {namespace}.{owner}.{key}")),
         };
         if let Some(place) = place {
             body = body.child(

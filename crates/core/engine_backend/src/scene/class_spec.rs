@@ -22,7 +22,7 @@
 //!
 //! How others do it: Unity's `[RequireComponent(typeof(T))]` adds the
 //! required component to the same GameObject when one is added (and keeps
-//! it from being removed); Unreal's actor classes create their default
+//! it from being removed); another engine's actor classes create their default
 //! subobjects in the constructor (`CreateDefaultSubobject`), and its
 //! components tick in tick groups with prerequisites; Bevy 0.15's required
 //! components insert defaults on the same entity. Ours attaches the

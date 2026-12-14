@@ -166,6 +166,7 @@ pub struct ModelDefinition {
 
 #[derive(Clone, Debug)]
 pub struct ProviderDefinition {
+    pub(super) logo: Option<Arc<gpui::Image>>,
     pub id: &'static str,
     pub label: &'static str,
     pub kind: ProviderKind,
@@ -193,6 +194,18 @@ pub struct ChatSessionFile {
     /// (falls back to reconstructing from `messages`).
     #[serde(default)]
     pub display_items: Vec<DisplayItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_steps: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub reply_info: std::collections::HashMap<usize, ReplyInfo>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReplyInfo {
+    pub model: String,
+    pub elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Clone, Debug)]

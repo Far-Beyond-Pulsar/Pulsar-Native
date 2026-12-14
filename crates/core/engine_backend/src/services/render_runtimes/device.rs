@@ -32,6 +32,18 @@ pub fn request_engine_device(
     adapter: &wgpu::Adapter,
     host: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+    // With calibrated GPU timestamps where the adapter has them, so profiler
+    // recordings place GPU passes instead of estimating.
+    crate::services::gpu_clock::request_device(adapter, &engine_device_descriptor(adapter, host))
+}
+
+/// The engine's device on `adapter`: what the `host` window asks for, with
+/// Helio's features and limits on top. For a host that makes the device some
+/// other way than [`request_engine_device`] (through OpenXR).
+pub fn engine_device_descriptor<'a>(
+    adapter: &wgpu::Adapter,
+    host: &wgpu::DeviceDescriptor<'a>,
+) -> wgpu::DeviceDescriptor<'a> {
     // SceneDB names itself the owner of what it allocates on any engine device
     // (`services::vram`; wgpu's allocation owners).
     pulsar_scenedb::gpu::set_owner_hook(|| {
@@ -51,6 +63,14 @@ pub fn request_engine_device(
         } else {
             "not available on this backend"
         }
+    );
+    // A device-level choice the plugins' BLAS managers read when they are made.
+    helio_core::set_default_static_build(
+        match engine_state::settings::static_blas_build().as_str() {
+            "fast_trace" => Some(helio_core::StaticBuild::FastTrace),
+            "fast_build" => Some(helio_core::StaticBuild::FastBuild),
+            _ => None,
+        },
     );
     let wanted = engine_state::settings::hardware_ray_queries();
     let helio_features = if wanted {
@@ -98,12 +118,12 @@ pub fn request_engine_device(
              without ray tracing"
         );
     }
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    wgpu::DeviceDescriptor {
         label: host.label,
         required_features: features,
         required_limits,
         experimental_features,
         memory_hints: host.memory_hints.clone(),
         trace: host.trace.clone(),
-    }))
+    }
 }

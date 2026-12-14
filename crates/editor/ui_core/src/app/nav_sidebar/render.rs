@@ -4,8 +4,9 @@
 //! groups and closes. The content tree is drawn by [`super::content`].
 
 use gpui::{
-    div, prelude::*, px, uniform_list, AnyElement, App, Context, ElementId, Entity, Hsla,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, SharedString, Window,
+    div, prelude::*, px, uniform_list, AnyElement, App, Context, DragMoveEvent, ElementId, Entity,
+    Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, SharedString,
+    Window,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,12 +19,14 @@ use ui::scroll::Scrollbar;
 use ui::tooltip::{HoverTooltip, Tooltip};
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
 
-use super::model::{SectionId, SidebarTab, TabSection};
+use super::model::{SectionId, SidebarSection, SidebarTab, TabSection};
 use super::panes::{Pane, PaneKind};
 use super::{pinned_open, NavSidebar};
 
 /// Width of the collapsed icon rail.
 pub(crate) const RAIL_WIDTH: f32 = 48.;
+/// Width of the activity bar on the sidebar's far left, VS Code style.
+pub(crate) const ACTIVITY_WIDTH: f32 = 48.;
 
 struct HorizontalTabPreviewTooltip {
     sidebar: Entity<NavSidebar>,
@@ -117,6 +120,12 @@ pub(crate) fn decorate_horizontal_tab_preview(
 }
 /// Width of the open sidebar.
 pub(crate) const DRAWER_WIDTH: f32 = 272.;
+/// The drawer's resizable bounds, for dragging its right edge.
+pub(crate) const MIN_DRAWER_WIDTH: f32 = 200.;
+pub(crate) const MAX_DRAWER_WIDTH: f32 = 900.;
+/// Width of the drawer while an embedded section (Extensions, Tasks) shows:
+/// those views are built for windows and need more room than the panes do.
+pub(crate) const WIDE_DRAWER_WIDTH: f32 = 560.;
 const ROW_HEIGHT: f32 = 28.;
 
 fn tab_icon(tab: &SidebarTab) -> IconName {
@@ -141,7 +150,6 @@ pub(super) struct EditorView {
     pub tabs: Vec<SidebarTab>,
     /// A tab drag for each entry of `tabs`, when it is open.
     pub drags: Vec<Option<DragPanel>>,
-    pub drawer_open: bool,
     /// How far above the bottom the hover drawer stops: the floating file
     /// drawer's height, so it does not cover the assets.
     pub overlay_bottom: Pixels,
@@ -157,10 +165,24 @@ impl Render for NavSidebar {
             return div().into_any_element();
         };
         let sections = self.model.sections(&view.tabs);
-        if pinned_open() {
-            self.render_sidebar_drawer(sections, &view, false, window, cx)
+        let activity_bar = self.render_activity_bar(cx);
+        if self.drawer_inline() {
+            h_flex()
+                .id("nav-sidebar")
+                .debug_selector(|| "nav-sidebar".into())
+                .h_full()
+                .flex_none()
+                .child(activity_bar)
+                .child(self.render_sidebar_drawer(sections, &view, false, window, cx))
+                .into_any_element()
         } else {
-            self.render_sidebar_rail(&sections, &view, cx)
+            h_flex()
+                .id("nav-sidebar")
+                .debug_selector(|| "nav-sidebar".into())
+                .h_full()
+                .flex_none()
+                .child(activity_bar)
+                .child(self.render_sidebar_rail(&sections, &view, cx))
                 .into_any_element()
         }
     }
@@ -185,7 +207,9 @@ impl NavSidebarOverlay {
 impl Render for NavSidebarOverlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drawer = self.sidebar.update(cx, |sidebar, cx| {
-            if pinned_open() || !sidebar.hover.is_open() {
+            // An embedded section's view sits beside the editor already; the
+            // hover overlay is only for the Files rail.
+            if pinned_open() || !sidebar.hover.is_open() || !sidebar.model.section.is_files() {
                 return None;
             }
             let view = sidebar.editor_view(cx)?;
@@ -220,7 +244,6 @@ impl NavSidebar {
         Some(EditorView {
             tabs: app.sidebar_tabs(cx),
             drags,
-            drawer_open: state.chrome.drawer_open,
             overlay_bottom: if state.chrome.drawer_open && !state.chrome.drawer_docked {
                 px(state.chrome.drawer_height)
             } else {
@@ -231,6 +254,132 @@ impl NavSidebar {
 }
 
 impl NavSidebar {
+    /// The activity bar on the sidebar's far left, VS Code style: one icon per
+    /// section, plus the agent chat toggle that moved here from the footer.
+    fn render_activity_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let section = self.model.section;
+
+        // The same `Button` the statusbar uses: its click dispatch is proven,
+        // a raw div's is not inside this cached view.
+        let button = |id: &'static str, icon: IconName, tooltip: &'static str, active: bool| {
+            let mut btn = Button::new(id)
+                .ghost()
+                // Button applies its own icon size. Large gives a 24 px icon
+                // and a 44 px hit target inside the activity bar.
+                .large()
+                .icon(
+                    Icon::new(icon).text_color(if active {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    }),
+                )
+                .rounded(px(4.))
+                .tooltip(tooltip);
+            if active {
+                btn = btn.bg(theme.primary.opacity(0.15));
+            }
+            btn
+        };
+
+        let files = button("nav-activity-files", IconName::Page, "Files", section.is_files())
+            .on_click(cx.listener(|sidebar, _, _, cx| {
+                sidebar.select_section(SidebarSection::Files, cx)
+            }));
+        let extensions =
+            button(
+                "nav-activity-extensions",
+                IconName::Puzzle,
+                "Extensions",
+                section == SidebarSection::Extensions,
+            )
+            .on_click(cx.listener(|sidebar, _, _, cx| {
+                sidebar.select_section(SidebarSection::Extensions, cx)
+            }));
+        let agents = button(
+            "nav-activity-agents",
+            IconName::Bot,
+            "Agent Chat",
+            section == SidebarSection::Agents,
+        )
+        .on_click(cx.listener(|sidebar, _, _, cx| {
+            sidebar.select_section(SidebarSection::Agents, cx)
+        }));
+        let tasks = button(
+            "nav-activity-tasks",
+            IconName::TaskList,
+            "Tasks",
+            section == SidebarSection::Tasks,
+        )
+        .on_click(cx.listener(|sidebar, _, _, cx| {
+            sidebar.select_section(SidebarSection::Tasks, cx)
+        }));
+
+        v_flex()
+            .id("nav-activity-bar")
+            .debug_selector(|| "nav-activity-bar".into())
+            .w(px(ACTIVITY_WIDTH))
+            .h_full()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .py_2()
+            .bg(theme.sidebar)
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .child(files)
+            .child(extensions)
+            .child(agents)
+            .child(tasks)
+            .into_any_element()
+    }
+
+    /// An embedded section's view: the plugin manager, agent chat or tasks
+    /// panel, made on first open and kept for the session.
+    fn render_section_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        match self.model.section {
+            SidebarSection::Extensions => {
+                let view = self.extensions_view.get_or_insert_with(|| {
+                    cx.new(|cx| ui_plugin_manager::PluginManagerWindow::new_embedded(window, cx))
+                });
+                div()
+                    .size_full()
+                    .child(gpui::AnyView::from(view.clone()))
+                    .into_any_element()
+            }
+            SidebarSection::Agents => {
+                // A second AgentChatPanel instance for the sidebar. The dock's
+                // copy stays there; chat history is shared via `.pulsar/chats/`
+                // on disk, so both see the same conversations.
+                let view = self.agents_view.get_or_insert_with(|| {
+                    let app = self.app.upgrade().expect("app alive during render");
+                    let dock_area = app.read(cx).state.dock_area.clone();
+                    let center_tabs = app.read(cx).state.center_tabs.clone();
+                    cx.new(|cx| {
+                        crate::app::agent_chat_panel::AgentChatPanel::new(
+                            dock_area, center_tabs, window, cx,
+                        )
+                    })
+                });
+                div()
+                    .size_full()
+                    .child(gpui::AnyView::from(view.clone()))
+                    .into_any_element()
+            }
+            SidebarSection::Tasks => {
+                let view = self.tasks_view.get_or_insert_with(|| {
+                    cx.new(|cx| ui_log_viewer::TaskQueuePanel::new_embedded(window, cx))
+                });
+                div()
+                    .size_full()
+                    .child(gpui::AnyView::from(view.clone()))
+                    .into_any_element()
+            }
+            SidebarSection::Files => div().into_any_element(),
+        }
+    }
+
     fn render_sidebar_rail(
         &self,
         sections: &[TabSection],
@@ -238,7 +387,6 @@ impl NavSidebar {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let theme = cx.theme().clone();
-        let drawer_open = view.drawer_open;
         let mut icons = v_flex()
             .id("nav-rail-tabs")
             .flex_1()
@@ -282,22 +430,6 @@ impl NavSidebar {
                 ),
             )
             .child(icons)
-            .child(
-                div().py_2().child(
-                    Button::new("nav-rail-assets")
-                        .ghost()
-                        .small()
-                        .icon(Icon::new(IconName::FolderOpen).text_color(if drawer_open {
-                            theme.primary
-                        } else {
-                            theme.muted_foreground
-                        }))
-                        .tooltip("Assets of the selected folder (Ctrl+Space)")
-                        .on_click(cx.listener(|sidebar, _, window, cx| {
-                            sidebar.toggle_file_drawer(window, cx)
-                        })),
-                ),
-            )
     }
 
     fn render_rail_tab(
@@ -358,6 +490,7 @@ impl NavSidebar {
     ) -> AnyElement {
         let theme = cx.theme().clone();
         let keep_open = !overlay;
+        let section = self.model.section;
 
         let header = h_flex()
             .h(px(36.))
@@ -366,7 +499,7 @@ impl NavSidebar {
             .justify_between()
             .border_b_1()
             .border_color(theme.sidebar_border)
-            .child(section_caption("Navigation", cx))
+            .child(section_caption(section.title(), cx))
             .child(
                 Button::new("nav-drawer-keep-open")
                     .ghost()
@@ -386,28 +519,39 @@ impl NavSidebar {
                     })),
             );
 
-        // The panes, VS Code style: each scrolls on its own, and the border
-        // between two open ones drags.
-        self.editor_list = std::rc::Rc::new(EditorList::new(sections, view.drags.clone()));
-        let stack = self.model.panes.clone();
-        let mut panes = v_flex().flex_1().min_h_0();
-        for (index, pane) in stack.panes().iter().enumerate() {
-            let body = (!pane.collapsed).then(|| match pane.kind {
-                PaneKind::Editors => self.render_editors_pane(cx),
-                PaneKind::Content => self.render_content_tree(window, cx),
-            });
-            panes = panes.child(self.render_pane(index, *pane, body, cx));
-            if index + 1 < stack.panes().len() {
-                if let Some(pair) = stack.border_panes(index) {
-                    panes = panes.child(self.render_pane_border(index, pair, cx));
+        // The Files section stacks its panes, VS Code style: each scrolls on
+        // its own, and the border between two open ones drags. Another
+        // section's view fills the drawer instead.
+        let body = if section.is_files() {
+            self.editor_list = std::rc::Rc::new(EditorList::new(sections, view.drags.clone()));
+            let stack = self.model.panes.clone();
+            let mut panes = v_flex().flex_1().min_h_0();
+            for (index, pane) in stack.panes().iter().enumerate() {
+                let body = (!pane.collapsed).then(|| match pane.kind {
+                    PaneKind::Editors => self.render_editors_pane(cx),
+                    PaneKind::Content => self.render_content_tree(window, cx),
+                });
+                panes = panes.child(self.render_pane(index, *pane, body, cx));
+                if index + 1 < stack.panes().len() {
+                    if let Some(pair) = stack.border_panes(index) {
+                        panes = panes.child(self.render_pane_border(index, pair, cx));
+                    }
                 }
             }
-        }
+            panes.into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(self.render_section_view(window, cx))
+                .into_any_element()
+        };
 
         v_flex()
             .id("nav-drawer")
             .debug_selector(|| "nav-sidebar-drawer".into())
-            .w(px(DRAWER_WIDTH))
+            .relative()
+            .w(px(self.drawer_width()))
             .flex_none()
             .bg(theme.sidebar)
             .border_r_1()
@@ -435,8 +579,59 @@ impl NavSidebar {
                     cx.listener(|sidebar, _, _, cx| sidebar.end_border_drag(cx)),
                 )
             })
+            // Ending the width drag: inside the drawer (`on_mouse_up`) or
+            // anywhere outside it (`on_mouse_up_out`, capture phase) — the
+            // pointer is usually over the editor while widening.
+            .when(self.width_drag.is_some(), |el| {
+                el.on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|sidebar, _, _, cx| sidebar.end_width_drag(cx)),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|sidebar, _, _, cx| sidebar.end_width_drag(cx)),
+                )
+            })
             .child(header)
-            .child(panes)
+            .child(body)
+            .child(self.render_resize_handle(cx))
+            .into_any_element()
+    }
+
+    /// The drawer's right edge: drag it to resize the drawer. gpui tracks the
+    /// gesture window-wide once started (`on_drag` + `on_drag_move`), so the
+    /// width keeps following the pointer over the editor; the drawer itself
+    /// ends the drag on mouse up, inside or out.
+    fn render_resize_handle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        div()
+            .id("nav-drawer-resize")
+            .debug_selector(|| "nav-sidebar-drawer-resize".into())
+            .absolute()
+            .top_0()
+            .right_0()
+            .w(px(5.))
+            .h_full()
+            .cursor_ew_resize()
+            .when(self.width_drag.is_some(), |el| el.bg(theme.primary.opacity(0.6)))
+            .when(self.width_drag.is_none(), |el| {
+                el.hover(|el| el.bg(theme.primary.opacity(0.4)))
+            })
+            .on_mouse_down(MouseButton::Left, cx.listener(
+                move |sidebar, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    sidebar.start_width_drag(event.position.x, cx);
+                },
+            ))
+            .on_drag(super::DragResizeDrawer, |drag, _, _, cx| {
+                cx.stop_propagation();
+                cx.new(|_| drag.clone())
+            })
+            .on_drag_move(cx.listener(
+                move |sidebar, e: &DragMoveEvent<super::DragResizeDrawer>, _, cx| {
+                    sidebar.drag_width(e.event.position.x, cx);
+                },
+            ))
             .into_any_element()
     }
 

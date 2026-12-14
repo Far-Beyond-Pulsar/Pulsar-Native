@@ -124,7 +124,8 @@ impl NavSidebar {
 
     /// The icon at a row's end that shows it in the bottom file drawer: a
     /// file revealed in its folder, a folder's own assets. It shows while the
-    /// row is hovered or selected.
+    /// row is hovered or selected. With the unified sidebar on there is no
+    /// file drawer, so the button does not exist.
     fn reveal_button(
         &self,
         path: &Path,
@@ -133,6 +134,9 @@ impl NavSidebar {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if super::enabled() {
+            return div().into_any_element();
+        }
         let path = path.to_path_buf();
         let selector = format!("nav-reveal-{name}");
         let (icon, tooltip) = match entry {
@@ -245,7 +249,7 @@ impl NavSidebar {
                     // The first click already expanded or collapsed it.
                     if is_asset {
                         sidebar.open_file(path.clone(), window, cx);
-                    } else {
+                    } else if !super::enabled() {
                         sidebar.open_in_drawer(path.clone(), cx);
                     }
                 } else if is_root {
@@ -344,19 +348,23 @@ impl NavSidebar {
                 }
             };
 
+            // With the unified sidebar on there is no file drawer to reveal
+            // or open in, so those entries do not exist.
+            let drawer = !super::enabled();
             match entry {
                 Entry::File => {
-                    menu = menu
-                        .menu_handler_with_icon(
-                            "Open",
-                            Icon::new(IconName::BookOpen),
-                            act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
-                        )
-                        .menu_handler_with_icon(
+                    menu = menu.menu_handler_with_icon(
+                        "Open",
+                        Icon::new(IconName::BookOpen),
+                        act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
+                    );
+                    if drawer {
+                        menu = menu.menu_handler_with_icon(
                             "Reveal in file drawer",
                             Icon::new(IconName::FolderOpen),
                             act(|s, p, _, cx| s.reveal_in_drawer(p, cx), path.clone()),
                         );
+                    }
                 }
                 Entry::Root | Entry::Folder => {
                     if asset {
@@ -366,11 +374,13 @@ impl NavSidebar {
                             act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
                         );
                     }
-                    menu = menu.menu_handler_with_icon(
-                        "Open in file drawer",
-                        Icon::new(IconName::FolderOpen),
-                        act(|s, p, _, cx| s.open_in_drawer(p, cx), path.clone()),
-                    );
+                    if drawer {
+                        menu = menu.menu_handler_with_icon(
+                            "Open in file drawer",
+                            Icon::new(IconName::FolderOpen),
+                            act(|s, p, _, cx| s.open_in_drawer(p, cx), path.clone()),
+                        );
+                    }
                 }
             }
             menu = menu.separator();

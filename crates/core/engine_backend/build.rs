@@ -262,11 +262,8 @@ fn build_game_manifest_deps(
                     out.push_str(&format!("{crate_name} = {spec}\n"));
                     continue;
                 }
-                let rewritten = git_pins::pin_spec(
-                    &rewrite_paths(spec, workspace_root),
-                    crate_name,
-                    pins,
-                );
+                let rewritten =
+                    git_pins::pin_spec(&rewrite_paths(spec, workspace_root), crate_name, pins);
                 out.push_str(&format!(
                     "{crate_name} = {}\n",
                     format_toml_inline(&rewritten)

@@ -32,6 +32,9 @@ use asset_ids::ASSET_ID_MANIFEST;
 
 const SCHEMA_VERSION: i64 = 4;
 
+/// What the write-ahead log is truncated back to once SQLite reuses it.
+const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
+
 /// SQLite-backed index for one local project.
 ///
 /// A single mutex-protected connection serializes writes and reads. This keeps
@@ -68,6 +71,10 @@ impl ProjectFileIndex {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
+        // SQLite reuses the log from its start but never shrinks it unless told
+        // to: without a limit one burst of writes keeps its size on disk (4.3 GB
+        // was seen beside a 47 MB database).
+        connection.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT_BYTES)?;
         Self::initialize_schema(&connection)?;
         Ok(Self {
             project_root,

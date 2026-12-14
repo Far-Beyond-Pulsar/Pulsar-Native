@@ -7,7 +7,7 @@
 //! [`GameSessionRegistration`], a [`ContentReportRegistration`] or an
 //! [`AssetChangedRegistration`]; the game loop names no kind.
 //!
-//! How others do it: Unreal's tick groups (`TG_PrePhysics`, ...) that
+//! How others do it: another engine's tick groups (`TG_PrePhysics`, ...) that
 //! components register into; Bevy's schedule labels plugins add systems
 //! to. Ours names the two points the game loop has.
 
@@ -204,7 +204,7 @@ pub struct PossessionContext<'a> {
 /// and releases its devices when the session ends. The game loop
 /// (`pulsar_game`'s script driver) runs every enabled one and names none.
 ///
-/// How others do it: Unreal's `APlayerController::SetupInputComponent`, which
+/// How others do it: another engine's `APlayerController::SetupInputComponent`, which
 /// the Enhanced Input plugin implements; Bevy's `OnEnter`/`OnExit` state
 /// schedules plugins add systems to.
 pub struct GameSessionRegistration {
@@ -262,7 +262,7 @@ pub fn game_sessions() -> Vec<&'static GameSessionRegistration> {
 /// started) drops or rebuilds it here. Objects that persist (the game
 /// instance's) keep their state. The new level's settings are not set yet.
 ///
-/// How others do it: Unreal's `UWorld` teardown on `OpenLevel` destroys the
+/// How others do it: another engine's `UWorld` teardown on `OpenLevel` destroys the
 /// per-world subsystems while the `UGameInstance` lives on.
 pub struct LevelEndRegistration {
     /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
@@ -327,7 +327,7 @@ impl ViewTurn {
 /// look path reads. A plugin whose pawn turns another way registers nothing and
 /// its view shows what the tick wrote.
 ///
-/// How others do it: Unreal's `APlayerController::AddYawInput` /
+/// How others do it: another engine's `APlayerController::AddYawInput` /
 /// `ControlRotation` with the late `PlayerCameraManager` update, and the VR
 /// runtimes' late-latched head pose (the pose is read at the last moment before
 /// the GPU consumes it).

@@ -19,11 +19,14 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/COMPONENT_LIFECYCLE_PLAN.md` | The component lifecycle plan: audit of SceneDB `Actor`/`ActorRegistry`, `ComponentTickRegistration` and the script driver, the target (capability registry, `construct`, session scope, physics, Blueprint class instances), decisions, phases P1-P6, risks |
 | `.agents/LANGUAGE_PLUGINS_PLAN.md` | The language plugins plan: one `Language` registration (metadata, script compiler, language server), `LanguageServers` + `DiagnosticsStore`, rust-analyzer and typescript-language-server as plugins; audit of `pulsar_lsp`, its consumers and the `class.ts`/`graph_save.json` hardcoding, decisions, phases P1-P6, risks, issues log |
 | `.agents/COMPONENT_EVENT_SOURCES_PLAN.md` | The component event sources plan: asset kinds (and reflected properties) declare the Blueprint events a component offers, generic for any plugin; parametric event families, the `On Input Action` node, cache/invalidation and performance budgets, migration of animation and input, phases P0-P6, unverified list |
+| `.agents/MATERIAL_IMPORT.md` | Materials from imported models: a graph's texture list (no texture limit) and the row's role textures, how a graph covers (cut-out, blend), what glTF and other formats import, what is not imported |
 | `.agents/LEVEL_LOADING.md` | Level loading audit: the prepare (worker) / apply (frame thread) split, which paths block, what remains. Read before adding any level, sublevel or asset load |
 | `.agents/FILESYSTEM.md` | `engine_fs::virtual_fs` — local, remote, P2P providers |
 | `.agents/TRAITS.md` | Trait system: ids, `TraitDb`/index, engine role traits, conformance, trait event nodes, plugin API, level roles at runtime |
 | `.agents/SETTINGS.md` | Settings: the editor, project and plugin namespaces and who may register each, the Project Settings and Editor Settings windows (three-level tree, measured pages, search), appearance applied live, reading a setting |
 | `.agents/PROBLEMS.md` | The Problems panel (tabs, grouped one-line rows, dismiss) and findings: the `pulsar_findings` model and store, who publishes what, how a plugin or render pass reports a finding |
+| `.agents/PROFILER.md` | The profiler: recording, the `.pprec` indexed format, the session screen, memory/GPU/headset data sources, budgets and benchmark numbers, what is unverified |
+| `.agents/SHADER_LOOP_AUDIT.md` | WGSL loops whose trip count the data decides (a driver reset when one runs long): the sites, what bounds each, risk, what a fix looks like; the traced shadow lookup is the first one fixed |
 | `.agents/REFLECTION.md` | Type system — `Reflectable`, `RuntimeTypeInfo`, `EngineClass` |
 | `.agents/ECS.md` | SceneDB's archetype ECS — `World`, queries, journals, `Schedule`, actors |
 | `.agents/SCENEDB_MIGRATION.md` | Scene data as built: SceneDB ownership, component instances, data flow, observers, renderer, architecture checks |
@@ -35,10 +38,21 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
 | `.agents/PANEL_CANVAS.md` | `ui::panel_canvas`: Panel Canvas slots, RnD (resize and drag) panels, drag/resize handles with window-level tracking; the viewport overlays use it; gallery example |
+| `.agents/TEXTURE_STREAMING_PLAN.md` | Texture streaming and quality plan: phases (budget, per-texture mip residency, demand feedback, groups and presets, slots), decisions, the Issues log and the trade-offs awaiting confirmation |
+| `.agents/DISK_USAGE.md` | Everything written to disk has a declared limit: `engine_fs::disk_budget`, `CappedLog`, the gate test |
+| `.agents/TEXTURE_STREAMING_FOLLOWUP_PLAN.md` | What follows the texture streaming plan |
 | `.agents/MEMORY.md` | How memory is held and bounded (`Residency`, texture size cap), settings, and the Mission Control Memory Explorer |
+| `.agents/RAM_ATTRIBUTION.md` | Where the editor's process memory is (RAM, not VRAM): the MCP `memory_process` tool, reading write-combined and heap memory, the driver command memory behind wgpu's never-freed encoder pool, the capture burst that grew it to ~1000 encoders, fixes and what is still open |
 | `.agents/VRAM.md` | Video memory only: the `services::vram` tracker (allocator reports for allocated, owner scopes stamped at allocation through our wgpu fork for who owns it, claims for used) and the VRAM Map window (pan/zoom treemap by owner or by driver block) |
 | `.agents/SCENE_INSPECTOR.md` | The SceneDB Inspector window: how a scene gets listed (`services::scene_directory`), the browser views, how a component becomes typed fields, the hex/binary viewer, how reads avoid blocking the UI and renderer |
 | `.agents/LOD.md` | Authored mesh LOD as a camera-dependent asset choice, separate from renderer-internal geometric LOD, and its residency boundary |
+| `.agents/MESH_IMPOSTOR_PLAN.md` | The mesh impostor plan (atlas format, GPU compute bake and G-buffer march built; shadows, transitions and streaming not): AAA far representation in `pulsar.meshes`, design note, missing seams, phases with gates, decisions to confirm, the SmartImposter forest demo level |
+| `.agents/FOLIAGE_STORED_PLAN.md` | Stored foliage (trees, bushes, rocks as packed 16-byte records in a binary file beside the level): what is decided, the file format, the slices and their state, seams that assume one level object per instance |
+| `.agents/FOLIAGE_VOLUME_PLAN.md` | The foliage volume plan (design, not built): one `FoliageVolume` component replacing `FoliageComponent` and `StoredFoliageComponent`; audit of the old classes, plant kinds through one registration, cell-level editing with undo over the base file, migration and deletion list, classic near drawer, phases V0-V8, open trade-offs |
+| `.agents/CLADE_PLAN.md` | The Clade plan (M0 built except its regression case: harness `helio-clade-build`, baselines, import audit; M1 blocked on USD composition in Solid3D; "As built" first): close-range plants as a skeleton plus instanced twig/leaf prototypes with cooked levels (geometry, opacity-aware simplification, billboard clouds), the `.clade` format and cook (`AssetPreparer`), GPU cull and composed instance fetch, transitions, shadows, wind, lighting matched to impostors, budgets, settings, a species generator and the five missing species, phases M0-M10 with gates, unverified list |
+| `.agents/CLADE_RESEARCH.md` | Published techniques for close-range real-geometry foliage (voxel aggregates per cluster, assemblies, stochastic pruning, points/lines, software raster and visibility buffer, ray-traced forests), each with its source, numbers and confirmation status, mapped onto the Clade cook, gate and GPU paths; ranked recommendation for beech's 2.83 M to ~364 k; the first GPU stage-bound test |
+| `.agents/VG_SHAPE_FIDELITY.md` | Virtual geometry shape fidelity: the CPU cut-vs-full harness, baseline per mesh class, the card-merge fix, what is open by value |
+| `.agents/ASSET_PREPARATION.md` | Preparing assets (impostor atlases, virtual geometry): the `AssetPreparer` registration, the preparation thread and its tasks, what the editor and packaging prepare, what is open. A game prepares nothing. Read before adding anything derived from an asset |
 | `.agents/EMISSIVE_LIGHTING_PLAN.md` | The emissive lighting plan (design, not built): why glowing surfaces are noisy today, the emitter list and sampler, GI counting each light once, direct emissive light at pixels, phases and verification |
 | `.agents/RENDER_GRAPH.md` | Render pipelines: `IntoGraph`, `.rendergraph` assets, the shipped pipelines (`pulsar.default_pipelines` plugin, old-id migration), pin shapes, the `render_bps` plugin |
 | `.agents/RENDER_RUNTIMES.md` | Engine-owned Helio renderers: `render_runtimes` service (one scheduler, one device, states, update modes, outputs, host-driven game runtimes), the Tasks window's Renderers view. Read before creating, drawing or presenting a renderer anywhere |
@@ -48,11 +62,21 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/INSPECTOR.md` | Properties panels: one virtualized list, search/collapse, `VirtualRows` for huge values (arrays, lists, layer stacks) |
 | `.agents/EDITOR_TASKS.md` | Editor tasks and threads: every async/background job is a task, every thread is registered (services with heartbeats, rayon/tokio pools engine-owned), each with span-scoped logs and stall diagnosis; the Tasks window has Tasks/Threads/Services views; a raw-thread ratchet. Every async/background editor job is a task with its own span-scoped log, stall diagnosis and a Tasks-window audit view; tab creation and Helio init are enforced. Read before adding any spawn, background job or editor/renderer init |
 | `.agents/KEYBINDINGS.md` | Keyboard Shortcuts window, `.pulsar/keybindings.json` overrides, how unbinding reaches the keymap |
+| `.agents/VIEWPORT_CONTROLLER.md` | Game controller input in the level viewport: control layout, crosshair rule, moving the selection and its undo, dead zones and speeds, where the code is |
+| `.agents/VR_EDITOR.md` | VR in the engine and editors: decisions, the crates and how editors and plugins build on them, editor panels as GPU textures (`gpui::TextureExport`), the pointer rules, the headset runtime (OpenXR), toolbar controls, controller map, and what is not yet checked or built |
 | `.agents/MOCAP.md` | Motion capture plugin (`pulsar.mocap`): the `.mocap` take format, capture sources (camera, VMC, synthetic), recorder, the editor workspace and camera viewport, phases |
+| `.agents/SPRITE_EDITOR.md` | Sprite editor plugin (`pulsar.sprite_editor`): the `.sprite` format and sheet export, the editor panel (tools, layers, frames, tags, slices, palettes), the animator component, how it reaches `SpriteComponent`, what is and is not verified |
 | `.agents/MCP.md` | The engine's MCP server: Streamable HTTP on loopback with a bearer token and Host/Origin checks, how a crate or plugin registers a tool (`pulsar_mcp::McpToolRegistration`), the tool catalogue (build, logs, tasks, threads, problems, plugins, open file, and the editor's existing AI tools), how to connect a client |
 | `.agents/GAMEPLAY.md` | Build & Run as built (regenerate, pack, build, run, findings, game output as a task log), how a level's gameplay roles become actors and what their scripts hear, the default player character (capsule, camera rig, look, move), what was broken and what is known to be missing |
+| `.agents/PLATFORM_PLUGINS_PLAN.md` | Where each target platform plugin stands (nothing verified end to end yet) and the plans for Android, Windows, Linux, macOS, iOS, Meta Quest and Web |
 | `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
 | `.agents/ANIMATION.md` | Animation assets (`.animseq` v5, `.blendspace`, `.montage`, `.animgraph` on Graphy, `.animretarget`, `.ikrig`, `.ikretarget`, `.posedb`): schema/ownership table, migrations, node catalogue, mesh-owned skeleton authority, dependency index and validators, runtime, notify/Montage event delivery, root motion, physics bone ownership, hot reload |
+| `.agents/RAY_FOG_PLAN.md` | The ray fog plan: a medium seen only where light crosses it (canopy shafts, beams in local volumes), global and local kinds, data model, algorithm, compositing, the shadow requirement, settings, phases, P0 results, "As built" (default off, probe-scene verified) |
+| `.agents/INSTANCE_PICKING_PLAN.md` | The instance picking plan (P0-P1 built): a kind-neutral, hierarchical picking contract so a component with millions of sub-objects (foliage) answers ray hits from its own spatial structure and hands back handles; migration, scale, selection and undo, phases, "As built" |
+| `.agents/TERRAIN_CULLING_PLAN.md` | Large static mesh culling plan (terrain first, nothing built): how the forest terrain is authored and drawn, the options for culling it with no change of look, recommendation, unverified list |
+| `.agents/IMPOSTOR_HULL_PLAN.md` | Impostor coverage hull plan (CPU-measured, nothing built): fragments a tighter proxy than the box would save, measured on the forest's atlases; recommends a per-fragment occupancy early-out first |
+| `.agents/CLADE_EDITOR_PLAN.md` | The Clade editor plan (design, nothing built): see what Clade does live (C1), change every Clade setting project-wide and per plant (C2), edit twig and leaf placement with gizmos and undo (C3), then the A/B gate panel and species generator (C4, C5) |
+| `.agents/2D_PLAN.md` | 2D plan: sprite levels, 2D passes as plugins, a 2D default pipeline; what exists, gaps, target design, phases, decisions, "As built", P6 physics and lighting |
 
 ## Skills (`.claude/commands/`)
 
@@ -124,6 +148,15 @@ main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `.agents/CRATES.md`).
 
 See `.agents/` for detailed docs on each subsystem.
+
+## Everything written to disk has a limit
+
+Before adding a cache, log, database, recording or any folder under `.pulsar/`
+or the app data, read [`.agents/DISK_USAGE.md`](.agents/DISK_USAGE.md): declare
+the folder with its limit (`engine_fs::disk_budget`), write logs through
+`CappedLog`, cap SQLite write-ahead logs, and do not log per file or per loop
+pass. The gate `engine_fs/tests/disk_budget_gate.rs` fails otherwise; do not
+add to its allow list to get past it.
 
 ## Disk and target directories
 

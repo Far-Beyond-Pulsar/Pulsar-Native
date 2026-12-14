@@ -26,6 +26,14 @@ impl HelioRenderer {
         })
     }
 
+    /// Frames the passes' temporal histories (the resolve, stochastic draws) need to settle on a
+    /// still view: what a capture draws before the frame it keeps.
+    pub fn capture_settling_frames(&self) -> u32 {
+        self.inner
+            .as_ref()
+            .map_or(0, |inner| inner.scene.renderer.settling_frames())
+    }
+
     /// Draw one crop of a larger output while keeping scene time fixed.
     #[allow(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
     pub fn render_capture_tile(
@@ -82,6 +90,15 @@ impl HelioRenderer {
 
         self.process_pending_pointer_events(req.crop.is_some());
         phases.mark("pointer");
+
+        // A headset is drawing the level: this viewport shows its picture. A
+        // screenshot is still of the level.
+        if req.crop.is_none() {
+            if let Some(shown) = self.show_stand_in(&req) {
+                self.viewport_size = previous_viewport_size;
+                return shown;
+            }
+        }
 
         let needs_resize = self.poll_camera_input(req.crop.is_some())?;
         frame_diagnostic!((self.frame_count, width, height));
@@ -191,6 +208,14 @@ impl HelioRenderer {
                 profiling::profile_scope!("helio_handle_left_release");
                 self.handle_left_release();
             }
+            PendingPointerEvent::Ray(action) => {
+                profiling::profile_scope!("helio_handle_ray_action");
+                self.handle_ray_action(action);
+            }
+            PendingPointerEvent::Controller(action) => {
+                profiling::profile_scope!("helio_handle_controller_button");
+                self.handle_pad_action(action);
+            }
             PendingPointerEvent::BoxSelect { from, to } => {
                 profiling::profile_scope!("helio_handle_box_select");
                 self.handle_box_select(from, to);
@@ -234,7 +259,8 @@ impl HelioRenderer {
                     || input.mouse_delta_y != 0.0
                     || input.pan_delta_x != 0.0
                     || input.pan_delta_y != 0.0
-                    || input.zoom_delta != 0.0,
+                    || input.zoom_delta != 0.0
+                    || input.pad.is_active(),
                 input.needs_resize,
             )
         };

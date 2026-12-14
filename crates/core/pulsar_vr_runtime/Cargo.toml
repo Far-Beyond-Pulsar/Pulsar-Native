@@ -1,0 +1,30 @@
+[package]
+name = "pulsar_vr_runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The headset: a GPU made through OpenXR, the session that draws the level into both eyes, and the controllers"
+
+[dependencies]
+anyhow = { workspace = true }
+editor_task_queue = { workspace = true }
+engine_backend = { workspace = true, features = ["render"] }
+engine_state = { workspace = true }
+glam = { workspace = true }
+helio-xr = { workspace = true }
+openxr = { version = "0.21", features = [] }
+parking_lot = { workspace = true }
+profiling = { workspace = true }
+pulsar_plugins = { workspace = true }
+pulsar_vr = { workspace = true }
+pulsar_vr_overlay = { workspace = true }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+tracing = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+# The hardware tests show the session's log.
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[lints]
+workspace = true

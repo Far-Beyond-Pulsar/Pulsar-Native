@@ -65,7 +65,13 @@ impl HelioRenderer {
                 !Arc::ptr_eq(applied, graph_settings) && !applied.same_graph(graph_settings)
             })
         {
+            let reasons = self
+                .applied_graph_settings
+                .as_ref()
+                .map(|applied| applied.rebuild_reasons(graph_settings))
+                .unwrap_or_default();
             tracing::info!(
+                ?reasons,
                 "Rebuilding Helio renderer because graph-affecting project settings changed"
             );
             self.inner = None;
@@ -188,6 +194,9 @@ impl HelioRenderer {
             },
         );
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
+        let (view, stream) = self.profiler_names.for_build();
+        scene.set_profiler_view(view);
+        scene.set_profiler_stream(stream);
         self.applied_pipeline = Some(scene.pipeline().clone());
 
         let inner = HelioInner {

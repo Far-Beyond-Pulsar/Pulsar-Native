@@ -163,10 +163,14 @@ fn start(arguments: &str) -> ToolResult {
     }
     let state = playback().get();
     if state.build_running {
-        return ToolResult::error("a build is already running; build_status shows it, build_stop cancels it");
+        return ToolResult::error(
+            "a build is already running; build_status shows it, build_stop cancels it",
+        );
     }
     if state.game_running {
-        return ToolResult::error("the game a previous run launched is still running; build_stop stops it");
+        return ToolResult::error(
+            "the game a previous run launched is still running; build_stop stops it",
+        );
     }
     let name = config.name.clone();
     let summary = config.subtitle();
@@ -175,8 +179,10 @@ fn start(arguments: &str) -> ToolResult {
             .active_window()
             .or_else(|| cx.windows().into_iter().next())
             .ok_or_else(|| "the editor has no window to run the build from".to_owned())?;
-        cx.update_window(window, |_, window, cx| run_configuration(&config, window, cx))
-            .map_err(|e| e.to_string())
+        cx.update_window(window, |_, window, cx| {
+            run_configuration(&config, window, cx)
+        })
+        .map_err(|e| e.to_string())
     });
     match started {
         Ok(Ok(())) => {
@@ -303,7 +309,11 @@ fn output(arguments: &str) -> ToolResult {
             "{} {which} line(s) of task {task}; next_cursor {}\n{}",
             lines.len(),
             read.next_cursor,
-            lines.iter().map(|l| l.as_str()).collect::<Vec<_>>().join("\n")
+            lines
+                .iter()
+                .map(|l| l.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
     result

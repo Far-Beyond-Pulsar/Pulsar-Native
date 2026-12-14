@@ -7,7 +7,86 @@ use std::path::Path;
 
 use super::*;
 
+/// Inserts an entry, or updates its row only when something in it changed: an
+/// unchanged row is not written, so a rescan of an unchanged folder adds nothing
+/// to the write-ahead log.
+const UPSERT_CHANGED_ENTRY: &str =
+    "INSERT INTO files(path, name, extension, file_type_id, is_dir, size, created, modified)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)
+     ON CONFLICT(path) DO UPDATE SET
+        name=excluded.name, extension=excluded.extension,
+        file_type_id=COALESCE(excluded.file_type_id, files.file_type_id),
+        is_dir=excluded.is_dir, size=excluded.size, modified=excluded.modified
+     WHERE files.name != excluded.name
+        OR files.extension IS NOT excluded.extension
+        OR (excluded.file_type_id IS NOT NULL AND files.file_type_id IS NOT excluded.file_type_id)
+        OR files.is_dir != excluded.is_dir
+        OR files.size != excluded.size
+        OR files.modified IS NOT excluded.modified";
+
+/// The `files` row a manifest entry becomes.
+struct FileRow {
+    path: String,
+    name: String,
+    extension: Option<String>,
+    file_type_id: Option<String>,
+    is_dir: bool,
+    size: i64,
+    modified: Option<i64>,
+}
+
+impl FileRow {
+    fn upsert(&self, statement: &mut rusqlite::Statement<'_>) -> rusqlite::Result<usize> {
+        statement.execute(params![
+            self.path,
+            self.name,
+            self.extension,
+            self.file_type_id,
+            self.is_dir,
+            self.size,
+            self.modified,
+        ])
+    }
+}
+
 impl ProjectFileIndex {
+    fn file_row(&self, entry: &ManifestEntry) -> FileRow {
+        let path = normalize_relative_path(&entry.path);
+        let name = Path::new(&path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(&path)
+            .to_owned();
+        let extension = if entry.is_dir {
+            None
+        } else {
+            Path::new(&path)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_ascii_lowercase)
+        };
+        let file_type_id = if entry.is_dir {
+            None
+        } else {
+            registered_file_type(
+                &self
+                    .project_root
+                    .join(path.replace('/', std::path::MAIN_SEPARATOR_STR)),
+            )
+        };
+        FileRow {
+            path,
+            name,
+            extension,
+            file_type_id,
+            is_dir: entry.is_dir,
+            size: i64::try_from(entry.size).unwrap_or(i64::MAX),
+            modified: entry
+                .modified
+                .and_then(|seconds| i64::try_from(seconds).ok()),
+        }
+    }
+
     /// Reconcile the index against a fresh VFS manifest. Paths whose metadata
     /// is unchanged are not rewritten; entries absent from the manifest are
     /// removed in the same transaction.
@@ -25,60 +104,15 @@ impl ProjectFileIndex {
         {
             let mut insert_seen =
                 tx.prepare("INSERT OR IGNORE INTO incoming_files(path) VALUES (?1)")?;
-            let mut upsert = tx.prepare(
-                "INSERT INTO files(path, name, extension, file_type_id, is_dir, size, created, modified)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)
-                 ON CONFLICT(path) DO UPDATE SET
-                    name=excluded.name, extension=excluded.extension,
-                    file_type_id=COALESCE(excluded.file_type_id, files.file_type_id),
-                    is_dir=excluded.is_dir, size=excluded.size, modified=excluded.modified
-                 WHERE files.name != excluded.name
-                    OR files.extension IS NOT excluded.extension
-                    OR (excluded.file_type_id IS NOT NULL AND files.file_type_id IS NOT excluded.file_type_id)
-                    OR files.is_dir != excluded.is_dir
-                    OR files.size != excluded.size
-                    OR files.modified IS NOT excluded.modified",
-            )?;
+            let mut upsert = tx.prepare(UPSERT_CHANGED_ENTRY)?;
             for entry in manifest {
                 let path = normalize_relative_path(&entry.path);
                 if path.is_empty() || is_cache_entry(&path) {
                     continue;
                 }
-                let full_path = self
-                    .project_root
-                    .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-                let name = Path::new(&path)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&path)
-                    .to_owned();
-                let extension = if entry.is_dir {
-                    None
-                } else {
-                    Path::new(&path)
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        .map(str::to_ascii_lowercase)
-                };
-                let file_type_id = if entry.is_dir {
-                    None
-                } else {
-                    registered_file_type(&full_path)
-                };
-                let size = i64::try_from(entry.size).unwrap_or(i64::MAX);
-                let modified = entry
-                    .modified
-                    .and_then(|seconds| i64::try_from(seconds).ok());
-                insert_seen.execute([&path])?;
-                upsert.execute(params![
-                    path,
-                    name,
-                    extension,
-                    file_type_id,
-                    entry.is_dir,
-                    size,
-                    modified,
-                ])?;
+                let row = self.file_row(entry);
+                insert_seen.execute([&row.path])?;
+                row.upsert(&mut upsert)?;
             }
         }
         tx.execute(
@@ -109,86 +143,68 @@ impl ProjectFileIndex {
             size: metadata.size,
             modified: metadata.modified,
         };
-        self.reconcile_one(&entry)?;
-        if metadata.is_dir {
-            let relative_root = self.relative_path(path).unwrap_or_default();
-            let mut children = Vec::new();
-            for mut child in crate::virtual_fs::manifest(path)? {
-                child.path = if relative_root.is_empty() {
-                    normalize_relative_path(&child.path)
-                } else {
-                    format!("{relative_root}/{}", normalize_relative_path(&child.path))
-                };
-                if !is_cache_entry(&child.path) {
-                    children.push(child);
-                }
-            }
+        if !metadata.is_dir {
+            return self.reconcile_one(&entry);
+        }
 
-            // Preserve stable-ID rows for unchanged files. Only remove old
-            // descendants that disappeared from the refreshed subtree.
-            let existing = self.query(&FileIndexQuery {
-                folder: Some(relative_root.clone()),
-                include_directories: true,
-                ..Default::default()
-            })?;
-            let seen: std::collections::HashSet<_> =
-                children.iter().map(|child| child.path.as_str()).collect();
-            for stale in existing {
-                if stale.path != relative_root && !seen.contains(stale.path.as_str()) {
-                    self.remove_path(
-                        &self
-                            .project_root
-                            .join(stale.path.replace('/', std::path::MAIN_SEPARATOR_STR)),
-                    )?;
-                }
+        let mut children = Vec::new();
+        for mut child in crate::virtual_fs::manifest(path)? {
+            child.path = format!("{}/{}", entry.path, normalize_relative_path(&child.path));
+            if !is_cache_entry(&child.path) {
+                children.push(child);
             }
-            for child in &children {
-                self.reconcile_one(child)?;
+        }
+        self.reconcile_subtree(&entry, &children)
+    }
+
+    /// Bring a folder's rows in line with `children`, in one transaction.
+    /// Rows of unchanged files are left as they are, with their stable IDs;
+    /// descendants that disappeared are removed.
+    fn reconcile_subtree(&self, folder: &ManifestEntry, children: &[ManifestEntry]) -> Result<()> {
+        // Read and classified before the connection is locked.
+        let existing = self.query(&FileIndexQuery {
+            folder: Some(folder.path.clone()),
+            include_directories: true,
+            ..Default::default()
+        })?;
+        let rows: Vec<FileRow> = std::iter::once(folder)
+            .chain(children)
+            .map(|entry| self.file_row(entry))
+            .collect();
+        let seen: std::collections::HashSet<&str> =
+            rows.iter().map(|row| row.path.as_str()).collect();
+        let stale: Vec<&str> = existing
+            .iter()
+            .map(|file| file.path.as_str())
+            .filter(|path| !seen.contains(path))
+            .collect();
+
+        let mut connection = self.connection.lock();
+        let tx = connection.transaction()?;
+        {
+            let mut delete = tx.prepare("DELETE FROM files WHERE path = ?1")?;
+            for path in &stale {
+                delete.execute([path])?;
             }
+            let mut upsert = tx.prepare_cached(UPSERT_CHANGED_ENTRY)?;
+            for row in &rows {
+                row.upsert(&mut upsert)?;
+            }
+        }
+        tx.commit()?;
+        // Lock order is manifest, then connection: see `move_path`.
+        drop(connection);
+        for path in stale {
+            self.remove_durable_asset_ids(path)?;
         }
         Ok(())
     }
 
     fn reconcile_one(&self, entry: &ManifestEntry) -> Result<()> {
-        let path = normalize_relative_path(&entry.path);
-        let name = Path::new(&path)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(&path)
-            .to_owned();
-        let extension = if entry.is_dir {
-            None
-        } else {
-            Path::new(&path)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .map(str::to_ascii_lowercase)
-        };
-        let full_path = self
-            .project_root
-            .join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let file_type_id = if entry.is_dir {
-            None
-        } else {
-            registered_file_type(&full_path)
-        };
+        let row = self.file_row(entry);
         let connection = self.connection.lock();
-        connection.execute(
-            "INSERT INTO files(path, name, extension, file_type_id, is_dir, size, created, modified)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)
-             ON CONFLICT(path) DO UPDATE SET name=excluded.name, extension=excluded.extension,
-                file_type_id=COALESCE(excluded.file_type_id, files.file_type_id), is_dir=excluded.is_dir,
-                size=excluded.size, modified=excluded.modified",
-            params![
-                path,
-                name,
-                extension,
-                file_type_id,
-                entry.is_dir,
-                i64::try_from(entry.size).unwrap_or(i64::MAX),
-                entry.modified.and_then(|seconds| i64::try_from(seconds).ok()),
-            ],
-        )?;
+        let mut upsert = connection.prepare_cached(UPSERT_CHANGED_ENTRY)?;
+        row.upsert(&mut upsert)?;
         Ok(())
     }
 }

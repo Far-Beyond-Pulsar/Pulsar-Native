@@ -1,0 +1,4 @@
+# Clippy warnings in Pulsar-Native's own crates (not the submodules'), libraries and
+# binaries: CI's `clippy warning count` step (scripts/clippy-warning-count.ps1) fails
+# when the count is above the number below. It may only go down: fix a new warning,
+# never raise the number. Without a number the step only reports (#2295).

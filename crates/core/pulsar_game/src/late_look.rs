@@ -2,7 +2,7 @@
 //!
 //! The camera shows what the last simulation tick wrote, so a mouse movement
 //! that arrives after that tick (up to a tick, a few milliseconds) is not in the
-//! picture. The standard remedy (Unreal's late camera update, the VR runtimes'
+//! picture. The standard remedy (another engine's late camera update, the VR runtimes'
 //! late-latched head pose) is to read the newest input at the last moment before
 //! the camera goes into the frame's uniforms and turn the view by it, as a
 //! rotation over the simulated pose.
@@ -78,13 +78,18 @@ mod tests {
         assert_eq!((sample.dx, sample.dy), (5.0, -2.0));
         // Taken but not yet in the world: still pending, and a tick is running.
         assert_eq!(sampler.unapplied_motion(), Some([5.0, -2.0]));
-        assert!(sampler.wait_for_idle_tick(Duration::from_micros(200)).is_none());
+        assert!(sampler
+            .wait_for_idle_tick(Duration::from_micros(200))
+            .is_none());
         add(&sampler, 1.0, 1.0);
         sampler.end_tick();
 
         // What arrived during the tick is pending, what the tick took is not.
         assert_eq!(sampler.unapplied_motion(), Some([1.0, 1.0]));
-        assert_eq!(sampler.wait_for_idle_tick(Duration::ZERO), Some(sampler.tick_sequence()));
+        assert_eq!(
+            sampler.wait_for_idle_tick(Duration::ZERO),
+            Some(sampler.tick_sequence())
+        );
         sampler.begin_tick();
         let next = sampler.drain().unwrap();
         assert_eq!((next.dx, next.dy), (1.0, 1.0));

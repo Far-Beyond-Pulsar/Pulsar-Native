@@ -585,8 +585,11 @@ impl EmbeddedGame {
                 project_root,
                 scene_path,
                 level_name,
-                view: (ctx.view.present != 0)
-                    .then_some((ctx.view.position, ctx.view.yaw, ctx.view.pitch)),
+                view: (ctx.view.present != 0).then_some((
+                    ctx.view.position,
+                    ctx.view.yaw,
+                    ctx.view.pitch,
+                )),
                 pipeline_build: PipelineBuildMode::Blocking,
                 userdata: ctx.userdata,
                 log: ctx.log,
@@ -622,13 +625,12 @@ impl EmbeddedGame {
                 LevelEvent::Begun { .. } | LevelEvent::Failed { .. } => {
                     self.renderer.follow_level_pipeline();
                 }
-                LevelEvent::Loaded { editor_camera, .. } => {
-                    if let Some(camera) = editor_camera {
-                        self.freecam = FreeCam::default().place(
-                            glam::DVec3::from_array(camera.position),
-                            camera.yaw,
-                            camera.pitch,
-                        );
+                LevelEvent::Loaded {
+                    level,
+                    editor_camera,
+                } => {
+                    if let Some(camera) = FreeCam::for_level(&level, editor_camera) {
+                        self.freecam = camera;
                     }
                 }
             }
@@ -868,8 +870,7 @@ impl InEditorGame {
             content_before,
         };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let mut tick_loop =
-            TickLoop::with_scene_store(start.world, TickMode::default(), threads);
+        let mut tick_loop = TickLoop::with_scene_store(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
         tick_loop.enable_project_scripting()?;
         this.game = Some(EmbeddedGame::assemble(

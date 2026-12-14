@@ -54,7 +54,13 @@ impl WorldSettingsPanel {
         }
         self.pump_started = true;
         crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, _window, cx| {
-            let revision = this.state.read().scene.world_revision();
+            let state = this.state.read();
+            // The environment list walks the level; wait for a load to end.
+            if state.editor_loading.snapshot().is_some() {
+                return;
+            }
+            let revision = state.scene.world_revision();
+            drop(state);
             if revision != this.last_revision {
                 this.last_revision = revision;
                 cx.notify();
@@ -69,6 +75,13 @@ ui_common::panel_boilerplate!(WorldSettingsPanel);
 
 impl Render for WorldSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_content(window, cx);
+        ui_vr::panels::exportable(crate::ui::vr::WORLD_SETTINGS, content, window, cx)
+    }
+}
+
+impl WorldSettingsPanel {
+    fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         gpui::render_stats::count("world settings panel: render");
         let _t = gpui::render_stats::scope("world settings panel: render");
 

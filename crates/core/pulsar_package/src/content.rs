@@ -53,7 +53,7 @@ pub(crate) fn cook_content(
     cook.add_plugin_snapshot();
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
-    cook.cook_levels(&registry, &startup)?;
+    cook.cook_levels(&registry, &startup, &settings.levels)?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
     if game_instance.is_some() || !matches!(startup, Startup::Level(_)) {
@@ -61,6 +61,8 @@ pub(crate) fn cook_content(
     }
 
     let mut cooked_assets = BTreeMap::new();
+    // A preparation that failed earlier in this session is tried again.
+    asset_preparation::retry_failed();
     collect_asset_dependencies(
         project,
         options.optimization,
@@ -270,6 +272,7 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
     }
@@ -359,13 +362,31 @@ impl Cook<'_> {
         }
     }
 
-    /// Levels: every `.level` file, plus the startup level.
+    /// Levels: the project's level list, plus the startup level.
     fn cook_levels(
         &mut self,
         registry: &ClassRegistry,
         startup: &Startup,
+        listed: &[String],
     ) -> Result<(), PackageError> {
-        let mut levels = cook::find_levels(self.project, &[self.options.out.clone()]);
+        // The levels the project lists (Project Settings > Game), and the
+        // startup level below: only these are cooked, so only their assets ship.
+        let mut levels = std::collections::BTreeSet::new();
+        for level in listed {
+            let Some(rel) = pulsar_content::normalize_rel(&level.replace('\\', "/")) else {
+                self.report.warnings.push(format!(
+                    "included level `{level}` is not a project path; not shipped"
+                ));
+                continue;
+            };
+            if virtual_fs::is_file(&self.project.join(&rel)) {
+                levels.insert(rel);
+            } else {
+                self.report
+                    .warnings
+                    .push(format!("included level `{rel}` not found; not shipped"));
+            }
+        }
         match startup {
             Startup::Level(startup) => {
                 if !virtual_fs::is_file(&self.project.join(startup)) {
@@ -445,7 +466,7 @@ impl Cook<'_> {
     /// The assets' cooked files, by output id, with the registry describing
     /// them.
     fn cook_assets(
-        &self,
+        &mut self,
         cooked_assets: &CookedAssets,
     ) -> Result<(AssetRegistry, BTreeMap<String, Vec<u8>>), PackageError> {
         let mut registry_out = AssetRegistry::new();
@@ -470,13 +491,13 @@ impl Cook<'_> {
                         "asset {id}: cooked output `{output_id}` collides with another asset"
                     )));
                 }
-                registry_out.insert(cook::asset_record(
+                let bytes = as_shipped(
+                    &mut self.report.warnings,
                     &output_id,
-                    source,
-                    self.project,
-                    &artifact.bytes,
-                ));
-                asset_bytes.insert(output_id, artifact.bytes.clone());
+                    artifact.bytes.clone(),
+                );
+                registry_out.insert(cook::asset_record(&output_id, source, self.project, &bytes));
+                asset_bytes.insert(output_id, bytes);
             }
         }
         Ok((registry_out, asset_bytes))
@@ -494,6 +515,7 @@ impl Cook<'_> {
         let pipelines = std::mem::take(&mut self.selected_pipelines);
         for (id, source) in &pipelines {
             let artifact_bytes = self.pipeline_bytes(file_types, id, source)?;
+            let artifact_bytes = as_shipped(&mut self.report.warnings, id, artifact_bytes);
             self.files.insert(id.clone(), artifact_bytes.clone());
             asset_bytes.insert(id.clone(), artifact_bytes.clone());
             registry_out.insert(cook::asset_record(
@@ -577,6 +599,27 @@ impl Cook<'_> {
     }
 }
 
+/// The cooked file `rel` as the game gets it: a render graph without its
+/// editor-only nodes, anything else unchanged. A graph that cannot be read
+/// ships as it is, with a warning; the game reports it if a level runs it.
+fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    use engine_backend::subsystems::render::helio_renderer::pipelines;
+    let is_graph = Path::new(rel)
+        .extension()
+        .is_some_and(|ext| ext == pipelines::RENDER_GRAPH_EXTENSION);
+    if !is_graph {
+        return bytes;
+    }
+    match pipelines::pipeline_for_game(&bytes) {
+        Ok(Some(shipped)) => shipped,
+        Ok(None) => bytes,
+        Err(error) => {
+            warnings.push(format!("render pipeline {rel}: {error}"));
+            bytes
+        }
+    }
+}
+
 /// Follow each asset type's direct references until the reachable asset set is
 /// exhausted. The queue and visited ids make arbitrarily deep graphs and
 /// cycles safe without a recursion limit.
@@ -597,6 +640,14 @@ fn collect_asset_dependencies(
         };
         let handler = cook_handler_for_path(file_types, source)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
+        // What has to be made from this asset ships with it, and a game makes
+        // nothing. The editor prepares assets as it uses them; this makes what
+        // it never did, before the cook gathers the files.
+        asset_preparation::prepare_asset(project, source)
+            .wait()
+            .map_err(|error| {
+                PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
+            })?;
         let output = handler(&context)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
         if output.files.is_empty() {

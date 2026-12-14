@@ -88,16 +88,19 @@ impl ProblemsDrawer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search problems..."));
-        cx.subscribe(&search_input, |this, input, event: &ui::input::InputEvent, cx| {
-            if matches!(event, ui::input::InputEvent::Change) {
-                let query = input.read(cx).value().to_string();
-                if query != this.search_query {
-                    this.search_query = query;
-                    this.refresh_rows();
-                    cx.notify();
+        cx.subscribe(
+            &search_input,
+            |this, input, event: &ui::input::InputEvent, cx| {
+                if matches!(event, ui::input::InputEvent::Change) {
+                    let query = input.read(cx).value().to_string();
+                    if query != this.search_query {
+                        this.search_query = query;
+                        this.refresh_rows();
+                        cx.notify();
+                    }
                 }
-            }
-        })
+            },
+        )
         .detach();
         let poll = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(FINDINGS_POLL).await;
@@ -190,7 +193,13 @@ impl ProblemsDrawer {
             dismissed_only: self.dismissed_only,
             source: self.filtered_source.clone(),
         };
-        let rows = items::rows(&self.items, self.tab, &view, &self.dismissed, &self.collapsed);
+        let rows = items::rows(
+            &self.items,
+            self.tab,
+            &view,
+            &self.dismissed,
+            &self.collapsed,
+        );
         let old = self.list.item_count();
         self.rows = rows;
         self.list.splice(0..old, self.rows.len());
@@ -461,7 +470,9 @@ mod tests {
             .rows
             .iter()
             .filter_map(|row| match row {
-                crate::utils::items::Row::Item(ix) => drawer.code_diagnostic(&drawer.items[*ix]).cloned(),
+                crate::utils::items::Row::Item(ix) => {
+                    drawer.code_diagnostic(&drawer.items[*ix]).cloned()
+                }
                 crate::utils::items::Row::Group { .. } => None,
             })
             .collect()

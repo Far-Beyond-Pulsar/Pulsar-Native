@@ -1,6 +1,6 @@
 //! Core application module
 
-mod agent_chat_panel;
+pub(crate) mod agent_chat_panel;
 mod chrome;
 mod command_palette_setup;
 mod construction;

@@ -10,8 +10,15 @@ use rust_i18n::t;
 use std::time::Duration;
 use ui::notification::Notification;
 use ui::{v_flex, ActiveTheme as _, ContextModal as _};
+use ui_vr::panels::CONTENT_DRAWER;
 
 use super::PulsarApp;
+
+/// The content drawer's size as VR shows it, logical pixels (less across in a
+/// narrower window): its own, so that in the headset its text is about the
+/// size of the screen's whatever the window's width.
+const VR_DRAWER_WIDTH: f32 = 1100.0;
+const VR_DRAWER_HEIGHT: f32 = 440.0;
 
 /// Open the window registered as `window_name` when the action `A` fires.
 fn open_window_on<A: gpui::Action>(
@@ -158,6 +165,35 @@ impl PulsarApp {
         open_window_on::<ui_common::menu::ShowDocumentation>(el, "DocumentationWindow", cx)
     }
 
+    /// The content drawer for VR: docked under the editor area, where nothing
+    /// overlaps it (the headset shows a copy of its pixels), and exportable.
+    /// It leaves the saved layout alone.
+    fn vr_content_drawer(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let content = v_flex()
+            .size_full()
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(self.drawer_body());
+        let content = ui_vr::panels::exportable(CONTENT_DRAWER, content, window, cx);
+        div()
+            .w_full()
+            .h(px(VR_DRAWER_HEIGHT))
+            .flex_shrink_0()
+            .flex()
+            .justify_center()
+            .bg(Hsla::black())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .w(px(VR_DRAWER_WIDTH))
+                    .max_w_full()
+                    .h_full()
+                    .child(content),
+            )
+    }
+
     /// The file manager drawer's content, cached like the dock: the footer
     /// and the app's own state change far more often than the drawer does.
     fn drawer_body(&self) -> Div {
@@ -233,9 +269,15 @@ impl PulsarApp {
                         )
                         .child(self.drawer_body()),
                 )
-                .with_animation("slide-up", Animation::new(Duration::from_secs_f64(0.2)), {
-                    let height = self.state.chrome.drawer_height;
-                    move |this, delta| this.bottom(px(-height) + delta * px(height))
+                .map(|this| {
+                    if ui::UiAppearance::get(cx).reduced_motion {
+                        return this.into_any_element();
+                    }
+                    this.with_animation("slide-up", Animation::new(Duration::from_secs_f64(0.2)), {
+                        let height = self.state.chrome.drawer_height;
+                        move |this, delta| this.bottom(px(-height) + delta * px(height))
+                    })
+                    .into_any_element()
                 }),
         )
         .when(resizing, |this| track_drawer_resize(this, cx))
@@ -293,24 +335,34 @@ impl Render for PulsarApp {
             None
         };
 
-        let drawer_open = self.state.chrome.drawer_open;
-        let drawer_docked = self.state.chrome.drawer_docked;
+        // While VR shows the drawer, that is the one place it is drawn.
+        ui_vr::panels::declare(CONTENT_DRAWER, cx);
+        let in_vr = ui_vr::panels::is_wanted(CONTENT_DRAWER, cx);
+        let drawer_open = self.state.chrome.drawer_open && !in_vr;
+        let drawer_docked = self.state.chrome.drawer_docked && !in_vr;
+        let vr_drawer = in_vr.then(|| self.vr_content_drawer(window, cx));
 
         let root = v_flex()
             .size_full()
             .track_focus(&self.state.focus_handle)
             .map(|el| Self::with_menu_actions(el, cx));
         Self::bind_app_actions(root, cx)
-            .child(self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx)))
+            .child(
+                self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx), cx),
+            )
             .when(drawer_docked, |this| {
                 this.child(self.docked_file_drawer(cx))
             })
-            .child(
-                AnyView::from(self.state.status_bar.clone()).cached(
-                    StyleRefinement::default()
-                        .w_full()
-                        .h(px(super::status_bar::STATUS_BAR_HEIGHT))
-                        .flex_shrink_0(),
+            .children(vr_drawer)
+            .when(
+                ui_common::appearance::enabled(pulsar_settings::editor::appearance::STATUS_BAR, true),
+                |this| this.child(
+                    AnyView::from(self.state.status_bar.clone()).cached(
+                        StyleRefinement::default()
+                            .w_full()
+                            .h(px(super::status_bar::STATUS_BAR_HEIGHT))
+                            .flex_shrink_0(),
+                    ),
                 ),
             )
             .children(command_palette)

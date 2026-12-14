@@ -91,6 +91,12 @@ pub struct ProjectSettings {
     /// both survive cooking, so the string is kept as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub startup_level: Option<String>,
+    /// The levels a packaged game ships besides the startup level, which is
+    /// always shipped: the set of levels is what the packager cooks, and so
+    /// what decides which assets the package needs. Content-relative; empty
+    /// when the project ships only its startup level.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// The game instance class: a Blueprint class implementing the
     /// `pulsar.GameInstance` trait, spawned before any level loads and kept
     /// across level loads. In a project, the class folder
@@ -397,7 +403,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_window_presents_with_fifo_and_the_view_is_late_looked_unless_the_project_says_otherwise() {
+    fn the_window_presents_with_fifo_and_the_view_is_late_looked_unless_the_project_says_otherwise()
+    {
         let defaults = ProjectSettings::from_json(b"{}").unwrap();
         assert_eq!(defaults.window.present_mode, PresentModeSetting::Fifo);
         assert!(defaults.simulation.late_look);
@@ -407,7 +414,10 @@ mod tests {
         .unwrap();
         assert_eq!(set.window.present_mode, PresentModeSetting::Mailbox);
         assert!(!set.simulation.late_look);
-        assert_eq!(set.window.width, 1280, "the rest of the window keeps its defaults");
+        assert_eq!(
+            set.window.width, 1280,
+            "the rest of the window keeps its defaults"
+        );
         let back = ProjectSettings::from_json(set.to_json().as_bytes()).unwrap();
         assert_eq!(back, set);
     }
@@ -418,13 +428,20 @@ mod tests {
         assert_eq!(read("{}").startup_choice(), StartupChoice::Default);
         let none = read(r#"{ "startup_level": "" }"#);
         assert_eq!(none.startup_choice(), StartupChoice::None);
-        assert!(none.to_json().contains(r#""startup_level": """#), "{}", none.to_json());
+        assert!(
+            none.to_json().contains(r#""startup_level": """#),
+            "{}",
+            none.to_json()
+        );
         assert_eq!(
             read(r#"{ "startup_level": "a.level" }"#).startup_choice(),
             StartupChoice::Level("a.level")
         );
         assert_eq!(read("{}").game_instance_class(), None);
-        assert_eq!(read(r#"{ "game_instance": " " }"#).game_instance_class(), None);
+        assert_eq!(
+            read(r#"{ "game_instance": " " }"#).game_instance_class(),
+            None
+        );
         assert_eq!(
             read(r#"{ "game_instance": "classes/Main.class" }"#).game_instance_class(),
             Some("classes/Main.class")
@@ -434,7 +451,10 @@ mod tests {
     #[test]
     fn the_default_level_is_the_editors_map_then_the_conventional_files() {
         let exists = |rel: &str| rel == "scenes/default.level" || rel == "maps/a.level";
-        assert_eq!(default_level(Some("maps/a.level"), exists).as_deref(), Some("maps/a.level"));
+        assert_eq!(
+            default_level(Some("maps/a.level"), exists).as_deref(),
+            Some("maps/a.level")
+        );
         assert_eq!(
             default_level(Some("maps/gone.level"), exists).as_deref(),
             Some("scenes/default.level")
@@ -447,7 +467,11 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let file = project.path().join(PROJECT_SETTINGS_FILE);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, r#"{ "future_key": [1, 2], "startup_level": "a.level" }"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{ "future_key": [1, 2], "startup_level": "a.level" }"#,
+        )
+        .unwrap();
         edit_project_file(project.path(), |map| {
             map.insert("startup_level".into(), "".into());
             map.insert("game_instance".into(), "classes/Main.class".into());
@@ -462,10 +486,17 @@ mod tests {
         .unwrap();
         let map = read_project_file(project.path()).unwrap();
         assert!(!map.contains_key("startup_level"));
-        assert_eq!(map["game_instance"], serde_json::json!("classes/Main.class"));
+        assert_eq!(
+            map["game_instance"],
+            serde_json::json!("classes/Main.class")
+        );
         std::fs::write(&file, "[1]").unwrap();
         assert!(edit_project_file(project.path(), |_| {}).is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[1]", "left as it is");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "[1]",
+            "left as it is"
+        );
     }
 
     #[test]

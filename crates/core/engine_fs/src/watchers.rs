@@ -36,9 +36,10 @@ pub fn start_file_index_watcher(
         };
         // A build writes tens of thousands of files under `target/`; none of
         // them is indexed, so drop them here rather than queue them.
-        event
-            .paths
-            .retain(|path| !crate::file_index::is_unindexed_path(&filter_root, path));
+        event.paths.retain(|path| {
+            !crate::file_index::is_unindexed_path(&filter_root, path)
+                && !is_engine_output(&filter_root, path)
+        });
         if !event.paths.is_empty() {
             let _ = tx.send(event);
         }
@@ -86,6 +87,21 @@ pub fn start_file_index_watcher(
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Folders below `.pulsar/` the engine rewrites as it runs. None holds anything
+/// changed by another program, and the index's own database is in `cache`: a
+/// watcher that wakes on them reacts to its own writes.
+const ENGINE_OUTPUT: &[&str] = &["cache", "thumbnails", "profiling"];
+
+fn is_engine_output(project_root: &Path, path: &Path) -> bool {
+    path.strip_prefix(project_root).is_ok_and(|relative| {
+        let mut parts = relative.components().map(|part| part.as_os_str());
+        parts.next().is_some_and(|first| first == ".pulsar")
+            && parts
+                .next()
+                .is_some_and(|second| ENGINE_OUTPUT.iter().any(|folder| second == *folder))
+    })
 }
 
 /// One change the watcher applies to the index.
@@ -251,6 +267,26 @@ mod tests {
                 !crate::file_index::is_unindexed_path(root, Path::new(path)),
                 "{path}"
             );
+        }
+    }
+
+    #[test]
+    fn the_watcher_ignores_what_the_engine_itself_writes() {
+        let root = Path::new("/project");
+        for path in [
+            "/project/.pulsar/cache",
+            "/project/.pulsar/cache/files.db-wal",
+            "/project/.pulsar/thumbnails/a.png",
+            "/project/.pulsar/profiling/flamegraph/a.pprec",
+        ] {
+            assert!(is_engine_output(root, Path::new(path)), "{path}");
+        }
+        for path in [
+            "/project/.pulsar/keybindings.json",
+            "/project/.pulsar/project/streaming.toml",
+            "/project/assets/cache/a.png",
+        ] {
+            assert!(!is_engine_output(root, Path::new(path)), "{path}");
         }
     }
 

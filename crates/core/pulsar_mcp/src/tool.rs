@@ -73,7 +73,10 @@ impl Annotations {
 pub enum Content {
     Text(String),
     /// A picture: base64 data and its media type (`image/png`).
-    Image { mime: String, base64: String },
+    Image {
+        mime: String,
+        base64: String,
+    },
 }
 
 /// What a tool returns: text for the model to read, optionally the same facts

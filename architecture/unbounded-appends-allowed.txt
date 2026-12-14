@@ -1,0 +1,11 @@
+# Files that open a file for appending: each must say what keeps it from
+# growing without bound. Checked by
+# crates/core/engine_fs/tests/disk_budget_gate.rs. This list only shrinks: a
+# log is written through engine_fs::disk_budget::CappedLog.
+#
+# path | what bounds it
+
+crates/core/engine_fs/src/disk_budget/capped_log.rs | the capped log itself: rotates at its segment size
+crates/core/engine_fs/src/providers/local.rs | the file system provider's append operation: its caller owns the file's growth
+crates/core/engine/src/dev_bootstrap.rs | the restart sidecar's log in the OS temp folder, truncated when each bootstrap starts
+plugins/vendor/terminal/shell/src/builtins.rs | the shell's `>>` redirect: the user's own command

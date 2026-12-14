@@ -70,6 +70,10 @@ pub struct AppState {
     pub layout_ready: bool,
     /// Pending debounced save; dropping it cancels the save.
     pub layout_save_task: Option<Task<()>>,
+    /// The layout file write in flight (off the UI thread), and the newest layout
+    /// saved while it ran: written when it ends, so writes keep their order.
+    pub layout_write: Option<Task<()>>,
+    pub layout_write_pending: Option<Box<dyn FnOnce() -> std::io::Result<()> + Send>>,
     /// Saved tabs this session could not rebuild (plugin not loaded); written
     /// back on every save so they are not lost. See `layout::dormant`.
     pub layout_dormant: Vec<super::layout::DormantLeaf>,

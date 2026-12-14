@@ -116,6 +116,47 @@ pub fn query_vram_shared_mb() -> Option<u64> {
     None
 }
 
+/// This process's video memory on the first adapter as the OS accounts it:
+/// `(budget, current usage)` in bytes for the local segment group (video
+/// memory) and the non-local one (system RAM the GPU uses, "shared GPU
+/// memory").
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VideoMemoryInfo {
+    pub local: (u64, u64),
+    pub non_local: (u64, u64),
+}
+
+pub fn query_video_memory() -> Option<VideoMemoryInfo> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory1, IDXGIAdapter3, IDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+            DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+        };
+        // SAFETY: DXGI COM calls on interfaces created just above and owned by
+        // this scope; `info` is a valid out-pointer for `QueryVideoMemoryInfo`.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            let adapter3: IDXGIAdapter3 = factory.EnumAdapters1(0).ok()?.cast().ok()?;
+            let mut local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            adapter3
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local)
+                .ok()?;
+            let mut non_local = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+            adapter3
+                .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut non_local)
+                .ok()?;
+            Some(VideoMemoryInfo {
+                local: (local.Budget, local.CurrentUsage),
+                non_local: (non_local.Budget, non_local.CurrentUsage),
+            })
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    None
+}
+
 fn pci_vendor_name(vendor_id: u32) -> String {
     match vendor_id {
         0x10DE => "NVIDIA",

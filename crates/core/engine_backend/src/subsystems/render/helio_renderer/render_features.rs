@@ -158,8 +158,13 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
     absent
 }
 
-/// `config` with every registered plugin's feature settings.
+/// `config` with the project's ambient occlusion (Helio's own feature: the term
+/// that darkens the indirect light of creases finer than the indirect diffuse
+/// resolves) and every registered plugin's feature settings.
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
+    let config = config.with_ambient_occlusion(&super::project_settings::resolved(
+        &helio::helio_settings::AMBIENT_OCCLUSION,
+    ));
     pulsar_plugins::registered::<RenderFeatureRegistration>()
         .fold(config, |config, registration| {
             (registration.configure)(config)
@@ -200,6 +205,44 @@ pub fn view_overscan(world: &pulsar_scenedb::World, view_id: u32, aspect: f32) -
     pulsar_plugins::registered::<ViewOverscanRegistration>()
         .map(|registration| (registration.overscan)(world, view_id, aspect))
         .fold(1.0, f32::max)
+}
+
+/// The vertical field of view a camera's view renders, as whatever owns the
+/// camera's optics says (a lens renders the field of view of its focal length
+/// on its sensor). Submitted by that plugin.
+pub struct ViewFieldOfViewRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id of the registration within its plugin
+    /// (`"lens.field_of_view"`): what the plugin catalog lists it by.
+    pub name: &'static str,
+    /// The vertical field of view, radians, of view `view_id` in `world` for
+    /// a frame of `aspect` (width over height); `None`: the view keeps its
+    /// own.
+    pub field_of_view: fn(&pulsar_scenedb::World, u32, f32) -> Option<f32>,
+}
+
+impl pulsar_plugins::Contribution for ViewFieldOfViewRegistration {
+    const CATEGORY: &'static str = "render.view_field_of_view";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ViewFieldOfViewRegistration);
+
+/// The vertical field of view, radians, a registration gives view `view_id`
+/// (`None`: none does, the view keeps its own). The camera's optics have one
+/// owner; were two to answer, the first registered wins.
+pub fn view_field_of_view(world: &pulsar_scenedb::World, view_id: u32, aspect: f32) -> Option<f32> {
+    pulsar_plugins::registered::<ViewFieldOfViewRegistration>()
+        .find_map(|registration| (registration.field_of_view)(world, view_id, aspect))
 }
 
 /// A set of world-space lines an editor viewport draws for a plugin's kind

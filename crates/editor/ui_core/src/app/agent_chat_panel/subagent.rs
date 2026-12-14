@@ -1,7 +1,6 @@
 use gpui::*;
 
 use super::panel::AgentChatPanel;
-use super::panel::SubagentCompletionMode;
 use super::types::*;
 
 impl AgentChatPanel {
@@ -274,7 +273,7 @@ impl AgentChatPanel {
             self.save_current_chat(cx);
         }
 
-        if self.subagent_completion_mode == SubagentCompletionMode::Auto {
+        if !self.pending_subagent_events.is_empty() && super::settings::auto_subagent_queue() {
             self.maybe_start_next_subagent_processing(cx);
         }
     }

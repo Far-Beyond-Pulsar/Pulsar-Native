@@ -34,9 +34,12 @@
 //! library must allocate with the engine's allocator. `native_library!`
 //! installs a [`ForwardingAllocator`] as the library's global allocator,
 //! and the loader hands it the host's [`HostAllocator`] before calling
-//! anything else in the library. Every allocation the library makes then
-//! goes through the engine's global allocator (and shows up in its memory
-//! tracking), so memory can be freed on either side.
+//! anything else in the library. Every allocation made by code compiled
+//! into the library then goes through the engine's global allocator (and
+//! shows up in its memory tracking), so memory can be freed on either side.
+//! `std` is a shared library (`-C prefer-dynamic`): what its own code
+//! allocates for the library goes through the allocator `std` uses, as the
+//! engine's calls into it do, not through the handed-over [`HostAllocator`].
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::any::TypeId;

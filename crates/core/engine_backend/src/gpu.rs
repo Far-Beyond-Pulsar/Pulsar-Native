@@ -148,6 +148,16 @@ impl ReadbackRing {
         }
     }
 
+    /// Whether [`copy`](Self::copy) would find a slot (a caller that stages its
+    /// source first asks, so a full ring costs it nothing).
+    pub fn has_free_slot(&self) -> bool {
+        self.slots.len() < self.depth
+            || self
+                .slots
+                .iter()
+                .any(|slot| slot.state.load(Ordering::Acquire) == FREE)
+    }
+
     /// Record a copy of `source[..len]` into a free slot. False (nothing
     /// recorded) while every slot is still in flight.
     pub fn copy(
@@ -155,6 +165,18 @@ impl ReadbackRing {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::Buffer,
+        len: u64,
+    ) -> bool {
+        self.copy_range(device, encoder, source, 0, len)
+    }
+
+    /// [`Self::copy`] of `source[offset..offset + len]` (both multiples of 4 bytes).
+    pub fn copy_range(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Buffer,
+        offset: u64,
         len: u64,
     ) -> bool {
         let len = len.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
@@ -183,7 +205,7 @@ impl ReadbackRing {
         let sequence = self.next_sequence;
         self.next_sequence += 1;
         let slot = &mut self.slots[index];
-        encoder.copy_buffer_to_buffer(source, 0, &slot.buffer, 0, len);
+        encoder.copy_buffer_to_buffer(source, offset, &slot.buffer, 0, len);
         slot.len = len;
         slot.sequence = sequence;
         slot.state.store(RECORDED, Ordering::Release);

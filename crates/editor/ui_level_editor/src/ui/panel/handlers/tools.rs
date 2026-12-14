@@ -119,19 +119,8 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let camera = self
-            .gpu_engine
-            .try_lock()
-            .ok()
-            .and_then(|engine| engine.editor_camera_state());
-        let camera = camera
-            .map(|c| crate::tool_modes::CameraFrame {
-                position: c.position.map(|coordinate| coordinate as f32),
-                yaw: c.yaw,
-                pitch: c.pitch,
-                fov: 60.0,
-            })
-            .unwrap_or_default();
+        let camera =
+            crate::ui::viewport::tool_camera_frame(self.gpu_engine.try_lock().ok().as_deref());
         let mut state = self.shared_state.write();
         crate::tool_modes::ToolModeDispatcher::select_tool_mode(
             &mut state,

@@ -26,7 +26,7 @@ fn display_name(code: &str, _raw_name: &str) -> &'static str {
         })
 }
 
-/// Displays asset format badges (Unreal, Unity, Blender, …) and keyword tags.
+/// Displays asset format badges (Other engines, Unity, Blender, …) and keyword tags.
 #[derive(IntoElement)]
 pub struct FormatTagsSection {
     pub formats: Vec<(String, String)>, // (code, display_name)

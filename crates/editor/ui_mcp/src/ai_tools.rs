@@ -29,7 +29,9 @@ fn annotations_for(name: &str) -> Annotations {
     let has = |verbs: &[&str]| words.iter().any(|word| verbs.contains(word));
     if has(&["delete", "remove", "destroy", "overwrite", "save", "clear"]) {
         Annotations::DESTRUCTIVE
-    } else if has(&["list", "get", "query", "describe", "find", "read", "search", "inspect"]) {
+    } else if has(&[
+        "list", "get", "query", "describe", "find", "read", "search", "inspect",
+    ]) {
         Annotations::READ_ONLY
     } else {
         Annotations::WRITES
@@ -98,7 +100,10 @@ impl ToolProvider for AiTools {
     fn call(&self, tool: &str, arguments: &str) -> Option<ToolResult> {
         let manager = plugin_manager::global()?;
         let bridge = manager.read().build_tool_bridge();
-        bridge.all_tools().iter().find(|t| t.definition.name == tool)?;
+        bridge
+            .all_tools()
+            .iter()
+            .find(|t| t.definition.name == tool)?;
         let mut arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
         // `file_path` is ours unless the tool's own schema declares it.
         let declared = bridge
@@ -145,10 +150,25 @@ mod tests {
 
     #[test]
     fn effects_are_read_from_the_verb() {
-        assert_eq!(annotations_for("level_editor_list_objects"), Annotations::READ_ONLY);
-        assert_eq!(annotations_for("level_editor_delete_objects"), Annotations::DESTRUCTIVE);
-        assert_eq!(annotations_for("level_editor_save_scene"), Annotations::DESTRUCTIVE);
-        assert_eq!(annotations_for("level_editor_spawn_object"), Annotations::WRITES);
-        assert_eq!(annotations_for("level_editor_set_transform"), Annotations::WRITES);
+        assert_eq!(
+            annotations_for("level_editor_list_objects"),
+            Annotations::READ_ONLY
+        );
+        assert_eq!(
+            annotations_for("level_editor_delete_objects"),
+            Annotations::DESTRUCTIVE
+        );
+        assert_eq!(
+            annotations_for("level_editor_save_scene"),
+            Annotations::DESTRUCTIVE
+        );
+        assert_eq!(
+            annotations_for("level_editor_spawn_object"),
+            Annotations::WRITES
+        );
+        assert_eq!(
+            annotations_for("level_editor_set_transform"),
+            Annotations::WRITES
+        );
     }
 }

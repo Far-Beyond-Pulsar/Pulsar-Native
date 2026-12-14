@@ -46,8 +46,11 @@ pub struct Imported {
 #[derive(Debug)]
 pub struct ImportedPart {
     pub asset: PathBuf,
-    /// The surfaces this mesh uses; `slot` is the mesh's own slot.
-    pub surfaces: Vec<SourceSurface>,
+    /// For each of the mesh's own slots, the [`SourceSurface::slot`] of the
+    /// [`Imported::surfaces`] entry it draws, or `None` for a slot the source
+    /// gave no material. Meshes that share a source material share what a
+    /// companion makes for it.
+    pub slots: Vec<Option<u32>>,
 }
 
 pub trait Importer: Send + Sync {

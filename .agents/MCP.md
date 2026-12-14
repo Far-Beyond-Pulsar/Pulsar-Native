@@ -96,11 +96,16 @@ data so a plugin library built with other `serde_json` features cannot disagree 
 |---|---|---|
 | `build_configurations`, `build_set_mode`, `build_start`, `build_stop`, `build_status`, `build_output` | `ui_build/src/mcp.rs` | The toolbar's Build menu. Select a configuration or set its profile (debug, release, shipping); start a build (`run` true: build and launch the game, false: build only); cancel it and stop the game; status (outcome, step, percent, task id, Problems-panel failures); the build task's or the game's output with a cursor |
 | `logs_query`, `logs_wait` | `ui_log_viewer/src/mcp.rs` | The live log (last 20000 lines, the Mission Control buffer). Filters: min level, target, text, exclude text, editor task id or title, `since`/`until`, `since_seconds_ago`; `tail`; `after_cursor` and `next_cursor`. `logs_wait` returns when a matching line arrives after the cursor or at `timeout_seconds` |
+| `memory_heap` | `ui_log_viewer/src/mcp.rs` | Where the process's memory is: `start` tracks the Rust allocator's live blocks of at least `min_kib` (default 64; `all_sizes` also counts call sites of every size, which slows loading a lot), `report` lists the `top` groups by call stack and the GPU allocator's report by resource name, `stop` ends it. Memory of other allocators (shared engine libraries built apart, the graphics driver) is not in it |
+| `memory_process` | `ui_log_viewer/src/mcp.rs` | The whole process's memory by what backs it and how much is in RAM (heap; GPU memory the driver put in system RAM, by allocation size; VRAM windows, which cost no RAM; mapped files; executables), DXGI local / non-local usage and budget, and each engine device's wgpu counters (command encoders, buffers, textures, allocator totals). Read-only, a few hundred ms. See `.agents/RAM_ATTRIBUTION.md` |
 | `tasks_list`, `threads_list`, `problems_list`, `plugins_list` | `ui_mcp/src/inspect.rs` | The Tasks window's tasks and threads, the Problems panel's findings, and every installed plugin: whether its library loaded, whether the project enables it, what it contributes, the plugin directory in use, and for each library file what loading did (loaded, or failed with the exact reason, and which needed its imports renamed for a shared library of another build) |
-| `profile_status`, `profile_start`, `profile_stop`, `profile_list_recordings`, `profile_query_sql`, `profile_top_scopes`, `profile_frame_times`, `profile_frame_breakdown`, `profile_threads`, `profile_gpu`, `profile_latency`, `profile_gaps`, `profile_compare`, `profile_export` | `ui_flamegraph/src/mcp.rs` | The profiler: record the running game or this editor with the Flamegraph window's recorder, read the recording (a SQLite file) through canned read-only queries. See "Profiling" below |
-| `editor_open_file` | `ui_core/src/app/mcp_tools.rs` | Open a file or class folder in its editor tab (what double-clicking in the Content browser does) |
+| `show_performance` | `ui_mcp/src/performance.rs` | Frame rate, frame time, CPU time per frame, GPU time and the renderer's named frame statistics (draw calls, vertices, instances, pass stats) for every render runtime (`engine_backend::services::render_runtimes::RenderRuntimes::performance`, which reads the runtimes' and renderers' published feeds, nothing new is counted). Rates are measured over `window_ms` (default 500) of real frames; a value the renderer does not report is null / `n/a`, never zero |
+| `profile_status`, `profile_start`, `profile_stop`, `profile_list_recordings`, `profile_query_sql`, `profile_top_scopes`, `profile_frame_times`, `profile_frame_breakdown`, `profile_threads`, `profile_gpu`, `profile_latency`, `profile_gaps`, `profile_compare`, `profile_export`, `profile_memory` | `ui_flamegraph/src/mcp.rs` | The profiler: record the running game or this editor with the Profiler window's recorder, read the recording through canned read-only queries. See "Profiling" below |
+| `editor_open_file` | `ui_core/src/app/mcp_tools.rs` | Open a file or class folder in its editor tab (what double-clicking in the Content browser does); a file that already has a tab gets that tab activated, not a second editor |
 | `viewport_screenshot` | `ui_level_editor/src/ai/screenshot_tool.rs` | A still of the level viewport as a .png or .jpg file, no dialog: the High res screenshot's tiled, scene-time-frozen frame at `width` x `height` (default 2560 x 1440, clamped to 16..16384), the grid, the gizmo and the editor's overlay lines (spline curves, volume bounds) hidden unless `hide_grid`, `hide_gizmos`, `hide_overlays` say false. Returns path, size, format, bytes, tiles and milliseconds. See "Screenshots" below |
+| `asset_import_options`, `asset_import_source` | `ui_file_manager/src/mcp.rs` | The import window without the window: a source file's importer, option fields and companions; import it (link or convert in place) as an editor task |
 | `level_editor_*`, `blueprint_*`, `code_editor_*` | existing AI tools, through the provider | Objects, components, hierarchy, selection, transforms, spawn and delete, undo and redo, save, play control, Blueprint graph editing, code editing |
+| `level_editor_set_camera`, `level_editor_get_camera` | `ui_level_editor/src/ai/tools/inspect.rs` | The viewport camera's pose: eye position (metres), yaw and pitch (radians). Set is applied and get is answered by the viewport on its next frame (`BuildDomain::pending_camera`, `pending_camera_query`, `apply_tool_requests`), so a script can place the camera and then `viewport_screenshot` |
 
 Reading the build while it runs: `build_start`, then `build_status` and `logs_wait` with
 `task_title: "Build"` (and `"Game"` for the launched game: its stdout and stderr are the `Game: Run`
@@ -116,15 +121,16 @@ nothing records. A process is recordable when it publishes itself (`profiling::r
 once a project is open, a game launched by Build & Run (the editor sets `PULSAR_PROFILE=1`; a game
 started by hand needs the variable or `--pulsar-profile`). Publishing maps a file
 `<temp>/.../<pid>.pprof` holding a 32 MiB event ring; the viewer claims it, the process starts
-streaming, and the viewer drains it. `ui_flamegraph::recorder` is that viewer for both the Flamegraph
+streaming, and the viewer drains it. `ui_flamegraph::recorder` is that viewer for both the Profiler
 window's Record button and `profile_start`/`profile_stop` (one recording at a time per editor, whoever
-started it): an `InstrumentationCollector` (this editor's own queue, or another process through the ring)
-and, at stop, every event written to
-`<project>/.pulsar/profiling/flamegraph/flamegraph_<YYYY-MM-DD_HH-MM-SS>.db` (`profiling::database`).
-A remote recording keeps at most 1,000,000 events (`DEFAULT_RETAINED_EVENT_CAPACITY`); the target's ring
-drops (and counts) events the editor does not drain in time. The Flamegraph window opens any `.db`.
+started it): a recorder thread streams this editor's own queue, or another process through the ring, into
+`<project>/.pulsar/profiling/flamegraph/flamegraph_<YYYY-MM-DD_HH-MM-SS>.pprec` as the events arrive
+(`profiling_store`, see `.agents/PROFILER.md`). Nothing is capped; what a full queue or ring refuses is
+counted and stored as a gap. Earlier `.db` recordings open too.
 
-**Schema** (`profiling::database::create_database`; `profile_query_sql` without `sql` returns it):
+**Schema** (`profile_query_sql` without `sql` returns it). A `.pprec` answers it through a read-only virtual
+table, with an extra `self_ns` column; constraints on `start_ns`, `name` and `thread_id` skip chunks, and a
+query without one reads the whole recording:
 
 ```sql
 profile_events(id INTEGER PRIMARY KEY, scope_id INTEGER, parent_scope_id INTEGER, name TEXT,
@@ -133,7 +139,7 @@ profile_events(id INTEGER PRIMARY KEY, scope_id INTEGER, parent_scope_id INTEGER
   duration_ns INTEGER, depth INTEGER,  -- depth: nesting on its thread, 0 = outermost
   location TEXT, metadata TEXT, track_name TEXT)
 session_metadata(key TEXT PRIMARY KEY, value TEXT)   -- timestamp, version
--- indexes: (thread_id, start_ns), (start_ns)
+-- .db indexes: (thread_id, start_ns), (start_ns)
 ```
 
 - One row per finished scope. `parent_scope_id` is the scope it ran inside (identity, so it also links
@@ -145,8 +151,9 @@ session_metadata(key TEXT PRIMARY KEY, value TEXT)   -- timestamp, version
   `windowed_app`), else `helio_frame` (the editor viewport), else the marker; `TickLoop::tick` is the
   simulation tick. The frame's *cost* is its duration, its *period* the distance to the next frame's start.
 - **GPU**: rows with `thread_id = 0`, `thread_name`/`track_name` `GPU`: a root `helio_frame (estimated GPU
-  placement)` (depth 0) and one child per pass, from Helio's timestamp queries (read back a frame or two late, never
-  waited for); `metadata` carries `lag_frames`, `readback_drops`, `query_overflows`. The editor viewport and the
+  placement)` (depth 0; just `helio_frame` where the Vulkan device's clock was calibrated, so the passes are
+  placed by their own timestamps) and one child per pass, from Helio's timestamp queries (read back a frame or two
+  late, never waited for); `metadata` carries `placement=calibrated` or `readback_estimate`, `lag_frames`, `readback_drops`, `query_overflows`. The editor viewport and the
   packaged game (`SceneRenderer::render`) publish them while a recording runs.
 - **Input latency**: the game publishes each followed input as scopes on the `Input latency` track (root
   `Latency::input_to_present`, children `Latency::<stage>`; stages and stamps in `pulsar_game::latency`). The chain's first
@@ -157,12 +164,12 @@ session_metadata(key TEXT PRIMARY KEY, value TEXT)   -- timestamp, version
   counted as waits by `profile_threads`.
 
 **Tools** (every reading tool takes `recording`: `latest` by default, a file stem, a file name or an
-absolute path, and opens it with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`):
+absolute path, and opens it read-only):
 
 | Tool | Answers |
 |---|---|
 | `profile_status` | recording running (and from where), recordable processes, the recordings folder |
-| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate}` | start the recorder; it stops itself after the duration (a registered timer thread) |
+| `profile_start` `{target: game|editor|auto|pid, duration_seconds, wait, uncap_frame_rate, capture_memory}` | start the recorder; it stops itself after the duration (a registered timer thread) |
 | `profile_stop` | stop whoever's recording, save, return the overview and top scopes |
 | `profile_list_recordings` | the project's recordings with events, span, frame scope and count |
 | `profile_query_sql` `{sql, limit}` | one read-only statement, at most 5000 rows; no `sql`: the schema, column meanings, examples |
@@ -175,6 +182,7 @@ absolute path, and opens it with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`
 | `profile_gaps` | scopes that are mostly their own time: where to add inner scopes |
 | `profile_compare` `{a, b}` | per-scope own time per frame before and after, ranked by change |
 | `profile_export` | a Chrome trace of the recording under `<recordings>/exports/` |
+| `profile_memory` `{stream, frame}` | video and process memory over the recording and at a frame: by owner, with the changes around it |
 
 Per-scope detail: `HELIO_FINISH_BREAKDOWN=1` in the editor's environment makes the render graph finish its command
 buffers in line and name each one (`encoder.finish: <passes>` scopes): it shows which pass the CPU spends in wgpu's
@@ -225,8 +233,7 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
 
 ## Not built yet
 
-- Viewport camera get/set and focus an object: the camera lives in the viewport's panel entity, not in
-  the shared state the tools reach. Tracked in `.agents/GAMEPLAY.md` (issues).
+- Focusing an object (framing it in the viewport). Tracked in `.agents/GAMEPLAY.md` (issues).
 - Input injection into the game; use OS-level input for now.
 - `tools/list` pagination, resources and prompts, server-initiated notifications.
 
@@ -249,3 +256,18 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
   recording of a viewport at 146 fps no longer holds the first seconds (where an open's long scopes are).
   Record the open in a window of about 20 s, or read the log lines `helio::pipeline: graph ... node(s) built`
   and `node ... built N pass(es) in X ms: ...` (the build's own account of where its time went).
+
+## The command line client (`pulsar <command>`)
+
+The catalogue above is also the engine's **command registry** for people: the terminal plugin
+(`plugins/vendor/terminal`, see its README) treats a command line whose first word is exactly `pulsar`
+as an engine command, never a program, and runs it through `pulsar_mcp::catalog` (`list` for help and
+completion, `call` to run). `pulsar show performance` calls `show_performance`; `pulsar help` lists every
+tool grouped by its first name word. Arguments come from the tool's `input_schema` (`--name value`,
+`name=value`, bare words for the required ones). A tool registered by any crate or plugin is a command
+with no code in the terminal. Statuses: 0 done, 1 the tool reported an error (`isError`), 2 bad
+arguments, 127 no such command. Tools of a `ToolProvider` (the editor's AI tools) exist only in the host's
+copy of `pulsar_mcp`: reachable when the plugin is linked into the editor (`--features link-plugins`),
+not from a plugin loaded as its own library.
+
+Structured results: a tool result with structured content (or JSON text) is printed as aligned tables and key/value rows by default; `--json`, `--format table|json|plain` and `--wide` work on every command, with the dispatcher doing it (no per-tool code). JSON is never the default. Colour only reaches a reader (pipes, redirects and the grid get plain text). See the terminal plugin README.

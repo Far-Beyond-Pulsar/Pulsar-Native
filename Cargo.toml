@@ -11,11 +11,21 @@ members = [
     # The profiler's implementation library (its repository: Pulsar-Profiling). Nothing depends on it; the
     # public API, profiling_api, loads it at run time.
     "crates/external/pulsar-profiling/crates/profiling_impl",
+    # The profiler's recording format: written while recording, read a range at a time.
+    "crates/external/pulsar-profiling/crates/profiling_store",
     # Loads every plugin library of an install (`just load-test`).
     "tools/load_tester",
     # The AI providers (`pulsar.ai`); the chat they serve is built in.
     "plugins/vendor/ai",
-    "plugins/vendor/ai/providers/*",
+    "plugins/vendor/ai/providers/anthropic",
+    "plugins/vendor/ai/providers/aws_bedrock",
+    "plugins/vendor/ai/providers/demo_random",
+    "plugins/vendor/ai/providers/docker_model_runner",
+    "plugins/vendor/ai/providers/gemini",
+    "plugins/vendor/ai/providers/github_copilot",
+    "plugins/vendor/ai/providers/openai",
+    "plugins/vendor/ai/providers/opencode",
+    "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
     "plugins/vendor/blueprint_editor/compiler",
     # The editor-tool plugins in their own repositories (Blueprints, the code,
@@ -53,6 +63,11 @@ members = [
     "plugins/vendor/mocap/format",
     "plugins/vendor/mocap/capture",
     "plugins/vendor/mocap/editor",
+    # Sprite assets (`pulsar.sprite_editor`): in-tree plugin, its crates named one by one.
+    "plugins/vendor/sprite_editor",
+    "plugins/vendor/sprite_editor/format",
+    "plugins/vendor/sprite_editor/editor",
+    "plugins/vendor/sprite_editor/component",
     # Skeletal animation editor; built-in plugin of the editor.
     "plugins/vendor/skm_editor",
     # The skeletal asset formats, shared by that plugin and the asset importer.
@@ -62,6 +77,9 @@ members = [
     # Physics (`pulsar.physics`): its root crate, and its api (the .physasset schema).
     "plugins/vendor/physics_plugin",
     "plugins/vendor/physics_plugin/api",
+    "plugins/vendor/physics2d",
+    "plugins/vendor/light2d",
+    "plugins/vendor/light2d/feature/radiance-cascades-2d",
     # Widget assets (.widget) and the WYSIWYG widget editor; built-in plugin of the editor.
     "plugins/vendor/ui_editor",
     "plugins/vendor/ui_editor/asset",
@@ -98,7 +116,9 @@ members = [
     "tools/render_regress",
     "plugins/vendor/sprites",
     "plugins/vendor/sprites/component",
-    "plugins/vendor/sprites/feature/*",
+    "plugins/vendor/sprites/feature/batch",
+    "plugins/vendor/sprites/feature/cull",
+    "plugins/vendor/sprites/feature/simulate",
     "plugins/vendor/sprites/editor",
     "plugins/vendor/sprites/examples",
     "plugins/vendor/decals",
@@ -139,9 +159,20 @@ members = [
     "plugins/vendor/view_icons/api",
     "plugins/vendor/view_icons/feature",
     "plugins/vendor/audio/component",
+    "plugins/vendor/platform_android",
+    "plugins/vendor/platform_android/api",
+    "plugins/vendor/platform_ios",
+    "plugins/vendor/platform_linux",
+    "plugins/vendor/platform_macos",
+    "plugins/vendor/platform_macos/api",
+    "plugins/vendor/platform_quest",
+    "plugins/vendor/platform_web",
+    "plugins/vendor/platform_windows",
+    "plugins/vendor/publisher_steam",
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
+    "plugins/vendor/fog/feature/ray",
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
     "plugins/vendor/post",
@@ -167,11 +198,24 @@ members = [
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
     # Baked lighting (p24): Nebula bakes and the feature that renders them
-    # through the frame's contracts; Nebula itself is excluded below.
+    # through the frame's contracts. Nebula is a Cargo workspace of its own,
+    # but its crates sit under the bake plugin's member path, so Cargo makes
+    # them members here (an `exclude` cannot override a member path); they
+    # are named like every other crate inside a plugin repository.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-core",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-gpu",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-serialize",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-light",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-ao",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-probe",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-audio",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-visibility",
+    "plugins/vendor/bake/vendor/nebula/crates/nebula-nav",
     "plugins/vendor/gi",
     "plugins/vendor/gi/api",
     "plugins/vendor/gi/feature",
@@ -192,6 +236,7 @@ members = [
     "plugins/vendor/meshes/api",
     "plugins/vendor/meshes/feature/forward",
     "plugins/vendor/meshes/feature/gbuffer",
+    "plugins/vendor/meshes/feature/impostor",
     "plugins/vendor/meshes/feature/indirect-dispatch",
     "plugins/vendor/meshes/feature/object-batch",
     "plugins/vendor/meshes/feature/occlusion-cull",
@@ -205,9 +250,15 @@ members = [
     "plugins/vendor/meshes/feature/vg-dense",
     "plugins/vendor/meshes/feature/vg-raster",
     "plugins/vendor/meshes/feature/vg-shade",
+    "plugins/vendor/meshes/impostor/bake",
+    "plugins/vendor/meshes/impostor/format",
     "plugins/vendor/meshes/vg/build",
     "plugins/vendor/meshes/vg/format",
     "plugins/vendor/meshes/vg/stream",
+    "plugins/vendor/meshes/plant/build",
+    "plugins/vendor/meshes/plant/format",
+    "plugins/vendor/meshes/plant/editor",
+    "plugins/vendor/plant_species/gen",
     "plugins/vendor/meshes/asset-compat",
     "plugins/vendor/meshes/host",
     "plugins/vendor/meshes/snapshot",
@@ -289,9 +340,6 @@ exclude = [
     # owned and resolved by WGPUI rather than polluting Pulsar's workspace graph.
     "crates/ui/wgpui",
     "crates/renderer/helio",
-    # Nebula (the bake plugin's baker) is its own Cargo workspace; the bake
-    # feature consumes its crates as path dependencies.
-    "plugins/vendor/bake/vendor/nebula",
 ]
 
 default-members = ["crates/core/engine"]
@@ -339,6 +387,13 @@ codegen-units = 16
 # CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
+
+# Build scripts and proc macros are compiled with the same settings, for the reason
+# `[profile.release.build-override]` gives: some of them link the shared libraries, and a copy built with
+# other settings overwrites the editor's under the same file name (E0463, E0460 or LNK1104).
+[profile.dev.build-override]
+codegen-units = 16
+debug = "line-tables-only"
 
 [profile.dev.package]
 # Dependencies (not workspace members): no debug info. Their frames still resolve to function names in a
@@ -399,6 +454,7 @@ ui-macros    = { path = "crates/ui/wgpui-component/crates/ui-macros" }
 # Its one home is the public Pulsar-Profiling repository (submodule): Helio
 # and SceneDB pin it by git rev, patched onto this copy below.
 profiling                          = { package = "profiling_api", path = "crates/external/pulsar-profiling/crates/profiling_api" }
+profiling_store                    = { path = "crates/external/pulsar-profiling/crates/profiling_store" }
 crossbeam-queue                    = "0.3"
 arc-swap                           = "1.9"
 # Tracy frontend: crates.io `profiling` v1, kept separate from the custom
@@ -410,6 +466,7 @@ profiling-v1                       = { package = "profiling", version = "1", def
 engine_fs                          = { path = "crates/core/engine_fs", default-features = false }
 pulsar_traits                      = { path = "crates/core/pulsar_traits" }
 editor_task_queue                  = { path = "crates/core/editor_task_queue" }
+asset_preparation = { path = "crates/core/asset_preparation" }
 asset_import                       = { path = "crates/core/asset_import" }
 skeletal_assets                    = { path = "plugins/vendor/skm_editor/skeletal_assets" }
 animation_component                = { path = "plugins/vendor/skm_editor/component" }
@@ -490,10 +547,12 @@ pulsar_shell = { path = "plugins/vendor/terminal/shell" }
 input_plugin = { path = "plugins/vendor/input_plugin", features = ["builtin"] }
 physics_plugin = { path = "plugins/vendor/physics_plugin", features = ["builtin"] }
 physics_api = { path = "plugins/vendor/physics_plugin/api" }
+physics2d_plugin = { path = "plugins/vendor/physics2d" }
+light2d_plugin = { path = "plugins/vendor/light2d" }
 plugin_matter = { path = "plugins/vendor/matter_editor" }
 render_bps_plugin = { path = "plugins/vendor/render_bps", features = ["builtin"] }
 script_editor_plugin = { path = "plugins/vendor/code_editor", features = ["builtin"] }
-skeletal_animation_plugin = { path = "plugins/vendor/skm_editor" }
+skeletal_animation_plugin = { path = "plugins/vendor/skm_editor", features = ["builtin"] }
 skeletal_animation_editor = { path = "plugins/vendor/skm_editor/editor", features = ["builtin"] }
 ui_editor_plugin = { path = "plugins/vendor/ui_editor", features = ["builtin"] }
 widget_asset = { path = "plugins/vendor/ui_editor/asset" }
@@ -530,6 +589,17 @@ pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_re
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
 pulsar_findings                    = { path = "crates/core/pulsar_findings" }
+pulsar_platforms                   = { path = "crates/core/pulsar_platforms" }
+platform_android_api               = { path = "plugins/vendor/platform_android/api" }
+platform_android_plugin            = { path = "plugins/vendor/platform_android" }
+platform_ios_plugin                = { path = "plugins/vendor/platform_ios" }
+platform_linux_plugin              = { path = "plugins/vendor/platform_linux" }
+platform_macos_api                 = { path = "plugins/vendor/platform_macos/api" }
+platform_macos_plugin              = { path = "plugins/vendor/platform_macos" }
+platform_quest_plugin              = { path = "plugins/vendor/platform_quest" }
+platform_web_plugin                = { path = "plugins/vendor/platform_web" }
+platform_windows_plugin            = { path = "plugins/vendor/platform_windows" }
+publisher_steam_plugin             = { path = "plugins/vendor/publisher_steam" }
 pulsar_mcp                         = { path = "crates/core/pulsar_mcp" }
 # Gamma v2 (Pulsar-Native#923): the event bus under `pulsar_events`' engine
 # hub. Pinned to the merged v0.2.0 on Gamma `main`.
@@ -624,7 +694,7 @@ helio-pass-decal = { path = "plugins/vendor/decals/feature" }
 helio-pass-sprite-batch = { path = "plugins/vendor/sprites/feature/batch" }
 helio-pass-sprite-cull = { path = "plugins/vendor/sprites/feature/cull" }
 helio-pass-sprite-simulate = { path = "plugins/vendor/sprites/feature/simulate" }
-helio-pass-radiance-cascades-2d = { path = "plugins/vendor/sprites/feature/radiance-cascades-2d" }
+helio-pass-radiance-cascades-2d = { path = "plugins/vendor/light2d/feature/radiance-cascades-2d" }
 helio-lens-api = { path = "plugins/vendor/lens/api" }
 helio-pass-lens = { path = "plugins/vendor/lens/feature/lens" }
 helio-pass-flare = { path = "plugins/vendor/lens/feature/flare" }
@@ -636,6 +706,7 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # crates, and plugins that read their contracts (voxel reads foliage's and
 # water's apis; physics water's), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
+helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
@@ -650,8 +721,14 @@ helio-pass-tsr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-tsr
 helio-pass-billboard = { path = "plugins/vendor/view_icons/feature" }
 view-icons-api = { path = "plugins/vendor/view_icons/api" }
 view_icons_plugin = { path = "plugins/vendor/view_icons" }
+# VR, part of the engine and editor so editors and plugins build on it.
+pulsar_vr = { path = "crates/core/pulsar_vr" }
+pulsar_vr_overlay = { path = "crates/core/pulsar_vr_overlay" }
+pulsar_vr_runtime = { path = "crates/core/pulsar_vr_runtime" }
+ui_vr = { path = "crates/editor/ui_vr" }
 helio-pass-forward-lit = { path = "plugins/vendor/meshes/feature/forward" }
 helio-pass-gbuffer = { path = "plugins/vendor/meshes/feature/gbuffer" }
+helio-pass-impostor = { path = "plugins/vendor/meshes/feature/impostor" }
 helio-pass-postprocess = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-postprocess" }
 helio-pass-buffer-view = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view" }
 helio-pass-reference = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-reference" }
@@ -665,7 +742,12 @@ helio-pass-light-direct = { path = "plugins/vendor/lights/feature/direct" }
 helio-light-api = { path = "plugins/vendor/lights/api" }
 helio-light-host = { path = "plugins/vendor/lights/host" }
 helio-frame-api = { path = "crates/renderer/helio/crates/helio-frame-api" }
+helio-impostor-bake = { path = "plugins/vendor/meshes/impostor/bake" }
+helio-impostor-format = { path = "plugins/vendor/meshes/impostor/format" }
 helio-vg-format = { path = "plugins/vendor/meshes/vg/format" }
+helio-clade-format = { path = "plugins/vendor/meshes/plant/format" }
+helio-clade-build = { path = "plugins/vendor/meshes/plant/build" }
+clade_editor = { path = "plugins/vendor/meshes/plant/editor" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }
 scenedb-inspector-agent = { path = "crates/renderer/helio/crates/scenedb-inspector-agent" }
@@ -720,7 +802,9 @@ rustup = { git = "https://github.com/tristanpoland/rustup", default-features = f
 # ---------- Graphics ----------
 # DX12 compiles shaders with DXC, linked statically: wgpu's fallback, FXC,
 # takes minutes on the renderer's pipelines (and is unmaintained).
-wgpu = { version = "30", features = ["static-dxc"] }
+# `counters`: byte and object counts per device, which the profiler's video
+# memory capture watches (`services::vram_capture`).
+wgpu = { version = "30", features = ["static-dxc", "counters"] }
 
 # ---------- crates.io ----------
 anyhow = "1.0.100"
@@ -734,6 +818,7 @@ schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
 image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
+bevy_mikktspace = "1.0"
 png = "0.18.1"
 rust-i18n = "=4.2.1"
 raw-window-handle = "0.6.2"
@@ -746,6 +831,7 @@ lsp-types = "0.97.0"
 directories = "6.0.0"
 itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
+rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
@@ -811,6 +897,10 @@ plugin_typescript = { path = "plugins/vendor/typescript" }
 rust_plugin = { path = "plugins/vendor/rust" }
 trait_editor_plugin = { path = "plugins/vendor/trait_editor" }
 mocap_plugin = { path = "plugins/vendor/mocap" }
+sprite_editor_plugin = { path = "plugins/vendor/sprite_editor" }
+sprite_format = { path = "plugins/vendor/sprite_editor/format" }
+sprite_editor = { path = "plugins/vendor/sprite_editor/editor" }
+sprite_component = { path = "plugins/vendor/sprite_editor/component" }
 pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"

@@ -305,7 +305,9 @@ fn run_finding_action(
         } => {
             let project = app.state.project_path.clone();
             match page {
-                Some(page) => ui_settings::ProjectSettingsWindow::open_page(project, page.clone(), cx),
+                Some(page) => {
+                    ui_settings::ProjectSettingsWindow::open_page(project, page.clone(), cx)
+                }
                 None => ui_settings::ProjectSettingsWindow::open_scoped(project, cx),
             }
         }

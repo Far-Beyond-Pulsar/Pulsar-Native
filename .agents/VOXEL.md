@@ -42,3 +42,17 @@ Update (2026-11-25, editor open round 5, `.agents/GAMEPLAY.md` issue 22):
   `tile_columns_main` 3.8, `tile_slope_heights_main` 3.2): splitting them is the next lever.
 - A viewport whose only activity is ambient (terrain foliage wind, water) draws at `editor.viewport.ambient_fps`
   (default 15), not at the display's rate: `.agents/RENDER_RUNTIMES.md`, "Frame policy".
+
+Texture streaming (2026-12-02, `.agents/TEXTURE_STREAMING_PLAN.md`, issues V-1 to V-5):
+
+- The terrain reads the materials' texture table itself, so it notes the mip it
+  reads of each texture like every kind: the node `helio.pass.voxel_feedback`
+  (`Slot::Feedback`) runs a compute entry (`scene_demand`) over one pixel of each
+  4x4 block of the frame's traced hits. What it costs follows the pixels the
+  terrain covers, not the chunks or the world's extent; the details are in
+  `plugins/vendor/voxel/feature/README.md`, "Texture feedback".
+- It does not change the load-in: the entry is one more kernel of the draw
+  bundle's module (small: it reads the hit and calls the materials' face
+  function) and is compiled with the scene materials' publish pipeline, so it
+  adds no bundle and no task. Measure the load-in again as above; the numbers
+  taken with this change are in the plan's issue V-4.

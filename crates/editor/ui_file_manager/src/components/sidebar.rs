@@ -14,6 +14,12 @@ pub fn render_folder_tree(
     w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
+    let query = d.search_query.trim().to_lowercase();
+    let visible_tree = d
+        .folder_tree
+        .as_ref()
+        .and_then(|tree| tree.filtered(&query));
+    let no_matches = d.folder_tree.is_some() && visible_tree.is_none();
     v_flex()
         .size_full()
         .bg(cx.theme().sidebar)
@@ -95,7 +101,7 @@ pub fn render_folder_tree(
             div()
                 .flex_1()
                 .overflow_hidden()
-                .when_some(d.folder_tree.clone(), |this, tree| {
+                .when_some(visible_tree, |this, tree| {
                     this.child(
                         v_flex()
                             .size_full()
@@ -103,6 +109,15 @@ pub fn render_folder_tree(
                             .gap_px()
                             .scrollable(gpui::Axis::Vertical)
                             .child(render_folder_node(d, &tree, 0, w, cx)),
+                    )
+                })
+                .when(no_matches, |this| {
+                    this.child(
+                        div()
+                            .p_4()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("No matching folders"),
                     )
                 })
                 .when(d.folder_tree.is_none(), |this| {
@@ -267,8 +282,8 @@ pub fn render_folder_node(
             )
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                cx.listener(move |d, _: &MouseDownEvent, _w, cx| {
-                    crate::handlers::handle_folder_select(d, p.clone(), cx)
+                cx.listener(move |d, _: &MouseDownEvent, _window, cx| {
+                    crate::handlers::handle_folder_select(d, p.clone(), cx);
                 }),
             )
             .child(if has {

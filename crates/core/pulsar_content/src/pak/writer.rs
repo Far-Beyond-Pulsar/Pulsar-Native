@@ -506,12 +506,12 @@ fn previous_set(dir: &Path, key: &ContentKey, block_size: u32) -> Result<Toc, St
     let bytes = match std::fs::read(dir.join(TOC_FILE_NAME)) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err("no previous pak set".into())
+            return Err("no previous pak set".into());
         }
         Err(e) => {
             return Err(format!(
                 "the previous table of contents is unreadable ({e})"
-            ))
+            ));
         }
     };
     let toc = Toc::decode(&bytes, &key.0)
@@ -527,7 +527,7 @@ fn previous_set(dir: &Path, key: &ContentKey, block_size: u32) -> Result<Toc, St
                 return Err(format!(
                     "{} is missing or changed",
                     container_file_name(*index)
-                ))
+                ));
             }
         }
     }

@@ -25,7 +25,10 @@ pub fn severity_style(severity: Severity, cx: &App) -> (IconName, Hsla) {
     }
 }
 
-pub fn render_header(drawer: &mut ProblemsDrawer, cx: &mut Context<ProblemsDrawer>) -> impl IntoElement {
+pub fn render_header(
+    drawer: &mut ProblemsDrawer,
+    cx: &mut Context<ProblemsDrawer>,
+) -> impl IntoElement {
     let counts = items::tab_counts(&drawer.items, &drawer.dismissed);
     let dismissed = items::dismissed_count(&drawer.items, drawer.tab, &drawer.dismissed);
     let theme = cx.theme().clone();
@@ -63,7 +66,11 @@ pub fn render_header(drawer: &mut ProblemsDrawer, cx: &mut Context<ProblemsDrawe
                 TextInput::new(&drawer.search_input)
                     .small()
                     .cleanable()
-                    .prefix(Icon::new(IconName::Search).size_3p5().text_color(theme.muted_foreground)),
+                    .prefix(
+                        Icon::new(IconName::Search)
+                            .size_3p5()
+                            .text_color(theme.muted_foreground),
+                    ),
             ),
         )
         .when(dismissed > 0 || drawer.dismissed_only, |this| {
@@ -97,7 +104,10 @@ fn render_tab(
         .map(|worst| severity_style(worst, cx).1)
         .unwrap_or(theme.muted_foreground);
     h_flex()
-        .id(SharedString::from(format!("problems-tab-{}", category.label())))
+        .id(SharedString::from(format!(
+            "problems-tab-{}",
+            category.label()
+        )))
         .h(px(28.0))
         .px_2p5()
         .gap_1p5()
@@ -111,7 +121,9 @@ fn render_tab(
             theme.muted_foreground
         })
         .when(selected, |this| this.bg(theme.secondary))
-        .when(!selected, |this| this.hover(|s| s.bg(theme.secondary.opacity(0.5))))
+        .when(!selected, |this| {
+            this.hover(|s| s.bg(theme.secondary.opacity(0.5)))
+        })
         .child(category.label())
         .when(count.count > 0, |this| {
             this.child(
@@ -128,7 +140,10 @@ fn render_tab(
         .on_click(cx.listener(move |this, _, _, cx| this.show_tab(category, cx)))
 }
 
-fn render_severity_filter(drawer: &ProblemsDrawer, cx: &mut Context<ProblemsDrawer>) -> impl IntoElement {
+fn render_severity_filter(
+    drawer: &ProblemsDrawer,
+    cx: &mut Context<ProblemsDrawer>,
+) -> impl IntoElement {
     let current = drawer.filtered_severity.clone();
     let label = match &current {
         None => "All severities",
@@ -153,10 +168,14 @@ fn render_severity_filter(drawer: &ProblemsDrawer, cx: &mut Context<ProblemsDraw
             .fold(menu, |menu, (label, severity)| {
                 let view = view.clone();
                 let checked = severity == current;
-                menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| {
-                    let severity = severity.clone();
-                    view.update(cx, |this, cx| this.set_filter(severity, cx));
-                }))
+                menu.item(
+                    PopupMenuItem::new(label)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| {
+                            let severity = severity.clone();
+                            view.update(cx, |this, cx| this.set_filter(severity, cx));
+                        }),
+                )
             })
         })
 }

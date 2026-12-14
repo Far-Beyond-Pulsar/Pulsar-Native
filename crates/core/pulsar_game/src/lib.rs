@@ -28,12 +28,12 @@ pub use pulsar_scenedb::{
 
 // The component lifecycle traits and the native script actors that run
 // through it (P5a of the component lifecycle plan).
-pub mod latency;
 pub mod frame_pacer;
 pub mod frame_stats;
-pub mod pointer;
 pub mod late_look;
+pub mod latency;
 pub mod lifecycle;
+pub mod pointer;
 
 // Script classes on the engine script VM (module.json builds).
 pub mod scripting;
@@ -46,6 +46,10 @@ pub mod windowed_app;
 
 // Play In Editor — host-driven embedding
 pub mod embed;
+
+// A generated game on Android: what its `android_main` calls.
+#[cfg(target_os = "android")]
+pub mod android;
 
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]

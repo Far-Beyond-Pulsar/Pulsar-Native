@@ -46,7 +46,8 @@ pub fn current_endpoint() -> Option<Endpoint> {
 fn wanted() -> (bool, u16) {
     let config = engine_state::global_config();
     let setting = |key: &str| config.get(NS, OWNER, key).ok();
-    let enabled = std::env::var("PULSAR_MCP").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    let enabled = std::env::var("PULSAR_MCP")
+        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         || setting(ENABLED)
             .and_then(|value| value.as_bool().ok())
             .unwrap_or(false);

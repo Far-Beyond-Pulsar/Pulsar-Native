@@ -317,6 +317,8 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `EditorToolRegistration`, `TitleBarItemRegistration`, `AccountMenuItemRegistration`, `ProjectOpenedRegistration` | `ui_common::editor_tools` | an optional editor tool's status-bar button and Tools menu entry, title-bar item, account-menu entry and loading-screen step (the engine's tools use them with `engine_origin!()`) |
 | `Language` | `pulsar_language` | a language, once: its id and display name, file extensions, the marker files of its classes (`class_markers`: what makes a directory a class of this language), an optional `ScriptLanguage` compiler and an optional `LanguageServerSpec`. The host routes through `LanguageRegistry` (files, classes, compilers, servers) and names no language; the one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from the registration. A disabled plugin's language, markers and server are absent. Replaces `LinkedScriptLanguage`, `EditorPluginScripting` and a no-editor provider. How to write a language plugin, the `ScriptLanguage` contract and `ModuleBuilder`: `.agents/SCRIPT_LANGUAGES.md`, skill `/add-language` |
 | `AgentProviderRegistration` | `agent_chat_core` | a chat provider |
+| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs, the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
+| `Publisher` | `pulsar_platforms` | a store or host a build can be uploaded to, picked from the button at the right end of the editor's title bar: its id (also the owner of its project settings), the platforms it takes, what is still missing (`requirements`; the entry stays greyed until nothing is), where it would upload (`destination`, shown in the confirmation) and the upload itself (`publish`). Publishing runs the selected build configuration, which must build and pack content, then hands the packages to the publisher on an editor task with its own log. Configuration is in Project Settings > Plugins. The `publisher_*` plugins |
 | `engine_state::NewProjectContent` | the host | what a new project starts with (the editor binary's default level and its assets) |
 
 A plugin owns the closure-ledger rows of what it ships (`plugins/vendor/<dir>/ledger.toml`);
@@ -432,9 +434,24 @@ from, the repository that owns what it contains, in dependency order:
 | `wgpui_dylib` | WGPUI (`crates/ui/wgpui/dylib`) | `gpui-ce`, wgpu, zlib |
 | `ui_dylib` | WGPUI-Component (`crates/ui/wgpui-component/crates/ui_dylib`) | `ui`, tree-sitter |
 | `profiling_api` | Pulsar-Profiling (`crates/external/pulsar-profiling/crates/profiling_api`) | the profiler's public API (dependents name it `profiling`), SQLite |
-| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection` |
+| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection`; with `gpui`, on top of `ui_dylib` |
 | `scenedb_api` | SceneDB (`crates/scenedb_api`; the `shared-dylib` branch until pushed) | `pulsar_scenedb` |
 | `helio_dylib` | Helio (`crates/renderer/helio/crates/helio_dylib`) | Helio's kernel crates |
+
+**A game links no UI framework.** `reflection_dylib` always sits on `profiling_api` (both hold
+serde, once_cell and others, which must come from one library). The two UI libraries enter below `reflection_dylib` only
+through its `gpui` feature (GPUI property editors, `pulsar_reflection/prims-gpui`), which
+editor-side crates turn on: `ui_common`, `plugin_editor_api/shared-dylibs`, `helio_dylib` (it
+links `wgpui_dylib` itself) and `sdk_roots`. Never turn it on in `[workspace.dependencies]` or in
+a crate a game links: features only add up, and games inherit the workspace's. `scenedb_api` names
+no wgpu library: in the editor its `wgpu` is `wgpui_dylib`'s, reached through reflection; in a game
+it is linked into `scenedb_api`, so its manifest lists the same wgpu features. A build with no
+editor crate in it therefore makes UI-less shared libraries under the same file names: in one
+target directory, switching between such a build and the editor rebuilds `reflection_dylib` and
+everything above it, and two toolchains sharing the directory break each other (E0514; a project
+outside this repository does not pick up `rust-toolchain.toml`). A
+graph that puts wgpu in two libraries fails to compile ("only shows up once"). Check a game with
+`cargo tree --target <triple> -e normal,build -i gpui-ce`: it must match nothing.
 
 `profiling_api` is a **native module**: it holds only the public types, signatures and function
 tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a
@@ -975,3 +992,16 @@ its `build`: `engine_state::plugin_settings::activate` renames the project's sav
 file from the old owner path to the new one when the old exists and the
 new does not, so no value is lost (`pulsar.rust` does it for
 `engine.pulsar_lsp/rust-analyzer`).
+
+## SceneDB ABI 10 and DLL plugins (2026-12-02)
+
+SceneDB's `runtime::ABI_VERSION` is 10 (virtual texture ids, a physical texture table and a change
+journal: `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` sections 15 and 17). A dynamic plugin library built
+against ABI 9 is refused at load (`scenedb_impl/src/runtime.rs`), not run: rebuild every DLL plugin with
+`cargo run -p plugin_builder` (the editor and the plugins must carry the same SceneDB). A material row's
+texture field is a handle (an id and a generation), not a table position: a plugin that wrote
+`helio_component::texture_assets::resident_slot*` results into its rows keeps working unchanged, and one
+that read a slot as an index into the bound table must read through `scene_texture_*` (the materials api's
+WGSL) instead. Linked mode (`--features link-plugins`) has no DLL to refuse.
+
+**ABI 11 (2026-12-02, tiled residency, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 20):** `TextureStore::register_tiled` and the derived cache's `read_cached_ranges` are new boundary functions; a library built against 10 is refused the same way, rebuild with `cargo run -p plugin_builder`. Nothing a plugin wrote changes meaning.

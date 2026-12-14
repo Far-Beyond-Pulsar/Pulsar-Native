@@ -251,6 +251,7 @@ fn preview(config: &BuildConfiguration, p: Palette) -> AnyElement {
                             t!("Build.Preview.RegenerateCoreProjectFiles").to_string()
                         }
                         Step::PackContent { .. } => t!("Build.Preview.PackContent").to_string(),
+                        Step::Run { .. } => t!("Build.Preview.Run").to_string(),
                         _ => step.invocation().map(|i| i.display()).unwrap_or_default(),
                     };
                     h_flex()

@@ -47,11 +47,13 @@ fn main() {
             .unwrap()
     };
     // SAFETY: see above; the named export is an `extern "C" fn() -> bool`.
-    let call_bool =
-        |name: &str| unsafe { std::mem::transmute::<*const (), extern "C" fn() -> bool>(symbol(name))() };
+    let call_bool = |name: &str| unsafe {
+        std::mem::transmute::<*const (), extern "C" fn() -> bool>(symbol(name))()
+    };
     // SAFETY: see above; the named export is an `extern "C" fn() -> u64`.
-    let call_u64 =
-        |name: &str| unsafe { std::mem::transmute::<*const (), extern "C" fn() -> u64>(symbol(name))() };
+    let call_u64 = |name: &str| unsafe {
+        std::mem::transmute::<*const (), extern "C" fn() -> u64>(symbol(name))()
+    };
     // The plugin manager's call: the library's exported attach entry point.
     // SAFETY: the export is `AttachFn`; the runtime passed is the host's own
     // (or a leaked copy with a flipped ABI field), which lives for the process.

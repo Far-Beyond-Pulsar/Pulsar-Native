@@ -3,7 +3,7 @@
 
 mod actions;
 mod environment_config_window;
-pub(crate) mod frame_pump;
+pub(crate) use ui_common::frame_pump;
 pub(crate) mod hierarchy;
 mod high_res_screenshot_window;
 pub(crate) mod mode_widgets;
@@ -13,6 +13,7 @@ pub(crate) mod save;
 pub(crate) mod selection;
 mod toolbar;
 mod viewport;
+pub(crate) mod vr;
 mod world_settings;
 
 pub use hierarchy::HierarchyPanel;

@@ -19,6 +19,27 @@ pub struct FolderNode {
 }
 
 impl FolderNode {
+    /// Search the loaded tree while retaining the ancestors of every match.
+    pub fn filtered(&self, query: &str) -> Option<Self> {
+        if self.name.to_lowercase().contains(query) {
+            return Some(self.clone());
+        }
+        let children: Vec<_> = self
+            .children
+            .iter()
+            .filter_map(|node| node.filtered(query))
+            .collect();
+        if children.is_empty() {
+            return None;
+        }
+        Some(Self {
+            path: self.path.clone(),
+            name: self.name.clone(),
+            children,
+            expanded: true,
+        })
+    }
+
     pub fn from_path(path: &Path) -> Option<Self> {
         if engine_fs::is_cloud_path(path) {
             return Self::from_cloud_path(path);

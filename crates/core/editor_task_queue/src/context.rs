@@ -89,14 +89,17 @@ impl TaskContext {
         self.inner.changed();
     }
 
-    /// Name the stage the task is in. It shows in the task list, resets the
-    /// stall clock, and is written to the log, so a stall report says where
-    /// the task stopped.
+    /// Name the stage the task is in. It shows in the task list and resets the
+    /// stall clock, and a change of stage is written to the log, so a stall
+    /// report says where the task stopped. A loop may set the same stage every
+    /// pass: only the change is logged.
     pub fn set_phase(&self, phase: impl Into<String>) {
         let phase = phase.into();
+        let mut changed = true;
         {
             let mut state = self.inner.state.lock();
             if let Some(record) = state.records.get_mut(&self.shared.id) {
+                changed = record.snapshot.phase.as_deref() != Some(phase.as_str());
                 record.snapshot.phase = Some(phase.clone());
             }
         }
@@ -105,7 +108,9 @@ impl TaskContext {
         if let Some(thread) = threads::current_thread() {
             thread.set_phase(phase.clone());
         }
-        self.shared.emit(Level::INFO, &format!("phase: {phase}"));
+        if changed {
+            self.shared.emit(Level::INFO, &format!("phase: {phase}"));
+        }
     }
 
     /// Write a line to this task's log (and the engine log) at any level.

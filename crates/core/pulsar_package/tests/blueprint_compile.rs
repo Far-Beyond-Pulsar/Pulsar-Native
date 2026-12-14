@@ -19,6 +19,14 @@ const EMPTY_GRAPH: &str = r#"{
 #[test]
 fn blueprint_classes_compile_headlessly() {
     let project = tempfile::tempdir().unwrap();
+    // What marks the folder as a project: a class in a default plugin's mounted
+    // folder (the Gameplay player character) finds its project, and so the
+    // input actions its events come from, by walking up to this file.
+    std::fs::write(
+        project.path().join("Cargo.toml"),
+        "[package]\nname = \"headless\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
     let classes = project.path().join("src/classes");
     std::fs::create_dir_all(classes.join("Door")).unwrap();
     std::fs::write(classes.join("Door/graph_save.json"), EMPTY_GRAPH).unwrap();

@@ -17,6 +17,9 @@ ui.workspace = true
 
 # UI crates
 ui_common.workspace = true
+# VR in the editors: the level editor's panels as VR panels, and its viewport's
+# VR preview.
+ui_vr = { workspace = true }
 plugin_manager = { workspace = true }
 ui_types_common.workspace = true
 window_manager.workspace = true
@@ -44,6 +47,7 @@ pulsar_game = { workspace = true }
 # The PIE events panel reads the game's event hub snapshot (#924).
 pulsar_events.workspace = true
 ui_build.workspace = true
+pulsar_platforms.workspace = true
 # M3-alpha Task 2 (audit follow-up): `prims-gpui` is required here —
 # `level_editor/ui/properties/object_type_fields/property_renderer.rs`
 # constructs `pulsar_reflection::PropertyEditorArgs`'s GPUI-typed
@@ -76,6 +80,9 @@ ureq = "2.12"
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }
 device_query = "4.0.1"
+# The viewport's game controller input (`ui/viewport/controller`), with the
+# version and features the input plugin reads controllers with in a game.
+gilrs = "0.11.2"
 raw-window-handle = "0.6"
 rust-i18n.workspace = true
 wgpu.workspace = true

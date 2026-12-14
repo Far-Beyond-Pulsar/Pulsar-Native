@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::utils::live_logs::{self, LiveEntry};
 
@@ -171,7 +171,8 @@ impl Filter {
         }
         let mut since = text("since");
         if let Some(seconds) = arguments.get("since_seconds_ago").and_then(Value::as_f64) {
-            let from = chrono::Local::now() - chrono::Duration::milliseconds((seconds * 1000.0) as i64);
+            let from =
+                chrono::Local::now() - chrono::Duration::milliseconds((seconds * 1000.0) as i64);
             since = Some(from.format("%Y-%m-%d %H:%M:%S%.3f").to_string());
         }
         Ok(Self {
@@ -335,6 +336,238 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
+/// Start heap tracking, or report what the live heap holds by call stack.
+fn heap(arguments: &str) -> ToolResult {
+    let arguments: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
+    use crate::utils::{caller_tracking, large_allocs, tracking_allocator};
+    match arguments.get("action").and_then(Value::as_str) {
+        Some("start") => {
+            let kib = arguments.get("min_kib").and_then(Value::as_u64);
+            large_allocs::set_threshold(kib.unwrap_or(1024) as usize * 1024);
+            large_allocs::clear();
+            if arguments.get("all_sizes").and_then(Value::as_bool) == Some(true) {
+                tracking_allocator::enable_tracking();
+            } else {
+                tracking_allocator::enable_large_tracking();
+            }
+            ToolResult::text("heap tracking on: allocations made from now on are counted")
+        }
+        Some("stop") => {
+            tracking_allocator::disable_tracking();
+            ToolResult::text("heap tracking off")
+        }
+        Some("report") => {
+            if !tracking_allocator::is_tracking_active() {
+                return ToolResult::error("heap tracking is off; call with action `start` first");
+            }
+            let top = arguments.get("top").and_then(Value::as_u64).unwrap_or(30) as usize;
+            let snapshot = large_allocs::build_snapshot();
+            let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+            let live =
+                caller_tracking::GLOBAL_LIVE_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+            let mut text = format!(
+                "live heap since start: {:.0} MiB; in allocations >= {} KiB: {:.0} MiB ({} blocks, peak {:.0} MiB)\n",
+                mib(live.max(0) as u64),
+                snapshot.threshold / 1024,
+                mib(snapshot.live_bytes),
+                snapshot.live_count,
+                mib(snapshot.peak_bytes),
+            );
+            for group in snapshot.groups.iter().take(top) {
+                text.push_str(&format!(
+                    "\n{:.0} MiB in {} (largest {:.1}) {}\n",
+                    mib(group.live_bytes),
+                    group.count,
+                    mib(group.largest),
+                    group.label
+                ));
+                for frame in group
+                    .stack
+                    .iter()
+                    .skip_while(|f| **f != group.label)
+                    .skip(1)
+                    .take(10)
+                {
+                    text.push_str(&format!("    {frame}\n"));
+                }
+            }
+            caller_tracking::refresh_snapshot("");
+            text.push_str("\nby innermost call site, all sizes:\n");
+            for row in caller_tracking::CALLER_SNAPSHOT.read().iter().take(top) {
+                text.push_str(&format!(
+                    "{:.0} MiB {}\n",
+                    mib(row.leaked_estimate),
+                    row.symbol
+                ));
+            }
+            for device in crate::utils::gpu_alloc_report::collect().devices {
+                text.push_str(&format!(
+                    "\nGPU device {}: {:.0} MiB allocated, {:.0} MiB reserved; by allocation name:\n",
+                    device.index,
+                    mib(device.allocated),
+                    mib(device.reserved),
+                ));
+                for group in device.groups.iter().take(top) {
+                    text.push_str(&format!(
+                        "{:.0} MiB in {} {}\n",
+                        mib(group.bytes),
+                        group.count,
+                        group.name
+                    ));
+                }
+            }
+            ToolResult::text(text)
+        }
+        _ => ToolResult::error("`action` is start, report or stop"),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "memory_heap",
+        title: "Where the heap memory is",
+        description: "Attribute the engine's heap. action `start` begins tracking allocations of at least min_kib (default 1024); with all_sizes it also counts every smaller one by call site, which slows loading many times over. Allocations made before it are not counted. `report` lists live memory grouped by call stack; `stop` ends it. GPU memory is not heap and is not listed.",
+        input_schema: r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","report","stop"]},"all_sizes":{"type":"boolean"},"min_kib":{"type":"integer","description":"With start: smallest allocation that keeps its whole stack (64 or more, default 1024)."},"top":{"type":"integer","description":"With report: how many groups (default 30)."}},"required":["action"]}"#,
+        annotations: Annotations::WRITES_IDEMPOTENT,
+        call: heap,
+    }
+}
+
+/// Where the whole process's memory is: what backs each committed byte and
+/// how much of it is in RAM, the OS's account of video and shared GPU memory,
+/// and each engine device's object counts and allocator totals.
+fn process(_arguments: &str) -> ToolResult {
+    use crate::utils::{gpu_info, process_memory};
+    let attribution = process_memory::scan_attribution();
+    let gib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    let mib = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    let explained: u64 = attribution.groups.iter().map(|g| g.resident).sum();
+
+    let groups: Vec<Value> = attribution
+        .groups
+        .iter()
+        .map(|g| {
+            json!({"group": g.name, "committed_bytes": g.committed, "resident_bytes": g.resident,
+                   "regions": g.regions})
+        })
+        .collect();
+    let gpu_system: Vec<Value> = attribution
+        .gpu_system_allocations
+        .iter()
+        .map(|(bytes, count, resident)| {
+            json!({"allocation_bytes": bytes, "count": count, "resident_bytes": resident})
+        })
+        .collect();
+    let mapped: Vec<Value> = attribution
+        .mapped_files
+        .iter()
+        .map(|(name, committed, resident)| {
+            json!({"name": name, "committed_bytes": committed, "resident_bytes": resident})
+        })
+        .collect();
+    let video = gpu_info::query_video_memory();
+    let devices: Vec<Value> = engine_backend::services::device_loss::watched_devices()
+        .iter()
+        .enumerate()
+        .map(|(index, device)| {
+            let hal = device.get_internal_counters().hal;
+            let report = device.generate_allocator_report();
+            json!({
+                "device": index,
+                "command_encoders": hal.command_encoders.read(),
+                "buffers": hal.buffers.read(),
+                "textures": hal.textures.read(),
+                "bind_groups": hal.bind_groups.read(),
+                "buffer_memory_bytes": hal.buffer_memory.read(),
+                "texture_memory_bytes": hal.texture_memory.read(),
+                "acceleration_structure_memory_bytes": hal.acceleration_structure_memory.read(),
+                "allocator_allocated_bytes": report.as_ref().map(|r| r.total_allocated_bytes),
+                "allocator_reserved_bytes": report.as_ref().map(|r| r.total_reserved_bytes),
+            })
+        })
+        .collect();
+
+    let mut text = format!(
+        "working set {:.2} GiB, private bytes {:.2} GiB; resident memory by what backs it adds up to {:.2} GiB ({:.0}% of the working set)\n\n",
+        gib(attribution.working_set),
+        gib(attribution.private_bytes),
+        gib(explained),
+        if attribution.working_set > 0 {
+            100.0 * explained as f64 / attribution.working_set as f64
+        } else {
+            0.0
+        },
+    );
+    for g in &attribution.groups {
+        text.push_str(&format!(
+            "{:>8.2} GiB resident {:>8.2} GiB committed  {:>6} regions  {}\n",
+            gib(g.resident),
+            gib(g.committed),
+            g.regions,
+            g.name
+        ));
+    }
+    text.push_str(
+        "\nGPU memory in system RAM, by allocation size (equal sizes are one driver pool):\n",
+    );
+    for (bytes, count, resident) in attribution.gpu_system_allocations.iter().take(16) {
+        text.push_str(&format!(
+            "{:>6} x {:>8.1} MiB = {:>8.2} GiB resident\n",
+            count,
+            mib(*bytes),
+            gib(*resident)
+        ));
+    }
+    text.push_str("\nMapped files holding the most RAM:\n");
+    for (name, committed, resident) in &attribution.mapped_files {
+        text.push_str(&format!(
+            "{:>8.1} MiB resident {:>8.1} MiB committed  {}\n",
+            mib(*resident),
+            mib(*committed),
+            name
+        ));
+    }
+    if let Some(v) = video {
+        text.push_str(&format!(
+            "\nOS video memory accounting (first adapter, this process): local (VRAM) {:.2} GiB of a {:.2} GiB budget; non-local (system RAM, 'shared GPU memory') {:.2} GiB of {:.2} GiB\n",
+            gib(v.local.1),
+            gib(v.local.0),
+            gib(v.non_local.1),
+            gib(v.non_local.0)
+        ));
+    }
+    for d in &devices {
+        text.push_str(&format!("\nengine device: {d}\n"));
+    }
+    ToolResult::json(&json!({
+        "summary": text,
+        "working_set_bytes": attribution.working_set,
+        "private_bytes": attribution.private_bytes,
+        "explained_resident_bytes": explained,
+        "groups": groups,
+        "gpu_system_ram_allocations": gpu_system,
+        "mapped_files": mapped,
+        "video_memory": video.map(|v| json!({
+            "local_budget_bytes": v.local.0, "local_usage_bytes": v.local.1,
+            "non_local_budget_bytes": v.non_local.0, "non_local_usage_bytes": v.non_local.1,
+        })),
+        "devices": devices,
+    }))
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "memory_process",
+        title: "Where the whole process's memory is",
+        description: "Attribute the editor process's memory by what backs it: walks the address space and counts what is in RAM (heap and private memory; GPU memory the driver placed in system RAM, write-combined and resident, grouped by allocation size; windows onto video memory, which cost no RAM; mapped files; executables), the OS's video memory accounting (local and non-local usage and budget), and each engine device's object counts (command encoders, buffers, textures) and allocator totals. Takes a few hundred milliseconds on a process of tens of GB; nothing runs until it is called.",
+        input_schema: r#"{"type":"object","properties":{}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: process,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,12 +582,16 @@ mod tests {
 
     #[test]
     fn a_line_splits_into_time_level_target_and_message() {
-        let parsed =
-            parse_line("2026-11-23 21:43:21.393 WARN pack: scene/default.level: asset `None` not found");
+        let parsed = parse_line(
+            "2026-11-23 21:43:21.393 WARN pack: scene/default.level: asset `None` not found",
+        );
         assert_eq!(parsed.time, "2026-11-23 21:43:21.393");
         assert_eq!(parsed.level, "WARN");
         assert_eq!(parsed.target, "pack");
-        assert_eq!(parsed.message, "scene/default.level: asset `None` not found");
+        assert_eq!(
+            parsed.message,
+            "scene/default.level: asset `None` not found"
+        );
         // Text that is not a log line is all message.
         assert_eq!(parse_line("script errors:").message, "script errors:");
         assert_eq!(parse_line("  error [A] x").target, "");
@@ -363,10 +600,19 @@ mod tests {
     #[test]
     fn filters_combine() {
         let lines = [
-            entry("2026-11-23 21:00:00.000 INFO pack: Packed 1 of 2 MiB", Some(7)),
-            entry("2026-11-23 21:00:01.000 WARN pack: asset not found", Some(7)),
+            entry(
+                "2026-11-23 21:00:00.000 INFO pack: Packed 1 of 2 MiB",
+                Some(7),
+            ),
+            entry(
+                "2026-11-23 21:00:01.000 WARN pack: asset not found",
+                Some(7),
+            ),
             entry("2026-11-23 21:00:02.000 ERROR game: crashed", Some(9)),
-            entry("2026-11-23 21:00:03.000 DEBUG graphy::logging: routing", None),
+            entry(
+                "2026-11-23 21:00:03.000 DEBUG graphy::logging: routing",
+                None,
+            ),
         ];
         let keep = |filter: &Filter| -> Vec<usize> {
             lines
@@ -409,9 +655,12 @@ mod tests {
     #[test]
     fn bad_arguments_say_what_is_allowed() {
         let error = Filter::from_arguments(&json!({"min_level": "loud"})).unwrap_err();
-        assert!(error.contains("error, warn, info, debug or trace"), "{error}");
-        let error =
-            Filter::from_arguments(&json!({"task_title": "no such task title anywhere"})).unwrap_err();
+        assert!(
+            error.contains("error, warn, info, debug or trace"),
+            "{error}"
+        );
+        let error = Filter::from_arguments(&json!({"task_title": "no such task title anywhere"}))
+            .unwrap_err();
         assert!(error.contains("tasks_list"), "{error}");
     }
 
@@ -425,13 +674,15 @@ mod tests {
         let cursor = value["next_cursor"].as_u64().unwrap();
         // Nothing new: the wait times out empty with a cursor to continue from.
         let waited = wait(
-            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 0.2}).to_string(),
+            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 0.2})
+                .to_string(),
         );
         let value: Value = serde_json::from_str(waited.structured.as_deref().unwrap()).unwrap();
         assert!(value["entries"].as_array().unwrap().is_empty());
         live_logs::publish_live_log("2026-11-23 21:00:01.000 INFO mcp_test: second line");
         let waited = wait(
-            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 5}).to_string(),
+            &json!({"after_cursor": cursor, "text": "second line", "timeout_seconds": 5})
+                .to_string(),
         );
         let value: Value = serde_json::from_str(waited.structured.as_deref().unwrap()).unwrap();
         assert_eq!(value["entries"].as_array().unwrap().len(), 1);

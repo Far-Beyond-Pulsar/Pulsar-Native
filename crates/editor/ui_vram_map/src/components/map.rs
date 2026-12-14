@@ -167,7 +167,10 @@ impl VramMapView {
             f32::from(event.position.x - scene.bounds.origin.x),
             f32::from(event.position.y - scene.bounds.origin.y),
         );
-        scene.pan = (anchor.0 - local.0 / scene.zoom, anchor.1 - local.1 / scene.zoom);
+        scene.pan = (
+            anchor.0 - local.0 / scene.zoom,
+            anchor.1 - local.1 / scene.zoom,
+        );
         scene.clamp();
         cx.notify();
     }
@@ -200,7 +203,9 @@ impl VramMapView {
 
     fn on_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         let mut scene = self.scene.borrow_mut();
-        if let (Some((last, moved)), Some(MouseButton::Left)) = (self.drag.as_mut(), event.pressed_button) {
+        if let (Some((last, moved)), Some(MouseButton::Left)) =
+            (self.drag.as_mut(), event.pressed_button)
+        {
             let dx = f32::from(event.position.x - last.x);
             let dy = f32::from(event.position.y - last.y);
             if dx.abs() + dy.abs() > 0.0 {
@@ -214,7 +219,11 @@ impl VramMapView {
             return;
         }
         let (x, y) = scene.to_layout(event.position);
-        let hover = scene.bounds.contains(&event.position).then(|| model::hit(&scene.placed, x, y)).flatten();
+        let hover = scene
+            .bounds
+            .contains(&event.position)
+            .then(|| model::hit(&scene.placed, x, y))
+            .flatten();
         if hover != scene.hover {
             scene.hover = hover;
             cx.notify();
@@ -262,8 +271,9 @@ impl VramMapView {
 /// grey.
 pub(crate) fn tint_color(tint: &Tint) -> Hsla {
     let hash = |text: &str| {
-        text.bytes()
-            .fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+        text.bytes().fold(0x811c_9dc5u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        })
     };
     match tint {
         Tint::Owner(owner) => {
@@ -293,7 +303,10 @@ impl Render for VramMapView {
         let summary = match &snapshot {
             None => "Reading the allocator reports…".to_string(),
             Some(s) if s.devices.is_empty() => {
-                format!("No device reports its allocations ({} without an allocator report)", s.unsupported)
+                format!(
+                    "No device reports its allocations ({} without an allocator report)",
+                    s.unsupported
+                )
             }
             Some(s) => {
                 let claimed: u64 = s.claims.iter().map(|c| c.capacity).sum();
@@ -337,21 +350,44 @@ impl Render for VramMapView {
             .bg(theme.sidebar)
             .border_b_1()
             .border_color(theme.border)
-            .child(self.chip("by-owner", "By owner", self.arrangement == Arrangement::ByOwner, cx, |this, cx| {
-                this.set_arrangement(Arrangement::ByOwner, cx)
-            }))
-            .child(self.chip("by-block", "By block", self.arrangement == Arrangement::ByBlock, cx, |this, cx| {
-                this.set_arrangement(Arrangement::ByBlock, cx)
-            }))
-            .child(self.chip("track-usage", if tracking { "Usage tracking: on" } else { "Usage tracking: off" }, tracking, cx, |this, cx| {
-                this.track_usage.fetch_xor(true, Ordering::Relaxed);
-                cx.notify();
-            }))
+            .child(self.chip(
+                "by-owner",
+                "By owner",
+                self.arrangement == Arrangement::ByOwner,
+                cx,
+                |this, cx| this.set_arrangement(Arrangement::ByOwner, cx),
+            ))
+            .child(self.chip(
+                "by-block",
+                "By block",
+                self.arrangement == Arrangement::ByBlock,
+                cx,
+                |this, cx| this.set_arrangement(Arrangement::ByBlock, cx),
+            ))
+            .child(self.chip(
+                "track-usage",
+                if tracking {
+                    "Usage tracking: on"
+                } else {
+                    "Usage tracking: off"
+                },
+                tracking,
+                cx,
+                |this, cx| {
+                    this.track_usage.fetch_xor(true, Ordering::Relaxed);
+                    cx.notify();
+                },
+            ))
             .child(self.chip("fit", "Fit", false, cx, |this, cx| {
                 this.scene.borrow_mut().fit();
                 cx.notify();
             }))
-            .child(div().text_xs().text_color(theme.muted_foreground).child(summary));
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(summary),
+            );
 
         let scene = self.scene.clone();
         let paint_scene = self.scene.clone();
@@ -427,8 +463,15 @@ impl VramMapView {
                 .border_color(theme.border)
                 .text_xs()
                 .text_color(theme.popover_foreground)
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(path.join(" › ")))
-                .child(format!("{} allocated · {used}{count}", bytes(hovered.bytes)))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(path.join(" › ")),
+                )
+                .child(format!(
+                    "{} allocated · {used}{count}",
+                    bytes(hovered.bytes)
+                ))
                 .into_any_element(),
         )
     }
@@ -445,13 +488,20 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         for (index, placed) in scene.placed.iter().enumerate() {
             let rect = scene.to_screen(placed.rect);
-            if !rect.intersects(&bounds) || rect.size.width < px(0.75) || rect.size.height < px(0.75) {
+            if !rect.intersects(&bounds)
+                || rect.size.width < px(0.75)
+                || rect.size.height < px(0.75)
+            {
                 continue;
             }
             let base = tint_color(&placed.tint);
             if placed.leaf {
                 // Unused bytes lighter and washed out; used bytes the full colour.
-                let unused = Hsla { s: base.s * 0.45, l: (base.l + 0.18).min(0.85), ..base };
+                let unused = Hsla {
+                    s: base.s * 0.45,
+                    l: (base.l + 0.18).min(0.85),
+                    ..base
+                };
                 match placed.used {
                     Some(fraction) if !matches!(placed.tint, Tint::Free) => {
                         window.paint_quad(fill(rect, unused));
@@ -465,7 +515,13 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
                     _ => window.paint_quad(fill(rect, base)),
                 }
             } else {
-                window.paint_quad(fill(rect, Hsla { l: base.l * 0.6 + 0.04, ..base }));
+                window.paint_quad(fill(
+                    rect,
+                    Hsla {
+                        l: base.l * 0.6 + 0.04,
+                        ..base
+                    },
+                ));
             }
             let border = if scene.hover == Some(index) {
                 theme.accent
@@ -502,11 +558,20 @@ fn paint(scene: &Scene, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
                 strikethrough: None,
                 letter_spacing: None,
             };
-            let shaped = window.text_system().shape_line(text.into(), font_size, &[run], None);
+            let shaped = window
+                .text_system()
+                .shape_line(text.into(), font_size, &[run], None);
             let origin = point(rect.origin.x + px(4.0), rect.origin.y + px(2.0));
             let clip = Bounds::new(
                 rect.origin,
-                size(rect.size.width - px(2.0), if placed.leaf { rect.size.height } else { header_h }),
+                size(
+                    rect.size.width - px(2.0),
+                    if placed.leaf {
+                        rect.size.height
+                    } else {
+                        header_h
+                    },
+                ),
             );
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                 let _ = shaped.paint(origin, line_height, window, cx);

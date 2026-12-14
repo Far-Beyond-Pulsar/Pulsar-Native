@@ -2,7 +2,7 @@
 //! full detail to fit the texture VRAM budget, and an asset cache too small
 //! for what the scene keeps using (it evicts values it then rebuilds).
 
-use pulsar_findings::{Action, Category, Finding, Severity, SettingsWindow};
+use pulsar_findings::{Action, Category, Finding, SettingsWindow, Severity};
 
 pub(super) const SOURCE: &str = "Streaming";
 
@@ -35,10 +35,17 @@ impl Performance {
         let mut out = Vec::new();
         let bias = helio_component::texture_detail::detail_bias();
         if bias > 0 {
-            out.push(texture_detail(bias, helio_component::texture_detail::vram_budget_bytes()));
+            out.push(texture_detail(
+                bias,
+                helio_component::texture_detail::vram_budget_bytes(),
+            ));
         }
         let stats = pulsar_scenedb::residency_stats();
-        if self.judge_cache(stats.resident_bytes as u64, stats.budget as u64, stats.rebuilds) {
+        if self.judge_cache(
+            stats.resident_bytes as u64,
+            stats.budget as u64,
+            stats.rebuilds,
+        ) {
             out.push(
                 Finding::new("cache-thrash", Category::Performance, Severity::Warning, "The asset cache keeps rebuilding what it evicted")
                     .detail("Decoded asset data does not fit the CPU asset cache, so values are dropped and rebuilt from their source again and again (each rebuild decodes the file). Raise CPU Asset Cache in Project Settings > Streaming.")
@@ -54,7 +61,9 @@ impl Performance {
     /// tick after tick. Reported after [`SUSTAINED`] such ticks, cleared after
     /// as many calm ones.
     fn judge_cache(&mut self, resident: u64, budget: u64, rebuilds: u64) -> bool {
-        let new_rebuilds = self.last_rebuilds.map_or(0, |last| rebuilds.saturating_sub(last));
+        let new_rebuilds = self
+            .last_rebuilds
+            .map_or(0, |last| rebuilds.saturating_sub(last));
         self.last_rebuilds = Some(rebuilds);
         let full = budget > 0 && resident as f64 >= budget as f64 * FULL;
         if full && new_rebuilds >= THRASH_REBUILDS {
@@ -108,6 +117,9 @@ mod tests {
             tick(&mut perf, 50, 0);
         }
         assert!(!tick(&mut perf, 50, 0));
-        assert!(!tick(&mut perf, 50, 100), "rebuilding with room to spare is not thrashing");
+        assert!(
+            !tick(&mut perf, 50, 100),
+            "rebuilding with room to spare is not thrashing"
+        );
     }
 }

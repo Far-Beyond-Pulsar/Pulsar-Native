@@ -5,7 +5,7 @@
 //! asset loaders, say, were invisible), and its enabled set was never the
 //! project's. This is its own test binary: attaching is process-wide.
 
-use pulsar_plugins::shared::{attach, HostPlugins, AttachError};
+use pulsar_plugins::shared::{attach, AttachError, HostPlugins};
 use pulsar_plugins::{Contribution, PluginDescriptor};
 
 struct Probe {

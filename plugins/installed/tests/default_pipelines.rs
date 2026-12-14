@@ -680,3 +680,145 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
         }
     }
 }
+
+#[test]
+fn listers_that_meet_the_folder_being_made_wait_for_all_its_files() {
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    // A plugin set no earlier test used, so the folder is made again, and made
+    // while several threads list the project at once (the file tree, the file
+    // index and the engine's registration do).
+    let project = open_project("[plugins]\n\"pulsar.fog\" = false\n");
+    let root = project.path().to_path_buf();
+    let counts: Vec<usize> = (0..6)
+        .map(|_| {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                engine_fs::virtual_fs::find_by_extension(&root, "rendergraph")
+                    .into_iter()
+                    .filter(|path| path.to_string_lossy().contains("Default Pipelines"))
+                    .count()
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    assert!(counts[0] >= 3, "{counts:?}");
+    assert!(
+        counts.iter().all(|count| *count == counts[0]),
+        "a listing met the folder half made: {counts:?}"
+    );
+    // The project's registration read the whole folder too.
+    assert!(matches!(
+        pipelines::pipeline_state(Some(DEFERRED)),
+        pipelines::PipelineState::Assigned { .. }
+    ));
+}
+
+/// A debug view's id selects it in every pass of a graph, so two views that
+/// share one both switch on: across the shipped pipelines, with the traced
+/// impostor shadows in, no id names two views.
+#[test]
+fn every_debug_view_id_is_one_view() {
+    use engine_backend::subsystems::render::{
+        DeviceOwner, FrameProjection, FrameView, SceneRenderer, SceneRendererOptions,
+    };
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let _project = open_project("# a test project\n");
+    let Some((device, queue)) = device() else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: debug view ids");
+        return;
+    };
+    const SIZE: u32 = 64;
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let impostors = global_config()
+        .owner_handle(NS_PROJECT, "impostors")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "impostors")
+        })
+        .expect("the impostor settings are registered");
+    impostors.set("traced_shadows", true).unwrap();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("debug view target"),
+        size: wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let eye = glam::Vec3::new(0.0, 2.0, 5.0);
+    let camera = FrameView {
+        coordinate_space: None,
+        eye: eye.as_dvec3(),
+        forward: (-eye).normalize(),
+        up: glam::Vec3::Y,
+        aspect: 1.0,
+        projection: FrameProjection::Perspective {
+            fov_y: std::f32::consts::FRAC_PI_4,
+            near: 0.1,
+            far: 100.0,
+        },
+        crop: None,
+    };
+    let mut named = std::collections::BTreeMap::<u32, (String, String)>::new();
+    let mut clashes = Vec::new();
+    for info in pipelines::list_pipelines()
+        .into_iter()
+        .filter(|info| info.id.starts_with("plugins/Default Pipelines/default/"))
+    {
+        let scene = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+        let mut renderer = SceneRenderer::new(
+            Arc::clone(&device),
+            Arc::clone(&queue),
+            &scene,
+            SIZE,
+            SIZE,
+            format,
+            SceneRendererOptions {
+                pipeline: Some(info.id.clone()),
+                ..SceneRendererOptions::game(DeviceOwner::Renderer, false)
+            },
+        );
+        for _ in 0..3 {
+            renderer.step_scene(&mut scene.write());
+            let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+            renderer.render(&frame.camera, &view).expect("render");
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        for found in renderer.renderer.available_debug_views() {
+            let (name, pipeline) = named
+                .entry(found.debug_mode)
+                .or_insert_with(|| (found.name.to_owned(), info.id.clone()));
+            if name != found.name {
+                clashes.push(format!(
+                    "{}: `{name}` ({pipeline}) and `{}` ({})",
+                    found.debug_mode, found.name, info.id
+                ));
+            }
+        }
+    }
+    impostors.set("traced_shadows", false).unwrap();
+    for (mode, (name, _)) in &named {
+        eprintln!("debug view {mode:3}: {name}");
+    }
+    assert!(
+        clashes.is_empty(),
+        "ids that name two views:\n{}",
+        clashes.join("\n")
+    );
+    for mode in (72..=75).chain(140..=157) {
+        assert!(
+            named.contains_key(&mode),
+            "mesh impostor view {mode} is missing"
+        );
+    }
+}

@@ -22,12 +22,17 @@ pulsar_language = { workspace = true }
 # Reflection system
 pulsar_reflection = { workspace = true }
 engine_state.workspace = true
+pulsar_settings.workspace = true
+dirs.workspace = true
 asset_import.workspace = true
 parking_lot = { workspace = true }
 tracing.workspace = true
 
 # Plugin system
 plugin_editor_api = { workspace = true, features = ["editor"] }
+pulsar_plugins = { workspace = true }
+# The import tools (`mcp.rs`).
+pulsar_mcp = { workspace = true }
 
 # Utilities
 anyhow = { workspace = true }
@@ -42,6 +47,9 @@ editor_task_queue = { workspace = true }
 tokio = { workspace = true }
 notify = { workspace = true }
 rust-i18n.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 # The tests' stand-in model importer (`asset_import::ImporterRegistration`).

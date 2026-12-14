@@ -18,8 +18,8 @@ use gpui::{
 };
 use ui::dock::{Panel, PanelEvent, PanelView};
 
-use super::model::SectionId;
-use super::render::{DRAWER_WIDTH, RAIL_WIDTH};
+use super::model::{SectionId, SidebarSection};
+use super::render::{ACTIVITY_WIDTH, DRAWER_WIDTH, RAIL_WIDTH, WIDE_DRAWER_WIDTH};
 use super::NavSidebar;
 use crate::app::PulsarApp;
 
@@ -351,6 +351,69 @@ fn the_panes_scroll_on_their_own_and_share_the_height(cx: &mut TestAppContext) {
     set("sidebar_pinned", false);
 }
 
+/// The activity bar on the sidebar's far left switches what the drawer shows:
+/// an embedded section's view replaces the panes and widens the drawer, and
+/// the selection is saved with the project.
+#[gpui::test]
+fn the_activity_bar_switches_the_drawer_section(cx: &mut TestAppContext) {
+    let _settings = SETTINGS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = project();
+    set("unified_sidebar", true);
+    set("sidebar_pinned", false);
+    let mut ed = open(cx, dir.path());
+    ed.draw();
+
+    // The bar sits on the far left; the rail beside it.
+    let bar = ed.bounds("nav-activity-bar").expect("activity bar");
+    assert_eq!(bar.size.width, px(ACTIVITY_WIDTH));
+    let rail = ed.bounds("nav-sidebar-rail").expect("rail");
+    assert_eq!(rail.origin.x, bar.origin.x + px(ACTIVITY_WIDTH));
+
+    // Extensions: its view replaces the panes, in a wider inline drawer.
+    ed.nav.update(&mut ed.cx, |nav, cx| {
+        nav.select_section(SidebarSection::Extensions, cx)
+    });
+    ed.draw();
+    assert_eq!(
+        ed.nav.read_with(&ed.cx, |nav, _| nav.model.section),
+        SidebarSection::Extensions
+    );
+    let drawer = ed.bounds("nav-sidebar-drawer").expect("drawer inline");
+    assert_eq!(drawer.size.width, px(WIDE_DRAWER_WIDTH));
+    assert!(
+        ed.bounds("nav-pane-body-Editors").is_none(),
+        "the panes give way to the section"
+    );
+    let area = ed.bounds("nav-sidebar-editor-area").expect("editor area");
+    assert_eq!(area.origin.x, drawer.origin.x + px(WIDE_DRAWER_WIDTH));
+
+    // The selection is saved with the project's layout.
+    let saved = ed
+        .nav
+        .read_with(&ed.cx, |nav, _| nav.model.save(dir.path()).section);
+    assert_eq!(saved, SidebarSection::Extensions);
+
+    // Tasks too: its own view, made on first open.
+    ed.nav.update(&mut ed.cx, |nav, cx| {
+        nav.select_section(SidebarSection::Tasks, cx)
+    });
+    ed.draw();
+    assert!(ed.bounds("nav-sidebar-drawer").is_some());
+
+    // Back to Files: the rail returns, not pinned.
+    ed.nav.update(&mut ed.cx, |nav, cx| {
+        nav.select_section(SidebarSection::Files, cx)
+    });
+    ed.draw();
+    assert!(ed.bounds("nav-sidebar-rail").is_some());
+    let drawer = ed.bounds("nav-sidebar-drawer");
+    assert!(drawer.is_none(), "the hover drawer is not inline");
+
+    set("unified_sidebar", false);
+}
+
 /// The navigation settings are process-wide; one walk at a time.
 static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -411,44 +474,17 @@ fn walk(cx: &mut TestAppContext, shots: Option<PathBuf>) {
     );
     shots.save(cx, "2-hover-drawer");
 
-    // Choosing "Open in file drawer" lists a folder's assets there.
+    // The bottom file drawer is gone in this mode: asking to list a folder's
+    // assets there does nothing.
     let maps = dir.path().join("Content/Maps");
     ed.nav
         .update(&mut ed.cx, |nav, cx| nav.open_in_drawer(maps.clone(), cx));
-    // Keep the hover drawer open to measure it; the click would close it.
-    ed.nav.update(&mut ed.cx, |nav, cx| {
-        nav.hover.set_rail(true);
-        cx.notify();
-    });
     ed.draw();
-    ed.app.read_with(&ed.cx, |app, cx| {
-        assert!(app.state.chrome.drawer_open);
-        let drawer = app.state.file_manager_drawer.read(cx);
-        assert_eq!(drawer.selected_folder(), Some(maps.as_path()));
-        assert!(drawer.folder_tree_hidden(), "the sidebar supplies the tree");
-    });
-    // The hover sidebar stops above the floating file drawer.
-    let drawer_height = ed
-        .app
-        .read_with(&ed.cx, |app, _| app.state.chrome.drawer_height);
-    let sidebar = ed.bounds("nav-sidebar-drawer").expect("hover sidebar");
-    assert_eq!(
-        sidebar.bottom(),
-        area.bottom() - px(drawer_height),
-        "does not cover the assets"
+    assert!(
+        !ed.app.read_with(&ed.cx, |app, _| app.state.chrome.drawer_open),
+        "no file drawer to open in"
     );
-    shots.save(cx, "3-hover-above-drawer");
-    // The pointer moves on to the assets, so the hover drawer closes.
-    ed.nav.update(&mut ed.cx, |nav, cx| {
-        nav.hover.close();
-        cx.notify();
-    });
-    ed.draw();
-    shots.save(cx, "4-folder-assets");
-    ed.app.update(&mut ed.cx, |app, cx| {
-        app.state.chrome.drawer_open = false;
-        cx.notify();
-    });
+    shots.save(cx, "3-hover-drawer-again");
 
     // Clicking a row shows that tab.
     let hero = tabs
@@ -521,13 +557,18 @@ fn walk(cx: &mut TestAppContext, shots: Option<PathBuf>) {
 
     content_tree(&mut ed, dir.path(), &shots, cx);
 
-    // Kept open: the drawer takes its own column and the editor moves over.
+    // Kept open: the drawer takes its own column beside the activity bar and
+    // the editor moves over.
     set("sidebar_pinned", true);
     ed.draw();
     let drawer = ed.bounds("nav-sidebar-drawer").expect("drawer kept open");
     let area = ed.bounds("nav-sidebar-editor-area").unwrap();
     assert_eq!(area.origin.x, drawer.origin.x + px(DRAWER_WIDTH));
-    assert_eq!(drawer.origin.x, px(0.), "in the rail's place");
+    assert_eq!(
+        drawer.origin.x,
+        px(ACTIVITY_WIDTH),
+        "beside the activity bar"
+    );
     shots.save(cx, "5-groups-kept-open");
 
     set("unified_sidebar", false);
@@ -627,8 +668,8 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
     ed.cx.run_until_parked();
     assert!(!ed.hover_open(), "closes once the menu is dismissed");
 
-    // The icon at a hovered row's end reveals the file in the file drawer:
-    // its folder listed, the file selected.
+    // The reveal icon at a row's end does not exist in this mode: there is no
+    // file drawer to reveal into.
     ed.cx
         .simulate_mouse_move(rail.center(), None, Modifiers::none());
     ed.draw();
@@ -636,25 +677,12 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
     ed.cx
         .simulate_mouse_move(arena_row.center(), None, Modifiers::none());
     ed.draw();
-    let reveal = ed.bounds("nav-reveal-Arena.level").expect("reveal icon");
-    assert!(arena_row.contains(&reveal.center()), "at the row's end");
-    ed.cx
-        .simulate_mouse_move(reveal.center(), None, Modifiers::none());
-    ed.cx.simulate_click(reveal.center(), Modifiers::none());
-    ed.draw();
-    assert!(drawer_open(ed));
-    ed.app.read_with(&ed.cx, |app, cx| {
-        let drawer = app.state.file_manager_drawer.read(cx);
-        assert_eq!(drawer.selected_folder(), Some(maps.as_path()));
-        assert!(drawer.is_item_selected(&arena));
-    });
+    assert!(
+        ed.bounds("nav-reveal-Arena.level").is_none(),
+        "no reveal icon without a file drawer"
+    );
 
-    // Double-clicking a folder lists it in the file drawer; its first click
-    // expanded it. (Showing the file drawer closed the hover sidebar.)
-    ed.app.update(&mut ed.cx, |app, cx| {
-        app.state.chrome.drawer_open = false;
-        cx.notify();
-    });
+    // Double-clicking a folder only expands it; nothing lists in a drawer.
     ed.cx
         .simulate_mouse_move(rail.center(), None, Modifiers::none());
     ed.draw();
@@ -679,19 +707,12 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
         });
     }
     ed.draw();
-    ed.app.read_with(&ed.cx, |app, cx| {
-        let drawer = app.state.file_manager_drawer.read(cx);
-        assert_eq!(drawer.selected_folder(), Some(materials.as_path()));
-    });
+    assert!(!drawer_open(ed), "no file drawer to list in");
     assert!(ed
         .nav
         .read_with(&ed.cx, |nav, _| nav.model.folder_expanded(&materials)));
     ed.nav
         .update(&mut ed.cx, |nav, cx| nav.toggle_folder(&materials, cx));
-    ed.app.update(&mut ed.cx, |app, cx| {
-        app.state.chrome.drawer_open = false;
-        cx.notify();
-    });
 
     // Rename in place.
     ed.nav.update_in(&mut ed.cx, |nav, window, cx| {

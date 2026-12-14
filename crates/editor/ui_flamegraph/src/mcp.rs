@@ -21,7 +21,6 @@ use serde_json::{json, Value};
 
 use crate::profile_db::{self as db, TopParams};
 use crate::recorder::{self, Origin};
-use crate::TraceData;
 
 fn args(arguments: &str) -> Value {
     serde_json::from_str(arguments).unwrap_or_else(|_| json!({}))
@@ -50,7 +49,10 @@ fn open(a: &Value, key: &str) -> Result<(std::path::PathBuf, Connection), String
     Ok((path, conn))
 }
 
-fn reading(arguments: &str, f: impl FnOnce(&Connection, &Value) -> Result<Value, String>) -> ToolResult {
+fn reading(
+    arguments: &str,
+    f: impl FnOnce(&Connection, &Value) -> Result<Value, String>,
+) -> ToolResult {
     let a = args(arguments);
     let (path, conn) = match open(&a, "recording") {
         Ok(x) => x,
@@ -59,7 +61,10 @@ fn reading(arguments: &str, f: impl FnOnce(&Connection, &Value) -> Result<Value,
     match f(&conn, &a) {
         Ok(mut v) => {
             if let Value::Object(map) = &mut v {
-                map.insert("recording".into(), json!(path.file_stem().and_then(|s| s.to_str())));
+                map.insert(
+                    "recording".into(),
+                    json!(path.file_stem().and_then(|s| s.to_str())),
+                );
             }
             ToolResult::json(&v)
         }
@@ -78,7 +83,10 @@ fn running_json() -> Value {
             "seconds": r.seconds,
             "saving": r.saving,
             "pid": r.pid,
-            "writes_to": r.database.map(|p| p.display().to_string()),
+            "writes_to": r.path.display().to_string(),
+            "events_written": r.stats.written.events,
+            "bytes_written": r.stats.written.bytes,
+            "records_lost": r.stats.written.lost,
         }),
         None => Value::Null,
     }
@@ -110,7 +118,10 @@ fn start(arguments: &str) -> ToolResult {
     let a = args(arguments);
     let which = text(&a, "target").unwrap_or("auto").to_ascii_lowercase();
     let targets = remote::list_targets();
-    let live: Vec<&remote::TargetInfo> = targets.iter().filter(|t| t.responsive() && !t.is_current_process()).collect();
+    let live: Vec<&remote::TargetInfo> = targets
+        .iter()
+        .filter(|t| t.responsive() && !t.is_current_process())
+        .collect();
     let target = match which.as_str() {
         "editor" | "this" => None,
         "auto" => live.iter().find(|t| t.kind == "game").map(|t| (*t).clone()),
@@ -127,17 +138,32 @@ fn start(arguments: &str) -> ToolResult {
             Err(_) => return ToolResult::error("target must be game, editor, auto or a pid"),
         },
     };
-    let seconds = num(&a, "duration_seconds").unwrap_or(10.0).clamp(0.0, 600.0);
-    let uncap = a.get("uncap_frame_rate").and_then(Value::as_bool).unwrap_or(false);
-    let started = match recorder::begin(target, uncap, Origin::Mcp, std::sync::Arc::new(TraceData::new())) {
+    let seconds = num(&a, "duration_seconds")
+        .unwrap_or(10.0)
+        .clamp(0.0, 600.0);
+    let uncap = a
+        .get("uncap_frame_rate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let options = recorder::BeginOptions {
+        uncap_frame_rate: uncap,
+        capture_memory: a
+            .get("capture_memory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    let started = match recorder::begin(target, options, Origin::Mcp) {
         Ok(s) => s,
         Err(e) => return ToolResult::error(e),
     };
     if seconds > 0.0 {
         let id = started.id;
         let timer = editor_task_queue::spawn_thread(
-            editor_task_queue::ThreadSpec::new("profile recording timer", editor_task_queue::ThreadRole::Io)
-                .owner("ui_flamegraph"),
+            editor_task_queue::ThreadSpec::new(
+                "profile recording timer",
+                editor_task_queue::ThreadRole::Io,
+            )
+            .owner("ui_flamegraph"),
             move || {
                 std::thread::sleep(Duration::from_secs_f64(seconds));
                 recorder::finish_if(id);
@@ -157,21 +183,21 @@ fn start(arguments: &str) -> ToolResult {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        return summarize(started.database.as_deref());
+        return summarize(Some(&started.path));
     }
     ToolResult::json(&json!({
         "recording_id": started.id,
         "target": started.label,
         "remote_process": started.remote,
         "duration_seconds": seconds,
-        "will_be_saved_to": started.database.map(|p| p.display().to_string()),
+        "recording_to": started.path.display().to_string(),
         "next": if seconds > 0.0 { "The recording stops by itself; read it then, or profile_stop to end it early. Drive the game now." } else { "Runs until profile_stop. Drive the game now." },
     }))
 }
 
 fn summarize(path: Option<&std::path::Path>) -> ToolResult {
     let Some(path) = path else {
-        return ToolResult::error("the recording was not saved: the project has no .pulsar/profiling folder (is a project open?)");
+        return ToolResult::error("the recording was not saved (see the log)");
     };
     match db::open_read_only(path).and_then(|conn| {
         Ok(json!({
@@ -191,9 +217,14 @@ fn stop(_: &str) -> ToolResult {
     match recorder::finish() {
         Ok(done) => {
             if let Some(e) = done.save_error {
-                return ToolResult::error(format!("the recording ended but could not be saved: {e}"));
+                let kept = done.path.map_or(String::new(), |p| {
+                    format!("; what reached the disk is in {}", p.display())
+                });
+                return ToolResult::error(format!(
+                    "the recording ended but could not be completed: {e}{kept}"
+                ));
             }
-            summarize(done.database.as_deref())
+            summarize(done.path.as_deref())
         }
         Err(e) => ToolResult::error(e),
     }
@@ -203,7 +234,11 @@ fn list_recordings(_: &str) -> ToolResult {
     let Some(project) = project() else {
         return ToolResult::error("no project is open");
     };
-    let all: Vec<Value> = db::recordings(&project).iter().take(30).map(|p| db::describe(p)).collect();
+    let all: Vec<Value> = db::recordings(&project)
+        .iter()
+        .take(30)
+        .map(|p| db::describe(p))
+        .collect();
     ToolResult::json(&json!({ "recordings": all, "newest_first": true }))
 }
 
@@ -278,13 +313,21 @@ fn latency(arguments: &str) -> ToolResult {
 }
 
 fn gaps(arguments: &str) -> ToolResult {
-    reading(arguments, |conn, a| db::gaps(conn, num(a, "min_self_ms").unwrap_or(0.5), uint(a, "limit").unwrap_or(25)))
+    reading(arguments, |conn, a| {
+        db::gaps(
+            conn,
+            num(a, "min_self_ms").unwrap_or(0.5),
+            uint(a, "limit").unwrap_or(25),
+        )
+    })
 }
 
 fn compare(arguments: &str) -> ToolResult {
     let a = args(arguments);
     let (Some(_), Some(_)) = (text(&a, "a"), text(&a, "b")) else {
-        return ToolResult::error("pass a and b: two recordings (profile_list_recordings), a the before and b the after");
+        return ToolResult::error(
+            "pass a and b: two recordings (profile_list_recordings), a the before and b the after",
+        );
     };
     let (ra, rb) = match (open(&a, "a"), open(&a, "b")) {
         (Ok(x), Ok(y)) => (x, y),
@@ -308,10 +351,32 @@ fn export(arguments: &str) -> ToolResult {
     };
     match db::export_chrome_trace(&conn, &path) {
         Ok(trace) => ToolResult::json(&json!({
-            "recording_sqlite": path.display().to_string(),
+            "recording_file": path.display().to_string(),
             "chrome_trace": trace.display().to_string(),
-            "open_with": "chrome://tracing, https://ui.perfetto.dev or speedscope; the .db is the full-fidelity export (any SQLite tool)",
+            "open_with": "chrome://tracing, https://ui.perfetto.dev or speedscope; the recording file itself is full fidelity (profile_query_sql reads it)",
         })),
+        Err(e) => ToolResult::error(e),
+    }
+}
+
+fn memory(arguments: &str) -> ToolResult {
+    let a = args(arguments);
+    let path = match db::resolve(project().as_deref(), text(&a, "recording")) {
+        Ok(p) => p,
+        Err(e) => return ToolResult::error(e),
+    };
+    if crate::library::is_legacy(&path) {
+        return ToolResult::error(
+            "this recording is the earlier SQLite form, which holds no memory data",
+        );
+    }
+    let answer = db::open_recording(&path)
+        .and_then(|r| db::memory(&r, text(&a, "stream"), uint(&a, "frame")));
+    match answer {
+        Ok(mut v) => {
+            v["recording"] = json!(path.file_stem().and_then(|s| s.to_str()));
+            ToolResult::json(&v)
+        }
         Err(e) => ToolResult::error(e),
     }
 }
@@ -358,8 +423,8 @@ tool!(
 tool!(
     "profile_start",
     "Start a profiler recording",
-    "Start the profiler's recorder (the Flamegraph window's Record button) on target: game (the running packaged game; Build & Run publishes it), editor (this editor), auto (the game if one runs, else the editor) or a pid. It stops by itself after duration_seconds (default 10, 0 = until profile_stop) and is written to a SQLite file in <project>/.pulsar/profiling/flamegraph/. wait true blocks until it ends and returns the overview and top scopes; otherwise it returns at once and you drive the game meanwhile (walk, turn, jump). One recording at a time. A game recording keeps up to 1,000,000 events (about 20 s of a busy game).",
-    r#"{"type":"object","properties":{"target":{"type":"string","description":"game, editor, auto or a pid (default auto)."},"duration_seconds":{"type":"number","description":"Default 10; 0 records until profile_stop."},"wait":{"type":"boolean","description":"Block until it ends and return a summary (default false)."},"uncap_frame_rate":{"type":"boolean","description":"Lift the target's frame cap while recording (default false: measure what the player gets)."}}}"#,
+    "Start the profiler's recorder (the Flamegraph window's Record button) on target: game (the running packaged game; Build & Run publishes it), editor (this editor), auto (the game if one runs, else the editor) or a pid. It stops by itself after duration_seconds (default 10, 0 = until profile_stop) and is streamed to a recording file in <project>/.pulsar/profiling/flamegraph/ as it runs. wait true blocks until it ends and returns the overview and top scopes; otherwise it returns at once and you drive the game meanwhile (walk, turn, jump). One recording at a time. Nothing is capped; anything lost on the way is counted (records_lost). capture_memory also records video memory per frame with every allocation and free.",
+    r#"{"type":"object","properties":{"target":{"type":"string","description":"game, editor, auto or a pid (default auto)."},"duration_seconds":{"type":"number","description":"Default 10; 0 records until profile_stop."},"wait":{"type":"boolean","description":"Block until it ends and return a summary (default false)."},"uncap_frame_rate":{"type":"boolean","description":"Lift the target's frame cap while recording (default false: measure what the player gets)."},"capture_memory":{"type":"boolean","description":"Record video memory per frame: totals, owners, allocations and frees (default false)."}}}"#,
     Annotations::WRITES,
     start
 );
@@ -385,7 +450,7 @@ tool!(
 tool!(
     "profile_query_sql",
     "SQL over a recording",
-    "Run one read-only SQL statement against a recording's SQLite file (table profile_events, one row per finished scope: scope_id, parent_scope_id, name, thread_id, thread_name, start_ns, duration_ns, depth, location, metadata, track_name; table session_metadata). Without sql it returns the schema, what every column means and example queries. At most limit rows (default 200, 5000 max). Writes are refused by the connection itself.",
+    "Run one read-only SQL statement against a recording (table profile_events, one row per finished scope: scope_id, parent_scope_id, name, thread_id, thread_name, start_ns, duration_ns, depth, location, metadata, track_name, and self_ns in new recordings, where frame marks appear as __FRAME_MARKER__ rows; table session_metadata). A filter on start_ns, name or thread_id skips most of a large recording; a query without one reads all of it. Without sql it returns the schema, what every column means and example queries. At most limit rows (default 200, 5000 max). Writes are refused by the connection itself.",
     concat!(r#"{"type":"object","properties":{"sql":{"type":"string","description":"One SELECT (or WITH ... SELECT); omit for the schema."},"limit":{"type":"integer","description":"Row limit (default 200)."},"#, recording_prop!(), r#"}}"#),
     Annotations::READ_ONLY,
     query_sql
@@ -464,9 +529,18 @@ tool!(
 );
 
 tool!(
+    "profile_memory",
+    "Memory per frame",
+    "Memory over a recording and at one frame: video allocated, driver-reserved and the process's private bytes (first, last, peak), and for a frame (default: the one after the largest step) video memory by owner with the change against the previous frame, and the allocations and frees around it. Video detail needs a recording made with capture_memory.",
+    concat!(r#"{"type":"object","properties":{"stream":{"type":"string","description":"Which frame stream (default: the one with most frames)."},"frame":{"type":"integer","description":"Frame index in that stream."},"#, recording_prop!(), r#"}}"#),
+    Annotations::READ_ONLY,
+    memory
+);
+
+tool!(
     "profile_export",
     "Export a recording as a Chrome trace",
-    "Write the recording as a Chrome trace (chrome://tracing, Perfetto, speedscope) next to it in <recordings>/exports/ and return the path. The SQLite file is the full-fidelity export.",
+    "Write the recording as a Chrome trace (chrome://tracing, Perfetto, speedscope) next to it in <recordings>/exports/ and return the path.",
     concat!(r#"{"type":"object","properties":{"#, recording_prop!(), r#"}}"#),
     Annotations::WRITES,
     export
@@ -483,11 +557,12 @@ mod tests {
             if !r.name.starts_with("profile_") {
                 continue;
             }
-            let v: Value = serde_json::from_str(r.input_schema).unwrap_or_else(|e| panic!("{}: {e}", r.name));
+            let v: Value =
+                serde_json::from_str(r.input_schema).unwrap_or_else(|e| panic!("{}: {e}", r.name));
             assert_eq!(v["type"], "object", "{}", r.name);
             found += 1;
         }
-        assert_eq!(found, 14);
+        assert_eq!(found, 15);
     }
 
     /// A reading tool names a recording, runs its query and answers JSON; a
@@ -513,7 +588,14 @@ mod tests {
                 metadata: None,
                 track_name: None,
             };
-            profiling::database::save_events(&conn, &[e("Game::Frame", 1, 0, 10_000_000), e("Game::Frame", 2, 16_000_000, 10_000_000)]).unwrap();
+            profiling::database::save_events(
+                &conn,
+                &[
+                    e("Game::Frame", 1, 0, 10_000_000),
+                    e("Game::Frame", 2, 16_000_000, 10_000_000),
+                ],
+            )
+            .unwrap();
         }
         let call = |tool: &str, arguments: Value| {
             let r = pulsar_plugins::inventory::iter::<McpToolRegistration>
@@ -528,11 +610,23 @@ mod tests {
         let v: Value = serde_json::from_str(r.structured.as_deref().unwrap()).unwrap();
         assert_eq!(v["scopes"][0]["name"], "Game::Frame");
         assert_eq!(v["overview"]["frames"], 2);
-        let r = call("profile_query_sql", json!({ "recording": p, "sql": "SELECT COUNT(*) FROM profile_events" }));
+        let r = call(
+            "profile_query_sql",
+            json!({ "recording": p, "sql": "SELECT COUNT(*) FROM profile_events" }),
+        );
         let v: Value = serde_json::from_str(r.structured.as_deref().unwrap()).unwrap();
         assert_eq!(v["rows"][0][0], 2);
-        assert!(call("profile_query_sql", json!({ "recording": p, "sql": "DELETE FROM profile_events" })).is_error);
-        let missing = call("profile_top_scopes", json!({ "recording": dir.path().join("nope.db").display().to_string() }));
+        assert!(
+            call(
+                "profile_query_sql",
+                json!({ "recording": p, "sql": "DELETE FROM profile_events" })
+            )
+            .is_error
+        );
+        let missing = call(
+            "profile_top_scopes",
+            json!({ "recording": dir.path().join("nope.db").display().to_string() }),
+        );
         assert!(missing.is_error);
         assert!(call("profile_compare", json!({ "a": p })).is_error);
     }

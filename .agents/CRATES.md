@@ -54,6 +54,7 @@ The heart of the engine.
 | `plugin_manager` | Plugin host — DLL loading, registries, tool bridge |
 | `pulsar_auth` | Authentication |
 | `pulsar_core` | Core types, math, utilities |
+| `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
 | `pulsar_docs` | Doc generation from reflected types |
 | `pulsar_events` | Event bus |
 | `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets |
@@ -72,6 +73,9 @@ The heart of the engine.
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
 | `pulsar_script_conformance` | Runs modules interpreted and as generated Rust and compares everything observable (`just conformance`) |
 | `pulsar_std` | Blueprint standard library (kind-neutral domains; a kind's script API is its component methods) |
+| `pulsar_vr` | VR rules, glam only: poses, hands, panels, the hand dock, pointers, controller bindings (`.agents/VR_EDITOR.md`) |
+| `pulsar_vr_overlay` | What VR draws in the scene, and the Helio pass that draws it |
+| `pulsar_vr_runtime` | The headset: the GPU made through OpenXR, runtime detection, the session that draws both eyes and reads the controllers |
 | `pulsar-multiplayer-core` | Multiplayer protocol and state |
 | `pulsar-relay` | Relay server client |
 | `scene_inventory` | Scene-data closure ledger (the engine's rows; each plugin's in its `ledger.toml`) and architecture checks (`cargo test -p scene_inventory`); a host |
@@ -169,7 +173,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_entry` | Window entry creation and setup |
 | `ui_fab_search` | Sketchfab Viewer — discovery and account library (a tool) |
 | `ui_file_manager` | File tree and project browser |
-| `ui_flamegraph` | CPU/GPU flamegraph viewer (a tool) |
+| `ui_flamegraph` | The profiler (a tool): recorder, session screen, MCP tools; `.agents/PROFILER.md` |
 | `ui_friends` | Friends list |
 | `ui_git_manager` | Git integration (a tool: status-bar button, title-bar sync state, Git Settings, hook sync on load) |
 | `ui_level_editor` | Level / scene editor |
@@ -179,6 +183,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_multiplayer` | Multiplayer session UI and its network side (`net`: the relay client, the file sync) |
 | `ui_multiuser_status` | Presence indicators |
 | `ui_plugin_manager` | Plugin browser |
+| `ui_vr` | VR in the editors: any panel as a VR panel, the desktop preview, the editor side of the headset and the toolbar controls (`.agents/VR_EDITOR.md`) |
 | `ui_problems` | Errors / warnings panel |
 | `ui_settings` | The Project Settings and Editor Settings windows (`SETTINGS.md`) |
 | `ui_type_debugger` | Runtime type inspector |
@@ -266,7 +271,9 @@ two editor tools is its own repository, a git submodule at the same path. The
 plugins' crates stay members of this workspace (`workspace = true`
 dependencies; the root `Cargo.toml` names each one by path, never by a glob),
 so they build only inside a
-Pulsar-Native checkout. Clone with `--recursive` (or `just submodule-init`):
+Pulsar-Native checkout. That includes crates a plugin vendors under its own
+directory (Nebula's, in `bake/vendor/nebula`): Cargo's `exclude` cannot
+override a member path above them, so they are named too. Clone with `--recursive` (or `just submodule-init`):
 cargo cannot load the workspace without them.
 
 | Path | Repository | Plugin |
@@ -291,9 +298,12 @@ cargo cannot load the workspace without them.
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |
 | `splines` | [Plugin_Splines](https://github.com/Far-Beyond-Pulsar/Plugin_Splines) | `pulsar.splines`: authored curves and their editor lines |
 | `physics_plugin` | [Plugin_Physics](https://github.com/Far-Beyond-Pulsar/Plugin_Physics) | `pulsar.physics`: physics components and the Rapier simulation, the first model's components (`legacy`), the `.physasset` schema (`api`, `physics_api`) |
+| `physics2d_plugin` | in-tree (`plugins/vendor/physics2d`, not yet its own repository) | `pulsar.physics2d`: 2D rigid body and collider components and their Rapier 2D simulation; no render pass (`.agents/2D_PLAN.md`) |
+| `light2d_plugin` | in-tree (`plugins/vendor/light2d`, not yet its own repository) | `pulsar.light2d`: 2D light and occluder components, their rows, and the radiance cascades pass (`feature/radiance-cascades-2d`, moved from sprites) |
 | `skm_editor` | [Plugin_SKM](https://github.com/Far-Beyond-Pulsar/Plugin_SKM) | Animation: skeletal assets, the animator (`animation_component`) and its editors (`.agents/ANIMATION.md`) |
 | `input_plugin` | [Plugin_Input](https://github.com/Far-Beyond-Pulsar/Plugin_Input) | Input actions and mappings, their editors and runtime |
 | `mocap` | [Plugin_Mocap](https://github.com/Far-Beyond-Pulsar/Plugin_Mocap) | `pulsar.mocap`: motion capture: camera and sensor sources, body tracking, multi-camera calibration, the fused scene and the `.mocap` take editor (`.agents/MOCAP.md`) |
+| `sprite_editor` | in-tree (not a submodule yet) | `pulsar.sprite_editor`: the `.sprite` file type, the pixel and sprite editor and the `SpriteAnimatorComponent` (`.agents/SPRITE_EDITOR.md`) |
 | `ui_editor` | [Plugin_UI](https://github.com/Far-Beyond-Pulsar/Plugin_UI) | Widget assets and the WYSIWYG widget editor |
 | `blueprint_editor` | [Plugin_Blueprints](https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints) | Blueprint visual scripting, plus its `compiler/` crate |
 | `code_editor` | [Plugin_CodeEditor](https://github.com/Far-Beyond-Pulsar/Plugin_CodeEditor) | Script/code editor, a host for Mockaco (`WgpuiEditorView`); `text_editor/lsp.rs` answers Mockaco's requests through the language server of the open file (`LanguageServers::server_for`) |
@@ -305,6 +315,14 @@ cargo cannot load the workspace without them.
 | `default_pipelines` | [Plugin_DefaultPipelines](https://github.com/Far-Beyond-Pulsar/Plugin_DefaultPipelines) | `pulsar.default_pipelines`: the render pipelines the engine ships, as `.rendergraph` assets in its folder, made for the enabled plugins (`.agents/RENDER_GRAPH.md`) |
 | `render_bps` | in-tree | Render graph editor (`.rendergraph`) on the Graphy canvas, no Blueprint code (`.agents/RENDER_GRAPH.md`) |
 | `trait_editor` | in-tree | `pulsar.trait_editor`: the trait definition editor (`.trait.json`, `.agents/TRAITS.md`) |
+| `platform_android` | in-tree | `pulsar.platform_android`, `editor_only`: Android as a target. Its `api` crate (`platform_android_api`) has the SDK, NDK, JDK and `cargo-apk` checks, the NDK build settings, the `android_main` entry point, APK packaging, the `project.android` settings, `adb` devices and installing |
+| `platform_quest` | in-tree | `pulsar.platform_quest`, `editor_only`: Meta Quest headsets, on `platform_android_api` |
+| `platform_macos` | in-tree | `pulsar.platform_macos`, `editor_only`: macOS as a target, with the `project.macos` signing and notarisation settings; its `api` crate (`platform_macos_api`) has the Mac and Xcode checks and makes and signs `.app` bundles |
+| `platform_ios` | in-tree | `pulsar.platform_ios`, `editor_only`: iPhones, iPads and simulators, packaging and installing an `.app`, the `project.ios` signing settings, on `platform_macos_api` |
+| `platform_windows` | in-tree | `pulsar.platform_windows`, `editor_only`: Visual Studio C++ tools, Windows SDK and MinGW checks; a package carrying the C++ runtime, the `project.windows` console and signing settings |
+| `platform_linux` | in-tree | `pulsar.platform_linux`, `editor_only`: compiler and linker checks, the link flags a game needs |
+| `platform_web` | in-tree | `pulsar.platform_web`, `editor_only`: the web (WebAssembly) target; reports that web games cannot be built yet |
+| `publisher_steam` | [Plugin_Steam](https://github.com/Far-Beyond-Pulsar/Plugin_Steam) | `pulsar.publisher_steam`, `editor_only`: publishes packaged builds to Steam through SteamCMD, with the app, depot and branch settings in Project Settings > Plugins > Steam |
 | `typescript` | in-tree | `pulsar.typescript`: TypeScript as a scripting language (`class.ts` compiles to script modules) and its language server. One `Language`: the compiler, typescript-language-server's spec (`locate.rs`: setting, project `node_modules`, `PATH`, then the approved managed install; launched through Node's entry point, not the `.cmd` shim; `install.rs`: pinned versions and digests, offered in the footer, never silent; `server.rs`: roots, tsconfig and `Pulsar/types/pulsar.d.ts` written before start, readiness on `Initializing JS/TS language features`), the live compiler check (`ScriptLanguage::check_source`, source `Pulsar`) and the plugin setting `compiler_diagnostics`. `typescript/compiler` is the package `pulsar_script_ts` (TypeScript subset compiled to script modules: oxc parser, type checking against the native registry, lowering through `pulsar_script_vm::module_builder`, golden-tested byte for byte, `.d.ts` generation, field identity; moved from `crates/core`, D12) |
 | `rust` | in-tree (becomes `Plugin_Rust`) | `pulsar.rust`, root crate `rust_plugin`, enabled by default, `editor_only`: the Rust `Language` (`.rs`, `Cargo.toml`/`rust-project.json`) and rust-analyzer's `LanguageServerSpec` (discovery and install, initialization options, `serverStatus` readiness, progress wording, quick fixes, the Go to Parent Module / Open Cargo.toml / Expand Macro / Reload Workspace commands); its server group's settings moved here from `engine.pulsar_lsp` (`SettingsMove`). Not a script language: no compiler, no class markers |
 

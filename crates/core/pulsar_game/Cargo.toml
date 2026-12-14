@@ -74,6 +74,14 @@ engine_backend  = { path = "../engine_backend", default-features = false, featur
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# winit's Android backend (`android-activity`) builds only with an activity
+# glue chosen. NativeActivity is part of Android itself; GameActivity would
+# need its Java library packaged with every game.
+winit = { workspace = true, features = ["android-native-activity"] }
+# The game's log, written to Android's (`src/android.rs`).
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
 [lints]
 workspace = true
 
@@ -96,6 +104,8 @@ tempfile = { workspace = true }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }
+# The generated-project check builds the entry package a platform makes.
+pulsar_platforms = { workspace = true }
 # The end-to-end generated-project check and the export drift probe
 # (src/export_probe.rs) export classes through the real generator.
 pulsar_script_codegen = { workspace = true }

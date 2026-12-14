@@ -189,12 +189,20 @@ fn a_batch_resolves_like_one_lookup_per_id() {
         ])
         .unwrap();
     let path = |name: &str| temp.path().join(name);
-    index.record_typed_asset_id("texture", "t1", &path("a.tex")).unwrap();
+    index
+        .record_typed_asset_id("texture", "t1", &path("a.tex"))
+        .unwrap();
     // Claimed twice: ambiguous, so absent (as a single lookup answers None).
-    index.record_typed_asset_id("texture", "t2", &path("b.tex")).unwrap();
-    index.record_typed_asset_id("texture", "t2", &path("c.tex")).unwrap();
+    index
+        .record_typed_asset_id("texture", "t2", &path("b.tex"))
+        .unwrap();
+    index
+        .record_typed_asset_id("texture", "t2", &path("c.tex"))
+        .unwrap();
     // Another kind.
-    index.record_typed_asset_id("mesh", "m1", &path("m.mesh")).unwrap();
+    index
+        .record_typed_asset_id("mesh", "m1", &path("m.mesh"))
+        .unwrap();
 
     let found = index
         .paths_for_asset_ids_kind("texture", ["t1", "t2", "m1", "missing", "t1"])
@@ -320,4 +328,33 @@ fn refreshing_a_directory_preserves_ids_and_removes_deleted_descendants() {
     std::fs::remove_file(&existing).unwrap();
     index.refresh_path(&assets).unwrap();
     assert!(index.paths_for_asset_id("widget-id").unwrap().is_empty());
+}
+
+#[test]
+fn refreshing_an_unchanged_directory_writes_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let assets = root.join("Assets");
+    std::fs::create_dir_all(assets.join("nested")).unwrap();
+    for name in ["a.widget", "nested/b.widget"] {
+        std::fs::write(assets.join(name), "{}").unwrap();
+    }
+    let index = ProjectFileIndex::open(root).unwrap();
+    index.refresh_path(&assets).unwrap();
+    let rows_written = || -> i64 {
+        index
+            .connection
+            .lock()
+            .query_row("SELECT total_changes()", [], |row| row.get(0))
+            .unwrap()
+    };
+
+    let before = rows_written();
+    index.refresh_path(&assets).unwrap();
+    index.refresh_path(&assets.join("a.widget")).unwrap();
+    assert_eq!(rows_written(), before);
+
+    std::fs::write(assets.join("a.widget"), "{ }").unwrap();
+    index.refresh_path(&assets).unwrap();
+    assert_eq!(rows_written(), before + 1, "only the changed file's row");
 }

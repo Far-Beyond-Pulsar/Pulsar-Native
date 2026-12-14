@@ -260,14 +260,15 @@ static OWN_STAMPS: std::sync::LazyLock<parking_lot::Mutex<HashMap<PathBuf, FileS
 #[derive(Clone, PartialEq, Eq)]
 struct FileStamp {
     len: u64,
-    modified: Option<std::time::SystemTime>,
+    /// Nanoseconds since the Unix epoch.
+    modified: Option<u128>,
 }
 
 fn stamp_of(path: &std::path::Path) -> Option<FileStamp> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = engine_fs::virtual_fs::metadata(path).ok()?;
     Some(FileStamp {
-        len: meta.len(),
-        modified: meta.modified().ok(),
+        len: meta.size,
+        modified: meta.modified_ns,
     })
 }
 

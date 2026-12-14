@@ -3,17 +3,21 @@
 //! viewport.
 
 pub mod advanced;
+pub mod ai;
 pub mod appearance;
 pub mod build_notifications;
 pub mod code_editor;
+pub mod editor_background;
 pub mod debugger;
 pub mod file_manager;
 pub mod mcp;
+pub mod memory_explorer;
 pub mod navigation;
 pub mod radial_menu;
 pub mod renderer;
 pub mod source_control;
 pub mod viewport;
+pub mod vr;
 
 use pulsar_config::ConfigManager;
 
@@ -21,16 +25,20 @@ use pulsar_config::ConfigManager;
 pub const NS: &str = "editor";
 
 pub fn register_all(cfg: &'static ConfigManager) {
+    ai::register(cfg);
     source_control::register(cfg);
     appearance::register(cfg);
     build_notifications::register(cfg);
     code_editor::register(cfg);
+    editor_background::register_blueprints(cfg);
     file_manager::register(cfg);
     navigation::register(cfg);
     renderer::register(cfg);
     viewport::register(cfg);
+    vr::register(cfg);
     advanced::register(cfg);
     radial_menu::register(cfg);
     debugger::register(cfg);
     mcp::register(cfg);
+    memory_explorer::register(cfg);
 }

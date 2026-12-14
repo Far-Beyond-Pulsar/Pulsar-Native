@@ -18,8 +18,10 @@ rustflags = ["-C", "link-arg=-Wl,-rpath,@loader_path", "-C", "link-arg=-Wl,-rpat
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition"]
 
+# The shared libraries add a version script of their own to rustc's, which GNU ld refuses
+# ("anonymous version tag cannot be combined"). x86_64 already links with lld; arm64 names it.
 [target.aarch64-unknown-linux-gnu]
-rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition"]
+rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition", "-C", "link-arg=-fuse-ld=lld"]
 
 [target.armv7-unknown-linux-gnueabihf]
 rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition"]

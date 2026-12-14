@@ -13,15 +13,13 @@ impl AgentChatPanel {
     pub(super) fn render_top_bar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .w_full()
-            .px_3()
-            .py(px(6.0))
+            .debug_selector(|| "agent-chat-toolbar".into())
+            .px_4()
+            .py(px(11.5))
             .border_b_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().tab_bar)
             .child(self.render_header(cx))
-            .when_some(self.render_config_overlay(cx), |el, overlay| {
-                el.child(overlay)
-            })
     }
 
     /// Virtualised message list with scrollbar, viewport measurement and the
@@ -32,7 +30,37 @@ impl AgentChatPanel {
         display_count: usize,
         render_now_ms: u64,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        if !self.show_system_prompt
+            && !self.display_items.iter().any(|item| {
+                matches!(
+                    item,
+                    DisplayItem::UserMessage { .. } | DisplayItem::AssistantMessage { .. }
+                )
+            })
+        {
+            return v_flex()
+                .flex_1()
+                .w_full()
+                .justify_center()
+                .items_center()
+                .gap_2()
+                .p_6()
+                .child(Icon::new(IconName::Bot).size(px(28.)))
+                .child(
+                    div()
+                        .text_size(px(22.))
+                        .font_semibold()
+                        .child("Start a conversation"),
+                )
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .text_center()
+                        .child("Try a prompt, compare a model, or fork a conversation."),
+                )
+                .into_any_element();
+        }
         div()
             .id("agent-chat-scroll-area")
             .relative()
@@ -106,6 +134,7 @@ impl AgentChatPanel {
                     ),
                 )
             })
+            .into_any_element()
     }
 
     /// Render one row of the virtual list; `ix == display_count` is the trailing spacer.
@@ -118,16 +147,19 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if ix == display_count {
-            return div().h(px(120.0)).into_any_element();
+            return div().h(px(24.0)).into_any_element();
         }
 
         let Some(item) = self.display_items.get(ix) else {
             return div().h(px(52.0)).into_any_element();
         };
+        if self.hide_display_item(item) {
+            return div().h(px(0.)).into_any_element();
+        }
 
         let panel = cx.entity().clone();
 
-        match item {
+        let row = match item {
             DisplayItem::ToolCallGroup {
                 calls,
                 is_expanded,
@@ -233,98 +265,145 @@ impl AgentChatPanel {
                     cx,
                 )
             }
-        }
+        };
+        let is_message = matches!(
+            item,
+            DisplayItem::UserMessage { .. } | DisplayItem::AssistantMessage { .. }
+        );
+        div()
+            .w_full()
+            .px(px(if self.panel_width < px(492.) {
+                12.
+            } else {
+                24.
+            }))
+            .when(ix == self.first_visible_item(), |el| el.pt(px(30.)))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(692.))
+                    .mx_auto()
+                    .when(!is_message, |el| el.pl(px(42.)))
+                    .child(row),
+            )
+            .into_any_element()
     }
 
     /// Prompt text input with send/stop buttons and the queued-subagent indicator.
-    pub(super) fn render_input_area(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let queued_subagent_count = self.pending_subagent_events.len();
-
+    pub(super) fn render_input_area(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let queued = self.pending_subagent_events.len();
+        let compact = self.panel_width < px(492.);
+        let in_flight = self.is_request_in_flight;
+        let model_status = self.saved_chat_model_status();
+        let focused = self
+            .prompt_input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let empty = self
+            .prompt_input
+            .read(cx)
+            .text()
+            .to_string()
+            .trim()
+            .is_empty();
         v_flex()
             .w_full()
-            .px_3()
-            .py_2()
+            .flex_none()
+            .items_center()
+            .px(px(if compact { 12. } else { 24. }))
+            .pt(px(12.))
+            .pb(px(14.))
+            .bg(theme.background)
             .border_t_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            // Input row: text input + send/stop
+            .border_color(theme.border)
             .child(
-                h_flex()
+                v_flex()
                     .w_full()
-                    .min_w_0()
-                    .gap_2()
-                    .items_end()
-                    .child(TextInput::new(&self.prompt_input).flex_1().min_w_0())
-                    .when(self.is_request_in_flight, |this| {
-                        this.child(
-                            h_flex()
-                                .gap_1()
-                                .items_center()
-                                .child(Spinner::new().with_size(Size::Small))
-                                .child(
-                                    Button::new("agent-chat-stop")
-                                        .icon(IconName::Square)
-                                        .xsmall()
-                                        .ghost()
-                                        .tooltip("Stop generation")
-                                        .on_click(cx.listener(|this, _, _, _cx| {
-                                            if let Some(tx) = this.cancel_tx.take() {
-                                                let _ = tx.try_send(());
-                                            }
-                                        })),
-                                ),
-                        )
-                    })
+                    .max_w(px(692.))
+                    .gap(px(7.))
                     .child(
-                        Button::new("agent-chat-send")
-                            .icon(IconName::Send)
-                            .label("Send")
-                            .primary()
-                            .tooltip("Send message (Enter)")
-                            .disabled(
-                                self.is_request_in_flight
-                                    || self
-                                        .prompt_input
-                                        .read(cx)
-                                        .text()
-                                        .to_string()
-                                        .trim()
-                                        .is_empty(),
+                        v_flex()
+                            .id("agent-chat-composer")
+                            .debug_selector(|| "agent-chat-composer".into())
+                            .w_full()
+                            .rounded(theme.radius_lg)
+                            .border_1()
+                            .border_color(if focused { theme.ring } else { theme.input })
+                            .child(
+                                TextInput::new(&self.prompt_input)
+                                    .w_full()
+                                    .min_h(px(61.))
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .focus_bordered(false),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.send_prompt(window, cx);
-                            })),
-                    ),
-            )
-            // Subagent indicator: passive dot + count, only when active
-            .when(
-                queued_subagent_count > 0 || self.is_processing_subagent_event,
-                |el| {
-                    el.child(
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .px_2()
+                                    .pb_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Shift+Enter for a new line"),
+                                    )
+                                    .when(in_flight, |el| {
+                                        el.child(
+                                            Button::new("agent-chat-stop")
+                                                .label("Stop")
+                                                .tooltip("Stop generation")
+                                                .on_click(cx.listener(|this, _, _, _cx| {
+                                                    if let Some(tx) = this.cancel_tx.take() {
+                                                        let _ = tx.try_send(());
+                                                    }
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("agent-chat-send")
+                                            .primary()
+                                            .icon(IconName::Send)
+                                            .label("Send")
+                                            .disabled(in_flight || empty || model_status.is_some())
+                                            .tooltip("Send message (Enter)")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.send_prompt(window, cx)
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
                         h_flex()
                             .w_full()
-                            .gap_1()
-                            .items_center()
-                            .pt(px(2.0))
-                            .child(div().size(px(5.0)).rounded_full().bg(
-                                if self.is_processing_subagent_event {
-                                    cx.theme().info
+                            .gap_2()
+                            .justify_between()
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                if queued > 0 {
+                                    format!("{queued} subagents queued")
+                                } else if in_flight {
+                                    "Generating…".into()
                                 } else {
-                                    cx.theme().warning
+                                    model_status.unwrap_or("Ready").into()
                                 },
                             ))
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground.opacity(0.7))
-                                    .child(format!(
-                                        "{} subagent{} queued",
-                                        queued_subagent_count,
-                                        if queued_subagent_count == 1 { "" } else { "s" },
-                                    )),
+                                Button::new("agent-chat-export")
+                                    .small()
+                                    .label("Export thread")
+                                    .on_click(
+                                        cx.listener(|this, _, _, _| this.export_current_chat()),
+                                    ),
                             ),
-                    )
-                },
+                    ),
             )
     }
 }

@@ -40,6 +40,11 @@ pub(crate) fn build_gpui_application() -> (gpui::Application, wgpu::Backends) {
         // Ray queries are the engine's to ask for, in the device factory below.
         hardware_ray_queries: false,
         preferred_backends: wgpu::Backends::empty(),
+        // A headset needs the GPU made through OpenXR, which happens only
+        // while a VR runtime is running; otherwise the device is made below.
+        gpu_factory: pulsar_vr_runtime::gpu_factory(
+            renderer_backends.contains(wgpu::Backends::VULKAN),
+        ),
         // The window's device is the engine's (`RenderRuntimes::offer_device`): request it with
         // Helio's features and limits on top of the window's own.
         device_factory: Some(std::sync::Arc::new(|adapter, descriptor| {
@@ -147,7 +152,7 @@ pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
 /// Apply the editor's appearance settings (theme and color-blind mode, font
 /// size, corner radius, scrollbars) to the global theme.
 fn apply_appearance_settings(cx: &mut gpui::App) {
-    ui_common::appearance::apply(cx);
+    ui_common::appearance::init(cx);
 }
 
 /// Open the project the process was launched for: the one from a `pulsar://`

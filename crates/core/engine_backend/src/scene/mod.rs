@@ -11,6 +11,7 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+pub mod level_view;
 pub mod runtime_level;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
@@ -53,8 +54,13 @@ pub use component_events::{
 // and Helio's scene join over the authored rows.
 pub mod helio_bridge;
 pub mod sublevel_display;
+// Textures loaded again because the size their groups ask for changed.
 #[cfg(feature = "render")]
 pub mod sublevels;
+pub mod texture_resize;
+// The host half of GPU texture-demand feedback (read back, decode, submit).
+#[cfg(feature = "render")]
+pub mod texture_demand_feedback;
 
 #[cfg(feature = "render")]
 pub use helio_bridge::{
@@ -86,6 +92,7 @@ pub use pulsar_scene_model::{
     ObjectType, Parent, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
     SpawnObject, StableId, Transform, Visibility,
 };
+pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
     EditorCamera, HydrationProgress, LevelExtras, LevelHydration, PreparedLevelFile, RuntimeLevel,
     RuntimeLevelError,
@@ -136,13 +143,30 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// upload by every render loop (the editor viewport's, and the game's
 /// windowed and embedded ones), and at the end of every game tick, which
 /// also covers headless runs. See [`frame_asset_budget`].
-pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
-    if !scene.read().world.asset_work_pending() {
-        return pulsar_scenedb::AssetPumpReport::default();
+pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+    let resized;
+    {
+        let scene = shared.read();
+        // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
+        // creates no asset work by itself: queue the textures already bound at the
+        // old bias for a staged upload at the new one, which makes work for the
+        // pump below. Free when nothing is stale.
+        if let Some(mirror) = scene.world.gpu_mirror() {
+            helio_component::texture_assets::reconcile_detail(mirror);
+        }
+        // A texture loaded at a size its groups no longer ask for is loaded
+        // again (`texture_resize`): that makes the asset work below.
+        resized = texture_resize::pending(shared);
+        if !resized && !scene.world.asset_work_pending() {
+            return pulsar_scenedb::AssetPumpReport::default();
+        }
     }
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
-    let mut scene = scene.write();
+    let mut scene = shared.write();
+    if resized {
+        texture_resize::reload(shared, &mut scene.world, budget.max_assets);
+    }
     let report = scene.world.pump_assets_within(budget);
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
@@ -156,20 +180,19 @@ pub fn pump_assets(scene: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
 /// block-compressed 4096 x 4096 texture is 21 MB: it takes a few frames, and
 /// the frame it would have stalled stays flat.
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
-    let setting = |key: &str, default: i64| match engine_state::settings::global_config().get(
-        engine_state::settings::NS_PROJECT,
-        "streaming",
-        key,
-    ) {
-        Ok(engine_state::settings::ConfigValue::Int(value)) => value.max(0),
-        _ => default,
-    };
+    // The cached policy, not the settings database: this runs every frame with
+    // asset work.
+    let policy = helio_component::texture_policy::current();
     let (kb, ms) = (
-        setting("texture_upload_budget_kb", 4096),
-        setting("texture_upload_budget_ms", 1),
+        policy.texture_upload_budget_kb,
+        policy.texture_upload_budget_ms,
     );
     pulsar_scenedb::gpu::UploadBudget {
-        bytes: if kb == 0 { usize::MAX } else { kb as usize * 1024 },
+        bytes: if kb == 0 {
+            usize::MAX
+        } else {
+            kb as usize * 1024
+        },
         time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
     }
 }
@@ -195,18 +218,8 @@ pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
 /// `streaming.asset_bind_budget_ms` (default 2) and
 /// `streaming.asset_bind_max_per_frame` (default 8); 0 lifts that limit.
 pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
-    let setting = |key: &str, default: i64| match engine_state::settings::global_config().get(
-        engine_state::settings::NS_PROJECT,
-        "streaming",
-        key,
-    ) {
-        Ok(engine_state::settings::ConfigValue::Int(value)) => value.max(0),
-        _ => default,
-    };
-    let (ms, max) = (
-        setting("asset_bind_budget_ms", 2),
-        setting("asset_bind_max_per_frame", 8),
-    );
+    let policy = helio_component::texture_policy::current();
+    let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
         time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
@@ -462,7 +475,10 @@ mod asset_pump_tests {
             rank(ahead_far),
             rank(behind_near)
         );
-        assert!(rank(behind_near) > 40.0 * 3.5, "straight behind is ranked at nearly 4x");
+        assert!(
+            rank(behind_near) > 40.0 * 3.5,
+            "straight behind is ranked at nearly 4x"
+        );
         // 40 m to the side is outside the cone (its half angle is 63 degrees,
         // the side is at 90): ranked between in view and behind.
         assert!(rank(beside) > 40.0 && rank(beside) < rank(behind_near));

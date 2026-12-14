@@ -60,7 +60,10 @@ impl Report {
 
     pub fn line(&self) -> String {
         // Maps of strings to numbers and a list of strings always serialize.
-        format!("{PREFIX}{}", serde_json::to_string(self).unwrap_or_default())
+        format!(
+            "{PREFIX}{}",
+            serde_json::to_string(self).unwrap_or_default()
+        )
     }
 
     pub fn parse(line: &str) -> Option<Self> {
@@ -187,33 +190,53 @@ pub fn check(before: &HashSet<usize>) -> Report {
                 .then(|| r.class_name.to_owned())
         },
     );
-    report.add("type_methods", before, live::<TypeMethodRegistration>(), |r| {
-        r.methods
-            .iter()
-            .any(|method| {
-                reflection::METHOD_REGISTRY
-                    .find(r.ty.type_id(), method.name())
-                    .is_none()
-            })
-            .then(|| r.ty.type_name().to_owned())
-    });
-    report.add("conversion", before, live::<ConversionRegistration>(), |r| {
-        reflection::CONVERSION_REGISTRY
-            .get(r.id)
-            .is_none()
-            .then(|| r.id.to_owned())
-    });
-    report.add("runtime_type", before, live::<RuntimeTypeRegistration>(), |r| {
-        let info = (r.type_info)();
-        (!reflection::RUNTIME_TYPE_REGISTRY.has_type_id(info.type_id))
-            .then(|| info.type_name.to_owned())
-    });
-    report.add("dyn_methods", before, live::<DynMethodRegistration>(), |r| {
-        (!reflection::DYN_METHOD_REGISTRY
-            .receiver_names()
-            .contains(&r.receiver_name))
-        .then(|| r.receiver_name.to_owned())
-    });
+    report.add(
+        "type_methods",
+        before,
+        live::<TypeMethodRegistration>(),
+        |r| {
+            r.methods
+                .iter()
+                .any(|method| {
+                    reflection::METHOD_REGISTRY
+                        .find(r.ty.type_id(), method.name())
+                        .is_none()
+                })
+                .then(|| r.ty.type_name().to_owned())
+        },
+    );
+    report.add(
+        "conversion",
+        before,
+        live::<ConversionRegistration>(),
+        |r| {
+            reflection::CONVERSION_REGISTRY
+                .get(r.id)
+                .is_none()
+                .then(|| r.id.to_owned())
+        },
+    );
+    report.add(
+        "runtime_type",
+        before,
+        live::<RuntimeTypeRegistration>(),
+        |r| {
+            let info = (r.type_info)();
+            (!reflection::RUNTIME_TYPE_REGISTRY.has_type_id(info.type_id))
+                .then(|| info.type_name.to_owned())
+        },
+    );
+    report.add(
+        "dyn_methods",
+        before,
+        live::<DynMethodRegistration>(),
+        |r| {
+            (!reflection::DYN_METHOD_REGISTRY
+                .receiver_names()
+                .contains(&r.receiver_name))
+            .then(|| r.receiver_name.to_owned())
+        },
+    );
     report.add(
         "type_renderer",
         before,
@@ -262,13 +285,19 @@ pub fn check(before: &HashSet<usize>) -> Report {
                 .then(|| format!("{}.{}", r.class_name, r.property))
         },
     );
-    report.add("world_methods", before, live::<WorldMethodRegistration>(), |r| {
-        let known = scenedb::component_methods::component_methods_of_type(r.component.type_id());
-        r.methods
-            .iter()
-            .any(|method| !known.iter().any(|k| k.name() == method.info.name))
-            .then(|| r.component.type_name().to_owned())
-    });
+    report.add(
+        "world_methods",
+        before,
+        live::<WorldMethodRegistration>(),
+        |r| {
+            let known =
+                scenedb::component_methods::component_methods_of_type(r.component.type_id());
+            r.methods
+                .iter()
+                .any(|method| !known.iter().any(|k| k.name() == method.info.name))
+                .then(|| r.component.type_name().to_owned())
+        },
+    );
     report
 }
 

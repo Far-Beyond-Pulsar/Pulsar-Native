@@ -475,6 +475,20 @@ impl FsProvider for LocalFsProvider {
         Ok(())
     }
 
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        self.check_read_allowed(from)?;
+        self.check_write_allowed(to)?;
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // Another volume, or a file system without hard links: a copy.
+        if std::fs::hard_link(from, to).is_err() {
+            std::fs::copy(from, to)?;
+        }
+        events::emit(to.to_path_buf(), FsChangeKind::Modified);
+        Ok(())
+    }
+
     fn copy(&self, from: &Path, to: &Path) -> Result<()> {
         self.check_read_allowed(from)?;
         self.check_write_allowed(to)?;
@@ -489,6 +503,10 @@ impl FsProvider for LocalFsProvider {
     fn open_read(&self, path: &Path) -> Result<Box<dyn super::ReadSeek>> {
         self.check_read_allowed(path)?;
         Ok(Box::new(std::fs::File::open(path)?))
+    }
+
+    fn open_read_streams(&self, _path: &Path) -> bool {
+        true
     }
 
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn Write + Send>>> {

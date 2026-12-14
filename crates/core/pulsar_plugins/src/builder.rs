@@ -29,9 +29,9 @@
 //! (the store is being filled).
 //!
 //! How others do it: Bevy's `Plugin::build(&mut App)` is this shape inside
-//! one binary; Unreal's `IModuleInterface::StartupModule` registers into
+//! one binary; another engine's `IModuleInterface::StartupModule` registers into
 //! global registries from each module, statically linked or loaded as a DLL.
-//! Ours is Bevy's single function per plugin with Unreal's descriptor
+//! Ours is Bevy's single function per plugin with another engine's descriptor
 //! deciding what links, and one store the static and dynamic halves share.
 
 use std::any::{Any, TypeId};

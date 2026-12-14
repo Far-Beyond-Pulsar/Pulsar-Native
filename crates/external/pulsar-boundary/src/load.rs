@@ -61,13 +61,17 @@ impl LoadNotice {
 }
 
 /// The library `name` beside the executable, or one folder up (a test
-/// executable sits in `deps/`).
+/// executable sits in `deps/`). On Android the process's executable is the
+/// system's and an app's libraries are found by name alone.
 fn library_path(name: &str) -> PathBuf {
     let file = format!(
         "{}{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
+    if cfg!(target_os = "android") {
+        return PathBuf::from(file);
+    }
     let executable = std::env::current_exe().unwrap_or_default();
     let folder = executable.parent().map(PathBuf::from).unwrap_or_default();
     let beside = folder.join(&file);
@@ -108,8 +112,8 @@ pub unsafe fn load_library<T: 'static>(
     // Never unloaded: the table and its functions are used until exit.
     let library: &'static libloading::Library = Box::leak(Box::new(library));
     // SAFETY: the caller's contract.
-    let entry = unsafe { library.get::<fn() -> &'static T>(entry.as_bytes()) }
-        .unwrap_or_else(|e| fail(e));
+    let entry =
+        unsafe { library.get::<fn() -> &'static T>(entry.as_bytes()) }.unwrap_or_else(|e| fail(e));
     let table = entry();
     let took = started.elapsed();
     (table, LoadedLibrary { name, path, took })

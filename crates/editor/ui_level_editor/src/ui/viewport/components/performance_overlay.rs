@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use ui::{
     button::{Button, ButtonVariants as _},
     chart::AreaChart,
@@ -220,6 +220,8 @@ struct RenderingStats {
     stats: SharedStats,
     cursor: Cursor,
     shown: [String; 5],
+    /// GPU pass stepping is on (badged on the card).
+    pass_stepping: bool,
     _tick: Task<()>,
 }
 
@@ -229,6 +231,7 @@ impl RenderingStats {
             stats,
             cursor: Cursor::default(),
             shown: Default::default(),
+            pass_stepping: false,
             _tick: Task::ready(()),
         };
         this.sample();
@@ -241,7 +244,7 @@ impl RenderingStats {
     }
 
     fn sample(&mut self) -> bool {
-        let text = {
+        let (text, pass_stepping) = {
             let stats = self.stats.lock();
             // A source that reports nothing shows as unknown, never as 0.
             let mut value = |metric: Metric, format: fn(f64) -> String| {
@@ -252,16 +255,18 @@ impl RenderingStats {
                     "—".to_owned()
                 }
             };
-            [
+            let text = [
                 value(Metric::DrawCalls, |v| format!("{v:.0}")),
                 value(Metric::Vertices, compact_count),
                 value(Metric::RenderCpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMemoryMb, |v| format!("{v:.0}MB")),
-            ]
+            ];
+            (text, stats.pass_stepping)
         };
-        let changed = text != self.shown;
+        let changed = text != self.shown || pass_stepping != self.pass_stepping;
         self.shown = text;
+        self.pass_stepping = pass_stepping;
         changed
     }
 }
@@ -270,7 +275,22 @@ impl Render for RenderingStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         card(theme)
-            .child(card_title("Rendering", theme))
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .child(card_title("Rendering", theme))
+                    // Every pass waits for the GPU (Project Settings >
+                    // Rendering): the times below measure that, not the scene.
+                    .when(self.pass_stepping, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.warning)
+                                .child("Pass stepping on"),
+                        )
+                    }),
+            )
             // What was drawn: totals over every pass (Helio's named stats).
             .child(stat_line(
                 "Draw Calls",

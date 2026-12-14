@@ -1,0 +1,12 @@
+[package]
+name = "pulsar_vr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "VR as the engine knows it, apart from any GPU, UI or headset: panels in space, what each hand points at, and moving panels between hands and the world"
+
+[dependencies]
+glam = { workspace = true }
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@
 //! page on the right (a measured `list`, so rows of any height never overlap
 //! and a section jump lands exactly on its heading).
 
+mod background;
 mod content;
 mod fields;
 mod game;
@@ -33,6 +34,7 @@ pub use save_bar::render_save_bar;
 const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
+    pub(crate) ai_connections: Option<gpui::AnyView>,
     pub(crate) kind: WindowKind,
     pub(crate) project_path: Option<PathBuf>,
     pub(crate) focus_handle: FocusHandle,
@@ -40,6 +42,7 @@ pub struct SettingsScreen {
     pub(crate) search: Entity<InputState>,
     /// The search text, lowercased.
     pub(crate) query: String,
+    clear_search_on_render: bool,
 
     /// Every page, as registered.
     pub(crate) all_pages: Vec<Page>,
@@ -94,6 +97,11 @@ impl SettingsScreen {
             // The enabled plugins' editor settings, also where no project has
             // been opened.
             engine_state::settings::GlobalSettings::new().sync_plugin_settings();
+            use ui_common::code_background::{entity_for, Target};
+            for target in [Target::Code, Target::Blueprint] {
+                let background = entity_for(target, cx);
+                cx.observe(&background, |_, _, cx| cx.notify()).detach();
+            }
         }
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let search_subscription = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
@@ -123,6 +131,7 @@ impl SettingsScreen {
             .filter(|_| kind == WindowKind::Project)
             .map(crate::utils::game::GameSettings::load);
         let mut this = Self {
+            ai_connections: None,
             kind,
             project_path,
             game,
@@ -130,6 +139,7 @@ impl SettingsScreen {
             focus_handle: cx.focus_handle(),
             search,
             query: String::new(),
+            clear_search_on_render: false,
             all_pages: Vec::new(),
             pages: Vec::new(),
             plugin_generation: pulsar_plugins::generation(),
@@ -168,6 +178,12 @@ impl SettingsScreen {
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
     pub fn show_page(&mut self, title: &str, cx: &mut Context<Self>) {
+        if !self.pages.iter().any(|page| page.title.eq_ignore_ascii_case(title))
+            && !self.query.is_empty()
+        {
+            self.clear_search_on_render = true;
+            crate::handlers::set_query(self, String::new());
+        }
         crate::handlers::select_page_titled(self, title);
         cx.notify();
     }
@@ -190,6 +206,9 @@ impl Focusable for SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.clear_search_on_render) {
+            self.search.update(cx, |input,cx| input.set_value_silent("",window,cx));
+        }
         // A plugin enabled or disabled since: its pages come and go.
         if pulsar_plugins::generation() != self.plugin_generation {
             crate::handlers::rebuild(self);

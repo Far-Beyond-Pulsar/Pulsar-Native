@@ -19,8 +19,11 @@ ui.workspace = true
 
 # UI crates (all of them!)
 ui_common.workspace = true
+graphy-gpui = { path = "../../third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
+# The content drawer is a VR panel.
+ui_vr = { workspace = true }
 ui_multiplayer.workspace = true
 ui_problems.workspace = true
 # The actions of findings in the Problems panel.
@@ -31,6 +34,8 @@ pulsar_scenedb.workspace = true
 ui_type_debugger.workspace = true
 ui_file_manager.workspace = true
 ui_plugin_manager.workspace = true
+# The Tasks pane embedded in the unified sidebar's activity bar.
+ui_log_viewer.workspace = true
 ui_settings.workspace = true
 ui_about.workspace = true
 ui_documentation.workspace = true
@@ -67,6 +72,7 @@ smol = { workspace = true }
 futures = { workspace = true }
 rust-i18n.workspace = true
 serde_json = { workspace = true }
+pulsar_secrets = { path = "../../core/pulsar_secrets" }
 image.workspace = true
 sha2.workspace = true
 anyhow.workspace = true

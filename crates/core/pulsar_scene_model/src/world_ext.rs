@@ -1,9 +1,10 @@
 //! Scene operations expressed directly on `pulsar_scenedb::World`.
 //!
-//! Nothing here owns state. Identity lookup, hierarchy and selection are all
+//! Nothing here owns scene data. Identity lookup, hierarchy and selection are all
 //! derived from the components in [`crate::components`], so there is no second
 //! source of truth to keep in step with the world (and nothing to rebuild when a
-//! world is swapped, undone or reloaded).
+//! world is swapped, undone or reloaded). Id lookup goes through an index that
+//! follows the world's own change journal (`id_index`).
 
 use pulsar_scenedb::{Entity, World};
 
@@ -11,6 +12,13 @@ use crate::components::{
     Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, Visibility,
 };
 use crate::ObjectType;
+
+impl crate::id_index::Identifies for StableId {
+    type Id = String;
+    fn id(&self) -> &String {
+        &self.0
+    }
+}
 
 /// Monotonic source for [`SiblingIndex`] values and generated ids. Process
 /// wide on purpose (shared by every linked copy, through
@@ -143,9 +151,7 @@ pub trait SceneWorldExt {
 
 impl SceneWorldExt for World {
     fn entity_for(&self, stable_id: &str) -> Option<Entity> {
-        self.query::<&StableId>()
-            .find(|(_, id)| id.0 == stable_id)
-            .map(|(entity, _)| entity)
+        crate::id_index::find::<StableId, str>(self, stable_id)
     }
 
     fn stable_id_of(&self, entity: Entity) -> Option<&str> {

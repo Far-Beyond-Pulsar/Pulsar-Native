@@ -10,10 +10,15 @@ gpui-ce.workspace = true
 engine_fs = { workspace = true }
 ui = { workspace = true }
 ui_common = { workspace = true }
+# A publisher's "configure" opens its settings page, and is checked again when that changes.
+ui_settings = { workspace = true }
+pulsar_settings = { workspace = true }
 window_manager = { workspace = true }
 engine_state = { workspace = true }
 engine_backend = { workspace = true }
 editor_task_queue = { workspace = true }
+# The target platforms: their requirements, build settings and devices.
+pulsar_platforms = { workspace = true }
 # What a failed build or a crashed game tells the Problems panel.
 pulsar_findings = { workspace = true }
 # The build tools (`build_start`, `build_status`, ...) it registers, and the UI-thread bridge they use.

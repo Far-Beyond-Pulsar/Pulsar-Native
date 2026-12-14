@@ -3,7 +3,7 @@ edition = "2021"
 name = "pulsar_engine"
 description = "A modern high-performance game engine written in Rust"
 publish = false
-version = "0.2.42"
+version = "0.3.3"
 #
 [[bin]]
 name = "pulsar_engine"
@@ -26,6 +26,7 @@ pulsar_dialog_embed = { workspace = true }
 
 # Engine crates
 engine_backend.workspace = true
+pulsar_vr_runtime.workspace = true
 engine_state.workspace = true
 engine_fs = { workspace = true }
 pulsar_auth.workspace = true

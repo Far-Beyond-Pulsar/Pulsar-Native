@@ -10,7 +10,7 @@
 //! object joins and before the row joins, and calls it once a frame. The
 //! engine names no kind.
 //!
-//! How others do it: Unreal's `FSceneViewExtension`s and per-scene
+//! How others do it: another engine's `FSceneViewExtension`s and per-scene
 //! subsystems (its geometry streaming manager is renderer state the engine
 //! module owns); Bevy's render-world resources that plugins insert and
 //! update in the extract and prepare stages. Ours is Bevy's line through a
@@ -42,6 +42,9 @@ pub trait RenderHostPart: Any + Send {
     ) -> Vec<Box<dyn SceneDerivation>> {
         Vec::new()
     }
+
+    /// The renderer swapped in a pipeline it built (once per pipeline).
+    fn pipeline_installed(&mut self) {}
 
     /// Once a frame, before the frame reads the scene.
     fn prepare_frame(&mut self, _scene: &SharedScene) {}

@@ -1,0 +1,20 @@
+# The `pulsar.sprite_editor` plugin's descriptor. A project enables or
+# disables it in its Pulsar.toml (`[plugins]`); disabled, the `.sprite` file
+# type, its editor and the animator class are absent (see
+# crates/core/pulsar_plugins). Its root crate carries this file
+# (`pulsar_plugins::installed!`).
+id = "pulsar.sprite_editor"
+name = "Sprite Editor"
+description = "The .sprite file type and a pixel and sprite editor (layers, frames, tags, slices, palettes, export), with a sprite animator component that plays a sprite's tags in a game"
+enabled_by_default = true
+provides = [
+  { id = "pulsar.sprite_editor.classes", kind = "class", members = ["SpriteAnimatorComponent"], version = 1 },
+]
+# The animator drives the sprites' `SpriteComponent` by class name when the
+# object has one: nothing is required of that plugin.
+requires = []
+
+# The plugin's root crate (the package in this directory): the one place it
+# registers everything it contributes. A game links it without its `editor`
+# feature (the animator only); the editor links it with.
+root = "sprite_editor_plugin"

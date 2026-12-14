@@ -13,15 +13,25 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 submodules=$(git config --file .gitmodules --get-regexp '\.path$' | awk '{print $2}')
+root=$(git rev-parse --show-toplevel)
 packages=()
-while IFS=$'\t' read -r name manifest; do
-  relative=${manifest#"$PWD"/}
+# No jq (#2296): only packages carry `manifest_path` in `cargo metadata`, and
+# each package's name is read from the `[package]` table of its manifest.
+# Windows paths come back JSON-escaped (`D:\\x\\Cargo.toml`): unescape them.
+while read -r manifest; do
+  relative=${manifest#"$root"/}
+  relative=${relative#"$PWD"/}
   owned=1
   for submodule in $submodules; do
     case "$relative" in "$submodule"/*) owned=0 ;; esac
   done
-  if [ "$owned" = 1 ]; then packages+=(-p "$name"); fi
-done < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | [.name, .manifest_path] | @tsv')
+  [ "$owned" = 1 ] || continue
+  name=$(awk '/^\[/ { in_package = ($0 ~ /^\[package\]/) }
+    in_package && /^name[ \t]*=/ { sub(/^name[ \t]*=[ \t]*/, ""); gsub(/["\047 \t\r]/, ""); print; exit }' "$relative")
+  if [ -n "$name" ]; then packages+=(-p "$name"); fi
+done < <(cargo metadata --no-deps --format-version 1 \
+  | grep -o '"manifest_path":"[^"]*"' \
+  | sed -e 's/^"manifest_path":"//' -e 's/"$//' -e 's/\\\\/\//g')
 
 echo "rustfmt: $(( ${#packages[@]} / 2 )) Pulsar-Native packages"
 if [ "${1:-}" = "--fix" ]; then

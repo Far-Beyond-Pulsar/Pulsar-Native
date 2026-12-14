@@ -43,7 +43,7 @@ two data-flow problems called out below.
 | `editor.source_control` | `auto_fetch_interval_minutes` | `5` | Same; schedules fetch interval |
 | `project.graphics` | `bloom_enabled` | `true` | `engine_backend/.../editor_postprocess.rs`; controls editor-camera bloom |
 | `project.graphics` | `bloom_intensity` | `1.0` | Same; scales bloom intensity |
-| `project.streaming` | `texture_stream_pool_mb` | `512` | Renderer and SceneDB bridge; sets residency budget |
+| `project.streaming` | `texture_stream_pool_mb` | `512` | Renderer and SceneDB bridge; sets residency budget (REMOVED 2026-12-01: bounded no texture, see `TEXTURE_STREAMING_PLAN.md`) |
 | `project.streaming` | `virtual_texturing_enabled` | `false` | Renderer construction; opts into texture streaming |
 | `project.streaming` | `virtual_texture_tile_size` | `128` | Renderer construction; sets virtual-texture tile size |
 

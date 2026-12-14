@@ -29,6 +29,8 @@ pub enum PlatformFamily {
     MacOs,
     Ios,
     Android,
+    Quest,
+    Web,
     Bsd,
     Unix,
     Other,
@@ -36,12 +38,14 @@ pub enum PlatformFamily {
 }
 
 impl PlatformFamily {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Windows,
         Self::Linux,
         Self::MacOs,
         Self::Ios,
         Self::Android,
+        Self::Quest,
+        Self::Web,
         Self::Bsd,
         Self::Unix,
         Self::Other,
@@ -55,6 +59,8 @@ impl PlatformFamily {
             Self::MacOs => "macOS",
             Self::Ios => "iOS",
             Self::Android => "Android",
+            Self::Quest => "Meta Quest",
+            Self::Web => "Web",
             Self::Bsd => "BSD",
             Self::Unix => "Solaris & illumos",
             Self::Other => "Other",
@@ -134,6 +140,8 @@ platforms! {
     AndroidArmv7 => (Some("armv7-linux-androideabi"), Android, "Android ARMv7"),
     AndroidI686 => (Some("i686-linux-android"), Android, "Android x86"),
     AndroidX86_64 => (Some("x86_64-linux-android"), Android, "Android x64"),
+    MetaQuest => (Some("aarch64-linux-android"), Quest, "Meta Quest"),
+    WebWasm32 => (Some("wasm32-unknown-unknown"), Web, "Web (WebAssembly)"),
     FreeBsdX86_64 => (Some("x86_64-unknown-freebsd"), Bsd, "FreeBSD x64"),
     FreeBsdI686 => (Some("i686-unknown-freebsd"), Bsd, "FreeBSD x86"),
     NetBsdX86_64 => (Some("x86_64-unknown-netbsd"), Bsd, "NetBSD x64"),
@@ -790,6 +798,8 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for &platform in TargetPlatform::ALL {
             match platform.triple() {
+                // A headset is an Android ARM64 device with checks of its own.
+                Some(_) if platform == TargetPlatform::MetaQuest => {}
                 Some(t) => assert!(seen.insert(t), "duplicate triple {t}"),
                 None => assert_eq!(platform.family(), PlatformFamily::Console),
             }

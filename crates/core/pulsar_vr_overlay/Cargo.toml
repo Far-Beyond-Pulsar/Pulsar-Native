@@ -1,0 +1,22 @@
+[package]
+name = "pulsar_vr_overlay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What VR draws in the scene (panels showing UI, pointer lines, cursors): the data anything publishes and the Helio pass that draws it"
+
+[dependencies]
+helio-core = { workspace = true }
+helio-frame-api = { workspace = true }
+helio-feature-api = { workspace = true }
+wgpu = { workspace = true }
+glam = { workspace = true }
+pulsar_vr = { workspace = true }
+bytemuck = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+naga = { version = "30.0.0", features = ["wgsl-in"] }
+pollster = "=0.4.0"
+
+[lints]
+workspace = true

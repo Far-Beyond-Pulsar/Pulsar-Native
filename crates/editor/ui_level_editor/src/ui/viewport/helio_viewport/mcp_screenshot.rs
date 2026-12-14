@@ -134,33 +134,33 @@ fn render_to_temp(
     }
 }
 
-// Allowed std::fs: the tool writes where the caller asked (an absolute path on
-// this machine, or a file under the project's `.pulsar/screenshots/`), from a
-// temp file in the OS temp dir; neither is a project asset the index tracks.
-#[allow(clippy::disallowed_methods)]
+// The tool writes where the caller asked (an absolute path on this machine, or
+// a file under the project's `.pulsar/screenshots/`), from a temp file in the
+// OS temp dir; neither is a project asset the index tracks, so the machine's
+// disk is used directly, through the local provider.
 fn write_destination(
     temp_path: &std::path::Path,
     request: &McpScreenshotRequest,
     tiles: u64,
     started: Instant,
 ) -> Result<McpScreenshotOutcome, String> {
+    use engine_fs::FsProvider as _;
+    let disk = engine_fs::LocalFsProvider::new();
     if let Some(parent) = request.destination.parent() {
-        std::fs::create_dir_all(parent)
+        disk.create_dir_all(parent)
             .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
     match request.format {
         ScreenshotFormat::Png => {
-            std::fs::copy(temp_path, &request.destination)
+            disk.copy(temp_path, &request.destination)
                 .map_err(|e| format!("could not write {}: {e}", request.destination.display()))?;
         }
         ScreenshotFormat::Jpeg(quality) => {
             let image = image::open(temp_path)
                 .map_err(|e| format!("could not read the rendered frame back to encode it: {e}"))?
                 .to_rgb8();
-            let file = std::fs::File::create(&request.destination)
-                .map_err(|e| format!("could not create {}: {e}", request.destination.display()))?;
-            let mut writer = std::io::BufWriter::new(file);
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, quality)
+            let mut encoded = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
                 .encode(
                     image.as_raw(),
                     image.width(),
@@ -168,12 +168,13 @@ fn write_destination(
                     image::ExtendedColorType::Rgb8,
                 )
                 .map_err(|e| format!("JPEG encoding failed: {e}"))?;
-            std::io::Write::flush(&mut writer)
+            disk.write_file(&request.destination, &encoded)
                 .map_err(|e| format!("could not write {}: {e}", request.destination.display()))?;
         }
     }
-    let bytes = std::fs::metadata(&request.destination)
-        .map(|m| m.len())
+    let bytes = disk
+        .metadata(&request.destination)
+        .map(|m| m.size)
         .map_err(|e| format!("could not stat {}: {e}", request.destination.display()))?;
     Ok(McpScreenshotOutcome {
         path: request.destination.clone(),

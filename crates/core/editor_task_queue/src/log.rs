@@ -80,7 +80,9 @@ impl TaskLog {
                 inner.lines.pop_front();
                 inner.first_seq += 1;
             }
-            inner.lines.push_back(part.trim_end_matches('\r').to_owned());
+            inner
+                .lines
+                .push_back(part.trim_end_matches('\r').to_owned());
             inner.next_seq += 1;
         }
         drop(inner);
@@ -281,7 +283,11 @@ mod multi_line_tests {
         let read = log.read_from(0);
         assert_eq!(
             read.lines,
-            ["head: script errors:", "  error [A] first", "  error [B] second"]
+            [
+                "head: script errors:",
+                "  error [A] first",
+                "  error [B] second"
+            ]
         );
         assert_eq!(read.next_cursor, 3);
     }

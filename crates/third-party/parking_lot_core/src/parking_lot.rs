@@ -429,7 +429,9 @@ fn grow_hashtable(num_threads: usize) {
     // Publish the new table. No races are possible at this point because
     // any other thread trying to grow the hash table is blocked on the bucket
     // locks in the old table.
-    shared().hashtable.store(Box::into_raw(new_table), Ordering::Release);
+    shared()
+        .hashtable
+        .store(Box::into_raw(new_table), Ordering::Release);
 
     // Unlock all buckets in the old table
     for bucket in &old_table.entries[..] {

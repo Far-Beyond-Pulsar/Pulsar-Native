@@ -147,3 +147,36 @@
 [submodule "plugins/vendor/ai"]
 	path = plugins/vendor/ai
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_AI
+[submodule "plugins/vendor/platform_android"]
+	path = plugins/vendor/platform_android
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Android
+[submodule "plugins/vendor/platform_ios"]
+	path = plugins/vendor/platform_ios
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_IOS
+[submodule "plugins/vendor/platform_linux"]
+	path = plugins/vendor/platform_linux
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Linux
+[submodule "plugins/vendor/platform_macos"]
+	path = plugins/vendor/platform_macos
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_MacOS
+[submodule "plugins/vendor/platform_quest"]
+	path = plugins/vendor/platform_quest
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Quest
+[submodule "plugins/vendor/platform_web"]
+	path = plugins/vendor/platform_web
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Web
+[submodule "plugins/vendor/platform_windows"]
+	path = plugins/vendor/platform_windows
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Windows
+[submodule "plugins/vendor/publisher_steam"]
+	path = plugins/vendor/publisher_steam
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Steam
+[submodule "plugins/vendor/physics2d"]
+	path = plugins/vendor/physics2d
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Physics2D
+[submodule "plugins/vendor/light2d"]
+	path = plugins/vendor/light2d
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Light2D
+[submodule "plugins/vendor/plant_species"]
+	path = plugins/vendor/plant_species
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_PlantSpecies

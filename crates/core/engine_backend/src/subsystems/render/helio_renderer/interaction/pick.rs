@@ -1,0 +1,361 @@
+//! The pick contract: what a kind says about the shape of its objects, and the
+//! one reader of it (`picking.rs`, placement, framing).
+//!
+//! A kind registers a [`PickRegistration`]: its object's pick shape (a box, a
+//! sphere, a capsule, or a shape it tests itself), optionally a ray test that
+//! refines the shape, and optionally its triangles. The readers here name no
+//! kind. The old [`ContentGeometryRegistration`] is read through an adapter
+//! for one release, so plugins outside this repository keep working.
+//! (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
+#![allow(
+    deprecated,
+    reason = "reads the old registration through the adapter, kept one release"
+)]
+use super::proxy::{EditError, InstanceEdit};
+use super::registrations::ContentGeometryRegistration;
+use glam::Vec3;
+use pulsar_scene_model::InstanceHandle;
+use pulsar_scenedb::{Entity, World};
+
+/// An object's pick shape of one kind, in the object's local space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PickShape {
+    /// An axis-aligned box.
+    Box { min: Vec3, max: Vec3 },
+    /// A sphere.
+    Sphere { center: Vec3, radius: f32 },
+    /// A capsule: the segment `a` to `b`, swollen by `radius`.
+    Capsule { a: Vec3, b: Vec3, radius: f32 },
+    /// A shape the kind tests itself ([`PickRegistration::hit`]); the box is only the broad phase.
+    Custom { min: Vec3, max: Vec3 },
+}
+
+impl PickShape {
+    /// The axis-aligned box around the shape (the broad phase).
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        match *self {
+            Self::Box { min, max } | Self::Custom { min, max } => (min, max),
+            Self::Sphere { center, radius } => {
+                (center - Vec3::splat(radius), center + Vec3::splat(radius))
+            }
+            Self::Capsule { a, b, radius } => (
+                a.min(b) - Vec3::splat(radius),
+                a.max(b) + Vec3::splat(radius),
+            ),
+        }
+    }
+
+    /// The nearest parameter at which the ray `origin + t * direction` meets the shape, for the
+    /// shapes core can test (`None` for [`Self::Custom`], and for a box, which is the broad phase's
+    /// answer: a kind with only a box is picked by its box).
+    pub fn ray(&self, origin: Vec3, direction: Vec3) -> Option<Option<f32>> {
+        match *self {
+            Self::Box { .. } | Self::Custom { .. } => None,
+            Self::Sphere { center, radius } => {
+                Some(ray_capsule(origin, direction, center, center, radius))
+            }
+            Self::Capsule { a, b, radius } => Some(ray_capsule(origin, direction, a, b, radius)),
+        }
+    }
+}
+
+/// A kind's pick contract: the shape of its objects and how a ray refines it.
+/// The kind's plugin root submits one (`p.add`); the readers name no kind.
+pub struct PickRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id of the registration within its plugin (`"meshes"`): what the plugin catalog lists it by.
+    pub name: &'static str,
+    /// `object`'s pick shape of this kind in its local space; `None` when it has none (or none loaded yet).
+    pub shape: fn(world: &World, object: Entity) -> Option<PickShape>,
+    /// A ray in `object`'s local space (the direction's length makes the hit parameter a world
+    /// distance) against its content of this kind: `None` when it has no content to test (the
+    /// shape is the answer), `Some(None)` for a miss, `Some(Some(t))` for the nearest hit.
+    /// Absent: the shape alone decides.
+    pub hit: Option<
+        fn(world: &World, object: Entity, origin: Vec3, direction: Vec3) -> Option<Option<f32>>,
+    >,
+    /// Every enabled triangle of this kind in `world`, in its object's local space, until `visit`
+    /// returns `false` (placement and origin code). Absent: none.
+    pub triangles: Option<fn(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool)>,
+    /// The object's sub-objects (a layer's plants): picked and described by the kind from its own
+    /// structure, as opaque handles, never as objects. Absent: the object is the pick.
+    pub sub_objects: Option<&'static SubObjectFns>,
+}
+
+/// One sub-object a ray hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickHit {
+    pub handle: InstanceHandle,
+    /// World distance along the (unit) ray.
+    pub distance: f32,
+}
+
+/// What a handle stands for, in its object's local space: enough for a gizmo, the inspector and a status line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceInfo {
+    pub position: [f64; 3],
+    /// Euler degrees, YXZ (as `Transform`).
+    pub rotation: [f32; 3],
+    pub scale: [f32; 3],
+    /// The box around it.
+    pub bounds: (Vec3, Vec3),
+    pub label: String,
+}
+
+/// How a kind answers for the sub-objects of one object. Function pointers: the editor never learns what a handle is.
+pub struct SubObjectFns {
+    /// What they are called, plural ("plants"), for counts in the UI.
+    pub noun: &'static str,
+    /// The sub-objects a ray in the object's local space hits, nearest first, at most `limit`, appended to `out`.
+    pub pick_ray: fn(
+        world: &World,
+        object: Entity,
+        origin: Vec3,
+        direction: Vec3,
+        limit: usize,
+        out: &mut Vec<PickHit>,
+    ),
+    /// The sub-object behind a handle.
+    pub resolve: fn(world: &World, object: Entity, handle: InstanceHandle) -> Option<InstanceInfo>,
+    /// How many sub-objects the object holds.
+    pub count: fn(world: &World, object: Entity) -> u64,
+    /// Applies an edit of sub-objects and returns the edit that undoes it. Absent: the kind does not edit them (yet).
+    pub apply: Option<
+        fn(
+            world: &mut World,
+            object: Entity,
+            edit: &InstanceEdit,
+        ) -> Result<InstanceEdit, EditError>,
+    >,
+}
+
+/// What an object's sub-objects are and how many there are, for a count row.
+pub struct SubObjectSummary {
+    pub noun: &'static str,
+    pub total: u64,
+}
+
+/// The sub-objects `object` holds, when a kind registered any.
+pub fn sub_object_summary(world: &World, object: Entity) -> Option<SubObjectSummary> {
+    pulsar_plugins::registered::<PickRegistration>().find_map(|registration| {
+        let fns = registration.sub_objects?;
+        let total = (fns.count)(world, object);
+        (total > 0).then_some(SubObjectSummary {
+            noun: fns.noun,
+            total,
+        })
+    })
+}
+
+/// The sub-object of `object` the local ray hits first (every kind with sub-objects answers).
+pub(super) fn nearest_sub_object(
+    world: &World,
+    object: Entity,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<PickHit> {
+    let mut hits = Vec::new();
+    for registration in pulsar_plugins::registered::<PickRegistration>() {
+        if let Some(fns) = registration.sub_objects {
+            (fns.pick_ray)(world, object, origin, direction, 1, &mut hits);
+        }
+    }
+    hits.into_iter()
+        .filter(|hit| hit.distance.is_finite() && hit.distance >= 0.0)
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+}
+
+/// What the handle stands for, from the kind that holds it.
+pub fn describe_sub_object(
+    world: &World,
+    object: Entity,
+    handle: InstanceHandle,
+) -> Option<InstanceInfo> {
+    pulsar_plugins::registered::<PickRegistration>()
+        .find_map(|registration| (registration.sub_objects?.resolve)(world, object, handle))
+}
+
+impl pulsar_plugins::Contribution for PickRegistration {
+    const CATEGORY: &'static str = "render.pick";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(PickRegistration);
+
+/// The union of every kind's local box around `object` (native shapes and legacy registrations).
+pub(super) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
+    let native = pulsar_plugins::registered::<PickRegistration>()
+        .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()));
+    #[allow(
+        deprecated,
+        reason = "the adapter for the old registration, kept one release"
+    )]
+    let legacy = pulsar_plugins::registered::<ContentGeometryRegistration>()
+        .filter_map(|registration| (registration.local_bounds)(world, object));
+    native.chain(legacy).fold(None, |union, (min, max)| {
+        Some(match union {
+            Some((lo, hi)) => (lo.min(min), hi.max(max)),
+            None => (min, max),
+        })
+    })
+}
+
+/// Every kind's answer for the local ray against `object`, one per kind that has content to test
+/// (`Some(None)` a miss, `Some(Some(t))` a hit); kinds with nothing to test are skipped.
+pub(super) fn local_hits(
+    world: &World,
+    object: Entity,
+    origin: Vec3,
+    direction: Vec3,
+    mut answer: impl FnMut(Option<f32>),
+) {
+    for registration in pulsar_plugins::registered::<PickRegistration>() {
+        let Some(shape) = (registration.shape)(world, object) else {
+            continue;
+        };
+        let refined = match registration.hit {
+            Some(hit) => hit(world, object, origin, direction),
+            None => shape.ray(origin, direction),
+        };
+        if let Some(result) = refined {
+            answer(result);
+        }
+    }
+    #[allow(
+        deprecated,
+        reason = "the adapter for the old registration, kept one release"
+    )]
+    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
+        if let Some(result) = (registration.hit)(world, object, origin, direction) {
+            answer(result);
+        }
+    }
+}
+
+/// Every content triangle in `world` (every kind's), in its object's local space, until `visit` returns `false`.
+pub fn content_triangles(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3]) -> bool) {
+    let going = std::cell::Cell::new(true);
+    let mut forward = |object: Entity, triangle: [Vec3; 3]| {
+        going.set(going.get() && visit(object, triangle));
+        going.get()
+    };
+    for registration in pulsar_plugins::registered::<PickRegistration>() {
+        if let Some(triangles) = registration.triangles {
+            triangles(world, &mut forward);
+        }
+        if !going.get() {
+            return;
+        }
+    }
+    #[allow(
+        deprecated,
+        reason = "the adapter for the old registration, kept one release"
+    )]
+    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
+        (registration.triangles)(world, &mut forward);
+        if !going.get() {
+            return;
+        }
+    }
+}
+
+/// The nearest parameter of the ray against the capsule `a`-`b` of `radius` (a sphere when `a == b`).
+fn ray_capsule(origin: Vec3, direction: Vec3, a: Vec3, b: Vec3, radius: f32) -> Option<f32> {
+    let axis = b - a;
+    let to_origin = origin - a;
+    let (axis_len2, axis_dot_dir, axis_dot_origin) =
+        (axis.dot(axis), axis.dot(direction), axis.dot(to_origin));
+    let (qa, qb, qc) = (
+        axis_len2 * direction.dot(direction) - axis_dot_dir * axis_dot_dir,
+        axis_len2 * direction.dot(to_origin) - axis_dot_origin * axis_dot_dir,
+        axis_len2 * to_origin.dot(to_origin)
+            - axis_dot_origin * axis_dot_origin
+            - radius * radius * axis_len2,
+    );
+    let mut best: Option<f32> = None;
+    let mut consider = |t: f32| {
+        if t >= 0.0 && t.is_finite() {
+            best = Some(best.map_or(t, |b| b.min(t)));
+        }
+    };
+    if axis_len2 > 1e-12 && qa.abs() > 1e-12 {
+        let discriminant = qb * qb - qa * qc;
+        if discriminant >= 0.0 {
+            let t = (-qb - discriminant.sqrt()) / qa;
+            let along = axis_dot_origin + t * axis_dot_dir;
+            if along >= 0.0 && along <= axis_len2 {
+                consider(t);
+            }
+        }
+    }
+    // The two end caps (spheres), which also cover a degenerate axis.
+    for end in [a, b] {
+        let oc = origin - end;
+        let (h, c) = (direction.dot(oc), oc.dot(oc) - radius * radius);
+        let d2 = direction.dot(direction);
+        let disc = h * h - d2 * c;
+        if d2 > 1e-12 && disc >= 0.0 {
+            let t = (-h - disc.sqrt()) / d2;
+            let t = if t < 0.0 { (-h + disc.sqrt()) / d2 } else { t };
+            consider(t);
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::math::ray_aabb;
+    use super::*;
+
+    #[test]
+    fn a_sphere_is_hit_at_its_near_surface_and_missed_beside_it() {
+        let shape = PickShape::Sphere {
+            center: Vec3::new(0.0, 0.0, -10.0),
+            radius: 2.0,
+        };
+        let hit = shape.ray(Vec3::ZERO, -Vec3::Z).unwrap().unwrap();
+        assert!((hit - 8.0).abs() < 1e-4, "{hit}");
+        assert_eq!(shape.ray(Vec3::new(3.0, 0.0, 0.0), -Vec3::Z), Some(None));
+    }
+
+    #[test]
+    fn a_capsule_is_hit_along_its_side_and_at_its_cap() {
+        let shape = PickShape::Capsule {
+            a: Vec3::new(0.0, -2.0, -10.0),
+            b: Vec3::new(0.0, 2.0, -10.0),
+            radius: 1.0,
+        };
+        let side = shape
+            .ray(Vec3::new(0.0, 1.0, 0.0), -Vec3::Z)
+            .unwrap()
+            .unwrap();
+        assert!((side - 9.0).abs() < 1e-4, "{side}");
+        let cap = shape
+            .ray(Vec3::new(0.0, 2.5, 0.0), -Vec3::Z)
+            .unwrap()
+            .unwrap();
+        assert!(cap > 9.0 && cap < 10.0, "{cap}");
+        assert_eq!(shape.ray(Vec3::new(0.0, 3.2, 0.0), -Vec3::Z), Some(None));
+    }
+
+    #[test]
+    fn a_box_and_a_custom_shape_leave_the_answer_to_the_broad_phase_or_the_kind() {
+        let (min, max) = (Vec3::splat(-1.0), Vec3::splat(1.0));
+        assert_eq!(PickShape::Box { min, max }.ray(Vec3::ZERO, Vec3::X), None);
+        assert_eq!(
+            PickShape::Custom { min, max }.ray(Vec3::ZERO, Vec3::X),
+            None
+        );
+        assert!(ray_aabb(Vec3::new(-3.0, 0.0, 0.0), Vec3::X, min, max).is_some());
+    }
+}

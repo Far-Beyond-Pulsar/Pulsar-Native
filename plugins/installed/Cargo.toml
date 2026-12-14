@@ -32,13 +32,24 @@ plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
 particles_plugin = { workspace = true }
+light2d_plugin = { workspace = true }
+physics2d_plugin = { workspace = true }
 physics_plugin = { workspace = true }
+platform_android_plugin = { workspace = true, optional = true }
+platform_ios_plugin = { workspace = true, optional = true }
+platform_linux_plugin = { workspace = true, optional = true }
+platform_macos_plugin = { workspace = true, optional = true }
+platform_quest_plugin = { workspace = true, optional = true }
+platform_web_plugin = { workspace = true, optional = true }
+platform_windows_plugin = { workspace = true, optional = true }
 portals_plugin = { workspace = true }
 post_plugin = { workspace = true }
+publisher_steam_plugin = { workspace = true, optional = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sky_plugin = { workspace = true }
 splines_plugin = { workspace = true }
+sprite_editor_plugin = { workspace = true }
 sprites_plugin = { workspace = true }
 editor_table_plugin = { workspace = true, optional = true }
 editor_terminal = { workspace = true, optional = true }
@@ -79,13 +90,24 @@ editor = [
     "meshes_plugin/editor",
     "dep:mocap_plugin",
     "particles_plugin/editor",
+    "light2d_plugin/editor",
+    "physics2d_plugin/editor",
     "physics_plugin/editor",
+    "dep:platform_android_plugin",
+    "dep:platform_ios_plugin",
+    "dep:platform_linux_plugin",
+    "dep:platform_macos_plugin",
+    "dep:platform_quest_plugin",
+    "dep:platform_web_plugin",
+    "dep:platform_windows_plugin",
     "portals_plugin/editor",
     "post_plugin/editor",
+    "dep:publisher_steam_plugin",
     "dep:render_bps_plugin",
     "dep:rust_plugin",
     "sky_plugin/editor",
     "splines_plugin/editor",
+    "sprite_editor_plugin/editor",
     "sprites_plugin/editor",
     "dep:editor_table_plugin",
     "dep:editor_terminal",
@@ -132,6 +154,12 @@ glam = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 image = { workspace = true }
+# The headset cost benchmark (tests/vr_stereo_bench.rs): eyes as the VR
+# session draws them, recorded and read back as the profiler does.
+helio-xr = { workspace = true }
+openxr = { version = "0.21", features = [] }
+profiling = { workspace = true }
+profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
 # The ray-traced tier's acceptance (tests/ray_tier_acceptance.rs): material
@@ -179,12 +207,16 @@ pulsar-config = { workspace = true }
 ui_common = { workspace = true }
 gpui-ce = { workspace = true, features = ["test-support"] }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 helio-frame-api = { workspace = true }
 helio-mesh-api = { workspace = true }
 helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 helio-pass-water-sim = { workspace = true }
+# The traced impostor shadow tests (tests/impostor_acceptance.rs) read the
+# sun's cached faces back.
+helio-pass-shadow = { workspace = true }
+helio-pass-shadow-matrix = { workspace = true }
 helio-pass-portal-cull = { workspace = true }
 helio-pass-foliage-place = { workspace = true }
 blueprint_compiler = { path = "../vendor/blueprint_editor/compiler" }

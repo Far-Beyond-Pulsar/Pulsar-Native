@@ -132,11 +132,22 @@ pub enum FrameProjection {
     /// Looking at the eye from both sides, `half_height` up and down
     /// ([`ortho_camera`]).
     Orthographic { half_height: f32 },
+    /// A projection of the host's own: a headset eye's, off centre.
+    Eye {
+        projection: glam::Mat4,
+        near: f32,
+        far: f32,
+    },
 }
 
 /// A frame placed by [`SceneRenderer::prepare_frame`].
 pub struct PreparedFrame {
     pub camera: Camera,
+    /// The vertical field of view, radians, a perspective frame drew with,
+    /// before any overscan widening: the view's own, or the one its optics
+    /// set (`ViewFieldOfViewRegistration`). What picking and screen-space
+    /// tools project with. `None` for an orthographic or XR eye frame.
+    pub fov_y: Option<f32>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -180,6 +191,18 @@ pub struct SceneRenderer {
     /// published to the profiler (`Self::report_gpu_passes`).
     gpu_profile: super::core::GpuProfilerData,
     gpu_reported: Option<(u64, u64)>,
+    /// The device the renderer draws on, for its clock's calibration.
+    gpu_device: Arc<wgpu::Device>,
+    /// The frames submitted while recording, until their GPU timings arrive.
+    gpu_submits: super::gpu_trace_calibrated::SubmittedFrames,
+    /// The profiler frame stream this renderer's work is part of
+    /// ([`Self::set_profiler_stream`]).
+    profiler_stream: Option<String>,
+    /// Which view this renderer draws, in profiler recordings ([`Self::set_profiler_view`]).
+    profiler_view: Option<String>,
+    /// Whether the newest frame ran with GPU pass stepping
+    /// (`gpu_pass_stepping`), see [`Self::pass_stepping`].
+    pass_stepping: bool,
 }
 
 impl SceneRenderer {
@@ -243,6 +266,7 @@ impl SceneRenderer {
         // pipeline the level runs.
         let config = super::render_features::configure(config);
 
+        let clock_device = Arc::clone(&device);
         let scene_db =
             crate::scene::ensure_gpu_mirror(&mut scene.write(), device.clone(), queue.clone());
         let spaces = SpaceSync::default();
@@ -310,6 +334,11 @@ impl SceneRenderer {
             construct_pump: options.construct_pump.clone(),
             gpu_profile: super::core::GpuProfilerData::default(),
             gpu_reported: None,
+            gpu_device: Arc::clone(&clock_device),
+            gpu_submits: Default::default(),
+            profiler_view: None,
+            profiler_stream: None,
+            pass_stepping: false,
         };
         this.set_pipeline_state(super::pipelines::pipeline_state(
             options.pipeline.as_deref(),
@@ -388,6 +417,9 @@ impl SceneRenderer {
                 if let Some(id) = self.pipeline.id() {
                     pipelines::log_routing(id, &self.renderer.routing_issues());
                 }
+                for part in &mut self.host_parts {
+                    part.pipeline_installed();
+                }
             }
         }
     }
@@ -401,7 +433,11 @@ impl SceneRenderer {
     /// published, or publishing the very payload already shown, changes
     /// nothing and must not wake the frame policy (an overlay that is hidden
     /// withdraws its payloads on every UI frame).
-    pub fn set_view_payload(&mut self, key: &'static str, payload: Option<super::ViewPayload>) -> bool {
+    pub fn set_view_payload(
+        &mut self,
+        key: &'static str,
+        payload: Option<super::ViewPayload>,
+    ) -> bool {
         let shown = self
             .view_payloads
             .iter()
@@ -476,6 +512,14 @@ impl SceneRenderer {
         )
     }
 
+    /// Whether the newest frame ran with GPU pass stepping on: every pass
+    /// submitted on its own and waited for, so the frame is much slower than
+    /// its passes' times add up to. What the Problems panel and the viewport
+    /// stats report while the setting is left on.
+    pub fn pass_stepping(&self) -> bool {
+        self.pass_stepping
+    }
+
     /// Advance `scene` (this renderer's) a frame: SceneDB steps the
     /// subsystems plugins added to every scene, and flushes its GPU mirror.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
@@ -514,19 +558,39 @@ impl SceneRenderer {
 
     /// Place this frame's camera and hand the renderer what the scene's
     /// content publishes. `size` is the frame's in pixels.
+    /// The editor viewport's vertical field of view in radians: the project setting
+    /// `rendering.camera_fov_y_degrees` (live, default 45).
+    pub fn viewport_fov_y(&mut self) -> f32 {
+        (self
+            .project_settings
+            .load()
+            .renderer
+            .number("camera_fov_y_degrees") as f32)
+            .to_radians()
+    }
+
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
-        self.follow_pipeline();
+        {
+            profiling::profile_scope!("helio_follow_pipeline");
+            self.follow_pipeline();
+        }
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             let _vram_owner = helio_core::vram::root_scope(*owner);
+            // One scope a part, named by its video-memory owner.
+            let _part_scope = profiling::ProfileScope::new_static(owner);
             part.prepare_frame(&self.scene);
         }
-        let read = self.scene_read();
+        let read = {
+            profiling::profile_scope!("helio_scene_read");
+            self.scene_read()
+        };
         // The CPU payloads the scene's content publishes for the features
         // (a voxel world's volumes), by contract key.
         let published = {
+            profiling::profile_scope!("helio_scene_payloads");
             let store = self.scene.read();
             pulsar_world_registry::scene_payloads(&store.world)
         };
@@ -539,19 +603,22 @@ impl SceneRenderer {
         }
 
         // The live settings: the TSR preset (the scene content's under
-        // "Automatic") and the render scale while TSR is off.
+        // "Automatic"), the render scale while TSR is off (the renderer
+        // decides which applies) and the pass-by-pass diagnostic. Each
+        // setter acts only on a change.
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
-        let tsr_quality = super::project_settings::tsr_quality(
-            settings,
-            temporal_quality(published.temporal, size),
-        );
-        self.renderer.set_tsr_quality(tsr_quality);
-        if tsr_quality.is_none() {
-            let render_scale = (settings.number("render_scale") as f32).clamp(0.25, 1.0);
-            if (self.renderer.render_scale() - render_scale).abs() > f32::EPSILON {
-                self.renderer.set_render_scale(render_scale);
-            }
+        {
+            profiling::profile_scope!("helio_apply_render_settings");
+            self.renderer
+                .set_render_scale(settings.number("render_scale") as f32);
+            self.renderer
+                .set_tsr_quality(super::project_settings::tsr_quality(
+                    settings,
+                    temporal_quality(published.temporal, size),
+                ));
+            self.pass_stepping = settings.bool("gpu_pass_stepping");
+            self.renderer.set_pass_stepping(self.pass_stepping);
         }
 
         // Every frame is camera-relative: its world origin follows the eye
@@ -564,6 +631,7 @@ impl SceneRenderer {
                 // empty space around the eye): they say nothing about other
                 // content (authored meshes), whose close plane is kept.
                 let certified = {
+                    profiling::profile_scope!("helio_ground_clip_range");
                     let mut scene = self.scene.write();
                     self.ground.clip_range(&mut scene.world, view.eye)
                 };
@@ -587,17 +655,52 @@ impl SceneRenderer {
             FrameProjection::Orthographic { half_height } => {
                 ortho_camera(view.eye, view.forward, view.up, view.aspect, half_height)
             }
+            FrameProjection::Eye {
+                projection,
+                near,
+                far,
+            } => Camera::new(
+                view.eye,
+                glam::camera::rh::view::look_to_mat4(Vec3::ZERO, view.forward.normalize(), view.up),
+                projection,
+                near,
+                far,
+            ),
         };
         camera.coordinate_space = view.coordinate_space;
+        // A perspective view whose optics set its field of view (a lens: the
+        // field of view of its focal length on its sensor) renders that one,
+        // as a physical camera would (`ViewFieldOfViewRegistration`).
+        let fov_y = match view.projection {
+            FrameProjection::Perspective { fov_y, .. } => {
+                let optics_fov_y = {
+                    profiling::profile_scope!("helio_view_field_of_view");
+                    super::render_features::view_field_of_view(
+                        &self.scene.read().world,
+                        camera.view_id,
+                        view.aspect,
+                    )
+                };
+                if let Some(optics_fov_y) = optics_fov_y {
+                    camera.proj =
+                        helio_core::depth::perspective(optics_fov_y, view.aspect, camera.near);
+                }
+                Some(optics_fov_y.unwrap_or(fov_y))
+            }
+            FrameProjection::Orthographic { .. } | FrameProjection::Eye { .. } => None,
+        };
         // A view that maps past the frame (a fisheye or barrel-distorted
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
         // (`ViewOverscanRegistration`).
-        let overscan = super::render_features::view_overscan(
-            &self.scene.read().world,
-            camera.view_id,
-            view.aspect,
-        );
+        let overscan = {
+            profiling::profile_scope!("helio_view_overscan");
+            super::render_features::view_overscan(
+                &self.scene.read().world,
+                camera.view_id,
+                view.aspect,
+            )
+        };
         let camera = camera.with_overscan(overscan);
         let camera = view.crop.map_or(camera.clone(), |crop| {
             camera.with_pixel_crop(crop.full_size, crop.origin, crop.tile_size)
@@ -606,8 +709,11 @@ impl SceneRenderer {
         // members' rows never change when a frame moves; this table does.
         // Producers publish what their passes read about the frame (the
         // portals' openings; each pass culls what its own view sees).
-        self.spaces
-            .sync(&self.scene, origin, &mut self.renderer, &mut payloads);
+        {
+            profiling::profile_scope!("helio_coordinate_spaces_sync");
+            self.spaces
+                .sync(&self.scene, origin, &mut self.renderer, &mut payloads);
+        }
         self.renderer.set_scene_payloads(payloads);
 
         let errors = published.problems;
@@ -622,17 +728,31 @@ impl SceneRenderer {
             eye: view.eye.to_array(),
             forward: view.forward.normalize_or_zero().to_array(),
             tan_half_fov: match view.projection {
-                FrameProjection::Perspective { fov_y, .. } => {
-                    let up = (fov_y * 0.5).tan();
+                FrameProjection::Perspective {
+                    fov_y: authored, ..
+                } => {
+                    let up = (fov_y.unwrap_or(authored) * 0.5).tan();
                     [up * view.aspect, up]
                 }
                 // An orthographic view sees a slab, not a cone: ranking by
                 // distance alone is right for it.
                 FrameProjection::Orthographic { .. } => [f32::INFINITY; 2],
+                // The wider side of the off-centre cone each way.
+                FrameProjection::Eye { projection, .. } => {
+                    let side = |scale: f32, shift: f32| (1.0 + shift.abs()) / scale.abs();
+                    [
+                        side(projection.x_axis.x, projection.z_axis.x),
+                        side(projection.y_axis.y, projection.z_axis.y),
+                    ]
+                }
             },
         });
         self.camera = Some(camera.clone());
-        PreparedFrame { camera, new_errors }
+        PreparedFrame {
+            camera,
+            fov_y,
+            new_errors,
+        }
     }
 
     /// Bring the GPU up to date with the scene: bind the assets that
@@ -664,6 +784,8 @@ impl SceneRenderer {
         // ray-traced scene).
         profiling::profile_scope!("helio_publish_host_parts");
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
+            // One scope a plugin, under its name.
+            let _part = profiling::ProfileScope::new_static(owner);
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
@@ -674,7 +796,10 @@ impl SceneRenderer {
         self.upload();
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
-            self.renderer.render(camera, target)
+            let submitting = profiling::current_scope_id();
+            let rendered = self.renderer.render(camera, target);
+            self.note_gpu_submit(submitting);
+            rendered
         };
         self.report_gpu_passes();
         rendered
@@ -682,20 +807,116 @@ impl SceneRenderer {
 
     /// While a profiler records, publish the GPU pass timings the renderer
     /// read back (timestamp queries, a frame or two late) as events on the
-    /// `GPU` track, once per GPU frame, as the editor viewport does
-    /// (`gpu_trace`). Nothing runs while nobody records.
+    /// `GPU` track, as the editor viewport does (`gpu_trace`). Nothing runs
+    /// while nobody records.
     fn report_gpu_passes(&mut self) {
         if !profiling::is_profiling_enabled() {
             return;
         }
         profiling::profile_scope!("helio_emit_gpu_passes");
+        self.publish_gpu_frames();
+    }
+
+    /// Name the view this renderer draws (`Viewport 2`, `Left eye`), so its
+    /// GPU passes get a lane of their own in profiler recordings.
+    pub fn set_profiler_view(&mut self, view: impl Into<String>) {
+        self.profiler_view = Some(view.into());
+    }
+
+    /// Name the profiler frame stream (`Viewport`, `VR headset`) whose marked
+    /// frames this renderer draws in, so each frame's bounds cover its GPU
+    /// work too. Several renderers may share a stream (two eyes).
+    pub fn set_profiler_stream(&mut self, stream: impl Into<String>) {
+        self.profiler_stream = Some(stream.into());
+    }
+
+    /// Remember the submission of the frame just rendered; `scope` is the CPU
+    /// scope open around the render call.
+    pub(super) fn note_gpu_submit(&mut self, scope: Option<u64>) {
+        if !profiling::is_profiling_enabled() {
+            return;
+        }
+        let frame = self.renderer.timing_snapshot().cpu_frame_index;
+        self.gpu_submits.submitted(
+            self.renderer.profiling_instance_id(),
+            frame,
+            super::gpu_trace_calibrated::Submit {
+                scope,
+                at_ns: profiling::now_ns(),
+            },
+        );
+    }
+
+    /// Publish every GPU frame read back since the last call that was
+    /// submitted while recording: its passes, a recorded link from the scope
+    /// that submitted it, and the interval of GPU work its stream's frame
+    /// covers.
+    pub(super) fn publish_gpu_frames(&mut self) {
         let renderer_id = self.renderer.profiling_instance_id();
         self.gpu_profile
             .update_from_snapshot(self.renderer.timing_snapshot());
-        let sample = self.gpu_profile.gpu_frame_count.map(|frame| (renderer_id, frame));
-        if sample.is_some() && sample != self.gpu_reported {
-            super::gpu_trace::emit_helio_gpu_passes(&self.gpu_profile, renderer_id);
-            self.gpu_reported = sample;
+        let Some(calibration) =
+            crate::services::gpu_clock::calibrate(&self.gpu_device, &self.queue)
+        else {
+            self.publish_estimated_gpu_frame(renderer_id);
+            return;
+        };
+        let period_ns = self.renderer.gpu_timestamp_period_ns();
+        for frame in self.renderer.completed_gpu_frames() {
+            let Some(submit) = self.gpu_submits.take(renderer_id, frame.frame_index) else {
+                continue;
+            };
+            let placement = super::gpu_trace_calibrated::Placement {
+                spans: &frame.spans,
+                period_ns,
+                calibration,
+            };
+            let Some(placed) = super::gpu_trace::emit_calibrated_frame(
+                &self.gpu_profile,
+                frame.frame_index,
+                renderer_id,
+                self.profiler_view.as_deref(),
+                &placement,
+            ) else {
+                continue;
+            };
+            if let Some(scope) = submit.scope {
+                profiling::record_link(scope, placed.root, "submit");
+            }
+            if let Some(stream) = &self.profiler_stream {
+                profiling::submit_record(profiling::Record::FrameGpu(
+                    profiling::records::FrameGpuWork {
+                        stream: stream.clone(),
+                        process_id: std::process::id(),
+                        submitted_ns: submit.at_ns,
+                        start_ns: placed.start_ns,
+                        end_ns: placed.end_ns,
+                    },
+                ));
+            }
+        }
+    }
+
+    /// Without calibration only the newest frame's durations can be shown,
+    /// once. Its position is an estimate, so it bounds no frame.
+    fn publish_estimated_gpu_frame(&mut self, renderer_id: u64) {
+        let Some(frame) = self.gpu_profile.gpu_frame_count else {
+            return;
+        };
+        if self.gpu_reported == Some((renderer_id, frame)) {
+            return;
+        }
+        self.gpu_reported = Some((renderer_id, frame));
+        let root = super::gpu_trace::emit_estimated_frame(
+            &self.gpu_profile,
+            renderer_id,
+            self.profiler_view.as_deref(),
+        );
+        if let Some(root) = root {
+            let submit = self.gpu_submits.take(renderer_id, frame);
+            if let Some(scope) = submit.and_then(|s| s.scope) {
+                profiling::record_link(scope, root, "submit");
+            }
         }
     }
 }

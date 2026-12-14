@@ -648,13 +648,14 @@ mod tests {
         impl pulsar_component_lifecycle::Actor for Marker {
             fn end_play(_: &mut pulsar_component_lifecycle::ActorCx<'_>) {}
         }
-        let actor = |origin: &'static str, class_name: &'static str| -> &'static ActorRegistration {
-            Box::leak(Box::new(ActorRegistration {
-                origin,
-                class_name,
-                table: pulsar_component_lifecycle::ActorTable::of::<Marker>(),
-            }))
-        };
+        let actor =
+            |origin: &'static str, class_name: &'static str| -> &'static ActorRegistration {
+                Box::leak(Box::new(ActorRegistration {
+                    origin,
+                    class_name,
+                    table: pulsar_component_lifecycle::ActorTable::of::<Marker>(),
+                }))
+            };
         let count = |origin: &str, class: &str| {
             all_actors()
                 .iter()

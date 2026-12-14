@@ -1,4 +1,9 @@
+use super::handlers::step_history;
 use super::*;
+use engine_backend::subsystems::render::ViewportEdit;
+
+/// How long the loader holds the scene's write lock before it lets readers in.
+const HYDRATION_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
 
 impl LevelEditorPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -125,6 +130,7 @@ impl LevelEditorPanel {
         let scene_db = { state_arc.read().scene.shared_scene() };
         let loading = state_arc.read().editor_loading.begin("Loading scene…");
         cx.notify();
+        let loading_state = state_arc.clone();
 
         cx.spawn(async move |this, cx| {
             let load_path = path.clone();
@@ -140,9 +146,8 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     use crate::scene_edit::level_io;
 
-                    // Parse and migrate outside SceneDB's lock, then apply one
-                    // object/component group per write so readers can proceed
-                    // between batches.
+                    // Parse and migrate outside SceneDB's lock, then apply in
+                    // short writes so readers can proceed between them.
                     let mut prepared = match load_path {
                         Some(path) => level_io::prepare_level_for_hydration(path)?,
                         None => level_io::prepare_new_level_for_hydration(embedded)?,
@@ -151,32 +156,49 @@ impl LevelEditorPanel {
                     let mut completed = 0usize;
                     let set_progress = |value: f32| loading.set_progress(value);
                     set_progress(0.02);
+                    // The renderer needs the level's pipeline to draw it. Given
+                    // only at the end, the viewport reports that it has none
+                    // for the whole load.
+                    loading_state.write().scene.world_settings = prepared.world_settings.clone();
                     {
                         let mut scene = scene_db.write();
                         level_io::clear_for_hydration(&mut scene.world);
                     }
 
-                    for object in std::mem::take(&mut prepared.objects) {
+                    let mut objects = std::mem::take(&mut prepared.objects).into_iter().peekable();
+                    while objects.peek().is_some() {
                         let mut scene = scene_db.write();
-                        level_io::add_hydrated_object(&mut scene.world, object);
-                        drop(scene);
-                        completed += 1;
+                        let slice = std::time::Instant::now();
+                        while slice.elapsed() < HYDRATION_SLICE {
+                            let Some(object) = objects.next() else { break };
+                            level_io::add_hydrated_object(&mut scene.world, object);
+                            completed += 1;
+                        }
+                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     {
                         let mut scene = scene_db.write();
                         level_io::convert_legacy_transforms(&mut scene.world, &prepared.version);
                     }
-                    for (object_id, components) in std::mem::take(&mut prepared.components) {
-                        let count = components.len();
+                    let mut records = std::mem::take(&mut prepared.components)
+                        .into_iter()
+                        .peekable();
+                    while records.peek().is_some() {
                         let mut scene = scene_db.write();
-                        level_io::add_hydrated_components(
-                            &mut scene.world,
-                            &object_id,
-                            &components,
-                        );
-                        drop(scene);
-                        completed += count;
+                        let slice = std::time::Instant::now();
+                        while slice.elapsed() < HYDRATION_SLICE {
+                            let Some((object_id, components)) = records.next() else {
+                                break;
+                            };
+                            level_io::add_hydrated_components(
+                                &mut scene.world,
+                                &object_id,
+                                &components,
+                            );
+                            completed += components.len();
+                        }
+                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     set_progress(0.86);
@@ -192,15 +214,13 @@ impl LevelEditorPanel {
                     let deadline = std::time::Instant::now()
                         + engine_backend::scene::LEVEL_ASSET_WAIT;
                     loop {
-                        let pending = {
-                            let mut scene = scene_db.write();
-                            // A bounded share per tick, so the lock is held briefly and
-                            // the UI keeps answering while a big level binds.
-                            let budget = engine_backend::scene::frame_asset_budget();
-                            scene.world.pump_assets_within(budget);
-                            scene.world.asset_work_pending()
-                        };
-                        if !pending {
+                        // A bounded share per tick, so the lock is held briefly and
+                        // the UI keeps answering while a big level binds. This
+                        // also copies staged textures to the GPU: they count as
+                        // pending work, and an idle renderer draws no frame
+                        // that would copy them.
+                        engine_backend::scene::pump_assets(&scene_db);
+                        if !scene_db.read().world.asset_work_pending() {
                             break;
                         }
                         if std::time::Instant::now() >= deadline {
@@ -227,6 +247,14 @@ impl LevelEditorPanel {
                         Ok((editor_state, world_settings)) => {
                             panel.apply_editor_camera_state(editor_state.camera.as_ref());
                             let mut state = state_arc.write();
+                            // A plugin's kind of level opens in its own view
+                            // (a 2D world: looking straight along -Z).
+                            if let Some(kind) = path
+                                .as_deref()
+                                .and_then(crate::extend::level_kind_for_path)
+                            {
+                                state.editor.set_camera_mode((kind.camera_mode)());
+                            }
                             state.scene.set_current_scene(path, false);
                             state.scene.world_settings = world_settings;
                             crate::extend::load_editor_data(&mut state, Some(&editor_state));
@@ -422,17 +450,34 @@ impl LevelEditorPanel {
                         mailbox.set_render_pipeline(pipeline.clone());
                     }
                 }
-                // Finished gizmo drags become undo steps, whichever
-                // viewport made them.
-                let drags: Vec<_> = poll_mailbox
+                // Finished moves become undo steps, whichever viewport made
+                // them, and the controller's undo and redo run after the
+                // moves queued before them.
+                let edits: Vec<_> = poll_mailbox
                     .iter()
                     .chain(extras.iter().map(|extra| &extra.mailbox))
-                    .flat_map(|mailbox| mailbox.take_completed_drags())
+                    .flat_map(|mailbox| mailbox.take_edits())
                     .collect();
-                if !drags.is_empty() {
-                    let mut s = poll_state.write();
-                    for drag in drags {
-                        s.scene.record_gizmo_drag(&drag.moved);
+                if !edits.is_empty() {
+                    let mut stepped = false;
+                    {
+                        let mut s = poll_state.write();
+                        for edit in edits {
+                            match edit {
+                                ViewportEdit::Moved(drag) => {
+                                    s.scene.record_gizmo_drag(&drag.moved);
+                                }
+                                ViewportEdit::Undo => stepped |= step_history(&mut s, false),
+                                ViewportEdit::Redo => stepped |= step_history(&mut s, true),
+                            }
+                        }
+                        // The step may have changed the selection.
+                        s.scene.pending_selection_sync |= stepped;
+                    }
+                    if stepped {
+                        cx.update(|cx| {
+                            let _ = this.update(cx, |_, cx| cx.notify());
+                        });
                     }
                 }
                 // A gizmo drag on a Static/Stationary object; the
