@@ -279,4 +279,4 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 | I-11 | `just arch`, `installed_plugins` and `plugin_pass_lists` tests were not run (no python, debug link limit) | open |
 | I-8 | 2D lighting: built (above). Remaining: ambient and exposure are constants (`AMBIENT`, `EXPOSURE`) and should be per level; scene texture is fixed 320x180 (soft, pixel-blocky light at high zoom: needs a quality setting); no shadow-softness or light layers; sprites cannot be unlit per sprite | open |
 | I-12 | `pulsar.sprites` descriptor now lists `sprite2d_instances` in its buffer contract; `installed_plugins` contracts test not run | unverified |
-| I-13 | Ledger rows (`scene_inventory`) for `Sprite2D`, `Light2D`, `Occluder2D`, physics2d not written | open |
+| I-13 | The sprites, light2d and physics2d ledgers record their 2D classes and GPU source schemas | recorded (#2312) |
