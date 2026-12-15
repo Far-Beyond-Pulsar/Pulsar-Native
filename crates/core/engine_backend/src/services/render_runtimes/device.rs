@@ -9,6 +9,13 @@ pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
             label: Some("Pulsar engine device"),
             ..Default::default()
         },
+        // A headless device draws content with no window of its own (the render
+        // graph pin probe, a tool's thumbnails), so it follows the project: its
+        // ray tracing tier and acceleration structures, and the schema defaults
+        // in a process that loaded no project settings. The editor's window
+        // device is the editor's (`DevicePolicy::editor`); this fallback is
+        // only reached before a window offered one, or with no window at all.
+        &engine_state::settings::DevicePolicy::project(),
     )
     .map_err(|error| tracing::warn!("No GPU device for the engine: {error}"))
     .ok()
@@ -16,34 +23,43 @@ pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// Requests the device the engine renders with from `adapter`: what `host`
 /// asks for (a window's own needs, or nothing for a headless process), raised
-/// to what Helio needs. Every device the engine draws on comes from here: a
-/// windowed host (the editor's window, which [`RenderRuntimes::offer_device`]
-/// shares with the engine) passes this as its device factory, so the shared
-/// device carries Helio's features and the adapter's full binding-array
-/// limits, which size the material texture table
+/// to what Helio needs, and `policy`'s choices of ray tracing tier and
+/// acceleration-structure build. Every device the engine draws on comes from
+/// here: a windowed host (the editor's window, which
+/// [`RenderRuntimes::offer_device`] shares with the engine) passes this as its
+/// device factory, so the shared device carries Helio's features and the
+/// adapter's full binding-array limits, which size the material texture table
 /// (`helio_core::texture_table_capacity`).
 ///
-/// Hardware ray queries are the engine's decision, the same for every host:
-/// on where the adapter runs them (`helio::usable_adapter_features`: not a
-/// software adapter, whatever it advertises) unless the user turned
-/// `editor.renderer.hardware_ray_queries` off. What `host` asked for them is
-/// not read.
+/// The policy is the caller's: `DevicePolicy::editor()` for the editor's own
+/// window, whose device is created before any project is open,
+/// `DevicePolicy::project()` for a game, whose project settings are loaded
+/// first. This function reads no setting itself, so a host can never get
+/// another host's device. What `host` asked for in ray queries is not read:
+/// the tier is the policy's.
 pub fn request_engine_device(
     adapter: &wgpu::Adapter,
     host: &wgpu::DeviceDescriptor<'_>,
+    policy: &engine_state::settings::DevicePolicy,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
     // With calibrated GPU timestamps where the adapter has them, so profiler
     // recordings place GPU passes instead of estimating.
-    crate::services::gpu_clock::request_device(adapter, &engine_device_descriptor(adapter, host))
+    crate::services::gpu_clock::request_device(
+        adapter,
+        &engine_device_descriptor(adapter, host, policy),
+    )
 }
 
 /// The engine's device on `adapter`: what the `host` window asks for, with
-/// Helio's features and limits on top. For a host that makes the device some
-/// other way than [`request_engine_device`] (through OpenXR).
+/// Helio's features and limits on top, and `policy`'s ray tracing tier. For a
+/// host that makes the device some other way than
+/// [`request_engine_device`] (through OpenXR).
 pub fn engine_device_descriptor<'a>(
     adapter: &wgpu::Adapter,
     host: &wgpu::DeviceDescriptor<'a>,
+    policy: &engine_state::settings::DevicePolicy,
 ) -> wgpu::DeviceDescriptor<'a> {
+    use engine_state::settings::StaticBlasBuild;
     // SceneDB names itself the owner of what it allocates on any engine device
     // (`services::vram`; wgpu's allocation owners).
     pulsar_scenedb::gpu::set_owner_hook(|| {
@@ -53,7 +69,7 @@ pub fn engine_device_descriptor<'a>(
     let adapter_features = helio::usable_adapter_features(adapter);
     let info = adapter.get_info();
     tracing::info!(
-        "Engine device: {} through {:?} (driver {} {}), pipeline cache {}",
+        "Engine device: {} through {:?} (driver {} {}), pipeline cache {}, static BLAS {}",
         info.name,
         info.backend,
         info.driver,
@@ -62,17 +78,16 @@ pub fn engine_device_descriptor<'a>(
             "available"
         } else {
             "not available on this backend"
-        }
+        },
+        policy.static_blas_build.as_str()
     );
     // A device-level choice the plugins' BLAS managers read when they are made.
-    helio_core::set_default_static_build(
-        match engine_state::settings::static_blas_build().as_str() {
-            "fast_trace" => Some(helio_core::StaticBuild::FastTrace),
-            "fast_build" => Some(helio_core::StaticBuild::FastBuild),
-            _ => None,
-        },
-    );
-    let wanted = engine_state::settings::hardware_ray_queries();
+    helio_core::set_default_static_build(match policy.static_blas_build {
+        StaticBlasBuild::Auto => None,
+        StaticBlasBuild::FastTrace => Some(helio_core::StaticBuild::FastTrace),
+        StaticBlasBuild::FastBuild => Some(helio_core::StaticBuild::FastBuild),
+    });
+    let wanted = policy.hardware_ray_queries;
     let helio_features = if wanted {
         helio::required_wgpu_features(adapter_features)
     } else {
@@ -110,7 +125,8 @@ pub fn engine_device_descriptor<'a>(
     } else if adapter_features.contains(ray_query) {
         tracing::info!(
             "Engine device: hardware ray queries turned off; rendering on the tier without ray \
-             tracing (Editor settings > Renderer > Hardware Ray Queries, then restart)"
+             tracing (Renderer Device settings: Editor Settings for the editor, Project Settings \
+             for a build; then restart)"
         );
     } else {
         tracing::info!(

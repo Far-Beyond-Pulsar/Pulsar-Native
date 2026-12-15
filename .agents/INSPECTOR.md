@@ -14,6 +14,10 @@ nothing pages. Content of any size and any row height is windowed by the one
 
 ## The look
 
+Blueprint and Material node details use the same virtual inspector. Editable
+unconnected pins have value chips drawn by Graphy. Activating a chip mounts one
+reflected editor at the pin, using the same edit path as the side panel.
+
 `pulsar_reflection::prims::style` (feature `prims-gpui`, in the reflection
 repository) is the one definition of how a reflected value looks, shared by the
 property editors, this panel's chrome, `CompositeEditor` and the SceneDB

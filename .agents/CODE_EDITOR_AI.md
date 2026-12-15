@@ -96,7 +96,12 @@ is validated before anything opens. `_get_diagnostics` does not open anything:
 a closed file has no language server attached, and the answer says so instead.
 The chat agent never writes files directly — there is deliberately no general
 filesystem or shell tool for it; every mutation is a plugin tool call that ends
-in review.
+in review. Beside these, the chat offers the engine's whole MCP tool catalogue
+through `agent_chat_tools::mcp_bridge` (refreshed per request); those tools are
+classified by their MCP annotations — see `.agents/AGENT_CHAT_PERMISSIONS.md`.
+Completed units of file work land in AI-named local commits through the structured
+git tools (`git_status`, `git_diff`, `git_log`, `git_commit`, `git_restore` —
+`agent_chat_tools::git_tools`); rewinding is a revert-to-commit, not a snapshot.
 
 ### Chat context assembly
 

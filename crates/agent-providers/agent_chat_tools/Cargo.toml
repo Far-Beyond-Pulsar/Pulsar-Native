@@ -14,6 +14,10 @@ engine_state = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 engine_fs = { workspace = true }
+# Structured git operations for the chat agent's checkpoint tools (`git_tools`).
+git2 = { workspace = true }
+# The engine's MCP tool catalog, wrapped as chat tools (`mcp_bridge`).
+pulsar_mcp = { workspace = true }
 plugin_manager = { workspace = true }
 tracing.workspace = true
 tool_registry = { workspace = true }

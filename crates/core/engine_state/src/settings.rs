@@ -56,73 +56,224 @@ pub const NS_PROJECT: &str = "project";
 
 // ─── Renderer device ──────────────────────────────────────────────────────────
 
-/// The graphics backends the `editor.renderer.backend_preference` setting
-/// selects, for every window that creates a wgpu device (editor, game).
-///
-/// `auto` prefers Vulkan wherever an adapter exposes it: the renderer is
-/// developed and validated on it, and the same GPU through DX12 compiles
-/// every pipeline again through Direct3D's shader compiler. Without a Vulkan
-/// adapter every backend is available.
-pub fn renderer_backends() -> wgpu::Backends {
-    let preference = global_config()
-        .get(NS_EDITOR, "renderer", "backend_preference")
-        .ok()
-        .and_then(|value| value.as_str().ok().map(str::to_owned))
-        .unwrap_or_else(|| "auto".to_owned());
-    match preference.as_str() {
-        "vulkan" => wgpu::Backends::VULKAN,
-        "dx12" => wgpu::Backends::DX12,
-        "metal" => wgpu::Backends::METAL,
-        "gl" => wgpu::Backends::GL,
-        _ => {
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::VULKAN,
-                flags: wgpu::InstanceFlags::default(),
-                backend_options: wgpu::BackendOptions::default(),
-                memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
-                display: None,
-            });
-            let vulkan =
-                futures::executor::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
-            tracing::info!(
-                "graphics backend: {} Vulkan adapter(s) found: {}",
-                vulkan.len(),
-                if vulkan.is_empty() {
-                    "every backend is available"
-                } else {
-                    "Vulkan"
-                }
-            );
-            if vulkan.is_empty() {
-                wgpu::Backends::all()
-            } else {
-                wgpu::Backends::VULKAN
-            }
+/// The graphics API a host asks its device to be created on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackendPreference {
+    /// Vulkan wherever an adapter exposes it: the renderer is developed and
+    /// validated on it, and the same GPU through DX12 compiles every pipeline
+    /// again through Direct3D's shader compiler. Without a Vulkan adapter every
+    /// backend is available.
+    #[default]
+    Auto,
+    Vulkan,
+    Dx12,
+    Metal,
+    Gl,
+}
+
+impl BackendPreference {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "vulkan" => Self::Vulkan,
+            "dx12" => Self::Dx12,
+            "metal" => Self::Metal,
+            "gl" => Self::Gl,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Vulkan => "vulkan",
+            Self::Dx12 => "dx12",
+            Self::Metal => "metal",
+            Self::Gl => "gl",
         }
     }
 }
 
-/// Whether the engine's device asks for hardware ray queries where the adapter
-/// runs them: the `editor.renderer.hardware_ray_queries` setting, its schema
-/// default in a process that registered no settings.
-pub fn hardware_ray_queries() -> bool {
-    use pulsar_settings::editor::renderer;
-    global_config()
-        .get(NS_EDITOR, renderer::OWNER, renderer::HARDWARE_RAY_QUERIES)
-        .ok()
-        .and_then(|value| value.as_bool().ok())
-        .unwrap_or(renderer::HARDWARE_RAY_QUERIES_DEFAULT)
+/// The adapter a host prefers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GpuPreference {
+    /// A discrete GPU where the machine has one.
+    #[default]
+    HighPerformance,
+    LowPower,
+    /// The driver's choice.
+    Auto,
 }
 
-/// The `editor.renderer.static_blas_build` setting: `auto`, `fast_trace` or
-/// `fast_build` (the renderer maps it; this crate knows no renderer).
-pub fn static_blas_build() -> String {
-    use pulsar_settings::editor::renderer;
-    global_config()
-        .get(NS_EDITOR, renderer::OWNER, renderer::STATIC_BLAS_BUILD)
-        .ok()
-        .and_then(|value| value.as_str().ok().map(str::to_owned))
-        .unwrap_or_else(|| renderer::STATIC_BLAS_BUILD_DEFAULT.to_owned())
+impl GpuPreference {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "low_power" => Self::LowPower,
+            "auto" => Self::Auto,
+            _ => Self::HighPerformance,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HighPerformance => "high_performance",
+            Self::LowPower => "low_power",
+            Self::Auto => "auto",
+        }
+    }
+
+    pub fn power(self) -> wgpu::PowerPreference {
+        match self {
+            Self::HighPerformance => wgpu::PowerPreference::HighPerformance,
+            Self::LowPower => wgpu::PowerPreference::LowPower,
+            Self::Auto => wgpu::PowerPreference::None,
+        }
+    }
+}
+
+/// How static meshes build their ray-traced acceleration structures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StaticBlasBuild {
+    /// The platform's choice (`helio_core::set_default_static_build(None)`).
+    #[default]
+    Auto,
+    FastTrace,
+    FastBuild,
+}
+
+impl StaticBlasBuild {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "fast_trace" => Self::FastTrace,
+            "fast_build" => Self::FastBuild,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::FastTrace => "fast_trace",
+            Self::FastBuild => "fast_build",
+        }
+    }
+}
+
+/// What a host creates its graphics device with
+/// ([`pulsar_settings::renderer_device`] describes the settings).
+///
+/// Two mounts exist and they are two different decisions: [`DevicePolicy::editor`]
+/// is this machine's editor, whose device is created before any project is
+/// open, and [`DevicePolicy::project`] is the device a build runs, which ships
+/// with the content and which a game reads after it loads them. A host passes
+/// the one it means to `render_runtimes::request_engine_device`; nothing reads
+/// a namespace behind its back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DevicePolicy {
+    pub hardware_ray_queries: bool,
+    pub static_blas_build: StaticBlasBuild,
+    pub backend: BackendPreference,
+    pub gpu: GpuPreference,
+    pub max_frame_latency: u32,
+}
+
+impl DevicePolicy {
+    /// This machine's editor, from `editor.renderer`.
+    pub fn editor() -> Self {
+        Self::from_config(
+            global_config(),
+            NS_EDITOR,
+            pulsar_settings::editor::renderer::OWNER,
+        )
+    }
+
+    /// The device a build runs, from `project.renderer_device`.
+    pub fn project() -> Self {
+        Self::from_config(
+            global_config(),
+            NS_PROJECT,
+            pulsar_settings::project::renderer_device::OWNER,
+        )
+    }
+
+    /// The device mount `ns`/`owner` describes, with the schema defaults where
+    /// a key was never written (and in a process that registered no schema).
+    pub fn from_config(config: &ConfigManager, ns: &str, owner: &str) -> Self {
+        use pulsar_settings::renderer_device as keys;
+        let text = |key: &str| -> Option<String> {
+            config
+                .get(ns, owner, key)
+                .ok()
+                .and_then(|value| value.as_str().ok().map(str::to_owned))
+        };
+        DevicePolicy {
+            hardware_ray_queries: config
+                .get(ns, owner, keys::HARDWARE_RAY_QUERIES)
+                .ok()
+                .and_then(|value| value.as_bool().ok())
+                .unwrap_or(keys::HARDWARE_RAY_QUERIES_DEFAULT),
+            static_blas_build: StaticBlasBuild::parse(&text(keys::STATIC_BLAS_BUILD).unwrap_or_else(
+                || keys::STATIC_BLAS_BUILD_DEFAULT.to_owned(),
+            )),
+            backend: BackendPreference::parse(
+                &text(keys::BACKEND_PREFERENCE)
+                    .unwrap_or_else(|| keys::BACKEND_PREFERENCE_DEFAULT.to_owned()),
+            ),
+            gpu: GpuPreference::parse(
+                &text(keys::GPU_PREFERENCE)
+                    .unwrap_or_else(|| keys::GPU_PREFERENCE_DEFAULT.to_owned()),
+            ),
+            max_frame_latency: config
+                .get(ns, owner, keys::MAX_FRAME_LATENCY)
+                .ok()
+                .and_then(|value| value.as_int().ok())
+                .unwrap_or(keys::MAX_FRAME_LATENCY_DEFAULT)
+                .clamp(1, 4) as u32,
+        }
+    }
+
+    /// The `wgpu` backends this policy asks for. `Auto` prefers Vulkan wherever
+    /// an adapter exposes it (the renderer is developed and validated on it, and
+    /// the same GPU through DX12 compiles every pipeline again through
+    /// Direct3D's shader compiler); without a Vulkan adapter every backend is
+    /// available.
+    pub fn backends(self) -> wgpu::Backends {
+        match self.backend {
+            BackendPreference::Vulkan => wgpu::Backends::VULKAN,
+            BackendPreference::Dx12 => wgpu::Backends::DX12,
+            BackendPreference::Metal => wgpu::Backends::METAL,
+            BackendPreference::Gl => wgpu::Backends::GL,
+            BackendPreference::Auto => {
+                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                    backends: wgpu::Backends::VULKAN,
+                    flags: wgpu::InstanceFlags::default(),
+                    backend_options: wgpu::BackendOptions::default(),
+                    memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+                    display: None,
+                });
+                let vulkan = futures::executor::block_on(
+                    instance.enumerate_adapters(wgpu::Backends::VULKAN),
+                );
+                tracing::info!(
+                    "graphics backend: {} Vulkan adapter(s) found: {}",
+                    vulkan.len(),
+                    if vulkan.is_empty() {
+                        "every backend is available"
+                    } else {
+                        "Vulkan"
+                    }
+                );
+                if vulkan.is_empty() {
+                    wgpu::Backends::all()
+                } else {
+                    wgpu::Backends::VULKAN
+                }
+            }
+        }
+    }
+
+    pub fn power_preference(self) -> wgpu::PowerPreference {
+        self.gpu.power()
+    }
 }
 
 // ─── Disk persistence ─────────────────────────────────────────────────────────
@@ -495,16 +646,41 @@ impl ProjectSettings {
         }
     }
 
-    /// Save all project-namespace owners to disk, writing only values that differ from their defaults.
+    /// Save every project owner to disk (`<project>/.pulsar/project/<owner>.toml`).
     ///
-    /// This ensures that when the engine changes a default (e.g., for impostors), existing projects
-    /// don't keep pinning the old value. Only user-modified settings are persisted; unchanged defaults
-    /// are omitted so they can pick up future engine default changes.
+    /// Only values that differ from their registered defaults are written, and
+    /// a key that is back at its default is removed from its file, so resetting
+    /// a setting persists and a project never pins an old default (issue
+    /// #2222): a default the engine changes later still reaches existing
+    /// projects. Keys a person added by hand that this build does not know are
+    /// kept.
     pub fn save_all(&self) -> anyhow::Result<()> {
+        self.save_owners(false).map(|_| ())
+    }
+
+    /// Save the project owners whose values differ from their files, and only
+    /// those: what the editor shows is what a build runs, and a build that
+    /// changed nothing writes nothing.
+    ///
+    /// The build's pack step calls this before cooking
+    /// (`ui_build::runner::pack`), so settings edited in Project Settings but
+    /// not saved yet still reach the game.
+    pub fn save_changed(&self) -> anyhow::Result<Vec<String>> {
+        self.save_owners(true)
+    }
+
+    /// The one writer: `only_changed` skips owners whose files already hold the
+    /// values that would be written. Returns the owners written.
+    fn save_owners(&self, only_changed: bool) -> anyhow::Result<Vec<String>> {
         use std::collections::BTreeMap;
 
-        // Collect all project owners and their changed values
-        let mut owner_changes: BTreeMap<String, toml::Table> = BTreeMap::new();
+        // Each project owner, its registered keys and the values that differ
+        // from that owner's defaults.
+        struct OwnerFile {
+            known: Vec<String>,
+            changed: toml::Table,
+        }
+        let mut owner_files: BTreeMap<String, OwnerFile> = BTreeMap::new();
 
         for (ns, owner_segs) in global_config().list_all_owners() {
             if ns != NS_PROJECT {
@@ -516,34 +692,32 @@ impl ProjectSettings {
                 continue;
             };
 
-            // Build a table of only the settings that differ from their defaults
-            let mut changed_table = toml::Table::new();
+            let mut known = Vec::new();
+            let mut changed = toml::Table::new();
             for info in handle.list_settings() {
                 if info.read_only {
                     continue;
                 }
-
+                known.push(info.key.clone());
                 // Only write values that differ from the schema default
                 if info.current_value != info.default_value {
-                    changed_table
-                        .insert(info.key.clone(), config_value_to_toml(&info.current_value));
+                    changed.insert(info.key.clone(), config_value_to_toml(&info.current_value));
                 }
             }
-
-            // Always include this owner (even if empty) to preserve existing file structure
-            owner_changes.insert(owner_path, changed_table);
+            owner_files.insert(owner_path, OwnerFile { known, changed });
         }
 
         // Write each owner's changes
         let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
+        let mut written = Vec::new();
 
-        for (owner_path, table) in owner_changes {
+        for (owner_path, OwnerFile { known, changed }) in owner_files {
             let path = self
                 .store
                 .toml_path(NS_PROJECT, &owner_segs_from_path(&owner_path));
 
             // Read existing file to preserve unknown entries
-            let mut merged_table = if engine_fs::virtual_fs::is_file(&path) {
+            let mut table = if engine_fs::virtual_fs::is_file(&path) {
                 let content = engine_fs::virtual_fs::read_to_string(&path)?;
                 toml::from_str::<toml::Table>(&content)
                     .context("failed to parse existing project settings TOML")?
@@ -551,15 +725,24 @@ impl ProjectSettings {
                 toml::Table::new()
             };
 
-            // Merge in the changed values (overwrites existing keys, preserves unknown ones)
-            for (key, value) in table {
-                merged_table.insert(key, value);
+            // A registered key the project did not change is not written: the
+            // schema default applies, and an entry left from an earlier value
+            // goes away. Keys this build does not know are kept.
+            let before = table.clone();
+            for key in &known {
+                table.remove(key);
+            }
+            for (key, value) in changed {
+                table.insert(key, value);
+            }
+            if only_changed && table == before {
+                continue;
             }
 
             let owner_display = if owner_path.is_empty() {
                 NS_PROJECT.to_owned()
             } else {
-                format!("{}/{}", NS_PROJECT, owner_path)
+                format!("{NS_PROJECT}/{owner_path}")
             };
 
             let header = format!(
@@ -569,17 +752,18 @@ impl ProjectSettings {
                  # Read-only settings are managed by the application and are not listed here.\n\n"
             );
 
-            let body = toml::to_string(&merged_table)
-                .context("failed to serialize project settings as TOML")?;
+            let body =
+                toml::to_string(&table).context("failed to serialize project settings as TOML")?;
 
             if let Some(parent) = path.parent() {
                 engine_fs::virtual_fs::create_dir_all(parent)?;
             }
 
             engine_fs::virtual_fs::write_file(&path, format!("{header}{body}").as_bytes())?;
+            written.push(owner_path);
         }
 
-        Ok(())
+        Ok(written)
     }
 
     pub fn path(&self) -> &Path {
@@ -1045,5 +1229,119 @@ unknown_extension = "keep me"
                 "owner2 had no changes, should be empty or absent"
             );
         }
+    }
+
+    // ─── The device policy (what a host creates its GPU with) ─────────────────
+
+    /// The policy reads the mount it is given and nothing else, so the editor's
+    /// device (this machine) and a game's device (its project) can never be
+    /// swapped by accident; a key that was never written falls back to the
+    /// schema default the code declares.
+    #[test]
+    fn the_device_policy_reads_every_key_of_its_mount_and_defaults_the_rest() {
+        use pulsar_settings::renderer_device as keys;
+
+        let owner = format!("tests/device_policy_{}", std::process::id());
+        let before = DevicePolicy::from_config(global_config(), NS_PROJECT, &owner);
+        assert!(before.hardware_ray_queries, "ray tracing is the default tier");
+        assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
+        assert_eq!(before.backend, BackendPreference::Auto);
+        assert_eq!(before.gpu, GpuPreference::HighPerformance);
+        assert_eq!(before.max_frame_latency, 1);
+
+        global_config()
+            .register(
+                NS_PROJECT,
+                &owner,
+                pulsar_settings::renderer_device::schema("Device", "a test"),
+            )
+            .expect("register the device schema");
+        let handle = global_config()
+            .owner_handle(NS_PROJECT, &owner)
+            .expect("handle");
+        let set = |key: &str, value: ConfigValue| {
+            handle.set(key, value).expect("set");
+            DevicePolicy::from_config(global_config(), NS_PROJECT, &owner)
+        };
+
+        let policy = set(keys::HARDWARE_RAY_QUERIES, ConfigValue::Bool(false));
+        assert!(!policy.hardware_ray_queries);
+        assert_eq!(
+            DevicePolicy {
+                hardware_ray_queries: before.hardware_ray_queries,
+                ..policy
+            },
+            before,
+            "a device key changes only its own field"
+        );
+
+        let policy = set(
+            keys::STATIC_BLAS_BUILD,
+            ConfigValue::String("fast_build".to_owned()),
+        );
+        assert_eq!(policy.static_blas_build, StaticBlasBuild::FastBuild);
+
+        let policy = set(
+            keys::BACKEND_PREFERENCE,
+            ConfigValue::String("dx12".to_owned()),
+        );
+        assert_eq!(policy.backend, BackendPreference::Dx12);
+
+        let policy = set(
+            keys::GPU_PREFERENCE,
+            ConfigValue::String("low_power".to_owned()),
+        );
+        assert_eq!(policy.gpu, GpuPreference::LowPower);
+
+        let policy = set(keys::MAX_FRAME_LATENCY, ConfigValue::Int(3));
+        assert_eq!(policy.max_frame_latency, 3);
+        assert_eq!(policy.hardware_ray_queries, false, "the earlier key stayed");
+    }
+
+    /// A build packs the project as the editor shows it: `save_changed` writes
+    /// the owners that differ, writes nothing when nothing changed, and a key
+    /// put back to its default leaves its file (issue #2222).
+    #[test]
+    fn a_build_saves_the_settings_it_runs_and_writes_nothing_when_nothing_changed() {
+        let fixture = ProjectFixture::new("save_changed");
+        let owner = "tests/save_changed";
+        let path = fixture.path_for_owner(owner);
+
+        global_config()
+            .owner_handle(NS_PROJECT, owner)
+            .expect("handle")
+            .set("alpha", 42_i64)
+            .expect("set alpha");
+
+        let written = fixture.settings.save_changed().expect("save changed");
+        assert!(
+            written.iter().any(|written| written == owner),
+            "the changed owner is written: {written:?}"
+        );
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&path).expect("read settings"))
+            .expect("parse settings");
+        assert_eq!(table["alpha"].as_integer(), Some(42));
+
+        let written = fixture.settings.save_changed().expect("save changed again");
+        assert!(
+            !written.iter().any(|written| written == owner),
+            "a second save with nothing changed writes nothing: {written:?}"
+        );
+
+        // Back to the default: the entry goes, so a default the engine changes
+        // later still reaches this project.
+        global_config()
+            .owner_handle(NS_PROJECT, owner)
+            .expect("handle")
+            .set("alpha", 10_i64)
+            .expect("reset alpha");
+        let written = fixture.settings.save_changed().expect("save reset");
+        assert!(written.iter().any(|written| written == owner));
+        let table: toml::Table = toml::from_str(&fs::read_to_string(&path).expect("read settings"))
+            .expect("parse settings");
+        assert!(
+            !table.contains_key("alpha"),
+            "a reset key is not written: {table:?}"
+        );
     }
 }

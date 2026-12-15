@@ -24,7 +24,11 @@
 //!    persists until an explicit save are ReadOnly; the tools that persist,
 //!    delete, or start disruptive modes (play control) ask. Graph editors get
 //!    no such guarantee here, so their mutations ask.
-//! 4. Everything else — unknown names, plugin-routed tools without a
+//! 4. Additive, git-revertible checkpoints are ReadOnly by owner decision:
+//!    `git_commit` lands AI-named commits without approval friction, and every
+//!    commit is reversible through git. Destructive rewrites of working-tree
+//!    state (`git_restore`) still ask.
+//! 5. Everything else — unknown names, plugin-routed tools without a
 //!    resolvable target — is Mutating.
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +84,16 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "query_tools_for_plugin",
         "web_search",
         "fetch_url",
+        // Git reads (`git_tools`): plain queries over the workspace repository.
+        "git_status",
+        "git_diff",
+        "git_log",
+        // `git_commit` is ReadOnly by an explicit owner decision, not by one of the
+        // principles above: completed units of file work land in AI-named commits as
+        // automatic checkpoints, and asking each time would be friction without
+        // safety — a commit is additive and fully reversible through git (and
+        // `git_restore`). The destructive half of the pair, `git_restore`, asks.
+        "git_commit",
     ])
     .is_some()
     {
@@ -177,9 +191,15 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
 
     // Principle 3 exceptions — persisting, deleting, or disruptive: ask.
     // `cancel_subagent` destroys in-flight work with no undo and no user
-    // decision point, so it asks too.
+    // decision point, so it asks too. `write_chat_file` persists to disk at
+    // once (the chat's scratch folder, or the durable project AI memories),
+    // which is outside every guarantee above.
     if [
         "cancel_subagent",
+        "write_chat_file",
+        // `git_restore` overwrites working-tree content with an older revision and
+        // deletes files added since — destructive by design, so it asks.
+        "git_restore",
         "level_editor_save_scene",
         "level_editor_delete_objects",
         "level_editor_remove_component",
@@ -208,10 +228,16 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
     None
 }
 
-/// The risk of `tool_name`: the curated classification, or Mutating (ask) for
-/// anything not declared — unknown tools and future additions fail safe.
+/// The risk of `tool_name`: the curated classification; for a name the table
+/// does not declare, the engine MCP catalog's annotation when it is a catalog
+/// tool (`read_only` → ReadOnly, everything else Mutating — see
+/// [`crate::mcp_bridge`]); otherwise Mutating (ask). Unknown tools and future
+/// additions fail safe.
 pub fn risk_for(tool_name: &str) -> ToolRisk {
-    curated_risk(tool_name).unwrap_or(ToolRisk::Mutating)
+    if let Some(risk) = curated_risk(tool_name) {
+        return risk;
+    }
+    crate::mcp_bridge::catalog_risk(tool_name).unwrap_or(ToolRisk::Mutating)
 }
 
 /// The tool the policy actually judges. Router tools carry the real capability
@@ -354,6 +380,8 @@ mod tests {
         assert_eq!(risk_for("level_editor_delete_objects"), ToolRisk::Mutating); // deletes
         assert_eq!(risk_for("blueprint_add_node"), ToolRisk::Mutating); // no verified undo here
         assert_eq!(risk_for("web_search"), ToolRisk::ReadOnly);
+        assert_eq!(risk_for("git_commit"), ToolRisk::ReadOnly); // owner decision: auto-checkpointing, git-revertible
+        assert_eq!(risk_for("git_restore"), ToolRisk::Mutating); // overwrites working-tree state
     }
 
     #[test]
@@ -405,7 +433,12 @@ mod tests {
     /// Every tool the engine registers itself must be explicitly classified —
     /// a new builtin that forgets its risk fails this test instead of silently
     /// defaulting. Router tools are exempt: their risk is resolved through
-    /// [`effective_tool`] before the table is consulted.
+    /// [`effective_tool`] before the table is consulted. Catalog-backed tools
+    /// (`mcp_bridge`) are exempt by design and never appear here: they are not
+    /// in the static registry, and `risk_for` classifies them from their MCP
+    /// annotations at decision time — a catalog tool with no resolvable
+    /// annotation still falls through to Mutating (ask), so nothing dynamic
+    /// runs without a declared risk.
     #[test]
     fn every_registered_builtin_is_classified() {
         let registry = crate::build_default_registry();

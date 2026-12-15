@@ -11,6 +11,26 @@ use ui::input::{Input, InputEvent, InputState};
 use ui::Sizable as _;
 use ui_types_common::TextEditedType;
 
+// Text keeps the full integer range available to reflection instead of
+// passing 64-bit values through a floating-point number widget.
+macro_rules! text_integer {
+    ($ty:ty) => {
+        pulsar_reflection::inventory::submit! {
+            TextEditedType {
+                type_id: std::any::TypeId::of::<$ty>(),
+                to_text: |value| value.downcast_ref::<$ty>().map(ToString::to_string),
+                from_text: |text| {
+                    text.trim().parse::<$ty>()
+                        .map(|value| Box::new(value) as Box<dyn Any + Send>)
+                        .map_err(|error| error.to_string())
+                },
+            }
+        }
+    };
+}
+text_integer!(i64);
+text_integer!(u64);
+
 /// One property edited as its line of text.
 pub struct TextLineEditor {
     label: String,
@@ -84,7 +104,11 @@ impl gpui::Render for TextLineEditor {
     ) -> impl gpui::IntoElement {
         pulsar_reflection::prims::editor_row(
             &self.label,
-            Input::new(&self.input).xsmall().w(px(180.0)),
+            Input::new(&self.input)
+                .xsmall()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(180.0)),
             cx,
         )
     }

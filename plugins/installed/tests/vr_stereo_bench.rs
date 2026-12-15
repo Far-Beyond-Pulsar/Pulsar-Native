@@ -130,6 +130,9 @@ fn device() -> (wgpu::Device, wgpu::Queue) {
             },
             ..Default::default()
         },
+        // A bench renders content, so it is created the way a build's device
+        // is.
+        &engine_state::settings::DevicePolicy::project(),
     )
     .expect("the engine's device")
 }

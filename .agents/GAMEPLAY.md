@@ -554,8 +554,10 @@ remove both for the camera), and the display.
     pitch, a motion split across a tick; `camera_selection`: a turned pawn camera, with an arm, equals the camera the tick
     writes), `InputSystem::pointer_value` equals the value the evaluation reports and is `None` for smoothing, a dead zone
     or a pushed stick, and the sampler/tick protocol (`late_look::tests`).
-  - **Setting**: `Pulsar/project.json` `simulation.late_look` (default on). A packaged game reads no editor or project
-    settings files, only `Pulsar/project.json` (`pulsar_content::ProjectSettings`): `window.present_mode` lives there too.
+  - **Setting**: `Pulsar/project.json` `simulation.late_look` (default on). A packaged game reads
+    `Pulsar/project.json` (`pulsar_content::ProjectSettings`), where `window.present_mode` lives too, and the project's
+    settings files (`.pulsar/project/*.toml`, loaded by `prepare_engine`): editor settings never ship
+    (`SETTINGS.md`, "In a built game").
   - **Measured** (packaged game, 165 Hz display, same scenario each time): the mouse look reaches `present` in a mean of
     6.1 ms (p95 9.0) from the OS, against 10.6 ms (p95 16.8) for the tick path of the same build and 13.7 ms (p95 18.7)
     for the build before. `Latency::look_to_present` is its own root on the `Input latency` track. What remains of the 6.1:
@@ -1125,6 +1127,14 @@ is 45 percent the physics task's own phase lines (`editor_task_queue::shared: ph
 (material graphs compile on a worker, so another first-frame cost: pipeline creation or texture upload), and whether
 the packaged game cooks textures (BC7) or decodes them at launch. This is rendering work and needs the helio
 architecture skill and the profiler tooling another agent is building; start from the first 30 s of a launch.
+
+**The device was a separate cause, now fixed**: a game's device used to be created from the `editor` namespace
+(`editor.renderer`), which a game never loads, so a packaged game always ran the schema defaults (ray queries on,
+Vulkan, high-performance adapter, frame latency 1) whatever the machine was tuned to, and Project Settings edited but
+not saved never reached a pack. Both are gone: the device comes from `project.renderer_device` (shipped, and the pack
+step saves unsaved project settings first) while the editor keeps `editor.renderer`, and `DevicePolicy` is passed to
+`render_runtimes::request_engine_device` rather than read inside it (`SETTINGS.md`, "In a built game"). The numbers
+above were measured before this fix.
 
 ## Issues found and not fixed
 

@@ -359,6 +359,15 @@ impl AgentChatPanel {
                     send_finished_once(&worker_completion, &worker_tx, Err(reason.clone()));
                     return Err(reason);
                 }
+                // The engine's MCP catalog changes while the editor runs (plugins
+                // load and unload), but the panel builds its registry once. Refresh
+                // it here — on the worker, once per request, where definitions are
+                // assembled and before any dispatch reads this same registry — so a
+                // tool that appeared after the panel was built is offered and
+                // callable without an editor restart, at no per-keystroke cost.
+                let mut tool_registry = tool_registry;
+                agent_chat_tools::refresh_catalog_tools(&mut tool_registry);
+
                 let PreparedRequest {
                     request,
                     history_budget,

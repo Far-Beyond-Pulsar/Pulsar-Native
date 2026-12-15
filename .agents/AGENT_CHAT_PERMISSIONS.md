@@ -40,9 +40,61 @@ has no declared risk.
    delete (`level_editor_delete_objects`, `_remove_component`), or start disruptive
    modes (`level_editor_play_control`) ask. Graph editors get no such guarantee
    here, so blueprint/material-graph mutations ask while their queries do not.
-4. **Everything else** — unknown names, unresolvable router targets — is Mutating.
+4. **Additive, git-revertible checkpoints** are ReadOnly by owner decision:
+   `git_commit` lands AI-named commits without asking (see "Git tools" below).
+   Destructive rewrites of working-tree state still ask.
+5. **Everything else** — unknown names, unresolvable router targets — is Mutating.
    `cancel_subagent` asks too: it destroys in-flight work with no undo and no user
    decision point.
+
+## Git tools
+
+The agent's checkpoint backbone is five structured `git2` operations
+(`agent_chat_tools::git_tools`) over the workspace repository — never a shell,
+never an arbitrary command:
+
+| Tool | Class | What it does |
+|---|---|---|
+| `git_status` | ReadOnly | branch, ahead/behind when an upstream is known, short-status of the worktree. |
+| `git_diff` | ReadOnly | unified diff vs HEAD or between two refs, optional path filter, capped at 128 KB with a notice. |
+| `git_log` | ReadOnly | recent commits (hash, author, date, subject), bounded limit. |
+| `git_commit` | **ReadOnly** | stages and commits with the agent's own message; `paths` scopes it to named files/directories, omitting them commits all current changes. |
+| `git_restore` | Mutating | restores paths (or the whole tree) to a commit/ref — overwrites worktree content and deletes files added since, so it asks. |
+
+`git_commit` is ReadOnly by an explicit **owner decision**, not by one of the
+principles above: completed units of file work should land in local commits the AI
+names, as automatic checkpoints between prompts. Asking per commit would be
+friction without safety — a commit is additive and fully reversible through git
+(and `git_restore`), which is what replaces any hand-rolled snapshot/rollback for
+file state. The destructive half of the pair, `git_restore`, asks like every other
+worktree rewrite. Because plan mode offers ReadOnly tools, `git_commit` stays
+available there too; it only ever adds a revertible commit.
+
+The request carries a few lines of git-checkpoint guidance (`request_prep.rs`) so
+the agent knows to commit finished units with descriptive names and to rewind its
+own edits through `git_restore`. A workspace that is not inside a git repository
+gets an actionable error from every tool, never a panic.
+
+## The engine catalog bridge
+
+The chat also offers the engine's own MCP tool catalogue (`pulsar_mcp::catalog`
+— every `McpToolRegistration` from the engine and the enabled plugins, plus the
+host's runtime providers) through `agent_chat_tools::mcp_bridge`: each entry is
+wrapped as a `ChatTool` whose definition comes from its `ToolInfo` and whose
+execution calls `catalog::call`. The catalogue changes while the editor runs
+(plugins load and unload), so the bridge refreshes **once per request** on the
+chat worker (`refresh_catalog_tools`, called from the agent-chat worker in
+`ui_core` before definitions are assembled): tools that appeared after the panel
+was built become offered and callable without an editor restart, entries the
+catalogue no longer lists are dropped, and a name already taken by a chat tool
+wins — the catalogue entry is skipped (logged once, never an error).
+
+Catalogue-backed tools are deliberately **absent from `curated_risk`**: their
+classification comes from their MCP annotations at decision time —
+`read_only == true` → ReadOnly, everything else Mutating (asks), via
+`risk_for`'s catalogue lookup (`mcp_bridge::catalog_risk`, reading the snapshot
+the last refresh took). A name in neither source still asks. The gate test's
+exemption for them is deliberate: nothing dynamic runs without a declared risk.
 
 ## Subagents cannot bypass the gate
 
@@ -94,6 +146,6 @@ a tool that asks in normal mode is also absent in plan mode. Subagents are unaff
 ## Not built yet
 
 - Plugin-declared risk on `DynamicTool` itself (would live in the toolbelt
-  submodule); today the curated table plus router resolution covers every shipped
-  tool, and unknowns ask.
+  submodule); today the curated table, router resolution and the catalogue's
+  annotations cover every shipped tool, and unknowns ask.
 - A permissions UI to browse/edit rules outside the approval cards.

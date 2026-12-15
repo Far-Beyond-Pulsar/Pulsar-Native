@@ -24,6 +24,75 @@ use ui::input::{InputEvent, InputState, TextInput};
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable as _};
 
+/// The live editor for a single value chip. Keep the rest of the graph in
+/// Graphy's renderer and anchor the GPUI control to the chip's window position.
+pub fn pin_editor_overlay(
+    position: Point<Pixels>,
+    editor: AnyElement,
+    close: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let close = std::rc::Rc::new(close);
+    let close_on_escape = close.clone();
+    deferred(
+        anchored()
+            .position(position)
+            .anchor(Corner::TopLeft)
+            .snap_to_window_with_margin(px(8.))
+            .child(
+                h_flex()
+                    .occlude()
+                    .w(px(312.))
+                    .p_2()
+                    .gap_1()
+                    .bg(cx.theme().popover)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .rounded(cx.theme().radius)
+                    .shadow_md()
+                    .on_key_down(move |event, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            cx.stop_propagation();
+                            close_on_escape(window, cx);
+                        }
+                    })
+                    .child(div().flex_1().min_w_0().child(editor))
+                    .child(
+                        Button::new("close-pin-editor")
+                            .icon(IconName::Close)
+                            .ghost()
+                            .xsmall()
+                            .tooltip("Close pin editor")
+                            .on_click(move |_, window, cx| close(window, cx)),
+                    ),
+            ),
+    )
+    .with_priority(2)
+    .into_any_element()
+}
+
+pub fn pin_value_label(value: Option<&serde_json::Value>) -> String {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return "Default…".into();
+    };
+    let value: std::borrow::Cow<'_, str> = match value {
+        serde_json::Value::String(text) => text.as_str().into(),
+        serde_json::Value::Array(_) => "Array…".into(),
+        serde_json::Value::Object(_) => "Value…".into(),
+        _ => value.to_string().into(),
+    };
+    let mut chars = value.chars();
+    let mut label: String = chars.by_ref().take(12).collect();
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    if label.is_empty() {
+        "Default…".into()
+    } else {
+        label
+    }
+}
+
 /// What the host is asked to render.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InspectorRow {
@@ -118,6 +187,9 @@ impl<V: Render + 'static> Inspector<V> {
     /// Replace what is shown.  Call when the set of cards or their properties
     /// changed; search and collapse changes relayout by themselves.
     pub fn set_cards(&mut self, cards: Vec<CardDesc>) {
+        if self.cards == cards {
+            return;
+        }
         self.cards = cards;
         self.relayout();
     }

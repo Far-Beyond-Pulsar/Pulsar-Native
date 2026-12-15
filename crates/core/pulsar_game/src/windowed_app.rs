@@ -156,13 +156,14 @@ impl GameWindow {
     fn new(
         handle: WindowHandle,
         window: Arc<Window>,
-        instance: &wgpu::Instance,
-        adapter: &wgpu::Adapter,
-        device: Arc<wgpu::Device>,
-        queue: Arc<wgpu::Queue>,
+        gpu: &GpuContext,
         editor_mode: bool,
         scene_store: &engine_backend::scene::SharedScene,
     ) -> Self {
+        let instance = &gpu.instance;
+        let adapter = gpu.adapter();
+        let device = gpu.device();
+        let queue = gpu.queue();
         let surface = instance
             .create_surface(window.clone())
             .expect("Failed to create wgpu surface");
@@ -185,16 +186,7 @@ impl GameWindow {
             present_mode: present_mode(&caps.present_modes),
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
-            desired_maximum_frame_latency: engine_state::settings::global_config()
-                .get(
-                    engine_state::settings::NS_EDITOR,
-                    "renderer",
-                    "max_frame_latency",
-                )
-                .ok()
-                .and_then(|value| value.as_int().ok())
-                .unwrap_or(1)
-                .clamp(1, 4) as u32,
+            desired_maximum_frame_latency: gpu.policy.max_frame_latency,
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&device, &surface_config);
@@ -535,31 +527,27 @@ struct GpuContext {
     queue: Option<Arc<wgpu::Queue>>,
     /// Whether `device` was lost (`PulsarApp::recover_lost_device`).
     device_loss: Option<engine_backend::services::device_loss::DeviceLoss>,
-    power_preference: wgpu::PowerPreference,
+    /// What this game's device is created with: its project's
+    /// (`project.renderer_device`), which `prepare_engine` loaded before the
+    /// app exists. A game has no editor settings file to read.
+    policy: engine_state::settings::DevicePolicy,
 }
 
 impl GpuContext {
     fn new(display: winit::event_loop::OwnedDisplayHandle) -> Self {
-        let renderer_config = engine_state::settings::global_config();
-        let backends = engine_state::settings::renderer_backends();
-        let power_preference = renderer_config
-            .get(
-                engine_state::settings::NS_EDITOR,
-                "renderer",
-                "gpu_preference",
-            )
-            .ok()
-            .and_then(|value| value.as_str().ok().map(str::to_owned))
-            .map(|preference| match preference.as_str() {
-                "low_power" => wgpu::PowerPreference::LowPower,
-                "auto" => wgpu::PowerPreference::None,
-                _ => wgpu::PowerPreference::HighPerformance,
-            })
-            .unwrap_or(wgpu::PowerPreference::HighPerformance);
+        let policy = engine_state::settings::DevicePolicy::project();
+        tracing::info!(
+            backend = policy.backend.as_str(),
+            gpu = policy.gpu.as_str(),
+            ray_queries = policy.hardware_ray_queries,
+            static_blas = policy.static_blas_build.as_str(),
+            frame_latency = policy.max_frame_latency,
+            "Game device policy (Project Settings > Renderer Device)"
+        );
         Self {
             instance: wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
-                    backends,
+                    backends: policy.backends(),
                     flags: wgpu::InstanceFlags::empty(),
                     ..wgpu::InstanceDescriptor::new_without_display_handle()
                 }
@@ -569,7 +557,7 @@ impl GpuContext {
             device: None,
             queue: None,
             device_loss: None,
-            power_preference,
+            policy,
         }
     }
 
@@ -580,7 +568,7 @@ impl GpuContext {
 
         let adapter =
             pollster::block_on(self.instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: self.power_preference,
+                power_preference: self.policy.power_preference(),
                 compatible_surface: Some(surface),
                 force_fallback_adapter: false,
                 apply_limit_buckets: false,
@@ -588,14 +576,14 @@ impl GpuContext {
             .expect("No suitable GPU adapter found");
 
         // The engine's device, as the editor's window gets it: Helio's
-        // features and limits, ray queries where the adapter runs them and
-        // the user left them on.
+        // features and limits, and the project's ray tracing tier.
         let (device, queue) = engine_backend::services::render_runtimes::request_engine_device(
             &adapter,
             &wgpu::DeviceDescriptor {
                 label: Some("Pulsar GPU Device"),
                 ..Default::default()
             },
+            &self.policy,
         )
         .expect("Failed to create GPU device");
 
@@ -875,10 +863,7 @@ impl PulsarApp {
             let mut game_window = GameWindow::new(
                 handle,
                 window,
-                &self.gpu.instance,
-                self.gpu.adapter(),
-                self.gpu.device(),
-                self.gpu.queue(),
+                &self.gpu,
                 editor_mode,
                 &self.scene_store,
             );
@@ -960,10 +945,7 @@ impl PulsarApp {
             GameWindow::new(
                 handle,
                 window,
-                &self.gpu.instance,
-                self.gpu.adapter(),
-                self.gpu.device(),
-                self.gpu.queue(),
+                &self.gpu,
                 desc.editor_mode,
                 &self.scene_store,
             )

@@ -6,6 +6,7 @@
 pub mod editor;
 pub mod plugin;
 pub mod project;
+pub mod renderer_device;
 
 use pulsar_config::ConfigManager;
 

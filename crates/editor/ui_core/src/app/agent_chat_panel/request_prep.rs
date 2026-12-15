@@ -107,6 +107,18 @@ fn plan_mode_keeps(name: &str, plan_mode: bool) -> bool {
     !plan_mode || agent_chat_tools::risk_for(name) == agent_chat_tools::ToolRisk::ReadOnly
 }
 
+/// The git-checkpoint instruction block (see `.agents/AGENT_CHAT_PERMISSIONS.md`):
+/// the agent owns its commits. Kept to a few lines — it rides on every request.
+const GIT_CHECKPOINT_INSTRUCTIONS: &str = "\
+## Git checkpoints
+The project's file state is versioned with git. When you finish a coherent unit of \
+file work, commit it with `git_commit` using a descriptive message naming what changed \
+(scope it with `paths` when the change spans unrelated areas). Use `git_status` and \
+`git_diff` to see the current state; use `git_log` to find earlier points. To undo your \
+own edits, restore files with `git_restore` to the commit before them — it asks the user \
+first because it discards working-tree changes. If a git tool reports that the project is \
+not a repository, stop using them.";
+
 /// Convert one registry tool to a provider tool definition, or `None` (after
 /// logging) when its parameter schema is not a JSON object schema.
 fn to_provider_tool(name: String, description: String, params: Value) -> Option<ToolDefinition> {
@@ -179,6 +191,16 @@ impl RequestInputs {
         let active_subs = agent_chat_tools::get_active_subagents_snapshot();
         if let Some(content) = build_live_state_message(&tasks, &active_subs) {
             insert_system_message(&mut provider_messages, content, true);
+        }
+
+        // Git checkpoint guidance. Skipped in plan mode: planning changes nothing,
+        // so there is no completed unit of work to commit yet.
+        if mode != ChatMode::Plan {
+            insert_system_message(
+                &mut provider_messages,
+                GIT_CHECKPOINT_INSTRUCTIONS.to_string(),
+                true,
+            );
         }
 
         // Validate and convert tool schemas. In plan mode only read-only tools are
