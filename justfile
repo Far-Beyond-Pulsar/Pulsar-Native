@@ -161,9 +161,20 @@ render-regress-build *cases:
 render-regress *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/render_regress.exe") {{args}}; exit $LASTEXITCODE
 
-# Test a specific crate: just test-crate <name>
-test-crate name:
-    cargo test -p {{name}}
+# Test a specific crate together with the dynamic implementation libraries
+# (`profiling_impl`, `scenedb_impl`, `pulsar_workspace_hack`) in one unified
+# feature selection: `cargo test` alone does not build `cdylib` targets, so we
+# build `--lib` first (producing matching `scenedb_impl` / `profiling_impl`
+# shared libraries) and then run `cargo test`.
+# Extra arguments are forwarded to cargo test (e.g. `just test-crate foo -- bar`).
+test-crate name *args:
+    cargo build -p {{name}} {{impls}} --features "{{impl_features}}" --lib
+    cargo test -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
+
+# Release variant of `test-crate` (matching `render-regress-build`'s profile).
+test-crate-release name *args:
+    cargo build --release -p {{name}} {{impls}} --features "{{impl_features}}" --lib
+    cargo test --release -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
 

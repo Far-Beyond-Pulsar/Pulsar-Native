@@ -180,6 +180,58 @@ fn mesh_box(
     }
 }
 
+/// A single-sheet upright card facing `+Z` (`u` along `+X`, `v` down `-Y`):
+/// unlike `mesh_box` (whose `-Z` back face swaps `(u, v)` to keep outward
+/// winding), a cutout card has one surface so double-sided alpha testing sees
+/// the same `(u, v)` from both the camera and the sun behind it.
+fn mesh_card(
+    key: u128,
+    centre: Vec3,
+    half_w: f32,
+    half_h: f32,
+    material: &str,
+) -> StaticMeshComponent {
+    let n = Vec3::Z;
+    let u = Vec3::X;
+    let v = Vec3::Y;
+    let vertices: Vec<PackedVertex> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .map(|(a, b)| {
+            let p = centre + u * (a * half_w) + v * (b * half_h);
+            PackedVertex::from_components(
+                p.to_array(),
+                n.to_array(),
+                [(a + 1.0) * 0.5, (1.0 - b) * 0.5],
+                u.to_array(),
+                1.0,
+            )
+        })
+        .collect();
+    let indices = vec![0u32, 1, 2, 0, 2, 3];
+    let radius = vertices
+        .iter()
+        .map(|v| Vec3::from(v.position).length())
+        .fold(0.0f32, f32::max);
+    let slot = StaticMeshMaterialSlot {
+        material_asset: material.into(),
+        ..Default::default()
+    };
+    StaticMeshComponent {
+        mesh_asset: MeshAssetPath::new(""),
+        geometry_key: MeshGeometryKey(key),
+        material_slots: StaticMeshMaterialSlots { slots: vec![slot] },
+        mesh_sections: vec![MeshSection {
+            first_index: 0,
+            index_count: indices.len() as u32,
+            material_slot: 0,
+        }],
+        vertices: vertices.into(),
+        indices: indices.into(),
+        bounds_local: [0.0, 0.0, 0.0, radius],
+        ..Default::default()
+    }
+}
+
 /// Places `mesh` on an object of its own at `position`.
 fn place(
     world: &mut pulsar_scenedb::World,
@@ -584,13 +636,7 @@ fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
             &mut world,
             "card",
             [0.0, 0.0, 0.0],
-            mesh_box(
-                0x7a7e_0102,
-                Vec3::new(0.0, 2.0, -1.0),
-                Vec3::new(2.0, 1.5, 0.01),
-                &card,
-                [0.5; 3],
-            ),
+            mesh_card(0x7a7e_0102, Vec3::new(0.0, 2.0, -1.0), 2.0, 1.5, &card),
         );
         // A sun from behind the card, high: its shadow falls toward the eye.
         sun(&mut world, [-50.0, 0.0, 0.0]);

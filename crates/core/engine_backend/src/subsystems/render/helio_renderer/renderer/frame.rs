@@ -466,7 +466,6 @@ impl HelioRenderer {
             || changes.view_kind
             || changes.camera_synced
             || crop.is_some()
-            || self.keep_rendering
             || self.reset_taa_next_frame;
         // Realtime animation (wind, particles, shader-graph `time`) is
         // activity too, but not the user's or the scene's: the frame policy
@@ -531,13 +530,13 @@ impl HelioRenderer {
         self.temporal_settling
             .observe_activity(inner.scene.renderer.settling_frames(), temporal_activity);
         let settling = self.temporal_settling.needs_frame();
-        let is_idle = !temporal_activity && !settling;
+        let is_idle = !temporal_activity && !settling && !self.keep_rendering;
         // The temporal resolve keeps settling for as long as anything animates,
         // so it says nothing of its own: a frame is the user's while something
         // they did or the scene did drives it, and for a moment after (the
         // resolve converging on the new picture).
         let now = Instant::now();
-        if driven {
+        if driven || self.keep_rendering {
             self.last_driven = Some(now);
         }
         let converging = self
