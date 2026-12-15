@@ -17,3 +17,20 @@ pub use ui_types_common::AssetKind;
 pub struct OpenAsset {
     pub path: PathBuf,
 }
+
+/// Select an asset in the editor's file view for this project.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+    gpui::Action,
+)]
+#[action(namespace = pulsar_app)]
+pub struct RevealAsset {
+    pub path: PathBuf,
+    pub project_root: Option<PathBuf>,
+}

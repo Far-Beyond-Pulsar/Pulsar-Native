@@ -271,14 +271,14 @@ impl FolderReader {
     /// project has no index or it cannot answer.
     fn read_indexed_items(&self, f: &Path) -> Option<Vec<FileItem>> {
         let project_root = self.project_path.as_ref()?;
+        let relative_folder = f
+            .strip_prefix(project_root)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
         let Ok(Some(index)) = engine_fs::open_project_file_index(project_root) else {
             return None;
         };
-        let relative_folder = f
-            .strip_prefix(project_root)
-            .unwrap_or_else(|_| Path::new(""))
-            .to_string_lossy()
-            .replace('\\', "/");
         let entries = index
             .query(&engine_fs::FileIndexQuery {
                 direct_children_of: Some(relative_folder),

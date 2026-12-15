@@ -11,6 +11,7 @@ mod commands;
 mod context;
 mod custom_provider_wizard;
 mod editor_llm;
+mod image_viewer;
 mod images;
 #[cfg(test)]
 mod layout_tests;

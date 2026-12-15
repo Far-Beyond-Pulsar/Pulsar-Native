@@ -10,7 +10,7 @@ use pulsar_reflection::prims::style;
 use pulsar_reflection::{AssetKind, AssetRef, BoundPropertyEditor, PropertyEditorArgs};
 use std::path::{Path, PathBuf};
 use ui::button::{Button, ButtonVariants as _};
-use ui::{h_flex, popover::Popover, v_flex, ActiveTheme, Sizable};
+use ui::{h_flex, v_flex, ActiveTheme, Sizable};
 
 /// What an editor says about the chosen asset, beyond its name: rows of
 /// (label, value) from the chosen file and the project root.
@@ -137,18 +137,13 @@ impl<K: AssetKind> Render for AssetRefEditor<K> {
         let control = h_flex()
             .gap_1()
             .items_center()
-            .child(
-                Popover::<AssetPicker>::new(format!("{id}-picker"))
-                    .anchor(Corner::BottomLeft)
-                    .trigger(
-                        Button::new(format!("{id}-btn"))
-                            .label(display)
-                            .xsmall()
-                            .ghost()
-                            .dropdown_caret(true),
-                    )
-                    .content(move |_window, _cx| picker.clone()),
-            )
+            .child(AssetPicker::control(
+                picker.clone(),
+                format!("{id}-picker"),
+                Corner::BottomLeft,
+                Button::new(format!("{id}-btn")).xsmall().ghost(),
+                display,
+            ))
             .when(clear_enabled, |row| {
                 row.child(
                     Button::new(clear_id)

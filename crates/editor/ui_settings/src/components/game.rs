@@ -216,19 +216,16 @@ impl SettingsScreen {
         h_flex()
             .gap_1()
             .items_center()
-            .child(
-                Popover::<AssetPicker>::new(SharedString::from(format!("game-{key}-picker")))
-                    .anchor(Corner::TopRight)
-                    .trigger(
-                        Button::new(SharedString::from(format!("game-{key}")))
-                            .label(label)
-                            .dropdown_caret(true)
-                            .outline()
-                            .small()
-                            .min_w(px(200.0)),
-                    )
-                    .content(move |_, _| picker.clone()),
-            )
+            .child(AssetPicker::control(
+                picker.clone(),
+                SharedString::from(format!("game-{key}-picker")),
+                Corner::TopRight,
+                Button::new(SharedString::from(format!("game-{key}")))
+                    .outline()
+                    .small()
+                    .min_w(px(200.0)),
+                label,
+            ))
             .child(
                 Button::new(SharedString::from(format!("game-{key}-none")))
                     .label("None")

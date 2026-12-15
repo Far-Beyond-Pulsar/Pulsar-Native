@@ -146,6 +146,9 @@ impl AgentChatPanel {
         } else {
             TRANSCRIPT_IMAGE_HEIGHT - px(24.)
         };
+        // A transcript image opens in the pop-out viewer when clicked.
+        let popout_preview = preview.clone();
+        let popout_name = image.name.clone();
         v_flex()
             .w_full()
             .min_w_0()
@@ -161,7 +164,18 @@ impl AgentChatPanel {
                     } else {
                         ObjectFit::Contain
                     })
-                    .with_fallback(|| div().child("Image unavailable").into_any_element()),
+                    .with_fallback(|| div().child("Image unavailable").into_any_element())
+                    .when(!draft && popout_preview.is_some(), |el| {
+                        el.cursor_pointer().on_click(move |_, _, cx| {
+                            if let Some(preview) = popout_preview.clone() {
+                                super::image_viewer::open_image_viewer(
+                                    preview,
+                                    popout_name.clone(),
+                                    cx,
+                                );
+                            }
+                        })
+                    }),
             )
             .when(!draft, |el| {
                 el.child(

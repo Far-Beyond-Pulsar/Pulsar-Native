@@ -13,7 +13,7 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::{BoundPropertyEditor, PropertyEditorArgs};
 use std::path::{Path, PathBuf};
 use ui::button::{Button, ButtonVariants as _};
-use ui::{h_flex, popover::Popover, Sizable};
+use ui::{h_flex, Sizable};
 
 /// A property value that is a project-relative asset path.
 pub trait AssetPathValue: Clone + Send + Sync + 'static {
@@ -124,18 +124,13 @@ impl<P: AssetPathValue> Render for AssetPathEditor<P> {
         let control = h_flex()
             .gap_1()
             .items_center()
-            .child(
-                Popover::<AssetPicker>::new(format!("{id}-picker"))
-                    .anchor(Corner::BottomLeft)
-                    .trigger(
-                        Button::new(format!("{id}-btn"))
-                            .label(display)
-                            .xsmall()
-                            .ghost()
-                            .dropdown_caret(true),
-                    )
-                    .content(move |_window, _cx| picker.clone()),
-            )
+            .child(AssetPicker::control(
+                picker.clone(),
+                format!("{id}-picker"),
+                Corner::BottomLeft,
+                Button::new(format!("{id}-btn")).xsmall().ghost(),
+                display,
+            ))
             .when(clear_enabled, |row| {
                 row.child(
                     Button::new(clear_id)

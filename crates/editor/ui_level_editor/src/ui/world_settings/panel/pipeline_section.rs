@@ -8,9 +8,7 @@
 use gpui::{prelude::*, *};
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex,
-    popover::Popover,
-    v_flex, ActiveTheme, Sizable,
+    h_flex, v_flex, ActiveTheme, Sizable,
 };
 use ui_common::{AssetPickedEvent, AssetPicker, AssetQuery};
 
@@ -67,6 +65,11 @@ impl WorldSettingsPanelImpl {
         let offered = Self::offered_pipeline_ids();
         if let Some(existing) = &self.pipeline_picker {
             if existing.offered == offered && existing.epoch == self.render_graph_epoch {
+                if existing.picker.read(cx).selected_path() != selected {
+                    existing
+                        .picker
+                        .update(cx, |picker, _| picker.set_selected_path(selected));
+                }
                 return existing.picker.clone();
             }
         }
@@ -148,21 +151,13 @@ impl WorldSettingsPanelImpl {
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(
-                                Popover::<AssetPicker>::new("render-pipeline")
-                                    .anchor(Corner::BottomRight)
-                                    .trigger(
-                                        Button::new("render-pipeline-trigger")
-                                            .label(display)
-                                            .small()
-                                            .ghost()
-                                            .dropdown_caret(true),
-                                    )
-                                    .content({
-                                        let picker = picker.clone();
-                                        move |_window, _cx| picker.clone()
-                                    }),
-                            )
+                            .child(AssetPicker::control(
+                                picker.clone(),
+                                "render-pipeline",
+                                Corner::BottomRight,
+                                Button::new("render-pipeline-trigger").small().ghost(),
+                                display,
+                            ))
                             .when(requested.is_some(), |row| {
                                 row.child(
                                     Button::new("render-pipeline-clear")
