@@ -694,3 +694,113 @@ fn a_deforming_static_mesh_is_refit_when_its_vertices_change_in_place() {
     assert_eq!(instances, 2);
     assert!(rebuilt.builds > idle.builds, "{idle:?} -> {rebuilt:?}");
 }
+
+/// A device configured with `hardware_ray_queries: false` (no env var), as a
+/// no-ray-query GPU exposes itself to Helio.
+fn device_without_ray_queries() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .ok()?;
+    let features =
+        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), false);
+    assert!(
+        !features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+        "hardware_ray_queries = false must omit EXPERIMENTAL_RAY_QUERY"
+    );
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: helio::required_wgpu_limits(adapter.limits()),
+        experimental_features: helio::required_experimental_features(features),
+        ..Default::default()
+    }))
+    .ok()
+}
+
+/// Phase r6 step 10: with `hardware_ray_queries = false` (no env var), the
+/// shadow atlas + `AtlasOcclusion` tracer take over: an opaque wall shadows
+/// both the opaque ground (via `AtlasOcclusion` answering `DirectInfinite`)
+/// and a semi-transparent forward surface (via `ForwardShadows` + Z-binned
+/// `light_forward.wgsl`).
+#[test]
+fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
+    let Some((device, queue)) = device_without_ray_queries() else {
+        eprintln!("skipped no_ray_query: adapter unavailable");
+        return;
+    };
+    let frames = Frames::new(device, queue);
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        // Opaque ground lit by the sun through `AtlasOcclusion` + `DirectInfinite`.
+        place(
+            &mut world,
+            "ground",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0001,
+                Vec3::new(0.0, -0.5, 0.0),
+                Vec3::new(8.0, 0.5, 8.0),
+                "",
+                [0.7; 3],
+            ),
+        );
+        // Semi-transparent white forward slab on the near side (`z in [-0.2, 2.5]`).
+        let mut slab = mesh_box(
+            0x510a_0002,
+            Vec3::new(0.0, 0.08, 1.2),
+            Vec3::new(4.5, 0.02, 1.2),
+            "",
+            [0.9; 3],
+        );
+        if let Some(surface) = slab.material_slots.slots[0].surface_override.as_mut() {
+            surface.base_color[3] = 0.75;
+            surface.alpha = 0.75;
+        }
+        place(&mut world, "forward_slab", [0.0, 0.0, 0.0], slab);
+        // Opaque wall blocking the sun onto the left side (`x < 0`).
+        place(
+            &mut world,
+            "blocker",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0003,
+                Vec3::new(-1.5, 1.8, -1.0),
+                Vec3::new(1.5, 1.8, 0.25),
+                "",
+                [0.4; 3],
+            ),
+        );
+        sun(&mut world, [-50.0, 0.0, 0.0]);
+    }
+    let mut renderer = renderer_for(&state);
+    let lit = frames.render(&mut renderer, 32);
+    dump("no_rq_shadow", &lit);
+    // Opaque ground (z = -0.3) shadowed via `AtlasOcclusion` -> `DirectInfinite`.
+    let ground_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.0, -0.3));
+    let ground_sunlit = mean_at(&lit, Vec3::new(1.4, 0.0, -0.3));
+    // Transparent forward slab (z = 0.9) shadowed via `ForwardShadows`.
+    let slab_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.1, 0.9));
+    let slab_sunlit = mean_at(&lit, Vec3::new(1.4, 0.1, 0.9));
+    eprintln!(
+        "[no_rq] ground shadowed={ground_shadowed}, sunlit={ground_sunlit}; slab shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
+    assert!(
+        ground_sunlit.length() > 0.15,
+        "[no_rq] sunlit ground unexpectedly dark: {ground_sunlit}"
+    );
+    assert!(
+        ground_shadowed.length() < ground_sunlit.length() * 0.75,
+        "[no_rq] ground did not receive AtlasOcclusion sun shadow: shadowed={ground_shadowed}, sunlit={ground_sunlit}"
+    );
+    assert!(
+        slab_sunlit.length() > 0.15,
+        "[no_rq] sunlit forward slab unexpectedly dark: {slab_sunlit}"
+    );
+    assert!(
+        slab_shadowed.length() < slab_sunlit.length() * 0.75,
+        "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
+}

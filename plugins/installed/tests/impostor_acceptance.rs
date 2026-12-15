@@ -1135,8 +1135,8 @@ fn sun_faces(harness: &Harness, renderer: &HelioRenderer) -> Vec<Vec<u32>> {
         .collect();
     assert!(!tiles.is_empty(), "the sun has no shadow faces");
     let atlas = renderer
-        .debug_pass::<helio_pass_shadow::ShadowPass>()
-        .and_then(|pass| pass.static_atlas())
+        .debug_pass::<helio_pass_shadow_matrix::ShadowAtlasPass>()
+        .map(|pass| pass.static_atlas())
         .expect("the static shadow atlas");
     tiles
         .iter()
