@@ -560,6 +560,10 @@ impl HoverState {
         self.open
     }
 
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+
     pub fn set_rail(&mut self, hovered: bool) -> HoverAction {
         self.rail = hovered;
         self.update()

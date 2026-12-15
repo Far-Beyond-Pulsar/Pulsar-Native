@@ -74,13 +74,14 @@ impl NavSidebar {
         if self.model.panes.is_collapsed(PaneKind::Content) {
             self.model.panes.toggle(PaneKind::Content);
         }
+        self.model.section = super::model::SidebarSection::Files;
         self.selected = Some(path.to_path_buf());
         let root = usize::from(self.content_root_row.is_some());
         self.pane_view(PaneKind::Content)
             .scroll
             .scroll_to_item(index + root, gpui::ScrollStrategy::Nearest);
-        self.close_hover(cx);
-        self.save_layout(cx);
+        self.close_task = None;
+        self.hover.open();
         cx.notify();
         true
     }

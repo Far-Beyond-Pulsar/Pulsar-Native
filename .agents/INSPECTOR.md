@@ -35,6 +35,9 @@ the tint of every second property and the hover.
 ## Rules
 
 - A property row stays small. Anything that can be big implements `VirtualRows`.
+  Static mesh material slots offer one row per slot and initialize each slot's
+  asset picker when the inspector requests that row. Create is the first
+  result when it matches the picker search.
 - The host (`ObjectTypeFieldsSection`) reads `PropertyStateManager::virtual_row_counts` each render and calls
   `Inspector::set_extra_rows`; editors wake it through `PropertyStateManager::set_wake`.
 - Editors must not do work proportional to their data per frame. Skip `set_value` unless the value's address changed
