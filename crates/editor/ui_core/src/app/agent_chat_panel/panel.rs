@@ -48,6 +48,12 @@ pub struct AgentChatPanel {
     pub(crate) streaming_message_ix: Option<usize>,
     pub(crate) streaming_display_item_ix: Option<usize>,
     pub(crate) pending_rollback_confirm_ix: Option<usize>,
+    /// Waiters for tool approvals the worker is blocked on, keyed by call id;
+    /// the approval cards resolve them.
+    pub(super) pending_tool_approvals: HashMap<String, super::stream_event::ApprovalWaiter>,
+    pub(super) mode: super::afk::ChatMode,
+    pub(super) active_mode: super::afk::ChatMode,
+    pub(super) afk_retries: u64,
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) display_items: Vec<DisplayItem>,
     pub(crate) display_item_heights: HashMap<usize, Pixels>,
@@ -56,8 +62,7 @@ pub struct AgentChatPanel {
     pub(crate) is_processing_subagent_event: bool,
     pub(crate) processing_subagent_id: Option<String>,
 
-    pub(crate) auto_scroll: bool,
-    pub(crate) chat_viewport_height: Pixels,
+    pub(super) show_jump_to_bottom: bool,
     pub(super) panel_width: Pixels,
     pub(super) history_open: Option<bool>,
     pub(super) avatar_url: Option<String>,
@@ -70,6 +75,10 @@ pub struct AgentChatPanel {
     pub(super) show_system_prompt: bool,
     pub(super) chat_being_opened: Option<String>,
     pub(super) drafts: HashMap<String, String>,
+    pub(super) image_drafts: HashMap<String, Vec<agent_chat_core::ChatImage>>,
+    pub(super) image_previews: std::cell::RefCell<HashMap<u64, Arc<gpui::Image>>>,
+    pub(super) image_status: Option<String>,
+    pub(super) image_batches: usize,
     pub(crate) _subscriptions: Vec<Subscription>,
 }
 

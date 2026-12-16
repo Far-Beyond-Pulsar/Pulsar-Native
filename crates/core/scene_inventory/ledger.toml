@@ -503,7 +503,7 @@ status = "verified"
 [[buffer]]
 key = "component_owners"
 producers = ["ComponentOwner"]
-consumers = ["engine_backend", "meshes_component"]
+consumers = ["helio-scene-join"]
 owner = "pulsar_scene_model::attachments"
 disposition = "keep: each component instance's owner object and enabled flag as a GPU row (Phase 1, D1), the join a GPU consumer uses from an instance's row to its object; Phase 2 consumes it for render rows"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
@@ -823,23 +823,6 @@ test = "none: no test names this row; the owning plugin's suites cover its behav
 status = "unverified"
 
 [[site]]
-pattern = "asset-pump"
-file = "crates/editor/ui_level_editor/src/ui/panel/lifecycle.rs"
-count = 1
-owner = "crates/editor/ui_level_editor/src/ui/panel/lifecycle.rs"
-disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
-target_contract = "Phase C; plugin-migration.md"
-test = "none: no test names this row; the owning plugin's suites cover its behaviour"
-status = "unverified"
-
-
-
-
-
-
-
-
-[[site]]
 pattern = "mirror-replay"
 file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/pipelines.rs"
 count = 1
@@ -862,7 +845,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-light-cull", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"
@@ -902,7 +885,7 @@ status = "verified"
 [[buffer]]
 key = "object_selected"
 producers = ["ObjectSelected"]
-consumers = ["helio-frame-api", "helio-pass-gbuffer"]
+consumers = ["helio-frame-api", "helio-pass-gbuffer", "helio-pass-selection-outline", "helio-pass-sprite-batch"]
 owner = "helio_frame_api::selection (contract OBJECT_SELECTED); written by pulsar_scene_model"
 disposition = "keep: the host's selection rows; helio-frame-api declares the contract, and the meshes' selection drawers read it to draw the selected instances into the selection mask"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
@@ -944,7 +927,7 @@ status = "verified"
 [[pass]]
 crate = "helio-pass-selection-outline"
 in_default_graph = true
-reads = []
+reads = ["object_selected"]
 owner = "helio-pass-selection-outline"
 disposition = "keep: the editor's selection outline from the selection mask every kind draws into; knows no kind, reads no scene buffer, records nothing outside the editor"
 target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
@@ -981,4 +964,26 @@ owner = "core::pulsar_game::tick (TickLoop::pump_assets, in tick/phases.rs)"
 disposition = "keep: the tick's two exits (a level partly in the world, and the end of a whole tick) call the loop's wrapper of engine_backend::scene::pump_assets, so a headless game binds its assets"
 target_contract = "SceneDB#84; 07-assets-and-runtime-lifecycle.md"
 test = "crates/core/pulsar_package/tests/smoke.rs (packaged_game_runs_from_a_clean_directory: every mesh bound in a headless run)"
+status = "unverified"
+
+# -- Engine rows added by the Pulsar-Native#2312 gate run --
+
+[[buffer]]
+key = "texture_demand_prediction"
+producers = []
+consumers = ["pulsar_settings"]
+owner = "pulsar_settings"
+disposition = "keep: the settings-side demand prediction feeding the texture streaming budget (.agents/TEXTURE_STREAMING_PLAN.md)"
+target_contract = ".agents/TEXTURE_STREAMING_PLAN.md"
+test = "none: no named test covers this row yet"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/id_index.rs"
+count = 2
+owner = "crates/core/pulsar_scene_model/src/id_index.rs"
+disposition = "keep: the id index's change cursor over scene ids (.agents/ECS.md)"
+target_contract = ".agents/ECS.md"
+test = "none: no named test covers this site"
 status = "unverified"

@@ -27,6 +27,27 @@ pub struct PropDesc {
     pub extra_rows: usize,
 }
 
+impl PropDesc {
+    /// A row in a graph node's details inspector.
+    pub fn graph_field(
+        name: impl Into<String>,
+        label: impl Into<String>,
+        category: &str,
+        order: usize,
+        collapsed: bool,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            display_name: label.into(),
+            category: Some(category.into()),
+            category_color: None,
+            category_default_collapsed: collapsed,
+            category_order: Some(order),
+            extra_rows: 0,
+        }
+    }
+}
+
 /// One component card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CardDesc {

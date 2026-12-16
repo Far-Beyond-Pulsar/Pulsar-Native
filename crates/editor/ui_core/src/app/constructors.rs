@@ -148,6 +148,42 @@ impl PulsarApp {
 
         register_command_palette(&mut app, window, cx);
 
+        // Global so pickers in utility windows and popped-out panels can
+        // reveal assets in their project's main editor window.
+        let editor = cx.weak_entity();
+        let editor_window = window.window_handle();
+        gpui::App::on_action(cx, move |action: &plugin_editor_api::RevealAsset, cx| {
+            let _ = editor.update(cx, |app, cx| {
+                if action.project_root.is_some() && action.project_root != app.state.project_path {
+                    return;
+                }
+                let revealed_in_sidebar = super::nav_sidebar::enabled()
+                    && app.state.nav_sidebar.update(cx, |sidebar, cx| {
+                        sidebar.reveal_in_content(&action.path, cx)
+                    });
+                if revealed_in_sidebar {
+                    // The app already owns the update. Saving from the sidebar
+                    // would try to borrow the app again.
+                    app.state.chrome.drawer_open = false;
+                    app.schedule_layout_save(cx);
+                } else {
+                    app.state
+                        .file_manager_drawer
+                        .update(cx, |drawer, cx| drawer.reveal(action.path.clone(), cx));
+                    app.state.chrome.drawer_open = true;
+                }
+                cx.notify();
+                if cx.active_window().map(|window| window.window_id())
+                    != Some(editor_window.window_id())
+                {
+                    cx.defer(move |cx| {
+                        let _ = editor_window.update(cx, |_, window, _| window.activate_window());
+                    });
+                }
+                cx.stop_propagation();
+            });
+        });
+
         tracing::info!(
             "[PulsarApp] new_internal total: {}ms",
             t_total.elapsed().as_millis()

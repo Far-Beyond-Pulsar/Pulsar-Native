@@ -12,15 +12,16 @@ use super::panel::AgentChatPanel;
 
 impl AgentChatPanel {
     pub(crate) fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = self.panel_width < px(416.);
+        let compact = self.panel_width < px(300.);
         let title = Self::inferred_chat_title(&self.messages);
         let history = Button::new("agent-chat-history-trigger")
+            .xsmall()
+            .ghost()
             .icon(IconName::PanelLeft)
             .tooltip("Toggle chat history")
             .on_click(cx.listener(|this, _, _, cx| {
                 let open = this.history_open.unwrap_or(this.panel_width >= px(692.));
                 this.history_open = Some(!open);
-                this.display_item_heights.clear();
                 cx.notify();
             }));
         let title = div()
@@ -39,46 +40,45 @@ impl AgentChatPanel {
             .active_model()
             .map(|model| model.label.to_owned())
             .unwrap_or_else(|| "No model selected".into());
-        let controls = h_flex()
+        h_flex()
+            .w_full()
+            .h_full()
             .min_w_0()
-            .gap_2()
+            .gap(px(7.))
+            .text_size(px(11.))
             .child(
                 div()
-                    .max_w(px(130.))
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .text_xs()
+                    .flex_none()
+                    .text_size(px(9.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
-                    .child(model),
+                    .child("AGENT CHAT"),
             )
+            .child(history)
+            .child(title)
+            .when(!compact, |el| {
+                el.child(
+                    div()
+                        .max_w(px(130.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(10.))
+                        .text_color(cx.theme().muted_foreground)
+                        .child(model),
+                )
+            })
             .child(
                 Button::new("agent-chat-settings")
+                    .xsmall()
+                    .ghost()
                     .label("AI settings")
                     .on_click(cx.listener(|_, _, _, cx| {
                         super::configuration::show_settings(cx.entity(), cx)
                     })),
             )
-            .child(self.render_chat_actions(cx.entity()));
-        let (inline, below) = if compact {
-            (None, Some(controls))
-        } else {
-            (Some(controls), None)
-        };
-        v_flex()
-            .w_full()
-            .gap_2()
-            .child(
-                h_flex()
-                    .h(px(32.))
-                    .w_full()
-                    .gap_2()
-                    .child(history)
-                    .child(title)
-                    .children(inline),
-            )
-            .children(below)
+            .child(self.render_chat_actions(cx.entity()))
     }
 
     pub(super) fn render_chat_history(&self, overlay: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -160,6 +160,8 @@ impl AgentChatPanel {
         let is_in_flight = self.is_request_in_flight;
 
         Button::new("agent-chat-more-trigger")
+            .xsmall()
+            .ghost()
             .icon(IconName::Ellipsis)
             .tooltip("Chat actions")
             .popup_menu_with_anchor(Corner::TopRight, {

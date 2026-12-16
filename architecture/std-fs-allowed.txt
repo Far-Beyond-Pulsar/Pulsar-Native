@@ -19,7 +19,6 @@ crates/editor/ui_flamegraph/src/export.rs | exports to a path picked in a native
 crates/editor/ui_flamegraph/src/library.rs | recording files (large, seekable, opened by profiling_store from real paths)
 crates/editor/ui_flamegraph/src/profile_db.rs | SQLite recordings and trace exports: files SQLite and the writers open from real paths
 crates/editor/ui_flamegraph/src/recorder.rs | the recording in progress: the file the collector streams into on this machine
-crates/editor/ui_flamegraph/src/window.rs | the starting folder of a native file dialog on this machine
 plugins/vendor/mocap/capture/build.rs | build script: downloads the pinned pose model with curl and caches it under CARGO_HOME
 crates/core/pulsar_dialog_embed/src/lib.rs | places the embedded dialog helper beside the engine's own executable, or in its per-user app data
 crates/core/pulsar_install_layout/src/lib.rs | the Hub/engine install contract: engine installs, their plugin dirs and the per-user app data, outside any project
@@ -70,6 +69,7 @@ crates/editor/ui_core/src/app/agent_chat_panel/chat_storage.rs | chat export/imp
 crates/editor/ui_core/src/app/menu_actions.rs | the engine's own source checkout and the bootstrap sidecar (a copy of the running exe in the OS temp dir): machine process plumbing
 crates/editor/ui_core/src/custom_providers.rs | the legacy AI provider file in the OS user config dir, outside any project
 crates/editor/ui_git_manager/src/manager.rs | diff polling needs the working file's sub-second mtime on libgit2's real checkout (FsMetadata has whole seconds)
+crates/agent-providers/agent_chat_tools/src/git_tools.rs | the chat agent's git tools: libgit2 reads `.git` from the real checkout, so staging and restoring worktree files needs real paths (local repositories only)
 crates/editor/ui_level_editor/src/ui/panel/pie.rs | cargo's output dylib and the source-vs-artifact mtime comparison at sub-second precision on the real disk
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/mod.rs | the high-res screenshot's OS temp file and its copy to a save-dialog path
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/thumbnail.rs | a PNG the `png` encoder streams into an OS temp file

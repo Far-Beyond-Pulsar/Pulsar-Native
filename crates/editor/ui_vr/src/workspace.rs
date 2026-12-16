@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use glam::{DVec2, DVec3};
 use gpui::App;
-use pulsar_vr::dock::{self, fit, PREVIEW_BOX};
-use pulsar_vr::{view, Anchor, Dock, Hand, Panel, PanelId, Panels, Pose};
+use pulsar_settings::editor::vr::{Preferences, Watch};
+use pulsar_vr::dock::{self, PREVIEW_BOX, fit};
+use pulsar_vr::{Anchor, Dock, Hand, Panel, PanelId, Panels, Pose, view};
 
 use crate::panels::{self, PanelKind, PanelSurface, Placement};
 
@@ -40,6 +41,7 @@ fn aspect(surface: &PanelSurface) -> Option<f64> {
 pub(crate) struct Workspace {
     /// In the order of [`panels::known`]; a panel's place is its id.
     slots: Vec<Slot>,
+    preferences: Option<Watch>,
     pub(crate) panels: Panels,
     pub(crate) dock: Dock,
 }
@@ -161,7 +163,11 @@ impl Workspace {
 
     /// Bring the panels in space up to date: ask for the textures wanted, and
     /// place the dock on `off_hand` and the floating panels about `head`.
-    pub(crate) fn sync(&mut self, head: Pose, off_hand: Hand, cx: &mut App) {
+    pub(crate) fn sync(&mut self, head: Pose, off_hand: Hand, cx: &mut App) -> Preferences {
+        let preferences = self
+            .preferences
+            .get_or_insert_with(|| Watch::new(engine_state::settings::global_config()))
+            .current();
         self.list_new(cx);
         for slot in &mut self.slots {
             if slot.placement != Placement::Off && slot.surface.is_none() {
@@ -177,9 +183,9 @@ impl Workspace {
             .collect();
         self.dock.set_items(&docked);
 
-        let mut wanted = self.floating(head, off_hand);
-        wanted.extend(self.docked(off_hand));
-        wanted.extend(self.in_view(head, Instant::now()));
+        let mut wanted = self.floating(head, off_hand, preferences);
+        wanted.extend(self.docked(off_hand, preferences.interface_scale));
+        wanted.extend(self.in_view(head, Instant::now(), preferences));
         let gone: Vec<PanelId> = self
             .panels
             .iter()
@@ -192,11 +198,12 @@ impl Workspace {
         for panel in wanted {
             self.panels.insert(panel);
         }
+        preferences
     }
 
     /// The floating panels, side by side on the dominant hand's side, where
     /// the dock is not.
-    fn floating(&mut self, head: Pose, off_hand: Hand) -> Vec<Panel> {
+    fn floating(&mut self, head: Pose, off_hand: Hand, preferences: Preferences) -> Vec<Panel> {
         let side = match off_hand {
             Hand::Left => 1.0,
             Hand::Right => -1.0,
@@ -211,15 +218,18 @@ impl Workspace {
             };
             let beside = placed.len() as f64;
             let pose = *slot.stands.get_or_insert_with(|| {
-                let position =
-                    head.transform_point(DVec3::new(side * (0.40 + 0.50 * beside), -0.03, -1.05));
+                let position = head.transform_point(DVec3::new(
+                    side * (0.40 + 0.50 * beside) * preferences.interface_scale,
+                    -0.03,
+                    -preferences.floating_panel_distance,
+                ));
                 // Its face, +Z, turned to the eye.
                 Pose::looking_at(position, position * 2.0 - head.position, head.up())
             });
             placed.push(Panel {
                 id: PanelId(at as u32),
                 anchor: Anchor::World(pose),
-                size: fit(aspect, FLOATING_BOX),
+                size: fit(aspect, FLOATING_BOX) * preferences.interface_scale,
             });
         }
         placed
@@ -227,7 +237,7 @@ impl Workspace {
 
     /// The panel held at the bottom of the view, once it has been seen: placed
     /// about `head` as it is now, so a ray meets it where it is drawn.
-    fn in_view(&mut self, head: Pose, now: Instant) -> Option<Panel> {
+    fn in_view(&mut self, head: Pose, now: Instant, preferences: Preferences) -> Option<Panel> {
         let (at, slot) = self
             .slots
             .iter_mut()
@@ -235,17 +245,22 @@ impl Workspace {
             .find(|(_, slot)| slot.placement == Placement::View)?;
         let aspect = slot.surface.as_ref().and_then(aspect)?;
         let rose = *slot.rose.get_or_insert(now);
-        let pose = head.then(view::bottom(now.duration_since(rose).as_secs_f64()));
+        let elapsed = if preferences.animate_panels {
+            now.duration_since(rose).as_secs_f64()
+        } else {
+            view::SLIDE_SECONDS
+        };
+        let pose = head.then(view::scaled_bottom(elapsed, preferences.interface_scale));
         Some(Panel {
             id: PanelId(at as u32),
             anchor: Anchor::World(pose),
-            size: fit(aspect, view::BOX),
+            size: fit(aspect, view::BOX) * preferences.interface_scale,
         })
     }
 
     /// The dock: the previews, and the main display once its panel has been
     /// seen.
-    fn docked(&self, off_hand: Hand) -> Vec<Panel> {
+    fn docked(&self, off_hand: Hand, scale: f64) -> Vec<Panel> {
         let shape = |id: PanelId| self.surface_of(id).as_ref().and_then(aspect);
         let display = self
             .dock
@@ -258,7 +273,7 @@ impl Workspace {
         );
         let held = |offset: Pose| Anchor::Hand {
             hand: off_hand,
-            offset,
+            offset: Pose::new(offset.position * scale, offset.rotation),
         };
         self.dock
             .items()
@@ -267,12 +282,12 @@ impl Workspace {
             .map(|(id, offset)| Panel {
                 id: id.preview(),
                 anchor: held(*offset),
-                size: fit(shape(*id).unwrap_or(UNSEEN_ASPECT), PREVIEW_BOX),
+                size: fit(shape(*id).unwrap_or(UNSEEN_ASPECT), PREVIEW_BOX) * scale,
             })
             .chain(display.map(|(id, size)| Panel {
                 id,
                 anchor: held(layout.display),
-                size,
+                size: size * scale,
             }))
             .collect()
     }

@@ -5,38 +5,20 @@
 /// The GPUI application configured from the renderer settings, with the
 /// wgpu backends it was asked to use (the loading screen reports them).
 pub(crate) fn build_gpui_application() -> (gpui::Application, wgpu::Backends) {
-    let renderer_settings = engine_state::settings::global_config();
-    let renderer_string = |key: &str, default: &str| {
-        renderer_settings
-            .get(engine_state::settings::NS_EDITOR, "renderer", key)
-            .ok()
-            .and_then(|value| value.as_str().ok().map(str::to_owned))
-            .unwrap_or_else(|| default.to_owned())
-    };
-    let renderer_backends = engine_state::settings::renderer_backends();
-    let power_preference = match renderer_string("gpu_preference", "high_performance").as_str() {
-        "low_power" => wgpu::PowerPreference::LowPower,
-        "auto" => wgpu::PowerPreference::None,
-        _ => wgpu::PowerPreference::HighPerformance,
-    };
-    let max_frame_latency = renderer_settings
-        .get(
-            engine_state::settings::NS_EDITOR,
-            "renderer",
-            "max_frame_latency",
-        )
-        .ok()
-        .and_then(|value| value.as_int().ok())
-        .unwrap_or(2)
-        .clamp(1, 4) as u32;
+    // This machine's editor: its device is made now, before any project is
+    // open, so it reads the editor's own device settings; a built game's comes
+    // from its project (`DevicePolicy::project`).
+    use engine_state::settings::DevicePolicy;
+    let policy = DevicePolicy::editor();
+    let renderer_backends = policy.backends();
 
     let gpui_app = gpui::Application::with_wgpu_options(gpui::WgpuOptions {
         additional_features: wgpu::Features::VERTEX_WRITABLE_STORAGE,
         // Texture compression is the engine's to ask for, in the device factory below.
         optional_features: wgpu::Features::empty(),
-        desired_maximum_frame_latency: max_frame_latency,
+        desired_maximum_frame_latency: policy.max_frame_latency,
         backends: renderer_backends,
-        power_preference,
+        power_preference: policy.power_preference(),
         // Ray queries are the engine's to ask for, in the device factory below.
         hardware_ray_queries: false,
         preferred_backends: wgpu::Backends::empty(),
@@ -47,9 +29,11 @@ pub(crate) fn build_gpui_application() -> (gpui::Application, wgpu::Backends) {
         ),
         // The window's device is the engine's (`RenderRuntimes::offer_device`): request it with
         // Helio's features and limits on top of the window's own.
-        device_factory: Some(std::sync::Arc::new(|adapter, descriptor| {
-            engine_backend::services::render_runtimes::request_engine_device(adapter, descriptor)
-                .map_err(anyhow::Error::from)
+        device_factory: Some(std::sync::Arc::new(move |adapter, descriptor| {
+            engine_backend::services::render_runtimes::request_engine_device(
+                adapter, descriptor, &policy,
+            )
+            .map_err(anyhow::Error::from)
         })),
     })
     .with_assets(crate::Assets);

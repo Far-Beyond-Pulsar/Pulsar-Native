@@ -38,6 +38,54 @@ enum Entry {
 }
 
 impl NavSidebar {
+    /// Expand the asset's ancestors, select its row and scroll it into view.
+    pub(crate) fn reveal_in_content(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let Some(root) = self.drawer.read(cx).folder_tree().map(content_root) else {
+            return false;
+        };
+        let Ok(relative) = path.strip_prefix(&root.path) else {
+            return false;
+        };
+        if relative.as_os_str().is_empty() {
+            return false;
+        }
+        if relative.components().next().is_some_and(|first| {
+            first
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| super::model::SKIPPED_FOLDERS.contains(&name))
+        }) {
+            return false;
+        }
+        let root_path = root.path.clone();
+        for parent in path
+            .ancestors()
+            .skip(1)
+            .take_while(|parent| *parent != root_path)
+        {
+            if !self.model.folder_expanded(parent) {
+                self.model.toggle_folder(parent);
+            }
+        }
+        self.refresh_content_list(cx);
+        let Some(index) = self.content_list.index_of(path) else {
+            return false;
+        };
+        if self.model.panes.is_collapsed(PaneKind::Content) {
+            self.model.panes.toggle(PaneKind::Content);
+        }
+        self.model.section = super::model::SidebarSection::Files;
+        self.selected = Some(path.to_path_buf());
+        let root = usize::from(self.content_root_row.is_some());
+        self.pane_view(PaneKind::Content)
+            .scroll
+            .scroll_to_item(index + root, gpui::ScrollStrategy::Nearest);
+        self.close_task = None;
+        self.hover.open();
+        cx.notify();
+        true
+    }
+
     /// Rebuild the content tree's rows when a folder was expanded or
     /// collapsed, or the project's files changed. Otherwise the rows built
     /// last time are kept, so drawing the tree costs nothing per change of

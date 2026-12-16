@@ -119,6 +119,15 @@ device) and `RenderRuntimes::device` (the offered one, else one made for the
 process, headless) are the one device for GPU work with no output of its own:
 the render-graph pin probe and thumbnails. Nothing else creates a device.
 
+Every device is made by `render_runtimes::request_engine_device`, which takes a
+`engine_state::settings::DevicePolicy` (graphics backend, adapter preference,
+hardware ray queries, static BLAS build, frame latency) rather than reading one:
+the editor passes `DevicePolicy::editor()` (`editor.renderer`, this machine) and
+a game `DevicePolicy::project()` (`project.renderer_device`, shipped with its
+content and loaded before the device). `engine_device_descriptor` is the same
+for a host that makes its device another way (OpenXR), and `SETTINGS.md`
+("In a built game") explains the two mounts.
+
 ## Visible in the Tasks window
 
 Each runtime is a threadless persistent task (`editor_task_queue::PersistentTask`,

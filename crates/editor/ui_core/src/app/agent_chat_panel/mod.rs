@@ -1,14 +1,18 @@
 //! The agent chat panel (`AgentChatPanel`): provider selection, request preparation,
 //! streaming and tool handling, subagents, chat history and storage, and the render modules.
 
+mod afk;
 mod avatar;
 mod builder;
 mod configuration;
 mod chat_history;
 mod chat_storage;
+mod commands;
 mod context;
 mod custom_provider_wizard;
 mod editor_llm;
+mod image_viewer;
+mod images;
 #[cfg(test)]
 mod layout_tests;
 mod next_steps;
@@ -60,6 +64,7 @@ impl Render for AgentChatPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.maybe_reload_chats_from_disk(cx);
         self.poll_subagent_completion_events(cx);
+        self.refresh_subagent_progress(cx);
         self.sync_chat_avatar(cx);
         self.apply_saved_model(cx);
 
@@ -87,8 +92,9 @@ impl Render for AgentChatPanel {
                         if bounds.size.width < px(692.) && this.panel_width >= px(692.) {
                             this.history_open = None;
                         }
+                        // Keep the last height for offscreen rows. Visible rows
+                        // remeasure at the new width without resetting the list.
                         this.panel_width = bounds.size.width;
-                        this.display_item_heights.clear();
                         cx.notify();
                     }
                 });
@@ -104,6 +110,7 @@ impl Render for AgentChatPanel {
             .text_size(px(14.))
             .line_height(px(21.))
             .capture_action(cx.listener(Self::on_prompt_enter))
+            .capture_action(cx.listener(Self::paste_chat_images))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 let mods = key.modifiers;

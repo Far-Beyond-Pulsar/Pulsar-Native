@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::tool_context::{SubagentExecutorRequest, SubagentLlmRequest};
 
@@ -84,6 +84,22 @@ pub fn get_active_subagents_snapshot() -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// The most recent live phase recorded for a running subagent (its latest
+/// "progress" execution-log entry), or `None` when there is none yet. The chat
+/// panel polls this to show what a subagent is actually doing.
+pub fn subagent_latest_phase(subagent_id: &str) -> Option<String> {
+    let store = subagent_store();
+    let guard = store.read();
+    let record = guard.records.get(subagent_id)?;
+    record
+        .execution_log
+        .iter()
+        .rev()
+        .find(|entry| entry.get("event").and_then(|v| v.as_str()) == Some("progress"))
+        .and_then(|entry| entry.get("phase").and_then(|v| v.as_str()))
+        .map(str::to_owned)
 }
 
 /// Returns the first ~800 chars of the sub-agent's final assistant message,
@@ -201,63 +217,68 @@ pub(crate) fn launch_subagent_worker(
             }
         }
 
-        let checkpoints = [0.25_f32, 0.55_f32, 0.85_f32];
-        for progress in checkpoints {
-            thread::sleep(Duration::from_millis(350));
-
-            let mut should_exit = false;
-            {
-                let store = subagent_store();
-                let mut guard = store.write();
-                if let Some(record) = guard.records.get_mut(&subagent_id) {
-                    if record.cancellation_requested {
-                        record.status = SubagentStatus::Cancelled;
-                        record.progress = progress;
-                        record.finished_at_ms = Some(now_ms_u64());
-                        record.execution_log.push(json!({
-                            "at_ms": record.finished_at_ms,
-                            "event": "cancelled",
-                            "progress": progress,
-                        }));
-                        record.result = Some(json!({
-                            "status": "cancelled",
-                            "message": "Subagent execution cancelled before completion.",
-                            "execution_log": record.execution_log,
-                        }));
-                        push_subagent_completion(&mut guard, &subagent_id);
-                        should_exit = true;
-                    } else {
-                        record.progress = progress;
-                        record.execution_log.push(json!({
-                            "at_ms": now_ms_u64(),
-                            "event": "progress",
-                            "progress": progress,
-                        }));
-                    }
-                } else {
-                    should_exit = true;
+        // Cancellation is honoured before real work begins. Once the executor is
+        // running, progress comes from it (see `SubagentProgress`); there are no
+        // synthetic sleep checkpoints — they faked movement without doing work.
+        {
+            let store = subagent_store();
+            let mut guard = store.write();
+            match guard.records.get_mut(&subagent_id) {
+                Some(record) if record.cancellation_requested => {
+                    record.status = SubagentStatus::Cancelled;
+                    record.progress = 0.05;
+                    record.finished_at_ms = Some(now_ms_u64());
+                    record.execution_log.push(json!({
+                        "at_ms": record.finished_at_ms,
+                        "event": "cancelled",
+                        "progress": 0.05,
+                    }));
+                    record.result = Some(json!({
+                        "status": "cancelled",
+                        "message": "Subagent execution cancelled before completion.",
+                        "execution_log": record.execution_log,
+                    }));
+                    push_subagent_completion(&mut guard, &subagent_id);
+                    return;
                 }
-            }
-
-            if should_exit {
-                return;
+                Some(record) => {
+                    record.progress = 0.1;
+                }
+                None => return,
             }
         }
 
         // Dispatch the actual subagent task to a provider-backed executor when available.
+        // Progress is recorded into the execution log as it arrives; the chat panel
+        // surfaces live phases through its own polling of the store.
         let llm_result = if let Some(executor) = subagent_executor {
-            executor(SubagentLlmRequest {
-                subagent_id: subagent_id.clone(),
-                name: name_snapshot.clone(),
-                task: task_snapshot.clone(),
-                model: if model_snapshot.trim().is_empty() {
-                    None
-                } else {
-                    Some(model_snapshot.clone())
+            let progress_subagent_id = subagent_id.clone();
+            executor(
+                SubagentLlmRequest {
+                    subagent_id: subagent_id.clone(),
+                    name: name_snapshot.clone(),
+                    task: task_snapshot.clone(),
+                    model: if model_snapshot.trim().is_empty() {
+                        None
+                    } else {
+                        Some(model_snapshot.clone())
+                    },
+                    instructions: Some(instructions_snapshot.clone()),
+                    workspace_root: workspace_root.clone(),
                 },
-                instructions: Some(instructions_snapshot.clone()),
-                workspace_root: workspace_root.clone(),
-            })
+                &|progress: crate::SubagentProgress| {
+                    let store = subagent_store();
+                    let mut guard = store.write();
+                    if let Some(record) = guard.records.get_mut(&progress_subagent_id) {
+                        record.execution_log.push(json!({
+                            "at_ms": now_ms_u64(),
+                            "event": "progress",
+                            "iteration": progress.iteration,
+                            "phase": progress.phase,
+                        }));
+                    }
+                },
+            )
         } else {
             Err("Subagent executor unavailable in this context".to_string())
         };

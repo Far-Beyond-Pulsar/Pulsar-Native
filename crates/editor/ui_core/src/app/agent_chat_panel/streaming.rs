@@ -63,6 +63,7 @@ impl AgentChatPanel {
                               and any critical context needed to continue the conversation. \
                               Write in past tense. Be specific, not vague."
                         .to_string(),
+                    images: Vec::new(),
                     tool_call_id: None,
                     tool_calls: vec![],
                 },
@@ -71,6 +72,7 @@ impl AgentChatPanel {
                     content: format!(
                         "Summarize these earlier conversation messages:\n\n{formatted}"
                     ),
+                    images: Vec::new(),
                     tool_call_id: None,
                     tool_calls: vec![],
                 },
@@ -127,12 +129,17 @@ impl AgentChatPanel {
     }
 
     fn submit_user_prompt_text(&mut self, raw_prompt: String, cx: &mut Context<Self>) -> bool {
+        if self.current_chat_id.is_empty() {
+            self.start_new_chat(cx);
+        }
         self.chat_being_opened = None;
         self.cancel_next_steps(cx);
+        let images = self.image_drafts.remove(&self.current_chat_id).unwrap_or_default();
         let user_message_index = self.messages.len();
         self.messages.push(ChatMessage {
             role: ChatRole::User,
             content: raw_prompt.clone(),
+            images,
             tool_call_id: None,
             tool_calls: vec![],
         });
@@ -140,8 +147,6 @@ impl AgentChatPanel {
             content: raw_prompt,
             message_index: user_message_index,
         });
-        self.scroll_messages_to_bottom();
-
         let provider_id = self
             .active_provider()
             .map(|p| p.id)
@@ -159,11 +164,12 @@ impl AgentChatPanel {
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 content: format!("Queued with {provider} / {model}."),
+                images: Vec::new(),
                 tool_call_id: None,
                 tool_calls: vec![],
             });
             self.save_current_chat(cx);
-            self.scroll_messages_to_bottom();
+            self.messages_scroll_handle.scroll_to_bottom_smooth();
             cx.notify();
             return false;
         };
@@ -172,15 +178,53 @@ impl AgentChatPanel {
         true
     }
 
+    /// Show a "no such command" note as an assistant bubble without launching a
+    /// request: the user asked for something specific and deserves to hear it does
+    /// not exist, but the model should never see (or persist) the noise.
+    fn report_missing_command(&mut self, name: &str, expected: &std::path::Path, cx: &mut Context<Self>) {
+        let note = format!(
+            "`/{name}` is not a command in this project. Expected it at `{}` — add a Markdown \
+             file there to create it.",
+            super::commands::display_path(expected)
+        );
+        self.messages.push(ChatMessage {
+            role: ChatRole::Assistant,
+            content: note.clone(),
+            images: Vec::new(),
+            tool_call_id: None,
+            tool_calls: vec![],
+        });
+        let message_ix = self.messages.len() - 1;
+        self.display_items.push(DisplayItem::AssistantMessage {
+            content: note,
+            message_index: message_ix,
+            is_streaming: false,
+        });
+        self.save_current_chat(cx);
+        self.messages_scroll_handle.scroll_to_bottom_smooth();
+        cx.notify();
+    }
+
     pub(super) fn send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apply_saved_model(cx);
-        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() || self.afk_requires_tool_model() {
             return;
         }
 
         let raw_prompt = self.prompt_input.read(cx).text().to_string();
-        let raw_prompt = raw_prompt.trim().to_string();
-        if raw_prompt.is_empty() {
+        // A leading `/name` runs a project prompt template instead of being sent
+        // as text (see `.agents/AGENT_CHAT_COMMANDS.md`). A command the project does
+        // not have is reported locally — sending "/foo: no such command" to the model
+        // would have it answer noise, and persisting that bubble would junk the history.
+        let raw_prompt = match super::commands::expand_slash_command(&raw_prompt) {
+            super::commands::CommandExpansion::Expanded(text) => text,
+            super::commands::CommandExpansion::NotACommand => raw_prompt.trim().to_string(),
+            super::commands::CommandExpansion::Missing { name, expected } => {
+                self.report_missing_command(&name, &expected, cx);
+                return;
+            }
+        };
+        if self.image_batches != 0 || (raw_prompt.is_empty() && self.draft_images().is_empty()) {
             return;
         }
 
@@ -199,6 +243,15 @@ impl AgentChatPanel {
         expand_message: Option<usize>,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_processing_subagent_event && self.afk_requires_tool_model() {
+            cx.notify();
+            return;
+        }
+        self.active_mode = if self.is_processing_subagent_event && self.mode == super::afk::ChatMode::Afk {
+            super::afk::ChatMode::Agent
+        } else {
+            self.mode
+        };
         self.cancel_next_steps(cx);
         let message_ix = self.begin_streaming_bubble();
 
@@ -229,12 +282,15 @@ impl AgentChatPanel {
             messages: self.workbench_history(message_ix, &settings),
             temperature: settings.temperature,
             output_tokens: settings.output_tokens,
+            mode: self.active_mode,
         };
         let workspace_root = engine_state::get_project_path()
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
         let tool_registry = self.tool_registry.clone();
         let plugin_bridge = self.plugin_bridge.clone();
+        let project = engine_state::get_project_path().map(PathBuf::from);
+        let chat_id = self.current_chat_id.clone();
 
         let (worker_tx, rx) = smol::channel::unbounded::<StreamEvent>();
         let completion_sent = Arc::new(AtomicBool::new(false));
@@ -244,6 +300,9 @@ impl AgentChatPanel {
         self.cancel_tx = Some(cancel_tx);
 
         let worker_completion = completion_sent.clone();
+        let cancel_listener = cancel_rx.clone();
+        let mode = self.active_mode;
+        let afk = mode == super::afk::ChatMode::Afk;
         editor_task_queue::global().submit(
             TaskDescription::new("Process AI chat request", "AI chat", TaskDuration::Long),
             move |task| {
@@ -251,15 +310,17 @@ impl AgentChatPanel {
                 if worker_tx.is_closed() {
                     return Err("Chat request ended before preparation started.".into());
                 }
-                if task.is_cancelled() || cancel_rx.try_recv().is_ok() {
+                if task.is_cancelled() || cancel_rx.try_recv().is_ok() || cancel_rx.is_closed() {
                     task.mark_cancelled();
                     let reason = "Request cancelled.".to_string();
                     send_finished_once(&worker_completion, &worker_tx, Err(reason.clone()));
                     return Err(reason);
                 }
                 let mut inputs = inputs;
-                if let Some(index) = expand_message {
-                    let message = &mut inputs.messages[index];
+                if let Some((index, message)) = expand_message.and_then(|index| {
+                    inputs.messages.iter_mut().rev().find(|message| message.role == ChatRole::User)
+                        .map(|message| (index, message))
+                }) {
                     if message
                         .content
                         .split_whitespace()
@@ -276,12 +337,37 @@ impl AgentChatPanel {
                 }
                 inputs
                     .messages
-                    .retain(|message| !message.content.trim().is_empty());
+                    .retain(|message| !message.content.trim().is_empty() || !message.images.is_empty());
+                // Keep request size bounded across turns, starting with the user's newest images.
+                let mut remaining = agent_chat_core::ChatImage::MAX_PER_MESSAGE
+                    * agent_chat_core::ChatImage::MAX_BYTES.div_ceil(3) * 4;
+                for message in inputs.messages.iter_mut().rev() {
+                    let had_images = !message.images.is_empty();
+                    message.images.retain(|image| {
+                        if image.data.len() > remaining {
+                            return false;
+                        }
+                        remaining -= image.data.len();
+                        true
+                    });
+                    if had_images && message.images.is_empty() && message.content.is_empty() {
+                        message.content = "[Image attached in an earlier turn]".into();
+                    }
+                }
                 if let Some(reason) = super::stream_worker::loop_stop_reason(&cancel_rx, 0) {
                     task.mark_cancelled();
                     send_finished_once(&worker_completion, &worker_tx, Err(reason.clone()));
                     return Err(reason);
                 }
+                // The engine's MCP catalog changes while the editor runs (plugins
+                // load and unload), but the panel builds its registry once. Refresh
+                // it here — on the worker, once per request, where definitions are
+                // assembled and before any dispatch reads this same registry — so a
+                // tool that appeared after the panel was built is offered and
+                // callable without an editor restart, at no per-keystroke cost.
+                let mut tool_registry = tool_registry;
+                agent_chat_tools::refresh_catalog_tools(&mut tool_registry);
+
                 let PreparedRequest {
                     request,
                     history_budget,
@@ -301,6 +387,10 @@ impl AgentChatPanel {
                         context_budget: history_budget,
                         tool_registry,
                         plugin_bridge,
+                        project,
+                        chat_id,
+                        mode,
+                        images_shown: Default::default(),
                         tx: worker_tx,
                         cancel_rx,
                         completion_sent: worker_completion,
@@ -310,11 +400,11 @@ impl AgentChatPanel {
             },
         );
 
-        Self::spawn_stream_event_pump(rx, completion_sent, message_ix, cx);
+        Self::spawn_stream_event_pump(rx, cancel_listener, completion_sent, message_ix, afk, cx);
         Self::spawn_in_flight_tick(cx);
 
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.messages_scroll_handle.scroll_to_bottom_smooth();
         cx.notify();
     }
 
@@ -325,6 +415,7 @@ impl AgentChatPanel {
         self.messages.push(ChatMessage {
             role: ChatRole::Assistant,
             content: String::new(),
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         });
@@ -335,20 +426,22 @@ impl AgentChatPanel {
             is_streaming: true,
         });
         self.is_request_in_flight = true;
+        self.afk_retries = 0;
         self.streaming_message_ix = Some(message_ix);
         self.streaming_display_item_ix = Some(streaming_dix);
-        self.auto_scroll = true; // always follow the bottom for a new request
         message_ix
     }
 
     /// UI-thread task that applies worker events until `Finished` arrives.
     fn spawn_stream_event_pump(
         rx: smol::channel::Receiver<StreamEvent>,
+        cancel: smol::channel::Receiver<()>,
         completion_sent: Arc<AtomicBool>,
         message_ix: usize,
+        afk: bool,
         cx: &mut Context<Self>,
     ) {
-        let deadline = Instant::now() + Duration::from_secs(600);
+        let deadline = (!afk).then(|| Instant::now() + Duration::from_secs(600));
         cx.spawn(async move |this, cx| {
             editor_task_queue::tracked(
                 TaskDescription::new("Apply AI chat updates", "AI chat", TaskDuration::Short),
@@ -359,21 +452,33 @@ impl AgentChatPanel {
                     loop {
                         let first = smol::future::or(
                             async {
-                                rx.recv().await.unwrap_or_else(|_| {
-                                    StreamEvent::Finished(Err(
-                                        "Chat task ended before returning a response.".into(),
-                                    ))
-                                })
-                            },
-                            async {
-                                Timer::at(deadline).await;
+                                let _ = cancel.recv().await;
                                 completion_sent.store(true, Ordering::SeqCst);
-                                StreamEvent::Finished(Err(
-                                    "Request timed out after 10 minutes.".into()
-                                ))
+                                rx.close();
+                                StreamEvent::Finished(Err("Request cancelled.".into()))
                             },
-                        )
-                        .await;
+                            smol::future::or(
+                                async {
+                                    rx.recv().await.unwrap_or_else(|_| {
+                                        StreamEvent::Finished(Err(
+                                            "Chat task ended before returning a response.".into(),
+                                        ))
+                                    })
+                                },
+                                async {
+                                    if let Some(deadline) = deadline {
+                                        Timer::at(deadline).await;
+                                    } else {
+                                        std::future::pending::<()>().await;
+                                    }
+                                    completion_sent.store(true, Ordering::SeqCst);
+                                    rx.close();
+                                    StreamEvent::Finished(Err(
+                                        "Request timed out after 10 minutes.".into()
+                                    ))
+                                },
+                            ),
+                        ).await;
                         if matches!(
                             &first,
                             StreamEvent::Chunk(_) | StreamEvent::ThinkingChunk(_)
@@ -420,8 +525,14 @@ impl AgentChatPanel {
         .detach();
     }
 
-    /// Tick every 500 ms while in-flight: scroll to bottom (when auto_scroll is
-    /// on) and update live timers in card headers.
+    pub(super) fn stop_request(&mut self, cx: &mut Context<Self>) {
+        if let Some(tx) = self.cancel_tx.take() {
+            let _ = tx.try_send(());
+        }
+        self.deny_pending_tool_approvals(cx);
+    }
+
+    /// Refresh live timers in card headers every 500 ms while in-flight.
     fn spawn_in_flight_tick(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -430,11 +541,6 @@ impl AgentChatPanel {
                     .update(|cx| {
                         this.update(cx, |panel, cx| {
                             if panel.is_request_in_flight {
-                                // Auto-scroll: push to bottom every tick unless the
-                                // user has explicitly scrolled up.
-                                if panel.auto_scroll {
-                                    panel.messages_scroll_handle.scroll_to_bottom();
-                                }
                                 cx.notify();
                                 true
                             } else {
@@ -455,7 +561,7 @@ impl AgentChatPanel {
     /// message history (which ends with the last user message after truncation).
     pub(super) fn regenerate_response(&mut self, cx: &mut Context<Self>) {
         self.apply_saved_model(cx);
-        if self.is_request_in_flight || self.saved_chat_model_status().is_some() {
+        if self.is_request_in_flight || self.saved_chat_model_status().is_some() || self.afk_requires_tool_model() {
             return;
         }
         let provider_id = self.active_provider().map(|p| p.id).unwrap_or("unknown");
@@ -519,16 +625,20 @@ impl AgentChatPanel {
         self.cancel_next_steps(cx);
         self.chat_being_opened = None;
         self.remember_chat_draft(cx);
+        let images = self.messages.get(message_index).map(|message| message.images.clone()).unwrap_or_default();
         self.display_items.truncate(display_ix);
         self.messages.truncate(message_index);
         self.reply_info.retain(|index, _| *index < message_index);
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
+        if !images.is_empty() {
+            self.image_drafts.insert(self.current_chat_id.clone(), images);
+        }
         self.current_chat_created_at = Self::now_epoch_secs();
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
         self.streaming_message_ix = None;
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.messages_scroll_handle.scroll_to_bottom_smooth();
         self.prompt_input.update(cx, |input, cx| {
             input.set_value(&content, window, cx);
             input.focus(window, cx);

@@ -7,18 +7,14 @@
 use glam::{DQuat, DVec2, DVec3};
 use pulsar_vr::Pose;
 
-/// How fast the off hand's stick flies, metres a second, pushed all the way.
-pub const FLY_SPEED: f64 = 4.0;
-/// How fast it rises, with the off hand's grip held.
-pub const RISE_SPEED: f64 = 2.5;
-/// One snap turn.
-pub const SNAP_TURN: f64 = std::f64::consts::PI / 6.0;
+use pulsar_settings::editor::vr::Navigation;
 
 /// The stage in the level: stage point `p` is at `origin + turn * p`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rig {
     pub origin: DVec3,
     turn: f64,
+    pub(crate) navigation: Navigation,
 }
 
 /// The compass heading of `forward`, as the editor camera's yaw: zero along
@@ -36,6 +32,7 @@ impl Rig {
         let mut rig = Self {
             origin: DVec3::ZERO,
             turn,
+            ..Self::default()
         };
         rig.origin = eye - rig.rotation() * head.position;
         rig
@@ -61,14 +58,17 @@ impl Rig {
         let (sin, cos) = looking.unwrap_or(0.0).sin_cos();
         let forward = DVec3::new(sin, 0.0, -cos);
         let right = DVec3::new(cos, 0.0, sin);
-        self.origin += (forward * stick.y + right * stick.x) * (FLY_SPEED * dt)
-            + DVec3::Y * (rise * RISE_SPEED * dt);
+        self.origin += (forward * stick.y + right * stick.x) * (self.navigation.flight_speed * dt)
+            + DVec3::Y * (rise * self.navigation.vertical_speed * dt);
     }
 
     /// Turn the user `steps` snap turns (positive: to the right) where they
     /// stand: the head stays where it is.
     pub fn snap_turn(&mut self, steps: i8, head: Pose) {
-        let turn = -f64::from(steps) * SNAP_TURN;
+        let turn = -f64::from(steps) * self.navigation.snap_turn_radians;
+        if turn == 0.0 {
+            return;
+        }
         let about = DQuat::from_rotation_y(turn);
         self.origin = head.position + about * (self.origin - head.position);
         self.turn += turn;
@@ -105,11 +105,18 @@ mod tests {
         let mut rig = Rig::default();
         let looking_east_and_down = head(DVec3::ZERO, std::f64::consts::FRAC_PI_2, -0.7);
         rig.fly(DVec2::new(0.0, 1.0), 0.0, looking_east_and_down, 0.5);
-        assert!(near(rig.origin, DVec3::new(FLY_SPEED * 0.5, 0.0, 0.0)));
+        assert!(near(
+            rig.origin,
+            DVec3::new(rig.navigation.flight_speed * 0.5, 0.0, 0.0)
+        ));
         rig.fly(DVec2::new(1.0, 0.0), 1.0, looking_east_and_down, 1.0);
         assert!(near(
             rig.origin,
-            DVec3::new(FLY_SPEED * 0.5, RISE_SPEED, FLY_SPEED)
+            DVec3::new(
+                rig.navigation.flight_speed * 0.5,
+                rig.navigation.vertical_speed,
+                rig.navigation.flight_speed
+            )
         ));
     }
 
@@ -121,6 +128,8 @@ mod tests {
         rig.snap_turn(1, before);
         let after = rig.to_world(in_stage);
         assert!(near(after.position, before.position));
-        assert!((heading(after.forward()).unwrap() - SNAP_TURN).abs() < 1e-9);
+        assert!(
+            (heading(after.forward()).unwrap() - rig.navigation.snap_turn_radians).abs() < 1e-9
+        );
     }
 }

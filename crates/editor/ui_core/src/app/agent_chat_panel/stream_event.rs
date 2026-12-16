@@ -15,6 +15,18 @@ use std::sync::{Condvar, Mutex};
 /// Shared slot a worker thread blocks on while the UI thread services a request.
 pub(super) type UiWaiter = Arc<(Mutex<Option<Result<(), String>>>, Condvar)>;
 
+/// The user's decision on a tool approval. The worker acts on it and persists an
+/// "always allow" rule when that is what was chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ApprovalDecision {
+    Approve,
+    AlwaysAllow,
+    Deny,
+}
+
+/// Shared slot a worker thread blocks on while the user decides a tool approval.
+pub(super) type ApprovalWaiter = Arc<(Mutex<Option<ApprovalDecision>>, Condvar)>;
+
 pub(super) struct StartedSubagent {
     pub(super) id: String,
     pub(super) name: String,
@@ -26,6 +38,8 @@ pub(super) struct StartedSubagent {
 pub(super) enum StreamEvent {
     /// AI prose text chunk — appended to the current streaming assistant bubble.
     Chunk(String),
+    AfkRetry(u64),
+    AssistantImage(agent_chat_core::ChatImage),
     UserContextExpanded {
         index: usize,
         content: String,
@@ -46,6 +60,15 @@ pub(super) enum StreamEvent {
         result_preview: String,
         result_full: String,
         is_error: bool,
+    },
+    /// A mutating tool call is waiting for the user's approval before it runs;
+    /// the worker blocks on `waiter` until the card resolves.
+    ToolApprovalRequest {
+        id: String,
+        name: String,
+        args_preview: String,
+        risk_label: String,
+        waiter: ApprovalWaiter,
     },
     /// Old messages were dropped inside the agentic loop to stay within context.
     ContextCompacted(String),
@@ -73,6 +96,24 @@ impl AgentChatPanel {
     ) {
         match event {
             StreamEvent::Chunk(chunk) => self.apply_chunk(&chunk, message_ix, cx),
+            StreamEvent::AfkRetry(attempts) => {
+                let had_text = self.streaming_display_item_ix.is_some_and(|ix| {
+                    matches!(self.display_items.get(ix), Some(DisplayItem::AssistantMessage { content, .. }) if !content.is_empty())
+                });
+                self.close_streaming_bubble();
+                self.push_streaming_bubble(message_ix);
+                self.afk_retries = attempts;
+                if had_text {
+                    self.save_current_chat(cx);
+                }
+                cx.notify();
+            }
+            StreamEvent::AssistantImage(image) => {
+                self.close_streaming_bubble();
+                self.display_items.push(DisplayItem::AssistantImage { image });
+                self.push_streaming_bubble(message_ix);
+                cx.notify();
+            }
             StreamEvent::UserContextExpanded { index, content } => {
                 if let Some(message) = self.messages.get_mut(index) {
                     message.content = content;
@@ -103,6 +144,15 @@ impl AgentChatPanel {
                 subagent,
                 (result_preview, result_full, is_error),
                 cx,
+            ),
+            StreamEvent::ToolApprovalRequest {
+                id,
+                name,
+                args_preview,
+                risk_label,
+                waiter,
+            } => self.apply_tool_approval_request(
+                id, name, args_preview, risk_label, waiter, message_ix, cx,
             ),
             StreamEvent::Finished(Ok(response)) => self.apply_finished(response, message_ix, cx),
             StreamEvent::Finished(Err(err)) => self.apply_failed(&err, message_ix, cx),
@@ -188,7 +238,6 @@ impl AgentChatPanel {
             finished_at_ms: None,
         });
         self.push_streaming_bubble(message_ix);
-        self.scroll_messages_to_bottom();
         cx.notify();
     }
 
@@ -236,7 +285,6 @@ impl AgentChatPanel {
         } else {
             self.display_items.push(card);
         }
-        self.scroll_messages_to_bottom();
         cx.notify();
     }
 
@@ -255,8 +303,8 @@ impl AgentChatPanel {
                 .iter()
                 .map(|c| {
                     let args_raw = serde_json::to_string(&c.arguments_json).unwrap_or_default();
-                    let args_preview = if args_raw.len() > 120 {
-                        format!("{}…", &args_raw[..120])
+                    let args_preview = if let Some((end, _)) = args_raw.char_indices().nth(120) {
+                        format!("{}…", &args_raw[..end])
                     } else {
                         args_raw.clone()
                     };
@@ -270,6 +318,7 @@ impl AgentChatPanel {
                         is_error: false,
                         started_at_ms: group_start,
                         finished_at_ms: None,
+                        awaiting_approval: false,
                     }
                 })
                 .collect(),
@@ -278,7 +327,6 @@ impl AgentChatPanel {
             finished_at_ms: None,
         });
         self.push_streaming_bubble(message_ix);
-        self.scroll_messages_to_bottom();
         cx.notify();
     }
 
@@ -327,6 +375,93 @@ impl AgentChatPanel {
         cx.notify();
     }
 
+    /// A tool is waiting for approval: show its card, mark the call in its group
+    /// as awaiting (not "running"), and keep the waiter so the buttons can
+    /// resolve it.
+    fn apply_tool_approval_request(
+        &mut self,
+        id: String,
+        name: String,
+        args_preview: String,
+        risk_label: String,
+        waiter: ApprovalWaiter,
+        message_ix: usize,
+        cx: &mut Context<Self>,
+    ) {
+        for item in self.display_items.iter_mut().rev() {
+            if let DisplayItem::ToolCallGroup { calls, .. } = item {
+                if let Some(call) = calls.iter_mut().find(|c| c.id == id) {
+                    call.awaiting_approval = true;
+                }
+                break;
+            }
+        }
+        self.close_streaming_bubble();
+        self.display_items.push(DisplayItem::ToolApproval {
+            id: id.clone(),
+            name,
+            args_preview,
+            risk_label,
+            decision: None,
+            started_at_ms: now_ms(),
+        });
+        self.push_streaming_bubble(message_ix);
+        self.pending_tool_approvals.insert(id, waiter);
+        cx.notify();
+    }
+
+    /// Resolve one approval card and wake the worker blocked on it. A second
+    /// call for the same id (double click, or a drain after resolution) is a
+    /// no-op: the waiter is gone from the map.
+    pub(super) fn resolve_tool_approval(
+        &mut self,
+        id: &str,
+        decision: ApprovalDecision,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(waiter) = self.pending_tool_approvals.remove(id) else {
+            return;
+        };
+        let mapped = match decision {
+            ApprovalDecision::Approve => ToolApprovalDecision::Approved,
+            ApprovalDecision::AlwaysAllow => ToolApprovalDecision::AlwaysAllowed,
+            ApprovalDecision::Deny => ToolApprovalDecision::Denied,
+        };
+        for (ix, item) in self.display_items.iter_mut().enumerate() {
+            let matches = match item {
+                DisplayItem::ToolApproval {
+                    id: card_id,
+                    decision: slot,
+                    ..
+                } => card_id == id && slot.is_none(),
+                _ => false,
+            };
+            if matches {
+                if let DisplayItem::ToolApproval { decision: slot, .. } = item {
+                    *slot = Some(mapped);
+                }
+                // The buttons become a badge; re-measure the row.
+                self.display_item_heights.remove(&ix);
+                break;
+            }
+        }
+        let (lock, cvar) = &*waiter;
+        if let Ok(mut guard) = lock.lock() {
+            *guard = Some(decision);
+            cvar.notify_all();
+        }
+        cx.notify();
+    }
+
+    /// Deny every approval the worker is blocked on — used when the request ends
+    /// (Stop, failure) so no thread waits forever on a card nobody will click.
+    pub(super) fn deny_pending_tool_approvals(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self.pending_tool_approvals.keys().cloned().collect();
+        for id in ids {
+            self.resolve_tool_approval(&id, ApprovalDecision::Deny, cx);
+        }
+    }
+
     /// The request ended successfully: close the bubble (filling it from the
     /// response if no text streamed), save the chat and start the next
     /// subagent when completion is automatic.
@@ -339,6 +474,9 @@ impl AgentChatPanel {
         self.is_request_in_flight = false;
         self.streaming_message_ix = None;
         self.cancel_tx = None;
+        // Safety net: a normal finish should not leave approvals pending (the
+        // worker blocks until each resolves), but never strand a waiter.
+        self.deny_pending_tool_approvals(cx);
 
         if self.is_processing_subagent_event {
             self.complete_active_subagent_processing(true);
@@ -397,6 +535,8 @@ impl AgentChatPanel {
         self.is_request_in_flight = false;
         self.streaming_message_ix = None;
         self.cancel_tx = None;
+        // Safety net: never strand a worker blocked on an approval card.
+        self.deny_pending_tool_approvals(cx);
         self.complete_active_subagent_processing(false);
         self.is_processing_subagent_event = false;
         self.processing_subagent_id = None;
@@ -404,15 +544,10 @@ impl AgentChatPanel {
             if let Some(info) = self.reply_info.get_mut(&message_ix) {
                 info.status = Some("Stopped".into());
             }
-            if let Some(index) = self.streaming_display_item_ix.take() {
-                if let Some(DisplayItem::AssistantMessage { is_streaming, .. }) =
-                    self.display_items.get_mut(index)
-                {
-                    *is_streaming = false;
-                    self.display_item_heights.remove(&index);
-                }
-            }
-            self.finish_turn(cx);
+            self.close_streaming_bubble();
+            self.streaming_display_item_ix = None;
+            self.save_current_chat(cx);
+            cx.notify();
             return;
         }
         tracing::error!("[agent_chat] error: {err}");
@@ -457,7 +592,6 @@ impl AgentChatPanel {
         if !self.pending_subagent_events.is_empty() && super::settings::auto_subagent_queue() {
             self.maybe_start_next_subagent_processing(cx);
         }
-        self.scroll_messages_to_bottom();
         cx.notify();
     }
 }

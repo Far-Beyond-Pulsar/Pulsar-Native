@@ -53,6 +53,24 @@ pub(super) fn render_file_content(
     // by render_grid_item for visible rows only, so opening a large folder does
     // not enqueue work for every offscreen or filtered asset.
     let picking = d.picker.is_some();
+    if let Some(name) = d
+        .pending_reveal
+        .as_deref()
+        .and_then(std::path::Path::file_name)
+        .and_then(|name| name.to_str())
+    {
+        if name.starts_with('.') {
+            d.show_hidden_files = true;
+        }
+        if !name
+            .to_lowercase()
+            .contains(&d.file_filter_query.to_lowercase())
+        {
+            d.file_filter_query.clear();
+            d.file_filter_state
+                .update(cx, |input, cx| input.set_value("", w, cx));
+        }
+    }
     if let Some(folder) = d.selected_folder.clone().filter(|_| !picking) {
         d.request_folder_listing(&folder, cx);
         let folder_items = d.cached_items_for_folder(&folder);

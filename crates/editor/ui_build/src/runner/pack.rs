@@ -29,6 +29,10 @@ pub fn run(
 ) -> Result<(), StepError> {
     let packer = pulsar_content::packer()
         .ok_or_else(|| StepError::Failed(t!("Build.Error.NoPacker").to_string()))?;
+    // What the editor shows is what the build runs: Project Settings edited
+    // but not saved yet would otherwise be packed as they were before, and a
+    // game would start on the old values (or the schema defaults).
+    save_project_settings(project_root, progress);
     progress.status(t!("Build.Progress.FindingOutput"));
     let content_dir = content_dir(project_root, platform, profile).map_err(StepError::Failed)?;
     tracing::info!(target: "pack", "Packing content into {}", content_dir.display());
@@ -61,6 +65,30 @@ pub fn run(
                 t!("Build.Error.PackFailed", detail = error).to_string(),
             ))
         }
+    }
+}
+
+/// Write the open project's settings that the editor changed but has not
+/// saved, so the pack step ships the values the editor is running.
+///
+/// Only owners whose files differ are written, so a build that changed nothing
+/// touches nothing. A pack step that cannot write them still packs: the log
+/// says so, and the project keeps whatever it has.
+fn save_project_settings(project_root: &Path, progress: &Progress) {
+    let Some(settings) = engine_state::ProjectSettings::new(project_root) else {
+        return;
+    };
+    match settings.save_changed() {
+        Ok(written) if written.is_empty() => {}
+        Ok(written) => {
+            tracing::info!(target: "pack", owners = ?written, "Saved the project's settings before packing");
+            progress.status(t!("Build.Progress.SavedSettings").to_string());
+        }
+        Err(error) => tracing::warn!(
+            target: "pack",
+            "Could not save the project's settings before packing ({error:#}); \
+             the build packs the settings last written"
+        ),
     }
 }
 

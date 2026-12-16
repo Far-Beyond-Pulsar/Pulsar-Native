@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{
     actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext,
-    Context, Corner, Entity, InteractiveElement as _, IntoElement, Menu, MenuItem,
+    Context, Entity, InteractiveElement as _, IntoElement, Menu, MenuItem,
     MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
 };
 use ui::{
@@ -18,11 +18,6 @@ use ui::{
 };
 
 use crate::profile_dropdown::ProfileDropdownEvent;
-
-// Define UI preference actions
-#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
-#[action(namespace = ui, no_json)]
-pub struct SelectLocale(pub String);
 
 /// Create a new asset of the registered file type `file_type_id`, as the
 /// file manager's New submenu does: in the type's creation directory, else
@@ -412,7 +407,6 @@ pub enum AppTitleBarEvent {
 
 pub struct AppTitleBar {
     app_menu_bar: Entity<AppMenuBar>,
-    locale_picker: Entity<crate::locale_picker::LocalePicker>,
     title: SharedString,
     asset_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
     last_locale: String,
@@ -445,7 +439,6 @@ impl AppTitleBar {
         init_app_menus_with_file_types(title_str.clone(), &asset_file_types, cx);
 
         let app_menu_bar = new_menu_bar(window, cx);
-        let locale_picker = cx.new(|cx| crate::locale_picker::LocalePicker::new(window, cx));
         let profile_dropdown = cx.new(|cx| {
             crate::profile_dropdown::ProfileDropdown::with_menu_items(
                 crate::editor_tools::account_menu_entries,
@@ -536,7 +529,6 @@ impl AppTitleBar {
 
         Self {
             app_menu_bar,
-            locale_picker,
             title: title_str,
             asset_file_types,
             last_locale: locale().to_string(),
@@ -618,36 +610,6 @@ impl Render for AppTitleBar {
                     .px_2()
                     .gap_2()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        ui::popover::Popover::<crate::locale_picker::LocalePicker>::new(
-                            "locale-picker",
-                        )
-                        .anchor(Corner::TopRight)
-                        .trigger(
-                            Button::new("locale-picker-btn")
-                                .icon(IconName::Globe)
-                                .small()
-                                .ghost()
-                                .tooltip("Change language"),
-                        )
-                        .content({
-                            let picker = self.locale_picker.clone();
-                            move |_, _| picker.clone()
-                        }),
-                    )
-                    .when(
-                        crate::appearance::enabled(pulsar_settings::editor::appearance::REPOSITORY_SHORTCUT, true),
-                        |this| this.child(
-                            Button::new("github")
-                                .icon(IconName::Git)
-                                .small()
-                                .ghost()
-                                .tooltip("Open the Pulsar GitHub repository")
-                                .on_click(|_, _, cx| {
-                                    cx.open_url("https://github.com/Far-Beyond-Pulsar/Pulsar-Native")
-                                }),
-                        ),
-                    )
                     .child(
                         div().relative().child(
                             Badge::new().count(notifications_count).max(99).child(

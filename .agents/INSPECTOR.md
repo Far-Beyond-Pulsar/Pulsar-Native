@@ -14,6 +14,10 @@ nothing pages. Content of any size and any row height is windowed by the one
 
 ## The look
 
+Blueprint and Material node details use the same virtual inspector. Editable
+unconnected pins have value chips drawn by Graphy. Activating a chip mounts one
+reflected editor at the pin, using the same edit path as the side panel.
+
 `pulsar_reflection::prims::style` (feature `prims-gpui`, in the reflection
 repository) is the one definition of how a reflected value looks, shared by the
 property editors, this panel's chrome, `CompositeEditor` and the SceneDB
@@ -35,6 +39,9 @@ the tint of every second property and the hover.
 ## Rules
 
 - A property row stays small. Anything that can be big implements `VirtualRows`.
+  Static mesh material slots offer one row per slot and initialize each slot's
+  asset picker when the inspector requests that row. Create is the first
+  result when it matches the picker search.
 - The host (`ObjectTypeFieldsSection`) reads `PropertyStateManager::virtual_row_counts` each render and calls
   `Inspector::set_extra_rows`; editors wake it through `PropertyStateManager::set_wake`.
 - Editors must not do work proportional to their data per frame. Skip `set_value` unless the value's address changed

@@ -592,7 +592,7 @@ impl NavSidebar {
                     cx.listener(|sidebar, _, _, cx| sidebar.end_width_drag(cx)),
                 )
             })
-            .child(header)
+            .when(section != SidebarSection::Agents, |el| el.child(header))
             .child(body)
             .child(self.render_resize_handle(cx))
             .into_any_element()

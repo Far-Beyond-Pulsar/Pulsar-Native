@@ -41,7 +41,6 @@ impl AgentChatPanel {
             started_at_ms: created_at_ms,
             finished_at_ms: None,
         });
-        self.scroll_messages_to_bottom();
         cx.notify();
     }
 
@@ -206,6 +205,7 @@ impl AgentChatPanel {
         self.messages.push(ChatMessage {
             role: agent_chat_core::ChatRole::AgentEvent,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         });
@@ -275,6 +275,60 @@ impl AgentChatPanel {
 
         if !self.pending_subagent_events.is_empty() && super::settings::auto_subagent_queue() {
             self.maybe_start_next_subagent_processing(cx);
+        }
+    }
+
+    /// Refresh the live phase of every running subagent card from the store's
+    /// execution log. Called on each render so the transcript shows what a
+    /// subagent is actually doing (iteration, tool names) instead of a static
+    /// "running" line. Only touches cards whose last step is still open, so a
+    /// finished or queued card is never rewritten.
+    pub(super) fn refresh_subagent_progress(&mut self, cx: &mut Context<Self>) {
+        let snapshots = agent_chat_tools::get_active_subagents_snapshot();
+        if snapshots.is_empty() {
+            return;
+        }
+
+        let mut changed = false;
+        for snapshot in &snapshots {
+            let Some(id) = snapshot.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            // The latest "progress" entry in the execution log is the live phase.
+            let Some(phase) = agent_chat_tools::subagent_latest_phase(id) else {
+                continue;
+            };
+
+            for item in self.display_items.iter_mut() {
+                if let DisplayItem::SubagentInvocation {
+                    subagent_id: existing_id,
+                    steps,
+                    status,
+                    ..
+                } = item
+                {
+                    if existing_id != id || *status != SubagentStepStatus::Running {
+                        continue;
+                    }
+                    // Update the open step in place rather than appending, so the
+                    // card stays compact while work is happening. The phase string
+                    // already names what is happening ("Thinking (iteration 3)",
+                    // "Running 2 tool(s): …"); use it verbatim as the description
+                    // instead of re-parsing prose for a number that may not be there.
+                    if let Some(last) = steps.last_mut() {
+                        if last.finished_at_ms.is_none() && last.details != phase {
+                            last.description = phase.clone();
+                            last.details = String::new();
+                            changed = true;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        if changed {
+            cx.notify();
         }
     }
 }

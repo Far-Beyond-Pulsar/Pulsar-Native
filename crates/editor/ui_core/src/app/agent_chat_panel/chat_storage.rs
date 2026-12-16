@@ -206,11 +206,15 @@ Read it at the start of complex tasks and update it as steps complete. \
 The list is injected into every turn so you stay oriented even after context compaction.\n\n\
 {tool_docs}\n\n\
 Plugin-provided tools are discovered dynamically via query_plugin_tools — call that first whenever you want to edit a file.\n\
-Plugin-provided tool execution should use call_plugin_tool with an explicit file_path and plugin_id for reliable, unambiguous routing."
+Plugin-provided tool execution should use call_plugin_tool with an explicit file_path and plugin_id for reliable, unambiguous routing.\n\n\
+## Tool approvals\n\
+Some tools require the user's approval before they run; an approval card appears in the chat. \
+If a tool call is denied, do not retry it — adapt your approach or ask the user."
         );
         ChatMessage {
             role: ChatRole::System,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         }
@@ -218,13 +222,13 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
 
     pub(super) fn inferred_chat_title(messages: &[ChatMessage]) -> String {
         if let Some(user_message) = messages.iter().find(|m| m.role == ChatRole::User) {
-            user_message
-                .content
-                .chars()
-                .take(60)
-                .collect::<String>()
-                .trim()
-                .to_string()
+            let title = user_message.content.trim();
+            let title = if title.is_empty() {
+                user_message.images.first().map_or("New conversation", |image| image.name.as_str())
+            } else {
+                title
+            };
+            title.chars().take(60).collect()
         } else {
             "New conversation".to_string()
         }
@@ -357,6 +361,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                     }
                     .to_string(),
                     content: m.content.clone(),
+                    images: m.images.clone(),
                 })
                 .collect(),
             display_items: persisted_display_items,
@@ -426,6 +431,8 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         // The id the chat was opened by (a checked file name), not the one
         // written inside the file.
         self.current_chat_id = chat_id.to_string();
+        self.image_previews.borrow_mut().clear();
+        self.image_status = None;
         self.current_chat_created_at = chat.created_at;
         self.next_steps.restore(chat_id, chat.next_steps);
         self.reply_info = chat.reply_info;
@@ -438,6 +445,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
             .map(|m| ChatMessage {
                 role: Self::normalize_role(&m.role),
                 content: m.content,
+                images: m.images,
                 tool_call_id: None,
                 tool_calls: vec![],
             })
@@ -488,7 +496,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 .push(Self::default_system_message(&self.tool_registry));
         }
 
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
     }
 
@@ -500,6 +508,8 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         self.chat_being_opened = None;
         self.remember_chat_draft(cx);
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
+        self.image_previews.borrow_mut().clear();
+        self.image_status = None;
         self.current_chat_created_at = Self::now_epoch_secs();
         self.reply_info.clear();
         self.display_item_heights.clear();
@@ -513,7 +523,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         self.messages = vec![system_msg];
         self.restore_chat_draft(cx);
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
     }
 
@@ -591,11 +601,22 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
 
     pub(super) fn maybe_reload_chats_from_disk(&mut self, cx: &mut Context<Self>) {
         let current_root = engine_state::get_project_path().map(PathBuf::from);
-        if current_root.is_none() || self.is_request_in_flight {
+        if self.is_request_in_flight {
+            if self.afk_running() && self.loaded_chat_project_root != current_root && self.cancel_tx.is_some() {
+                self.stop_request(cx);
+            }
             return;
         }
 
         if self.loaded_chat_project_root != current_root {
+            self.current_chat_id.clear();
+            self.messages = vec![Self::default_system_message(&self.tool_registry)];
+            self.display_items.clear();
+            self.display_item_heights.clear();
+            self.image_previews.borrow_mut().clear();
+            self.image_drafts.clear();
+            self.drafts.clear();
+            self.image_status = None;
             self.bootstrap_chat_storage(cx);
         }
     }

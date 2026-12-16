@@ -204,6 +204,41 @@ fn the_sidebar_replaces_the_tab_strip_and_never_moves_the_viewport(cx: &mut Test
     walk(cx, None);
 }
 
+#[gpui::test]
+fn reveal_asset_opens_the_unpinned_content_tree(cx: &mut TestAppContext) {
+    let _settings = SETTINGS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = project();
+    set("unified_sidebar", true);
+    set("sidebar_pinned", false);
+    let mut ed = open(cx, dir.path());
+    ed.nav.update(&mut ed.cx, |nav, cx| {
+        nav.select_section(SidebarSection::Extensions, cx);
+    });
+    ed.draw();
+
+    let arena = dir.path().join("Content/Maps/Arena.level");
+    ed.cx.dispatch_action(plugin_editor_api::RevealAsset {
+        path: arena.clone(),
+        project_root: Some(dir.path().to_path_buf()),
+    });
+    ed.draw();
+
+    assert!(ed.hover_open());
+    assert!(ed.bounds("nav-entry-Arena.level").is_some());
+    assert_eq!(
+        ed.nav
+            .read_with(&ed.cx, |nav, _| nav.selected_path().map(Path::to_path_buf)),
+        Some(arena)
+    );
+    assert!(!ed.app.read_with(&ed.cx, |app, _| app.state.chrome.drawer_open));
+
+    set("unified_sidebar", false);
+    ed.cx.update(|window, _| window.remove_window());
+    ed.cx.run_until_parked();
+}
+
 #[test]
 fn sidebar_screenshots() {
     let Some(dir) = std::env::var_os("PULSAR_SIDEBAR_SHOTS").map(PathBuf::from) else {

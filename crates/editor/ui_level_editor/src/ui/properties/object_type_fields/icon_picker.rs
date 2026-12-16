@@ -8,7 +8,6 @@ use engine_state;
 use gpui::{prelude::*, *};
 use serde_json::Value;
 use ui::button::ButtonVariants as _;
-use ui::popover::Popover;
 use ui::{h_flex, ActiveTheme, Sizable};
 use ui_common::{AssetPickedEvent, AssetPicker, AssetQuery};
 
@@ -103,6 +102,11 @@ impl ObjectTypeFieldsSection {
         let Some(picker) = self.icon_asset_picker.clone() else {
             return div().into_any_element();
         };
+        if picker.read(cx).selected_path() != object_icon_path {
+            picker.update(cx, |picker, _| {
+                picker.set_selected_path(object_icon_path.clone())
+            });
+        }
 
         let display = if object_icon_path.is_empty() {
             "Select icon asset...".to_string()
@@ -114,19 +118,16 @@ impl ObjectTypeFieldsSection {
                 .to_string()
         };
 
-        let thumb = picker.read(cx).thumbnail_for_path(&object_icon_path);
-
-        let pop = Popover::<AssetPicker>::new(format!("object-icon-picker-{}", self.object_id))
-            .anchor(Corner::BottomRight)
-            .trigger(
-                ui::button::Button::new(format!("object-icon-btn-{}", self.object_id))
-                    .label(display)
-                    .small()
-                    .ghost()
-                    .dropdown_caret(true),
-            )
-            .content(move |_window, _cx| picker.clone())
-            .into_any_element();
+        let pop = AssetPicker::control(
+            picker.clone(),
+            format!("object-icon-picker-{}", self.object_id),
+            Corner::BottomRight,
+            ui::button::Button::new(format!("object-icon-btn-{}", self.object_id))
+                .small()
+                .ghost(),
+            display,
+        )
+        .into_any_element();
 
         h_flex()
             .w_full()
@@ -145,27 +146,7 @@ impl ObjectTypeFieldsSection {
                     .text_color(cx.theme().foreground)
                     .child("Object Icon"),
             )
-            .child(h_flex().items_center().gap_2().child(pop).map(|el| {
-                match thumb {
-                    Some(render_img) => el.child(
-                        div()
-                            .w(px(32.0))
-                            .h(px(32.0))
-                            .rounded(px(4.0))
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .flex_shrink_0()
-                            .child(
-                                gpui::img(gpui::ImageSource::Render(render_img))
-                                    .w(px(32.0))
-                                    .h(px(32.0))
-                                    .object_fit(gpui::ObjectFit::Cover),
-                            ),
-                    ),
-                    None => el,
-                }
-            }))
+            .child(pop)
             .into_any_element()
     }
 }

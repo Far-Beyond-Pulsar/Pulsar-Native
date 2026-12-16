@@ -34,6 +34,13 @@ Not every crate needs all three directories.  A simple panel might just have
 `lib.rs` plus a few flat modules.  When you _do_ reach for subdirectories,
 use `components/`, `handlers/`, `utils/` — nothing else.
 
+## Asset pickers
+
+Use `ui_common::AssetPicker::control` for a field that displays a selected asset.
+It shares the searchable list's thumbnail cache and sends `RevealAsset` to the
+editor, which selects the asset in the Content tree or opens its folder in the
+file drawer. Action-only pickers such as Add Level can use a regular popover.
+
 ## Module roles
 
 | Directory | Contents | Example |

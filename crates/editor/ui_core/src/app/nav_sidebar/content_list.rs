@@ -139,6 +139,25 @@ impl ContentList {
         self.len
     }
 
+    pub fn index_of(&self, path: &Path) -> Option<usize> {
+        self.segments
+            .iter()
+            .zip(&self.starts)
+            .find_map(|(segment, start)| match segment {
+                Segment::Folder(folder) => (folder.path == path).then_some(*start),
+                Segment::Files { items, hidden, .. } => {
+                    if items.first()?.path.parent() != path.parent() {
+                        return None;
+                    }
+                    let item = items.iter().position(|item| item.path == path)?;
+                    match hidden.binary_search(&item) {
+                        Ok(_) => None,
+                        Err(skipped) => Some(start + item - skipped),
+                    }
+                }
+            })
+    }
+
     /// Row `index`, made drawable.
     pub fn row(&self, index: usize) -> Option<ContentRow> {
         if index >= self.len {
@@ -342,6 +361,14 @@ mod tests {
             "the folder-based Hero is listed once, as its folder"
         );
         let list = ContentList::build(&model, content, &files);
+        assert_eq!(
+            list.index_of(Path::new("/p/Content/Maps/Arena.level")),
+            Some(1)
+        );
+        assert_eq!(
+            list.index_of(Path::new("/p/Content/Characters/Hero")),
+            Some(3)
+        );
         let asset_of = |name: &str| {
             list.rows(0..list.len())
                 .into_iter()

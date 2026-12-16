@@ -58,6 +58,7 @@ name = "agent_chat_core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "engine_fs",
  "pulsar_plugins",
  "serde",
@@ -69,11 +70,17 @@ dependencies = [
 name = "agent_chat_tools"
 version = "0.1.0"
 dependencies = [
+ "agent_chat_core",
  "anyhow",
+ "base64 0.23.1",
  "engine_fs",
  "engine_state",
+ "git2",
+ "image",
  "parking_lot",
  "plugin_manager",
+ "pulsar_mcp",
+ "serde",
  "serde_json",
  "tool_registry",
  "tool_registry_builtin",
@@ -14603,6 +14610,7 @@ dependencies = [
  "parking_lot",
  "profiling_api",
  "pulsar_plugins",
+ "pulsar_settings",
  "pulsar_vr",
  "pulsar_vr_overlay",
  "sysinfo",
@@ -20939,6 +20947,7 @@ dependencies = [
 name = "ui_settings"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "gpui-ce",
@@ -21012,6 +21021,7 @@ dependencies = [
  "helio-feature-api",
  "inventory",
  "pulsar_plugins",
+ "pulsar_settings",
  "pulsar_vr",
  "pulsar_vr_overlay",
  "pulsar_vr_runtime",

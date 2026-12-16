@@ -36,7 +36,12 @@ pub(super) fn active_panel(cx: &App) -> Option<Entity<AgentChatPanel>> {
 
 pub(super) fn show_settings(panel: Entity<AgentChatPanel>, cx: &mut App) {
     cx.update_global(|state: &mut ChatPanels, _| state.active = Some(panel.downgrade()));
-    ui_settings::EditorSettingsWindow::open_page(ai::TITLE, cx);
+    // This runs inside the panel's own click listener, so the panel is still under a
+    // mutable lease. Opening the settings window draws it synchronously (wgpui's
+    // `App::open_window` renders once before returning), and the AI page reads this
+    // panel back (`AiConnections::render`), which would panic on the double lease.
+    // Defer until after the current update completes (#2342).
+    cx.defer(move |cx| ui_settings::EditorSettingsWindow::open_page(ai::TITLE, cx));
 }
 
 pub(crate) fn build_ai_connections(window: &mut Window, cx: &mut App) -> AnyView {
@@ -636,6 +641,7 @@ impl Render for AiConnections {
         let form = self.render_provider_form(cx);
         let narrow = window.viewport_size().width < px(900.);
         v_flex()
+            .debug_selector(|| "ai-connections".into())
             .w_full()
             .gap_3()
             .child(

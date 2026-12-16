@@ -48,6 +48,13 @@ impl LocalFsProvider {
         Ok(Self { root: Some(root) })
     }
 
+    /// Delete a single file without recursively removing a path that became a directory.
+    pub(crate) fn remove_file_only(&self, path: &Path) -> Result<()> {
+        self.check_write_allowed(path)?;
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────
 
     /// Validate that `path` sits inside the optional root.

@@ -13,7 +13,7 @@ under a namespace, an owner path and a key.
 | Namespace | What | Registered by | Saved in | Edited in |
 |---|---|---|---|---|
 | `editor` | the editor's own settings, for every project | core (`pulsar_settings::editor`) and plugins (`pulsar_settings::plugin::PluginEditorSettings`) | the editor config dir (`GlobalSettings`) | **Editor Settings** |
-| `project` | the open project's settings | core (`pulsar_settings::project`: `graphics`, `streaming`, Helio's `rendering`) and plugins (`ProjectSettingsRegistration`, `SettingsGroupRegistration`) | `<project>/.pulsar` (`ProjectSettings`) | **Project Settings** |
+| `project` | the open project's settings | core (`pulsar_settings::project`: `graphics`, `renderer_device`, `streaming`, Helio's `rendering`) and plugins (`ProjectSettingsRegistration`, `SettingsGroupRegistration`) | `<project>/.pulsar` (`ProjectSettings`) | **Project Settings** |
 | `plugin` | a plugin's own groups | plugins: `pulsar_settings::plugin::PluginSettings`, and groups the host derives (`SettingsGroups`: every language server's) | `<project>/.pulsar/plugin/<owner>.toml`, only the keys the project overrides (`engine_state::plugin_settings`) | **Project Settings** |
 
 A plugin's **editor** settings are a person's own preferences for its tools (the terminal's font, a
@@ -59,7 +59,7 @@ rebuilds the render graph, as a group's change does.
 
 - **Project Settings** (`ProjectSettingsWindow`, `"ProjectSettingsWindow"`; the Project menu,
   the app menu's Project Settings, the language server footer's "Settings..." which opens a
-  plugin's page): the engine's project pages at the top level (Graphics, Rendering,
+  plugin's page): the engine's project pages at the top level (Graphics, Renderer Device, Rendering,
   Streaming), then a **Plugins** folder with one page per enabled plugin that has settings
   (its project owners and its `plugin` groups together).
 - **Editor Settings** (`EditorSettingsWindow`, `"EditorSettingsWindow"`; the app menu's Editor
@@ -109,8 +109,25 @@ shows decode errors beside the image button.
 
 The packager ships `<project>/.pulsar/project/*.toml` (`pulsar_content::ENGINE_SETTINGS_DIR`) and a
 game loads them in `pulsar_game::standalone::prepare_engine`, so Project Settings apply to the game
-as they do in the editor. `plugin` namespace values (`.pulsar/plugin`) are not shipped: a setting a
-game reads is a `project` one.
+as they do in the editor. `editor` and `plugin` namespace values are not shipped: a setting a game
+reads is a `project` one.
+
+The pack step saves the project before it cooks (`ProjectSettings::save_changed`,
+`ui_build::runner::pack`): settings edited in Project Settings but not saved yet still reach the
+game, and a build that changed nothing writes nothing.
+
+Two engine settings are deliberately mounted twice because they are two decisions, not one value
+(`pulsar_settings::renderer_device`, one schema registered under two owners):
+
+| Mount | Whose | Read by |
+|---|---|---|
+| `editor.renderer` | this machine's editor | the editor's device, created at startup before any project is open (`engine::startup`, `DevicePolicy::editor`) |
+| `project.renderer_device` | the device a build runs | a game, after `prepare_engine` loaded the project (`DevicePolicy::project`) |
+
+Both provide the graphics backend, GPU preference, hardware ray queries, static BLAS build and
+maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount and the host passes it
+to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
+a game can never be created with (or default because of) the developer machine's editor settings.
 
 ## The Game page (`Pulsar/project.json`)
 

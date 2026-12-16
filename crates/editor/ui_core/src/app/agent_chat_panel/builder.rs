@@ -213,9 +213,14 @@ impl AgentChatPanel {
             streaming_message_ix: None,
             streaming_display_item_ix: None,
             pending_rollback_confirm_ix: None,
+            pending_tool_approvals: HashMap::new(),
+            mode: Default::default(),
+            active_mode: Default::default(),
+            afk_retries: 0,
             messages: vec![ChatMessage {
                 role: ChatRole::System,
                 content: "Agent Chat is ready. Choose provider/model and ask anything about your project.".to_string(),
+                images: Vec::new(),
                 tool_call_id: None,
                 tool_calls: vec![],
             }],
@@ -226,8 +231,7 @@ impl AgentChatPanel {
             is_processing_subagent_event: false,
             processing_subagent_id: None,
 
-            auto_scroll: true,
-            chat_viewport_height: px(0.0),
+            show_jump_to_bottom: false,
             panel_width: px(0.0),
             history_open: None,
             avatar_url: None,
@@ -240,6 +244,10 @@ impl AgentChatPanel {
             show_system_prompt: false,
             chat_being_opened: None,
             drafts: HashMap::new(),
+            image_drafts: HashMap::new(),
+            image_previews: Default::default(),
+            image_status: None,
+            image_batches: 0,
             _subscriptions: subscriptions,
         };
 

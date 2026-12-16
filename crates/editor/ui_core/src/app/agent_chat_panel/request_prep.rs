@@ -7,7 +7,7 @@
 //! ([`build_live_state_message`], [`insert_compaction_summary`],
 //! [`insert_system_message`]) are unit tested without any UI.
 
-use super::*;
+use super::{afk::{self, ChatMode}, *};
 use agent_chat_core::{ChatRequest, ToolDefinition};
 use serde_json::Value;
 
@@ -38,6 +38,7 @@ fn insert_system_message(messages: &mut Vec<ChatMessage>, content: String, fallb
         ChatMessage {
             role: ChatRole::System,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         },
@@ -99,6 +100,25 @@ pub(super) fn build_live_state_message(tasks: &[Value], active_subs: &[Value]) -
     ))
 }
 
+/// Whether `name` stays in the offered tool list under `plan_mode`. The single
+/// source of truth for the filter, so the test exercises the real predicate rather
+/// than a copy of it.
+fn plan_mode_keeps(name: &str, plan_mode: bool) -> bool {
+    !plan_mode || agent_chat_tools::risk_for(name) == agent_chat_tools::ToolRisk::ReadOnly
+}
+
+/// The git-checkpoint instruction block (see `.agents/AGENT_CHAT_PERMISSIONS.md`):
+/// the agent owns its commits. Kept to a few lines — it rides on every request.
+const GIT_CHECKPOINT_INSTRUCTIONS: &str = "\
+## Git checkpoints
+The project's file state is versioned with git. When you finish a coherent unit of \
+file work, commit it with `git_commit` using a descriptive message naming what changed \
+(scope it with `paths` when the change spans unrelated areas). Use `git_status` and \
+`git_diff` to see the current state; use `git_log` to find earlier points. To undo your \
+own edits, restore files with `git_restore` to the commit before them — it asks the user \
+first because it discards working-tree changes. If a git tool reports that the project is \
+not a repository, stop using them.";
+
 /// Convert one registry tool to a provider tool definition, or `None` (after
 /// logging) when its parameter schema is not a JSON object schema.
 fn to_provider_tool(name: String, description: String, params: Value) -> Option<ToolDefinition> {
@@ -124,6 +144,9 @@ pub(super) struct RequestInputs {
     pub(super) messages: Vec<ChatMessage>,
     pub(super) temperature: f32,
     pub(super) output_tokens: u32,
+    /// Plan mode restricts the offered tools to read-only ones and tells the model
+    /// to plan rather than change anything.
+    pub(super) mode: ChatMode,
 }
 
 impl RequestInputs {
@@ -140,6 +163,7 @@ impl RequestInputs {
             messages,
             temperature,
             output_tokens,
+            mode,
         } = self;
         let token = String::new();
         let provider_id = provider.id();
@@ -169,12 +193,40 @@ impl RequestInputs {
             insert_system_message(&mut provider_messages, content, true);
         }
 
-        // Validate and convert tool schemas
-        let tools: Vec<ToolDefinition> = tool_registry
+        // Git checkpoint guidance. Skipped in plan mode: planning changes nothing,
+        // so there is no completed unit of work to commit yet.
+        if mode != ChatMode::Plan {
+            insert_system_message(
+                &mut provider_messages,
+                GIT_CHECKPOINT_INSTRUCTIONS.to_string(),
+                true,
+            );
+        }
+
+        // Validate and convert tool schemas. In plan mode only read-only tools are
+        // offered: the model can still investigate thoroughly, but nothing it calls
+        // can change the project, so a plan is all it can produce.
+        let mut tools: Vec<ToolDefinition> = tool_registry
             .definitions()
             .into_iter()
+            .filter(|def| plan_mode_keeps(&def.name, mode == ChatMode::Plan))
             .filter_map(|def| to_provider_tool(def.name, def.description, def.parameters_schema))
             .collect();
+
+        if mode == ChatMode::Afk {
+            tools.push(afk::completion_tool());
+            insert_system_message(&mut provider_messages, afk::INSTRUCTIONS.into(), true);
+        }
+
+        if mode == ChatMode::Plan {
+            let content = "## Plan mode\nThe user has asked for a plan, not changes. Only \
+                           read-only tools are available: investigate, read files and query the \
+                           editor as deeply as you need, then write out the plan — steps, files \
+                           involved, risks and anything you could not verify. Do not propose tool \
+                           calls that would change anything; describe them in the plan instead."
+                .to_string();
+            insert_system_message(&mut provider_messages, content, true);
+        }
 
         tracing::error!(
             "[agent_chat] Validated {} tools for sending to provider",
@@ -213,7 +265,7 @@ impl RequestInputs {
 mod tests {
     use super::{
         build_live_state_message, insert_compaction_summary, insert_system_message,
-        to_provider_tool,
+        plan_mode_keeps, to_provider_tool,
     };
     use agent_chat_core::{ChatMessage, ChatRole};
     use serde_json::json;
@@ -222,6 +274,7 @@ mod tests {
         ChatMessage {
             role,
             content: content.to_string(),
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         }
@@ -237,9 +290,22 @@ mod tests {
     }
 
     #[test]
+    fn plan_mode_filter_keeps_reads_and_drops_mutations() {
+        // Exercises the production predicate: a tool that asks in normal mode must
+        // also be absent in plan mode, so the filter cannot drift from the gate.
+        assert!(plan_mode_keeps("list_files", true), "reads stay available");
+        assert!(
+            !plan_mode_keeps("level_editor_save_scene", true),
+            "mutations are withheld"
+        );
+        assert!(plan_mode_keeps("level_editor_save_scene", false));
+    }
+
+    #[test]
     fn live_state_is_none_when_nothing_is_active() {
         assert_eq!(build_live_state_message(&[], &[]), None);
     }
+
 
     #[test]
     fn live_state_lists_tasks_and_subagents() {

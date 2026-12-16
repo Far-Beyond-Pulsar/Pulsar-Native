@@ -81,7 +81,11 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     at("memory", capped(256 * MIB, 10, 0, HOUR)),
     at("profiling", Policy::UserData { warn_bytes: 2 * GIB }),
     at("screenshots", Policy::UserData { warn_bytes: 512 * MIB }),
+    at("ai_scratch", Policy::UserData { warn_bytes: 256 * MIB }),
+    at("ai_memories", Policy::UserData { warn_bytes: 64 * MIB }),
     at("chats", Policy::UserData { warn_bytes: 256 * MIB }),
+    // Project prompt templates are authored data, like the saved chats.
+    at("commands", Policy::UserData { warn_bytes: 16 * MIB }),
     at("models", Policy::UserData { warn_bytes: GIB }),
     at(
         "thumbnail.png",
@@ -109,6 +113,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     settings("build_configurations.toml"),
     settings("multiplayer_settings.toml"),
     settings("keybindings.json"),
+    // Per-tool agent chat approval rules (`agent_chat_tools::policy`): allow/deny lists rewritten in place on each "always allow".
+    settings("agent_permissions.json"),
     // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person writes; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
     settings("layout.json"),
