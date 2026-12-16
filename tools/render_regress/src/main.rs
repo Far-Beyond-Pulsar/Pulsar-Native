@@ -99,6 +99,10 @@ struct RunOpts {
     /// Retakes of a run whose burst showed event frames.
     #[arg(long, default_value_t = 1)]
     retakes: u32,
+    /// Match case names exactly instead of by prefix (avoids matching sibling
+    /// variants or reference cases such as `*_reference` / `*_path_traced`).
+    #[arg(long)]
+    exact: bool,
 }
 
 fn repo_root() -> PathBuf {
@@ -235,13 +239,21 @@ fn real_main() -> Result<i32> {
             Ok(0)
         }
         Cmd::Exes { cases } => {
-            println!("{}", build_command(&manifest::select(&all, &cases)?)?);
+            println!(
+                "{}",
+                build_command(&manifest::select(&all, &cases, false)?)?
+            );
             Ok(0)
         }
         Cmd::Measure { dir } => measure_dir(&dir),
-        Cmd::Run { cases, opts } => run_cases(&repo, &all, &manifest::select(&all, &cases)?, &opts),
+        Cmd::Run { cases, opts } => run_cases(
+            &repo,
+            &all,
+            &manifest::select(&all, &cases, opts.exact)?,
+            &opts,
+        ),
         Cmd::Bless { cases, runs, opts } => {
-            let mut picked = manifest::select(&all, &cases)?;
+            let mut picked = manifest::select(&all, &cases, opts.exact)?;
             // References first: other cases compare against them.
             picked.sort_by_key(|f| !f.case.reference_only);
             bless_cases(&repo, &all, &picked, runs, &opts)

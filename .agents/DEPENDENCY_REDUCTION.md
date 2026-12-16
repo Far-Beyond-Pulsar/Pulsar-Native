@@ -619,11 +619,10 @@ Entries in a plugin or library repository are changed there first (section 7).
 
 - `plugins/vendor/table_editor/Cargo.toml`: `engine_state`, `futures`, `ui_common`, `ui_types_common`, `uuid`
 
-**plugins/vendor/lights** (5)
+**plugins/vendor/lights** (4)
 
 - `plugins/vendor/lights/api/Cargo.toml`: `glam` [dev], `naga` [dev]
 - `plugins/vendor/lights/examples/Cargo.toml`: `helio-pass-deferred-light`
-- `plugins/vendor/lights/feature/hlfs/Cargo.toml`: `helio-mats` [dev], `pulsar_scenedb` [dev]
 
 **plugins/vendor/voxel** (5)
 

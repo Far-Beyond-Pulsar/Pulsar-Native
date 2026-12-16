@@ -5301,6 +5301,7 @@ dependencies = [
  "helio",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -6229,6 +6230,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-capture"
+version = "0.1.0"
+dependencies = [
+ "helio",
+ "helio-core",
+ "helio-pass-reference",
+ "image",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-clade-build"
 version = "0.1.0"
 dependencies = [
@@ -6393,8 +6405,11 @@ dependencies = [
  "glam 0.33.5",
  "helio-components",
  "helio-core",
+ "helio-frame-api",
  "helio-settings",
+ "lights_ltc_gen",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6410,13 +6425,11 @@ dependencies = [
  "helio",
  "helio-core",
  "helio-feature-api",
- "helio-frame-api",
  "helio-light-api",
  "helio-pass-billboard",
  "helio-pass-deferred-light",
- "helio-pass-fxaa",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
+ "helio-pass-light-direct",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
@@ -6472,7 +6485,6 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
- "half",
  "helio",
  "helio-asset-compat",
  "helio-components",
@@ -6485,7 +6497,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-pass-forward-lit",
  "helio-pass-gbuffer",
- "helio-pass-hlfs",
  "helio-pass-materials",
  "helio-pass-mesh-rays",
  "helio-pass-object-batch",
@@ -6495,10 +6506,7 @@ dependencies = [
  "helio-pass-vg",
  "helio-presets",
  "helio-vg-stream",
- "image",
  "log",
- "naga",
- "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6770,7 +6778,9 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-denoise",
  "helio-pass-light-sampler",
+ "helio-pass-light-tree",
  "helio-pass-mesh-rays",
+ "helio-pass-reference",
  "helio-presets",
  "helio-settings",
  "helio-vg-build",
@@ -6816,26 +6826,6 @@ dependencies = [
  "helio-core",
  "helio-frame-api",
  "log",
- "wgpu",
-]
-
-[[package]]
-name = "helio-pass-hlfs"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "glam 0.33.5",
- "half",
- "helio-core",
- "helio-feature-api",
- "helio-frame-api",
- "helio-light-api",
- "helio-mats",
- "helio-settings",
- "image",
- "naga",
- "pollster 0.4.0",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -6914,6 +6904,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-light-direct"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-light-host",
+ "helio-mats",
+ "helio-mesh-api",
+ "helio-mesh-host",
+ "helio-presets",
+ "log",
+ "pollster 0.4.0",
+ "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-light-sampler"
 version = "0.1.0"
 dependencies = [
@@ -6923,8 +6935,22 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-pass-light-tree",
+ "helio-pass-reference",
  "pollster 0.4.0",
  "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-light-tree"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
  "wgpu",
 ]
 
@@ -7600,6 +7626,7 @@ dependencies = [
  "helio-pass-fxaa",
  "helio-pass-gtao",
  "helio-pass-hiz",
+ "helio-pass-light-tree",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",
@@ -7741,9 +7768,11 @@ dependencies = [
 name = "helio-voxel-examples"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -8497,6 +8526,7 @@ dependencies = [
  "bake_plugin",
  "blueprint_compiler",
  "blueprint_editor_plugin",
+ "bytemuck",
  "cables_plugin",
  "catalog_fixture_component",
  "catalog_fixture_plugin",
@@ -8521,8 +8551,11 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
+ "helio-light-api",
+ "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
+ "helio-mesh-host",
  "helio-pass-buffer-view",
  "helio-pass-foliage-place",
  "helio-pass-mesh-rays",
@@ -9287,6 +9320,7 @@ dependencies = [
  "env_logger",
  "glam 0.33.5",
  "helio",
+ "helio-capture",
  "helio-core",
  "helio-light-api",
  "helio-light-host",
@@ -9295,6 +9329,7 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-deferred-light",
  "helio-pass-forward-lit",
+ "helio-pass-reference",
  "image",
  "log",
  "pollster 0.4.0",
@@ -9317,8 +9352,8 @@ dependencies = [
  "helio-feature-api",
  "helio-light-api",
  "helio-pass-deferred-light",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
+ "helio-pass-light-direct",
  "helio-pass-light-sampler",
  "helio-pass-shadow-matrix",
  "helio-scene-join",
@@ -9351,6 +9386,10 @@ dependencies = [
  "ui",
  "ui_level_editor",
 ]
+
+[[package]]
+name = "lights_ltc_gen"
+version = "0.1.0"
 
 [[package]]
 name = "lights_plugin"
@@ -9929,6 +9968,7 @@ dependencies = [
  "helio-asset-compat",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-controls",
  "helio-core",
  "helio-feature-api",
@@ -9944,11 +9984,11 @@ dependencies = [
  "helio-pass-fxaa",
  "helio-pass-gbuffer",
  "helio-pass-gi",
- "helio-pass-hlfs",
  "helio-pass-light-cull",
  "helio-pass-mesh-rays",
  "helio-pass-perf-overlay",
  "helio-pass-postprocess",
+ "helio-pass-reference",
  "helio-pass-sky",
  "helio-pass-transparent",
  "helio-pass-tsr",
@@ -14849,6 +14889,7 @@ dependencies = [
  "helio-pass-gtao",
  "helio-pass-history",
  "helio-pass-hiz",
+ "helio-pass-light-tree",
  "helio-pass-perf-overlay",
  "helio-pass-planar-reflection",
  "helio-pass-postprocess",

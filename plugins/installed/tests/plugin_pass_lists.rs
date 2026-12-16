@@ -94,12 +94,19 @@ fn configs() -> Vec<(&'static str, RendererConfig)> {
         false,
         helio_mats::feedback::DECIMATE,
     ));
+    let no_rq = base.clone().with_hardware_ray_queries(false);
+    let analytic = base.clone().with_feature(helio_light_api::DirectSettings {
+        quality: helio_light_api::DirectQuality::Analytic,
+        ..Default::default()
+    });
     vec![
         ("default", base),
         ("tsr", tsr),
         ("reflections", reflections),
         ("no_portals_foliage", lean),
         (FEEDBACK_OFF, feedback_off),
+        ("no_rq", no_rq),
+        ("analytic", analytic),
     ]
 }
 
@@ -119,7 +126,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
     let scene_db = mirror(&device, &queue);
     let features = render_features::plugin_features();
     // Helio's shipped presets, then the pipelines the plugins' lighting
-    // models bring (the lights' HLFS pipelines among them).
+    // models bring (none of the installed plugins brings one today).
     let registry = helio_presets::graphs::registry_with(&features);
     let presets: Vec<Preset> = Preset::ALL
         .into_iter()
@@ -129,10 +136,6 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 .flat_map(|model| model.pipelines.iter().copied().map(Preset::Model)),
         )
         .collect();
-    assert!(
-        presets.len() > Preset::ALL.len(),
-        "the lights bring their HLFS pipelines"
-    );
     let mut text = String::new();
     for (config_name, config) in configs() {
         for &preset in &presets {
@@ -177,6 +180,11 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 );
             }
             if matches!(preset, Preset::Deferred) && config_name == "default" {
+                let has = |name: &str| passes.iter().any(|(pass, _)| pass.pass == name);
+                let ray_queries = device
+                    .features()
+                    .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+                    && device.limits().max_tlas_instance_count > 0;
                 for name in [
                     "Corona",
                     "SpriteCull",
@@ -200,22 +208,44 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     "CloudTrace",
                     "AtmosphereComposite",
                     "ObjectBatch",
-                    "ShadowDirty",
-                    "Shadow",
                     "IndirectDispatch",
                     "OcclusionCull",
                     "GBuffer",
                     "GBufferFeedback",
                     "TransparentPass",
                     "TransparentFeedbackPass",
-                    "ShadowMatrix",
                     "LightCull",
                     "DeferredLight",
                 ] {
                     assert!(
-                        passes.iter().any(|(pass, _)| pass.pass == name),
+                        has(name),
                         "{name} is missing from the engine's deferred preset"
                     );
+                }
+                // Step 10 conditional membership: on the ray tier with default
+                // `DirectQuality::Resampled` and no captures demanding `SHADOW_ATLAS`,
+                // the shadow atlas passes do NOT build unused.
+                let atlas_passes = [
+                    "ShadowMatrix",
+                    "ShadowAtlas",
+                    "ShadowDirty",
+                    "MeshShadow",
+                    "ShadowAtlasRetire",
+                ];
+                if ray_queries {
+                    for name in atlas_passes {
+                        assert!(
+                            !has(name),
+                            "{name} must NOT be scheduled unused on the ray tier with Resampled direct lighting"
+                        );
+                    }
+                } else {
+                    for name in atlas_passes {
+                        assert!(
+                            has(name),
+                            "{name} must be scheduled on hardware without ray queries"
+                        );
+                    }
                 }
                 // GI builds where some kind's tracer answers ray streams
                 // (`helio_frame_api::rays::stream::traced`): the installed
@@ -223,11 +253,6 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 // them has GI. Its update comes whole: the probe stream's
                 // generator, the hits' light, the integration, the resolve.
                 let gi = ["GI", "GILight", "GIIntegrate", "GIResolve"];
-                let has = |name: &str| passes.iter().any(|(pass, _)| pass.pass == name);
-                let ray_queries = device
-                    .features()
-                    .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
-                    && device.limits().max_tlas_instance_count > 0;
                 if ray_queries || has("GI") {
                     for name in gi {
                         assert!(
@@ -235,6 +260,10 @@ fn the_engines_presets_carry_the_plugins_passes() {
                             "{name} is missing from the engine's deferred preset"
                         );
                     }
+                    assert!(
+                        has("LightSample"),
+                        "LightSample is missing from the engine's deferred preset"
+                    );
                 }
                 assert!(graph
                     .external_input_names()
@@ -249,6 +278,70 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 // The lights' lighting model resolves the G-buffer: the
                 // spine's unlit stand-in builds only without one.
                 assert!(passes.iter().all(|(pass, _)| pass.pass != "Unlit"));
+            }
+            if matches!(preset, Preset::Deferred)
+                && matches!(config_name, "no_rq" | "analytic" | "reflections")
+            {
+                let has = |name: &str| passes.iter().any(|(pass, _)| pass.pass == name);
+                for name in [
+                    "ShadowMatrix",
+                    "ShadowAtlas",
+                    "ShadowDirty",
+                    "MeshShadow",
+                    "ShadowAtlasRetire",
+                ] {
+                    assert!(
+                        has(name),
+                        "{name} must be scheduled in deferred / {config_name}"
+                    );
+                }
+                if config_name == "no_rq" {
+                    assert!(
+                        passes
+                            .iter()
+                            .any(|(pass, _)| pass.pass.starts_with("AtlasOcclusion ")),
+                        "no_rq deferred graph must schedule AtlasOcclusion tracer passes"
+                    );
+                    assert!(
+                        !passes
+                            .iter()
+                            .any(|(pass, _)| pass.pass.starts_with("MeshRays ")),
+                        "no_rq deferred graph must not schedule hardware MeshRays passes"
+                    );
+                }
+                if config_name == "analytic" {
+                    assert!(
+                        !has("DirectCandidates"),
+                        "analytic deferred graph must not schedule ReSTIR DI candidates"
+                    );
+                }
+            }
+            // With no emitter in the scene, the emissive meshes' sampler adds
+            // no pass to the frame (its passes dormant); with no light a ray
+            // can meet (a shaped light, a sun's disc), neither does the
+            // lights' tracer (`helio_pass_light_sampler::tracer`). A scene
+            // with point and spot lights alone keeps it dormant: the lights'
+            // tracer test checks that on a device (`light_rays_gpu`). With no
+            // light of any kind, the lights' direct pass (off by default
+            // until the lighting reads it) is dormant too
+            // (`light_samples::content`).
+            for (pass, member) in &passes {
+                let name = pass.pass;
+                if name.starts_with("MeshEmitter")
+                    || matches!(
+                        name,
+                        "DirectCandidates" | "DirectReuse" | "DirectCombine" | "DirectShade"
+                    )
+                    || name.starts_with("LightRays ")
+                    || name.starts_with("LightRaySurfaces ")
+                    || name.starts_with("LightRayDensities ")
+                {
+                    assert!(
+                        !member,
+                        "{} / {config_name}: {name} is scheduled without content",
+                        preset.name()
+                    );
+                }
             }
             writeln!(text, "### {} / {config_name}", preset.name()).unwrap();
             let mut inputs = graph.external_input_names();

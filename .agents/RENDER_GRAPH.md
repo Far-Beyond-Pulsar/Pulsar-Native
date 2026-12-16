@@ -103,16 +103,19 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 
 | Plugin | Node (kind) | Title | Default placement |
 |---|---|---|---|
-| lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 |
-| lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 (nothing under light-field) |
-| lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point |
-| lights | `hlfs` | Lighting: HLFS | `lighting.model.light_field` point |
+| lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 (conditional on `shadow_atlas_needed` / `ShadowAtlasDemand`) |
+| lights | `shadow_atlas` | Shadows: Atlas | opens `Phase::ShadowCasters`, 0 (owns depth & transmittance atlases; conditional) |
+| lights | `shadow_atlas_retire` | Shadows: Retire Atlas | `Phase::ShadowCasters` drawer, 100 (publishes serviced matrices & view-depth splits) |
+| lights | `light_cull` | Lighting: Z-Binned Light List | `Visibility` 100 (256 logarithmic Z-bins + per-tile light bitmasks) |
+| lights | `lights_direct` | Lighting: Direct (ReSTIR DI + Infinite) | `LightingInputs` 1 (primary view; ReSTIR DI in `Resampled` quality + `DirectInfinite` visibility) |
+| lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point (composites denoised direct + infinite visibility, or analytic loop) |
 | lights | `billboard` | Overlay: Billboards | `Overlay` drawer 50 |
 | sky | `atmosphere` | Sky: Atmosphere Tables | `Prepare` 0 |
 | sky | `cloud_trace` | Sky: Cloud Trace | `LightingInputs` 10 |
 | sky | `atmosphere_composite` | Sky: Composite | `Lighting` 0 |
 | fog | `volumetric_fog` | Fog: Volumetric | `Media` 0 |
 | fog | `fog_composite` | Fog: Composite | `Media` 10 |
+| fog | `ray_fog` | Fog: Ray Fog | `Media` 20 (built only when enabled; demands `ShadowAtlasDemand`) |
 | water | `water_transmission` | Water: Caustics | `LightingInputs` 20 (nothing when lighting runs first) |
 | water | `water_sim` | Water: Simulate + Draw | `Overlay` drawer 30 |
 | water | `water_reactivity` | Water: TSR Reactivity | `Transparent` drawer 50 (nothing without a reactive mask) |
@@ -138,8 +141,8 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | meshes | `helio.pass.object_batch` | Scene: Object Batches | slot Prepare, -100 |
 | meshes | `helio.pass.indirect_dispatch` | Culling: Prepare Dispatch | slot Visibility, -10 |
 | meshes | `helio.pass.occlusion_cull` | Culling: Frustum + Occlusion | slot Visibility, 10 (needs the Hi-Z node, the spine's) |
-| meshes | `helio.pass.shadow_dirty` | Shadows: Find Stale Faces | before phase ShadowCasters (needs the lights' dirty flags) |
-| meshes | `helio.pass.shadow` | Shadows: Render Atlas | opens phase ShadowCasters |
+| meshes | `helio.pass.shadow_dirty` | Shadows: Find Stale Faces | before phase ShadowCasters (when lights built the shadow atlas) |
+| meshes | `helio.pass.shadow` | Shadows: Draw Mesh Casters | phase ShadowCasters drawer, 0 (draws into lights' shadow atlas; builds nothing when atlas absent) |
 | meshes | `helio.pass.gbuffer` | Geometry: GBuffer | opens phase GBuffer |
 | meshes | `helio.pass.forward_lit` | Geometry: Forward Lit | opens phase Forward (builds only where no G-buffer phase runs) |
 | meshes | `helio.pass.virtual_geometry` | Geometry: Virtual Geometry | phase GBuffer drawer, 30 |
@@ -183,6 +186,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
+| kernel (spine) | no node: `FrameSampling` (`helio-spine` `sampling`) | the frame's sampling masks (`helio_frame_api::sampling`: spatiotemporal blue noise, `//!use frame_sampling`; the frame's hash is `//!use frame_hash`, a snippet with no pass) | added by the first reader of a graph where it asks (`sampling::request`); a graph without a reader schedules none, and a reader in a graph without the spine fails to build |
 | kernel | no node: `Denoise` (`helio-pass-denoise`, feature `helio.denoise`) | the frame's denoiser (`helio_frame_api::denoise`) | added after a producer's passes by `denoise::filter`; without a producer nothing is scheduled |
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |
 | kernel | `helio.pass.debug_overlay` | Output: Debug Overlay | none: no shipped pipeline draws it; place it after the display slot's nodes |
@@ -339,7 +343,9 @@ It serves them through an `engine_fs::FileProvider` at
 | `Deferred.rendergraph` | deferred model; TSR when the project enables it, FXAA otherwise (the anti-aliasing node) | `helio.deferred` (the old engine default), `helio.deferred_graph` |
 | `DeferredFxaa.rendergraph` | deferred model with FXAA | `helio.fxaa` |
 | `Forward.rendergraph` | forward model, no G-buffer | `helio.forward_opaque`, `helio.forward_only` |
-| `<label>.rendergraph` | each pipeline a registered lighting model brings (the lights' `HLFS.rendergraph`, `HLFS_FXAA.rendergraph`) | the model pipeline's id (`helio.hlfs`, ...) |
+| `<label>.rendergraph` | each pipeline a registered lighting model brings (none today) | the model pipeline's id |
+
+The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `HLFS` and `HLFS_FXAA`) were deleted with HLFS in r6; their ids and files migrate to `Deferred` and `DeferredFxaa`.
 
 - **Made for the enabled plugins.** Each file is `helio_presets::graphs::graph_asset`
   over the node registry of the plugins the project enables, so it names every pass
@@ -522,8 +528,8 @@ coordinate level loading, thumbnails, and viewport input (issue 1419).
 
 A built-in preset chooses a lighting model by id (`Preset::Deferred` is
 `deferred`, `Preset::Forward` is `forward`, a model's own pipeline is
-`Preset::Model(..)`, e.g. HLFS as `helio_light_host::HLFS`). The lights plugin
-registers those models. When no installed plugin registered the chosen id (the
+`Preset::Model(..)`). The lights plugin registers the deferred and forward
+models. When no installed plugin registered the chosen id (the
 lights plugin is disabled), `resolve_model` falls back to the spine's `unlit`
 model: its `UnlitPass` draws albedo + emissive over the background, so Forward
 and Deferred show their surfaces unlit instead of black or broken. Forward
@@ -589,7 +595,7 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - `render_bps::model::registry()` keeps its first snapshot of the node registry for the
   process, so the editor's palette does not follow a plugin set that changes after it
   opens (the engine's `graph_node_registry` does).
-- Forward, HLFS and simple pipelines are still legacy builders; their passes are not
+- Forward and simple pipelines are still legacy builders; their passes are not
   all nodes yet (`forward_lit` is).
 - Pass construction still hands buffers between passes through `find_pass`. Making
   them resources the graph owns and sizes from the pins is the next step.

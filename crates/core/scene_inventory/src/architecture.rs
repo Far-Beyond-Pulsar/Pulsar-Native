@@ -126,7 +126,7 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
     (
         "plugins/vendor/meshes/host/src/ray_tracing.rs",
         3,
-        "a standalone host's HLFS acceleration structure: one full build, then change cursors",
+        "a standalone host's ray-traced scene projection: one full build, then change cursors",
     ),
 ];
 

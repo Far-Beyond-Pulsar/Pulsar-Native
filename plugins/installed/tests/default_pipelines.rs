@@ -21,6 +21,7 @@ use pulsar_scenedb::gpu::{EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, Sce
 use installed_plugins as _;
 
 const DEFERRED: &str = "plugins/Default Pipelines/default/Deferred.rendergraph";
+const DEFERRED_FXAA: &str = "plugins/Default Pipelines/default/DeferredFxaa.rendergraph";
 
 /// The process's project and plugin set are global: one test at a time.
 static PROJECT: Mutex<()> = Mutex::new(());
@@ -81,7 +82,7 @@ fn the_shipped_pipelines_are_the_plugins_files_and_old_levels_run_them() {
         .into_iter()
         .map(|pipeline| pipeline.id)
         .collect();
-    for stem in ["Deferred", "DeferredFxaa", "Forward", "HLFS", "HLFS_FXAA"] {
+    for stem in ["Deferred", "DeferredFxaa", "Forward"] {
         let id = format!("plugins/Default Pipelines/default/{stem}.rendergraph");
         assert!(listed.contains(&id), "{id} in {listed:?}");
     }
@@ -98,10 +99,26 @@ fn the_shipped_pipelines_are_the_plugins_files_and_old_levels_run_them() {
             "{level}"
         );
     }
-    assert_eq!(
-        pipelines::migrate_pipeline_id("helio.hlfs".into()),
-        "plugins/Default Pipelines/default/HLFS.rendergraph"
-    );
+    // The deleted light-field (HLFS) pipelines, by their old built-in ids and
+    // by the files that served them, run the deferred files.
+    for (old, now) in [
+        ("helio.hlfs", DEFERRED),
+        ("helio.fxaa_hlfs", DEFERRED_FXAA),
+        (
+            "plugins/Default Pipelines/default/HLFS.rendergraph",
+            DEFERRED,
+        ),
+        (
+            "plugins/Default Pipelines/default/HLFS_FXAA.rendergraph",
+            DEFERRED_FXAA,
+        ),
+        (
+            "plugins/pulsar.default_pipelines/HLFS.rendergraph",
+            DEFERRED,
+        ),
+    ] {
+        assert_eq!(pipelines::migrate_pipeline_id(old.into()), now, "{old}");
+    }
     assert_eq!(
         pipelines::migrate_pipeline_id("plugins/Default Pipelines/Deferred.rendergraph".into()),
         DEFERRED,
@@ -575,7 +592,8 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
         .map(|info| info.id)
         .filter(|id| id.starts_with("plugins/Default Pipelines/default/"))
         .collect();
-    assert!(shipped.len() >= 4, "{shipped:?}");
+    // Deferred, DeferredFxaa and Forward, and any pipeline a model brings.
+    assert!(shipped.len() >= 3, "{shipped:?}");
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("opaque output target"),
         size: wgpu::Extent3d {

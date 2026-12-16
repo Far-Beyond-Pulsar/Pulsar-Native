@@ -180,6 +180,58 @@ fn mesh_box(
     }
 }
 
+/// A single-sheet upright card facing `+Z` (`u` along `+X`, `v` down `-Y`):
+/// unlike `mesh_box` (whose `-Z` back face swaps `(u, v)` to keep outward
+/// winding), a cutout card has one surface so double-sided alpha testing sees
+/// the same `(u, v)` from both the camera and the sun behind it.
+fn mesh_card(
+    key: u128,
+    centre: Vec3,
+    half_w: f32,
+    half_h: f32,
+    material: &str,
+) -> StaticMeshComponent {
+    let n = Vec3::Z;
+    let u = Vec3::X;
+    let v = Vec3::Y;
+    let vertices: Vec<PackedVertex> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .map(|(a, b)| {
+            let p = centre + u * (a * half_w) + v * (b * half_h);
+            PackedVertex::from_components(
+                p.to_array(),
+                n.to_array(),
+                [(a + 1.0) * 0.5, (1.0 - b) * 0.5],
+                u.to_array(),
+                1.0,
+            )
+        })
+        .collect();
+    let indices = vec![0u32, 1, 2, 0, 2, 3];
+    let radius = vertices
+        .iter()
+        .map(|v| Vec3::from(v.position).length())
+        .fold(0.0f32, f32::max);
+    let slot = StaticMeshMaterialSlot {
+        material_asset: material.into(),
+        ..Default::default()
+    };
+    StaticMeshComponent {
+        mesh_asset: MeshAssetPath::new(""),
+        geometry_key: MeshGeometryKey(key),
+        material_slots: StaticMeshMaterialSlots { slots: vec![slot] },
+        mesh_sections: vec![MeshSection {
+            first_index: 0,
+            index_count: indices.len() as u32,
+            material_slot: 0,
+        }],
+        vertices: vertices.into(),
+        indices: indices.into(),
+        bounds_local: [0.0, 0.0, 0.0, radius],
+        ..Default::default()
+    }
+}
+
 /// Places `mesh` on an object of its own at `position`.
 fn place(
     world: &mut pulsar_scenedb::World,
@@ -584,13 +636,7 @@ fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
             &mut world,
             "card",
             [0.0, 0.0, 0.0],
-            mesh_box(
-                0x7a7e_0102,
-                Vec3::new(0.0, 2.0, -1.0),
-                Vec3::new(2.0, 1.5, 0.01),
-                &card,
-                [0.5; 3],
-            ),
+            mesh_card(0x7a7e_0102, Vec3::new(0.0, 2.0, -1.0), 2.0, 1.5, &card),
         );
         // A sun from behind the card, high: its shadow falls toward the eye.
         sun(&mut world, [-50.0, 0.0, 0.0]);
@@ -693,4 +739,114 @@ fn a_deforming_static_mesh_is_refit_when_its_vertices_change_in_place() {
     let (rebuilt, instances) = counters(&renderer);
     assert_eq!(instances, 2);
     assert!(rebuilt.builds > idle.builds, "{idle:?} -> {rebuilt:?}");
+}
+
+/// A device configured with `hardware_ray_queries: false` (no env var), as a
+/// no-ray-query GPU exposes itself to Helio.
+fn device_without_ray_queries() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .ok()?;
+    let features =
+        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), false);
+    assert!(
+        !features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+        "hardware_ray_queries = false must omit EXPERIMENTAL_RAY_QUERY"
+    );
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: helio::required_wgpu_limits(adapter.limits()),
+        experimental_features: helio::required_experimental_features(features),
+        ..Default::default()
+    }))
+    .ok()
+}
+
+/// Phase r6 step 10: with `hardware_ray_queries = false` (no env var), the
+/// shadow atlas + `AtlasOcclusion` tracer take over: an opaque wall shadows
+/// both the opaque ground (via `AtlasOcclusion` answering `DirectInfinite`)
+/// and a semi-transparent forward surface (via `ForwardShadows` + Z-binned
+/// `light_forward.wgsl`).
+#[test]
+fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
+    let Some((device, queue)) = device_without_ray_queries() else {
+        eprintln!("skipped no_ray_query: adapter unavailable");
+        return;
+    };
+    let frames = Frames::new(device, queue);
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        // Opaque ground lit by the sun through `AtlasOcclusion` + `DirectInfinite`.
+        place(
+            &mut world,
+            "ground",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0001,
+                Vec3::new(0.0, -0.5, 0.0),
+                Vec3::new(8.0, 0.5, 8.0),
+                "",
+                [0.7; 3],
+            ),
+        );
+        // Semi-transparent white forward slab on the near side (`z in [-0.2, 2.5]`).
+        let mut slab = mesh_box(
+            0x510a_0002,
+            Vec3::new(0.0, 0.08, 1.2),
+            Vec3::new(4.5, 0.02, 1.2),
+            "",
+            [0.9; 3],
+        );
+        if let Some(surface) = slab.material_slots.slots[0].surface_override.as_mut() {
+            surface.base_color[3] = 0.75;
+            surface.alpha = 0.75;
+        }
+        place(&mut world, "forward_slab", [0.0, 0.0, 0.0], slab);
+        // Opaque wall blocking the sun onto the left side (`x < 0`).
+        place(
+            &mut world,
+            "blocker",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0003,
+                Vec3::new(-1.5, 1.8, -1.0),
+                Vec3::new(1.5, 1.8, 0.25),
+                "",
+                [0.4; 3],
+            ),
+        );
+        sun(&mut world, [-50.0, 0.0, 0.0]);
+    }
+    let mut renderer = renderer_for(&state);
+    let lit = frames.render(&mut renderer, 32);
+    dump("no_rq_shadow", &lit);
+    // Opaque ground (z = -0.3) shadowed via `AtlasOcclusion` -> `DirectInfinite`.
+    let ground_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.0, -0.3));
+    let ground_sunlit = mean_at(&lit, Vec3::new(1.4, 0.0, -0.3));
+    // Transparent forward slab (z = 0.9) shadowed via `ForwardShadows`.
+    let slab_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.1, 0.9));
+    let slab_sunlit = mean_at(&lit, Vec3::new(1.4, 0.1, 0.9));
+    eprintln!(
+        "[no_rq] ground shadowed={ground_shadowed}, sunlit={ground_sunlit}; slab shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
+    assert!(
+        ground_sunlit.length() > 0.15,
+        "[no_rq] sunlit ground unexpectedly dark: {ground_sunlit}"
+    );
+    assert!(
+        ground_shadowed.length() < ground_sunlit.length() * 0.75,
+        "[no_rq] ground did not receive AtlasOcclusion sun shadow: shadowed={ground_shadowed}, sunlit={ground_sunlit}"
+    );
+    assert!(
+        slab_sunlit.length() > 0.15,
+        "[no_rq] sunlit forward slab unexpectedly dark: {slab_sunlit}"
+    );
+    assert!(
+        slab_shadowed.length() < slab_sunlit.length() * 0.75,
+        "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
 }
