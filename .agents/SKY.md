@@ -82,11 +82,11 @@ share the sky at irregular times and each pixel tests a bounded few.
 ## Data flow
 
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
-  none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`.
-  These reuse the six words that were reserved for a retired moon, so the row
-  stays 76 words and old data is binary compatible. `AtmosphereRow`,
-  `host_rows` and the sky's own layers (`SkyLayers` in the sky plugin's
-  `sky_layers.wgsl`) name them identically.
+  none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`,
+  plus `sun_light` (`u32`: `0` = brightest directional fallback, `row + 1` = light-list row id,
+  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 320-byte (80-word)
+  `AtmosphereRow`. `AtmosphereRow`, `host_rows` and the sky's own layers (`SkyLayers` in the sky
+  plugin's `sky_layers.wgsl`) name them identically.
 - The row is the frame's medium (`SkyMedium`, `frame_sky.wgsl` in
   `helio-frame-api`) then the sky's own layers (clouds, weather, night sky,
   panorama). The resolve kernel writes the frame's `sky_frame` (what other

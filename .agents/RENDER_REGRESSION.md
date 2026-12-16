@@ -8,7 +8,7 @@ the cases belong to the plugins.
 ## Where things are
 
 - **The cases:** each plugin's `regression/cases.toml`, beside its `pulsar-plugin.toml`
-  (today `plugins/vendor/gi`, `lights`, `meshes` and `voxel`). A case names an executable the
+  (today `plugins/vendor/fog`, `gi`, `lights`, `meshes` and `voxel`). A case names an executable the
   workspace builds (a bin or an example of a package), its arguments and environment
   (`{out}` the run's folder, `{cache}` a persistent working folder, `{repo}`, `{plugin}`),
   folders copied fresh before it runs, the frames it writes and the metrics taken from
@@ -45,7 +45,8 @@ this selection gives them (`plugin_builder::implementation_arguments`, the list'
 A run without names runs the gate cases; a case marked `gate = false` (the cathedral's two:
 their spread follows the machine's timing, rendering.md section 6) or `reference_only` (the
 path tracer's image) runs only when named. Name cases to run some (`run voxel_craft` runs
-every case starting with it). `--target-dir`
+every case starting with it; pass `--exact` to match case names exactly without prefix-matching
+sibling variants or `*_reference`/`*_path_traced` cases). `--target-dir`
 (default `CARGO_TARGET_DIR`, else `target`), `--exe-dir <folder>` runs kept executables
 (a baseline), `--env KEY=VALUE` sets a switch on every case (an A/B, `HELIO_SHADER_FROM_DISK=1`
 with an edited shader). Each case is one run of its executable; with `--lock` each run
@@ -53,14 +54,12 @@ takes the lock on its own (`<script> <who> timeout <limit> <exe> ...`, run by Gi
 Windows' bash on Windows), so a full suite interleaves with other users of the GPU. On
 this kind of machine (one GPU shared by several sessions) always pass the lock.
 
-A gate or a bless also wants the machine's CPU to itself. The stored noise is a quiet
-machine's, and a case that captures young histories moves with the machine's timing:
-`gi_outdoor_default` (16 frames just after a look around) reads a lit `tile_max` of
-0.008-0.010 beside a build or four busy cores, against 0.001 alone and a tolerance of 0.004
-(GI's asynchronous read-backs land on other frames; rendering.md section 7, "On main's
-head"). Where sessions share a build lock, run the tool holding it: `<build lock script>
-<who> just render-regress run ...`. A failure of only that value on a busy machine is run
-again on a quiet one before it is judged; it is never a reason to bless.
+A gate or a bless also wants the machine's CPU to itself so GPU pass timings and young-history
+denoiser runs stay on a quiet machine (in Phase r6 Step 11, GI's asynchronous CPU held-probe
+readback was replaced with a GPU-side `GI_HELD` ring buffer, eliminating the earlier
+`gi_outdoor_default` busy-machine `tile_max` 0.008–0.010 drift down to `< 0.001`). Where
+sessions share a build lock, run the tool holding it: `<build lock script> <who> just
+render-regress run ...`.
 
 The exit code is 0 when every case passed, 1 when one failed, 2 when the tool itself
 failed. A run whose burst shows event frames (over 5% of the image changed at once:

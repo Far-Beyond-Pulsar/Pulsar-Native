@@ -208,9 +208,9 @@ pub fn discover(repo: &Path) -> Result<Vec<Found>> {
     Ok(found)
 }
 
-/// The cases asked for by name (or prefix), or every gate case (not a
-/// reference, not `gate = false`) when none is named.
-pub fn select(all: &[Found], names: &[String]) -> Result<Vec<Found>> {
+/// The cases asked for by name (or prefix, unless `exact` is true), or every
+/// gate case (not a reference, not `gate = false`) when none is named.
+pub fn select(all: &[Found], names: &[String], exact: bool) -> Result<Vec<Found>> {
     if names.is_empty() {
         return Ok(all
             .iter()
@@ -222,7 +222,7 @@ pub fn select(all: &[Found], names: &[String]) -> Result<Vec<Found>> {
     for name in names {
         let matches: Vec<&Found> = all
             .iter()
-            .filter(|f| f.case.name == *name || f.case.name.starts_with(name.as_str()))
+            .filter(|f| f.case.name == *name || (!exact && f.case.name.starts_with(name.as_str())))
             .collect();
         if matches.is_empty() {
             return Err(format!("no case named {name}").into());
