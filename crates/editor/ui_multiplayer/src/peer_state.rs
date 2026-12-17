@@ -397,6 +397,13 @@ impl MultiplayerWindow {
                 );
                 Self::guest_serve_file(this, cx, client, req_session_id, file_path).await;
             }
+            ServerMessage::CollabFrame {
+                from_peer_id, data, ..
+            } => {
+                cx.update(|cx| {
+                    let _ = this.update(cx, |this, cx| this.scene_frame(&from_peer_id, &data, cx));
+                });
+            }
             ServerMessage::ReplicationUpdate {
                 from_peer_id, data, ..
             } => {

@@ -85,6 +85,8 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
     let scope = command_scope(&state.scene.world(), &cmd);
     let label = command_label(&cmd);
     let pre_state = is_undoable.then(|| capture_history_subset(&state.scene.world(), &scope));
+    // A shared session learns what the command did from the objects it touches.
+    let shared_before = is_undoable.then(|| state.scene.collab_capture(&scope)).flatten();
 
     let result = apply_command(state, cmd);
 
@@ -116,6 +118,7 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
             }
             let post = capture_history_subset(&state.scene.world(), &post_scope);
             state.scene.commit_labeled_checkpoint(pre, post, label);
+            state.scene.collab_record(shared_before, &post_scope);
         }
     }
     result

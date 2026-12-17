@@ -212,6 +212,9 @@ helio-frame-api = { workspace = true }
 helio-mesh-api = { workspace = true }
 helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
+# The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
+helio-pass-editor-markers = { workspace = true }
+naga = { version = "30", features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
 # The traced impostor shadow tests (tests/impostor_acceptance.rs) read the
 # sun's cached faces back.

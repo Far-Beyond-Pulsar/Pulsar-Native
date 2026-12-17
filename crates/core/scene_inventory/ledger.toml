@@ -882,6 +882,30 @@ target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs (a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection)"
 status = "verified"
 
+[[schema]]
+type = "ObjectRemoteSelected"
+path = "pulsar_scene_model::components::ObjectRemoteSelected"
+buffers = ["object_remote_selected"]
+clears_on_remove = true
+releases_var_len = false
+registered = true
+writer = "RemoteSelected's GPU registration (the participant's outline color while another participant of a shared session has the object selected, zeroed on removal)"
+owner = "pulsar_scene_model::components"
+disposition = "keep: the outline color of a selection another participant made, keyed by object entity; written by the level editor's shared session, never by the local selection"
+target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
+test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/collab.rs (cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color)"
+status = "unverified"
+
+[[buffer]]
+key = "object_remote_selected"
+producers = ["ObjectRemoteSelected"]
+consumers = ["helio-frame-api", "helio-pass-gbuffer", "helio-pass-selection-outline", "helio-pass-sprite-batch"]
+owner = "helio_frame_api::selection (contract OBJECT_REMOTE_SELECTED); written by pulsar_scene_model"
+disposition = "keep: other participants' selection rows; the selection drawers draw the object into the mask and record the color, the outline draws it in that color"
+target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
+test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/collab.rs (cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color)"
+status = "unverified"
+
 [[buffer]]
 key = "object_selected"
 producers = ["ObjectSelected"]
@@ -927,12 +951,22 @@ status = "verified"
 [[pass]]
 crate = "helio-pass-selection-outline"
 in_default_graph = true
-reads = ["object_selected"]
+reads = ["object_remote_selected", "object_selected"]
 owner = "helio-pass-selection-outline"
 disposition = "keep: the editor's selection outline from the selection mask every kind draws into; knows no kind, reads no scene buffer, records nothing outside the editor"
 target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs (a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection)"
 status = "verified"
+
+[[pass]]
+crate = "helio-pass-editor-markers"
+in_default_graph = true
+reads = []
+owner = "helio-pass-editor-markers"
+disposition = "keep: the editor's markers (another participant's camera model and name tag) drawn over the final image from the host's view payload (helio_frame_api::editor_markers::EDITOR_MARKERS, not scene content: no entity, no scene buffer); knows no editor, session or participant, records nothing outside the editor"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "plugins/installed/tests/render_acceptance.rs (another_participants_camera_is_drawn_in_the_scene_with_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn)"
+status = "unverified"
 
 [[pass]]
 crate = "helio-pass-status-screen"

@@ -1,0 +1,345 @@
+//! Several users editing one scene through the authority.
+
+mod common;
+use collab::testkit::{Rng, Sim};
+use collab::*;
+use common::*;
+use engine_collaboration::{mint_id, path, Edit, SceneBackend};
+use serde_json::{json, Value};
+
+fn world(sim: &mut Sim) {
+    // Each user creates something of their own.
+    let a = mint_id(pid(sim, 0), 1);
+    edit(sim, 0, vec![create(&a, None, vec![comp("c0", "Mesh", json!({"path": "a"}))])]).unwrap();
+    settle(sim);
+}
+
+#[test]
+fn objects_created_by_different_users_all_arrive_everywhere() {
+    let mut sim = session(3, 1, calm());
+    for i in 0..3 {
+        let id = mint_id(pid(&sim, i), 1);
+        edit(&mut sim, i, vec![create(&id, None, vec![])]).unwrap();
+    }
+    settle(&mut sim);
+    for i in 0..3 {
+        assert_eq!(replica(&sim, i).doc().backend().len(), 3);
+    }
+    assert_converged(&sim);
+}
+
+#[test]
+fn edits_to_different_fields_of_one_object_both_land() {
+    let mut sim = session(2, 2, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    // The same instant: one renames, the other moves it.
+    edit(&mut sim, 0, vec![set(&id, "name", json!("renamed"))]).unwrap();
+    edit(&mut sim, 1, vec![set(&id, "transform/position", json!([4.0, 5.0, 6.0]))]).unwrap();
+    settle(&mut sim);
+    for i in 0..2 {
+        let n = read(&sim, i, &id).unwrap();
+        assert_eq!(n["name"], json!("renamed"), "client {i}");
+        assert_eq!(n["transform"]["position"], json!([4.0, 5.0, 6.0]), "client {i}");
+    }
+    assert_converged(&sim);
+}
+
+#[test]
+fn edits_to_different_components_of_one_object_both_land() {
+    let mut sim = session(2, 3, calm());
+    let a = mint_id(pid(&sim, 0), 1);
+    edit(&mut sim, 0, vec![create(&a, None, vec![comp("c1", "A", json!({"v": 0})), comp("c2", "B", json!({"v": 0}))])]).unwrap();
+    settle(&mut sim);
+    edit(&mut sim, 0, vec![set(&a, "components/c1/data/v", json!(1))]).unwrap();
+    edit(&mut sim, 1, vec![set(&a, "components/c2/data/v", json!(2))]).unwrap();
+    settle(&mut sim);
+    let n = read(&sim, 1, &a).unwrap();
+    assert_eq!(n["components"][0]["data"]["v"], json!(1));
+    assert_eq!(n["components"][1]["data"]["v"], json!(2));
+    assert_converged(&sim);
+}
+
+#[test]
+fn the_same_field_edited_at_once_ends_on_one_value() {
+    let mut sim = session(3, 4, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    for i in 0..3 {
+        edit(&mut sim, i, vec![set(&id, "name", json!(format!("from {i}")))]).unwrap();
+    }
+    settle(&mut sim);
+    let name = read(&sim, 0, &id).unwrap()["name"].clone();
+    for i in 0..3 {
+        assert_eq!(read(&sim, i, &id).unwrap()["name"], name);
+    }
+    assert_eq!(host_read(&sim, &id).unwrap()["name"], name);
+}
+
+#[test]
+fn an_edit_to_an_object_someone_just_deleted_is_rolled_back_and_everyone_agrees() {
+    let mut sim = session(2, 5, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    edit(&mut sim, 0, vec![Edit::Remove { id: id.clone() }]).unwrap();
+    edit(&mut sim, 1, vec![set(&id, "name", json!("too late"))]).unwrap();
+    settle(&mut sim);
+    for i in 0..2 {
+        assert!(read(&sim, i, &id).is_none(), "client {i} still has it");
+    }
+    assert_converged(&sim);
+}
+
+#[test]
+fn two_reparents_that_would_make_a_cycle_leave_a_tree() {
+    let mut sim = session(2, 6, calm());
+    let (x, y) = (mint_id(pid(&sim, 0), 1), mint_id(pid(&sim, 0), 2));
+    edit(&mut sim, 0, vec![create(&x, None, vec![]), create(&y, None, vec![])]).unwrap();
+    settle(&mut sim);
+    edit(&mut sim, 0, vec![Edit::Reparent { id: x.clone(), parent: Some(y.clone()) }]).unwrap();
+    edit(&mut sim, 1, vec![Edit::Reparent { id: y.clone(), parent: Some(x.clone()) }]).unwrap();
+    settle(&mut sim);
+    assert_converged(&sim);
+    let (nx, ny) = (host_read(&sim, &x).unwrap(), host_read(&sim, &y).unwrap());
+    let cyc = nx["parent"] == json!(y) && ny["parent"] == json!(x);
+    assert!(!cyc, "a cycle");
+    assert!(nx["parent"] == json!(y) || ny["parent"] == json!(x), "one reparent wins");
+}
+
+#[test]
+fn components_added_at_once_are_both_kept() {
+    let mut sim = session(2, 7, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    let add = |iid: &str| Edit::AddComponent { id: id.clone(), after: None, component: comp(iid, "Light", json!({})).to_string() };
+    edit(&mut sim, 0, vec![add("k0")]).unwrap();
+    edit(&mut sim, 1, vec![add("k1")]).unwrap();
+    settle(&mut sim);
+    let n = host_read(&sim, &id).unwrap();
+    let ids: Vec<&str> = n["components"].as_array().unwrap().iter().map(|c| path::instance_id(c).unwrap()).collect();
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert_converged(&sim);
+}
+
+#[test]
+fn a_late_joiner_receives_the_whole_scene() {
+    let mut sim = session(2, 8, calm());
+    for i in 0..2 {
+        for k in 0..5 {
+            let id = mint_id(pid(&sim, i), k);
+            edit(&mut sim, i, vec![create(&id, None, vec![comp(&format!("c{i}{k}"), "M", json!({"k": k}))])]).unwrap();
+        }
+    }
+    settle(&mut sim);
+    let mut c = Client::new("late", vec![], Limits::default());
+    c.add_doc(doc_id(), new_doc());
+    let i = sim.add_client(c);
+    sim.connect(i);
+    settle(&mut sim);
+    assert_eq!(replica(&sim, i).doc().backend().len(), 10);
+    assert_converged(&sim);
+}
+
+#[test]
+fn a_viewer_cannot_change_the_scene_and_is_told_before_anything_is_sent() {
+    let mut sim = Sim::new(host_with(Role::Viewer), 9, calm());
+    let mut c = Client::new("v", vec![], Limits::default());
+    c.add_doc(doc_id(), new_doc());
+    let i = sim.add_client(c);
+    sim.connect(i);
+    settle(&mut sim);
+    let r = edit(&mut sim, i, vec![create("u1-1", None, vec![])]);
+    assert!(matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::Unauthorized), "{r:?}");
+    assert_eq!(sim.host.doc::<Doc>(&doc_id()).unwrap().backend().len(), 0);
+}
+
+#[test]
+fn a_local_only_path_is_refused_before_it_leaves() {
+    let mut sim = session(2, 10, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    let r = edit(&mut sim, 0, vec![set(&id, "props/__editor/pin", json!(1))]);
+    assert!(matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::NotReplicated), "{r:?}");
+}
+
+#[test]
+fn a_hostile_op_from_a_client_is_refused_and_changes_nothing() {
+    let mut sim = session(2, 11, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    let before = sim.host.doc::<Doc>(&doc_id()).unwrap().digest();
+    for e in [
+        set(&id, "id", json!("other")),
+        set(&id, "parent", json!("x")),
+        set(&id, "components/c0/data/__instance_id", json!("x")),
+        Edit::Set { id: id.clone(), path: "name".into(), value: "{broken".into() },
+        Edit::Remove { id: "u9-9".into() },
+        Edit::Create { id: id.clone(), node: node(&id, None, vec![]).to_string() },
+    ] {
+        let _ = edit(&mut sim, 1, vec![e]);
+        settle(&mut sim);
+    }
+    assert_eq!(sim.host.doc::<Doc>(&doc_id()).unwrap().digest(), before);
+    assert_converged(&sim);
+}
+
+#[test]
+fn undo_takes_back_only_my_own_edit_and_redo_restores_it() {
+    let mut sim = session(2, 12, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    edit(&mut sim, 0, vec![set(&id, "name", json!("mine"))]).unwrap();
+    edit(&mut sim, 1, vec![set(&id, "transform/scale", json!([2.0, 2.0, 2.0]))]).unwrap();
+    settle(&mut sim);
+    let now = sim.now;
+    assert_eq!(sim.clients[0].client.doc_mut::<Doc>(&doc_id()).unwrap().undo(now), Ok(true));
+    settle(&mut sim);
+    let n = host_read(&sim, &id).unwrap();
+    assert_eq!(n["name"], json!(id), "the name is back");
+    assert_eq!(n["transform"]["scale"], json!([2.0, 2.0, 2.0]), "the other user's edit stays");
+    let now = sim.now;
+    assert_eq!(sim.clients[0].client.doc_mut::<Doc>(&doc_id()).unwrap().redo(now), Ok(true));
+    settle(&mut sim);
+    assert_eq!(host_read(&sim, &id).unwrap()["name"], json!("mine"));
+    assert_converged(&sim);
+}
+
+#[test]
+fn a_drag_is_sent_as_far_fewer_ops_than_frames() {
+    let mut sim = session(2, 13, calm());
+    world(&mut sim);
+    let id = mint_id(pid(&sim, 0), 1);
+    let before = sim.host.metrics().accepted;
+    for k in 0..60 {
+        edit(&mut sim, 0, vec![set(&id, "transform/position", json!([k as f64, 0.0, 0.0]))]).unwrap();
+        sim.run(8); // 60 frames of ~8 ms
+    }
+    settle(&mut sim);
+    let sent = sim.host.metrics().accepted - before;
+    assert!(sent < 30, "sent {sent} ops for 60 frames");
+    assert_eq!(read(&sim, 1, &id).unwrap()["transform"]["position"], json!([59.0, 0.0, 0.0]));
+}
+
+// ---- soak --------------------------------------------------------------------
+
+fn ids_of(sim: &Sim, i: usize) -> Vec<String> {
+    replica(sim, i).doc().backend().ids()
+}
+
+fn random_edit(sim: &mut Sim, i: usize, rng: &mut Rng, counter: &mut u64) {
+    let ids = ids_of(sim, i);
+    let pick = |rng: &mut Rng| ids[rng.below(ids.len() as u64) as usize].clone();
+    let me = pid(sim, i);
+    let edits = if ids.is_empty() || rng.chance(0.15) {
+        *counter += 1;
+        let id = mint_id(me, *counter);
+        let parent = if !ids.is_empty() && rng.chance(0.5) { Some(pick(rng)) } else { None };
+        vec![create(&id, parent.as_deref(), vec![comp(&format!("{id}-c"), "M", json!({"v": 0}))])]
+    } else {
+        let id = pick(rng);
+        match rng.below(9) {
+            0 => vec![set(&id, "name", json!(format!("n{}", rng.below(9))))],
+            1 => vec![set(&id, "transform/position", json!([rng.below(9) as f64, 0.0, 0.0]))],
+            2 => vec![set(&id, "visible", json!(rng.chance(0.5)))],
+            3 => vec![Edit::Reparent { id, parent: if rng.chance(0.3) { None } else { Some(pick(rng)) } }],
+            4 => vec![Edit::Remove { id }],
+            5 => {
+                *counter += 1;
+                vec![Edit::AddComponent { id, after: None, component: comp(&format!("k{me}-{counter}"), "L", json!({})).to_string() }]
+            }
+            6 => vec![Edit::RemoveComponent { id: id.clone(), instance: format!("{id}-c") }],
+            7 => vec![set(&id, &format!("components/{id}-c/data/v"), json!(rng.below(9)))],
+            _ => vec![set(&id, "props/k", json!(rng.below(5)))],
+        }
+    };
+    let _ = edit(sim, i, edits);
+}
+
+fn check_tree(sim: &Sim) {
+    let d = sim.host.doc::<Doc>(&doc_id()).unwrap().backend();
+    let ids = d.ids();
+    for id in &ids {
+        let mut cur = d.read(id).and_then(|n| n["parent"].as_str().map(str::to_string));
+        let mut steps = 0;
+        while let Some(p) = cur {
+            assert!(d.read(&p).is_some(), "{id} has a missing parent {p}");
+            steps += 1;
+            assert!(steps <= ids.len(), "a cycle through {id}");
+            cur = d.read(&p).and_then(|n| n["parent"].as_str().map(str::to_string));
+        }
+    }
+}
+
+fn soak(seed: u64, cfg: collab::testkit::NetCfg) {
+    let mut rng = Rng::new(seed);
+    let mut sim = session(3, seed, cfg);
+    let mut counter = 0;
+    for _ in 0..80 {
+        let i = rng.below(3) as usize;
+        if !sim.clients[i].is_up() {
+            if rng.chance(0.5) {
+                sim.connect(i);
+            }
+        } else if rng.chance(0.06) {
+            sim.disconnect(i);
+        } else {
+            random_edit(&mut sim, i, &mut rng, &mut counter);
+        }
+        sim.run(rng.below(50));
+    }
+    for i in 0..3 {
+        if !sim.clients[i].is_up() {
+            sim.connect(i);
+        }
+    }
+    sim.cfg = calm();
+    assert!(sim.run_until_quiet(120_000), "seed {seed}: did not settle");
+    check_tree(&sim);
+    let want = sim.host.doc::<Doc>(&doc_id()).unwrap().digest();
+    for i in 0..3 {
+        assert_eq!(replica(&sim, i).doc().digest(), want, "seed {seed}: client {i} diverged");
+    }
+}
+
+#[test]
+fn a_calm_network_converges() {
+    for seed in 0..30 {
+        soak(seed, calm());
+    }
+}
+
+#[test]
+fn cuts_loss_and_reordering_converge() {
+    for seed in 100..160 {
+        soak(seed, rough());
+    }
+}
+
+#[test]
+#[ignore]
+fn scene_soak() {
+    for seed in 1000..3000 {
+        soak(seed, rough());
+    }
+}
+
+#[test]
+fn values_survive_the_wire_exactly() {
+    // Floats and nested data keep their value through create, edit, snapshot.
+    let mut sim = session(2, 14, calm());
+    let id = mint_id(pid(&sim, 0), 1);
+    let data = json!({"f": 0.1f64 + 0.2f64, "big": 9007199254740993u64, "neg": -1.5e-12, "s": "é✓\u{0}", "n": null, "a": [1, [2, {"x": []}]]});
+    edit(&mut sim, 0, vec![create(&id, None, vec![comp("c", "M", data.clone())])]).unwrap();
+    settle(&mut sim);
+    let mut c = Client::new("late", vec![], Limits::default());
+    c.add_doc(doc_id(), new_doc());
+    let i = sim.add_client(c);
+    sim.connect(i);
+    settle(&mut sim);
+    for k in [0usize, 1, i] {
+        let got: Value = read(&sim, k, &id).unwrap()["components"][0]["data"].clone();
+        let mut want = data.clone();
+        want["__instance_id"] = json!("c");
+        assert_eq!(got, want, "client {k}");
+    }
+}

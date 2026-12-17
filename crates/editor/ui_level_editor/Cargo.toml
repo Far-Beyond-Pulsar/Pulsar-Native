@@ -29,6 +29,8 @@ tool_registry = { workspace = true }
 tool_registry_macros = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
+engine_collaboration = { workspace = true }
+collab = { path = "../../ui/wgpui-component/crates/collab" }
 
 # Engine
 engine_state.workspace = true
@@ -38,6 +40,7 @@ engine_backend.workspace = true
 # BlueprintBindings, #650) so editor saves round-trip the section.
 pulsar_scene.workspace = true
 pulsar_class.workspace = true
+pulsar_scene_model = { workspace = true }
 # Play-In-Editor input ABI (game tab forwards InputEvent to the embedded game)
 pulsar_pie_abi.workspace = true
 pulsar_content = { workspace = true }
@@ -109,6 +112,12 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 winapi = { workspace = true, features = ["winuser", "shellapi"] }
 
 [dev-dependencies]
+# The relay smoke test (`PULSAR_RELAY_URL`): real WebSocket clients.
+pulsar_studio_client = { workspace = true }
+base64 = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 pulsar_language.workspace = true
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }

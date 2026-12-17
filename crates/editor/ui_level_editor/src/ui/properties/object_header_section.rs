@@ -128,6 +128,11 @@ impl ObjectHeaderSection {
             )
         });
 
+        name_field
+            .read(cx)
+            .input
+            .clone()
+            .update(cx, |state, _| state.set_collab_field("Name"));
         Self {
             name_field,
             visible_field,
@@ -135,6 +140,12 @@ impl ObjectHeaderSection {
             object_id: row_id,
             scene_db: row_db,
         }
+    }
+
+    /// The name field's text, to show other people's carets in and to tell
+    /// them where this one is.
+    pub fn name_input(&self, cx: &App) -> Entity<ui::input::InputState> {
+        self.name_field.read(cx).input.clone()
     }
 
     /// Refresh all fields when scene data changes externally

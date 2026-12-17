@@ -493,6 +493,9 @@ pub struct HelioEditorMailbox {
     camera_sync_join: Arc<Mutex<Option<Arc<CameraSync>>>>,
     viewport_debug_views: Arc<Mutex<Vec<ViewportDebugView>>>,
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
+    /// The editor markers last published ([`Self::set_editor_markers`]), so
+    /// an unchanged set publishes nothing and wakes no frame.
+    published_markers: Arc<Mutex<helio_frame_api::editor_markers::EditorMarkers>>,
     static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
@@ -632,6 +635,25 @@ impl HelioEditorMailbox {
         }
     }
 
+    /// Show `markers` in this viewport: a camera model and a name tag for each,
+    /// drawn inside the scene by Helio's editor-only `editor_markers` pass
+    /// (`helio_frame_api::editor_markers`), dimmed where the scene hides them.
+    /// The set replaces the last one; an empty set withdraws it, and a set
+    /// equal to the one shown publishes nothing, so it is cheap to call on
+    /// every UI frame. Applied at the next frame, which a change wakes.
+    pub fn set_editor_markers(&self, markers: &[helio_frame_api::editor_markers::EditorMarker]) {
+        let Ok(mut shown) = self.published_markers.lock() else {
+            return;
+        };
+        if shown.0 == markers {
+            return;
+        }
+        shown.0 = markers.to_vec();
+        let payload: Option<ViewPayload> =
+            (!markers.is_empty()).then(|| Arc::new(shown.clone()) as ViewPayload);
+        self.set_view_payload(helio_frame_api::editor_markers::EDITOR_MARKERS.key(), payload);
+    }
+
     /// Choose how this viewport looks at the scene (perspective,
     /// orthographic, or a fixed axis view). Applied at the next frame.
     pub fn set_view_kind(&self, kind: ViewKind) {
@@ -751,6 +773,8 @@ pub struct HelioRenderer {
     /// Debug views advertised by the active render graph, exposed to editor UI.
     viewport_debug_views: Arc<Mutex<Vec<ViewportDebugView>>>,
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
+    /// The editor markers last published (`HelioEditorMailbox::set_editor_markers`).
+    published_markers: Arc<Mutex<helio_frame_api::editor_markers::EditorMarkers>>,
     /// A fixed frame delta for deterministic captures; see
     /// [`Self::set_frame_delta_override`].
     frame_delta_override: Option<f32>,
@@ -1024,6 +1048,7 @@ impl HelioRenderer {
             ortho_boom: CAMERA_PIVOT_DISTANCE as f32,
             viewport_debug_views: Arc::new(Mutex::new(Vec::new())),
             pending_view_payloads: Arc::new(Mutex::new(Vec::new())),
+            published_markers: Arc::new(Mutex::new(Default::default())),
             frame_delta_override: None,
             camera_jitter_override: None,
             animated_content: Default::default(),
@@ -1575,6 +1600,7 @@ impl HelioRenderer {
             camera_sync_join: self.camera_sync_join.clone(),
             viewport_debug_views: self.viewport_debug_views.clone(),
             pending_view_payloads: self.pending_view_payloads.clone(),
+            published_markers: self.published_markers.clone(),
             static_drag_warning: self.static_drag_warning.clone(),
             edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
@@ -1725,6 +1751,33 @@ impl HelioRenderer {
             + right * ((norm_x * 2.0 - 1.0) * tan * aspect)
             + up * ((1.0 - norm_y * 2.0) * tan);
         (self.cam.position, direction.normalize_or_zero())
+    }
+
+    /// Where a world-space point is in the viewport, as normalized
+    /// coordinates (the inverse of the pick ray); `None` behind the camera.
+    pub fn project_world_point(&self, point: DVec3) -> Option<[f32; 2]> {
+        let (width, height) = self.viewport_size;
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let (forward, right, up) = self.camera_basis();
+        let relative = (point - self.view_eye()).as_vec3();
+        let (x, y) = if self.active_view.is_orthographic() {
+            let half_height = self.ortho_half_height();
+            (
+                relative.dot(right) / (half_height * aspect),
+                relative.dot(up) / half_height,
+            )
+        } else {
+            let depth = relative.dot(forward);
+            if depth <= 1.0e-4 {
+                return None;
+            }
+            let tan = (self.drawn_fov_y * 0.5).tan();
+            (
+                relative.dot(right) / (depth * tan * aspect),
+                relative.dot(up) / (depth * tan),
+            )
+        };
+        Some([(x + 1.0) * 0.5, (1.0 - y) * 0.5])
     }
 
     /// The point of the first object under a normalized viewport pixel;

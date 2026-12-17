@@ -30,6 +30,14 @@ pub(crate) fn begin_pie(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if shared_state.read().scene.collab.is_some() {
+        window.push_notification(
+            Notification::error(t!("Notification.Title.PlayInEditor").to_string())
+                .message("Leave the shared session before playing: a local game would change the level for everyone."),
+            cx,
+        );
+        return;
+    }
     {
         let mut st = shared_state.write();
         // Play pressed again before the viewport processed a Stop: the

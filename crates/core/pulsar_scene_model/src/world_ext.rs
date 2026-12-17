@@ -88,6 +88,18 @@ impl SpawnObject {
     }
 }
 
+static ID_NAMESPACE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+
+/// Prefix every generated object id with `prefix` (`""` for none). A shared
+/// editing session sets it to the participant's own, so two editors never
+/// mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
+/// Process-wide: it applies to ids generated after the call.
+pub fn set_id_namespace(prefix: &str) {
+    if let Ok(mut ns) = ID_NAMESPACE.write() {
+        *ns = prefix.to_string();
+    }
+}
+
 /// `requested` when it is free, a fresh `object_N` id when `None`.
 fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, SceneError> {
     match requested {
@@ -98,7 +110,8 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             Ok(id)
         }
         None => Ok(loop {
-            let candidate = format!("object_{}", next_ordinal());
+            let prefix = ID_NAMESPACE.read().map(|p| p.clone()).unwrap_or_default();
+            let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;
             }

@@ -17,7 +17,7 @@ fn meta_label(text: &'static str, cx: &Context<MultiplayerWindow>) -> Div {
 }
 
 pub fn render_session_info_tab(
-    _this: &MultiplayerWindow,
+    this: &MultiplayerWindow,
     session: &ActiveSession,
     cx: &mut Context<MultiplayerWindow>,
 ) -> impl IntoElement {
@@ -168,4 +168,12 @@ pub fn render_session_info_tab(
                         ),
                 ),
         )
+        .child({
+            let is_host = this
+                .active_session
+                .as_ref()
+                .and_then(|session| session.connected_users.first())
+                .is_some_and(|first| Some(first) == this.current_peer_id.as_ref());
+            crate::components::render_scene_card(this, true, is_host, cx)
+        })
 }

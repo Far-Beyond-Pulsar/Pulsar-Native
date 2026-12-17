@@ -235,6 +235,14 @@ impl TransformSection {
             )
         });
 
+        // In a shared session each field has a name the others know it by.
+        for (field, name) in [
+            (&position_x, "Position X"), (&position_y, "Position Y"), (&position_z, "Position Z"),
+            (&rotation_x, "Rotation X"), (&rotation_y, "Rotation Y"), (&rotation_z, "Rotation Z"),
+            (&scale_x, "Scale X"), (&scale_y, "Scale Y"), (&scale_z, "Scale Z"),
+        ] {
+            field.read(cx).input.clone().update(cx, |state, _| state.set_collab_field(name));
+        }
         Self {
             position_x,
             position_y,

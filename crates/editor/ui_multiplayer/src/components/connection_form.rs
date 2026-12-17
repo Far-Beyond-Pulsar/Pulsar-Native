@@ -191,6 +191,7 @@ pub fn render_connection_form(
     v_flex().size_full().items_center().overflow_y_scroll().px_6().py_5()
         .child(v_flex().w_full().max_w(px(520.)).gap_5()
             .child(intro).child(server).child(create).child(join)
+            .child(crate::components::render_scene_card(this, false, false, cx))
             .when(source_build, |form| form.child(
                 v_flex().gap_3().p_4().rounded(px(10.)).border_1()
                     .border_color(cx.theme().primary.opacity(0.45)).bg(cx.theme().primary.opacity(0.06))

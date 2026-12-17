@@ -374,6 +374,13 @@ impl MultiplayerWindow {
                 );
                 Self::host_serve_file(this, cx, client, req_session_id, file_path).await;
             }
+            ServerMessage::CollabFrame {
+                from_peer_id, data, ..
+            } => {
+                cx.update(|cx| {
+                    let _ = this.update(cx, |this, cx| this.scene_frame(&from_peer_id, &data, cx));
+                });
+            }
             ServerMessage::ReplicationUpdate {
                 from_peer_id, data, ..
             } => {
@@ -404,6 +411,7 @@ impl MultiplayerWindow {
             tracing::debug!("{}: Ignoring PeerJoined about ourselves", TAG);
             return;
         }
+        self.scene_peer_joined(&joined_peer_id, cx);
 
         if let Some(session) = &mut self.active_session {
             // Add raw peer_id if not already present

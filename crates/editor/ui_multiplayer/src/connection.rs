@@ -9,6 +9,7 @@ use crate::utils::types::*;
 
 impl MultiplayerWindow {
     pub(super) fn disconnect(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.end_scene_with_session();
         if let (Some(client), Some(session)) = (&self.client, &self.active_session) {
             let client = client.clone();
             let session_id = session.session_id.clone();
@@ -45,6 +46,7 @@ impl MultiplayerWindow {
     }
 
     pub(super) fn handle_kicked(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.end_scene_with_session();
         let client = self.client.clone();
         let session_id = self.active_session.as_ref().map(|s| s.session_id.clone());
         let peer_id = self.current_peer_id.clone();

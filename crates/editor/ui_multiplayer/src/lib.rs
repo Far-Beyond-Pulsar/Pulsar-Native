@@ -12,6 +12,7 @@ mod handlers;
 pub mod net;
 mod peer_state;
 mod presence;
+mod scene_share;
 pub mod screen;
 mod session_events;
 mod session_logic;

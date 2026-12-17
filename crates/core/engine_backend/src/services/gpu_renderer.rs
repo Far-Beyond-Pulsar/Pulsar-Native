@@ -8,7 +8,7 @@
 //! cannot hold up a surface reconfiguration.
 
 use crate::subsystems::render::{
-    EditorCameraState, FrameCrop, HelioRenderer, RenderMetrics, RenderSpikeLogConfig,
+    EditorCameraState, EditorMarker, FrameCrop, HelioRenderer, RenderMetrics, RenderSpikeLogConfig,
 };
 use parking_lot::RwLock;
 use std::sync::Arc;
@@ -553,6 +553,24 @@ impl GpuRenderer {
         self.helio_renderer
             .as_ref()
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
+    }
+
+    /// Show `markers` in the viewport, inside the scene: a camera model and a
+    /// name tag each (`HelioEditorMailbox::set_editor_markers`). The feed for
+    /// other participants' cameras in a shared editing session; cheap to call
+    /// every frame, it publishes only a change.
+    pub fn set_editor_markers(&self, markers: &[EditorMarker]) {
+        if let Some(renderer) = self.helio_renderer.as_ref() {
+            renderer.editor_mailbox().set_editor_markers(markers);
+        }
+    }
+
+    /// Where a world-space point is in the viewport, as normalized
+    /// coordinates (`HelioRenderer::project_world_point`).
+    pub fn project_world_point(&self, point: [f64; 3]) -> Option<[f32; 2]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.project_world_point(point.into()))
     }
 
     /// The point of the first object under a normalized viewport pixel, and

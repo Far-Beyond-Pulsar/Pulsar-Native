@@ -161,6 +161,7 @@ impl MultiplayerWindow {
 
     /// Applies a `PeerLeft` message to session, presence, replication and engine state.
     pub(crate) fn apply_peer_left(&mut self, left_peer_id: &str, cx: &mut Context<Self>) {
+        self.scene_peer_left(left_peer_id);
         if let Some(session) = &mut self.active_session {
             session_logic::remove_peer(&mut session.connected_users, left_peer_id);
             self.user_presences.retain(|p| p.peer_id != left_peer_id);

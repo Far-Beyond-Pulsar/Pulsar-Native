@@ -181,6 +181,7 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_loading_screen` | Splash + loading progress |
 | `ui_log_viewer` | Mission Control (a tool) and the editor's log and memory tracking; also the Tasks window (`components/task_panel.rs`) and `LogDrawer::for_task` |
 | `ui_multiplayer` | Multiplayer session UI and its network side (`net`: the relay client, the file sync) |
+| `engine_collaboration` | Shared editing of a level: the scene as a `collab` document (`SceneAdapter`, ops, tags, diff); the bridge to the live world is `ui_level_editor::core::collab` (`.agents/MULTIUSER_EDITING_PLAN.md`) |
 | `ui_multiuser_status` | Presence indicators |
 | `ui_plugin_manager` | Plugin browser |
 | `ui_vr` | VR in the editors: any panel as a VR panel, the desktop preview, the editor side of the headset and the toolbar controls (`.agents/VR_EDITOR.md`) |

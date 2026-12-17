@@ -87,6 +87,10 @@ pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
         "crates/editor/ui_level_editor/src/core/scene_edit/components.rs",
         "editor record boundary: a level's records attached at load, add from a record",
     ),
+    (
+        "crates/editor/ui_level_editor/src/core/scene_edit/collab.rs",
+        "shared editing: the session's document is JSON records, so another participant's component edit is applied from a record",
+    ),
 ];
 
 /// Source roots of the renderer: the editor's Helio bridge, the Helio

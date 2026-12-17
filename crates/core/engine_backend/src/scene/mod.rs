@@ -89,7 +89,7 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
+    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
     SpawnObject, StableId, Transform, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};

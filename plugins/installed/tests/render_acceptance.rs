@@ -5033,3 +5033,221 @@ fn a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_sel
         "the outline stays after the selection is cleared ({left} of {outlined})"
     );
 }
+
+/// Pixels that changed from `reference` and are the outline in `rgb`'s color
+/// (within a tolerance: the line is drawn at full strength where the surface
+/// is in front).
+fn colored_outline_pixels(frame: &Frame, reference: &Frame, rgb: [u8; 3]) -> usize {
+    let near = |a: u8, b: u8| (i32::from(a) - i32::from(b)).abs() <= 40;
+    frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+        .filter(|(px, before)| {
+            px != before && near(px[0], rgb[0]) && near(px[1], rgb[1]) && near(px[2], rgb[2])
+        })
+        .count()
+}
+
+#[test]
+fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow() {
+    use engine_backend::scene::RemoteSelected;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+
+    let mut state = LevelEditorState::new();
+    let id = drop_matte_mesh(&mut state);
+    state.scene.select_object(None);
+    let mut renderer = harness.renderer(&state);
+    let plain = harness.frames(&mut renderer, || {});
+
+    // Another participant selects it: an outline in their color, no yellow.
+    let entity = state.scene.world().entity_for(&id).expect("the object exists");
+    state
+        .scene
+        .world_mut()
+        .insert(entity, RemoteSelected { color: 0x2060FF });
+    let remote = harness.frames(&mut renderer, || {});
+    remote.dump("selection_outline_remote");
+    let blue = colored_outline_pixels(&remote, &plain, [0x20, 0x60, 0xFF]);
+    println!("SELECTION remote outline pixels: {blue}");
+    assert!(blue >= 32, "a remote selection shows no outline in its color ({blue})");
+    assert_eq!(outline_pixels(&remote, &plain), 0, "a remote selection is outlined in yellow");
+
+    // We select it as well: ours wins.
+    state.scene.select_object(Some(id.clone()));
+    let both = harness.frames(&mut renderer, || {});
+    assert!(outline_pixels(&both, &plain) >= 32, "our selection is not yellow over theirs");
+    assert_eq!(colored_outline_pixels(&both, &plain, [0x20, 0x60, 0xFF]), 0);
+
+    // They let go: nothing of theirs stays.
+    state.scene.select_object(None);
+    state.scene.world_mut().remove::<RemoteSelected>(entity);
+    let gone = harness.frames(&mut renderer, || {});
+    let left = colored_outline_pixels(&gone, &plain, [0x20, 0x60, 0xFF]);
+    assert!(left * 10 < blue, "the remote outline stays after they deselect ({left} of {blue})");
+}
+
+// ── Editor markers: another participant's camera, drawn in the scene ───────
+
+/// Pixels of `frame` that differ from `reference` and satisfy `is_color`.
+fn changed_pixels_where(
+    frame: &Frame,
+    reference: &Frame,
+    is_color: impl Fn(&[u8]) -> bool,
+) -> usize {
+    frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+        .filter(|(px, before)| px != before && is_color(px))
+        .count()
+}
+
+/// Mean per-pixel change (sum of the channels' differences) over the pixels
+/// that differ from `reference`, and how many there are.
+fn mean_change(frame: &Frame, reference: &Frame) -> (f64, usize) {
+    let (mut total, mut count) = (0u64, 0usize);
+    for (px, before) in frame.color.chunks_exact(4).zip(reference.color.chunks_exact(4)) {
+        let change: u32 = (0..3).map(|i| u32::from(px[i].abs_diff(before[i]))).sum();
+        if change > PIXEL_THRESHOLD {
+            total += u64::from(change);
+            count += 1;
+        }
+    }
+    (total as f64 / count.max(1) as f64, count)
+}
+
+/// Pixels of `frame` that differ from `reference` inside `rect` (`x0, y0, x1, y1`)
+/// and satisfy `is_color`.
+fn changed_in_rect(
+    frame: &Frame,
+    reference: &Frame,
+    rect: [i32; 4],
+    is_color: impl Fn(&[u8]) -> bool,
+) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            let (px, before) = (&frame.color[at..at + 4], &reference.color[at..at + 4]);
+            if px != before && is_color(px) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// A camera marker at `position`, looking back at the viewer.
+fn facing_marker(id: u64, position: [f64; 3], color: u32, label: &str) -> engine_backend::subsystems::render::EditorMarker {
+    engine_backend::subsystems::render::EditorMarker {
+        id,
+        position,
+        // Yaw pi turns the camera to look down +Z: at the harness camera.
+        yaw: std::f32::consts::PI,
+        pitch: 0.0,
+        color,
+        label: label.to_string(),
+    }
+}
+
+#[test]
+fn another_participants_camera_is_drawn_in_the_scene_with_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn() {
+    use glam::DVec3;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+
+    let mut state = LevelEditorState::new();
+    drop_matte_mesh(&mut state);
+    state.scene.select_object(None);
+    let mut renderer = harness.renderer(&state);
+    let plain = harness.frames(&mut renderer, || {});
+
+    // Two participants in front of the viewer, either side of the mesh.
+    let eye = DVec3::from_array(harness.camera.position);
+    let toward_mesh = (-eye).normalize();
+    let right = DVec3::new(toward_mesh.z, 0.0, -toward_mesh.x).normalize();
+    let near = eye + toward_mesh * (eye.length() - 1.2);
+    let blue = near + right * -0.55 + DVec3::Y * 0.05;
+    let red = near + right * 0.55 - DVec3::Y * 0.05;
+    let two = [
+        facing_marker(1, blue.to_array(), 0x3E63DD, "Ada"),
+        facing_marker(2, red.to_array(), 0xE5484D, "Grace Hopper"),
+    ];
+    renderer.editor_mailbox().set_editor_markers(&two);
+    let shown = harness.frames(&mut renderer, || {});
+    shown.dump("editor_markers_two");
+    let is_blue = |px: &[u8]| px[2] >= px[0].saturating_add(40) && px[2] >= px[1].saturating_add(15);
+    let is_red = |px: &[u8]| px[0] >= px[1].saturating_add(70) && px[0] >= px[2].saturating_add(60);
+    let blue_pixels = changed_pixels_where(&shown, &plain, is_blue);
+    let red_pixels = changed_pixels_where(&shown, &plain, is_red);
+    println!("EDITOR MARKERS blue pixels {blue_pixels}, red pixels {red_pixels}");
+    assert!(blue_pixels >= 150, "the blue participant's camera is not drawn in its color ({blue_pixels})");
+    assert!(red_pixels >= 150, "the red participant's camera is not drawn in its color ({red_pixels})");
+
+    // The tag: a pill in the participant's color above the model, with white
+    // text on it. The model's own pixels are below the anchor (a metre of
+    // world above its center is a tag, not a model).
+    let to_px = |point: DVec3| {
+        let n = renderer.project_world_point(point).expect("on screen");
+        [n[0] * SIZE as f32, n[1] * SIZE as f32]
+    };
+    let anchor = to_px(blue + DVec3::Y * 0.95 * 0.34);
+    let tag = [
+        anchor[0] as i32 - 40,
+        anchor[1] as i32 - 34,
+        anchor[0] as i32 + 40,
+        anchor[1] as i32 - 6,
+    ];
+    let pill = changed_in_rect(&shown, &plain, tag, is_blue);
+    let ink = changed_in_rect(&shown, &plain, tag, |px| px[0] >= 225 && px[1] >= 225 && px[2] >= 225);
+    println!("EDITOR MARKERS tag pill pixels {pill}, text pixels {ink}");
+    assert!(pill >= 250, "no name tag pill above the camera ({pill} pixels in {tag:?})");
+    assert!(ink >= 20, "no readable text on the name tag ({ink} text pixels)");
+
+    // Behind the mesh: the same camera hides behind it, dimmed rather than gone.
+    let front = eye + toward_mesh * (eye.length() - 1.4);
+    let behind = eye + toward_mesh * (eye.length() + 1.6);
+    renderer.editor_mailbox().set_editor_markers(&[facing_marker(1, front.to_array(), 0x3E63DD, "Ada")]);
+    let in_front = harness.frames(&mut renderer, || {});
+    renderer.editor_mailbox().set_editor_markers(&[facing_marker(1, behind.to_array(), 0x3E63DD, "Ada")]);
+    let hidden = harness.frames(&mut renderer, || {});
+    in_front.dump("editor_markers_in_front_of_mesh");
+    hidden.dump("editor_markers_behind_mesh");
+    let (strength_front, count_front) = mean_change(&in_front, &plain);
+    let (strength_hidden, count_hidden) = mean_change(&hidden, &plain);
+    println!(
+        "EDITOR MARKERS in front: {count_front} px at {strength_front:.0}; behind the mesh: {count_hidden} px at {strength_hidden:.0}"
+    );
+    assert!(count_hidden >= 100, "a camera behind geometry is gone instead of dimmed ({count_hidden})");
+    assert!(
+        strength_hidden < strength_front * 0.8,
+        "a camera behind geometry is not dimmed ({strength_hidden:.0} against {strength_front:.0})"
+    );
+
+    // Withdrawn: nothing of it stays.
+    renderer.editor_mailbox().set_editor_markers(&[]);
+    let gone = harness.frames(&mut renderer, || {});
+    let left = gone.difference(&plain).color_pixels;
+    println!("EDITOR MARKERS pixels left after withdrawing: {left}");
+    assert_eq!(left, 0, "a withdrawn marker is still drawn ({left} pixels)");
+}

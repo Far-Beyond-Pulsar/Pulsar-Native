@@ -51,7 +51,11 @@ impl TextLineEditor {
     ) -> Self {
         let text = (kind.to_text)(args.current_value).unwrap_or_default();
         let input = cx.new(|cx| InputState::new(window, cx));
-        input.update(cx, |state, cx| state.set_value(text.clone(), window, cx));
+        input.update(cx, |state, cx| {
+            // In a shared session the others' carets show in the field of this name.
+            state.set_collab_field(args.display_name.to_string());
+            state.set_value(text.clone(), window, cx)
+        });
         let subs = vec![cx.subscribe_in(
             &input,
             window,
@@ -108,7 +112,7 @@ impl gpui::Render for TextLineEditor {
                 .xsmall()
                 .flex_1()
                 .min_w_0()
-                .max_w(px(180.0)),
+                .when(!self.label.is_empty(), |input| input.max_w(px(180.0))),
             cx,
         )
     }

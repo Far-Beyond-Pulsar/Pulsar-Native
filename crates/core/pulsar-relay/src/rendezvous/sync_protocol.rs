@@ -62,6 +62,18 @@ pub enum ClientMessage {
         path: String,
         kind: String,
     },
+    /// One frame of a shared editing session (the `collab` crate's protocol),
+    /// opaque to the relay. A guest's frame goes to the host; the host names
+    /// the guest it answers in `to_peer_id`, or leaves it out to tell everyone.
+    CollabFrame {
+        session_id: String,
+        peer_id: String,
+        #[serde(default)]
+        to_peer_id: Option<String>,
+        lane: u8,
+        /// The frame's bytes, base64.
+        data: String,
+    },
     /// P2P connection negotiation
     P2PConnectionRequest {
         session_id: String,
@@ -171,6 +183,13 @@ pub enum ServerMessage {
         from_peer_id: String,
         path: String,
         kind: String,
+    },
+    /// A shared editing frame, relayed (see `ClientMessage::CollabFrame`).
+    CollabFrame {
+        session_id: String,
+        from_peer_id: String,
+        lane: u8,
+        data: String,
     },
     /// P2P connection negotiation (relayed)
     P2PConnectionRequest {

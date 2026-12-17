@@ -194,6 +194,58 @@ pulsar_scenedb::pulsar_reflection::inventory::submit! {
     }
 }
 
+/// An object another participant of a shared editing session has selected,
+/// and the color to outline it in (`0x00RRGGBB`). Not the local selection:
+/// the inspector, the gizmo and box select never see it. Several people on
+/// one object show the latest one's color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RemoteSelected {
+    pub color: u32,
+}
+
+/// [`RemoteSelected`]'s GPU row: the outline color while another participant
+/// has the object selected (high bit set so black is a color), 0 otherwise.
+/// Derived like [`ObjectSelected`]; the selection outline reads it
+/// (`helio_frame_api::selection::OBJECT_REMOTE_SELECTED`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, pulsar_scenedb::SceneStore)]
+#[gpu(layout = packed, buffer = "object_remote_selected")]
+#[repr(C)]
+pub struct ObjectRemoteSelected {
+    #[gpu]
+    pub color: u32,
+}
+
+fn object_remote_selected_dispatch(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    row: u32,
+    data: *const (),
+    is_new_insert: bool,
+) {
+    // SAFETY: reached only through `RemoteSelected`'s own `ComponentId`, whose
+    // data pointer is a `RemoteSelected`.
+    let remote = unsafe { &*(data as *const RemoteSelected) };
+    let row_value = ObjectRemoteSelected { color: 0x8000_0000 | (remote.color & 0x00FF_FFFF) };
+    pulsar_scenedb::gpu::write_derived_row(mirror, row, &row_value, is_new_insert);
+}
+
+fn object_remote_selected_clear(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, row: u32) {
+    pulsar_scenedb::gpu::clear_derived_row::<ObjectRemoteSelected>(mirror, row);
+}
+
+pulsar_scenedb::pulsar_reflection::inventory::submit! {
+    pulsar_scenedb::gpu::GpuMirrorRegistration {
+        component_id: pulsar_scenedb::component_id::<RemoteSelected>,
+        dispatch: object_remote_selected_dispatch,
+    }
+}
+
+pulsar_scenedb::pulsar_reflection::inventory::submit! {
+    pulsar_scenedb::gpu::GpuClearRegistration {
+        component_id: pulsar_scenedb::component_id::<RemoteSelected>,
+        clear: object_remote_selected_clear,
+    }
+}
+
 /// [`Selected`]'s GPU row: 1 while the object is selected. Keyed by the
 /// object entity, so an object never selected (a zero row) is not. Derived
 /// from the marker on every insert, removal and replay, like

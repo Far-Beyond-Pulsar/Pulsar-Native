@@ -100,6 +100,11 @@ pub struct SceneDomain {
     /// owner at a time, `.agents/COMPONENT_LIFECYCLE_PLAN.md` 2.4) and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
+    /// The shared editing session over this scene, while one is open
+    /// (`core::collab`). Local edits are recorded into it, remote ones
+    /// arrive through [`Self::pump_collab`], and undo/redo become the
+    /// participant's own.
+    pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
 }
 
 /// One undoable change to a level.
@@ -147,6 +152,7 @@ impl Default for SceneDomain {
             history: new_history(),
             undo_service: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
+            collab: None,
         }
     }
 }
@@ -173,6 +179,7 @@ impl SceneDomain {
             history: new_history(),
             undo_service: self.undo_service.clone(),
             construct_pump: self.construct_pump.clone(),
+            collab: self.collab.clone(),
         }
     }
 
@@ -281,6 +288,12 @@ impl SceneDomain {
     /// starts from that level's own history instead, so an undo never
     /// applies another level's edits.
     pub fn set_current_scene(&mut self, path: Option<PathBuf>, keep_history: bool) {
+        // Another level replaces the one the session shares: leave it rather
+        // than send the new level over the old one's edits.
+        if !keep_history && self.collab.is_some() {
+            tracing::warn!("a level was opened while a shared session was open; the session was left");
+            self.stop_collab();
+        }
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
@@ -340,6 +353,7 @@ impl SceneDomain {
         moved: &[(Entity, engine_backend::scene::Transform)],
     ) -> bool {
         use engine_backend::scene::Transform;
+        let shared_pair: Option<(crate::core::collab::Capture, crate::core::collab::Capture)>;
         let (pre, post) = {
             let mut world = self.world_mut();
             // (entity, id, before, now) for each object that actually moved.
@@ -355,6 +369,7 @@ impl SceneDomain {
                 return false;
             }
             let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
+            let shared_post = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
             let post = scene_edit::history::capture_history_subset(&world, &ids);
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
@@ -362,6 +377,7 @@ impl SceneDomain {
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
+            shared_pair = shared_post.map(|post| (self.collab.as_ref().map(|s| s.lock().capture(&world, &ids)).unwrap_or_default(), post));
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     *transform = *now;
@@ -374,6 +390,11 @@ impl SceneDomain {
             post,
             Some(scene_edit::history::UndoLabel::Key("LevelEditor.Undo.Move")),
         );
+        if let (Some(session), Some((before, after))) = (&self.collab, shared_pair) {
+            if let Err(error) = session.lock().record(&before, &after) {
+                tracing::warn!("a shared move was not accepted: {error:?}");
+            }
+        }
         true
     }
 
@@ -386,11 +407,17 @@ impl SceneDomain {
     }
 
     pub fn can_undo(&self) -> bool {
-        lock(&self.history).can_undo()
+        match &self.collab {
+            Some(session) => session.lock().can_undo(),
+            None => lock(&self.history).can_undo(),
+        }
     }
 
     pub fn can_redo(&self) -> bool {
-        lock(&self.history).can_redo()
+        match &self.collab {
+            Some(session) => session.lock().can_redo(),
+            None => lock(&self.history).can_redo(),
+        }
     }
 
     /// Undo the last edit, scene command or plugin edit, in the order they
@@ -399,6 +426,12 @@ impl SceneDomain {
     /// leaves to the caller since it has no `cx` to notify with here). An
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
+        if let Some(session) = self.collab.clone() {
+            // In a shared session undo is this participant's own: it takes back
+            // their last edit and leaves other people's edits to the object alone.
+            let stepped = session.lock().undo();
+            return self.after_collab_step(stepped, "undo");
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
@@ -423,6 +456,10 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
+        if let Some(session) = self.collab.clone() {
+            let stepped = session.lock().redo();
+            return self.after_collab_step(stepped, "redo");
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
@@ -590,5 +627,135 @@ mod tests {
         );
         reader.join().unwrap();
         writer.join().unwrap();
+    }
+}
+
+// ── Shared editing ─────────────────────────────────────────────────────────
+
+impl SceneDomain {
+    /// Open a shared editing session over this scene. Local history is not
+    /// used while it is open (undo is the participant's own, see
+    /// [`Self::undo`]).
+    pub fn start_collab(&mut self, mut session: crate::core::collab::LevelCollab) {
+        // Other people's moves are eased into the viewport, not stepped.
+        session.smooth_remote_moves(true);
+        self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+    }
+
+    /// Leave the session. The scene stays as it is.
+    pub fn stop_collab(&mut self) {
+        if let Some(session) = self.collab.take() {
+            session.lock().close();
+        }
+        self.history = new_history();
+    }
+
+    /// The scene as a collaboration backend.
+    pub fn live_scene(&self) -> scene_edit::collab::LiveScene {
+        scene_edit::collab::LiveScene::new(Arc::clone(&self.scene))
+    }
+
+    /// Move the session's bytes and clock; returns what the editor must act
+    /// on. Call once per editor tick.
+    pub fn pump_collab(&mut self, selection: &[ObjectId]) -> Option<crate::core::collab::Pump> {
+        let session = self.collab.clone()?;
+        let mut session = session.lock();
+        session.sync_selection(selection);
+        // A drag in progress goes out as it happens, not when a scan finds it.
+        let moving = session.stream_moves(selection);
+        let pump = session.pump();
+        if pump.remote_changed {
+            self.bump_revision(true);
+            if !pump.moves_only {
+                self.pending_selection_sync = true;
+                self.construct_pump.request_rescan();
+            }
+        }
+        // A move, ours (streamed) or theirs (eased in), explains the world changing.
+        let explained = pump.remote_changed || pump.remote_moves || moving;
+        let unexplained = session.note_revision(self.revision, pump.remote_changed);
+        let world_moved = session.note_world(self.world_revision(), explained);
+        session.settle(&self.world(), unexplained || world_moved, pump.remote_changed && !pump.moves_only);
+        let outlines = (pump.presence_changed || pump.remote_changed).then(|| session.selections());
+        drop(session);
+        if let Some(outlines) = outlines {
+            self.show_remote_selections(&outlines);
+            // Marking selections is not an edit: do not scan for it.
+            if let Some(session) = &self.collab {
+                session.lock().note_world(self.world_revision(), true);
+            }
+        }
+        Some(pump)
+    }
+
+    /// Mark what the other participants have selected, so the renderer
+    /// outlines it in their color ([`pulsar_scene_model::RemoteSelected`]).
+    /// `selections` is [`crate::core::collab::LevelCollab::selections`].
+    fn show_remote_selections(&self, selections: &[(u32, u32, Vec<collab::ids::ObjectId>)]) {
+        use pulsar_scene_model::{RemoteSelected, StableId};
+        let mut world = self.world_mut();
+        let mut wanted: std::collections::HashMap<pulsar_scenedb::Entity, u32> = std::collections::HashMap::new();
+        if selections.iter().any(|(_, _, objects)| !objects.is_empty()) {
+            let keys: Vec<(pulsar_scenedb::Entity, collab::ids::ObjectId)> = world
+                .query::<&StableId>()
+                .map(|(entity, id)| (entity, engine_collaboration::selection_key(&id.0)))
+                .collect();
+            for (_, color, objects) in selections {
+                for (entity, key) in &keys {
+                    if objects.contains(key) {
+                        wanted.insert(*entity, *color);
+                    }
+                }
+            }
+        }
+        let shown: Vec<(pulsar_scenedb::Entity, u32)> =
+            world.query::<&RemoteSelected>().map(|(entity, remote)| (entity, remote.color)).collect();
+        for (entity, color) in &shown {
+            match wanted.get(entity) {
+                None => {
+                    world.remove::<RemoteSelected>(*entity);
+                }
+                Some(want) if want != color => {
+                    world.insert(*entity, RemoteSelected { color: *want });
+                }
+                Some(_) => {}
+            }
+        }
+        for (entity, color) in wanted {
+            if !shown.iter().any(|(e, _)| *e == entity) {
+                world.insert(entity, RemoteSelected { color });
+            }
+        }
+    }
+
+    /// The objects an edit of `ids` may change, before it runs (`None` when
+    /// no session is open).
+    pub(crate) fn collab_capture(&self, ids: &[ObjectId]) -> Option<crate::core::collab::Capture> {
+        let session = self.collab.as_ref()?;
+        Some(session.lock().capture(&self.world(), ids))
+    }
+
+    /// Tell the session what an edit did, given its [`Self::collab_capture`].
+    pub(crate) fn collab_record(&self, before: Option<crate::core::collab::Capture>, ids: &[ObjectId]) {
+        let (Some(session), Some(before)) = (&self.collab, before) else { return };
+        let mut session = session.lock();
+        let after = session.capture(&self.world(), ids);
+        if let Err(error) = session.record(&before, &after) {
+            tracing::warn!("a shared edit was not accepted: {error:?}");
+        }
+    }
+
+    fn after_collab_step(&mut self, stepped: Result<bool, collab::LocalError>, what: &str) -> bool {
+        match stepped {
+            Ok(true) => {
+                self.pending_selection_sync = true;
+                true
+            }
+            Ok(false) => false,
+            Err(error) => {
+                tracing::warn!("shared {what} was not accepted: {error:?}");
+                false
+            }
+        }
     }
 }

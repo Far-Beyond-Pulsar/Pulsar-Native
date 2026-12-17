@@ -1,0 +1,15 @@
+[package]
+name = "engine_collaboration"
+version = "0.1.0"
+edition = "2021"
+description = "Scene collaboration: a field-level document adapter over the editor's scene, for the collab protocol"
+
+[dependencies]
+collab = { path = "../../ui/wgpui-component/crates/collab" }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }

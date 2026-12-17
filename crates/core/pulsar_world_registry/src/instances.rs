@@ -752,6 +752,30 @@ pub fn attach_records(
     Ok(attached)
 }
 
+/// Write `record`'s data into the existing `instance` in place: the data
+/// is decoded by the instance's class and written through the class's
+/// insert, so the instance keeps its entity and id. The record's metadata
+/// keys (`__...`) are not applied; its class must be the instance's. A record
+/// that does not decode writes nothing.
+pub fn write_record_value(
+    world: &mut World,
+    instance: Entity,
+    record: &ComponentRecord,
+) -> Result<(), AttachError> {
+    let Some(class) = attachments::meta(world, instance).map(|meta| meta.class_name.clone()) else {
+        return Err(AttachError::Instance(InstanceError::DeadOwner(instance)));
+    };
+    if class != record.class_name {
+        return Err(AttachError::UnknownClass(record.class_name.clone()));
+    }
+    let split = split_record(&record.data);
+    let Some(registration) = crate::find(&class) else {
+        return Err(AttachError::UnknownClass(class));
+    };
+    let value = (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
+    set_instance_value(world, instance, InstanceValue::Value(value))
+}
+
 /// Replace all of `owner`'s instances with `records` (history restore,
 /// class rebuild). Ids in the records are kept.
 pub fn replace_records(

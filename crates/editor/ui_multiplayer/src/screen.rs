@@ -43,6 +43,8 @@ pub struct MultiplayerWindow {
     pub(crate) pending_diff_populate: Option<SyncDiff>,
     pub(crate) pending_file_updates: Vec<(String, String)>,
     pub(crate) fs_event_forwarder: Option<gpui::Task<()>>,
+    /// The shared level riding this session (see `scene_share`).
+    pub(crate) scene: crate::scene_share::SceneShare,
 }
 
 impl MultiplayerWindow {
@@ -101,6 +103,7 @@ impl MultiplayerWindow {
             pending_diff_populate: None,
             pending_file_updates: Vec::new(),
             fs_event_forwarder: None,
+            scene: Default::default(),
         }
     }
 

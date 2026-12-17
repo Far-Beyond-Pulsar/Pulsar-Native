@@ -368,10 +368,57 @@ impl LevelEditorPanel {
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
+        // Text fields show the other participants' carets of a shared session.
+        cx.set_global(ui::input::CaretHub(Arc::new(
+            crate::core::collab::carets::SessionCarets { state: Arc::clone(&shared_state) },
+        )));
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
+        // A shared editing session: move its bytes, apply what the others did,
+        // share our selection and our drag. It runs about every 8 ms while a
+        // session is open (a drag is sampled and shown at the display's pace;
+        // the 50 ms loop below would step it at 20 Hz) and wakes ten times a
+        // second otherwise. Detached: it ends with the panel.
+        let collab_state = Arc::clone(&shared_state);
+        cx.spawn(async move |this, cx| loop {
+            let open = collab_state.read().scene.collab.is_some();
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(if open { 8 } else { 100 }))
+                .await;
+            if !open {
+                if this.update(cx, |_, _| ()).is_err() {
+                    break;
+                }
+                continue;
+            }
+            let (notify, refresh) = {
+                let mut s = collab_state.write();
+                let selection = s.scene.selected_objects();
+                match s.scene.pump_collab(&selection) {
+                    Some(pump) => (
+                        pump.remote_changed || pump.presence_changed,
+                        pump.presence_changed || (pump.remote_changed && !pump.moves_only),
+                    ),
+                    None => (false, false),
+                }
+            };
+            if notify {
+                let alive = cx.update(|cx| {
+                    let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
+                    // The others' carets are drawn by text fields in other panels.
+                    if refresh {
+                        cx.refresh_windows();
+                    }
+                    alive
+                });
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
         let poller = cx.spawn(async move |this, cx| {
             let mut last: Option<(
                 (bool, bool, bool, bool, u64),
@@ -380,8 +427,12 @@ impl LevelEditorPanel {
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             loop {
+                // A shared session moves presence (carets, cameras, selections)
+                // through this loop: a frame, not three, between a key press
+                // and the other editor drawing it. Alone, 50 ms is plenty.
+                let tick = if poll_state.read().scene.collab.is_some() { 16 } else { 50 };
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(50))
+                    .timer(std::time::Duration::from_millis(tick))
                     .await;
                 // A sublevel's file is read by a worker and lands in some
                 // frame's sync: the hierarchy shows it from the next revision.
@@ -450,6 +501,8 @@ impl LevelEditorPanel {
                         mailbox.set_render_pipeline(pipeline.clone());
                     }
                 }
+                // A shared editing session is pumped by its own, faster loop
+                // (below): a drag is shared and shown frame by frame.
                 // Finished moves become undo steps, whichever viewport made
                 // them, and the controller's undo and redo run after the
                 // moves queued before them.

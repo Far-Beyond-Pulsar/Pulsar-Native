@@ -191,6 +191,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |
 | kernel | `helio.pass.debug_overlay` | Output: Debug Overlay | none: no shipped pipeline draws it; place it after the display slot's nodes |
 | kernel | `helio.pass.selection_mask_clear`, `helio.pass.selection_outline` | Selection: Clear Mask, Output: Selection Outline | opens phase SelectionMask; slot Display, 5 (editor only) |
+| kernel | `helio.pass.editor_markers` | Output: Editor Markers | slot Display, 6 (editor only) |
 
 ### The selection outline
 
@@ -222,6 +223,50 @@ entity, so a click writes the rows of the objects whose selection changed and no
   (`a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection`),
   `plugins/vendor/meshes/feature/gbuffer/tests/selection_shaders.rs`, and
   `helio-pass-selection-outline`'s shader test.
+
+### The editor markers
+
+What an editor shows inside the scene that is not scene content: a camera model with a name
+tag. In a shared editing session each other participant's viewport camera is one (their
+position, yaw and pitch, colour and name). `helio-pass-editor-markers` (feature
+`helio.editor_markers`, node `editor_markers`, slot Display 6, editor only) draws them over the
+final image; it knows no editor, session or participant.
+
+- **Contract.** `helio_frame_api::editor_markers`: the host publishes an `Arc<EditorMarkers>`
+  (a `Vec<EditorMarker { id, position: [f64; 3], yaw, pitch, color: 0x00RRGGBB, label }>`) as a
+  **view payload** under `EDITOR_MARKERS`, the same seam as the portals' editor labels. A
+  marker is not an entity and not a scene buffer: it costs the scene nothing and a game never
+  has one. Yaw is about +Y with 0 looking down -Z, pitch up from the horizon, as
+  `EditorCameraState`. Bounds: `MAX_MARKERS` = 32 (the nearest win), `MAX_LABEL_CHARS` = 32
+  (printable ASCII; anything else draws as `?`, the engine font is ASCII).
+- **Host call.** `GpuRenderer::set_editor_markers(&[EditorMarker])` (also
+  `HelioEditorMailbox::set_editor_markers`): replaces the set, an empty slice withdraws it, a set
+  equal to the one shown publishes nothing (so it may be called every UI frame; a change wakes
+  one frame). `EditorMarker` is re-exported as `engine_backend::subsystems::render::EditorMarker`.
+- **The model** is a signed distance field (rounded body, lens barrel with a glass dome,
+  bezel in the tint, flared hood, two reels, eyepiece) sphere-traced inside the marker's
+  bounding quad: an exact silhouette, a true depth per pixel, normals and ambient occlusion from
+  the field, a rim and a specular glass. It has no triangles, so nothing aliases; four taps per
+  pixel plus a soft one-pixel fringe cover the edge on an image with no anti-aliasing after it.
+  Its size is 0.34 m per local unit with a floor of 26 px radius, so it stays visible far away.
+- **The tag** is a screen-space pill of constant pixel size (26 px high), anchored above the
+  model, in the participant's colour with white or dark text by luminance. The text is the
+  engine's one font: the atlas `helio_pass_debug_overlay::create_font_texture` (one font texel to
+  two pixels, so it is crisp); the pass owns one 8 KB copy of it, no font of its own.
+- **Occlusion.** The scene's depth is read in the shader: a model sample or a tag whose anchor
+  lies behind it is drawn at 0.4 or 0.6 alpha, not hidden (as the selection outline).
+- **Cost.** Two instanced quads per marker; the trace runs only on pixels inside the bounding
+  quad. Nothing records outside the editor (`set_editor_mode`; the node is editor only, so a
+  packaged game's graphs lose it) or while no marker is published. It uploads only a change
+  (at most 32 x 96 bytes) and writes nothing to disk. GPU time: see the test's printed number
+  below.
+- **Not built:** a frustum hint; orthographic views (the size floor assumes a perspective
+  projection); non-ASCII names.
+- Tests: `plugins/installed/tests/render_acceptance.rs`
+  (`another_participants_camera_is_drawn_in_the_scene_with_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn`;
+  dumps `editor_markers_*.png` with `RENDER_ACCEPTANCE_DUMP_DIR`),
+  `plugins/installed/tests/editor_markers.rs` (the program validates, the row is the program's
+  struct, the node is editor only).
 
 Voxel is one `ChunkPass` (residency, generation, G-buffer, the cut ray streams walk, sun pages are inside
 it), so it is one node. The debug overlay node takes the host's `DebugOverlayState` as the

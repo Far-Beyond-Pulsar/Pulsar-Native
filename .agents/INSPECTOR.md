@@ -17,6 +17,10 @@ nothing pages. Content of any size and any row height is windowed by the one
 Blueprint and Material node details use the same virtual inspector. Editable
 unconnected pins have value chips drawn by Graphy. Activating a chip mounts one
 reflected editor at the pin, using the same edit path as the side panel.
+The editor and its controls scale with the graph zoom while the pin labels are
+visible. A Material texture input with an assigned asset reserves
+a preview row below its pin. Graphy lays out the subsequent pins and wires around
+that row and requests its thumbnail when the row is visible at detail zoom.
 
 `pulsar_reflection::prims::style` (feature `prims-gpui`, in the reflection
 repository) is the one definition of how a reflected value looks, shared by the
