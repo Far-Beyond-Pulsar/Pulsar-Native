@@ -141,6 +141,9 @@ impl HelioViewport {
                         session.set_view(camera.position, camera.yaw, camera.pitch);
                     }
                 }
+                if let Some(state) = self.shared_state.try_read() {
+                    crate::ui::viewport::remote_selection::feed(&state, &engine);
+                }
             }
         }
         let pending = {

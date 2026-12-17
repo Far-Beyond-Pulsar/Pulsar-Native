@@ -360,27 +360,28 @@ fn tcp_carries_a_session() {
 }
 
 #[test]
-fn an_edit_nobody_recorded_is_repaired_by_the_hosts_digest() {
+fn an_edit_nobody_recorded_is_found_from_the_journals_and_shared() {
     let mut id = String::new();
     let mut p = pair(|w| {
         id = objects::add_object(w, object("cube", None), None);
     });
     // The host changes its world without telling the session (a tool that
-    // writes the world directly), then the editor's tick notices the revision.
+    // writes the world directly): the net thread finds it, no digest involved.
     let i = id.clone();
     p.host_scene.with_world_mut(|w| {
         objects::set_name(w, &i, "sneaky".into());
     });
-    p.host.note_revision(1, false);
     assert_eq!(node(&p.guest_scene, &id)["name"], json!("cube"));
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    p.settle();
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        p.settle();
+    }
     assert_eq!(node(&p.guest_scene, &id)["name"], json!("sneaky"), "the guest caught up");
     p.assert_same();
 }
 
 #[test]
-fn a_recorded_edit_does_not_cost_a_digest() {
+fn a_recorded_edit_is_not_detected_a_second_time() {
     let mut id = String::new();
     let mut p = pair(|w| {
         id = objects::add_object(w, object("cube", None), None);
@@ -389,8 +390,12 @@ fn a_recorded_edit_does_not_cost_a_digest() {
     p.host_edit(&[&id], |w| {
         objects::set_name(w, &i, "known".into());
     });
-    p.host.note_revision(1, false);
-    assert!(!p.host.digest_pending(), "the edit was recorded: nothing to repair");
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        p.settle();
+    }
+    assert_eq!(p.host.net_stats().detected_edits, 0, "the edit was recorded: the watcher has nothing to add");
+    assert_eq!(node(&p.guest_scene, &id)["name"], json!("known"));
 }
 
 #[test]
@@ -645,10 +650,16 @@ fn a_level_is_shared_through_a_real_relay() {
     assert!(host.participants().iter().all(|(_, _, up)| !up) || host.participants().is_empty(), "the host noticed the guest left");
 }
 
-/// One editor tick's worth of the unrecorded-edit net, as `pump_collab` runs it.
-fn tick_net(c: &mut LevelCollab, scene: &LiveScene, revision: u64) {
-    let unexplained = c.note_revision(revision, false);
-    scene.with_world(|w| c.settle(w, unexplained, false));
+// ---- edits nobody recorded: found by the net thread from the journals ----------
+
+/// Pump both editors on the real clock for `ms`.
+fn run_for(p: &mut Pair, ms: u64) {
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    while std::time::Instant::now() < end {
+        p.host.pump();
+        p.guest.pump();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 #[test]
@@ -657,22 +668,16 @@ fn a_guests_direct_edit_reaches_the_host_and_adds_no_undo_step() {
     let mut p = pair(|w| {
         id = objects::add_object(w, object("cube", None), None);
     });
-    let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
-    tick_net(&mut p.guest, &gs, 1); // establishes what the session knows
     // A property editor writes the guest's world without telling the session.
     let i = id.clone();
-    gs.with_world_mut(|w| {
+    p.guest_scene.with_world_mut(|w| {
         objects::set_name(w, &i, "typed in a panel".into());
     });
-    tick_net(&mut p.guest, &gs, 2); // arms the scan
-    std::thread::sleep(std::time::Duration::from_millis(260));
-    tick_net(&mut p.guest, &gs, 2); // the scan runs
-    p.settle();
-    assert_eq!(node(&hs, &id)["name"], json!("typed in a panel"), "the host got the guest's direct edit");
+    run_for(&mut p, 400);
+    assert_eq!(node(&p.host_scene, &id)["name"], json!("typed in a panel"), "the host got the guest's direct edit");
     p.assert_same();
-    // A write nobody described is shared, but it is not a step: undo has
-    // nothing of it to take back.
-    assert!(!p.guest.can_undo());
+    assert!(!p.guest.can_undo(), "a write nobody described is shared, but it is not a step");
+    assert!(p.guest.net_stats().detected_edits >= 1);
 }
 
 #[test]
@@ -681,18 +686,33 @@ fn a_hosts_direct_edit_reaches_the_guest_without_waiting_for_a_digest() {
     let mut p = pair(|w| {
         id = objects::add_object(w, object("cube", None), None);
     });
-    let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
-    tick_net(&mut p.host, &hs, 1);
     let i = id.clone();
-    hs.with_world_mut(|w| {
+    p.host_scene.with_world_mut(|w| {
         objects::set_name(w, &i, "direct".into());
     });
-    tick_net(&mut p.host, &hs, 2);
-    std::thread::sleep(std::time::Duration::from_millis(260));
-    tick_net(&mut p.host, &hs, 2);
-    p.settle();
-    assert_eq!(node(&gs, &id)["name"], json!("direct"));
+    run_for(&mut p, 400);
+    assert_eq!(node(&p.guest_scene, &id)["name"], json!("direct"));
     assert!(!p.host.can_undo(), "shared, but not a step of its own");
+    p.assert_same();
+}
+
+#[test]
+fn an_object_created_or_removed_directly_is_found_too() {
+    let mut keep = String::new();
+    let mut p = pair(|w| {
+        keep = objects::add_object(w, object("keep", None), None);
+    });
+    let mut made = String::new();
+    p.guest_scene.with_world_mut(|w| made = objects::add_object(w, object("made in a tool", None), None));
+    run_for(&mut p, 500);
+    assert_eq!(node(&p.host_scene, &made)["name"], json!("made in a tool"), "a created object reaches the host");
+    let m = made.clone();
+    p.host_scene.with_world_mut(|w| {
+        objects::remove_object(w, &m);
+    });
+    run_for(&mut p, 500);
+    assert!(p.guest_scene.with_world(|w| w.entity_for(&made).is_none()), "a removed object leaves the guest");
+    assert!(p.guest_scene.with_world(|w| w.entity_for(&keep).is_some()));
     p.assert_same();
 }
 
@@ -722,32 +742,26 @@ fn a_drag_streams_while_it_moves_and_ends_as_one_undo_step() {
         id = objects::add_object(w, object("cube", None), None);
     });
     let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
-    tick_net(&mut p.guest, &gs, 1);
     let start = [0.0, 0.0, 0.0];
     // The viewport moves the object frame by frame, telling nobody.
-    for (n, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+    for x in [1.0, 2.0, 3.0] {
         let i = id.clone();
         gs.with_world_mut(|w| {
             objects::set_transform(w, &i, Some([x, 0.0, 0.0]), None, None);
         });
-        tick_net(&mut p.guest, &gs, 2 + n as u64);
-        std::thread::sleep(std::time::Duration::from_millis(260));
-        tick_net(&mut p.guest, &gs, 2 + n as u64);
-        for _ in 0..4 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            p.settle();
-        }
+        run_for(&mut p, 500);
         assert_eq!(node(&hs, &id)["transform"]["position"], json!([x, 0.0, 0.0]), "the host watches the drag");
     }
     assert!(!p.guest.can_undo(), "the frames are not steps");
     // The drop: one recorded edit from where the drag began to where it ended.
-    let mut before = gs.with_world(|w| capture_ids(w, &[id.clone()]));
     {
         let i = id.clone();
         gs.with_world_mut(|w| {
             objects::set_transform(w, &i, Some(start), None, None);
         });
-        before = gs.with_world(|w| capture_ids(w, &[id.clone()]));
+    }
+    let before = gs.with_world(|w| capture_ids(w, &[id.clone()]));
+    {
         let i = id.clone();
         gs.with_world_mut(|w| {
             objects::set_transform(w, &i, Some([3.0, 0.0, 0.0]), None, None);
@@ -757,10 +771,7 @@ fn a_drag_streams_while_it_moves_and_ends_as_one_undo_step() {
     p.guest.record(&before, &after).expect("recorded");
     assert!(p.guest.can_undo());
     assert!(p.guest.undo().unwrap());
-    for _ in 0..10 {
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        p.settle();
-    }
+    run_for(&mut p, 500);
     assert_eq!(node(&hs, &id)["transform"]["position"], json!(start), "one undo takes the whole drag back");
     assert!(!p.guest.can_undo(), "and it was one step");
 }
@@ -792,41 +803,11 @@ fn cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color() {
     assert_ne!(back[0].1, seen[0].1, "each has their own color");
 }
 
-#[test]
-fn a_drag_that_only_moves_the_world_is_seen_by_the_others_as_it_moves() {
-    // The viewport's gizmo writes the world and bumps no scene revision: only
-    // the world's own revision moves.
-    let mut id = String::new();
-    let mut p = pair(|w| {
-        id = objects::add_object(w, object("cube", None), None);
-    });
-    let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
-    let tick = |c: &mut LevelCollab, world_revision: u64| {
-        let moved = c.note_world(world_revision, false);
-        gs.with_world(|w| c.settle(w, moved, false));
-    };
-    tick(&mut p.guest, 1);
-    for (n, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
-        let i = id.clone();
-        gs.with_world_mut(|w| {
-            objects::set_transform(w, &i, Some([x, 0.0, 0.0]), None, None);
-        });
-        tick(&mut p.guest, 2 + n as u64); // arms the scan
-        std::thread::sleep(std::time::Duration::from_millis(120));
-        tick(&mut p.guest, 2 + n as u64); // the scan runs
-        for _ in 0..4 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            p.settle();
-        }
-        assert_eq!(node(&hs, &id)["transform"]["position"], json!([x, 0.0, 0.0]), "the host watches the drag at step {n}");
-    }
-}
-
-// ---- a drag, streamed and eased in ------------------------------------------
+// ---- a drag, streamed and interpolated ------------------------------------------
 //
 // Time is stepped by hand (2 ms resolution): the sender's viewport writes the
-// world every 16 ms (a 60 fps drag) at a constant 10 m/s, the editors pump
-// every `pump_every` ms.
+// world every 16 ms (a 60 fps drag) at a constant 10 m/s, both editors step
+// every `pump_every` ms on the injected clock.
 
 const SPEED_PER_MS: f64 = 0.01;
 
@@ -840,24 +821,9 @@ fn write_x(s: &LiveScene, id: &str, x: f64) {
     });
 }
 
-/// One editor tick as `SceneState::pump_collab` runs it (streamed drag, pump, the net).
-fn tick_new(c: &mut LevelCollab, scene: &LiveScene, selected: &[String]) -> Pump {
-    let moving = c.stream_moves(selected);
-    let pump = c.pump();
-    let rev = scene.with_world(|w| w.revision());
-    let explained = pump.remote_changed || pump.remote_moves || moving;
-    let world_moved = c.note_world(rev, explained);
-    scene.with_world(|w| c.settle(w, world_moved, pump.remote_changed && !pump.moves_only));
-    pump
-}
-
-/// The way it was: nothing streams, the scan finds the drag.
-fn tick_old(c: &mut LevelCollab, scene: &LiveScene) -> Pump {
-    let pump = c.pump();
-    let rev = scene.with_world(|w| w.revision());
-    let moved = c.note_world(rev, pump.remote_changed);
-    scene.with_world(|w| c.settle(w, moved, pump.remote_changed));
-    pump
+fn at(p: &mut Pair, t: u64) {
+    p.host.set_clock(Some(t));
+    p.guest.set_clock(Some(t));
 }
 
 struct Drag {
@@ -867,32 +833,21 @@ struct Drag {
     moving_until: u64,
 }
 
-/// Move `id` on `sender` for `ms` and watch it on `receiver`. `streamed` is the new
-/// path (and the receiver eases); otherwise the old one.
-fn drag(p: &mut Pair, host_sends: bool, id: &str, t0: u64, ms: u64, pump_every: u64, streamed: bool) -> Drag {
+/// Move `id` on the sender for `ms` and watch it on the receiver.
+fn drag(p: &mut Pair, host_sends: bool, id: &str, t0: u64, ms: u64, pump_every: u64) -> Drag {
     let (ss, rs) = if host_sends { (p.host_scene.clone(), p.guest_scene.clone()) } else { (p.guest_scene.clone(), p.host_scene.clone()) };
-    let sel = vec![id.to_string()];
     let start_x = read_x(&ss, id);
     let mut frames = Vec::new();
     let mut t = t0;
     let end = t0 + ms + 500;
     while t <= end {
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
-        if t % 16 == 0 {
-            if t <= t0 + ms {
-                write_x(&ss, id, start_x + SPEED_PER_MS * (t - t0) as f64);
-            }
+        at(p, t);
+        if t % 16 == 0 && t <= t0 + ms {
+            write_x(&ss, id, start_x + SPEED_PER_MS * (t - t0) as f64);
         }
         if t % pump_every == 0 {
-            let (sender, receiver) = if host_sends { (&mut p.host, &mut p.guest) } else { (&mut p.guest, &mut p.host) };
-            if streamed {
-                tick_new(sender, &ss, &sel);
-                tick_new(receiver, &rs, &[]);
-            } else {
-                tick_old(sender, &ss);
-                tick_old(receiver, &rs);
-            }
+            p.host.pump();
+            p.guest.pump();
         }
         if t % 16 == 0 {
             frames.push((t, read_x(&ss, id), read_x(&rs, id)));
@@ -938,18 +893,11 @@ fn dragging_pair() -> (Pair, String) {
     let mut p = pair(|w| {
         id = objects::add_object(w, object("cube", None), None);
     });
-    p.guest.smooth_remote_moves(true);
-    p.host.smooth_remote_moves(true);
-    // Both editors look at the object (the viewport baseline is taken before the drag starts).
-    p.host.set_clock(Some(5_000));
-    p.guest.set_clock(Some(5_000));
-    let sel = vec![id.clone()];
-    let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
+    // Both editors are live and quiet before the drag starts.
     for k in 0..20 {
-        p.host.set_clock(Some(5_000 + k * 8));
-        p.guest.set_clock(Some(5_000 + k * 8));
-        tick_new(&mut p.host, &hs, &sel);
-        tick_new(&mut p.guest, &gs, &sel);
+        at(&mut p, 5_000 + k * 8);
+        p.host.pump();
+        p.guest.pump();
     }
     (p, id)
 }
@@ -957,52 +905,40 @@ fn dragging_pair() -> (Pair, String) {
 #[test]
 fn a_streamed_drag_reaches_the_other_editor_in_a_bounded_time_and_moves_smoothly() {
     let (mut p, id) = dragging_pair();
-    let d = drag(&mut p, true, &id, 6_000, 1_000, 8, true);
+    let d = drag(&mut p, true, &id, 6_000, 1_000, 8);
     let look = Look::of(&d, 0.0);
-    eprintln!("streamed, host -> guest, 8 ms pump: {look:?}  max/mean {:.2}", look.ratio());
+    eprintln!("streamed, host -> guest, 8 ms step: {look:?}  max/mean {:.2}", look.ratio());
     assert!(look.first_move_ms <= 160, "the first movement shows within 160 ms, took {}", look.first_move_ms);
     assert!(look.monotone, "the object never goes backwards");
     assert_eq!(look.stalls, 0, "it moves on every frame");
     assert!(look.ratio() < 1.6, "no step bigger than 1.6x the mean: {}", look.ratio());
     assert!(look.mean_lag_ms < 110.0, "the lag stays under 110 ms: {}", look.mean_lag_ms);
-    assert!(p.guest.gliding() == 0, "and it settled");
+    assert_eq!(p.guest.moving(), 0, "and it settled");
     assert_eq!(read_x(&p.guest_scene, &id), read_x(&p.host_scene, &id), "on the exact value");
-    // The cost: a pose each 16 ms at most, and the scan never ran for the drag.
-    let stats = p.host.stream_stats();
-    assert!(stats.ops <= 1_000 / 16 + 8, "ops sent: {stats:?}");
-    assert_eq!(stats.scans, 0, "no whole-scene scan for a drag");
+    // The cost: a pose frame each 16 ms at most, and the structural path carried one commit.
+    let stats = p.host.net_stats();
+    assert!(stats.pose_frames_out <= 1_000 / 16 + 16, "pose frames sent: {stats:?}");
+    assert!(stats.detected_edits <= 2, "the drag is not one op per frame: {stats:?}");
 }
 
 #[test]
 fn a_streamed_drag_by_the_guest_is_just_as_smooth_on_the_host() {
     let (mut p, id) = dragging_pair();
-    let d = drag(&mut p, false, &id, 6_000, 1_000, 8, true);
+    let d = drag(&mut p, false, &id, 6_000, 1_000, 8);
     let look = Look::of(&d, 0.0);
-    eprintln!("streamed, guest -> host, 8 ms pump: {look:?}  max/mean {:.2}", look.ratio());
+    eprintln!("streamed, guest -> host, 8 ms step: {look:?}  max/mean {:.2}", look.ratio());
     assert!(look.first_move_ms <= 160, "took {}", look.first_move_ms);
     assert!(look.monotone);
     assert_eq!(look.stalls, 0);
     assert!(look.ratio() < 1.6, "{}", look.ratio());
     assert_eq!(read_x(&p.guest_scene, &id), read_x(&p.host_scene, &id));
-    assert_eq!(p.guest.stream_stats().scans, 0);
-}
-
-#[test]
-fn the_old_path_for_comparison_a_scan_and_a_snap_at_the_50_ms_poll() {
-    let mut id = String::new();
-    let mut p = pair(|w| {
-        id = objects::add_object(w, object("cube", None), None);
-    });
-    let d = drag(&mut p, true, &id, 6_000, 1_000, 50, false);
-    let look = Look::of(&d, 0.0);
-    eprintln!("old, host -> guest, 50 ms poll, scan, snap: {look:?}  max/mean {:.2}", look.ratio());
 }
 
 #[test]
 fn the_world_ends_on_the_exact_value_and_the_release_is_one_undo_step() {
     let (mut p, id) = dragging_pair();
     let start = read_x(&p.host_scene, &id);
-    let d = drag(&mut p, true, &id, 6_000, 600, 8, true);
+    let d = drag(&mut p, true, &id, 6_000, 600, 8);
     let end_x = d.frames.iter().map(|f| f.1).fold(f64::MIN, f64::max);
     // The release: one recorded edit from where the drag began to where it ended.
     let hs = p.host_scene.clone();
@@ -1013,9 +949,7 @@ fn the_world_ends_on_the_exact_value_and_the_release_is_one_undo_step() {
     assert!(!p.host.can_undo(), "the streamed frames are not steps");
     p.host.record(&before, &after).expect("recorded");
     for k in 0..60 {
-        let t = 8_000 + k * 8;
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
+        at(&mut p, 8_000 + k * 8);
         p.host.pump();
         p.guest.pump();
     }
@@ -1025,9 +959,7 @@ fn the_world_ends_on_the_exact_value_and_the_release_is_one_undo_step() {
     assert!(p.host.undo().unwrap());
     assert!(!p.host.can_undo(), "one step took the whole drag back");
     for k in 0..60 {
-        let t = 9_000 + k * 8;
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
+        at(&mut p, 9_000 + k * 8);
         p.host.pump();
         p.guest.pump();
     }
@@ -1042,79 +974,237 @@ fn a_local_edit_of_an_object_that_is_being_eased_in_wins() {
     // The host drags for 400 ms ...
     let mut t = 6_000;
     while t <= 6_400 {
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
+        at(&mut p, t);
         if t % 16 == 0 {
             write_x(&hs, &id, SPEED_PER_MS * (t - 6_000) as f64);
         }
         if t % 8 == 0 {
-            tick_new(&mut p.host, &hs, &[id.clone()]);
-            tick_new(&mut p.guest, &gs, &[]);
+            p.host.pump();
+            p.guest.pump();
         }
         t += 2;
     }
-    assert_eq!(p.guest.gliding(), 1, "the guest is still showing the last stretch");
+    assert_eq!(p.guest.moving(), 1, "the guest is still showing the last stretch");
     // ... and the guest, who is still looking at it move, sets it somewhere else.
-    p.guest.set_clock(Some(t));
-    p.host.set_clock(Some(t));
+    at(&mut p, t);
     let i = id.clone();
     p.guest_edit(&[&id], |w| {
         objects::set_transform(w, &i, Some([-5.0, 0.0, 0.0]), None, None);
     });
     // The eased-in samples that are still buffered never overwrite it.
     for k in 0..80 {
-        let t = 6_400 + k * 8;
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
-        tick_new(&mut p.host, &hs, &[]);
-        tick_new(&mut p.guest, &gs, &[]);
-        assert_eq!(read_x(&gs, &id), -5.0, "the local edit holds at tick {k}");
+        at(&mut p, 6_400 + k * 8);
+        p.host.pump();
+        p.guest.pump();
+        assert_eq!(read_x(&gs, &id), -5.0, "the local edit holds at step {k}");
     }
-    assert_eq!(p.guest.gliding(), 0);
+    assert_eq!(p.guest.moving(), 0);
     assert_eq!(read_x(&hs, &id), -5.0, "and the host has it");
     p.assert_same();
 }
 
 #[test]
-fn a_selection_of_fifty_objects_costs_one_op_per_chunk_and_stays_bounded() {
+fn a_selection_of_fifty_objects_streams_as_poses_and_commits_as_one_op() {
+    // Was `..._costs_one_op_per_chunk_...`, which counted streamed ops against
+    // poses; drags no longer go out as ops, so the cost is stated in what is
+    // sent now: pose frames (bounded by rate and by the datagram budget) and
+    // one structural op for the whole selection once it rests.
     let mut ids: Vec<String> = Vec::new();
     let mut p = pair(|w| {
         for n in 0..50 {
             ids.push(objects::add_object(w, object(&format!("cube {n}"), None), None));
         }
     });
-    p.guest.smooth_remote_moves(true);
     let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
     for k in 0..4 {
-        p.host.set_clock(Some(5_000 + k * 8));
-        p.guest.set_clock(Some(5_000 + k * 8));
-        tick_new(&mut p.host, &hs, &ids);
-        tick_new(&mut p.guest, &gs, &[]);
+        at(&mut p, 5_000 + k * 8);
+        p.host.pump();
+        p.guest.pump();
     }
     let started = std::time::Instant::now();
     let mut ticks = 0u32;
     for t in (6_000..7_000u64).step_by(8) {
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
+        at(&mut p, t);
         for id in &ids {
             write_x(&hs, id, SPEED_PER_MS * (t - 6_000) as f64);
         }
-        tick_new(&mut p.host, &hs, &ids);
-        tick_new(&mut p.guest, &gs, &[]);
+        p.host.pump();
+        p.guest.pump();
         ticks += 1;
     }
     let per_tick = started.elapsed().as_secs_f64() * 1000.0 / ticks as f64;
-    let stats = p.host.stream_stats();
-    eprintln!("50 objects, 125 ticks/s: {stats:?}, {per_tick:.3} ms per tick (both editors, writes included)");
-    assert!(stats.ops <= 1_000 / 16 + 8, "one op per sample: {stats:?}");
-    assert_eq!(stats.poses, stats.ops * 50, "fifty poses in each");
-    for t in (7_000..7_400u64).step_by(8) {
-        p.host.set_clock(Some(t));
-        p.guest.set_clock(Some(t));
-        tick_new(&mut p.host, &hs, &[]);
-        tick_new(&mut p.guest, &gs, &[]);
+    for t in (7_000..7_800u64).step_by(8) {
+        at(&mut p, t);
+        p.host.pump();
+        p.guest.pump();
     }
+    let stats = p.host.net_stats();
+    eprintln!("50 objects, 125 steps/s: {stats:?}, {per_tick:.3} ms per step (both editors, writes included)");
+    assert!(stats.pose_frames_out <= 1_000 / 16 + 24, "pose frames are paced, not one per step: {stats:?}");
+    assert!(stats.pose_bytes_out / stats.pose_frames_out.max(1) <= 1_180, "each frame fits the datagram budget: {stats:?}");
+    assert!(stats.detected_edits <= 2, "the selection that came to rest is one op (50 edits): {stats:?}");
     for id in &ids {
         assert_eq!(read_x(&gs, id), read_x(&hs, id));
+    }
+}
+
+// ---- sibling order, direct edits that race a digest, oversize values -------------------
+
+fn order(s: &LiveScene, parent: Option<&str>) -> Vec<String> {
+    s.with_world(|w| match parent {
+        Some(p) => objects::get_children(w, p),
+        None => objects::get_root_objects(w).into_iter().map(|o| o.id).collect(),
+    })
+}
+
+fn folder_of_three(w: &mut pulsar_scenedb::World, ids: &mut Vec<String>) -> String {
+    let p = objects::add_object(w, object("folder", None), None);
+    for n in ["a", "b", "c"] {
+        ids.push(objects::add_object(w, object(n, Some(&p)), Some(p.clone())));
+    }
+    p
+}
+
+#[test]
+fn a_recorded_swap_of_siblings_reaches_the_other_editor_and_my_undo_restores_it() {
+    let (mut kids, mut folder) = (Vec::new(), String::new());
+    let mut p = pair(|w| folder = folder_of_three(w, &mut kids));
+    let want = order(&p.host_scene, Some(&folder));
+    assert_eq!(order(&p.guest_scene, Some(&folder)), want, "the guest joined with the host's order");
+    let (a, b) = (kids[0].clone(), kids[1].clone());
+    let (x, y) = (a.clone(), b.clone());
+    p.guest_edit(&[&a, &b], |w| {
+        assert!(objects::reorder_object_siblings(w, &x, &y));
+    });
+    p.settle();
+    let swapped = vec![kids[1].clone(), kids[0].clone(), kids[2].clone()];
+    assert_eq!(order(&p.guest_scene, Some(&folder)), swapped);
+    assert_eq!(order(&p.host_scene, Some(&folder)), swapped, "the host got the guest's order");
+    assert!(p.guest.can_undo(), "a recorded swap is an undo step");
+    assert_eq!(p.guest.undo(), Ok(true));
+    p.settle();
+    assert_eq!(order(&p.host_scene, Some(&folder)), want, "undo put it back on the host");
+    assert_eq!(order(&p.guest_scene, Some(&folder)), want);
+    p.assert_same();
+}
+
+#[test]
+fn a_swap_nobody_recorded_is_found_and_shared_from_either_side() {
+    let (mut kids, mut folder) = (Vec::new(), String::new());
+    let mut p = pair(|w| folder = folder_of_three(w, &mut kids));
+    let k = kids[2].clone();
+    p.guest_scene.with_world_mut(|w| objects::move_object_up(w, &k));
+    run_for(&mut p, 500);
+    let want = vec![kids[0].clone(), kids[2].clone(), kids[1].clone()];
+    assert_eq!(order(&p.guest_scene, Some(&folder)), want);
+    assert_eq!(order(&p.host_scene, Some(&folder)), want, "the guest's direct move reached the host");
+    let k = kids[0].clone();
+    p.host_scene.with_world_mut(|w| objects::move_object_down(w, &k));
+    run_for(&mut p, 500);
+    let want = vec![kids[2].clone(), kids[0].clone(), kids[1].clone()];
+    assert_eq!(order(&p.guest_scene, Some(&folder)), want, "the host's direct move reached the guest");
+    assert_eq!(order(&p.host_scene, Some(&folder)), want);
+    p.assert_same();
+}
+
+#[test]
+fn a_guests_direct_edit_is_not_overwritten_by_a_digest_that_arrives_first() {
+    let mut id = String::new();
+    let mut p = pair(|w| id = objects::add_object(w, object("cube", None), None));
+    let i = id.clone();
+    // The guest writes its world with nobody recording; at once the host sends its digest,
+    // which does not have that edit yet.
+    p.guest_scene.with_world_mut(|w| {
+        objects::set_name(w, &i, "typed".into());
+    });
+    p.host.force_digest();
+    for _ in 0..6 {
+        p.host.pump();
+        p.guest.pump();
+    }
+    assert_eq!(node(&p.guest_scene, &id)["name"], json!("typed"), "the digest did not resync the edit away");
+    run_for(&mut p, 500);
+    assert_eq!(node(&p.host_scene, &id)["name"], json!("typed"), "and it reached the host");
+    p.assert_same();
+}
+
+#[test]
+fn a_value_too_large_for_the_wire_is_reported_not_silently_lost() {
+    let mut id = String::new();
+    let mut p = pair(|w| id = objects::add_object(w, object("cube", None), None));
+    let i = id.clone();
+    let mut told = false;
+    p.guest_scene.with_world_mut(|w| {
+        let mut o = objects::get_object(w, &i).unwrap();
+        o.props.insert("blob".into(), json!("x".repeat(400 * 1024)));
+        assert!(objects::update_object(w, o));
+    });
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(600);
+    while std::time::Instant::now() < end {
+        p.host.pump();
+        told |= p.guest.pump().error.is_some_and(|e| e.contains("too large"));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(told, "the guest is told the edit was too large to share");
+    assert!(node(&p.host_scene, &id)["props"].get("blob").is_none(), "the host never got it");
+}
+
+#[test]
+fn a_component_data_change_on_a_long_array_travels_as_its_elements() {
+    // The cache turns the second change of an instance's data into the elements that differ.
+    let mut cache = crate::core::collab::watch::DataCache::default();
+    let long: Vec<i32> = (0..5000).collect();
+    let mut changed = long.clone();
+    changed[10] = -1;
+    let tags = crate::core::collab::tags();
+    let mut first = Vec::new();
+    engine_collaboration::diff::data_edits("o", "components/c/data", cache.get("o", "c"), &json!({"h": long}), &tags, &mut first);
+    assert_eq!(first.len(), 1, "no baseline: one edit per top-level key");
+    cache.put("o", "c", json!({"h": long}));
+    let mut second = Vec::new();
+    engine_collaboration::diff::data_edits("o", "components/c/data", cache.get("o", "c"), &json!({"h": changed}), &tags, &mut second);
+    assert_eq!(second.len(), 1);
+    assert!(matches!(&second[0], engine_collaboration::Edit::Set { path, value, .. } if path == "components/c/data/h/10" && value == "-1"), "{second:?}");
+    cache.forget_object("o");
+    assert!(cache.get("o", "c").is_none(), "a remote write drops the baseline");
+}
+
+// ---- LiveScene::read cost (item 19): numbers, printed ------------------------------------
+
+#[test]
+fn live_scene_read_and_write_cost_under_a_25_hz_drag() {
+    use engine_collaboration::SceneBackend;
+    let mut rows = Vec::new();
+    for comps in [1usize, 16, 64, 256] {
+        let mut id = String::new();
+        let scene = live();
+        scene.with_world_mut(|w| {
+            // A scene around the object, as a level has.
+            for n in 0..2_000 {
+                objects::add_object(w, object(&format!("filler {n}"), None), None);
+            }
+            id = objects::add_object(w, object("target", None), None);
+            for _ in 0..comps {
+                components::add_component(w, &id, "LightComponent".into(), serde_json::to_value(LightComponent::default()).unwrap());
+            }
+        });
+        let mut s = scene.clone();
+        let node = s.read(&id).unwrap();
+        let n = 200;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            std::hint::black_box(s.read(&id));
+        }
+        let read_us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            s.write(&id, &node).unwrap();
+        }
+        let write_us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+        // What one drag tick costs an editor that applies it: a read, then a write.
+        rows.push((comps, read_us, write_us));
+    }
+    for (c, r, w) in &rows {
+        eprintln!("LIVESCENE components {c:>4}: read {r:>9.1} us, write(unchanged) {w:>9.1} us, drag tick (read+write) at 25 Hz = {:.3} % of a core", (r + w) * 25.0 / 1e6 * 100.0);
     }
 }

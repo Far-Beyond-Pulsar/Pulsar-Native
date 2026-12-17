@@ -21,7 +21,9 @@ fn module() -> naga::Module {
 #[test]
 fn the_editor_markers_program_validates() {
     let module = module();
-    for entry in ["vs_model", "fs_model", "vs_tag", "fs_tag"] {
+    for entry in [
+        "vs_head", "fs_head", "vs_plane", "fs_plane", "vs_laser", "fs_laser", "vs_tag", "fs_tag",
+    ] {
         assert!(
             module.entry_points.iter().any(|point| point.name == entry),
             "the program has no entry point {entry}"

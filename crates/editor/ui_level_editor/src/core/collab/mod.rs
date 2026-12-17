@@ -1,62 +1,66 @@
 //! Shared editing of the level: one session over the live scene.
 //!
 //! The scene is one replicated document (`engine_collaboration`); this module
-//! is the editor's side of it, sans-IO like the protocol: the editor
-//! hands it the clock and the connection, and it says what changed.
+//! is the editor's side of it. The session runs on its own **net thread**
+//! ([`core::NetCore`], registered with the editor's thread registry): it owns
+//! the connection, the authority or replica, the lossy pose stream, and it
+//! reads and writes the one scene world through short locks and the scene's
+//! change journals. The frame loop never waits for it.
 //!
-//! * **Local edits** already happened: `execute_command`, a gizmo drag or a
-//!   plugin edit changed the world. [`LevelCollab::capture`] reads the
-//!   objects that may change before, again after, and [`LevelCollab::record`]
-//!   turns the difference into one op for the authority. Nothing is wrapped
-//!   per command or per component kind: whatever the command did to those
-//!   objects is what replicates.
-//! * **Remote edits** are applied by the session straight into the world
-//!   (through [`LiveScene`]); [`Pump::remote_changed`] tells the editor to
-//!   bump its revision so the panels follow.
-//! * **Undo** while a session is open is the participant's own: it takes
-//!   back that participant's last edit and leaves other people's edits to the
-//!   same object alone.
-//! * **Ids** minted while a session is open carry the participant's
-//!   namespace, so two editors never create the same id.
+//! [`LevelCollab`] is what the editor holds: a handle. Its methods queue a
+//! command (bounded), write a latest-value cell, or read an immutable
+//! snapshot the net thread published. None of them does I/O or takes the
+//! scene lock for more than a read.
+//!
+//! * **Local edits** already happened: `execute_command` or a plugin edit
+//!   changed the world. [`LevelCollab::capture`] reads the objects that may
+//!   change before, again after, and [`LevelCollab::record`] queues the pair;
+//!   the net thread turns the difference into one op. Edits nobody recorded
+//!   (a property field, a gizmo drag) are found by the net thread from the
+//!   scene's change journals: a moving object streams as lossy pose samples
+//!   and is committed as an exact op once it rests.
+//! * **Remote edits** are applied by the net thread straight into the world;
+//!   [`Pump::remote_changed`] tells the editor to bump its revision.
+//! * **Undo** while a session is open is the participant's own.
+//! * **Ids** minted while a session is open carry the participant's namespace.
+//!
+//! Tests (and any caller that wants determinism) use the manual mode: a
+//! session that is not [`LevelCollab::spawn`]ed is stepped by
+//! [`LevelCollab::pump`] on a clock set with [`LevelCollab::set_clock`].
 
 pub mod carets;
 mod control;
-mod glide;
+pub mod core;
 pub mod relay;
+pub mod shared;
 mod tcp;
+pub mod watch;
 
 pub use control::{host, host_over_relay, join, join_over_relay, leave, status, Status};
+pub use shared::NetStats;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Instant;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
-use collab::host::{ConnId, Out};
-use collab::{
-    DocumentAdapter, ObjectId, Client, ClientEvent, DocEvent, DocumentId, Host, HostConfig, Lane, Limits, LocalError, Presence, Reject, Role,
-};
-use engine_collaboration::{SceneAdapter, SceneOp, Tags};
-use engine_backend::scene::{SceneWorldExt as _, Transform};
-use parking_lot::Mutex;
+use collab::host::ConnId;
+use collab::{DocumentId, Lane, LocalError, ObjectId, Presence, Reject, Role};
+use engine_collaboration::Tags;
 use pulsar_scenedb::World;
 use serde_json::Value;
 
+use self::core::NetCore;
+use self::shared::{Cmd, Shared, Snapshot, CMD_BOUND, OVERFLOW_BOUND};
 use crate::scene_edit::collab::LiveScene;
 use crate::scene_edit::objects;
 
-pub use tcp::{connect as connect_tcp, listen as listen_tcp, TcpClientWire, TcpHostWire};
-
-/// The adapter the session replicates.
-pub type SceneDoc = SceneAdapter<glide::GlideScene>;
+pub use self::core::SceneDoc;
+pub use tcp::{connect as connect_tcp, connect_secure, listen as listen_tcp, listen_secure, ClientOpts, Roster, TcpClientWire, TcpHostWire};
 
 /// The document kind of a level.
 pub const KIND: &str = "level";
-
-/// The class schema fingerprints both ends must agree on: none, the scene
-/// document is JSON nodes and carries no typed classes of its own.
-fn schemas() -> Vec<(String, u64)> {
-    Vec::new()
-}
 
 /// A client's connection, as the editor provides it.
 pub trait ClientWire: Send {
@@ -96,9 +100,11 @@ impl Capture {
 pub struct Pump {
     /// The scene changed from the network: bump the revision and redraw.
     pub remote_changed: bool,
-    /// Someone else's selection changed: redraw the marks (hierarchy dots,
-    /// viewport tags), nothing in the scene moved.
+    /// Someone else's selection or caret changed.
     pub presence_changed: bool,
+    pub selections_changed: bool,
+    pub carets_changed: bool,
+    pub views_changed: bool,
     /// Edits of ours the authority refused (already rolled back).
     pub rejected: Vec<Reject>,
     /// The state drifted from the authority and was repaired.
@@ -111,92 +117,16 @@ pub struct Pump {
     /// already shows it): bump the revision, but selection sync and rescans
     /// are not needed.
     pub moves_only: bool,
-    /// Other people's moves landed or are being eased in this tick: the world
-    /// changed and the session explains it.
+    /// Other people's moves landed or are being eased in.
     pub remote_moves: bool,
 }
 
-enum Side {
-    Host {
-        host: Box<Host>,
-        wire: Box<dyn HostWire>,
-        conns: Vec<ConnId>,
-        undo: Vec<SceneOp>,
-        redo: Vec<SceneOp>,
-    },
-    Guest {
-        client: Box<Client>,
-        wire: Box<dyn ClientWire>,
-        hello_sent: bool,
-        was_connected: bool,
-    },
-}
-
-/// A shared editing session over the level in `scene`.
-pub struct LevelCollab {
-    side: Side,
-    id: DocumentId,
-    scene: LiveScene,
-    started: Instant,
-    participant: Option<u32>,
-    namespace_set: bool,
-    last_selection: Vec<String>,
-    host_presence: Presence,
-    /// The world revision last seen, and whether an op or a remote change
-    /// explains it (anything else is an edit nobody recorded).
-    seen_revision: u64,
-    seen_world: u64,
-    seen_presence: u64,
-    /// Where this participant's editor camera is and where it looks, as last shared.
-    my_view: Option<([f32; 3], [f32; 2])>,
-    view_sent: u64,
-    /// The text field this participant is typing in and the caret in it, as last shared.
-    my_caret: Option<(ObjectId, u16, u32)>,
-    /// Every object's node as the session last knew it, to find what an edit
-    /// nobody recorded changed (a property editor that writes the world
-    /// directly): see [`Self::settle`].
-    shadow: Option<Capture>,
-    shadow_stale: bool,
-    scan_due: Option<u64>,
-    scan_gap: u64,
-    explained: bool,
-    digest_due: Option<u64>,
-    error: Option<String>,
-    token: String,
-    endpoint: String,
-    /// Other people's moves, eased into the world (see [`glide`]).
-    glide: Arc<Mutex<glide::GlideState>>,
-    /// A clock set by hand (tests); the real one otherwise.
-    clock: Option<u64>,
-    /// What a streamed drag last sent for each selected object: its transform
-    /// and its whole node, so the next sample is a diff of two known nodes
-    /// and nothing is read whole per tick.
-    sent: HashMap<String, (Transform, Value)>,
-    stream_next: u64,
-    notice_owed: bool,
-    notice_sent: u64,
-    was_gliding: bool,
-    stats: StreamStats,
-}
-
-/// What the move stream did, for tests and the status line.
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StreamStats {
-    /// Streamed ops sent.
-    pub ops: u64,
-    /// Object poses those ops carried.
-    pub poses: u64,
-    /// Samples skipped because the link was behind.
-    pub held_back: u64,
-    /// Whole-scene scans for unrecorded edits that ran (a drag needs none).
-    pub scans: u64,
-}
+/// Shortest gap between two "the scene changed" notices while objects move.
+const NOTICE_GAP: Duration = Duration::from_millis(100);
 
 /// The level's tags: the defaults, except that a transform is sent at once.
-/// The default merges a transform edit for 40 ms before sending it, which suits
-/// a caller that writes every frame; the move stream paces itself (one pose
-/// per 16 ms), so the merge would only add that much latency.
-fn tags() -> Tags {
+/// The pose stream paces a drag itself; a merge window would only add latency.
+pub(crate) fn tags() -> Tags {
     Tags::default().rule("transform", collab::Policy::SHARED.rate(collab::Rate::Coalesce(0)))
 }
 
@@ -222,270 +152,237 @@ impl collab::host::Authenticator for TokenAuth {
     }
 }
 
+/// The process-wide wake for the UI's drain loop: the net thread sends into
+/// it (never blocking: one slot, a full slot already means "wake up").
+pub fn wake_channel() -> &'static (smol::channel::Sender<()>, smol::channel::Receiver<()>) {
+    static CH: OnceLock<(smol::channel::Sender<()>, smol::channel::Receiver<()>)> = OnceLock::new();
+    CH.get_or_init(|| smol::channel::bounded(1))
+}
+
+/// A shared editing session over the level in `scene`.
+pub struct LevelCollab {
+    shared: Arc<Shared>,
+    cmd_tx: SyncSender<Cmd>,
+    /// Commands the channel could not take yet (bounded by [`OVERFLOW_BOUND`]).
+    overflow: VecDeque<Cmd>,
+    /// The session itself while it is stepped by hand (tests); `None` once
+    /// [`Self::spawn`]ed.
+    core: Option<Box<NetCore>>,
+    thread: Option<editor_task_queue::ServiceHandle<()>>,
+    scene: LiveScene,
+    host: bool,
+    last_selection: Vec<String>,
+    token: String,
+    endpoint: String,
+    clock: Option<u64>,
+    moves_owed: bool,
+    notice_sent: Option<Instant>,
+    closed: bool,
+}
+
 impl LevelCollab {
+    fn assemble(shared: Arc<Shared>, cmd_tx: SyncSender<Cmd>, core: NetCore, scene: LiveScene, host: bool) -> Self {
+        LevelCollab {
+            shared,
+            cmd_tx,
+            overflow: VecDeque::new(),
+            core: Some(Box::new(core)),
+            thread: None,
+            scene,
+            host,
+            last_selection: Vec::new(),
+            token: String::new(),
+            endpoint: String::new(),
+            clock: None,
+            moves_owed: false,
+            notice_sent: None,
+            closed: false,
+        }
+    }
+
     /// Host a session over `scene`: this editor is the authority, and
     /// whoever presents `token` joins as an editor.
     pub fn host(scene: LiveScene, level: &str, token: &str, wire: Box<dyn HostWire>) -> Self {
-        let id = doc_id(level);
-        let mut cfg = HostConfig::new(schemas());
-        // A digest hashes the whole scene: one per few seconds of a 60 Hz drag, not one a second.
-        cfg.digest_every = 256;
-        let mut host = Host::new(cfg, Box::new(TokenAuth { token: token.as_bytes().to_vec(), role: Role::Editor }));
-        let glide = Arc::new(Mutex::new(glide::GlideState::default()));
-        let doc = SceneAdapter::new(glide::GlideScene::new(scene.clone(), Arc::clone(&glide)), tags());
-        host.add_doc(id.clone(), doc).expect("a fresh host takes its document");
-        Self::with_side(Side::Host { host: Box::new(host), wire, conns: Vec::new(), undo: Vec::new(), redo: Vec::new() }, id, scene, Some(0), glide)
-    }
-
-    fn with_side(side: Side, id: DocumentId, scene: LiveScene, participant: Option<u32>, glide: Arc<Mutex<glide::GlideState>>) -> Self {
-        LevelCollab {
-            side,
-            id,
-            scene,
-            started: Instant::now(),
-            participant,
-            namespace_set: false,
-            last_selection: Vec::new(),
-            host_presence: Presence::default(),
-            seen_revision: 0,
-            seen_world: 0,
-            seen_presence: 0,
-            my_view: None,
-            view_sent: 0,
-            my_caret: None,
-            shadow: None,
-            shadow_stale: false,
-            scan_due: None,
-            scan_gap: 0,
-            explained: false,
-            digest_due: None,
-            error: None,
-            token: String::new(),
-            endpoint: String::new(),
-            glide,
-            clock: None,
-            sent: HashMap::new(),
-            stream_next: 0,
-            notice_owed: false,
-            notice_sent: 0,
-            was_gliding: false,
-            stats: StreamStats::default(),
-        }
+        let shared = Shared::new();
+        let (tx, rx) = sync_channel(CMD_BOUND);
+        let core = NetCore::host(Arc::clone(&shared), rx, scene.clone(), level, token, wire);
+        Self::assemble(shared, tx, core, scene, true)
     }
 
     /// Join a session; `scene` is replaced by the authority's scene once
     /// joined, so open an empty level first.
     pub fn join(scene: LiveScene, level: &str, name: &str, token: &str, wire: Box<dyn ClientWire>) -> Self {
-        let id = doc_id(level);
-        let mut client = Client::new(name, schemas(), Limits::default()).with_auth(token.as_bytes().to_vec());
-        let glide = Arc::new(Mutex::new(glide::GlideState::default()));
-        client.add_doc(id.clone(), SceneAdapter::new(glide::GlideScene::new(scene.clone(), Arc::clone(&glide)), tags()));
-        Self::with_side(Side::Guest { client: Box::new(client), wire, hello_sent: false, was_connected: false }, id, scene, None, glide)
+        let shared = Shared::new();
+        let (tx, rx) = sync_channel(CMD_BOUND);
+        let core = NetCore::guest(Arc::clone(&shared), rx, scene.clone(), level, name, token, wire);
+        Self::assemble(shared, tx, core, scene, false)
     }
 
-    fn now(&self) -> u64 {
-        self.clock.unwrap_or_else(|| self.started.elapsed().as_millis() as u64)
+    /// Run the session on its own thread from now on. The thread is a
+    /// registered service (`collab` category) with a heartbeat.
+    pub fn spawn(&mut self) -> std::io::Result<()> {
+        let Some(mut core) = self.core.take() else { return Ok(()) };
+        core.set_clock(None);
+        let handle = editor_task_queue::spawn_service(
+            editor_task_queue::ServiceDescription::new("Shared editing net loop", "collab", "Collab net", editor_task_queue::ThreadRole::Io)
+                .owner("level editor")
+                .heartbeat(Duration::from_secs(3)),
+            move |ctx| run(*core, ctx),
+        )?;
+        self.thread = Some(handle);
+        Ok(())
+    }
+
+    /// Wake `f` (from the net thread) when something is waiting for [`Self::pump`].
+    pub fn set_wake(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        self.shared.set_wake(Some(f));
     }
 
     /// Run on a clock the caller sets (milliseconds), not the real one: a test
-    /// that steps time itself. `None` goes back to the real clock.
+    /// that steps time itself (manual mode only). `None` goes back to the real clock.
     pub fn set_clock(&mut self, ms: Option<u64>) {
         self.clock = ms;
-    }
-
-    /// Show other people's moves eased in instead of as they land (see
-    /// [`glide`]). Off by default so a bare session writes the world exactly.
-    pub fn smooth_remote_moves(&mut self, on: bool) {
-        let mut g = self.glide.lock();
-        g.enabled = on;
-        if !on {
-            g.take_remote();
+        if let Some(core) = &mut self.core {
+            core.set_clock(ms);
         }
     }
 
-    /// Objects being eased in right now.
-    pub fn gliding(&self) -> usize {
-        self.glide.lock().active()
+    /// Counters of the net loop.
+    pub fn net_stats(&self) -> NetStats {
+        self.shared.counters.read()
     }
 
-    /// What the move stream has sent so far.
-    pub fn stream_stats(&self) -> StreamStats {
-        self.stats
+    /// Have the host broadcast its digest at the next step (tests).
+    #[cfg(test)]
+    pub fn force_digest(&mut self) {
+        if let Some(c) = &mut self.core {
+            c.force_digest();
+        }
+    }
+
+    /// Objects being streamed out or eased in now (manual mode).
+    pub fn moving(&self) -> usize {
+        self.core.as_ref().map_or(0, |c| c.moving())
+    }
+
+    fn snap(&self) -> Arc<Snapshot> {
+        Arc::clone(&self.shared.snap.lock())
+    }
+
+    fn send(&mut self, cmd: Cmd) {
+        // In manual mode the command runs now, on the caller's clock.
+        self.shared.counters.queue_depth.fetch_add(1, Relaxed);
+        while let Some(c) = self.overflow.pop_front() {
+            match self.cmd_tx.try_send(c) {
+                Ok(()) => {}
+                Err(TrySendError::Full(c)) => {
+                    self.overflow.push_front(c);
+                    break;
+                }
+                Err(TrySendError::Disconnected(_)) => break,
+            }
+        }
+        if !self.overflow.is_empty() {
+            self.shared.counters.cmd_overflow.fetch_add(1, Relaxed);
+            if self.overflow.len() >= OVERFLOW_BOUND {
+                self.overflow.pop_front();
+            }
+            self.overflow.push_back(cmd);
+        } else if let Err(e) = self.cmd_tx.try_send(cmd) {
+            match e {
+                TrySendError::Full(c) => {
+                    self.shared.counters.cmd_overflow.fetch_add(1, Relaxed);
+                    self.overflow.push_back(c);
+                }
+                TrySendError::Disconnected(_) => {}
+            }
+        }
+        self.shared.poke();
     }
 
     pub fn is_host(&self) -> bool {
-        matches!(self.side, Side::Host { .. })
+        self.host
     }
 
     /// Our participant id once known (the host is 0).
     pub fn participant(&self) -> Option<u32> {
-        self.participant
+        self.snap().participant
     }
 
     /// Joined and caught up, or hosting.
     pub fn is_live(&self) -> bool {
-        match &self.side {
-            Side::Host { .. } => true,
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.is_live()),
-        }
+        self.snap().live
     }
 
     // ---- local edits ------------------------------------------------------
 
     /// The nodes of `ids` and everything under them, now.
     pub fn capture(&self, world: &World, ids: &[String]) -> Capture {
+        profiling::profile_scope!("collab::ui::capture");
         capture_ids(world, ids)
     }
 
     /// Tell the session what a command did: the difference between `before`
-    /// and `after` (see [`Self::capture`]). A refused edit is rolled back
-    /// here, in the world, and returned.
+    /// and `after` (see [`Self::capture`]). Queued for the net thread; a
+    /// refused edit comes back as [`Pump::rejected`] and is rolled back there.
+    /// (In manual mode the edit is taken at once and its refusal returned.)
     pub fn record(&mut self, before: &Capture, after: &Capture) -> Result<(), LocalError> {
-        for id in before.0.keys().chain(after.0.keys()) {
-            self.sent.remove(id);
-        }
-        let result = self.record_inner(before, after);
-        if result.is_ok() {
-            if let Some(shadow) = &mut self.shadow {
-                for id in before.0.keys() {
-                    if !after.0.contains_key(id) {
-                        shadow.0.remove(id);
-                    }
-                }
-                for (id, node) in &after.0 {
-                    shadow.0.insert(id.clone(), node.clone());
-                }
-            }
-        }
-        result
+        self.record_as(before, after, true)
     }
 
-    fn record_inner(&mut self, before: &Capture, after: &Capture) -> Result<(), LocalError> {
-        self.record_with(before, after, true)
-    }
-
-    /// [`Self::record`] for a change that is shared but not a step of its own
-    /// (see [`Self::settle`]): it adds nothing to this participant's undo.
-    fn record_streaming(&mut self, before: &Capture, after: &Capture) -> Result<(), LocalError> {
-        let result = self.record_with(before, after, false);
-        if result.is_ok() {
-            if let Some(shadow) = &mut self.shadow {
-                for id in before.0.keys() {
-                    if !after.0.contains_key(id) {
-                        shadow.0.remove(id);
-                    }
-                }
-                for (id, node) in &after.0 {
-                    shadow.0.insert(id.clone(), node.clone());
-                }
-            }
+    fn record_as(&mut self, before: &Capture, after: &Capture, undoable: bool) -> Result<(), LocalError> {
+        if let Some(core) = &mut self.core {
+            return core.record_now(before, after, undoable);
         }
-        result
+        self.send(Cmd::Record { before: before.clone(), after: after.clone(), undoable });
+        Ok(())
     }
 
-    fn record_with(&mut self, before: &Capture, after: &Capture, undoable: bool) -> Result<(), LocalError> {
-        self.explained = true;
-        let now = self.now();
-        let id = self.id.clone();
-        match &mut self.side {
-            Side::Host { host, wire, conns, undo, redo } => {
-                let Some(doc) = host.doc::<SceneDoc>(&id) else { return Ok(()) };
-                let Some((op, u)) = doc.local_change(&before.0, &after.0) else { return Ok(()) };
-                let inverse = doc.inverse(&op, &u);
-                match host.submit_local_applied::<SceneDoc>(&id, op, now) {
-                    Ok((outs, _)) => {
-                        send_all(wire.as_mut(), conns, outs);
-                        if undoable {
-                            redo.clear();
-                            if let Some(i) = inverse {
-                                undo.push(i);
-                                if undo.len() > 256 {
-                                    undo.remove(0);
-                                }
-                            }
-                        }
-                        Ok(())
-                    }
-                    Err(r) => Err(r.into()),
-                }
-            }
-            Side::Guest { client, .. } => {
-                let Some(replica) = client.doc_mut::<SceneDoc>(&id) else { return Ok(()) };
-                let Some((op, u)) = replica.doc().local_change(&before.0, &after.0) else { return Ok(()) };
-                if undoable {
-                    replica.local_applied(op, u, now).map(drop)
-                } else {
-                    replica.local_applied_streaming(op, u, now).map(drop)
-                }
-            }
-        }
-    }
-
-    /// Take back this participant's last edit. `true` when the scene changed.
+    /// Take back this participant's last edit. `Ok(true)` when something can be
+    /// (threaded: when there was something to take back at the time of the call).
     pub fn undo(&mut self) -> Result<bool, LocalError> {
-        self.step(true)
+        self.step_history(true)
     }
 
     pub fn redo(&mut self) -> Result<bool, LocalError> {
-        self.step(false)
+        self.step_history(false)
     }
 
-    fn step(&mut self, undo: bool) -> Result<bool, LocalError> {
-        self.explained = true;
-        self.shadow_stale = true;
-        self.sent.clear();
-        let now = self.now();
-        let id = self.id.clone();
-        match &mut self.side {
-            Side::Host { host, wire, conns, undo: us, redo: rs } => {
-                let (from, to) = if undo { (us, rs) } else { (rs, us) };
-                let Some(op) = from.pop() else { return Ok(false) };
-                let ids = op.object_ids();
-                let before = self.scene.with_world(|w| capture_ids(w, &ids));
-                match host.submit_local::<SceneDoc>(&id, op, now) {
-                    Ok((outs, _)) => {
-                        send_all(wire.as_mut(), conns, outs);
-                        let after = self.scene.with_world(|w| capture_ids(w, &ids));
-                        // What takes this step back: the change from after to before.
-                        if let Some(back) = host.doc::<SceneDoc>(&id).and_then(|d| d.local_change(&after.0, &before.0)) {
-                            to.push(back.0);
-                        }
-                        Ok(true)
-                    }
-                    Err(r) => Err(r.into()),
-                }
-            }
-            Side::Guest { client, .. } => {
-                let Some(r) = client.doc_mut::<SceneDoc>(&id) else { return Ok(false) };
-                if undo {
-                    r.undo(now)
-                } else {
-                    r.redo(now)
-                }
-            }
+    fn step_history(&mut self, undo: bool) -> Result<bool, LocalError> {
+        if let Some(core) = &mut self.core {
+            return core.undo_now(undo);
         }
+        let can = if undo { self.can_undo() } else { self.can_redo() };
+        if can {
+            self.send(if undo { Cmd::Undo } else { Cmd::Redo });
+        }
+        Ok(can)
     }
 
     pub fn can_undo(&self) -> bool {
-        match &self.side {
-            Side::Host { undo, .. } => !undo.is_empty(),
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.can_undo()),
-        }
+        self.snap().can_undo
     }
 
     pub fn can_redo(&self) -> bool {
-        match &self.side {
-            Side::Host { redo, .. } => !redo.is_empty(),
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.can_redo()),
-        }
+        self.snap().can_redo
     }
 
     // ---- presence ---------------------------------------------------------
 
+    fn local_change(&self, f: impl FnOnce(&mut shared::LocalPresence) -> bool) {
+        {
+            let mut l = self.shared.local.lock();
+            if !f(&mut l) {
+                return;
+            }
+            l.generation += 1;
+        }
+        self.shared.poke();
+    }
+
     /// [`Self::set_selection`] when `ids` differs from what was last shared.
     pub fn sync_selection(&mut self, ids: &[String]) {
         if self.last_selection != ids {
-            self.last_selection = ids.to_vec();
             self.set_selection(ids);
         }
     }
@@ -493,48 +390,44 @@ impl LevelCollab {
     /// Share which objects this participant has selected.
     pub fn set_selection(&mut self, ids: &[String]) {
         self.last_selection = ids.to_vec();
-        self.share_presence();
+        self.local_change(|l| {
+            l.selection = ids.to_vec();
+            true
+        });
     }
 
     /// Share where this participant's editor camera is (world position, yaw
-    /// and pitch). Call as often as you like: it is sent at most 10 times a
-    /// second and only when it moved.
+    /// and pitch). Cheap: a cell write; the net thread paces what is sent.
     pub fn set_view(&mut self, position: [f64; 3], yaw: f32, pitch: f32) {
         let view = ([position[0] as f32, position[1] as f32, position[2] as f32], [yaw, pitch]);
-        if self.my_view == Some(view) {
-            return;
-        }
-        let now = self.now();
-        if self.view_sent > 0 && now < self.view_sent + 100 {
-            return;
-        }
-        self.view_sent = now.max(1);
-        self.my_view = Some(view);
-        self.share_presence();
+        self.local_change(|l| {
+            if l.view == Some(view) {
+                return false;
+            }
+            l.view = Some(view);
+            true
+        });
     }
 
     /// Share the caret in a text field (`None` when no text field of this
     /// participant has focus): the object, the field's name and the byte offset.
     pub fn set_caret(&mut self, caret: Option<(&str, &str, usize)>) {
-        let caret = caret.map(|(object, field, at)| (engine_collaboration::selection_key(object), field_id(field), at as u32));
-        if caret == self.my_caret {
-            return;
-        }
-        self.my_caret = caret;
-        self.share_presence();
+        let caret = caret.map(|(o, f, at)| (o.to_string(), f.to_string(), at));
+        self.local_change(|l| {
+            if l.caret == caret {
+                return false;
+            }
+            l.caret = caret;
+            true
+        });
     }
 
     /// The others' carets in `field` of `object`: `(color, byte offset)`.
     pub fn carets_in(&self, object: &str, field: &str) -> Vec<(u32, usize)> {
         let (obj, field) = (engine_collaboration::selection_key(object), field_id(field));
-        let all: Vec<(u32, Presence)> = match &self.side {
-            Side::Guest { client, .. } => client
-                .doc::<SceneDoc>(&self.id)
-                .map(|r| r.presences().map(|(p, pr)| (p, pr.clone())).collect())
-                .unwrap_or_default(),
-            Side::Host { host, .. } => host.presences(&self.id).into_iter().map(|(p, pr)| (p, pr.clone())).collect(),
-        };
-        all.into_iter()
+        self.snap()
+            .presences
+            .iter()
             .filter_map(|(_, pr)| match (pr.focus, pr.caret) {
                 (Some(f), Some((_, at))) if f.obj == obj && f.field == field => Some((pr.color, at as usize)),
                 _ => None,
@@ -542,51 +435,15 @@ impl LevelCollab {
             .collect()
     }
 
-    fn share_presence(&mut self) {
-        let color = color_of(self.participant.unwrap_or(0));
-        let presence = Presence {
-            color,
-            pointer: self.my_view.map(|v| v.0),
-            look: self.my_view.map(|v| v.1),
-            focus: self.my_caret.map(|(obj, field, _)| collab::ids::FieldKey { obj, field }),
-            caret: self.my_caret.map(|(_, _, at)| (at, at)),
-            selection: self.last_selection.iter().map(|i| engine_collaboration::selection_key(i)).collect(),
-            active: true,
-            ..Default::default()
-        };
-        match &mut self.side {
-            Side::Guest { client, .. } => {
-                if let Some(r) = client.doc_mut::<SceneDoc>(&self.id) {
-                    r.set_presence(presence);
-                }
-            }
-            Side::Host { host, wire, conns, .. } => {
-                let outs = host.set_local_presence(&self.id, &presence);
-                send_all(wire.as_mut(), conns, outs);
-                self.host_presence = presence;
-            }
-        }
-    }
-
     /// Everyone else's selection: `(participant, color, selected objects)`, the
     /// objects as [`engine_collaboration::selection_key`] of their id.
     pub fn selections(&self) -> Vec<(u32, u32, Vec<ObjectId>)> {
-        match &self.side {
-            Side::Guest { client, .. } => client
-                .doc::<SceneDoc>(&self.id)
-                .map(|r| r.presences().map(|(p, pr)| (p, pr.color, pr.selection.clone())).collect())
-                .unwrap_or_default(),
-            Side::Host { host, .. } => host.presences(&self.id).into_iter().map(|(p, pr)| (p, pr.color, pr.selection.clone())).collect(),
-        }
+        self.snap().presences.iter().map(|(p, pr)| (*p, pr.color, pr.selection.clone())).collect()
     }
 
     /// Where the others' editor cameras are: `(participant, color, position, [yaw, pitch])`.
     pub fn views(&self) -> Vec<(u32, u32, [f32; 3], [f32; 2])> {
-        let pick = |p: u32, pr: &Presence| Some((p, pr.color, pr.pointer?, pr.look?));
-        match &self.side {
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).map(|r| r.presences().filter_map(|(p, pr)| pick(p, pr)).collect()).unwrap_or_default(),
-            Side::Host { host, .. } => host.presences(&self.id).into_iter().filter_map(|(p, pr)| pick(p, pr)).collect(),
-        }
+        self.snap().presences.iter().filter_map(|(p, pr): &(u32, Presence)| Some((*p, pr.color, pr.pointer?, pr.look?))).collect()
     }
 
     /// Who else has `id` selected: `(participant, color)`.
@@ -597,209 +454,89 @@ impl LevelCollab {
 
     /// `(participant, name, connected)` for everyone the host knows.
     pub fn participants(&self) -> Vec<(u32, String, bool)> {
-        match &self.side {
-            Side::Host { host, .. } => host.participants().into_iter().map(|(p, n, _, up)| (p, n, up)).collect(),
-            Side::Guest { .. } => Vec::new(),
+        let s = self.snap();
+        if !s.host {
+            return Vec::new();
         }
+        s.people.iter().filter(|(p, ..)| *p != 0).map(|(p, n, up, _)| (*p, n.clone(), *up)).collect()
     }
 
     /// Everyone in the session, us included: `(participant, name, connected, color)`.
-    /// A guest only knows the others by number.
     pub fn people(&self) -> Vec<(u32, String, bool, u32)> {
-        let mut out = Vec::new();
-        match &self.side {
-            Side::Host { host, .. } => {
-                out.push((0, "Host (you)".to_string(), true, color_of(0)));
-                for (p, n, _, up) in host.participants() {
-                    out.push((p, n, up, color_of(p)));
-                }
-            }
-            Side::Guest { .. } => {
-                if let Some(me) = self.participant {
-                    out.push((me, "You".to_string(), self.is_connected(), color_of(me)));
-                }
-                for (p, color, _) in self.selections() {
-                    let name = if p == 0 { "Host".to_string() } else { format!("Editor {p}") };
-                    out.push((p, name, true, color));
-                }
-            }
-        }
-        out
+        self.snap().people.clone()
     }
 
     pub fn is_connected(&self) -> bool {
-        match &self.side {
-            Side::Host { .. } => true,
-            Side::Guest { client, .. } => client.is_connected(),
-        }
+        self.snap().connected
     }
 
     /// The last refusal or protocol error, if the session is stuck on one.
-    pub fn last_error(&self) -> Option<&str> {
-        self.error.as_deref()
+    pub fn last_error(&self) -> Option<String> {
+        self.snap().error.clone()
     }
 
     // ---- the network ------------------------------------------------------
 
-    /// Move bytes and time. Call once per editor tick.
+    /// What the net thread has for the editor, without waiting. In manual mode
+    /// this also steps the session once.
     pub fn pump(&mut self) -> Pump {
-        let now = self.now();
+        profiling::profile_scope!("collab::ui::drain");
+        let manual = self.core.is_some();
+        if let Some(core) = &mut self.core {
+            core.step();
+        }
+        self.shared.rearm();
+        let o = std::mem::take(&mut *self.shared.out.lock());
         let mut out = Pump::default();
-        let mut forced = false;
-        self.glide.lock().now = now;
-        if let Some(due) = self.digest_due {
-            if now >= due {
-                self.digest_due = None;
-                if let Side::Host { host, wire, conns, .. } = &mut self.side {
-                    let outs = host.broadcast_digest(&self.id);
-                    send_all(wire.as_mut(), conns, outs);
-                }
+        let structural = o.structural || !o.rejected.is_empty() || o.resynced;
+        let mut moves = o.moves;
+        // The editor is told of moves at a gentler pace than the world moves.
+        if !manual && moves && !structural {
+            let due = self.notice_sent.is_none_or(|t| t.elapsed() >= NOTICE_GAP);
+            if !due {
+                self.moves_owed = true;
+                moves = false;
             }
         }
-        let id = self.id.clone();
-        match &mut self.side {
-            Side::Host { host, wire, conns, .. } => {
-                for c in wire.accept() {
-                    host.connect(c);
-                    conns.push(c);
-                }
-                let mut buf = Vec::new();
-                for c in conns.clone() {
-                    buf.clear();
-                    wire.recv(c, &mut buf);
-                    for bytes in &buf {
-                        let before = host.doc_state(&id);
-                        let outs = host.recv(c, bytes, now);
-                        send_all(wire.as_mut(), conns, outs);
-                        if host.doc_state(&id) != before {
-                            out.remote_changed = true;
-                        }
-                    }
-                }
-                for c in wire.closed() {
-                    conns.retain(|x| *x != c);
-                    let outs = host.disconnect(c, now);
-                    send_all(wire.as_mut(), conns, outs);
-                }
-                let outs = host.tick(now);
-                send_all(wire.as_mut(), conns, outs);
-            }
-            Side::Guest { client, wire, hello_sent, was_connected } => {
-                if !wire.is_open() {
-                    if *hello_sent {
-                        client.disconnect();
-                        *hello_sent = false;
-                    }
-                } else {
-                    if !*hello_sent {
-                        for (lane, bytes) in client.connect() {
-                            wire.send(lane, &bytes);
-                        }
-                        *hello_sent = true;
-                    }
-                    let mut buf = Vec::new();
-                    wire.recv(&mut buf);
-                    for bytes in &buf {
-                        client.recv(bytes, now);
-                    }
-                    client.tick(now);
-                    for (lane, bytes) in client.poll(now) {
-                        wire.send(lane, &bytes);
-                    }
-                }
-                for e in client.take_events() {
-                    match e {
-                        ClientEvent::Connected { participant, .. } => {
-                            self.participant = Some(participant);
-                            out.connected = Some(true);
-                        }
-                        ClientEvent::Disconnected => out.connected = Some(false),
-                        ClientEvent::Doc(_, d) => match d {
-                            DocEvent::Applied { .. } => out.remote_changed = true,
-                            DocEvent::Resynced { .. } | DocEvent::Live => {
-                                out.remote_changed = true;
-                                forced = true;
-                            }
-                            DocEvent::Rejected { reject, .. } => {
-                                out.rejected.push(reject);
-                                out.remote_changed = true;
-                                forced = true;
-                            }
-                            DocEvent::Superseded { .. } => {
-                                out.remote_changed = true;
-                                forced = true;
-                            }
-                            DocEvent::Desync => out.resynced = true,
-                            _ => {}
-                        },
-                        ClientEvent::Refused { reason, detail } => {
-                            tracing::warn!("shared session refused: {reason:?} ({detail})");
-                            out.error = Some(format!("refused: {reason:?} ({detail})"));
-                        }
-                        ClientEvent::ProtocolError(e) => {
-                            tracing::warn!("shared session protocol error: {e:?}");
-                            out.error = Some(format!("protocol error: {e:?}"));
-                        }
-                        ClientEvent::DocUnavailable(d) => {
-                            out.error = Some(format!("the host has no document {d:?}"));
-                        }
-                        _ => {}
-                    }
-                }
-                let now_connected = client.is_connected();
-                if *was_connected && !now_connected && out.connected.is_none() {
-                    out.connected = Some(false);
-                }
-                *was_connected = now_connected;
-            }
+        if !manual && !moves && !structural && self.moves_owed && self.notice_sent.is_none_or(|t| t.elapsed() >= NOTICE_GAP) {
+            moves = true;
         }
-        self.settle_remote_moves(now, forced, &mut out);
-        // The others' selections: a signature, so a change is noticed once.
-        let presence = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            for (p, color, sel) in self.selections() {
-                (p, color, sel.len()).hash(&mut h);
-                for o in &sel {
-                    o.hash(&mut h);
-                }
-            }
-            for (p, _, at, look) in self.views() {
-                // Whole centimetres and degrees: a camera that hardly moved is not news.
-                (p, (at[0] * 100.0) as i32, (at[1] * 100.0) as i32, (at[2] * 100.0) as i32, (look[0] * 57.3) as i32, (look[1] * 57.3) as i32).hash(&mut h);
-            }
-            for (p, _, pr) in self.carets_all() {
-                (p, pr).hash(&mut h);
-            }
-            h.finish()
-        };
-        if presence != self.seen_presence {
-            self.seen_presence = presence;
-            out.presence_changed = true;
+        if moves || structural {
+            self.moves_owed = false;
+            self.notice_sent = Some(Instant::now());
         }
-        if out.connected == Some(true) {
-            self.error = None;
-        }
-        if out.error.is_some() {
-            self.error = out.error.clone();
-        }
-        if !self.namespace_set {
-            if let Some(p) = self.participant {
-                pulsar_scene_model::set_id_namespace(&engine_collaboration::mint_id(p, 0).replace("-0", "-"));
-                self.namespace_set = true;
-            }
-        }
+        out.remote_changed = moves || structural;
+        out.moves_only = moves && !structural;
+        out.remote_moves = o.moves;
+        out.selections_changed = o.selections;
+        out.carets_changed = o.carets;
+        out.views_changed = o.views;
+        out.presence_changed = o.selections || o.carets;
+        out.rejected = o.rejected;
+        out.resynced = o.resynced;
+        out.connected = o.connected;
+        out.error = o.error;
         out
     }
 
-    /// Leave: later ids are minted as before.
+    /// Whether the editor should drain again soon (moves were held back).
+    pub fn drain_owed(&self) -> bool {
+        self.moves_owed
+    }
+
+    /// Leave: later ids are minted as before. The net thread ends.
     pub fn close(&mut self) {
-        if let Side::Guest { client, .. } = &mut self.side {
-            client.disconnect();
+        if self.closed {
+            return;
         }
-        if self.namespace_set {
-            pulsar_scene_model::set_id_namespace("");
-            self.namespace_set = false;
+        self.closed = true;
+        if let Some(core) = &mut self.core {
+            core.close();
+        }
+        self.shared.stop.store(true, Relaxed);
+        self.shared.poke();
+        if let Some(t) = self.thread.take() {
+            t.request_stop();
         }
     }
 
@@ -807,42 +544,7 @@ impl LevelCollab {
     pub fn scene(&self) -> &LiveScene {
         &self.scene
     }
-}
 
-impl Drop for LevelCollab {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-fn color_of(pid: u32) -> u32 {
-    const PALETTE: [u32; 8] = [0xE5484D, 0x3E63DD, 0x30A46C, 0xF76B15, 0x8E4EC6, 0x12A594, 0xD6409F, 0xAB6400];
-    PALETTE[(pid as usize) % PALETTE.len()]
-}
-
-fn send_all(wire: &mut dyn HostWire, _conns: &[ConnId], outs: Vec<Out>) {
-    for o in outs {
-        wire.send(o.conn, o.lane, &o.bytes);
-    }
-}
-
-
-/// The nodes of `ids` and everything under them in `world`.
-pub fn capture_ids(world: &World, ids: &[String]) -> Capture {
-    let mut out = BTreeMap::new();
-    let mut stack: Vec<String> = ids.to_vec();
-    while let Some(id) = stack.pop() {
-        if out.contains_key(&id) {
-            continue;
-        }
-        let Some(node) = crate::scene_edit::collab::node_of(world, &id) else { continue };
-        out.insert(id.clone(), node);
-        stack.extend(objects::get_children(world, &id));
-    }
-    Capture(out)
-}
-
-impl LevelCollab {
     /// Remember how this session is reached, for the panel to show.
     pub fn set_info(&mut self, endpoint: String, token: String) {
         self.endpoint = endpoint;
@@ -861,290 +563,80 @@ impl LevelCollab {
 
     /// One line on where the session stands, for logs and tests.
     pub fn debug_state(&self) -> String {
-        match &self.side {
-            Side::Host { host, conns, .. } => {
-                format!("host: conns {conns:?}, term {}, participants {:?}, doc {:?}", host.term(), host.participants(), host.doc_state(&self.id))
-            }
-            Side::Guest { client, hello_sent, .. } => {
-                let r = client.doc::<SceneDoc>(&self.id);
-                format!(
-                    "guest: hello_sent {hello_sent}, connected {}, participant {:?}, replica {:?}",
-                    client.is_connected(),
-                    client.participant(),
-                    r.map(|r| (r.is_live(), r.is_syncing(), r.applied_seq(), r.pending_len(), r.stats()))
-                )
-            }
-        }
+        self.snap().debug.clone()
     }
 }
 
-impl LevelCollab {
-    /// The editor's world revision as of this tick. A change that no recorded
-    /// edit and no remote op explains (a tool that edits the world directly)
-    /// makes the host broadcast its state's digest within a second, so a
-    /// guest that differs resyncs instead of staying apart for good.
-    /// Whether a repairing digest is waiting to go out.
-    pub fn digest_pending(&self) -> bool {
-        self.digest_due.is_some()
-    }
-
-    /// Returns whether the revision moved without a recorded edit or a
-    /// remote op to explain it.
-    pub fn note_revision(&mut self, revision: u64, remote_changed: bool) -> bool {
-        if revision == self.seen_revision {
-            return false;
-        }
-        self.seen_revision = revision;
-        let explained = std::mem::take(&mut self.explained) || remote_changed;
-        if !explained && self.digest_due.is_none() && matches!(self.side, Side::Host { .. }) {
-            self.digest_due = Some(self.now() + 1000);
-        }
-        !explained
-    }
-
-    /// Whether the world itself changed since the last call with nothing in
-    /// the session to explain it: a gizmo drag moves objects in the world
-    /// without a scene revision, and the others should see it as it happens.
-    /// `revision` is the world's own count.
-    pub fn note_world(&mut self, revision: u64, remote_changed: bool) -> bool {
-        if revision == self.seen_world {
-            return false;
-        }
-        self.seen_world = revision;
-        !remote_changed
-    }
-
-    /// Most objects the unrecorded-edit scan covers; a larger level keeps only
-    /// the host's digest repair.
-    const SCAN_LIMIT: usize = 1500;
-
-    /// Share edits that were made to the world without telling the session
-    /// (a property editor or a tool that writes the scene directly). Every
-    /// object's node is kept as the session last knew it; `unexplained` (see
-    /// [`Self::note_revision`]) arms a scan a moment later, which records the
-    /// difference as one edit, undoable like any other. Call once per tick,
-    /// after [`Self::note_revision`].
-    pub fn settle(&mut self, world: &World, unexplained: bool, remote_changed: bool) {
-        let live = match &self.side {
-            Side::Host { .. } => true,
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.is_live()),
-        };
-        if !live {
-            return;
-        }
-        let now = self.now();
-        if remote_changed || self.shadow_stale || self.shadow.is_none() {
-            // What the others did is already in the session; start over from
-            // the scene as it is.
-            self.shadow = self.capture_scan(world);
-            self.shadow_stale = false;
-            self.scan_due = None;
-            return;
-        }
-        if unexplained && self.scan_due.is_none() {
-            self.scan_due = Some(now + self.scan_gap.max(60));
-        }
-        let Some(due) = self.scan_due else { return };
-        if now < due {
-            return;
-        }
-        self.scan_due = None;
-        self.stats.scans += 1;
-        let started = Instant::now();
-        let (Some(before), Some(after)) = (self.shadow.clone(), self.capture_scan(world)) else { return };
-        if before.0 == after.0 {
-            return;
-        }
-        if let Err(error) = self.record_streaming(&before, &after) {
-            tracing::warn!("a direct edit was not accepted: {error:?}");
-        }
-        // Spend at most a tenth of the editor's time on this: a bigger level
-        // is scanned less often.
-        self.scan_gap = (started.elapsed().as_millis() as u64).saturating_mul(10);
-        // The edit is already in the world; it must not count as unexplained again.
-        self.explained = false;
-        self.shadow = Some(after);
-    }
-
-    /// [`Self::capture_everything`], with an object other people are moving
-    /// taken at the place the authority has it, not where the world shows it
-    /// on its way there: the scan must not share the easing as an edit.
-    fn capture_scan(&self, world: &World) -> Option<Capture> {
-        let mut cap = Self::capture_everything(world)?;
-        for (id, transform) in self.glide.lock().authoritative() {
-            if let Some(map) = cap.0.get_mut(id).and_then(Value::as_object_mut) {
-                map.insert("transform".into(), transform.clone());
-            }
-        }
-        Some(cap)
-    }
-
-    fn capture_everything(world: &World) -> Option<Capture> {
-        let ids: Vec<String> = objects::get_all_objects(world).into_iter().map(|o| o.id).collect();
-        (ids.len() <= Self::SCAN_LIMIT).then(|| capture_ids(world, &ids))
+impl Drop for LevelCollab {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
-/// Most objects whose poses one tick streams; a bigger selection is left to the
-/// final edit (and the scan), not sampled.
-const STREAM_MAX_OBJECTS: usize = 256;
-/// Objects per streamed op (three edits each, an op holds 256).
-const STREAM_CHUNK: usize = 80;
-/// Shortest gap between two samples of one drag.
-const STREAM_GAP_MS: u64 = 16;
-/// Unacknowledged ops after which a guest stops sampling (the next sample
-/// carries the newest pose, so nothing is lost by waiting).
-const STREAM_BACKLOG: usize = 24;
-/// Shortest gap between two "the scene changed" notices while objects move.
-const NOTICE_GAP_MS: u64 = 100;
-
-impl LevelCollab {
-    /// After the network was read: classify what the others did to the scene,
-    /// ease their moves into the world and keep what the session believes (the
-    /// scan's shadow, the stream's baselines) in step without capturing anything whole.
-    fn settle_remote_moves(&mut self, now: u64, forced: bool, out: &mut Pump) {
-        let (enabled, remote) = {
-            let mut g = self.glide.lock();
-            (g.enabled, g.take_remote())
-        };
-        let mut moved_now = false;
-        if enabled && out.remote_changed && !forced && !remote.structural && !remote.moved.is_empty() {
-            // Only transforms moved. The scan's shadow follows them one object at a time.
-            out.moves_only = true;
-            moved_now = true;
-            for (id, transform) in &remote.moved {
-                self.sent.remove(id);
-                if let Some(node) = self.shadow.as_mut().and_then(|s| s.0.get_mut(id)).and_then(Value::as_object_mut) {
-                    node.insert("transform".into(), transform.clone());
-                }
-            }
-        } else if out.remote_changed {
-            self.sent.clear();
+/// The net thread: step, and wait when there is nothing to do. After any
+/// activity it keeps stepping (yielding) for [`HOT`] so a burst is answered
+/// within a step, not a timer tick; idle it sleeps for [`IDLE`] unless
+/// unparked (the UI queued a command).
+fn run(mut core: NetCore, ctx: &editor_task_queue::TaskContext) {
+    const HOT: Duration = Duration::from_millis(40);
+    const IDLE: Duration = Duration::from_micros(500);
+    let shared = Arc::clone(&core.shared);
+    shared.set_thread(std::thread::current());
+    let mut hot_until = Instant::now();
+    let mut n: u32 = 0;
+    loop {
+        if shared.stop.load(Relaxed) || ctx.is_cancelled() {
+            break;
         }
-        if moved_now {
-            // The editor is told at a gentler pace than the world moves.
-            out.remote_changed = false;
-            self.notice_owed = true;
+        n = n.wrapping_add(1);
+        if n % 256 == 0 {
+            ctx.heartbeat();
         }
-        let written = {
-            let mut g = self.glide.lock();
-            if g.active() > 0 {
-                self.scene.with_world_mut(|w| g.step(now, w))
-            } else {
-                0
-            }
-        };
-        let gliding = self.glide.lock().active() > 0;
-        if self.was_gliding && !gliding {
-            // The last object arrived at its exact place: one more notice so panels show it.
-            self.notice_owed = true;
+        let busy = core.step();
+        let now = Instant::now();
+        if busy || core.wants_fast() {
+            hot_until = now + HOT;
         }
-        self.was_gliding = gliding;
-        out.remote_moves = moved_now || written > 0;
-        if out.remote_changed {
-            self.notice_owed = false;
-            self.notice_sent = now;
-        } else if self.notice_owed && now >= self.notice_sent + NOTICE_GAP_MS {
-            self.notice_owed = false;
-            self.notice_sent = now;
-            out.remote_changed = true;
-            out.moves_only = true;
+        if now < hot_until {
+            std::thread::yield_now();
+        } else {
+            ctx.set_idle(true);
+            std::thread::park_timeout(IDLE);
+            ctx.set_idle(false);
         }
     }
+    core.close();
+}
 
-    /// Share the movement of the objects in `selected` while it happens: a
-    /// gizmo drag moves them in the world, and this sends their new poses at
-    /// most once per [`STREAM_GAP_MS`] as ops that are not undo steps. The
-    /// drag's end is still recorded as one edit ([`Self::record`]).
-    ///
-    /// Cost per call: one transform read for each selected object (at most
-    /// [`STREAM_MAX_OBJECTS`]); a node is read whole only the first time an
-    /// object is seen, and a pose that did not change costs nothing more. Returns
-    /// whether a selected object is moving, which explains the world's revision
-    /// changing (see [`Self::note_world`]).
-    pub fn stream_moves(&mut self, selected: &[String]) -> bool {
-        let live = match &self.side {
-            Side::Host { .. } => true,
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.is_live()),
+fn color_of(pid: u32) -> u32 {
+    const PALETTE: [u32; 8] = [0xE5484D, 0x3E63DD, 0x30A46C, 0xF76B15, 0x8E4EC6, 0x12A594, 0xD6409F, 0xAB6400];
+    PALETTE[(pid as usize) % PALETTE.len()]
+}
+
+/// Captures up to this many objects carry their place among their siblings.
+const ORDERED_CAPTURE_MAX: usize = 64;
+
+/// The nodes of `ids` and everything under them in `world`.
+pub fn capture_ids(world: &World, ids: &[String]) -> Capture {
+    let mut out = BTreeMap::new();
+    let mut cache = std::collections::HashMap::new();
+    let mut stack: Vec<String> = ids.to_vec();
+    while let Some(id) = stack.pop() {
+        if out.contains_key(&id) {
+            continue;
+        }
+        // A small capture also records each object's place among its siblings (one
+        // scan per parent); a big one (a subtree delete) does not: its undo appends.
+        let node = if out.len() < ORDERED_CAPTURE_MAX {
+            crate::scene_edit::collab::capture_node(world, &id, &mut cache)
+        } else {
+            crate::scene_edit::collab::node_of(world, &id)
         };
-        if !live || selected.is_empty() || selected.len() > STREAM_MAX_OBJECTS {
-            self.sent.clear();
-            return false;
-        }
-        let keep: HashSet<&str> = selected.iter().map(String::as_str).collect();
-        self.sent.retain(|id, _| keep.contains(id.as_str()));
-        let mut baselines: Vec<(String, Transform, Value)> = Vec::new();
-        let mut moved: Vec<(String, Transform)> = Vec::new();
-        {
-            let g = self.glide.lock();
-            let sent = &self.sent;
-            self.scene.with_world(|w| {
-                for id in selected {
-                    if g.is_gliding(id) {
-                        continue;
-                    }
-                    let Some(entity) = w.entity_for(id) else { continue };
-                    let Some(now_t) = w.get::<Transform>(entity).copied() else { continue };
-                    match sent.get(id) {
-                        Some((before, _)) if *before == now_t => {}
-                        Some(_) => moved.push((id.clone(), now_t)),
-                        None => {
-                            if let Some(node) = crate::scene_edit::collab::node_of(w, id) {
-                                baselines.push((id.clone(), now_t, node));
-                            }
-                        }
-                    }
-                }
-            });
-        }
-        for (id, t, node) in baselines {
-            self.sent.insert(id, (t, node));
-        }
-        if moved.is_empty() {
-            return false;
-        }
-        let now = self.now();
-        if now < self.stream_next {
-            return true;
-        }
-        if let Side::Guest { client, .. } = &self.side {
-            if client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.pending_len() > STREAM_BACKLOG) {
-                self.stats.held_back += 1;
-                return true;
-            }
-        }
-        let mut chunks = 0u64;
-        for chunk in moved.chunks(STREAM_CHUNK) {
-            let (mut before, mut after) = (BTreeMap::new(), BTreeMap::new());
-            let mut next: Vec<(String, Transform, Value)> = Vec::with_capacity(chunk.len());
-            for (id, t) in chunk {
-                let Some((_, node)) = self.sent.get(id) else { continue };
-                let mut new_node = node.clone();
-                if let Some(map) = new_node.as_object_mut() {
-                    map.insert("transform".into(), serde_json::to_value(crate::scene_edit::Transform::from(*t)).unwrap_or(Value::Null));
-                }
-                before.insert(id.clone(), node.clone());
-                after.insert(id.clone(), new_node.clone());
-                next.push((id.clone(), *t, new_node));
-            }
-            match self.record_streaming(&Capture(before), &Capture(after)) {
-                Ok(()) => {
-                    chunks += 1;
-                    self.stats.ops += 1;
-                    self.stats.poses += next.len() as u64;
-                    for (id, t, node) in next {
-                        self.sent.insert(id, (t, node));
-                    }
-                }
-                Err(error) => {
-                    tracing::debug!("a streamed move was not taken: {error:?}");
-                    break;
-                }
-            }
-        }
-        self.stream_next = now + STREAM_GAP_MS * chunks.max(1);
-        true
+        let Some(node) = node else { continue };
+        out.insert(id.clone(), node);
+        stack.extend(objects::get_children(world, &id));
     }
+    Capture(out)
 }
 
 /// A short stable number for a field's name.
@@ -1154,20 +646,4 @@ fn field_id(name: &str) -> u16 {
         h = (h ^ u32::from(b)).wrapping_mul(16777619);
     }
     (h ^ (h >> 16)) as u16
-}
-
-impl LevelCollab {
-    /// Every other participant's focused field and caret (for change detection).
-    fn carets_all(&self) -> Vec<(u32, u32, (u16, u32))> {
-        let all: Vec<(u32, Presence)> = match &self.side {
-            Side::Guest { client, .. } => client
-                .doc::<SceneDoc>(&self.id)
-                .map(|r| r.presences().map(|(p, pr)| (p, pr.clone())).collect())
-                .unwrap_or_default(),
-            Side::Host { host, .. } => host.presences(&self.id).into_iter().map(|(p, pr)| (p, pr.clone())).collect(),
-        };
-        all.into_iter()
-            .filter_map(|(p, pr)| Some((p, pr.color, (pr.focus?.field, pr.caret?.1))))
-            .collect()
-    }
 }

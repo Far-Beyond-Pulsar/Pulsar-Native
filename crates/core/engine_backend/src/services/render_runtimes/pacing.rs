@@ -90,6 +90,10 @@ impl Presence {
 /// The settings the policy reads (`editor.viewport`), live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PacingPolicy {
+    /// Whether a window that is not focused draws slower (`unfocused_fps`).
+    /// Off: it is paced like a focused one, which is what watching a second
+    /// editor beside the one being used (shared editing) needs.
+    pub reduce_unfocused: bool,
     /// Frames a second for a visible viewport of a window that is not
     /// focused. 0 pauses it until the window is focused again.
     pub unfocused_fps: f32,
@@ -106,6 +110,7 @@ pub struct PacingPolicy {
 impl Default for PacingPolicy {
     fn default() -> Self {
         Self {
+            reduce_unfocused: true,
             unfocused_fps: 8.0,
             ambient_fps: 15.0,
             hidden_release_secs: 0.0,
@@ -183,7 +188,7 @@ impl PacingPolicy {
                 base.max(Duration::from_secs_f32(1.0 / fps))
             }
         };
-        if !presence.focused {
+        if !presence.focused && self.reduce_unfocused {
             return if self.unfocused_fps <= 0.0 {
                 Pace::Asleep
             } else {
@@ -237,7 +242,13 @@ impl PacingPolicy {
                 .map_or(default, |value| value.max(0.0) as f32)
         };
         let defaults = Self::default();
+        let reduce_unfocused = config
+            .get(engine_state::settings::NS_EDITOR, "viewport", "reduce_unfocused")
+            .ok()
+            .and_then(|value| value.as_bool().ok())
+            .unwrap_or(defaults.reduce_unfocused);
         Self {
+            reduce_unfocused,
             unfocused_fps: read("unfocused_fps", defaults.unfocused_fps),
             ambient_fps: ambient_fps_override()
                 .unwrap_or_else(|| read("ambient_fps", defaults.ambient_fps)),

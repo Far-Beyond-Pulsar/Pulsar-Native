@@ -9,6 +9,11 @@ use crate::ops::Edit;
 use crate::path::{escape, instance_id, INSTANCE_ID};
 use crate::tags::Tags;
 
+/// Arrays up to this long are one value (a position, a colour).
+const SMALL_ARRAY: usize = 32;
+/// A longer array that changed in at most this many places is sent per element.
+pub const ARRAY_ELEMENT_EDITS: usize = 64;
+
 fn parent_of(n: &Value) -> Option<&str> {
     n.get("parent").and_then(Value::as_str)
 }
@@ -44,6 +49,15 @@ fn value_edits(id: &str, prefix: &str, before: &Value, after: &Value, tags: &Tag
                     if tags.replicates(&path) {
                         out.push(Edit::Unset { id: id.into(), path });
                     }
+                }
+            }
+        }
+        (Value::Array(b), Value::Array(a)) if b.len() == a.len() && a.len() > SMALL_ARRAY && b.iter().zip(a).filter(|(x, y)| x != y).count() <= ARRAY_ELEMENT_EDITS => {
+            // A long array that changed in a few places (a sculpt stroke, a
+            // list of weights) is sent as those elements, not whole.
+            for (i, (bv, av)) in b.iter().zip(a).enumerate() {
+                if bv != av {
+                    value_edits(id, &join(prefix, &i.to_string()), bv, av, tags, out);
                 }
             }
         }
@@ -84,7 +98,7 @@ pub fn node_edits(id: &str, before: Option<&Value>, after: Option<&Value>, tags:
                 out.push(Edit::Reparent { id: id.into(), parent: parent_of(a).map(str::to_string) });
             }
             // Fields other than identity, hierarchy and components.
-            let skip = ["id", "children", "parent", "components"];
+            let skip = ["id", "children", "parent", "components", crate::adapter::SIBLING_AFTER];
             if let (Some(bm), Some(am)) = (b.as_object(), a.as_object()) {
                 let strip = |m: &serde_json::Map<String, Value>| {
                     Value::Object(m.iter().filter(|(k, _)| !skip.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
@@ -92,6 +106,14 @@ pub fn node_edits(id: &str, before: Option<&Value>, after: Option<&Value>, tags:
                 value_edits(id, "", &strip(bm), &strip(am), tags, &mut out);
             }
             component_edits(id, b, a, tags, &mut out);
+            if parent_of(b) == parent_of(a) {
+                let key = crate::adapter::SIBLING_AFTER;
+                if let (Some(bs), Some(as_)) = (b.get(key), a.get(key)) {
+                    if bs != as_ {
+                        out.push(Edit::MoveSibling { id: id.into(), after: as_.as_str().map(str::to_string) });
+                    }
+                }
+            }
         }
     }
     out
@@ -177,6 +199,7 @@ pub fn scene_edits(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Va
             out.extend(node_edits(id, Some(b), Some(a), tags));
         }
     }
+    out = order_moves(out);
     let removed: BTreeSet<&String> = before.keys().filter(|k| !after.contains_key(*k)).collect();
     for id in &removed {
         // Skip an object whose ancestor is also removed.
@@ -194,4 +217,70 @@ pub fn scene_edits(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Va
         }
     }
     out
+}
+
+/// Sibling moves go after every other edit, each after the move it follows:
+/// placing an object right after a sibling that has not reached its place yet
+/// would leave it behind when that sibling moves on.
+pub fn order_moves(edits: Vec<Edit>) -> Vec<Edit> {
+    let (mut moves, mut rest): (Vec<Edit>, Vec<Edit>) = edits.into_iter().partition(|e| matches!(e, Edit::MoveSibling { .. }));
+    let moved: BTreeSet<String> = moves.iter().filter_map(|e| if let Edit::MoveSibling { id, .. } = e { Some(id.clone()) } else { None }).collect();
+    let mut placed: BTreeSet<String> = BTreeSet::new();
+    while !moves.is_empty() {
+        let ready = moves.iter().position(|e| match e {
+            Edit::MoveSibling { after: Some(a), .. } => !moved.contains(a) || placed.contains(a),
+            _ => true,
+        });
+        let e = moves.remove(ready.unwrap_or(0));
+        if let Edit::MoveSibling { id, .. } = &e {
+            placed.insert(id.clone());
+        }
+        rest.push(e);
+    }
+    rest
+}
+
+/// Why `edits` cannot travel as one op, if they cannot: more edits than an op
+/// holds, or a value over the wire bound ([`crate::ops::MAX_JSON_LEN`]). Such a
+/// change is not replicated by the log; the host's digest repairs the others
+/// (guest to host: nothing does, so the caller reports it).
+pub fn unsendable(edits: &[Edit]) -> Option<String> {
+    if edits.len() > crate::ops::MAX_EDITS {
+        return Some(format!("{} edits in one change (an op holds {})", edits.len(), crate::ops::MAX_EDITS));
+    }
+    for e in edits {
+        let (what, len) = match e {
+            Edit::Create { id, node } => (id.as_str(), node.len()),
+            Edit::Set { id, value, .. } => (id.as_str(), value.len()),
+            Edit::AddComponent { id, component, .. } => (id.as_str(), component.len()),
+            _ => continue,
+        };
+        if len > crate::ops::MAX_JSON_LEN {
+            return Some(format!("a value of {len} bytes on '{what}' (the bound is {})", crate::ops::MAX_JSON_LEN));
+        }
+    }
+    None
+}
+
+/// The edits taking a component instance's data (without its instance id) from
+/// `before` to `after`. With a `before`, the leaves that differ (a long array
+/// that changed in a few places is sent per element); without one, one edit
+/// per top-level key, so no single value is bigger than it has to be.
+pub fn data_edits(id: &str, base: &str, before: Option<&Value>, after: &Value, tags: &Tags, out: &mut Vec<Edit>) {
+    match (before, after) {
+        (Some(b), a) => value_edits(id, base, b, a, tags, out),
+        (None, Value::Object(m)) => {
+            for (k, v) in m {
+                let path = join(base, k);
+                if tags.replicates(&path) {
+                    out.push(Edit::Set { id: id.into(), path, value: v.to_string() });
+                }
+            }
+        }
+        (None, a) => {
+            if tags.replicates(base) {
+                out.push(Edit::Set { id: id.into(), path: base.into(), value: a.to_string() });
+            }
+        }
+    }
 }

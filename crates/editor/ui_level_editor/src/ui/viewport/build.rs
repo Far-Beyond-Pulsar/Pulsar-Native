@@ -413,10 +413,6 @@ impl ViewportPanel {
             .child(pointer_tracking_canvas(&mouse))
             // Overlays
             .child(box_overlay)
-            .child(super::remote_selection::overlay(
-                &super::remote_selection::markers(state, gpu_engine),
-                *self.element_bounds.borrow(),
-            ))
             // Centred on the element the renderer draws into, so it marks
             // the pixel the controller's buttons pick.
             .when(self.shows_crosshair(), |viewport| {

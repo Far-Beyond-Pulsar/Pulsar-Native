@@ -48,6 +48,7 @@ impl RelayLink {
 
     /// A frame arrived from `from`.
     pub fn push_frame(&self, from: &str, bytes: Vec<u8>) {
+        profiling::profile_scope!("collab::relay::push_frame");
         let mut q = self.queue.lock();
         if q.frames.len() >= MAX_QUEUED {
             q.frames.pop_front();
@@ -108,6 +109,7 @@ impl RelayHostWire {
     /// Move what arrived into the per-peer queues, making a connection for a
     /// peer heard from for the first time.
     fn pull(&mut self) {
+        profiling::profile_scope!("collab::relay::pull");
         let (frames, left, closed) = {
             let mut q = self.link.queue.lock();
             (std::mem::take(&mut q.frames), std::mem::take(&mut q.left), q.closed)

@@ -26,6 +26,7 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         SceneCommand::RemoveObject { .. } => "LevelEditor.Undo.Delete",
         SceneCommand::DuplicateObject { .. } => "LevelEditor.Undo.Duplicate",
         SceneCommand::ReparentObject { .. } => "LevelEditor.Undo.Reparent",
+        SceneCommand::SwapSiblings { .. } => "LevelEditor.Undo.Edit",
         SceneCommand::SetTransform { .. } => "LevelEditor.Undo.Move",
         SceneCommand::SetName { .. } => "LevelEditor.Undo.Rename",
         SceneCommand::SetVisibility { .. } => "LevelEditor.Undo.Visibility",
@@ -53,6 +54,7 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::SetName { id, .. }
         | SceneCommand::SetVisibility { id, .. } => vec![id.clone()],
         SceneCommand::UpdateObject { data } => vec![data.id.clone()],
+        SceneCommand::SwapSiblings { id, other } => vec![id.clone(), other.clone()],
         SceneCommand::SetPivots { entries } => entries.iter().map(|(id, _)| id.clone()).collect(),
         SceneCommand::DuplicateObject { source_id, .. } => vec![source_id.clone()],
         _ => return None,
@@ -94,8 +96,25 @@ pub(super) fn apply(
             locked,
         } => set_visibility(state, &id, visible, locked),
         SceneCommand::SetPivots { entries } => set_pivots(state, &entries),
+        SceneCommand::SwapSiblings { id, other } => swap_siblings(state, &id, &other),
         other => return Err(other),
     })
+}
+
+/// The sibling `id` would swap with moving one place up or down, if there is one.
+pub(crate) fn sibling_neighbor(world: &pulsar_scenedb::World, id: &str, up: bool) -> Option<String> {
+    let siblings = crate::scene_edit::collab::siblings_of(world, id);
+    let at = siblings.iter().position(|s| s == id)?;
+    let to = if up { at.checked_sub(1)? } else { at + 1 };
+    siblings.get(to).cloned()
+}
+
+fn swap_siblings(state: &mut LevelEditorState, id: &str, other: &str) -> CommandResult {
+    if !crate::scene_edit::objects::reorder_object_siblings(&mut state.scene.world_mut(), id, other) {
+        return CommandResult::noop("The objects are not siblings");
+    }
+    state.scene.bump_revision(true);
+    CommandResult::ok(vec![id.to_string(), other.to_string()])
 }
 
 fn add_object(

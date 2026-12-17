@@ -61,7 +61,7 @@ fn component_index(node: &Value, iid: &str) -> Option<usize> {
 /// an edit of its own.
 pub fn protected(segs: &[String]) -> bool {
     match segs[0].as_str() {
-        "id" | "children" | "parent" => true,
+        "id" | "children" | "parent" | "sibling_after" => true,
         "components" => {
             // Only inside one component, and never its identity.
             segs.len() < 3 || (segs[2] == "data" && segs.get(3).map(String::as_str) == Some(INSTANCE_ID)) || segs[2] == "class_name"

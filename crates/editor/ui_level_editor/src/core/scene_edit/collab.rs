@@ -36,6 +36,7 @@ fn replicable(world: &World, entity: Entity) -> bool {
 
 /// The node of `id` as the collaboration adapter sees it.
 pub fn node_of(world: &World, id: &str) -> Option<Value> {
+    profiling::profile_scope!("collab::scene::node_of");
     let entity = world.entity_for(id)?;
     if !replicable(world, entity) {
         return None;
@@ -51,6 +52,7 @@ pub fn node_of(world: &World, id: &str) -> Option<Value> {
 
 /// Write `node` into the world: spawn the object, or change what differs.
 pub fn write_node(world: &mut World, id: &str, node: &Value) -> Result<(), String> {
+    profiling::profile_scope!("collab::scene::write_node");
     let mut object_json = node.clone();
     let components: Vec<ComponentInstance> = match object_json.as_object_mut().and_then(|m| m.remove("components")) {
         Some(c) => serde_json::from_value(c).map_err(|e| format!("components: {e}"))?,
@@ -88,6 +90,7 @@ pub fn write_node(world: &mut World, id: &str, node: &Value) -> Result<(), Strin
 }
 
 fn sync_components(world: &mut World, id: &str, want: &[ComponentInstance]) -> Result<(), String> {
+    profiling::profile_scope!("collab::scene::sync_components");
     let have = super::components::get_components(world, id);
     let key = |c: &ComponentInstance| {
         (
@@ -153,6 +156,18 @@ impl SceneBackend for LiveScene {
         objects::clear(&mut self.scene.write().world);
     }
 
+    fn siblings(&self, id: &str) -> Vec<String> {
+        siblings_of(&self.scene.read_recursive().world, id)
+    }
+
+    fn place(&mut self, id: &str, after: Option<&str>) -> Result<(), String> {
+        place_after(&mut self.scene.write().world, id, after)
+    }
+
+    fn order_hash(&self) -> u64 {
+        order_hash(&self.scene.read_recursive().world)
+    }
+
     fn len(&self) -> usize {
         let scene = self.scene.read_recursive();
         scene.world.query::<&engine_backend::scene::StableId>().count()
@@ -165,8 +180,102 @@ impl LiveScene {
         f(&self.scene.read_recursive().world)
     }
 
+    /// [`Self::with_world_mut`] that gives up after `wait` instead of blocking
+    /// (the renderer holds the scene every frame): `None` when it could not
+    /// get the lock.
+    pub fn try_with_world_mut<R>(&self, wait: std::time::Duration, f: impl FnOnce(&mut World) -> R) -> Option<R> {
+        let mut scene = self.scene.try_write_for(wait)?;
+        Some(f(&mut scene.world))
+    }
+
     /// Run `f` with write access to the world.
     pub fn with_world_mut<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
         f(&mut self.scene.write().world)
     }
+}
+
+// ---- sibling order ----------------------------------------------------------------
+
+/// The replicable siblings of `id` (same parent, or the roots), in order, `id` included.
+pub fn siblings_of(world: &World, id: &str) -> Vec<String> {
+    profiling::profile_scope!("collab::scene::siblings_of");
+    let Some(entity) = world.entity_for(id) else { return Vec::new() };
+    world
+        .children_of(world.parent_of(entity))
+        .into_iter()
+        .filter(|e| replicable(world, *e))
+        .filter_map(|e| world.stable_id_of(e).map(str::to_string))
+        .collect()
+}
+
+/// Put `id` right after its sibling `after` (first among its siblings when
+/// `None`). Sibling order is the `SiblingIndex` of each object; two of them
+/// swap values, so moving by `n` places is `n` adjacent swaps and no value is
+/// invented.
+pub fn place_after(world: &mut World, id: &str, after: Option<&str>) -> Result<(), String> {
+    profiling::profile_scope!("collab::scene::place_after");
+    let entity = world.entity_for(id).ok_or("no such object")?;
+    let list = world.children_of(world.parent_of(entity));
+    let from = list.iter().position(|e| *e == entity).ok_or("object not in its parent")?;
+    let to = match after {
+        None => 0,
+        Some(a) => {
+            let target = world.entity_for(a).ok_or("no such sibling")?;
+            let at = list.iter().position(|e| *e == target).ok_or("not a sibling")?;
+            if at < from {
+                at + 1
+            } else {
+                at
+            }
+        }
+    };
+    let mut cur = from;
+    while cur > to {
+        world.reorder_sibling(entity, list[cur - 1]);
+        cur -= 1;
+    }
+    while cur < to {
+        world.reorder_sibling(entity, list[cur + 1]);
+        cur += 1;
+    }
+    Ok(())
+}
+
+/// [`node_of`] as a capture needs it: with the sibling it follows, so a
+/// change of order is a difference between two captures. `cache` holds the
+/// sibling lists already read (one scan per parent, not per object).
+pub fn capture_node(world: &World, id: &str, cache: &mut std::collections::HashMap<Option<Entity>, Vec<String>>) -> Option<Value> {
+    let mut node = node_of(world, id)?;
+    let entity = world.entity_for(id)?;
+    let parent = world.parent_of(entity);
+    let sibs = cache.entry(parent).or_insert_with(|| {
+        world
+            .children_of(parent)
+            .into_iter()
+            .filter(|e| replicable(world, *e))
+            .filter_map(|e| world.stable_id_of(e).map(str::to_string))
+            .collect()
+    });
+    let at = sibs.iter().position(|s| s == id)?;
+    node.as_object_mut()?.insert(engine_collaboration::adapter::SIBLING_AFTER.into(), at.checked_sub(1).map_or(Value::Null, |p| Value::String(sibs[p].clone())));
+    Some(node)
+}
+
+/// A hash of every parent's child order (replicable objects), one pass.
+pub fn order_hash(world: &World) -> u64 {
+    profiling::profile_scope!("collab::scene::order_hash");
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for object in objects::get_all_objects(world) {
+        let kids: Vec<&String> = object.children.iter().filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e))).collect();
+        if kids.len() > 1 {
+            object.id.hash(&mut h);
+            kids.hash(&mut h);
+        }
+    }
+    let roots: Vec<String> = objects::get_root_objects(world).into_iter().map(|o| o.id).filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e))).collect();
+    if roots.len() > 1 {
+        roots.hash(&mut h);
+    }
+    h.finish()
 }

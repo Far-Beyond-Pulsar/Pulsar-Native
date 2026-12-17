@@ -166,6 +166,23 @@ impl Frame {
         image::save_buffer(&path, &mask, side, side, image::ColorType::L8).expect("write dump");
     }
 
+    /// [`Self::dump`] enlarged `k` times with nearest sampling, to read small things in it.
+    fn dump_zoomed(&self, name: &str, k: u32) {
+        let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") else {
+            return;
+        };
+        let mut big = Vec::with_capacity(self.color.len() * (k * k) as usize);
+        for y in 0..SIZE * k {
+            for x in 0..SIZE * k {
+                let at = (((y / k) * SIZE + x / k) * 4) as usize;
+                big.extend_from_slice(&self.color[at..at + 4]);
+            }
+        }
+        let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+        image::save_buffer(&path, &big, SIZE * k, SIZE * k, image::ColorType::Rgba8).expect("write dump");
+        println!("DUMP {}", path.display());
+    }
+
     /// With `RENDER_ACCEPTANCE_DUMP_DIR` set, writes the color image as `<name>.png`.
     fn dump(&self, name: &str) {
         let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") else {
@@ -5148,21 +5165,143 @@ fn changed_in_rect(
     count
 }
 
-/// A camera marker at `position`, looking back at the viewer.
-fn facing_marker(id: u64, position: [f64; 3], color: u32, label: &str) -> engine_backend::subsystems::render::EditorMarker {
+/// A participant's avatar at `position` looking along `forward` (a unit vector).
+fn avatar(
+    id: u64,
+    position: glam::DVec3,
+    forward: glam::DVec3,
+    color: u32,
+    label: &str,
+) -> engine_backend::subsystems::render::EditorMarker {
     engine_backend::subsystems::render::EditorMarker {
         id,
-        position,
-        // Yaw pi turns the camera to look down +Z: at the harness camera.
-        yaw: std::f32::consts::PI,
-        pitch: 0.0,
+        position: position.to_array(),
+        // The editor camera's turn: yaw about +Y with 0 looking down -Z, pitch up.
+        yaw: forward.x.atan2(-forward.z) as f32,
+        pitch: forward.y.asin() as f32,
         color,
         label: label.to_string(),
     }
 }
 
+/// Where an avatar's parts land in the image (pixels, y down), from the
+/// renderer's own projection and the pass's sizes (`editor_markers.wgsl`:
+/// 0.34 m per local unit, grown to a 22 px head radius of 1.3 units; the plane
+/// 3.4 units ahead, 3 x 1.6875 units; the tag 1.05 units above the head).
+struct AvatarPixels {
+    scale: f64,
+    head: [f32; 2],
+    plane: [f32; 2],
+    /// Half the plane's size in pixels when it faces the viewer.
+    plane_half: [f32; 2],
+    tag_anchor: [f32; 2],
+    /// Pixels in one metre at the head.
+    pixels_per_metre: f32,
+}
+
+fn avatar_pixels(renderer: &HelioRenderer, position: glam::DVec3, forward: glam::DVec3) -> AvatarPixels {
+    use glam::DVec3;
+    let to_px = |point: DVec3| {
+        let n = renderer.project_world_point(point).expect("on screen");
+        [n[0] * SIZE as f32, n[1] * SIZE as f32]
+    };
+    let per_metre = |point: DVec3| {
+        let (a, b) = (to_px(point), to_px(point + DVec3::X));
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+    };
+    let pixels_per_metre = per_metre(position);
+    let scale = (22.0 / (f64::from(pixels_per_metre) * 1.3)).max(0.34);
+    let plane_center = position + forward * (3.4 * scale);
+    let plane_pixels_per_metre = per_metre(plane_center);
+    AvatarPixels {
+        scale,
+        head: to_px(position),
+        plane: to_px(plane_center),
+        plane_half: [
+            1.5 * scale as f32 * plane_pixels_per_metre,
+            0.84375 * scale as f32 * plane_pixels_per_metre,
+        ],
+        tag_anchor: to_px(position + DVec3::Y * (0.95 * scale)),
+        pixels_per_metre,
+    }
+}
+
+/// How far a pixel moved from `before` toward `tint` (`0x00RRGGBB`): the
+/// change along the tint's deviation from grey, so a brightening of the whole
+/// image scores zero and a push toward the colour scores positive.
+fn tint_lean(px: &[u8], before: &[u8], tint: u32) -> f32 {
+    let t = [(tint >> 16 & 255) as f32, (tint >> 8 & 255) as f32, (tint & 255) as f32];
+    let mean = (t[0] + t[1] + t[2]) / 3.0;
+    let dev = [t[0] - mean, t[1] - mean, t[2] - mean];
+    let norm = dev.iter().map(|d| d.abs()).sum::<f32>().max(1.0);
+    (0..3).map(|i| (f32::from(px[i]) - f32::from(before[i])) * dev[i]).sum::<f32>() / norm
+}
+
+/// Pixels in `rect` (`x0, y0, x1, y1`) that moved toward `tint` by at least `min`.
+fn count_leaning(frame: &Frame, reference: &Frame, rect: [i32; 4], tint: u32, min: f32) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            if tint_lean(&frame.color[at..at + 4], &reference.color[at..at + 4], tint) >= min {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Pixels in `rect` whose colour changed at all (a sum of 12 over the channels).
+fn count_changed(frame: &Frame, reference: &Frame, rect: [i32; 4]) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            let change: u32 = (0..3)
+                .map(|i| u32::from(frame.color[at + i].abs_diff(reference.color[at + i])))
+                .sum();
+            if change >= 12 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Pixels along the segment `a`-`b` (and one pixel either side of it) that moved toward `tint`.
+fn count_leaning_along(frame: &Frame, reference: &Frame, a: [f32; 2], b: [f32; 2], tint: u32, min: f32) -> usize {
+    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1.0);
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..=(length as u32 * 2) {
+        let t = step as f32 / (length * 2.0);
+        let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (px, py) = (x as i32 + dx, y as i32 + dy);
+            if (0..SIZE as i32).contains(&px) && (0..SIZE as i32).contains(&py) {
+                let at = ((py as u32 * SIZE + px as u32) * 4) as usize;
+                if tint_lean(&frame.color[at..at + 4], &reference.color[at..at + 4], tint) >= min {
+                    seen.insert((px, py));
+                }
+            }
+        }
+    }
+    seen.len()
+}
+
+fn box_around(center: [f32; 2], half: [f32; 2]) -> [i32; 4] {
+    [
+        (center[0] - half[0]) as i32,
+        (center[1] - half[1]) as i32,
+        (center[0] + half[0]) as i32,
+        (center[1] + half[1]) as i32,
+    ]
+}
+
+const BLUE: u32 = 0x3E63DD;
+const RED: u32 = 0xE5484D;
+
 #[test]
-fn another_participants_camera_is_drawn_in_the_scene_with_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn() {
+fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn() {
     use glam::DVec3;
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
@@ -5182,67 +5321,136 @@ fn another_participants_camera_is_drawn_in_the_scene_with_a_name_tag_dimmed_behi
     let mut renderer = harness.renderer(&state);
     let plain = harness.frames(&mut renderer, || {});
 
-    // Two participants in front of the viewer, either side of the mesh.
+    // Two participants in front of the viewer, either side of the mesh, each
+    // looking at the viewer.
     let eye = DVec3::from_array(harness.camera.position);
     let toward_mesh = (-eye).normalize();
     let right = DVec3::new(toward_mesh.z, 0.0, -toward_mesh.x).normalize();
     let near = eye + toward_mesh * (eye.length() - 1.2);
-    let blue = near + right * -0.55 + DVec3::Y * 0.05;
-    let red = near + right * 0.55 - DVec3::Y * 0.05;
-    let two = [
-        facing_marker(1, blue.to_array(), 0x3E63DD, "Ada"),
-        facing_marker(2, red.to_array(), 0xE5484D, "Grace Hopper"),
-    ];
-    renderer.editor_mailbox().set_editor_markers(&two);
+    let blue = near + right * -0.85 + DVec3::Y * 0.05;
+    let red = near + right * 0.85 - DVec3::Y * 0.05;
+    let look_at_viewer = |from: DVec3| (eye - from).normalize();
+    renderer.editor_mailbox().set_editor_markers(&[
+        avatar(1, blue, look_at_viewer(blue), BLUE, "Ada"),
+        avatar(2, red, look_at_viewer(red), RED, "Grace Hopper"),
+    ]);
     let shown = harness.frames(&mut renderer, || {});
-    shown.dump("editor_markers_two");
-    let is_blue = |px: &[u8]| px[2] >= px[0].saturating_add(40) && px[2] >= px[1].saturating_add(15);
-    let is_red = |px: &[u8]| px[0] >= px[1].saturating_add(70) && px[0] >= px[2].saturating_add(60);
-    let blue_pixels = changed_pixels_where(&shown, &plain, is_blue);
-    let red_pixels = changed_pixels_where(&shown, &plain, is_red);
-    println!("EDITOR MARKERS blue pixels {blue_pixels}, red pixels {red_pixels}");
-    assert!(blue_pixels >= 150, "the blue participant's camera is not drawn in its color ({blue_pixels})");
-    assert!(red_pixels >= 150, "the red participant's camera is not drawn in its color ({red_pixels})");
+    shown.dump_zoomed("editor_markers_two", 3);
 
-    // The tag: a pill in the participant's color above the model, with white
-    // text on it. The model's own pixels are below the anchor (a metre of
-    // world above its center is a tag, not a model).
-    let to_px = |point: DVec3| {
-        let n = renderer.project_world_point(point).expect("on screen");
-        [n[0] * SIZE as f32, n[1] * SIZE as f32]
-    };
-    let anchor = to_px(blue + DVec3::Y * 0.95 * 0.34);
-    let tag = [
-        anchor[0] as i32 - 40,
-        anchor[1] as i32 - 34,
-        anchor[0] as i32 + 40,
-        anchor[1] as i32 - 6,
-    ];
-    let pill = changed_in_rect(&shown, &plain, tag, is_blue);
-    let ink = changed_in_rect(&shown, &plain, tag, |px| px[0] >= 225 && px[1] >= 225 && px[2] >= 225);
-    println!("EDITOR MARKERS tag pill pixels {pill}, text pixels {ink}");
-    assert!(pill >= 250, "no name tag pill above the camera ({pill} pixels in {tag:?})");
-    assert!(ink >= 20, "no readable text on the name tag ({ink} text pixels)");
+    for (name, position, tint, label_len) in [("blue", blue, BLUE, 3usize), ("red", red, RED, 12)] {
+        let px = avatar_pixels(&renderer, position, look_at_viewer(position));
+        // The view plane: its fill leans to the participant's colour over most of its middle.
+        let middle = box_around(px.plane, [px.plane_half[0] * 0.6, px.plane_half[1] * 0.6]);
+        let area = ((middle[2] - middle[0]) * (middle[3] - middle[1])) as usize;
+        let tinted = count_leaning(&shown, &plain, middle, tint, 5.0);
+        println!("EDITOR MARKERS {name} plane: {tinted} of {area} middle pixels lean to the colour");
+        assert!(
+            tinted * 100 >= area * 50,
+            "the {name} participant's view plane is not drawn in its color ({tinted} of {area} pixels)"
+        );
+        // Its border: a bright line along the top edge (the plane faces the viewer).
+        let edge_y = px.plane[1] - px.plane_half[1];
+        let border = count_leaning_along(
+            &shown,
+            &plain,
+            [px.plane[0] - px.plane_half[0] * 0.8, edge_y + 1.0],
+            [px.plane[0] + px.plane_half[0] * 0.8, edge_y + 1.0],
+            tint,
+            15.0,
+        );
+        println!("EDITOR MARKERS {name} plane border pixels along its top edge: {border}");
+        assert!(
+            border as f32 >= px.plane_half[0] * 1.6 * 0.7,
+            "the {name} participant's view plane has no border ({border} pixels)"
+        );
+        // The head shows (frost white) beside the plane's fill, around the head's place.
+        let head_box = box_around(px.head, [0.55 * px.scale as f32 * px.pixels_per_metre, 0.7 * px.scale as f32 * px.pixels_per_metre]);
+        let head = count_changed(&shown, &plain, head_box);
+        println!("EDITOR MARKERS {name} head box changed pixels: {head}");
+        assert!(head >= 40, "the {name} participant's head is not drawn ({head} pixels)");
+        // The tag: the name in the colour (lighter), above the head, no pill.
+        let width = label_len as f32 * 14.0;
+        let tag = [
+            (px.tag_anchor[0] - width * 0.5) as i32 - 3,
+            (px.tag_anchor[1] - 8.0 - 16.0) as i32 - 3,
+            (px.tag_anchor[0] + width * 0.5) as i32 + 3,
+            (px.tag_anchor[1] - 8.0) as i32 + 3,
+        ];
+        let ink = count_leaning(&shown, &plain, tag, tint, 25.0);
+        let halo = count_changed(&shown, &plain, tag);
+        println!("EDITOR MARKERS {name} tag {tag:?}: {ink} text pixels, {halo} changed");
+        assert!(ink >= 20 * label_len / 3, "no readable text on the {name} participant's name tag ({ink} pixels in {tag:?})");
+        // No solid pill: most of the tag box is untouched.
+        let box_area = ((tag[2] - tag[0]) * (tag[3] - tag[1])) as usize;
+        assert!(halo * 100 < box_area * 75, "the name tag is a solid block ({halo} of {box_area})");
+    }
 
-    // Behind the mesh: the same camera hides behind it, dimmed rather than gone.
+    // The same participant seen from another side: turned right and up, so the
+    // plane is seen at an angle, the laser rises.
+    let turned = DVec3::new(0.62, 0.30, 0.72).normalize();
+    renderer.editor_mailbox().set_editor_markers(&[avatar(1, near, turned, BLUE, "Ada")]);
+    let side = harness.frames(&mut renderer, || {});
+    side.dump_zoomed("editor_markers_turned", 3);
+    let px = avatar_pixels(&renderer, near, turned);
+    let side_plane = count_leaning(&side, &plain, box_around(px.plane, [6.0, 6.0]), BLUE, 5.0);
+    println!("EDITOR MARKERS turned view plane centre pixels: {side_plane}");
+    assert!(side_plane >= 40, "the turned view plane is not where the camera looks ({side_plane} of 144)");
+
+    // A laser: a participant to the side, looking at the mesh from the viewer's side.
+    let from = DVec3::new(1.9, 0.5, eye.z * 0.45);
+    let aim = (DVec3::new(0.0, 0.0, 0.0) - from).normalize();
+    renderer.editor_mailbox().set_editor_markers(&[avatar(1, from, aim, RED, "Grace")]);
+    let laser = harness.frames(&mut renderer, || {});
+    laser.dump_zoomed("editor_markers_laser", 3);
+    let px = avatar_pixels(&renderer, from, aim);
+    let tip = renderer
+        .project_world_point(from + aim * (3.4 * px.scale + 6.0 * px.scale))
+        .map(|n| [n[0] * SIZE as f32, n[1] * SIZE as f32])
+        .expect("on screen");
+    let beam = count_leaning_along(&laser, &plain, px.plane, tip, RED, 30.0);
+    println!("EDITOR MARKERS laser pixels along the look direction: {beam}");
+    assert!(beam >= 12, "no laser from the view plane along the look direction ({beam} pixels)");
+
+    // Behind the mesh: the same avatar hides behind it, dimmed rather than gone.
     let front = eye + toward_mesh * (eye.length() - 1.4);
     let behind = eye + toward_mesh * (eye.length() + 1.6);
-    renderer.editor_mailbox().set_editor_markers(&[facing_marker(1, front.to_array(), 0x3E63DD, "Ada")]);
+    renderer.editor_mailbox().set_editor_markers(&[avatar(1, front, look_at_viewer(front), BLUE, "Ada")]);
     let in_front = harness.frames(&mut renderer, || {});
-    renderer.editor_mailbox().set_editor_markers(&[facing_marker(1, behind.to_array(), 0x3E63DD, "Ada")]);
+    renderer.editor_mailbox().set_editor_markers(&[avatar(1, behind, look_at_viewer(behind), BLUE, "Ada")]);
     let hidden = harness.frames(&mut renderer, || {});
-    in_front.dump("editor_markers_in_front_of_mesh");
-    hidden.dump("editor_markers_behind_mesh");
+    in_front.dump_zoomed("editor_markers_in_front_of_mesh", 3);
+    hidden.dump_zoomed("editor_markers_behind_mesh", 3);
     let (strength_front, count_front) = mean_change(&in_front, &plain);
     let (strength_hidden, count_hidden) = mean_change(&hidden, &plain);
     println!(
         "EDITOR MARKERS in front: {count_front} px at {strength_front:.0}; behind the mesh: {count_hidden} px at {strength_hidden:.0}"
     );
-    assert!(count_hidden >= 100, "a camera behind geometry is gone instead of dimmed ({count_hidden})");
+    assert!(count_hidden >= 60, "an avatar behind geometry is gone instead of dimmed ({count_hidden})");
     assert!(
         strength_hidden < strength_front * 0.8,
-        "a camera behind geometry is not dimmed ({strength_hidden:.0} against {strength_front:.0})"
+        "an avatar behind geometry is not dimmed ({strength_hidden:.0} against {strength_front:.0})"
     );
+
+    // Eight avatars: the pass's GPU time, as the frame reports it.
+    let eight: Vec<_> = (0..8)
+        .map(|i| {
+            let at = near + right * (i as f64 - 3.5) * 0.7 + DVec3::Y * ((i % 2) as f64 * 0.3 - 0.1);
+            avatar(i, at, look_at_viewer(at), [BLUE, RED, 0x30A46C, 0xF5A524][(i % 4) as usize], "Participant")
+        })
+        .collect();
+    renderer.editor_mailbox().set_editor_markers(&eight);
+    let crowd = harness.frames(&mut renderer, || {});
+    crowd.dump_zoomed("editor_markers_eight", 3);
+    let mut samples = Vec::new();
+    for _ in 0..6 {
+        let _ = harness.frames(&mut renderer, || {});
+        if let Some((_, passes)) = renderer.gpu_timings() {
+            if let Some((_, ms)) = passes.iter().find(|(name, _)| *name == "EditorMarkers") {
+                samples.push(*ms);
+            }
+        }
+    }
+    println!("EDITOR MARKERS GPU ms for 8 avatars at {SIZE}x{SIZE}: {samples:?}");
 
     // Withdrawn: nothing of it stays.
     renderer.editor_mailbox().set_editor_markers(&[]);

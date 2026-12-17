@@ -4,7 +4,6 @@
 //! (`ui::panel_canvas`, see `.agents/PANEL_CANVAS.md`).
 
 use super::*;
-use super::remote_selection;
 
 use crate::ui::toolbar::view_mode_dropdown::ViewModePickerState;
 use components::floating_toolbar::corner_grip;
@@ -66,14 +65,7 @@ impl ViewportPanel {
             state.editor_loading.snapshot(),
             self.view_picker(cx).entity_id(),
             self.shows_crosshair(),
-            self.remote_marker_signature(state),
         )
-    }
-
-    /// Where the other participants' selections are on screen, in whole pixels.
-    fn remote_marker_signature(&self, state: &LevelEditorState) -> Vec<(u32, i32, i32)> {
-        let Some(bounds) = *self.element_bounds.borrow() else { return Vec::new() };
-        remote_selection::signature(&remote_selection::markers(state, &self.gpu_engine), bounds.size)
     }
 
     /// Render all viewport overlays.

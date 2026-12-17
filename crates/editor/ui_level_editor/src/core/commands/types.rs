@@ -96,6 +96,12 @@ pub enum SceneCommand {
         id: String,
         new_parent_id: Option<String>,
     },
+    /// Swap an object's place with a sibling's (same parent). Sibling order is a
+    /// replicated, undoable field in a shared session.
+    SwapSiblings {
+        id: String,
+        other: String,
+    },
     /// Clone an object `count` times.
     /// `position_offset` is applied cumulatively: copy i is at src_pos + offset × i.
     DuplicateObject {
@@ -311,6 +317,11 @@ impl std::fmt::Debug for SceneCommand {
                 .debug_struct("ReparentObject")
                 .field("id", id)
                 .field("new_parent_id", new_parent_id)
+                .finish(),
+            Self::SwapSiblings { id, other } => f
+                .debug_struct("SwapSiblings")
+                .field("id", id)
+                .field("other", other)
                 .finish(),
             Self::DuplicateObject {
                 source_id,

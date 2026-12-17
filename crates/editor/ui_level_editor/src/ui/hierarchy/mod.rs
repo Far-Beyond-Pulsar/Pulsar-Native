@@ -1073,11 +1073,15 @@ impl HierarchyPanel {
                                 },
                             );
                         } else if mods.alt {
-                            // Reorder doesn't fit a SceneCommand variant yet — call
-                            // directly. The store's own mutation counter
-                            // (`store_revision`) advances, so the hierarchy panel's
-                            // frame pump picks the change up without any manual
-                            // revision bookkeeping crate::scene_edit::objects::reorder_object_siblings(&mut here.state.scene.world_mut(), &object_id, &target_id);
+                            // Alt-drop swaps places with the sibling dropped on: one undo step,
+                            // replicated in a shared session.
+                            execute_command(
+                                &mut state,
+                                SceneCommand::SwapSiblings {
+                                    id: object_id,
+                                    other: target_id.clone(),
+                                },
+                            );
                         } else {
                             let result = execute_command(
                                 &mut state,

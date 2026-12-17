@@ -636,10 +636,14 @@ impl SceneDomain {
     /// Open a shared editing session over this scene. Local history is not
     /// used while it is open (undo is the participant's own, see
     /// [`Self::undo`]).
-    pub fn start_collab(&mut self, mut session: crate::core::collab::LevelCollab) {
-        // Other people's moves are eased into the viewport, not stepped.
-        session.smooth_remote_moves(true);
+    pub fn start_collab(&mut self, mut session: crate::core::collab::LevelCollab) -> Result<(), String> {
+        // The session runs on its own thread; the editor drains it when it is woken.
+        session.set_wake(Arc::new(|| {
+            let _ = crate::core::collab::wake_channel().0.try_send(());
+        }));
+        session.spawn().map_err(|e| format!("could not start the shared editing thread: {e}"))?;
         self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+        Ok(())
     }
 
     /// Leave the session. The scene stays as it is.
@@ -655,15 +659,17 @@ impl SceneDomain {
         scene_edit::collab::LiveScene::new(Arc::clone(&self.scene))
     }
 
-    /// Move the session's bytes and clock; returns what the editor must act
-    /// on. Call once per editor tick.
+    /// What the net thread has for the editor: flags and results, taken
+    /// without waiting for anything (the session runs on its own thread and
+    /// applies remote edits, interpolates drags and marks selections in the
+    /// world itself). `None` when no session is open or the handle is busy.
     pub fn pump_collab(&mut self, selection: &[ObjectId]) -> Option<crate::core::collab::Pump> {
+        profiling::profile_scope!("collab::ui::apply_remote");
         let session = self.collab.clone()?;
-        let mut session = session.lock();
+        let mut session = session.try_lock()?;
         session.sync_selection(selection);
-        // A drag in progress goes out as it happens, not when a scan finds it.
-        let moving = session.stream_moves(selection);
         let pump = session.pump();
+        drop(session);
         if pump.remote_changed {
             self.bump_revision(true);
             if !pump.moves_only {
@@ -671,61 +677,7 @@ impl SceneDomain {
                 self.construct_pump.request_rescan();
             }
         }
-        // A move, ours (streamed) or theirs (eased in), explains the world changing.
-        let explained = pump.remote_changed || pump.remote_moves || moving;
-        let unexplained = session.note_revision(self.revision, pump.remote_changed);
-        let world_moved = session.note_world(self.world_revision(), explained);
-        session.settle(&self.world(), unexplained || world_moved, pump.remote_changed && !pump.moves_only);
-        let outlines = (pump.presence_changed || pump.remote_changed).then(|| session.selections());
-        drop(session);
-        if let Some(outlines) = outlines {
-            self.show_remote_selections(&outlines);
-            // Marking selections is not an edit: do not scan for it.
-            if let Some(session) = &self.collab {
-                session.lock().note_world(self.world_revision(), true);
-            }
-        }
         Some(pump)
-    }
-
-    /// Mark what the other participants have selected, so the renderer
-    /// outlines it in their color ([`pulsar_scene_model::RemoteSelected`]).
-    /// `selections` is [`crate::core::collab::LevelCollab::selections`].
-    fn show_remote_selections(&self, selections: &[(u32, u32, Vec<collab::ids::ObjectId>)]) {
-        use pulsar_scene_model::{RemoteSelected, StableId};
-        let mut world = self.world_mut();
-        let mut wanted: std::collections::HashMap<pulsar_scenedb::Entity, u32> = std::collections::HashMap::new();
-        if selections.iter().any(|(_, _, objects)| !objects.is_empty()) {
-            let keys: Vec<(pulsar_scenedb::Entity, collab::ids::ObjectId)> = world
-                .query::<&StableId>()
-                .map(|(entity, id)| (entity, engine_collaboration::selection_key(&id.0)))
-                .collect();
-            for (_, color, objects) in selections {
-                for (entity, key) in &keys {
-                    if objects.contains(key) {
-                        wanted.insert(*entity, *color);
-                    }
-                }
-            }
-        }
-        let shown: Vec<(pulsar_scenedb::Entity, u32)> =
-            world.query::<&RemoteSelected>().map(|(entity, remote)| (entity, remote.color)).collect();
-        for (entity, color) in &shown {
-            match wanted.get(entity) {
-                None => {
-                    world.remove::<RemoteSelected>(*entity);
-                }
-                Some(want) if want != color => {
-                    world.insert(*entity, RemoteSelected { color: *want });
-                }
-                Some(_) => {}
-            }
-        }
-        for (entity, color) in wanted {
-            if !shown.iter().any(|(e, _)| *e == entity) {
-                world.insert(entity, RemoteSelected { color });
-            }
-        }
     }
 
     /// The objects an edit of `ids` may change, before it runs (`None` when

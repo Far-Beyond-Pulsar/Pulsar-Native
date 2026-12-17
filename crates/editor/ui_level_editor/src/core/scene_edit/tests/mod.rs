@@ -2,6 +2,7 @@
 
 mod classes;
 mod collab;
+mod collab_net;
 mod components;
 mod create;
 mod level_rules;
