@@ -11,7 +11,7 @@
 mod class;
 mod component;
 mod executor;
-mod object;
+pub(crate) mod object;
 mod selection;
 mod types;
 

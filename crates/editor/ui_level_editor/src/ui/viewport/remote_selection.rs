@@ -1,69 +1,49 @@
 //! The other participants of a shared session in the viewport: each one's
-//! editor camera, floating where they are, in their color and with their name.
-//! (What they have selected is outlined in their color by the renderer.)
+//! editor camera, a model with their name, drawn inside the scene by Helio's
+//! editor-only markers pass (`helio_frame_api::editor_markers`). This file
+//! only turns the session's presence into poses (smoothed between samples) and
+//! hands them to the renderer; what they have selected is outlined in their
+//! color by the renderer too.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use engine_backend::services::gpu_renderer::GpuRenderer;
-use gpui::{prelude::*, *};
+use engine_backend::subsystems::render::EditorMarker;
 
 use crate::state::LevelEditorState;
 
-/// Most tags drawn at once (a large selection would paint a wall of them).
-const MAX_TAGS: usize = 64;
+/// Most markers handed to the renderer (it draws at most its own bound).
+const MAX_MARKERS: usize = 32;
 
-/// One tag: who, in which color, and where (normalized viewport coordinates).
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Marker {
-    pub color: u32,
-    pub name: String,
-    pub x: f32,
-    pub y: f32,
-    /// Which way the camera faces on screen, radians (`None` when unknown).
-    pub toward: Option<f32>,
-}
-
-/// The cameras to draw now. Empty without a shared session.
-pub(super) fn markers(state: &LevelEditorState, gpu: &Arc<Mutex<GpuRenderer>>) -> Vec<Marker> {
+/// Hand the renderer the other participants' cameras, advanced to now. Called
+/// every viewport frame: the renderer publishes only a change, so a still
+/// camera costs a comparison. Returns nothing; while a glide is moving the
+/// changed payload wakes the next frame.
+pub(crate) fn feed(state: &LevelEditorState, gpu: &GpuRenderer) {
+    profiling::profile_scope!("collab::feed_camera_markers");
     let Some(collab) = state.scene.collab.as_ref() else {
-        return Vec::new();
+        gpu.set_editor_markers(&[]);
+        return;
     };
     let (views, names) = {
-        let session = collab.lock();
+        let Some(session) = collab.try_lock() else { return };
         let names: std::collections::HashMap<u32, String> =
             session.people().into_iter().map(|(p, n, _, _)| (p, n)).collect();
         (session.views(), names)
     };
-    if views.is_empty() {
-        return Vec::new();
-    }
-    // The UI thread never waits for the renderer: when the render thread has
-    // it, the cameras of the last frame stay.
-    let Ok(gpu) = gpu.try_lock() else {
-        return LAST.lock().map(|last| last.clone()).unwrap_or_default();
-    };
-    // What others sent arrives about thirty times a second; what is drawn
-    // glides: each camera follows its newest sample with a critically damped
-    // spring advanced by the real time since the last frame (idempotent within
-    // one instant, so the signature and the build can both ask).
-    let smoothed = smoothed_views(&views.into_iter().take(MAX_TAGS).collect::<Vec<_>>());
-    let mut out = Vec::new();
-    for (pid, color, at, look) in smoothed {
-        let name = names.get(&pid).cloned().unwrap_or_else(|| format!("Editor {pid}"));
-        let position = [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])];
-        let Some([x, y]) = gpu.project_world_point(position) else { continue };
-        if !(-0.05..=1.05).contains(&x) || !(-0.05..=1.05).contains(&y) {
-            continue;
-        }
-        // Where it looks: a point a metre ahead, to turn the camera toward it.
-        let ahead = engine_backend::subsystems::render::EditorCameraState { position, yaw: look[0], pitch: look[1] }.focus_point(1.0);
-        let toward = gpu.project_world_point(ahead).map(|[ax, ay]| (ay - y).atan2(ax - x));
-        out.push(Marker { color, name, x, y, toward });
-    }
-    if let Ok(mut last) = LAST.lock() {
-        *last = out.clone();
-    }
-    out
+    let smoothed = smoothed_views(&views.into_iter().take(MAX_MARKERS).collect::<Vec<_>>());
+    let markers: Vec<EditorMarker> = smoothed
+        .into_iter()
+        .map(|(pid, color, at, look)| EditorMarker {
+            id: u64::from(pid),
+            position: [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
+            yaw: look[0],
+            pitch: look[1],
+            color,
+            label: names.get(&pid).cloned().unwrap_or_else(|| format!("Editor {pid}")),
+        })
+        .collect();
+    gpu.set_editor_markers(&markers);
 }
 
 /// Time constant of the glide: the drawn camera trails the newest sample by
@@ -175,98 +155,6 @@ pub(super) fn smooth_damp(cur: f32, vel: f32, target: f32, smooth_time: f32, dt:
     let new_vel = (vel - omega * temp) * exp;
     let new_cur = target + (change + temp) * exp;
     (new_cur, new_vel)
-}
-
-/// The tags of the last frame the renderer could be asked.
-static LAST: Mutex<Vec<Marker>> = Mutex::new(Vec::new());
-
-/// The markers a repaint must follow: whole pixels, so a still camera is quiet.
-pub(super) fn signature(markers: &[Marker], size: Size<Pixels>) -> Vec<(u32, i32, i32)> {
-    markers
-        .iter()
-        .map(|m| (m.color, (m.x * f32::from(size.width)) as i32, (m.y * f32::from(size.height)) as i32))
-        .collect()
-}
-
-/// Side of the square each camera glyph is drawn in.
-const GLYPH: f32 = 72.0;
-
-/// The cameras, placed over the viewport element of `bounds`: a body, a lens
-/// and a faint view cone turned the way the camera looks, with the name below.
-pub(super) fn overlay(markers: &[Marker], bounds: Option<Bounds<Pixels>>) -> AnyElement {
-    let Some(bounds) = bounds else { return div().into_any_element() };
-    div()
-        .absolute()
-        .size_full()
-        .children(markers.iter().map(|m| {
-            let color: Hsla = rgb(m.color).into();
-            let toward = m.toward;
-            div()
-                .absolute()
-                .left(bounds.size.width * m.x - px(GLYPH / 2.0))
-                .top(bounds.size.height * m.y - px(GLYPH / 2.0))
-                .w(px(GLYPH))
-                .child(
-                    canvas(|_, _, _| {}, move |b, (), window, _| paint_camera(window, b, color, toward))
-                        .w(px(GLYPH))
-                        .h(px(GLYPH)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_center()
-                        .child(div().px_1().rounded_sm().bg(color).text_xs().text_color(white()).child(m.name.clone())),
-                )
-        }))
-        .into_any_element()
-}
-
-/// The camera glyph in `b`, its front toward `toward` (screen angle, radians).
-fn paint_camera(window: &mut Window, b: Bounds<Pixels>, color: Hsla, toward: Option<f32>) {
-    let c = b.origin + point(b.size.width / 2.0, b.size.height / 2.0);
-    let a = toward.unwrap_or(0.0);
-    let (f, r) = ((a.cos(), a.sin()), (-a.sin(), a.cos()));
-    let at = |along: f32, across: f32| c + point(px(f.0 * along + r.0 * across), px(f.1 * along + r.1 * across));
-    let polygon = |builder: &mut PathBuilder, pts: &[(f32, f32)]| {
-        for (i, (along, across)) in pts.iter().enumerate() {
-            if i == 0 {
-                builder.move_to(at(*along, *across));
-            } else {
-                builder.line_to(at(*along, *across));
-            }
-        }
-        builder.close();
-    };
-    // The view cone first, so the body sits over it.
-    if toward.is_some() {
-        let mut cone = PathBuilder::fill();
-        polygon(&mut cone, &[(12.0, -3.0), (34.0, -13.0), (34.0, 13.0), (12.0, 3.0)]);
-        if let Ok(path) = cone.build() {
-            window.paint_path(path, color.opacity(0.22));
-        }
-    }
-    // Body, then the lens barrel in front of it.
-    let mut body = PathBuilder::fill();
-    polygon(&mut body, &[(-11.0, -7.0), (5.0, -7.0), (5.0, 7.0), (-11.0, 7.0)]);
-    if let Ok(path) = body.build() {
-        window.paint_path(path, color);
-    }
-    let mut lens = PathBuilder::fill();
-    polygon(&mut lens, &[(5.0, -3.0), (12.0, -5.0), (12.0, 5.0), (5.0, 3.0)]);
-    if let Ok(path) = lens.build() {
-        window.paint_path(path, white());
-    }
-    // A small viewfinder bump on the back top.
-    let mut bump = PathBuilder::fill();
-    polygon(&mut bump, &[(-9.0, -7.0), (-3.0, -7.0), (-4.0, -10.0), (-8.0, -10.0)]);
-    if let Ok(path) = bump.build() {
-        window.paint_path(path, color);
-    }
-    let mut edge = PathBuilder::stroke(px(1.25));
-    polygon(&mut edge, &[(-11.0, -7.0), (5.0, -7.0), (5.0, 7.0), (-11.0, 7.0)]);
-    if let Ok(path) = edge.build() {
-        window.paint_path(path, white());
-    }
 }
 
 #[cfg(test)]

@@ -376,32 +376,37 @@ impl LevelEditorPanel {
         let poll_mailbox = helio_mailbox.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
-        // A shared editing session: move its bytes, apply what the others did,
-        // share our selection and our drag. It runs about every 8 ms while a
-        // session is open (a drag is sampled and shown at the display's pace;
-        // the 50 ms loop below would step it at 20 Hz) and wakes ten times a
-        // second otherwise. Detached: it ends with the panel.
+        // A shared editing session runs on its own net thread; this only takes
+        // what it left for the editor (flags, no I/O, no waiting). The net thread
+        // wakes it when there is something, and it sleeps otherwise (a slow
+        // fallback tick notices a session being opened or closed). It never waits for
+        // the state lock: a busy frame is retried in 2 ms. Detached: it ends
+        // with the panel.
         let collab_state = Arc::clone(&shared_state);
         cx.spawn(async move |this, cx| loop {
             let open = collab_state.read().scene.collab.is_some();
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(if open { 8 } else { 100 }))
-                .await;
-            if !open {
-                if this.update(cx, |_, _| ()).is_err() {
-                    break;
-                }
-                continue;
+            let wake = crate::core::collab::wake_channel().1.clone();
+            {
+                let timer = cx.background_executor().timer(std::time::Duration::from_millis(if open { 100 } else { 250 }));
+                smol::future::or(async { let _ = wake.recv().await; }, timer).await;
             }
-            let (notify, refresh) = {
-                let mut s = collab_state.write();
-                let selection = s.scene.selected_objects();
-                match s.scene.pump_collab(&selection) {
-                    Some(pump) => (
-                        pump.remote_changed || pump.presence_changed,
-                        pump.presence_changed || (pump.remote_changed && !pump.moves_only),
-                    ),
-                    None => (false, false),
+            let (notify, refresh) = loop {
+                profiling::profile_scope!("collab::ui::drain_tick");
+                let drained = collab_state.try_write().map(|mut s| {
+                    let selection = s.scene.selected_objects();
+                    match s.scene.pump_collab(&selection) {
+                        Some(pump) => (
+                            pump.remote_changed || pump.presence_changed || pump.views_changed,
+                            pump.presence_changed || (pump.remote_changed && !pump.moves_only),
+                        ),
+                        None => (false, false),
+                    }
+                });
+                match drained {
+                    Some(r) => break r,
+                    None => {
+                        cx.background_executor().timer(std::time::Duration::from_millis(2)).await;
+                    }
                 }
             };
             if notify {
@@ -416,6 +421,8 @@ impl LevelEditorPanel {
                 if !alive {
                     break;
                 }
+            } else if this.update(cx, |_, _| ()).is_err() {
+                break;
             }
         })
         .detach();

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{connect_tcp, listen_tcp, LevelCollab};
+use super::{connect_secure, listen_secure, ClientOpts, LevelCollab, Roster};
 use crate::state::LevelEditorState;
 
 /// An unguessable join token: two keyed hashes from the operating system's
@@ -42,12 +42,12 @@ fn ensure_closed(state: &LevelEditorState) -> Result<(), String> {
 pub fn host(state: &mut LevelEditorState, port: u16, token: Option<String>) -> Result<(u16, String), String> {
     ensure_closed(state)?;
     let token = token.filter(|t| !t.is_empty()).unwrap_or_else(new_token);
-    let wire = listen_tcp(&format!("0.0.0.0:{port}"), 16).map_err(|e| format!("could not listen on port {port}: {e}"))?;
+    let wire = listen_secure(&format!("0.0.0.0:{port}"), 16, Roster::new(Some(&token)), true).map_err(|e| format!("could not listen on port {port}: {e}"))?;
     let bound = wire.local_addr().map_err(|e| e.to_string())?;
     let level = level_name(state);
     let mut session = LevelCollab::host(state.scene.live_scene(), &level, &token, Box::new(wire));
     session.set_info(format!("port {}", bound.port()), token.clone());
-    state.scene.start_collab(session);
+    state.scene.start_collab(session)?;
     Ok((bound.port(), token))
 }
 
@@ -57,12 +57,12 @@ pub fn join(state: &mut LevelEditorState, address: &str, token: &str, name: &str
     if address.trim().is_empty() {
         return Err("Enter the host's address (address:port)".into());
     }
-    let wire = connect_tcp(address.trim(), Duration::from_secs(5)).map_err(|e| format!("could not connect to {address}: {e}"))?;
+    let wire = connect_secure(address.trim(), Duration::from_secs(5), token.trim(), ClientOpts::default()).map_err(|e| format!("could not connect to {address}: {e}"))?;
     let level = level_name(state);
     let name = if name.trim().is_empty() { "editor" } else { name.trim() };
     let mut session = LevelCollab::join(state.scene.live_scene(), &level, name, token.trim(), Box::new(wire));
     session.set_info(address.trim().to_string(), String::new());
-    state.scene.start_collab(session);
+    state.scene.start_collab(session)?;
     Ok(())
 }
 
@@ -73,7 +73,7 @@ pub fn host_over_relay(state: &mut LevelEditorState, link: &super::relay::RelayL
     let level = level_name(state);
     let mut session = LevelCollab::host(state.scene.live_scene(), &level, token, Box::new(link.host_wire()));
     session.set_info(endpoint.to_string(), token.to_string());
-    state.scene.start_collab(session);
+    state.scene.start_collab(session)?;
     Ok(())
 }
 
@@ -85,7 +85,7 @@ pub fn join_over_relay(state: &mut LevelEditorState, link: &super::relay::RelayL
     let name = if name.trim().is_empty() { "editor" } else { name.trim() };
     let mut session = LevelCollab::join(state.scene.live_scene(), &level, name, token, Box::new(link.client_wire()));
     session.set_info(endpoint.to_string(), String::new());
-    state.scene.start_collab(session);
+    state.scene.start_collab(session)?;
     Ok(())
 }
 
@@ -124,6 +124,6 @@ pub fn status(state: &LevelEditorState) -> Option<Status> {
         people: session.people(),
         can_undo: session.can_undo(),
         can_redo: session.can_redo(),
-        last_error: session.last_error().map(str::to_string),
+        last_error: session.last_error(),
     })
 }

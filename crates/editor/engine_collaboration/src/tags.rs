@@ -18,7 +18,7 @@ impl Default for Tags {
             rules: Vec::new(),
             default: Policy::SHARED,
         }
-        .rule("transform", Policy::SHARED.rate(Rate::Coalesce(40)))
+        .rule("transform", Policy::SHARED.rate(Rate::Coalesce(16)))
         .local("props/__editor")
         .local("scene_path")
     }

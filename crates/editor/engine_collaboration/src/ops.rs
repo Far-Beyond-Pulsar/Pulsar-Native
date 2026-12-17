@@ -27,6 +27,11 @@ pub enum Edit {
     RemoveComponent { id: String, instance: String },
     /// Reorder: place `instance` after `after`, or first when `None`.
     MoveComponent { id: String, instance: String, after: Option<String> },
+    /// Sibling order: place the object right after the sibling `after` (same
+    /// parent), or first among its siblings when `None`. Relative on purpose:
+    /// concurrent moves compose in the authority's order, and a create
+    /// appends, so replicas agree without sharing sibling ordinals.
+    MoveSibling { id: String, after: Option<String> },
 }
 
 /// One user action: edits applied together or not at all.
@@ -92,6 +97,11 @@ impl Wire for Edit {
                 w.str(instance);
                 put_opt(w, after);
             }
+            Edit::MoveSibling { id, after } => {
+                w.u8(8);
+                w.str(id);
+                put_opt(w, after);
+            }
         }
     }
 
@@ -115,6 +125,7 @@ impl Wire for Edit {
                 instance: r.string(MAX_ID_LEN, "instance id")?,
                 after: get_opt(r, MAX_ID_LEN, "instance id")?,
             },
+            8 => Edit::MoveSibling { id: id(r)?, after: get_opt(r, MAX_ID_LEN, "object id")? },
             _ => return Err(DecodeError::BadTag { what: "scene edit", tag }),
         })
     }
@@ -152,10 +163,16 @@ impl SceneOp {
                 | Edit::Reparent { id, .. }
                 | Edit::AddComponent { id, .. }
                 | Edit::RemoveComponent { id, .. }
-                | Edit::MoveComponent { id, .. } => id,
+                | Edit::MoveComponent { id, .. }
+                | Edit::MoveSibling { id, .. } => id,
             };
             if !out.contains(id) {
                 out.push(id.clone());
+            }
+            if let Edit::MoveSibling { after: Some(a), .. } = e {
+                if !out.contains(a) {
+                    out.push(a.clone());
+                }
             }
             if let Edit::Reparent { parent: Some(p), .. } = e {
                 if !out.contains(p) {

@@ -1,3 +1,4 @@
+
 //! [`SceneAdapter`]: the scene as a [`DocumentAdapter`].
 
 use std::collections::BTreeSet;
@@ -34,11 +35,25 @@ enum Step {
     Created(String),
     Replaced(String, Value),
     /// Removed objects, parents first.
-    Removed(Vec<(String, Value)>),
+    Removed(Vec<Gone>),
+    /// Moved among its siblings: the sibling it followed before.
+    Placed(String, Option<String>),
 }
 
 /// What takes an applied op back out.
+/// A removed object: its node and the sibling it followed (`None`: not known;
+/// `Some(None)`: it was first).
+type Gone = (String, Value, Option<Option<String>>);
+
 pub struct SceneUndo(Vec<Step>);
+
+impl SceneUndo {
+    /// An undo that takes nothing back: for a change that is shared but is
+    /// not a step of anyone's history (a streamed or detected edit).
+    pub fn none() -> Self {
+        SceneUndo(Vec::new())
+    }
+}
 
 pub struct SceneAdapter<B: SceneBackend> {
     backend: B,
@@ -104,7 +119,7 @@ impl<B: SceneBackend> SceneAdapter<B> {
     }
 
     fn put(&mut self, id: &str, node: &Value) -> Result<(), Reject> {
-        self.backend.write(id, node).map_err(|_| Reject::new(RejectCode::Internal))
+        self.backend.write(id, &stripped(node)).map_err(|_| Reject::new(RejectCode::Internal))
     }
 
     /// Policy checks every edit of a path makes, for local, authority and (to
@@ -135,6 +150,7 @@ impl<B: SceneBackend> SceneAdapter<B> {
             _ => return Err(bad()),
         }
         m.remove("children");
+        m.remove(SIBLING_AFTER);
         if !m.get("components").is_some_and(Value::is_array) {
             m.insert("components".into(), Value::Array(Vec::new()));
         }
@@ -199,21 +215,27 @@ impl<B: SceneBackend> SceneAdapter<B> {
             }
             Edit::Remove { id } => {
                 let root = self.node(id)?;
-                let mut all = vec![(id.clone(), root)];
+                let root_pred = {
+                    let sibs = self.backend.siblings(id);
+                    sibs.iter().position(|s| s == id).map(|p| p.checked_sub(1).map(|q| sibs[q].clone()))
+                };
+                let mut all: Vec<Gone> = vec![(id.clone(), root, root_pred)];
                 let mut i = 0;
                 while i < all.len() {
                     if all.len() > self.limits.max_subtree {
                         return Err(Reject::new(RejectCode::TooLarge));
                     }
                     let kids = self.backend.children(&all[i].0);
+                    let mut prev: Option<String> = None;
                     for k in kids {
                         if let Some(n) = self.backend.read(&k) {
-                            all.push((k, n));
+                            all.push((k.clone(), n, Some(prev.clone())));
+                            prev = Some(k);
                         }
                     }
                     i += 1;
                 }
-                for (k, _) in all.iter().rev() {
+                for (k, _, _) in all.iter().rev() {
                     self.backend.remove(k);
                 }
                 undo.push(Step::Removed(all));
@@ -250,6 +272,14 @@ impl<B: SceneBackend> SceneAdapter<B> {
                     }
                 }
                 let old = n.clone();
+                if old.get("parent").and_then(Value::as_str) != parent.as_deref() {
+                    // A reparent appends: remember the place it leaves. Pushed first, so a
+                    // revert (which runs backwards) puts the parent back and then the place.
+                    let sibs = self.backend.siblings(id);
+                    if let Some(p) = sibs.iter().position(|s| s == id) {
+                        undo.push(Step::Placed(id.clone(), p.checked_sub(1).map(|q| sibs[q].clone())));
+                    }
+                }
                 n["parent"] = parent.clone().map_or(Value::Null, Value::String);
                 self.put(id, &n)?;
                 undo.push(Step::Replaced(id.clone(), old));
@@ -300,6 +330,22 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 self.put(id, &n)?;
                 undo.push(Step::Replaced(id.clone(), old));
             }
+            Edit::MoveSibling { id, after } => {
+                self.check_path(&["order".to_string()], "order", actor, origin)?;
+                self.node(id)?;
+                let sibs = self.backend.siblings(id);
+                let pos = sibs.iter().position(|s| s == id).ok_or_else(unknown)?;
+                let old_after = pos.checked_sub(1).map(|p| sibs[p].clone());
+                if let Some(a) = after {
+                    if a == id || !sibs.contains(a) {
+                        return Err(Reject::new(RejectCode::UnknownField));
+                    }
+                }
+                if old_after != *after {
+                    self.backend.place(id, after.as_deref()).map_err(|_| Reject::new(RejectCode::Internal))?;
+                }
+                undo.push(Step::Placed(id.clone(), old_after));
+            }
         }
         Ok(())
     }
@@ -311,12 +357,18 @@ impl<B: SceneBackend> SceneAdapter<B> {
                     self.backend.remove(&id);
                 }
                 Step::Replaced(id, node) => {
-                    let _ = self.backend.write(&id, &node);
+                    let _ = self.backend.write(&id, &stripped(&node));
                 }
                 Step::Removed(nodes) => {
-                    for (id, node) in nodes {
-                        let _ = self.backend.write(&id, &node);
+                    for (id, node, pred) in nodes {
+                        let _ = self.backend.write(&id, &stripped(&node));
+                        if let Some(p) = pred {
+                            let _ = self.backend.place(&id, p.as_deref());
+                        }
                     }
+                }
+                Step::Placed(id, after) => {
+                    let _ = self.backend.place(&id, after.as_deref());
                 }
             }
         }
@@ -344,6 +396,7 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 | Edit::AddComponent { id, .. }
                 | Edit::RemoveComponent { id, .. }
                 | Edit::MoveComponent { id, .. }
+                | Edit::MoveSibling { id, .. }
                 | Edit::Set { id, .. }
                 | Edit::Unset { id, .. } => {
                     // Existence is `apply`'s to check: a local edit is recorded after
@@ -364,6 +417,7 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 | Edit::AddComponent { id, .. }
                 | Edit::RemoveComponent { id, .. }
                 | Edit::MoveComponent { id, .. } => out.push(structural(id)),
+                Edit::MoveSibling { id, .. } => out.push(Touch { key: field_key(id, "@order"), policy: self.tags.policy("order"), structural: false }),
                 Edit::Create { .. } => {}
             }
         }
@@ -418,10 +472,16 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                     edits.extend(crate::diff::node_edits(id, now.as_ref(), Some(old), &self.tags));
                 }
                 Step::Removed(nodes) => {
-                    for (id, n) in nodes {
+                    for (id, n, _) in nodes {
                         edits.push(Edit::Create { id: id.clone(), node: n.to_string() });
                     }
+                    for (id, _, pred) in nodes {
+                        if let Some(p) = pred {
+                            edits.push(Edit::MoveSibling { id: id.clone(), after: p.clone() });
+                        }
+                    }
                 }
+                Step::Placed(id, old) => edits.push(Edit::MoveSibling { id: id.clone(), after: old.clone() }),
             }
         }
         (!edits.is_empty() && edits.len() <= MAX_EDITS).then_some(SceneOp(edits))
@@ -488,6 +548,7 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
             }
             buf.push(0);
         }
+        buf.extend_from_slice(&self.backend.order_hash().to_le_bytes());
         fnv64(&buf)
     }
 }
@@ -500,13 +561,18 @@ impl<B: SceneBackend> SceneAdapter<B> {
     ///
     /// This is the local-edit path: the editor applies its command to the live
     /// scene first, and the session only has to learn what it did.
+    /// Why a change cannot be shared as one op ([`crate::diff::unsendable`]).
+    pub fn unsendable(&self, before: &std::collections::BTreeMap<String, Value>, after: &std::collections::BTreeMap<String, Value>) -> Option<String> {
+        crate::diff::unsendable(&crate::diff::scene_edits(before, after, &self.tags))
+    }
+
     pub fn local_change(
         &self,
         before: &std::collections::BTreeMap<String, Value>,
         after: &std::collections::BTreeMap<String, Value>,
     ) -> Option<(SceneOp, SceneUndo)> {
         let edits = crate::diff::scene_edits(before, after, &self.tags);
-        if edits.is_empty() || edits.len() > MAX_EDITS {
+        if edits.is_empty() || crate::diff::unsendable(&edits).is_some() {
             return None;
         }
         let parent_of = |n: &Value| n.get("parent").and_then(Value::as_str).map(str::to_string);
@@ -516,9 +582,26 @@ impl<B: SceneBackend> SceneAdapter<B> {
         for id in created {
             steps.push(Step::Created(id.clone()));
         }
+        // A reparented object leaves a place: pushed before its Replaced, so a revert
+        // (backwards) restores the parent first.
         for (id, b) in before {
-            if after.get(id).is_some_and(|a| a != b) {
-                steps.push(Step::Replaced(id.clone(), b.clone()));
+            if let Some(a) = after.get(id) {
+                if parent_of(a) != parent_of(b) {
+                    if let Some(old) = b.get(SIBLING_AFTER) {
+                        steps.push(Step::Placed(id.clone(), old.as_str().map(str::to_string)));
+                    }
+                }
+            }
+        }
+        for (id, b) in before {
+            if after.get(id).is_some_and(|a| stripped(a) != stripped(b)) {
+                steps.push(Step::Replaced(id.clone(), stripped(b)));
+            }
+        }
+        for e in &edits {
+            if let Edit::MoveSibling { id, .. } = e {
+                let old = before.get(id).and_then(|n| n.get(SIBLING_AFTER)).and_then(Value::as_str).map(str::to_string);
+                steps.push(Step::Placed(id.clone(), old));
             }
         }
         let removed: BTreeSet<&String> = before.keys().filter(|k| !after.contains_key(*k)).collect();
@@ -538,7 +621,7 @@ impl<B: SceneBackend> SceneAdapter<B> {
             // The object and everything under it, parents first.
             let mut subtree: Vec<&String> = removed.iter().copied().filter(|k| is_under(before, k, id)).collect();
             subtree.sort_by_key(|k| (depth_in(before, k), (*k).clone()));
-            steps.push(Step::Removed(subtree.into_iter().map(|k| (k.clone(), before[k].clone())).collect()));
+            steps.push(Step::Removed(subtree.into_iter().map(|k| (k.clone(), stripped(&before[k]), before[k].get(SIBLING_AFTER).map(|v| v.as_str().map(str::to_string)))).collect()));
         }
         Some((SceneOp(edits), SceneUndo(steps)))
     }
@@ -572,4 +655,20 @@ fn is_under(map: &std::collections::BTreeMap<String, Value>, id: &str, root: &st
         cur = map.get(c).and_then(|x| x.get("parent")).and_then(Value::as_str);
     }
     false
+}
+
+/// The node key a local capture adds: the id of the sibling before the object
+/// (`null` when first). It is derived, never stored, never replicated.
+pub const SIBLING_AFTER: &str = "sibling_after";
+
+/// `node` without the capture-only keys.
+pub fn stripped(node: &Value) -> Value {
+    match node {
+        Value::Object(m) if m.contains_key(SIBLING_AFTER) => {
+            let mut m = m.clone();
+            m.remove(SIBLING_AFTER);
+            Value::Object(m)
+        }
+        other => other.clone(),
+    }
 }

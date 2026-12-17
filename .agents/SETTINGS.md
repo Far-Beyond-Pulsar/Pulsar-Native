@@ -174,6 +174,7 @@ Two settings of the Viewport page decide how often a visible viewport draws (the
 
 | Key | Default | What |
 |---|---|---|
+| `reduce_unfocused` | true | Whether a visible viewport of a window that is not focused draws at `unfocused_fps`. Off: it is paced like a focused window (watching a second editor in a shared session) |
 | `unfocused_fps` | 8 | Frames a second a visible viewport draws while its window is not focused. 0 pauses it until the window is focused again. A minimized window and a hidden tab always draw nothing |
 | `ambient_fps` | 15 | Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles). 0 keeps the display's rate: the viewport free-runs. A camera move, an edit or streaming content always draws at the display's rate |
 | `hidden_release_seconds` | 0 | Seconds a hidden level tab may stay hidden before its renderer's video memory is freed (the scene stays; showing the tab builds the renderer again, seconds). While above 0, tabs that start hidden build only when shown. 0 keeps every tab's renderer built (the default) |

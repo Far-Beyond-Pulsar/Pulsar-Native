@@ -31,6 +31,7 @@ pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
 engine_collaboration = { workspace = true }
 collab = { path = "../../ui/wgpui-component/crates/collab" }
+pulsar_state_sync = { path = "../../core/pulsar_state_sync" }
 
 # Engine
 engine_state.workspace = true
@@ -79,6 +80,9 @@ tracing.workspace = true
 # Starter content (`extend::StarterContent`): the shell downloads a plugin's pinned
 # archive and verifies its SHA-256.
 sha2 = { workspace = true }
+# The direct connection's handshake, AEAD records and UDP lane (core/collab/secure.rs): ring is already
+# in the lockfile through rustls; no primitive is written here.
+ring = "0.17"
 ureq = "2.12"
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }

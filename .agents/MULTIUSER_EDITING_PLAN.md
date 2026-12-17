@@ -280,19 +280,19 @@ Changes to the `collab` crate made for this phase: `DocumentAdapter`, `SceneBack
 
 **Undo in a session** is the participant's own and field-level: it takes back what they did and leaves other people's edits to the same object (the `undo_only_takes_back_my_edit` test). The editor's snapshot history is not used while a session is open and is cleared when it ends.
 
-**Decided on the way (flag to the user):** (1) scene objects are addressed by their stable string id, not entity bits (section 15); (2) the host's authority doc is the host's own world (no twin copy), its own edits go through `submit_local_applied`; (3) TCP only, no encryption, a join token; run it inside a VPN or trusted network.
+**Decided on the way (flag to the user):** (1) scene objects are addressed by their stable string id, not entity bits (section 15); (2) the host's authority doc is the host's own world (no twin copy), its own edits go through `submit_local_applied`; (3) a join token; the direct connection is encrypted only once `control.rs` uses the secure constructors (gap 21, section 17.7), until then run it inside a VPN or trusted network.
 
 ### Known gaps and open items (engine phase)
 
 | # | Item | Impact |
 |---|---|---|
-| 15 | Edits that bypass `execute_command` are not recorded. Closed: the placement drop (`finish_active_placement`) records itself, and the host broadcasts a digest within a second of a world change no recorded edit or remote op explains (`LevelCollab::note_revision`), so a guest that differs resyncs. Still open: such an edit made on a *guest* is overwritten at the next host digest instead of being shared; sibling order (`move_object_up/down`, `swap`) is not a replicated field; plugin `Extension` data edits (a sculpt stroke) go through the digest net, not the log. | residual |
+| 15 | Edits that bypass `execute_command` are not recorded. Closed: the placement drop (`finish_active_placement`) records itself, and the host broadcasts a digest within a second of a world change no recorded edit or remote op explains (`LevelCollab::note_revision`), so a guest that differs resyncs. Closed in section 18 (2026-12-17): a guest's direct edit is shared (the net thread's watcher does it for both sides; a host digest that arrives first is ignored while an edit waits), sibling order is a replicated, undoable `MoveSibling` op, and a plugin's component data travels as the elements that differ (bounded; see 18.3). Still open: a plugin that writes the world without the change journals (nothing to detect). | residual, see 18 |
 | 16 | Closed: opening another level leaves the session (`set_current_scene` with a new history calls `stop_collab`, logged); Play is refused while a session is open (`begin_pie` shows a notification). | done |
 | 17 | Closed: one Collaboration window (`ui_multiplayer`) starts, joins and ends everything (see "One window" below). The old `ui::replication` bridge is still wired in that window, because the hosted Studio session delivers its `StatePatch` through it; the pulsar-relay never carried `ReplicationUpdate` (its protocol has no such message), so over the relay that bridge was inert. Retiring it needs the Studio server's side decided. | Studio decision |
-| 18 | Remote selection is drawn in the hierarchy (a colored dot per participant) and in the viewport (`ui/viewport/remote_selection.rs`: a colored name tag at each object's world position, projected by `HelioRenderer::project_world_point`; the controls signature carries the pixel positions so the panel repaints when the camera moves). The tag marks the object's origin, not an outline of its shape. Not yet seen in a running editor. | outline of the shape open |
-| 19 | `LiveScene::read` encodes an object's components every call (each op reads once). Measured nothing yet; a large component list under a 25 Hz drag may cost. A per-component dirty check is the fix if it shows. | perf, unmeasured |
+| 18 | Remote selection is drawn in the hierarchy (a colored dot per participant) and in the viewport (`ui/viewport/remote_selection.rs`: a colored name tag at each object's world position, projected by `HelioRenderer::project_world_point`; the controls signature carries the pixel positions so the panel repaints when the camera moves). This row is stale: the name tags were removed in the third pass and the object's shape is outlined in the participant's color by the renderer (`RemoteSelected`, the mask's `MASK_OWNER` target; gate `render_acceptance::what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow`). Not yet seen in a running editor, and the gate was not run in the 2026-12-17 pass. | done in code; GPU run owed |
+| 19 | `LiveScene::read` encodes an object's components every call (each op reads once). Measured nothing yet; a large component list under a 25 Hz drag may cost. A per-component dirty check is the fix if it shows. Measured 2026-12-17, see 18.4. | measured |
 | 20 | `set_id_namespace` is process-wide per `pulsar_scene_model` copy: a plugin DLL with its own copy mints un-namespaced ids (`Exists` reject rolls the edit back, never corrupts). | linked mode is fine |
-| 21 | No transport encryption or per-user accounts; the token is shared. | before use outside a trusted network |
+| 21 | Transport security, as built in `core/collab/{secure,udp}.rs` and `tcp.rs` (section 17.7): the direct connection has a PSK-authenticated X25519 handshake, ChaCha20-Poly1305 records, per-participant credentials with revocation and a UDP pose lane with TCP fallback. **Not yet reachable from the editor**: `control.rs`/`mod.rs` still call the plain `listen`/`connect` and `TokenAuth` still checks the token in the (now encrypted) Hello; moving them is the open step (17.7). The relay path is unchanged (TLS to the relay, token inside). A PSK exchange is not a PAKE: a short custom token can be guessed offline from a recorded handshake. | wire the constructors; before use outside a trusted network |
 | 22 | The standalone UI workspace lockfile and `workspace_hack` do not list `collab`, `collab-derive`, `loro` (issues 7-10 above). | housekeeping |
 
 ### How to run the engine-phase tests
@@ -319,7 +319,7 @@ The Multiplayer window is the one place to start, join and end a session; the Co
 - **Over the relay.** `pulsar_studio_client::ClientMessage::CollabFrame { session_id, peer_id, to_peer_id, lane, data }` and `ServerMessage::CollabFrame { from_peer_id, .. }` carry the `collab` protocol's frames (base64) inside the relay session the window already holds. `pulsar-relay` routes them (`relay_collab_frame`): a guest's frame goes to the host only (a guest's `to_peer_id` is ignored: the host is the authority); the host's goes to the named guest or to everyone; over 4 MiB of text is refused. The relay does not look inside. Requires the new relay build; an older relay refuses the unknown message.
 - **Host.** In a session, the Session tab has a "Shared level" card: **Share open level** starts the scene session on the open editor (`core::collab::host_over_relay`, password = the session password) and offers it to everyone (an empty `CollabFrame`, again to each peer that joins later).
 - **Guest.** The card says when the host has offered a level and has **Join shared level** (`join_over_relay`). Joining replaces the guest's open level, so it is never done unasked. A guest sees the host's selection and edits as before.
-- **Direct (LAN).** Without a relay session, the connection form has a "Direct connection (LAN)" card: host the open level on the port in the server field, or join an address:port, with the password field as the token. Unencrypted: a trusted network or VPN.
+- **Direct (LAN).** Without a relay session, the connection form has a "Direct connection (LAN)" card: host the open level on the port in the server field, or join an address:port, with the password field as the token. Still the plain framing until the secure constructors are wired (gap 21): a trusted network or VPN.
 - **Ending.** Disconnecting, being kicked or the relay closing ends the scene session with it; **Stop sharing** / **Leave level** ends only the level and keeps the session (chat, files).
 - **Where it is.** `core/collab/relay.rs` (`RelayLink`, `RelayClientWire`, `RelayHostWire`: plain queues, so the async window and the editor's tick meet without sharing state; a guest's first frame makes its connection on the host, `PeerLeft` closes it), `core/collab/control.rs`, `ui_multiplayer/src/scene_share.rs` and `components/scene_card.rs`.
 - **Tests.** `relay.rs` unit tests; a live-world test over two linked `RelayLink`s (`a_session_runs_over_relay_links_and_ends_when_the_relay_does`); the relay's routing tests (`rendezvous::collab_frame_tests`); a serde shape test in `pulsar_studio_client`.
@@ -361,7 +361,292 @@ they show as a **caret**.
   field's name plus the object.
 - **Gate:** `plugins/installed/tests/render_acceptance.rs`
   `what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow`.
-- **Open:** the camera is a flat marker, not a lit 3D camera model; only the
+- **Open:** a participant's camera is an avatar (hologram head, view plane, laser, name tag; `.agents/RENDER_GRAPH.md`, "The editor markers"); only the
   Name field shows carets; the scene-inventory architecture gate had three
   failures not from this work (world_ext / new_state statics, two renderer
   `World::query` calls) when this was written.
+
+## 17. The net thread and the state-sync core (2026-12-17)
+
+Why: the session ran on the UI thread. An 8 ms gpui timer took the whole `LevelEditorState` write lock and ran
+protocol decode and encode, host authority work, remote ops into the World, a whole-scene scan (`settle`) and the
+presence hashing. An edit took about 150 ms (measured through MCP, which is quantised to about 30 ms per call) and
+drags were jumpy. Constant tuning (coalesce, glide delay, scan gap) changed nothing, so the cause was where the work
+ran. Now nothing of it runs on the frame loop.
+
+### 17.1 Layers
+
+| Layer | Where | Knows |
+|---|---|---|
+| Hot state replication | `crates/core/pulsar_state_sync` | nothing of editors, scenes, transports or JSON; generic over a key (`u64`, `String`) and a `Schema` of quantised lanes |
+| Structural replication | `collab` + `engine_collaboration` (unchanged semantics) | authority, Role/Policy/Mode/Rate/Merge, JSON node ops, undo |
+| Editor session | `ui_level_editor::core::collab` (`core.rs` the net loop, `watch.rs` journals, `shared.rs` cells, `mod.rs` the `LevelCollab` handle) | the level, the world, selection, presence |
+
+### 17.2 `pulsar_state_sync` contract
+
+- **Model.** A sender holds the latest value of each keyed entity (`set`); a receiver is told each new value
+  (`receive` sink) and can interpolate (`Interp`). It is a state channel, not an event channel: only the newest value
+  matters, nothing is queued per entity.
+- **Reliability class.** Lossy and unordered carrier (a datagram). Redundancy is by construction: every frame carries
+  every entity still different from the peer's *acknowledged* baseline, so a lost frame costs nothing but the next
+  frame carrying the difference again (resend pacing 60 ms per entity, `resend_us`). A frame older than one already
+  seen can never overwrite a newer entity version (per-entity newest-wins). Structural facts (create, delete,
+  reparent, components) do not use it: they use the reliable ordered path.
+- **Compression.** Fixed-point lanes (`Lane{step, wrap}`; transform: position 1/2048 m, rotation 360/65536 degrees
+  with wrap, scale 1/4096), delta against the acked baseline with zigzag varints, per-entity version history (8) at
+  the receiver with a zero-baseline fallback when the baseline is too old, keys interned per link (a definition rides
+  every frame until acked), ack and 32 bit ack-bits piggybacked, an ack-only frame only when entries arrived.
+- **Cost.** Per tick O(entities that changed or are due), no allocation per entity after warm-up, no JSON, encode
+  stops at an exact byte budget (the editor uses 1180 bytes per datagram, 6 frames per peer per step). Decode is
+  bounds-checked and never panics (fuzzed: 30,000 random frames and every truncation and bit flip).
+- **Bounds.** 4096 entries per frame, 64 frames in flight per sender, 8 versions per entity, 256 byte keys.
+- **Interest hook.** `build(..., allow: FnMut(&K) -> bool)` filters what a peer is sent; relevance and priority
+  policies sit above it.
+- **Ids, ordering, authority.** Keys are caller ids (the editor uses the object's stable id). The core has no authority
+  concept: the caller decides who may `set` a key and what a received value means. The editor sends a pose only for
+  objects its own user is moving, and ignores received samples for objects it is moving itself ("local edit wins").
+- **Interpolation.** `Interp` renders about 35 ms behind the newest sample (two 60 Hz intervals), holds the last
+  sample 120 ms, then settles exactly on it. Angles take the short way round. There is no extrapolation: past the
+  last sample the value holds (the cap is zero).
+- **Measured** (`tests/net_sim.rs`, deterministic LCG, simulated clock, a lossy/duplicating/reordering/jittering link):
+  state converged to the quantised truth for 6 seeds at 5 to 30 % loss, 5 % duplication, 40 ms jitter, 300 entities;
+  an idle acked link sends 0 bytes; bandwidth with random-walk motion of up to 10 cm per frame (a hard case), headers
+  and acks included: 100 moving entities at 60 Hz = 50.7 kB/s up (8.4 B per entity per frame), **1000 moving at 60 Hz
+  = 496 kB/s at 0 % loss and 499 kB/s at 10 % loss** (8.3 B per entity per frame). Slower, steadier motion compresses
+  further; these are not tuned numbers.
+
+### 17.3 The editor session
+
+**Threads.** One net thread per session, a registered service (`editor_task_queue::spawn_service`, category
+`collab`, role Io, heartbeat 3 s, profiler scopes `collab::net::{tick,recv,decode,host_step,encode,send,apply,detect,
+interp,marks,decode_pose,record,undo}`). It owns the transport, the Host or Client, the replica and the pose
+endpoints. It steps in a loop: after any activity it keeps stepping and yielding for 40 ms, idle it sleeps in
+`park_timeout(500 us)`, and the UI unparks it when it queues a command. No timer loop on the UI side: the UI drain is
+woken by the net thread through a one-slot channel (`wake_channel`), with a 100 ms fallback so an opened or closed
+session is noticed.
+
+**World access.** There is no copy of the scene. The net thread uses the same `SharedScene` (`Arc<RwLock<SceneDb>>`)
+the editor and renderer use, through `LiveScene`, never through `LevelEditorState`. Remote ops are written with
+`write_node` under a write lock held for that one write; interpolation writes and selection marks use
+`try_write_for(2 ms)` and skip the step if the renderer holds the scene (counted as `scene_lock_skips`; the next step
+carries newer samples). Local changes are found with the world's change journals: a `Watch` opens a cursor on
+Transform, Name, Visibility, RenderProps, Parent, StableId, ComponentMeta and every registered class, reads them only
+when `world.revision()` moved (free otherwise, O(changes) when it did), and keeps an entity-to-id index so removals
+can be named. The net thread's own writes call `collect` before and `discard` after, inside the same lock hold, so
+they are never read back as local edits. A journal overflow rebuilds the index and arms a host digest.
+
+**Edit paths.**
+
+| Local change | Path |
+|---|---|
+| Recorded command (`capture`/`record`) | `Cmd::Record` through a bounded channel (1024, with a 65,536 overflow deque on the handle), one undoable op, as before |
+| Transform changed with nobody recording (gizmo drag, tool) | pose samples at 60 Hz through the state-sync `Endpoint`, in `Frame::Pose` (lossy lane); once it has rested 300 ms, one exact `Set transform` op for all rested objects (up to 200 edits per op), not an undo step |
+| Name, visibility, props, parent, instance data, component add/remove, create, remove with nobody recording | debounced 120 ms into absolute `Set`/`Reparent`/`Create`/`Remove`/`AddComponent`/`RemoveComponent` edits, not undo steps |
+| Selection, camera, caret | latest-value cell, paced by the replica pacer (camera and caret 60 Hz, selection at once) |
+
+A drag recorded at release is one undo step (the stream is not a step). The host forwards a guest's pose frames to the
+other guests re-encoded against each peer's own baseline.
+
+**UI side.** `LevelCollab` is a handle: `capture`/`record`/`undo`/`redo` queue a command, `set_selection`, `set_view`
+and `set_caret` write a cell, every reader (`people`, `selections`, `views`, `carets_in`, `can_undo`, ...) reads an
+immutable `Arc<Snapshot>` the net thread replaced, and `pump()` swaps out a small `OutBox` of flags (structural,
+moves, selections, carets, views, rejected, resynced, connected, error). `SceneDomain::pump_collab` is now: take the
+handle with `try_lock`, `pump()`, bump the revision (moves are noticed at most every 100 ms), and for structural
+changes set `pending_selection_sync` and request the construct-pump rescan. The poll loop takes the state with
+`try_write` and retries in 2 ms if a frame holds it. Removed from the UI thread: transport, decode, encode, host
+authority, remote-op application, `settle`'s whole-scene scan, `stream_moves`, `show_remote_selections`, the glide.
+
+**Frame safety.** Nothing the UI calls blocks on I/O, the net thread, or a scene lock for more than a read. Queue
+bounds: commands 1024 (+65,536 overflow, oldest dropped and counted `command_overflow`), outbox coalesced flags,
+rejected list bounded by edits in flight, pose frames 1180 B and 6 per peer per step, pose endpoints 64 frames in
+flight, relay link 4096 frames, TCP outbox 32 MiB (tcp.rs, unchanged). Lossy data is dropped and counted
+(`lossy_dropped`); reliable data backpressures. Nothing is written to disk.
+
+**Counters and ping.** `level_editor_collab_status` returns a `net` object: steps, ops in/out, bytes in/out, pose
+frames/bytes/samples, lossy dropped, interpolating objects, interpolation writes, command queue depth and overflow,
+RTT (a `Ping` every 500 ms, guests only) and half of it as the one-way estimate, last and max step in microseconds,
+scene lock skips, detected edits, journal overflows.
+
+### 17.4 Testing
+
+Manual mode: a session that is not `spawn`ed is stepped by `pump()` on a clock set with `set_clock`, so the protocol,
+detection, pose stream and interpolation are deterministic (`scene_edit/tests/collab.rs`). The old tests that drove
+`stream_moves`, `settle`, `note_revision`, `glide` were ported to the new behaviour. The 50-object test
+`a_selection_of_fifty_objects_costs_one_op_per_chunk_and_stays_bounded` asserted `stats.poses == stats.ops * 50`, which
+no longer describes the system (a drag is not ops); it is replaced by
+`a_selection_of_fifty_objects_streams_as_poses_and_commits_as_one_op`, which asserts the paced pose frame count, the
+datagram budget and that the rested selection is one op. `scene_edit/tests/collab_net.rs` runs two sessions on real
+threads over loopback TCP and measures a 60 Hz constant-speed drag both ways (it prints `LATENCY ...`).
+
+### 17.5 Status of verification (read this before trusting it)
+
+- Run and passing: `pulsar_state_sync` (10 tests); `collab` with `--features text` (all suites, including a new Pose
+  frame round trip; the camera pacing tests and the frame-tag test were updated for the 16 ms camera gap and the new
+  tag 24).
+- Compiles: `cargo check --offline --release -p ui_level_editor` and the same with `--tests`.
+- **Not run**: the `ui_level_editor` tests (the ported collab tests, the real-thread loopback tests, the latency
+  harness). The prescribed build failed with `failed to remove file ...\release\profiling_api.dll` because the lead's
+  two editors hold that DLL, and the editors were not to be stopped. No latency number from this design has been
+  measured; none is claimed. The only "before" figure is the 150 ms reported through MCP.
+- Not observed live: nothing was run in an editor.
+
+### 17.6 Not done, and what games still need
+
+Built since (17.7): authenticated encryption and a UDP lane for direct connections, not yet called by the editor. Not done here: the NAT and firewall behaviour of that lane cannot be verified from this machine; an
+extrapolation cap (the value holds); guest-side direct edits made by a plugin that bypasses the journals; the
+initial journal indexing is one pass over the scene on the net thread under a read lock; Windows timer resolution can
+add up to a timer tick to the first packet after a long idle (the 40 ms hot window hides it during activity); the 16 ms
+`lifecycle.rs` status poller still runs while a session is open.
+
+For a game server and client the same crate carries entity state; what remains: interest management (priority,
+distance, relevance sets; the `allow` hook is where it plugs in, SceneDB's `RelevanceSet` is the vocabulary to build
+on), client-side prediction and server reconciliation for owned entities (the receiver reports acked versions; the
+reconciler is not built), snapshots tied to a server tick instead of a send timestamp, per-property policy on the
+lanes (today one transform schema), delta compression of non-numeric fields, bandwidth budgets per peer, and an
+unreliable-sequenced transport.
+
+### 17.7 Transport security and the UDP lane (2026-12-17)
+
+Files: `core/collab/secure.rs` (handshake, records, credentials), `udp.rs` (datagram lane), `tcp.rs` (the connection that uses both; `tcp/tests.rs`). `secure` and `udp` are declared from `tcp.rs` with `#[path]` so `collab/mod.rs` is untouched. The only dependency added is `ring` 0.17 (already in `Cargo.lock` through rustls, and in the offline registry); no primitive is implemented in the repository. `aes-gcm`/`chacha20poly1305`/`snow` are not in the lockfile.
+
+- **Handshake** (Noise-style NNpsk, composed from ring): client hello (credential id, ephemeral X25519, nonce), server hello (ephemeral, nonce), client proof, server proof. Keys come from HKDF over the DH output, salted with the secret, bound to the transcript hash. Proofs are HMAC-SHA256 verified in constant time. The secret never crosses the wire; fresh ephemerals make a recorded handshake or record stream useless (replay); keys are forward secret against later disclosure of the secret. Handshake messages are fixed size, unread beyond 96 bytes; a handshake not done in 5 s is dropped; at most 8 connections may be mid-handshake.
+- **Records**: `u32 length | ChaCha20-Poly1305(lane, payload)`, length as associated data, per-direction counter as nonce. An edited, replayed, dropped or reordered record closes the connection. Buffering is bounded by one record (4 MiB) plus one read; 8 MiB is read per connection per poll.
+- **Identity**: `Roster` (host side, a cloneable handle from `TcpHostWire::roster()`): `issue(name)` returns `pc1.<id>.<secret>` for one participant, `revoke(id)`/`revoke_name`, `set_shared_token(None)` switches the shared token off. A revoked credential is refused and its open connection closes at the host's next `accept()`. `TcpHostWire::identity(conn)` is the proven id. A leaked credential impersonates only its own participant. **Not done**: binding the credential's name to the protocol Hello name (`TokenAuth::authenticate` in `mod.rs` would compare it) and a host-controls button for issue/revoke; the existing `kick` works unchanged.
+- **UDP lane**: datagrams `sid | seq | AEAD(kind, payload)`, keys derived from the TCP handshake (one per direction), at most 1200 bytes (1167 payload). Accepted only if newer than any accepted before (checked before decrypting), so late, reordered, duplicated and replayed datagrams drop. Lossy frames take UDP while an authentic datagram arrived within 3 s; the client probes every 250 ms for 2 s, keeps alive each 1 s, retries every 5 s after giving up; when the lane is down or the frame is too big the frame takes the TCP lossy lane. The host follows a client whose address changed (NAT rebinding); an on-path attacker replaying a newer captured datagram can at worst redirect the UDP replies until the real client's next datagram.
+- **Tests** (all in `ui_level_editor`, filter `collab::tcp`): secure.rs: success, wrong token, impostor host, replayed hello/proof, bit flips of every record byte and every handshake bit, reorder/drop/replay, oversize declarations, credentials and revocation (also mid-handshake), roster bound, fuzz of the parsers. udp.rs: round trip, MTU, 20% loss + 15% duplication + 25% reordering (strictly increasing, nothing twice), blocked path then recovery, quiet lane, tamper/replay/late/reflection/foreign session, NAT rebinding, 20,000 garbage datagrams. tcp/tests.rs over real loopback sockets: frames both ways, queued-before-handshake order, 3 MiB frame, wrong token, a recording proxy proving the token and payload are not on the wire, a flipped byte, a replay, garbage/truncated/oversized input, stalled handshakes, flood bound, credentials and revoke, kick, UDP use, TCP fallback with no host UDP and with a black-holed path, forged datagrams at the host.
+- **To make it live** (files outside this change): `control.rs` `host` builds `Roster::new(Some(&token))`, calls `listen_secure(addr, 16, roster, true)`, keeps `wire.roster()` for the controls, and `join` calls `connect_secure(addr, timeout, token_or_credential, ClientOpts::default())`; `mod.rs` re-exports them; the `#[allow(dead_code)]` in `tcp.rs` goes. `TokenAuth` keeps working unchanged (the token inside the encrypted Hello). The relay's `RelayLink` is not changed here: it has TLS to the relay but no end-to-end encryption between participants, and no UDP.
+- **Unverified**: NAT traversal and firewalls (loss, reordering and a blocked path are simulated, not real networks); a mixed-version host and guest; behaviour in a running editor (nothing is wired to the editor yet); Windows-specific UDP reset behaviour is handled (`ConnectionReset` ignored) but only exercised on loopback. A PSK exchange is not a PAKE (offline guessing of short custom tokens); no certificate or key pinning.
+
+### 17.8 The game layer of `pulsar_state_sync` (2026-12-17)
+
+What 17.6 listed as missing is built in the crate, additively (the editor's `Endpoint`, `Interp`, `StateSender` calls are
+unchanged; the frame header gained a tick varint and each entry a flag bit, so peers must run the same build). Nothing
+here is wired into the editor session. Nothing is written to disk. Every buffer has a bound (frames 64 in flight,
+8 versions per entity and per field, 4096-byte fields, 32 inputs, 65,536 pending interest changes, 32 interpolation
+samples per entity, 256 unacknowledged inputs in a predictor).
+
+| Need | Where | How it works |
+|---|---|---|
+| Interest management | `interest.rs`, `Session::update_interest` | `InterestMap` (position, priority, owner per key) shared by all peers; per peer `PeerInterest` with a `Viewer` (enter/exit radius = hysteresis, nearest-N cap, distance falloff, owner boost) and a `RelevanceSet` (`always`, `never`; SceneDB's vocabulary, no dependency). Enter/exit comes back as `Change`s: the host tells the peer about exits on the reliable path. An exit `park`s the entity (it leaves the sender's pending set, so it costs nothing per frame); an entry `resume`s it and sends it in full |
+| Bandwidth budget + priority | `sender.rs` (`Select`, `build_with`), `Session` | Per peer token bucket (`rate_bytes_per_s`, `burst_bytes`); a datagram is built within `min(mtu, tokens)` and its true size is charged. Inside a frame entities go by accumulated priority: each frame an entity is due and allowed it gains `weight` (interest weight times group weight), highest first, reset when sent, so a starved entity overtakes. The frame limit is now exact (header included), not soft |
+| Tick snapshots | `StateSender::set_tick`, `receive_ticked`, `TickInterp` | Every state carries the tick at which it was *set* (delta from the frame tick, free when equal). `TickInterp` keys samples by tick; a render tick runs at the tick rate on the local clock, steered toward `newest tick - delay_ticks` (slew, snap beyond 30 ticks), so loss, jitter, resends and reordering change when a sample arrives, not where it sits. Capped extrapolation along the last pair; exact settle |
+| Prediction and reconciliation | `predict.rs`, `Session::{push_input,take_inputs,last_datagram_input_ack}` | `Predictor<Simulation>`: apply input locally, keep a bounded history; on a server state with its `input_ack`, drop acknowledged inputs, replay the rest on the server state, add (old - new) to a visual offset that halves every `smooth_half_life_s`; snap beyond `snap_distance`, ignore below `deadband`. Inputs ride every datagram redundantly until acknowledged (no retransmit queue); the server's `take_inputs` is what advances `input_ack`. The ack used to reconcile is the one of the datagram that carried the state |
+| Per-property policy | `Session` groups, `GroupSpec`, `Reliability` | A property is a group with its own `Schema` (quantisation per lane), `Reliable` (resend until acked) or `Lossy { max_sends, refresh_us }` (sent at most `max_sends` times per value, then only refreshed), a weight and a `min_share` of each datagram kept for later groups |
+| Non-numeric fields | `fields.rs` | `(key, field)` byte strings, reliable, versioned; against the last acknowledged version only the changed middle is sent (common prefix and suffix lengths). A 1-letter edit of a 52-byte path costs under 24 bytes including headers; full value is the fallback when a delta is not smaller |
+
+**Shared multithreaded access (SceneDB `SharedWorld`).** The crate has no SceneDB dependency; `shared.rs` holds the
+seams and a host adapts them (the adapters are in `tests/scenedb_shared.rs`, where SceneDB is a dev-dependency only):
+
+| Phase | Trait / helper | SceneDB call behind it | Lock held |
+|---|---|---|---|
+| Capture ("what changed since the last snapshot") | `ChangeSource::poll` into a reused `SnapshotBuf` (`Poll::Full` when the cursor lost its place) | `open_change_cursor_coalesced`, `read_changes`, `SharedView::read` | shared gate only; one record per entity however often written |
+| Fan out to peers | `par_fan_out` / `Session::set_snapshot` | none (sessions are independent `&mut`) | none |
+| Apply remote state | `StateStore::apply(&self)`, `par_apply` | `SharedWorld::write_many` | shared gate, per chunk of 64 writes |
+| Interest | `SpatialSource::par_scan`, `par_update_interest` (judged per entity inside the visit, committed per peer in parallel) | `World::par_for_each` | exclusive for the one pass (the only phase that takes the world; queries need `&mut World`) |
+| Reconciliation | `par_for_each_mut` over predictors | none | none |
+
+**Verified** (release, this machine, 2026-12-17):
+
+- `cargo test --release -p pulsar_state_sync` without the SceneDB libraries: the original 10 tests and 14 new
+  ones in `tests/game_sim.rs` pass (deterministic LCG, simulated clock, a link with loss 10 to 30 %, duplication 5 to
+  10 %, jitter up to 40 ms): interest (a peer gets only entities it was ever interested in, and the relevant ones
+  exactly; hysteresis, cap, always/never), budget (no 1 s or 100 ms window over `burst + rate * window`, no entity starved,
+  near entities refreshed more often), tick interpolation (deviation under 0.02 units from the true path at 20 % loss,
+  never backwards; capped extrapolation; exact settle), prediction (with a correct model the error stays under 1e-3
+  at 25 % loss; with a hidden force the error is noticed, replayed, smoothed and the visual error ends under 1e-3; a
+  teleport snaps; history bounded), per-property policy, fields (converge under 10 to 50 % loss with random edits; deltas
+  smaller than full values), decoders never panic (30,000 random datagrams, every truncation and bit flip), and a
+  3-peer soak of everything together.
+- `tests/scenedb_shared.rs` against a real `World` (5 tests pass, three runs): coalesced capture gives one record per
+  entity for three writes each, nothing when idle, a full snapshot when the cursor lost its place; 8 threads apply
+  400,000 states with `write_many` while a renderer takes the world exclusively 25 times (worst wait 5 to 11 us), the world
+  ends equal to the quantised truth; `par_update_interest` gives the same relevant sets as the single-threaded update
+  (except at most 40 ties at the nearest-500 cap) and nothing on a second pass.
+- Measured, SceneDB paths, single thread against threads (median-ish of three runs): fan out of 4,996 changes to 16
+  peers 9.0 to 9.4 ms against 2.5 to 3.1 ms on 8 threads; interest for 40,000 entities and 8 peers 4.3 to 5.4 ms against
+  2.3 to 2.5 ms; reconciliation of 4,000 predictors x 10 rounds with a ~20 step replay 335 ms against 49 ms; capture of
+  4,996 changed of 20,000 entities 0.2 ms. **Apply is not faster**: 8 threads with `write_many` 31.6 to 33.8 M states/s
+  against 29.3 to 30.0 M/s for one thread with exclusive `get_mut` (a memory-bound loop of 400,000 small writes); what
+  it buys is that the renderer is never locked out for more than 64 writes and that several receiving threads can apply
+  at once.
+- Bytes and CPU (`cargo bench -p pulsar_state_sync --bench replication`; one run, release, 60 Hz, instant acknowledgement, lossless, 9-lane transform; includes the ack datagrams): 1,000 entities all moving at steady velocity **5.9 bytes per entity per snapshot**, random walk of 10 cm per step 8.3, 10 % moving 6.0 per moving entity (0.6 per entity), 10,000 entities with 5 % moving 6.4 per moving entity, idle 0. CPU per 1,000 entities per snapshot, all moving: `set` 69 to 72 us, build 67 to 76 us, receive 96 to 98 us (about 0.23 ms per 1,000 entities end to end); 10 % moving: 9.5 + 6.2 + 13.1 us; idle: 1.9 + 0.9 + 1.0 us. Interest update on one thread: 21 to 25 ns per entity (10,000 entities 0.21 ms, 100,000 entities 2.5 ms per peer).
+
+**Not verified, not built, or traded off:**
+
+- Nothing is wired into the editor session or a game server; no transport (UDP, auth, NAT) exists. The datagram has no
+  authentication or encryption.
+- No live network: only the deterministic simulated link. Real clocks, NIC batching and real loss patterns (bursts) are
+  not exercised; the loss model is independent per datagram.
+- Tick time: the render tick steering assumes a fixed server tick rate and a local clock within a few percent; a
+  server that changes its rate needs a new `TickInterp`. Ticks are `u32` and do not wrap (388 days at 128 Hz).
+- Prediction needs a deterministic `Simulation` shared by both sides; physics with floating point differences across
+  CPUs will show as constant corrections (the deadband hides small ones). The server must set each state and call
+  `take_inputs` in the same step as it builds the datagram for the ack to be exact. Lag compensation (rewinding the
+  server for hit checks) is not built.
+- Interest evaluation is O(entities) per peer per evaluation (no spatial grid); 100,000 entities cost the bench's
+  number per peer. Run it at about 10 Hz, not per frame. A peer that stops acknowledging keeps its in-flight record
+  bounded (64 frames) but is not disconnected by the crate.
+- A `Lossy` value can stay missing up to `refresh_us` (plus a round trip) after its datagram is lost; a transform at
+  rest that is lost converges only by refresh.
+- `Session` requires both ends to set `fields` the same way; `StateKey` now also requires `Sync`.
+- The SceneDB tests are behind the crate feature `scenedb` (an optional dependency; the library never depends on SceneDB) and need the implementation libraries next to the test executable: `cargo test --release -p pulsar_state_sync -p scenedb_impl -p profiling_impl --features pulsar_state_sync/scenedb,scenedb_impl/gpu --test scenedb_shared`. They were run in the pool slot `D:/cargo-target/pulsar-2`, because changing the package selection in the shared `D:/cargo-target/pulsar` directory rewrites the hash-less shared libraries (`scenedb_api.dll`, `reflection_dylib.dll`, ...) that other builds there load (see `.agents/BUILD_LESSONS.md`). The 24 other tests do not load SceneDB and run with plain `cargo test --release -p pulsar_state_sync`.
+
+## 18. Open items closed (2026-12-17)
+
+### 18.1 Sibling order is a replicated, undoable op
+
+Not a field of the node (the objects' `SiblingIndex` values come from a process-wide counter and mean nothing on another machine), but a relative op: `Edit::MoveSibling { id, after }` (wire tag 8): place `id` right after its sibling `after`, first when `None`. A create or a change of parent still appends last, so replicas that apply the same ops in the authority's order agree without sharing ordinals; a move after a sibling that has just gone is refused and rolled back like any edit of a missing field.
+
+- `SceneBackend` gained `siblings(id)`, `place(id, after)` and `order_hash()` (the digest covers every parent's child order, so a divergence is repaired by the resync). `MemScene` keeps a sequence per object; `LiveScene` places by adjacent `reorder_sibling` swaps (no ordinal is invented).
+- A local capture carries `sibling_after` (the id of the sibling before, `null` when first): a derived key that is never stored or replicated (`path::protected`, stripped on every write). `diff::node_edits` turns a change of it into `MoveSibling`, `diff::order_moves` orders a set of moves so each follows the move it depends on. `capture_ids` adds it for captures of up to 64 objects (one sibling scan per parent); a bigger capture (a subtree delete) does not.
+- Undo is exact: `Step::Placed` records the place left, a removed subtree records each object's predecessor (`Gone`), a reparent records the place it leaves, and a revert puts them back. Found by the soak: before this, a revert re-appended and replicas diverged in order.
+- Editor: `SceneCommand::SwapSiblings { id, other }` (one undo step; used by Alt+Up/Down in the Hierarchy panel, the Hierarchy alt-drop and `level_editor_reorder_object`). Unrecorded moves (a tool that calls `move_object_up`) are found by the watcher through a `SiblingIndex` cursor and shared as `MoveSibling`.
+- Known: outside a session the swap leaves a local undo checkpoint that does not restore the order (the snapshot history does not store sibling order; it did not before either, the old calls left no step at all). In a session undo is exact.
+
+### 18.2 Guest edits that bypass `execute_command`
+
+The net thread's watcher already runs on both sides and shares a guest's unrecorded edit (`submit_detected`; test `a_guests_direct_edit_reaches_the_host_and_adds_no_undo_step`). What could still lose it was a host digest arriving inside the 120 ms the watcher lets an edit settle: the guest resynced to the host's world. The guest now reads the journals when a digest arrives and ignores it while an edit of its own waits to be shared (`a_guests_direct_edit_is_not_overwritten_by_a_digest_that_arrives_first`). A write that bypasses the change journals altogether (a plugin writing raw memory) is still invisible.
+
+### 18.3 Plugin component data (a sculpt stroke)
+
+A plugin's `Extension` command is recorded like any command (its scope names the objects). Its undo step recorded by the plugin (`commit_extension_edit`) and its writes to a registered component class are found by the class journal. What travels:
+
+- a changed instance is diffed against the last value shared (`watch::DataCache`: per object and instance, 16 MiB total, dropped for an object when a remote write or a recorded edit touches it, never older than the world): a long array (over 32 elements) that changed in at most 64 places is sent as those elements (`.../h/500`); more than that, as one value. Without a baseline: one edit per top-level key.
+- Bound: an op holds 256 edits and a value may be 256 KiB (`MAX_JSON_LEN`). A change over either is not shared by the log (`diff::unsendable`); the editor says so (`Pump::error`, "an edit was too large to share") instead of dropping it silently. The host's digest repairs the others after a host edit; a guest's oversize edit stays local. A true big-data path (chunked or a binary lane for a heightmap) is not built: it needs a plugin-owned, versioned format, which is the plugin's to define.
+
+### 18.4 `LiveScene::read` cost (item 19)
+
+Test `live_scene_read_and_write_cost_under_a_25_hz_drag` (release, a 2,000-object scene, one object with N `LightComponent`s, mean of 200 calls; "write" is `write_node` of an unchanged node, which is what a remote transform edit costs after its read):
+
+| components | read | write (unchanged) | one drag tick (read + write) at 25 Hz |
+|---:|---:|---:|---:|
+| 1 | 13 us | 39 us | 0.13 % of a core |
+| 16 | 188 us | 295 us | 1.2 % |
+| 64 | 1.23 ms | 1.70 ms | 7.3 % |
+| 256 | 6.14 ms | 7.70 ms | 34.6 % |
+
+It is linear in the component count (about 24 us per component to read, 30 us to compare and write): every op re-encodes every component of the object it touches. Fine for the objects a level has (a handful of components: about 1 % of a core); it matters from about 64 components (7 %), and at 256 it is a third of a core on each editor, the authority included. Not fixed here, on purpose: the obvious shortcut (a transform-only op reads and writes a node without components, `ApplyScope::transform_only`) is unsafe, because the adapter keeps the node it read as the undo (`Step::Replaced`) and as the base of `inverse`, so a component-less node would delete the components on a revert. The right fix is a per-instance dirty check: remember the encoded record of each instance with the world revision of its class journal and re-encode only instances whose journal moved (the watcher already holds those cursors); it needs the cache to be invalidated by a remote write the way `DataCache` is. Measured, not built. The sibling scan a capture adds (`children_of`, one per parent) was not timed at scale.
+
+### 18.5 Remote selection outline (item 18)
+
+Done in the renderer (see "What other people look like in the editor"); the row in the table was stale. No Helio change in this pass. The acceptance test `what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow` needs a GPU and was not run here.
+
+### 18.6 SceneDB shared access: what the collab path uses, and what must move first
+
+SceneDB's `SharedWorld`/`SharedView` (`scenedb_api/src/shared.rs`, `docs/SHARED_ACCESS.md`) lets threads write plain-data components (`SharedPlain`: Transform-like) through a striped seqlock while a holder of `&mut World` excludes them. The editor owns the world as `Arc<RwLock<SceneDb>>` and readers take the **read** lock and read rows plainly (`get`, queries). A shared write under a read lock would race those plain reads. So nothing here writes through shared access yet, and the ownership is unchanged.
+
+Done now (safe under the current lock): the watcher's cursors on `Transform`, `Name`, `Visibility`, `RenderProps`, `Parent`, `SiblingIndex` are **coalesced** (`open_change_cursor_coalesced`: one record per entity per read, a dirty bit per shared write); the watcher only asks "did it change". Class cursors stay plain (there is no coalesced open by component id). Ids and component meta stay exact.
+
+Design for the remote writes (interpolated poses, `interpolate()`, and the transform `Set` of `write_node`): batch them with `write_many` on `SharedGuard` and use `slot()` for an object that is written every step; one gate entry per 64 writes. The writer needs `Transform` to be `SharedPlain` (a plain `[f64;3]+[f32;3]+[f32;3]` row; check the size/alignment words path) and no handle ledger.
+
+Readers that must move to shared reads (or to `exclusive()`) **before** any writer uses shared writes, because they read rows with the plain API under the read lock:
+
+| Reader | Where | Move to |
+|---|---|---|
+| Renderer scene sync and GPU row publishing | `engine_backend/src/subsystems/render/helio_renderer/scene_renderer.rs` (`scene.read()` at the frame's reads), `scene/helio_bridge.rs` (`scene.read().world`), `host_parts.rs`, `services/gpu_renderer.rs` | `SharedWorld::exclusive()` for the frame's flush (it already needs `&mut World` for the mirror) and `shared().read` for single rows |
+| Construct pump, level instances, texture resize, runtime level, PIE host | `scene/construct_pump.rs`, `scene/runtime_level.rs`, `scene/texture_resize.rs`, `services/pie_host.rs` | `exclusive()` (structural work) |
+| Scene directory and inspector | `services/scene_directory.rs`, `ui_scene_inspector` | `shared().read::<T>` for fields, `exclusive()` for queries |
+| Level editor: hierarchy projection, properties, viewport picking, gizmo, status | `ui_level_editor` (`get_hierarchy_projection`, `get_all_objects`, `world.get::<Transform>` in the viewport/tools) | `exclusive()` guard or `shared().read` |
+| The collab net thread itself | `core/collab/core.rs` (`interpolate`, `marks`, `send_poses` read `Transform`), `watch.rs` | `shared().read` for poses; `marks` and `LiveScene::read` stay exclusive (they query) |
+
+The swap of `Arc<RwLock<SceneDb>>` for a `SharedWorld` is the owner's change; this list is its order of work. Until then writers keep the write lock and the `try_write_for(2 ms)` skips.

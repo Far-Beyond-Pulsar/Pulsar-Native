@@ -28,6 +28,8 @@ fn sample_ops() -> Vec<SceneOp> {
         Edit::RemoveComponent { id: "a".into(), instance: "c1".into() },
         Edit::MoveComponent { id: "a".into(), instance: "c2".into(), after: None },
         Edit::MoveComponent { id: "a".into(), instance: "c2".into(), after: Some("c3".into()) },
+        Edit::MoveSibling { id: "a".into(), after: None },
+        Edit::MoveSibling { id: "a".into(), after: Some("b".into()) },
         Edit::Remove { id: "a".into() },
     ])]
 }
@@ -330,12 +332,10 @@ fn apply_diff(before: &BTreeMap<String, Value>, after: &BTreeMap<String, Value>)
         let r = d.apply(&SceneOp(edits.clone()), admin(), Origin::Authority);
         assert!(r.is_ok(), "{:?} for {edits:?}", r.as_ref().err());
     }
-    let want = {
-        let mut e = Doc::new(MemScene::new(), Tags::all_shared());
-        build(&mut e, after);
-        e.digest()
-    };
-    assert_eq!(d.digest(), want, "diff did not reach the target: {edits:?}\nhave {:?}\nwant {:?}", d.backend().ids().iter().map(|i| d.backend().read(i).unwrap()).collect::<Vec<_>>(), after);
+    // Sibling order is not in a node (the digest covers it), so compare the nodes.
+    let have: BTreeMap<String, Value> = d.backend().ids().into_iter().map(|i| (i.clone(), d.backend().read(&i).unwrap())).collect();
+    let (have, want) = (have, after.clone());
+    assert_eq!(have, want, "diff did not reach the target: {edits:?}\nhave {:?}\nwant {:?}", d.backend().ids().iter().map(|i| d.backend().read(i).unwrap()).collect::<Vec<_>>(), after);
 }
 
 fn build(d: &mut Doc, m: &BTreeMap<String, Value>) {
@@ -522,4 +522,108 @@ fn a_local_change_that_changes_nothing_replicable_is_none() {
     local["props"] = json!({"__editor": {"pin": 3}});
     let after: BTreeMap<String, Value> = [("a".to_string(), local)].into();
     assert!(d.local_change(&before, &after).is_none(), "an editor-local property is not replicated");
+}
+
+// ---- sibling order -----------------------------------------------------------------
+
+fn kids(d: &Doc, parent: Option<&str>) -> Vec<String> {
+    let first = d.backend().ids().into_iter().find(|i| d.backend().read(i).is_some_and(|n| n["parent"].as_str() == parent));
+    first.map(|f| d.backend().siblings(&f)).unwrap_or_default()
+}
+
+fn three() -> Doc {
+    let mut d = new_doc();
+    ok(&mut d, vec![create("p", None, vec![]), create("a", Some("p"), vec![]), create("b", Some("p"), vec![]), create("c", Some("p"), vec![])]);
+    d
+}
+
+#[test]
+fn creates_append_and_move_sibling_places_after_a_named_sibling() {
+    let mut d = three();
+    assert_eq!(kids(&d, Some("p")), ["a", "b", "c"]);
+    ok(&mut d, vec![Edit::MoveSibling { id: "c".into(), after: None }]);
+    assert_eq!(kids(&d, Some("p")), ["c", "a", "b"]);
+    ok(&mut d, vec![Edit::MoveSibling { id: "c".into(), after: Some("a".into()) }]);
+    assert_eq!(kids(&d, Some("p")), ["a", "c", "b"]);
+    // Roots order too.
+    ok(&mut d, vec![create("q", None, vec![]), Edit::MoveSibling { id: "q".into(), after: None }]);
+    assert_eq!(kids(&d, None), ["q", "p"]);
+}
+
+#[test]
+fn a_move_after_a_non_sibling_or_itself_is_refused_and_changes_nothing() {
+    let mut d = three();
+    ok(&mut d, vec![create("x", None, vec![])]);
+    let before = d.digest();
+    assert_eq!(err(&mut d, vec![Edit::MoveSibling { id: "a".into(), after: Some("x".into()) }]), RejectCode::UnknownField);
+    assert_eq!(err(&mut d, vec![Edit::MoveSibling { id: "a".into(), after: Some("a".into()) }]), RejectCode::UnknownField);
+    assert_eq!(err(&mut d, vec![Edit::MoveSibling { id: "nope".into(), after: None }]), RejectCode::UnknownObject);
+    assert_eq!(d.digest(), before);
+}
+
+#[test]
+fn the_digest_sees_sibling_order() {
+    let mut d = three();
+    let before = d.digest();
+    ok(&mut d, vec![Edit::MoveSibling { id: "c".into(), after: None }]);
+    assert_ne!(d.digest(), before);
+    ok(&mut d, vec![Edit::MoveSibling { id: "a".into(), after: None }, Edit::MoveSibling { id: "b".into(), after: Some("a".into()) }]);
+    assert_eq!(d.digest(), before, "same order, same digest");
+}
+
+/// A node as a capture holds it: with the sibling it follows.
+fn with_after(mut n: Value, after: Option<&str>) -> Value {
+    n["sibling_after"] = json!(after);
+    n
+}
+
+#[test]
+fn a_swap_is_captured_as_ordered_moves_and_its_undo_restores_the_order() {
+    let mut d = three();
+    let n = |id: &str| d.backend().read(id).unwrap();
+    let before = map(vec![with_after(n("a"), None), with_after(n("b"), Some("a"))]);
+    // b moved up: [b, a, c].
+    let after = map(vec![with_after(n("a"), Some("b")), with_after(n("b"), None)]);
+    let (op, undo) = d.local_change(&before, &after).expect("a move is a change");
+    let moves: Vec<_> = op.0.iter().filter(|e| matches!(e, Edit::MoveSibling { .. })).collect();
+    assert_eq!(moves.len(), 2);
+    // `a` follows `b`, so `b` is placed first.
+    assert!(matches!(moves[0], Edit::MoveSibling { id, .. } if id == "b"));
+    // The edit was already made to the scene by the editor: apply it as a remote would, then undo.
+    let start = d.digest();
+    d.apply(&op, admin(), Origin::Authority).unwrap();
+    assert_eq!(kids(&d, Some("p")), ["b", "a", "c"]);
+    let inverse = d.inverse(&op, &undo).expect("inverse");
+    d.apply(&inverse, admin(), Origin::Authority).unwrap();
+    assert_eq!(kids(&d, Some("p")), ["a", "b", "c"]);
+    assert_eq!(d.digest(), start);
+}
+
+#[test]
+fn a_node_with_the_capture_only_key_never_stores_it() {
+    let mut d = new_doc();
+    let n = with_after(node("a", None, vec![]), None);
+    ok(&mut d, vec![Edit::Create { id: "a".into(), node: n.to_string() }]);
+    assert!(d.backend().read("a").unwrap().get("sibling_after").is_none());
+    assert_eq!(err(&mut d, vec![set("a", "sibling_after", json!("x"))]), RejectCode::WrongOp);
+}
+
+#[test]
+fn a_big_array_changes_by_element_and_oversize_values_are_flagged() {
+    let big: Vec<Value> = (0..1000).map(|i| json!(i)).collect();
+    let mut changed = big.clone();
+    changed[500] = json!(-1);
+    changed[501] = json!(-2);
+    let b = map(vec![node("a", None, vec![comp("c", "M", json!({"h": big}))])]);
+    let a = map(vec![node("a", None, vec![comp("c", "M", json!({"h": changed}))])]);
+    let edits = diff::scene_edits(&b, &a, &Tags::default());
+    assert_eq!(edits.len(), 2, "two elements, two edits: {edits:?}");
+    let mut d = new_doc();
+    build(&mut d, &b);
+    ok(&mut d, edits);
+    assert_eq!(d.backend().read("a").unwrap()["components"][0]["data"]["h"][500], json!(-1));
+    // A small array stays one value.
+    let b = map(vec![node("a", None, vec![comp("c", "M", json!({"p": [1, 2, 3]}))])]);
+    let a = map(vec![node("a", None, vec![comp("c", "M", json!({"p": [1, 2, 4]}))])]);
+    assert_eq!(diff::scene_edits(&b, &a, &Tags::default()).len(), 1);
 }
