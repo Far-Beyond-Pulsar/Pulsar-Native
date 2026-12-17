@@ -388,10 +388,10 @@ impl<K: StateKey> Session<K> {
             self.bufs.push(Vec::new());
         }
         let interest = self.interest.as_ref();
-        for gi in 0..ng {
-            let is_fields = gi == self.groups.len();
-            let (spec_weight, min_share) = if is_fields { (1.0, 0.0) } else { (self.cfg.groups[gi].weight, self.cfg.groups[gi].min_share) };
-            let later: f32 = (gi + 1..self.cfg.groups.len()).map(|j| self.cfg.groups[j].min_share).sum();
+        for gix in 0..ng {
+            let is_fields = gix == self.groups.len();
+            let (spec_weight, min_share) = if is_fields { (1.0, 0.0) } else { (self.cfg.groups[gix].weight, self.cfg.groups[gix].min_share) };
+            let later: f32 = (gix + 1..self.cfg.groups.len()).map(|j| self.cfg.groups[j].min_share).sum();
             let reserve = (later * cap as f32) as usize;
             let _ = min_share;
             let limit = remaining.saturating_sub(reserve + 4);
@@ -399,7 +399,7 @@ impl<K: StateKey> Session<K> {
                 continue;
             }
             let mut sel = PeerSel { interest, weight: spec_weight };
-            let buf = &mut self.bufs[gi];
+            let buf = &mut self.bufs[gix];
             let sent = if is_fields {
                 let f = self.fields_tx.as_mut().expect("fields group");
                 let ack = self.fields_rx.ack();
@@ -409,12 +409,12 @@ impl<K: StateKey> Session<K> {
                 }
                 s
             } else {
-                self.groups[gi].build_with(now_us, limit, buf, &mut sel)
+                self.groups[gix].build_with(now_us, limit, buf, &mut sel)
             };
             if sent {
-                let id = if is_fields { FIELDS_ID } else { gi as u8 };
+                let id = if is_fields { FIELDS_ID } else { gix as u8 };
                 remaining = remaining.saturating_sub(buf.len() + 1 + varint_len(buf.len() as u64));
-                frames.push((id, gi));
+                frames.push((id, gix));
             }
         }
         if frames.is_empty() && !send_inputs && !self.ack_dirty {
@@ -429,10 +429,10 @@ impl<K: StateKey> Session<K> {
             out.extend_from_slice(b);
         }
         put_varint(out, frames.len() as u64);
-        for (id, gi) in &frames {
+        for (id, gix) in &frames {
             out.push(*id);
-            put_varint(out, self.bufs[*gi].len() as u64);
-            out.extend_from_slice(&self.bufs[*gi]);
+            put_varint(out, self.bufs[*gix].len() as u64);
+            out.extend_from_slice(&self.bufs[*gix]);
         }
         debug_assert!(out.len() <= cap, "datagram {} over its budget {}", out.len(), cap);
         if send_inputs {
@@ -528,8 +528,8 @@ impl<K: StateKey> Session<K> {
                     Err(_) => self.stats.malformed += 1,
                 }
             } else if let Some(g) = self.groups.get_mut(id as usize) {
-                let gi = id as usize;
-                if g.receive_ticked(f, now_us, |k, t, tick, v| on_state(gi, k, t, tick, v)).is_err() {
+                let gix = id as usize;
+                if g.receive_ticked(f, now_us, |k, t, tick, v| on_state(gix, k, t, tick, v)).is_err() {
                     self.stats.malformed += 1;
                 }
             }
