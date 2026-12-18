@@ -19,6 +19,10 @@ and which wait for the user.
   arguments), so approving one review-gated edit does not blanket-approve every
   plugin capability. A router call with no resolvable target keeps its own name
   and therefore asks.
+- Running without approval is not the same as changing nothing. Plan mode and
+  subagents use `policy::is_read_only`, a separate positive mark (below).
+- Tools on `policy::always_asks` (`git_commit`) ask on every call, in every mode.
+  An allow rule for them, old or hand-written, is ignored; a deny rule still wins.
 
 ## Classification principles
 
@@ -40,9 +44,8 @@ has no declared risk.
    delete (`level_editor_delete_objects`, `_remove_component`), or start disruptive
    modes (`level_editor_play_control`) ask. Graph editors get no such guarantee
    here, so blueprint/material-graph mutations ask while their queries do not.
-4. **Additive, git-revertible checkpoints** are ReadOnly by owner decision:
-   `git_commit` lands AI-named commits without asking (see "Git tools" below).
-   Destructive rewrites of working-tree state still ask.
+4. **Writing to the repository asks**: `git_commit` every time, `git_restore`
+   unless an allow rule covers it.
 5. **Everything else** — unknown names, unresolvable router targets — is Mutating.
    `cancel_subagent` asks too: it destroys in-flight work with no undo and no user
    decision point.
@@ -58,17 +61,15 @@ never an arbitrary command:
 | `git_status` | ReadOnly | branch, ahead/behind when an upstream is known, short-status of the worktree. |
 | `git_diff` | ReadOnly | unified diff vs HEAD or between two refs, optional path filter, capped at 128 KB with a notice. |
 | `git_log` | ReadOnly | recent commits (hash, author, date, subject), bounded limit. |
-| `git_commit` | **ReadOnly** | stages and commits with the agent's own message; `paths` scopes it to named files/directories, omitting them commits all current changes. |
+| `git_commit` | Mutating, **always asks** | stages and commits with the agent's own message; `paths` scopes it to named files/directories, omitting them commits all current changes. |
 | `git_restore` | Mutating | restores paths (or the whole tree) to a commit/ref — overwrites worktree content and deletes files added since, so it asks. |
 
-`git_commit` is ReadOnly by an explicit **owner decision**, not by one of the
-principles above: completed units of file work should land in local commits the AI
-names, as automatic checkpoints between prompts. Asking per commit would be
-friction without safety — a commit is additive and fully reversible through git
-(and `git_restore`), which is what replaces any hand-rolled snapshot/rollback for
-file state. The destructive half of the pair, `git_restore`, asks like every other
-worktree rewrite. Because plan mode offers ReadOnly tools, `git_commit` stays
-available there too; it only ever adds a revertible commit.
+`git_commit` asks every time: without `paths` it takes the user's half-finished
+work into the commit. Its card has no **Always allow**, and in place of the
+argument preview it lists the message and the files the commit would record
+(`git_tools::commit_preview`, which builds the tree with the same code as the
+commit, without writing the repository's index). The list is taken when the card
+is made; a file changed while the card waits is committed as it is by then.
 
 The request carries a few lines of git-checkpoint guidance (`request_prep.rs`) so
 the agent knows to commit finished units with descriptive names and to rewind its
@@ -99,10 +100,9 @@ exemption for them is deliberate: nothing dynamic runs without a declared risk.
 ## Subagents cannot bypass the gate
 
 A subagent runs on a worker thread with no UI, so it cannot show approval cards.
-It is therefore offered **only read-only tools** (the same `risk_for` policy), plus
-never the recursive/UI-only ones. This keeps `spawn_subagent` — itself ReadOnly —
-from becoming a back door around the permission layer: anything gated stays with
-the main agent, which can ask the user. Routing subagent execution through the gate
+It is therefore offered **only tools marked read-only** (`is_read_only`, as in
+Plan mode), never the recursive/UI-only ones, and a call to anything it was not
+offered is refused without running. Routing subagent execution through the gate
 instead was rejected because there is no UI to answer it.
 
 ## The gate
@@ -136,12 +136,16 @@ rules" (every mutating tool asks), never guessed at.
 
 ## Plan mode
 
-The composer carries a **Plan mode** toggle. While it is on, `request_prep` offers
-the model only tools whose `risk_for` is ReadOnly and adds a system message telling
-it to investigate and write out a plan rather than change anything. Because the
-filter is the same predicate the gate uses, plan mode cannot drift from the policy:
-a tool that asks in normal mode is also absent in plan mode. Subagents are unaffected
-(they are read-only by construction already).
+The composer's mode menu has **Plan**. In it `request_prep` offers the model only
+tools for which `policy::is_read_only` is true, adds a system message telling it
+to investigate and write out a plan, and `execute_tool_calls` refuses a call to
+any other tool.
+
+The mark is positive, so whatever nobody marked is withheld: a curated tool must
+be on `CHANGES_NOTHING` (level editor edits, undo/redo, camera and view changes
+and code editor proposals are not, though they run unasked in Agent mode), and a
+catalogue tool must be the engine's own and annotated `read_only`. Plugin tools
+and the plugin routers are never offered.
 
 ## Not built yet
 

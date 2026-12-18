@@ -104,7 +104,7 @@ pub(super) fn build_live_state_message(tasks: &[Value], active_subs: &[Value]) -
 /// source of truth for the filter, so the test exercises the real predicate rather
 /// than a copy of it.
 fn plan_mode_keeps(name: &str, plan_mode: bool) -> bool {
-    !plan_mode || agent_chat_tools::risk_for(name) == agent_chat_tools::ToolRisk::ReadOnly
+    !plan_mode || agent_chat_tools::is_read_only(name)
 }
 
 /// The git-checkpoint instruction block (see `.agents/AGENT_CHAT_PERMISSIONS.md`):
@@ -113,7 +113,7 @@ const GIT_CHECKPOINT_INSTRUCTIONS: &str = "\
 ## Git checkpoints
 The project's file state is versioned with git. When you finish a coherent unit of \
 file work, commit it with `git_commit` using a descriptive message naming what changed \
-(scope it with `paths` when the change spans unrelated areas). Use `git_status` and \
+(scope it with `paths` to your own changes). It asks the user first. Use `git_status` and \
 `git_diff` to see the current state; use `git_log` to find earlier points. To undo your \
 own edits, restore files with `git_restore` to the commit before them — it asks the user \
 first because it discards working-tree changes. If a git tool reports that the project is \
@@ -291,14 +291,19 @@ mod tests {
 
     #[test]
     fn plan_mode_filter_keeps_reads_and_drops_mutations() {
-        // Exercises the production predicate: a tool that asks in normal mode must
-        // also be absent in plan mode, so the filter cannot drift from the gate.
+        // Exercises the production predicate.
         assert!(plan_mode_keeps("list_files", true), "reads stay available");
-        assert!(
-            !plan_mode_keeps("level_editor_save_scene", true),
-            "mutations are withheld"
-        );
-        assert!(plan_mode_keeps("level_editor_save_scene", false));
+        for name in [
+            "level_editor_save_scene",
+            "git_commit",
+            "level_editor_spawn_object",
+            "level_editor_move_objects",
+            "call_plugin_tool",
+            "some_plugin_tool",
+        ] {
+            assert!(!plan_mode_keeps(name, true), "{name} is withheld");
+            assert!(plan_mode_keeps(name, false), "{name} outside plan mode");
+        }
     }
 
     #[test]

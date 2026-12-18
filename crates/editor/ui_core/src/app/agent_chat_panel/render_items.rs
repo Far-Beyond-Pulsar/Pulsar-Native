@@ -359,7 +359,11 @@ impl AgentChatPanel {
                             )
                             .when(!args_preview.is_empty(), |el| {
                                 el.child(
+                                    // Scrolls: a commit preview lists every file.
                                     div()
+                                        .id(("tool-approval-preview", ix))
+                                        .max_h(px(240.0))
+                                        .overflow_y_scroll()
                                         .text_xs()
                                         .font_family("JetBrains Mono")
                                         .text_color(cx.theme().muted_foreground)
@@ -391,20 +395,23 @@ impl AgentChatPanel {
                                             );
                                         })),
                                 )
-                                .child(
-                                    Button::new(("tool-approval-always", ix))
-                                        .ghost()
-                                        .small()
-                                        .label("Always allow")
-                                        .tooltip("Remember this choice for the tool; future calls run without asking")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.resolve_tool_approval(
-                                                &always_id,
-                                                ApprovalDecision::AlwaysAllow,
-                                                cx,
-                                            );
-                                        })),
-                                )
+                                // Not offered for tools that ask every time.
+                                .when(!agent_chat_tools::always_asks(name), |row| {
+                                    row.child(
+                                        Button::new(("tool-approval-always", ix))
+                                            .ghost()
+                                            .small()
+                                            .label("Always allow")
+                                            .tooltip("Remember this choice for the tool; future calls run without asking")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.resolve_tool_approval(
+                                                    &always_id,
+                                                    ApprovalDecision::AlwaysAllow,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                })
                                 .child(
                                     Button::new(("tool-approval-deny", ix))
                                         .ghost()
