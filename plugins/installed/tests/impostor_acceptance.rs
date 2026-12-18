@@ -453,6 +453,15 @@ impl Harness {
         renderer
     }
 
+    /// [`Self::renderer`] without camera jitter, for frames compared between
+    /// renderers: each is captured after however many frames its load took,
+    /// so their jitter phases would differ along every edge.
+    fn unjittered(&self, state: &LevelEditorState, camera: EditorCameraState) -> HelioRenderer {
+        let mut renderer = self.renderer(state, camera);
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
+        renderer
+    }
+
     fn frames(
         &self,
         renderer: &mut HelioRenderer,
@@ -679,7 +688,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     let near = camera(1.6);
 
     let state = scene(lumpy_mesh(false));
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     // A cold renderer's first frames may not draw the mesh yet.
     harness.frames(&mut renderer, far, 4 * SETTLE);
     let far_classic = harness.frames(&mut renderer, far, SETTLE);
@@ -689,7 +698,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     drop(renderer);
 
     let state = scene(lumpy_mesh(true));
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let far_impostor = harness.until_resident(&mut renderer, far);
     far_impostor.dump("far_impostor");
     let near_impostor = harness.frames(&mut renderer, near, SETTLE);
@@ -713,7 +722,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
         .and_then(|m| m.modified())
         .expect("atlas time");
     drop(renderer);
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)
@@ -821,22 +830,23 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
     assert!(placed.impostor, "the asset's setting seeds the instance");
 
     let state = scene(placed.clone());
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let baked = harness.until_resident(&mut renderer, far);
     baked.dump("mesh_file_far_impostor");
     let atlas = project.join("assets/lumpy.mesh.impostor");
     assert_eq!(atlas_files(&file), [atlas.clone()]);
-    assert!(
-        !project.join(".pulsar/cache/impostor").exists(),
-        "the atlas also went to the cache"
-    );
+    // The bake's unfinished progress goes through the cache folder, which
+    // stays; nothing may be left in it.
+    let cached =
+        std::fs::read_dir(project.join(".pulsar/cache/impostor")).map_or(0, Iterator::count);
+    assert_eq!(cached, 0, "the atlas also went to the cache");
     let written = std::fs::metadata(&atlas)
         .and_then(|m| m.modified())
         .expect("atlas time");
 
     drop(renderer);
     let state = scene(placed);
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)

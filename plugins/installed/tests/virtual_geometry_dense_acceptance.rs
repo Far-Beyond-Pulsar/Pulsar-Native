@@ -493,6 +493,34 @@ fn profile(mode: VirtualGeometryMode, tier3: bool) -> VirtualGeometrySettings {
     }
 }
 
+/// The project's `clade.enabled` off for as long as this lives (the settings
+/// are the process's).
+struct CladeOff;
+
+impl CladeOff {
+    fn set() -> Self {
+        static REGISTERED: std::sync::Once = std::sync::Once::new();
+        REGISTERED
+            .call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
+        Self::enable(false);
+        Self
+    }
+
+    fn enable(value: bool) {
+        engine_state::settings::global_config()
+            .owner_handle(engine_state::settings::NS_PROJECT, "clade")
+            .expect("the Clade settings")
+            .set("enabled", engine_state::settings::ConfigValue::Bool(value))
+            .expect("set");
+    }
+}
+
+impl Drop for CladeOff {
+    fn drop(&mut self) {
+        Self::enable(true);
+    }
+}
+
 fn setup(want_rt: bool) -> Option<Harness> {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
@@ -729,6 +757,9 @@ fn dense_crowd_resolves_with_both_tier3_backends() {
     );
 
     // ── Off and ForceHwRaster never run Tier 3 at all ────────────────────
+    // With Clade on, "off" keeps the machinery in Auto for its plant runs
+    // (`virtual_geometry_runtime_settings`): off is off without it.
+    let _clade_off = CladeOff::set();
     for mode in [VirtualGeometryMode::ForceHwRaster, VirtualGeometryMode::Off] {
         installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
             &mut renderer,
