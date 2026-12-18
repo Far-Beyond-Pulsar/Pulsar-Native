@@ -1999,14 +1999,10 @@ fn an_idle_scene_encodes_nothing_and_an_edit_wakes_it() {
             .unwrap();
         encoded
     };
-    // Settle whatever the forced frames left pending.
-    let mut settled = false;
-    for _ in 0..16 {
-        if !encode(&mut renderer) {
-            settled = true;
-            break;
-        }
-    }
+    // Settle whatever the forced frames left pending: the graph's passes ask
+    // for that many frames after a change (temporal histories, caches).
+    let budget = renderer.capture_settling_frames() + 16;
+    let settled = (0..budget).any(|_| !encode(&mut renderer));
     assert!(settled, "the renderer never went idle");
 
     let revision = state.scene.world().revision();
@@ -2562,13 +2558,18 @@ fn a_realtime_viewport_keeps_rendering_animated_content() {
             .unwrap();
         encoded
     };
-    // Whether the renderer settles to idle within a few frames and then
-    // stays idle.
+    // Whether the renderer settles to idle within the graph's settling budget
+    // and then stays idle.
     let goes_idle = |renderer: &mut HelioRenderer| {
-        let settled = (0..16).any(|_| !encode(renderer));
+        let budget = renderer.capture_settling_frames() + 16;
+        let settled = (0..budget).any(|_| !encode(renderer));
         settled && (0..20).all(|_| !encode(renderer))
     };
-    let keeps_rendering = |renderer: &mut HelioRenderer| (0..20).all(|_| encode(renderer));
+    // Past the settling budget, so only content that animates keeps it going.
+    let keeps_rendering = |renderer: &mut HelioRenderer| {
+        let budget = renderer.capture_settling_frames() + 16;
+        (0..budget + 20).all(|_| encode(renderer))
+    };
     let add = |state: &mut LevelEditorState, name: &str, component: TypedComponent| {
         let added = execute_command(
             state,
@@ -5314,10 +5315,24 @@ fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_a
     };
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
-    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    // The avatars' offsets are in metres, so the mesh is a 2 m cube (SM_Cube is
+    // 200 units across) and the camera frames that.
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3] * 0.01);
 
     let mut state = LevelEditorState::new();
-    drop_matte_mesh(&mut state);
+    let mesh = drop_matte_mesh(&mut state);
+    assert!(
+        execute_command(
+            &mut state,
+            SceneCommand::SetTransform {
+                id: mesh,
+                position: None,
+                rotation: None,
+                scale: Some([0.01; 3]),
+            },
+        )
+        .changed
+    );
     state.scene.select_object(None);
     let mut renderer = harness.renderer(&state);
     let plain = harness.frames(&mut renderer, || {});
