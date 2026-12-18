@@ -4097,6 +4097,21 @@ mod shared_upload_tests {
                 .expect("registered above")
         });
         let _ = global_config().owner_handle(NS_PROJECT, "streaming");
+        // The settings are the process's: put them back also when this test fails, or
+        // every later test's textures are tiled.
+        struct Restore(&'static engine_state::settings::OwnerHandle);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = self.0.set("color_residency", "whole");
+                let _ = streaming_settings().set("texture_upload_budget_ms", 1_i64);
+                let _ = crate::texture_groups::quality();
+            }
+        }
+        let _restore = Restore(groups);
+        // One frame must take all three tiles below, however loaded the machine is.
+        streaming_settings()
+            .set("texture_upload_budget_ms", 0_i64)
+            .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tiled.png");
         let mut png = image::RgbImage::new(512, 512);
@@ -4191,7 +4206,13 @@ mod shared_upload_tests {
         {
             let mut device = tile_device.lock().unwrap();
             assert_eq!(device.texture_count(), 1);
-            let report = device.request_tiles(id, &[(0, 0), (0, 3), (1, 0)], 1_000);
+            // On the tile clock, which other tests may have started long ago:
+            // `advance` drops a request that nobody renewed for a few holds.
+            let report = device.request_tiles(
+                id,
+                &[(0, 0), (0, 3), (1, 0)],
+                crate::texture_tiles::clock_ms(),
+            );
             assert_eq!(report.wanted, 3);
         }
         crate::texture_tiles::advance(&scene);
