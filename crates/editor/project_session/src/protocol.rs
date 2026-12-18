@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub const PROTOCOL: u32 = 1;
 
 /// Session control ([`Ctrl`], JSON).
+use collab::Lane;
+
 pub const CH_CTRL: u8 = 0;
 /// File sync (`engine_fs::sync` messages).
 pub const CH_SYNC: u8 = 1;
@@ -14,6 +16,8 @@ pub const CH_SYNC: u8 = 1;
 pub const CH_SHARE: u8 = 2;
 /// One level's shared editing (see [`level_frame`]).
 pub const CH_LEVEL: u8 = 3;
+/// A level frame sent lossy: the host forwards it the same way.
+pub const CH_LEVEL_LOSSY: u8 = 4;
 
 /// Longest participant name, bytes.
 pub const MAX_NAME: usize = 64;
@@ -67,9 +71,9 @@ pub const LEVEL_HEADER: usize = 11;
 
 /// `peer` is the other end of the level session: the destination when the frame
 /// goes to the session host, the source when it comes from it.
-pub fn level_frame(channel: u16, generation: u32, peer: u32, payload: &[u8]) -> Vec<u8> {
+pub fn level_frame(channel: u16, generation: u32, peer: u32, payload: &[u8], lane: Lane) -> Vec<u8> {
     let mut out = Vec::with_capacity(LEVEL_HEADER + payload.len());
-    out.push(CH_LEVEL);
+    out.push(if lane == Lane::Lossy { CH_LEVEL_LOSSY } else { CH_LEVEL });
     out.extend(channel.to_le_bytes());
     out.extend(generation.to_le_bytes());
     out.extend(peer.to_le_bytes());
@@ -113,10 +117,11 @@ mod tests {
 
     #[test]
     fn a_level_frame_round_trips() {
-        let frame = level_frame(7, 3, 9, b"abc");
+        let frame = level_frame(7, 3, 9, b"abc", Lane::Reliable);
         assert_eq!(frame[0], CH_LEVEL);
         assert_eq!(level_parts(&frame[1..]), Some((7, 3, 9, &b"abc"[..])));
         assert_eq!(level_parts(&frame[1..5]), None);
+        assert_eq!(level_frame(7, 3, 9, b"abc", Lane::Lossy)[0], CH_LEVEL_LOSSY);
     }
 
     #[test]

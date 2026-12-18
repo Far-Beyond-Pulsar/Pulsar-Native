@@ -197,7 +197,7 @@ impl Net {
                 if self.host {
                     self.route_level(0, channel, generation, to, lane, &bytes);
                 } else if self.welcomed {
-                    self.send(HOST, lane, &protocol::level_frame(channel, generation, to, &bytes));
+                    self.send(HOST, lane, &protocol::level_frame(channel, generation, to, &bytes, lane));
                 }
             }
             Cmd::SyncOut(peer, bytes) => {
@@ -388,11 +388,10 @@ impl Net {
                 let _ = self.sync.send(SyncCmd::Receive { peer: id, bytes: body.to_vec() });
             }
             protocol::CH_SHARE => self.shared.share_in(ShareIn::Data { from: id, bytes: body.to_vec() }),
-            protocol::CH_LEVEL => {
-                let Some((channel, generation, to, payload)) = protocol::level_parts(body) else { return };
-                // Forwarded on the reliable lane: which lane it came by is not
-                // known here, and the level protocol accepts either.
-                self.route_level(id, channel, generation, to, Lane::Reliable, payload);
+            protocol::CH_LEVEL | protocol::CH_LEVEL_LOSSY => {
+                let Some((level, generation, to, payload)) = protocol::level_parts(body) else { return };
+                let lane = if channel == protocol::CH_LEVEL_LOSSY { Lane::Lossy } else { Lane::Reliable };
+                self.route_level(id, level, generation, to, lane, payload);
             }
             _ => {}
         }
@@ -451,7 +450,7 @@ impl Net {
                 let _ = self.sync.send(SyncCmd::Receive { peer: 0, bytes: body.to_vec() });
             }
             protocol::CH_SHARE => self.shared.share_in(ShareIn::Data { from: 0, bytes: body.to_vec() }),
-            protocol::CH_LEVEL => {
+            protocol::CH_LEVEL | protocol::CH_LEVEL_LOSSY => {
                 let Some((channel, generation, source, payload)) = protocol::level_parts(body) else { return };
                 let port = self.port_of(channel, generation);
                 if let Some(port) = port {
@@ -500,7 +499,7 @@ impl Net {
                 port.push(source, payload.to_vec());
             }
         } else {
-            self.send_to(to, lane, &protocol::level_frame(channel, generation, source, payload));
+            self.send_to(to, lane, &protocol::level_frame(channel, generation, source, payload, lane));
         }
     }
 

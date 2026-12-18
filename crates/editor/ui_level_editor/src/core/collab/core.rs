@@ -47,7 +47,7 @@ const POSE_GAP_US: u64 = 16_667;
 /// Most objects streamed at once; a bigger selection is committed, not sampled.
 const MAX_STREAMING: usize = 256;
 /// Datagram budget of one pose frame (under a typical path MTU).
-const POSE_FRAME_BYTES: usize = 1180;
+const POSE_FRAME_BYTES: usize = 1000;
 /// Pose frames one step may send to one peer.
 const POSE_FRAMES_PER_STEP: usize = 6;
 /// How long a changed transform may sit without a recorded edit before it is
