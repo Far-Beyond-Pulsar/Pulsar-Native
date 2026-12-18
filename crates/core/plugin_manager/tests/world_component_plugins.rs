@@ -12,19 +12,24 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
 }
 
+/// The implementation libraries the engine's API dylibs load at run time.
+/// Nothing depends on them, so every build names them; naming them in each
+/// also keeps the package selection, and so the shared libraries, the same.
+const IMPLEMENTATION_LIBRARIES: [&str; 2] = ["scenedb_impl", "profiling_impl"];
+
 /// `cargo build` the fixture packages into `target`; returns `target/debug`.
 fn build(target: &str, packages: &[&str], features: &[&str]) -> PathBuf {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(target);
     let mut command = Command::new(cargo());
     command.args(["build", "--quiet"]);
-    for package in packages {
+    for package in packages.iter().chain(&IMPLEMENTATION_LIBRARIES) {
         command.args(["-p", package]);
     }
     if !features.is_empty() {
@@ -55,29 +60,39 @@ fn built_together() -> &'static Path {
     })
 }
 
-/// The plugin built on its own, with engine crate features the host does
-/// not have: its engine `TypeId`s differ from the host's.
+/// The plugin built on its own, in another cargo invocation and target
+/// directory.
 fn built_separately() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| build("world-plugins-separate", &["world_static_plugin"], &[]))
+}
+
+/// The plugin built with engine crate features the host does not have.
+fn built_with_other_features() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         build(
-            "world-plugins-separate",
+            "world-plugins-other-features",
             &["world_static_plugin"],
             &["world_static_plugin/separate-build"],
         )
     })
 }
 
-/// Run the host on the plugin library in `plugin_dir` in `mode`; its
-/// `key=value` report.
-fn host_report(plugin_dir: &Path, mode: &str) -> HashMap<String, String> {
+/// Run the host on the plugin library in `plugin_dir` in `mode`.
+fn run_host(plugin_dir: &Path, mode: &str) -> Output {
     let host = built_together().join(format!("world_plugin_host{}", std::env::consts::EXE_SUFFIX));
     let library = plugin_dir.join(libloading::library_filename("world_static_plugin"));
-    let output = Command::new(host)
+    Command::new(host)
         .arg(&library)
         .arg(mode)
         .output()
-        .expect("running the host");
+        .expect("running the host")
+}
+
+/// [`run_host`]'s `key=value` report.
+fn host_report(plugin_dir: &Path, mode: &str) -> HashMap<String, String> {
+    let output = run_host(plugin_dir, mode);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),
@@ -91,15 +106,16 @@ fn host_report(plugin_dir: &Path, mode: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// The issue: a plugin with its own static copy of the world crates
+/// The issue: a plugin with its own static copy of the world registry
 /// registers its class into its own registry; the host never sees it, so
-/// the class cannot be a component of the host's World.
+/// the class cannot be a component of the host's World. Reflection is a
+/// shared library, so its registrations reach the host as the library loads.
 #[test]
 fn a_statically_linked_plugin_cannot_register_world_components() {
     let report = host_report(built_together(), "");
     assert_eq!(report["plugin_sees_class"], "true", "{report:?}");
     assert_eq!(report["host_sees_class"], "false", "{report:?}");
-    assert_eq!(report["host_reflects_class"], "false", "{report:?}");
+    assert_eq!(report["host_reflects_class"], "true", "{report:?}");
     assert_eq!(report["same_component_id"], "false", "{report:?}");
 }
 
@@ -120,15 +136,14 @@ fn a_plugin_attached_to_the_world_runtime_registers_live_world_components() {
     assert_eq!(report["reloaded_charge"], "Some(3.25)", "{report:?}");
 }
 
-/// Component identity does not rest on `TypeId`: a plugin built in another
-/// cargo invocation, whose engine `TypeId`s differ from the host's, shares
-/// the runtime the same way.
+/// A plugin built in another cargo invocation, with the same engine
+/// features, shares the host's shared libraries and the runtime the same way.
 #[test]
 fn a_plugin_built_separately_shares_the_world_runtime() {
     let report = host_report(built_separately(), "attach");
     assert_eq!(
-        report["same_engine_type_ids"], "false",
-        "the builds really differ: {report:?}"
+        report["same_engine_type_ids"], "true",
+        "one engine, one set of shared libraries: {report:?}"
     );
     assert_eq!(report["attached"], "true", "{report:?}");
     assert_eq!(report["host_sees_class"], "true", "{report:?}");
@@ -140,13 +155,12 @@ fn a_plugin_built_separately_shares_the_world_runtime() {
 }
 
 /// A plugin whose world runtime has another ABI refuses to attach rather
-/// than misread it, and registers nothing in the host.
+/// than misread it, and registers no world component in the host.
 #[test]
 fn a_plugin_refuses_a_world_runtime_of_another_abi() {
     let report = host_report(built_together(), "attach-bad-abi");
     assert_eq!(report["attached"], "false", "{report:?}");
     assert_eq!(report["host_sees_class"], "false", "{report:?}");
-    assert_eq!(report["host_reflects_class"], "false", "{report:?}");
 }
 
 /// The plugin's root build runs in the
@@ -163,11 +177,22 @@ fn a_library_registers_through_its_root_build() {
     assert_eq!(report["host_sees_library_class"], "true", "{report:?}");
 }
 
-/// Built on its own (other engine crate features), the library's
-/// registration types still have the host's layouts: imported the same way.
+/// Built on its own, the library's registration types have the host's
+/// layouts: imported the same way.
 #[test]
 fn a_library_built_separately_registers_through_its_root_build() {
     let report = host_report(built_separately(), "import");
     assert_eq!(report["refused"], "0", "{report:?}");
     assert_eq!(report["host_sees_library_class"], "true", "{report:?}");
+}
+
+/// A plugin built with other engine crate features names symbols the host's
+/// shared libraries do not have: the operating system refuses to load it, so
+/// none of it runs in the host.
+#[test]
+fn a_plugin_built_with_other_engine_features_does_not_load() {
+    let output = run_host(built_with_other_features(), "attach");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("loading "), "{stderr}");
 }

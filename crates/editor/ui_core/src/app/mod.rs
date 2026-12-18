@@ -297,3 +297,15 @@ impl PulsarApp {
         }
     }
 }
+
+/// Taken by every test that sets the process's engine context, open project or
+/// editor settings: they are one per process, and the tests run in parallel.
+#[cfg(test)]
+pub(crate) static ENGINE_GLOBALS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn engine_globals() -> std::sync::MutexGuard<'static, ()> {
+    ENGINE_GLOBALS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
