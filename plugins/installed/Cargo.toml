@@ -196,6 +196,9 @@ pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 pulsar_script_vm = { workspace = true }
+# The script driver with plugin components (tests/scripting_plugins.rs).
+pulsar_script_runtime = { workspace = true }
+inventory = { workspace = true }
 pulsar_std = { workspace = true }
 pulsar_class = { workspace = true }
 # The language tests (tests/languages.rs): the registry the host routes through.

@@ -573,7 +573,7 @@ impl ScriptDriver {
     /// camera may fly again.
     /// Nothing is possessed afterwards. The seam for a later "possess another
     /// pawn".
-    pub(crate) fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
+    pub fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
         let Some(possessed) = self.possessed.take() else {
             return;
         };

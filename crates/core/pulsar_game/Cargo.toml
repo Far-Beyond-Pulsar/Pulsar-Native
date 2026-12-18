@@ -86,12 +86,6 @@ tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 workspace = true
 
 [dev-dependencies]
-# Every installed plugin's root crate: a few unit tests run the game with a
-# plugin's component (a light's properties from scripts, the input plugin's
-# possession), naming `installed_plugins::<module>`. The game's tests with
-# every plugin (render parity, plugin pass lists, memory over ticks) are the
-# installed set's own (`plugins/installed/tests`).
-installed_plugins = { workspace = true }
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }
 # A test language claims the Blueprint class marker in the unit tests (#2021).

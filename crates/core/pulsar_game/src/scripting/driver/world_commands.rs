@@ -24,7 +24,7 @@ pub(super) fn discard_commands(world: &mut World, commands: Vec<WorldCommand>) {
 }
 
 impl ScriptDriver {
-    pub(crate) fn apply_commands(
+    pub fn apply_commands(
         &mut self,
         world: &mut World,
         commands: Vec<WorldCommand>,
