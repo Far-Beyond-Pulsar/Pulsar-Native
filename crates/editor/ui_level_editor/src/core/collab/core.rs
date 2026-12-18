@@ -36,7 +36,7 @@ use serde_json::Value;
 use super::shared::{Cmd, OutBox, Shared, Snapshot};
 use super::watch::{Dirty, Watch};
 use super::{capture_ids, color_of, field_id, tags, Capture, ClientWire, HostWire, TokenAuth};
-use crate::scene_edit::collab::{node_of, write_node, LiveScene};
+use crate::scene_edit::collab::{node_of, write_planned, LiveScene};
 use crate::scene_edit::objects;
 
 /// The adapter the session replicates: the live world, behind the watcher.
@@ -135,15 +135,19 @@ impl SceneBackend for WatchedScene {
     fn write(&mut self, id: &str, node: &Value) -> Result<(), String> {
         self.drop_pose(id);
         let watch = Arc::clone(&self.watch);
+        // Compared under the read lock; only the differences hold the write lock.
         self.inner
-            .with_world_mut(|w| {
-                let mut watch = watch.lock();
-                watch.data.forget_object(id);
-                let now = watch.now_us;
-                watch.collect(w, now);
-                let r = write_node(w, id, node);
-                watch.discard(w);
-                r
+            .plan_write(id, node)
+            .and_then(|plan| {
+                self.inner.with_world_mut(|w| {
+                    let mut watch = watch.lock();
+                    watch.data.forget_object(id);
+                    let now = watch.now_us;
+                    watch.collect(w, now);
+                    let r = write_planned(w, id, node, plan);
+                    watch.discard(w);
+                    r
+                })
             })
             .inspect_err(|reason| tracing::warn!(object = id, "a collaborative edit could not be written: {reason}"))
     }
@@ -1196,11 +1200,11 @@ impl NetCore {
         use pulsar_scene_model::RemoteSelected;
         let selections: Vec<(u32, u32, Vec<collab::ids::ObjectId>)> = self.presences().into_iter().map(|(p, pr)| (p, pr.color, pr.selection)).collect();
         let any = selections.iter().any(|(_, _, o)| !o.is_empty());
-        let watch = Arc::clone(&self.watch);
-        let done = self.scene.try_with_world_mut(LOCK_WAIT, |world| {
-            let mut watch = watch.lock();
-            let now = watch.now_us;
-            watch.collect(world, now);
+        // Which marks change: worked out under the read lock, since it walks
+        // every object. The write lock is taken only if there is something to
+        // write, and only for those rows.
+        let changes = |world: &World| {
+            let revision = world.revision();
             let mut wanted: HashMap<pulsar_scenedb::Entity, u32> = HashMap::new();
             if any {
                 let keys: Vec<(pulsar_scenedb::Entity, collab::ids::ObjectId)> =
@@ -1213,25 +1217,34 @@ impl NetCore {
                     }
                 }
             }
-            let shown: Vec<(pulsar_scenedb::Entity, u32)> = world.query::<&RemoteSelected>().map(|(e, r)| (e, r.color)).collect();
-            for (entity, color) in &shown {
-                match wanted.get(entity) {
-                    None => {
-                        world.remove::<RemoteSelected>(*entity);
+            let shown: HashMap<pulsar_scenedb::Entity, u32> = world.query::<&RemoteSelected>().map(|(e, r)| (e, r.color)).collect();
+            let removed: Vec<pulsar_scenedb::Entity> = shown.keys().copied().filter(|e| !wanted.contains_key(e)).collect();
+            wanted.retain(|entity, color| shown.get(entity) != Some(color));
+            (revision, removed, wanted)
+        };
+        let done = match self.scene.try_with_world(LOCK_WAIT, changes) {
+            Some((_, removed, set)) if removed.is_empty() && set.is_empty() => Some(()),
+            Some((revision, mut removed, mut set)) => {
+                let watch = Arc::clone(&self.watch);
+                self.scene.try_with_world_mut(LOCK_WAIT, |world| {
+                    // Something was written in between: compare again here.
+                    if revision == 0 || world.revision() != revision {
+                        (_, removed, set) = changes(world);
                     }
-                    Some(want) if want != color => {
-                        world.insert(*entity, RemoteSelected { color: *want });
+                    let mut watch = watch.lock();
+                    let now = watch.now_us;
+                    watch.collect(world, now);
+                    for entity in removed {
+                        world.remove::<RemoteSelected>(entity);
                     }
-                    Some(_) => {}
-                }
+                    for (entity, color) in set {
+                        world.insert(entity, RemoteSelected { color });
+                    }
+                    watch.discard(world);
+                })
             }
-            for (entity, color) in wanted {
-                if !shown.iter().any(|(e, _)| *e == entity) {
-                    world.insert(entity, RemoteSelected { color });
-                }
-            }
-            watch.discard(world);
-        });
+            None => None,
+        };
         if done.is_some() {
             self.marks_due = false;
         } else {

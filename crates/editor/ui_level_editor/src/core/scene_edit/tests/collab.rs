@@ -10,7 +10,7 @@ use installed_plugins::lights_plugin::lights_component::LightComponent;
 use parking_lot::RwLock;
 use serde_json::{json, Value};
 
-use super::super::collab::LiveScene;
+use super::super::collab::{write_planned, LiveScene};
 use super::super::{components, objects, SceneObjectData};
 use crate::core::collab::{capture_ids, ClientWire, HostWire, LevelCollab, Pump};
 
@@ -977,4 +977,113 @@ fn live_scene_read_and_write_cost_under_a_25_hz_drag() {
     for (c, r, w) in &rows {
         eprintln!("LIVESCENE components {c:>4}: read {r:>9.1} us, write(unchanged) {w:>9.1} us, drag tick (read+write) at 25 Hz = {:.3} % of a core", (r + w) * 25.0 / 1e6 * 100.0);
     }
+}
+
+// ---- writing a remote node: what holds the write lock ------------------------------
+
+/// A level with one object, and that object's node moved to `x`.
+fn one_object_moved(scene: &LiveScene, x: f64) -> (String, Value) {
+    let id = scene.with_world_mut(|w| objects::add_object(w, object("crate", None), None));
+    let mut moved = node(scene, &id);
+    moved["transform"]["position"] = json!([x, x, x]);
+    (id, moved)
+}
+
+#[test]
+fn a_remote_move_journals_the_transform_and_nothing_else() {
+    use engine_backend::scene::{Name, RenderProps, Transform, Visibility};
+    use engine_collaboration::SceneBackend;
+
+    let mut scene = live();
+    let (id, moved) = one_object_moved(&scene, 2.0);
+    let (mut transform, mut others) = scene.with_world(|w| {
+        (
+            w.open_change_cursor::<Transform>(),
+            [
+                w.open_change_cursor::<Name>(),
+                w.open_change_cursor::<Visibility>(),
+                w.open_change_cursor::<RenderProps>(),
+            ],
+        )
+    });
+    scene.write(&id, &moved).expect("written");
+    scene.with_world(|w| {
+        let mut out = Vec::new();
+        w.read_changes(&mut transform, &mut out);
+        assert_eq!(out.len(), 1, "the move is journaled");
+        for cursor in &mut others {
+            out.clear();
+            w.read_changes(cursor, &mut out);
+            assert!(out.is_empty(), "nothing else was written");
+        }
+        assert_eq!(objects::get_object_transform(w, &id).unwrap().position, [2.0; 3]);
+    });
+}
+
+#[test]
+fn a_remote_write_is_compared_while_a_frame_holds_the_read_lock() {
+    let shared = Arc::new(RwLock::new(new_scene()));
+    let scene = LiveScene::new(Arc::clone(&shared));
+    let (id, moved) = one_object_moved(&scene, 2.0);
+
+    let frame = shared.read();
+    let (done, planned) = std::sync::mpsc::channel();
+    let (other, object_id, node) = (scene.clone(), id.clone(), moved.clone());
+    let writer = std::thread::spawn(move || {
+        done.send(other.plan_write(&object_id, &node)).unwrap();
+    });
+    let plan = planned
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("comparing does not wait for the frame")
+        .expect("planned");
+    writer.join().unwrap();
+    drop(frame);
+
+    scene.with_world_mut(|w| write_planned(w, &id, &moved, plan)).expect("written");
+    assert_eq!(node_position(&scene, &id), json!([2.0, 2.0, 2.0]));
+}
+
+#[test]
+fn a_plan_overtaken_by_another_write_is_compared_again() {
+    let scene = live();
+    let (id, moved) = one_object_moved(&scene, 2.0);
+    let plan = scene.plan_write(&id, &moved).expect("planned");
+    // A local rename in between: the plan (transform only) no longer holds.
+    scene.with_world_mut(|w| objects::set_name(w, &id, "renamed".into()));
+    scene.with_world_mut(|w| write_planned(w, &id, &moved, plan)).expect("written");
+    assert_eq!(node(&scene, &id), moved, "the whole node is what was written");
+}
+
+#[test]
+fn a_writer_and_a_frame_reader_see_whole_transforms() {
+    use engine_collaboration::SceneBackend;
+
+    let shared = Arc::new(RwLock::new(new_scene()));
+    let mut scene = LiveScene::new(Arc::clone(&shared));
+    let (id, moved) = one_object_moved(&scene, 0.0);
+    let writer = {
+        let id = id.clone();
+        std::thread::spawn(move || {
+            let mut node = moved;
+            for i in 1..=200 {
+                let x = f64::from(i);
+                node["transform"]["position"] = json!([x, x, x]);
+                scene.write(&id, &node).expect("written");
+            }
+        })
+    };
+    let mut last = 0.0;
+    while !writer.is_finished() {
+        let frame = shared.read();
+        let p = objects::get_object_transform(&frame.world, &id).unwrap().position;
+        assert!(p[0] == p[1] && p[1] == p[2] && p[0] >= last, "{p:?} after {last}");
+        last = p[0];
+    }
+    writer.join().unwrap();
+    let p = objects::get_object_transform(&shared.read().world, &id).unwrap().position;
+    assert_eq!(p, [200.0; 3]);
+}
+
+fn node_position(scene: &LiveScene, id: &str) -> Value {
+    node(scene, id)["transform"]["position"].clone()
 }

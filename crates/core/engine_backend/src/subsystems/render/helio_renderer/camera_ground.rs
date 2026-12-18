@@ -69,6 +69,14 @@ impl GroundQueries {
         providers
     }
 
+    /// Whether any content reports ground. Asking a provider needs
+    /// `&mut World`, so a host checks this under the scene's read lock first
+    /// and takes the write lock only when there is someone to ask: most levels
+    /// have no such content, and then every query answers nothing.
+    pub fn reports(&mut self, world: &World) -> bool {
+        !self.providers(world).is_empty()
+    }
+
     /// `method(eye)` of every provider that answers.
     fn ask(&mut self, world: &mut World, method: &str, eye: DVec3) -> Vec<f64> {
         if !eye.is_finite() {
@@ -147,6 +155,13 @@ pub fn altitude_speed_scale(ground: &CameraGround) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_without_ground_content_has_nobody_to_ask() {
+        let mut world = World::new();
+        world.spawn();
+        assert!(!GroundQueries::default().reports(&world));
+    }
 
     #[test]
     fn speed_grows_with_altitude() {

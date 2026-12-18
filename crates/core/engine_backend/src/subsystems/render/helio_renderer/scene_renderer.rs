@@ -545,6 +545,9 @@ impl SceneRenderer {
     /// The ground under `eye`, as the scene's content reports it
     /// ([`super::camera_ground`]): a camera's local vertical and altitude.
     pub fn camera_ground(&mut self, eye: DVec3) -> CameraGround {
+        if !self.ground.reports(&self.scene.read().world) {
+            return CameraGround::default();
+        }
         let mut scene = self.scene.write();
         self.ground.ground(&mut scene.world, eye)
     }
@@ -552,6 +555,9 @@ impl SceneRenderer {
     /// Where a camera at `eye` should be instead when `eye` is inside solid
     /// ground: just above it.
     pub fn lift_out_of_ground(&mut self, eye: DVec3) -> Option<DVec3> {
+        if !self.ground.reports(&self.scene.read().world) {
+            return None;
+        }
         let mut scene = self.scene.write();
         self.ground.lift_out_of_ground(&mut scene.world, eye)
     }
@@ -632,8 +638,14 @@ impl SceneRenderer {
                 // content (authored meshes), whose close plane is kept.
                 let certified = {
                     profiling::profile_scope!("helio_ground_clip_range");
-                    let mut scene = self.scene.write();
-                    self.ground.clip_range(&mut scene.world, view.eye)
+                    // The write lock only when some content has planes to give.
+                    let reports = self.ground.reports(&self.scene.read().world);
+                    reports
+                        .then(|| {
+                            let mut scene = self.scene.write();
+                            self.ground.clip_range(&mut scene.world, view.eye)
+                        })
+                        .flatten()
                 };
                 let (near, far) = match certified {
                     Some((ground_near, far)) if read.keeps_near_plane => {

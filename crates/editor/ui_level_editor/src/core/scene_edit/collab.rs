@@ -5,6 +5,11 @@
 //! SceneDB world. A write changes only what differs from the live object, so
 //! a remote move rewrites a transform and nothing else: a component keeps its
 //! entity unless its class, id or place changed.
+//!
+//! The comparison ([`plan_node`]) needs only the scene's read lock; the write
+//! lock is held for the differences ([`write_planned`]). Writes stay exclusive:
+//! the scene's readers take plain references to rows, which SceneDB's shared
+//! access must never overlap (`.agents/MULTIUSER_EDITING_PLAN.md` 18.6).
 
 use engine_backend::scene::{attachments as attach, SceneWorldExt as _, SharedScene};
 use engine_collaboration::SceneBackend;
@@ -50,9 +55,57 @@ pub fn node_of(world: &World, id: &str) -> Option<Value> {
     Some(node)
 }
 
-/// Write `node` into the world: spawn the object, or change what differs.
-pub fn write_node(world: &mut World, id: &str, node: &Value) -> Result<(), String> {
-    profiling::profile_scope!("collab::scene::write_node");
+/// What writing a node changes, worked out from a `&World` so the costly part
+/// (encoding the object and every component to compare them) runs under the
+/// scene's read lock, beside the frame's reads. The write lock is then held
+/// only for what differs.
+pub struct NodePlan {
+    /// [`World::revision`] the comparison was made at.
+    revision: u64,
+    object: SceneObjectData,
+    object_change: ObjectChange,
+    components: Vec<ComponentInstance>,
+    component_change: ComponentChange,
+}
+
+#[derive(Clone, Copy)]
+enum ObjectChange {
+    Spawn,
+    Existing { reparent: bool, fields: Fields },
+}
+
+/// Which of an existing object's own fields differ.
+#[derive(Clone, Copy)]
+enum Fields {
+    None,
+    /// Only the transform: one component is written, and only its watchers
+    /// hear of it.
+    Transform,
+    Several,
+}
+
+enum ComponentChange {
+    /// The records differ in class, id, place or number.
+    Replace,
+    /// Same shape: (index, data differs, enabled differs) for each record that does.
+    Patch(Vec<(usize, bool, bool)>),
+}
+
+/// Write `node` into the world: spawn the object, or change what differs, as
+/// [`plan_node`] found it under the read lock. If anything was written to the
+/// world since, it is compared again here, so a plan is never applied to a
+/// world it was not made from.
+pub fn write_planned(world: &mut World, id: &str, node: &Value, plan: NodePlan) -> Result<(), String> {
+    // Revision 0: no change tracker (or an untouched world), so nothing to compare.
+    let current = plan.revision != 0 && plan.revision == world.revision();
+    let plan = if current { plan } else { plan_node(world, id, node)? };
+    apply_plan(world, id, plan)
+}
+
+/// Compare `node` with the world, changing nothing.
+pub fn plan_node(world: &World, id: &str, node: &Value) -> Result<NodePlan, String> {
+    profiling::profile_scope!("collab::scene::plan_node");
+    let revision = world.revision();
     let mut object_json = node.clone();
     let components: Vec<ComponentInstance> = match object_json.as_object_mut().and_then(|m| m.remove("components")) {
         Some(c) => serde_json::from_value(c).map_err(|e| format!("components: {e}"))?,
@@ -66,31 +119,68 @@ pub fn write_node(world: &mut World, id: &str, node: &Value) -> Result<(), Strin
     if object.id != id {
         return Err("node id differs from its key".into());
     }
-    match world.entity_for(id) {
+    let (object_change, component_change) = match world.entity_for(id) {
         None => {
-            objects::spawn_raw(world, &object)?;
+            let change = if components.is_empty() {
+                ComponentChange::Patch(Vec::new())
+            } else {
+                ComponentChange::Replace
+            };
+            (ObjectChange::Spawn, change)
         }
         Some(_) => {
             let live = objects::get_object(world, id).ok_or("object vanished")?;
-            if live.parent != object.parent {
+            let others_same = live.name == object.name
+                && live.visible == object.visible
+                && live.locked == object.locked
+                && live.props == object.props;
+            let moved = serde_json::to_value(&live.transform).ok() != serde_json::to_value(&object.transform).ok();
+            let fields = match (others_same, moved) {
+                (true, false) => Fields::None,
+                (true, true) => Fields::Transform,
+                (false, _) => Fields::Several,
+            };
+            let reparent = live.parent != object.parent;
+            (ObjectChange::Existing { reparent, fields }, compare_components(world, id, &components))
+        }
+    };
+    Ok(NodePlan { revision, object, object_change, components, component_change })
+}
+
+/// Write what `plan` found. The world must be as it was compared.
+fn apply_plan(world: &mut World, id: &str, plan: NodePlan) -> Result<(), String> {
+    profiling::profile_scope!("collab::scene::write_node");
+    let NodePlan { object, object_change, components, component_change, .. } = plan;
+    match object_change {
+        ObjectChange::Spawn => {
+            objects::spawn_raw(world, &object)?;
+        }
+        ObjectChange::Existing { reparent, fields } => {
+            if reparent {
                 // A plain reparent: the node's transform is already relative to the new parent.
                 objects::set_parent(world, id, object.parent.as_deref());
             }
-            let same = live.name == object.name
-                && live.visible == object.visible
-                && live.locked == object.locked
-                && live.props == object.props
-                && serde_json::to_value(&live.transform).ok() == serde_json::to_value(&object.transform).ok();
-            if !same && !objects::update_object(world, object) {
-                return Err("the object was refused".into());
+            match fields {
+                Fields::None => {}
+                Fields::Transform => {
+                    let t = object.transform;
+                    // Checked first: `false` from `set_transform` also means "no change".
+                    objects::validate_transform(&t).map_err(|_| "the object was refused")?;
+                    objects::set_transform(world, id, Some(t.position), Some(t.rotation), Some(t.scale));
+                }
+                Fields::Several => {
+                    if !objects::update_object(world, object) {
+                        return Err("the object was refused".into());
+                    }
+                }
             }
         }
     }
-    sync_components(world, id, &components)
+    sync_components(world, id, &components, component_change)
 }
 
-fn sync_components(world: &mut World, id: &str, want: &[ComponentInstance]) -> Result<(), String> {
-    profiling::profile_scope!("collab::scene::sync_components");
+fn compare_components(world: &World, id: &str, want: &[ComponentInstance]) -> ComponentChange {
+    profiling::profile_scope!("collab::scene::compare_components");
     let have = super::components::get_components(world, id);
     let key = |c: &ComponentInstance| {
         (
@@ -99,18 +189,47 @@ fn sync_components(world: &mut World, id: &str, want: &[ComponentInstance]) -> R
         )
     };
     let same_shape = have.len() == want.len() && have.iter().zip(want).all(|(h, w)| key(h) == key(w));
+    if !same_shape {
+        return ComponentChange::Replace;
+    }
+    let differs = have
+        .iter()
+        .zip(want)
+        .enumerate()
+        .map(|(i, (h, w))| (i, h.data != w.data, h.enabled != w.enabled))
+        .filter(|(_, data, enabled)| *data || *enabled)
+        .collect();
+    ComponentChange::Patch(differs)
+}
+
+fn sync_components(
+    world: &mut World,
+    id: &str,
+    want: &[ComponentInstance],
+    change: ComponentChange,
+) -> Result<(), String> {
+    profiling::profile_scope!("collab::scene::sync_components");
     let Some(owner) = world.entity_for(id) else {
         return Err("object vanished".into());
     };
-    if !same_shape {
-        return pulsar_world_registry::replace_records(world, owner, want).map(drop).map_err(|e| e.to_string());
+    let differs = match change {
+        ComponentChange::Replace => {
+            return pulsar_world_registry::replace_records(world, owner, want).map(drop).map_err(|e| e.to_string());
+        }
+        ComponentChange::Patch(differs) => differs,
+    };
+    if differs.is_empty() {
+        return Ok(());
     }
     let instances = attach::instances(world, owner);
-    for ((h, w), instance) in have.iter().zip(want).zip(instances) {
-        if h.data != w.data {
+    for (i, data, enabled) in differs {
+        let (Some(w), Some(&instance)) = (want.get(i), instances.get(i)) else {
+            return Err("component vanished".into());
+        };
+        if data {
             pulsar_world_registry::write_record_value(world, instance, w).map_err(|e| e.to_string())?;
         }
-        if h.enabled != w.enabled {
+        if enabled {
             attach::set_enabled(world, instance, w.enabled);
         }
     }
@@ -142,10 +261,11 @@ impl SceneBackend for LiveScene {
     }
 
     fn write(&mut self, id: &str, node: &Value) -> Result<(), String> {
-        let mut scene = self.scene.write();
-        write_node(&mut scene.world, id, node).inspect_err(|reason| {
-            tracing::warn!(object = id, "a collaborative edit could not be written: {reason}");
-        })
+        self.plan_write(id, node)
+            .and_then(|plan| write_planned(&mut self.scene.write().world, id, node, plan))
+            .inspect_err(|reason| {
+                tracing::warn!(object = id, "a collaborative edit could not be written: {reason}");
+            })
     }
 
     fn remove(&mut self, id: &str) -> bool {
@@ -178,6 +298,18 @@ impl LiveScene {
     /// Run `f` with read access to the world.
     pub fn with_world<R>(&self, f: impl FnOnce(&World) -> R) -> R {
         f(&self.scene.read_recursive().world)
+    }
+
+    /// [`Self::with_world`] that gives up after `wait`, like
+    /// [`Self::try_with_world_mut`].
+    pub fn try_with_world<R>(&self, wait: std::time::Duration, f: impl FnOnce(&World) -> R) -> Option<R> {
+        let scene = self.scene.try_read_recursive_for(wait)?;
+        Some(f(&scene.world))
+    }
+
+    /// Compare `node` with the world under the read lock; see [`write_planned`].
+    pub fn plan_write(&self, id: &str, node: &Value) -> Result<NodePlan, String> {
+        self.with_world(|world| plan_node(world, id, node))
     }
 
     /// [`Self::with_world_mut`] that gives up after `wait` instead of blocking

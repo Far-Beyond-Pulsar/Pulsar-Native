@@ -650,3 +650,13 @@ Readers that must move to shared reads (or to `exclusive()`) **before** any writ
 | The collab net thread itself | `core/collab/core.rs` (`interpolate`, `marks`, `send_poses` read `Transform`), `watch.rs` | `shared().read` for poses; `marks` and `LiveScene::read` stay exclusive (they query) |
 
 The swap of `Arc<RwLock<SceneDb>>` for a `SharedWorld` is the owner's change; this list is its order of work. Until then writers keep the write lock and the `try_write_for(2 ms)` skips.
+
+The list above is not complete: plugins read `Transform` plainly too (`physics_plugin`, `physics2d`, `character`, `voxel`, `splines`, `lights`, `skm_editor`), and so do queries and reflected reads. All of them must move before `Transform` can be `SharedPlain`.
+
+### 18.7 Shorter write holds (2026-12-18, writes still exclusive)
+
+- A remote node write is compared under the read lock (`scene_edit::collab::plan_node`) and only the differences are written (`write_planned`). If the world's revision moved in between, it is compared again under the write lock. A move writes the `Transform` alone (it used to insert `Name`, `Visibility` and `RenderProps` too, which woke their watchers).
+- Remote selection marks are worked out under the read lock; the write lock is taken only when a mark changes.
+- The renderer takes the write lock for camera ground, lift and clip planes only when some content reports ground (`GroundQueries::reports`); before, a perspective frame took it every time.
+
+Not measured. The 18.4 costs of a changed component are unchanged.
