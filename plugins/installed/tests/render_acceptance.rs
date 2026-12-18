@@ -3285,6 +3285,9 @@ fn a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state() {
     lens.f_number = 1.4;
     lens.focus_distance_m = 0.3;
     lens.max_coc_px = 32.0;
+    // A lens sets its view's field of view by default, which moves geometry on
+    // screen; this test is of the defocus alone.
+    lens.drive_field_of_view = false;
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
