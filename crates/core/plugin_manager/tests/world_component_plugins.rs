@@ -161,6 +161,8 @@ fn a_plugin_refuses_a_world_runtime_of_another_abi() {
     let report = host_report(built_together(), "attach-bad-abi");
     assert_eq!(report["attached"], "false", "{report:?}");
     assert_eq!(report["host_sees_class"], "false", "{report:?}");
+    // Reflection is a shared library: it has the entry from the load.
+    assert_eq!(report["host_reflects_class"], "true", "{report:?}");
 }
 
 /// The plugin's root build runs in the
