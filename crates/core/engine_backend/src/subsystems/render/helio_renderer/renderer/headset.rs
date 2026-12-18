@@ -136,12 +136,12 @@ impl HelioRenderer {
                 let Some(inner) = self.inner.as_mut() else {
                     return;
                 };
-                let mut store = self.scene_store.write();
+                let store = self.scene_store.read();
                 let started = !inner.interaction.is_nudging();
                 if started && !inner.interaction.begin_nudge(&store.world) {
                     return;
                 }
-                self.gizmo_dirty |= inner.interaction.nudge_by(&mut store.world, delta);
+                self.gizmo_dirty |= inner.interaction.nudge_by(&store.world, delta);
                 if started {
                     self.warn_if_selection_is_fixed(&store.world);
                 }

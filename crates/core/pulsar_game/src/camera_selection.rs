@@ -217,7 +217,7 @@ fn select_world_camera_turned(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine_backend::scene::{ObjectType, Transform, Visibility};
+    use engine_backend::scene::{ObjectType, Transform, TransformValue, Visibility};
 
     /// The rendered camera comes from the shared world, not a
     /// renderer-private copy -- an ObjectType::Camera entity's transform
@@ -232,11 +232,11 @@ mod tests {
         store.world.insert(cam, ObjectType::Camera);
         store.world.insert(
             cam,
-            Transform {
+            Transform::new(TransformValue {
                 position: [3.0, 4.0, 5.0],
                 rotation: [0.0; 3],
                 scale: [1.0; 3],
-            },
+            }),
         );
 
         let resolved = select_world_camera(&store, None).expect("world camera");
@@ -264,11 +264,11 @@ mod tests {
         let eye = [-6_371_001.7, 0.25, 0.125];
         store.world.insert(
             cam,
-            Transform {
+            Transform::new(TransformValue {
                 position: eye,
                 rotation: [0.0, 0.0, 90.0],
                 scale: [1.0; 3],
-            },
+            }),
         );
 
         let resolved = select_world_camera(&store, None).expect("world camera");
@@ -314,11 +314,11 @@ mod tests {
             .unwrap();
         store.world.insert(
             entity,
-            Transform {
+            Transform::new(TransformValue {
                 position,
                 rotation: [0.0; 3],
                 scale: [1.0; 3],
-            },
+            }),
         );
         entity
     }
@@ -474,11 +474,11 @@ mod tests {
         // Move and turn the pawn 90 degrees to its left (yaw +90 faces -X).
         store.world.insert(
             pawn,
-            Transform {
+            Transform::new(TransformValue {
                 position: [0.0, 0.0, 20.0],
                 rotation: [0.0, 90.0, 0.0],
                 scale: [1.0; 3],
-            },
+            }),
         );
         let eye = select_world_camera(&store, Some(pawn)).unwrap();
         assert_eq!(eye.position, glam::DVec3::new(0.0, 1.7, 20.0));

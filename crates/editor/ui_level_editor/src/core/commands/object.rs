@@ -278,8 +278,10 @@ fn set_transform(
     if crate::scene_edit::objects::validate_transform_fields(position, rotation, scale).is_err() {
         return CommandResult::noop(INVALID_TRANSFORM);
     }
+    // A shared write under the read lock: typing in a transform field never
+    // waits for the frame.
     if crate::scene_edit::objects::set_transform(
-        &mut state.scene.world_mut(),
+        &state.scene.world(),
         id,
         position,
         rotation,

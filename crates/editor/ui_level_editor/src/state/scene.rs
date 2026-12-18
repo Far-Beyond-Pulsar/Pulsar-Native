@@ -354,18 +354,18 @@ impl SceneDomain {
     /// the same way as any edit) and as they are now.
     pub fn record_gizmo_drag(
         &mut self,
-        moved: &[(Entity, engine_backend::scene::Transform)],
+        moved: &[(Entity, engine_backend::scene::TransformValue)],
     ) -> bool {
-        use engine_backend::scene::Transform;
+        use engine_backend::scene::{Transform, TransformValue};
         let shared_pair: Option<(crate::core::collab::Capture, crate::core::collab::Capture)>;
         let (pre, post) = {
             let mut world = self.world_mut();
             // (entity, id, before, now) for each object that actually moved.
-            let changed: Vec<(Entity, String, Transform, Transform)> = moved
+            let changed: Vec<(Entity, String, TransformValue, TransformValue)> = moved
                 .iter()
                 .filter_map(|&(entity, before)| {
                     let id = world.stable_id_of(entity)?.to_string();
-                    let now = world.get::<Transform>(entity).copied()?;
+                    let now = world.get::<Transform>(entity).map(|t| t.load())?;
                     (now != before).then_some((entity, id, before, now))
                 })
                 .collect();
@@ -377,14 +377,14 @@ impl SceneDomain {
             let post = scene_edit::history::capture_history_subset(&world, &ids);
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
-                    *transform = *before;
+                    transform.set(*before);
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
             shared_pair = shared_post.map(|post| (self.collab.as_ref().map(|s| s.lock().capture(&world, &ids)).unwrap_or_default(), post));
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
-                    *transform = *now;
+                    transform.set(*now);
                 }
             }
             (pre, post)

@@ -232,7 +232,7 @@ pub fn group_origins(
 mod tests {
     use super::*;
     use engine_backend::scene::pivots::pivot_point;
-    use engine_backend::scene::{SpawnObject, Transform};
+    use engine_backend::scene::{SpawnObject, TransformValue};
 
     fn spawn(world: &mut World, id: &str, x: f64, parent: Option<Entity>) -> Entity {
         world
@@ -240,7 +240,7 @@ mod tests {
                 SpawnObject::new(id)
                     .with_id(id)
                     .with_parent(parent)
-                    .with_transform(Transform {
+                    .with_transform(TransformValue {
                         position: [x, 0.0, 0.0],
                         ..Default::default()
                     }),

@@ -166,7 +166,7 @@ mod tests {
     use super::*;
     use crate::lifecycle::ActorCx;
     use crate::tick::TickLoop;
-    use engine_backend::scene::Transform;
+    use engine_backend::scene::{Transform, TransformValue};
     use pulsar_core::TickMode;
     use pulsar_scenedb::World;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -233,10 +233,10 @@ mod tests {
             let mut store = g.scene_store.write();
             store.world.insert(
                 original,
-                Transform {
+                Transform::new(TransformValue {
                     position: [7.5, 0.0, 2.0],
-                    ..Transform::default()
-                },
+                    ..TransformValue::default()
+                }),
             );
         }
 
@@ -256,7 +256,7 @@ mod tests {
             let store = g.scene_store.read();
             let world = &store.world;
             assert_eq!(
-                world.get::<Transform>(original).map(|t| t.position),
+                world.get::<Transform>(original).map(|t| t.load().position),
                 Some([7.5, 0.0, 2.0]),
                 "component state preserved across the rebind"
             );

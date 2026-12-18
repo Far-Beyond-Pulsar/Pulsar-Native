@@ -342,13 +342,13 @@ mod tests {
     use super::*;
     use pulsar_scene_model::level_instances::{is_member, members_of};
     use pulsar_scene_model::world_ext::SpawnObject;
-    use pulsar_scene_model::Transform;
+    use pulsar_scene_model::{Transform, TransformValue};
 
     fn display_on(world: &mut World, name: &str, level: &str, at: [f64; 3]) -> Entity {
         let object = world
-            .spawn_object(SpawnObject::new(name).with_transform(Transform {
+            .spawn_object(SpawnObject::new(name).with_transform(TransformValue {
                 position: at,
-                ..Transform::default()
+                ..TransformValue::default()
             }))
             .unwrap();
         pulsar_world_registry::attach_value(
@@ -412,7 +412,7 @@ mod tests {
         );
         // The level's own transforms are kept, relative to that origin.
         assert_eq!(
-            world.get::<Transform>(hall).unwrap().position,
+            world.get::<Transform>(hall).unwrap().load().position,
             [5.0, 0.0, 0.0]
         );
         let lamp = world.entity_for(&format!("{door_id}/lamp")).unwrap();

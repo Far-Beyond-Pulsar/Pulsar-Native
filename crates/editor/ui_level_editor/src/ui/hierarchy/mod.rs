@@ -349,7 +349,7 @@ pub(crate) fn group_selection_into_folder(state: &mut LevelEditorState) -> bool 
             .collect();
         if !positions.is_empty() {
             let n = positions.len() as f64;
-            let mut centre = engine_backend::scene::Transform::default();
+            let mut centre = engine_backend::scene::TransformValue::default();
             for axis in 0..3 {
                 centre.position[axis] = positions.iter().map(|p| p[axis]).sum::<f64>() / n;
             }

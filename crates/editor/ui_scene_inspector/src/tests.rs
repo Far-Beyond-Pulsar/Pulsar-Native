@@ -8,7 +8,7 @@ use engine_backend::scene::{new_scene, SharedScene};
 use engine_backend::services::scene_directory;
 use gpui::{px, size, Entity as View, TestAppContext, VisualTestContext};
 use pulsar_scene_model::attachments::{self, NewInstance};
-use pulsar_scene_model::{Name, Parent, StableId, Transform, UnresolvedComponent};
+use pulsar_scene_model::{Name, Parent, StableId, Transform, TransformValue, UnresolvedComponent};
 use pulsar_scenedb::{Entity, World};
 
 use crate::screen::{ByteScope, DataTab, SceneInspectorView};
@@ -29,11 +29,11 @@ fn populate(world: &mut World) -> Vec<Entity> {
         world.insert(entity, Name(format!("Object {index}")));
         world.insert(
             entity,
-            Transform {
+            Transform::new(TransformValue {
                 position: [index as f64, 0.0, 0.0],
                 rotation: [0.0; 3],
                 scale: [1.0; 3],
-            },
+            }),
         );
         if index % 10 != 0 {
             world.insert(entity, Parent(objects[index - index % 10]));
@@ -121,6 +121,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         .world
         .get_mut::<Transform>(first)
         .unwrap()
+        .get_mut()
         .position[1] = 42.0;
     act(&view, cx, |view, cx| view.request_refresh(false, cx));
     view.read_with(cx, |view, _| {
@@ -137,6 +138,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         .world
         .get_mut::<Transform>(first)
         .unwrap()
+        .get_mut()
         .position[1] = 7.0;
     act(&view, cx, |view, cx| {
         view.refresh.value_due = std::time::Instant::now();

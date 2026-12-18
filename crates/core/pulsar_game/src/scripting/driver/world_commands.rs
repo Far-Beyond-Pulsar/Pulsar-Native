@@ -4,7 +4,7 @@
 use engine_backend::scene::SceneWorldExt;
 use std::sync::Arc;
 
-use engine_backend::scene::{ObjectType, SpawnObject, Transform};
+use engine_backend::scene::{ObjectType, SpawnObject, TransformValue};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 
@@ -102,9 +102,9 @@ impl ScriptDriver {
         };
         let parent = parent.filter(|p| world.is_alive(*p));
         // Parent-relative: a spawn under a parent is placed in that parent's space.
-        let transform = Transform {
+        let transform = TransformValue {
             position,
-            ..Transform::default()
+            ..TransformValue::default()
         };
         let def = &template.def;
         let stable_id = stable_id.unwrap_or_else(|| self.next_spawn_id(world, &def.name));

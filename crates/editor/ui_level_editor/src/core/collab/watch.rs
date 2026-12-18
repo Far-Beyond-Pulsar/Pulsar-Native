@@ -16,8 +16,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::scene_edit::objects;
 use engine_backend::scene::{attachments as attach, SceneWorldExt as _};
-use pulsar_scene_model::{Name, Parent, RenderProps, SiblingIndex, StableId, Transform, Visibility};
+use pulsar_scene_model::{
+    Name, Parent, RenderProps, SiblingIndex, StableId, Transform, TransformValue, Visibility,
+};
 use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, World};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -76,11 +79,15 @@ pub struct Watch {
     pub overflows: u64,
     /// The session clock as of this step (microseconds), for `last_us`.
     pub now_us: u64,
+    /// Transforms the net thread wrote under a read lock, not to be read back
+    /// as local edits. Others write beside it then, so [`Watch::discard`]
+    /// would swallow theirs.
+    echo: HashMap<Entity, TransformValue>,
 }
 
 impl Default for Watch {
     fn default() -> Self {
-        Watch { cursors: Vec::new(), rev: 0, primed: false, ids: HashMap::new(), inst: HashMap::new(), dirty: HashMap::new(), removed: Vec::new(), data: DataCache::default(), scratch: Vec::new(), overflows: 0, now_us: 0 }
+        Watch { cursors: Vec::new(), rev: 0, primed: false, ids: HashMap::new(), inst: HashMap::new(), dirty: HashMap::new(), removed: Vec::new(), data: DataCache::default(), scratch: Vec::new(), overflows: 0, now_us: 0, echo: HashMap::new() }
     }
 }
 
@@ -114,6 +121,7 @@ impl Watch {
         }
         self.ids.clear();
         self.inst.clear();
+        self.echo.clear();
         for (e, id) in world.query::<&StableId>() {
             self.ids.insert(e, id.0.clone());
         }
@@ -240,6 +248,15 @@ impl Watch {
                 if ch.kind == ComponentChangeKind::Removed {
                     return;
                 }
+                if kind == Kind::Transform {
+                    if let Some(wrote) = self.echo.remove(&ch.entity) {
+                        // Still what this thread wrote: not a local edit. If it
+                        // differs, someone else has moved it since.
+                        if world.get::<Transform>(ch.entity).map(|t| t.load()) == Some(wrote) {
+                            return;
+                        }
+                    }
+                }
                 let id = match self.ids.get(&ch.entity) {
                     Some(id) => id.clone(),
                     None => match world.stable_id_of(ch.entity) {
@@ -262,7 +279,31 @@ impl Watch {
         }
     }
 
+    /// This thread is writing `value` to `entity`'s transform under a read lock
+    /// (after [`Watch::collect`]): the change is its own.
+    pub fn expect_echo(&mut self, entity: Entity, value: TransformValue) {
+        if self.primed {
+            self.echo.insert(entity, value);
+        }
+    }
+
+    /// [`Watch::expect_echo`] for everything [`objects::move_object`] wrote.
+    pub fn expect_moved(&mut self, world: &World, moved: &objects::Moved) {
+        if let Some((entity, value)) = moved.written {
+            self.expect_echo(entity, value);
+        }
+        for child in &moved.children {
+            let Some(entity) = world.entity_for(child) else {
+                continue;
+            };
+            if let Some(value) = world.get::<Transform>(entity).map(|t| t.load()) {
+                self.expect_echo(entity, value);
+            }
+        }
+    }
+
     /// Skip everything recorded since the last read: it was this thread's own write.
+    /// Only for writes made under the scene's write lock.
     pub fn discard(&mut self, world: &World) {
         if !self.primed {
             return;
@@ -271,6 +312,7 @@ impl Watch {
         if rev == self.rev {
             return;
         }
+        self.echo.clear();
         let mut scratch = std::mem::take(&mut self.scratch);
         for i in 0..self.cursors.len() {
             scratch.clear();
@@ -380,5 +422,42 @@ impl DataCache {
 
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_backend::scene::{new_scene, SpawnObject};
+
+    #[test]
+    fn shared_writes_are_seen_and_the_threads_own_are_not() {
+        let mut scene = new_scene();
+        scene
+            .world
+            .spawn_object(SpawnObject::new("a").with_id("a"))
+            .unwrap();
+        let world = &scene.world;
+        let mut watch = Watch::default();
+        watch.prime(world);
+
+        // A local edit through shared access.
+        assert!(objects::set_transform(world, "a", Some([1.0; 3]), None, None));
+        watch.collect(world, 1);
+        assert!(watch.dirty["a"].transform);
+        watch.dirty.clear();
+
+        // The net thread's own write.
+        let moved = objects::move_object(world, "a", Some([2.0; 3]), None, None);
+        watch.expect_moved(world, &moved);
+        watch.collect(world, 2);
+        assert!(watch.dirty.is_empty(), "{:?}", watch.dirty);
+
+        // Moved locally before the next read: seen.
+        let moved = objects::move_object(world, "a", Some([3.0; 3]), None, None);
+        watch.expect_moved(world, &moved);
+        assert!(objects::set_transform(world, "a", Some([4.0; 3]), None, None));
+        watch.collect(world, 3);
+        assert!(watch.dirty["a"].transform);
     }
 }

@@ -124,7 +124,7 @@ impl HelioRenderer {
         let Some(inner) = self.inner.as_mut() else {
             return;
         };
-        let mut store = self.scene_store.write();
+        let store = self.scene_store.read();
         let mut started = false;
         if !inner.interaction.is_nudging() {
             if !inner.interaction.begin_nudge(&store.world) {
@@ -135,7 +135,7 @@ impl HelioRenderer {
         // The speed follows the distance as it is now, so an object pushed
         // away keeps crossing the screen at the same rate.
         let delta = direction.as_dvec3() * selection_speed(distance, pad.boost) * f64::from(dt);
-        self.gizmo_dirty |= inner.interaction.nudge_by(&mut store.world, delta);
+        self.gizmo_dirty |= inner.interaction.nudge_by(&store.world, delta);
         if started {
             self.warn_if_selection_is_fixed(&store.world);
         }
@@ -189,7 +189,7 @@ impl HelioRenderer {
                 if inner.interaction.is_nudging() {
                     inner
                         .interaction
-                        .cancel_nudge(&mut self.scene_store.write().world);
+                        .cancel_nudge(&self.scene_store.read().world);
                     self.pad.router.require_rest();
                     self.pad.rest = 0.0;
                     self.gizmo_dirty = true;

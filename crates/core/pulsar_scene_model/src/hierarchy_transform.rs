@@ -21,7 +21,7 @@ use glam::{DMat4, DQuat, DVec3, EulerRot};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashMap;
 
-use crate::components::{Parent, Transform};
+use crate::components::{Parent, Transform, TransformValue};
 use crate::world_ext::{SceneError, SceneWorldExt};
 
 /// Deepest parent chain walked. Matches the GPU resolve; reparenting refuses
@@ -29,7 +29,7 @@ use crate::world_ext::{SceneError, SceneWorldExt};
 pub const MAX_DEPTH: usize = 64;
 
 /// `t` as a matrix.
-pub fn to_matrix(t: &Transform) -> DMat4 {
+pub fn to_matrix(t: &TransformValue) -> DMat4 {
     let q = DQuat::from_euler(
         EulerRot::YXZ,
         f64::from(t.rotation[1]).to_radians(),
@@ -43,11 +43,11 @@ pub fn to_matrix(t: &Transform) -> DMat4 {
     )
 }
 
-/// The nearest [`Transform`] to `m`.
-pub fn from_matrix(m: DMat4) -> Transform {
+/// The nearest [`Transform`] value to `m`.
+pub fn from_matrix(m: DMat4) -> TransformValue {
     let (scale, rotation, translation) = m.to_scale_rotation_translation();
     let (y, x, z) = rotation.to_euler(EulerRot::YXZ);
-    Transform {
+    TransformValue {
         position: translation.to_array(),
         rotation: [
             x.to_degrees() as f32,
@@ -61,7 +61,7 @@ pub fn from_matrix(m: DMat4) -> Transform {
 /// The matrix taking `entity`'s space to the world: its own transform under
 /// every ancestor's.
 pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
-    let mut matrix = to_matrix(&world.get::<Transform>(entity).copied()?);
+    let mut matrix = to_matrix(&world.get::<Transform>(entity)?.load());
     let mut at = world.get::<Parent>(entity).map(|parent| parent.0);
     for _ in 0..MAX_DEPTH {
         let Some(parent) = at else {
@@ -70,15 +70,15 @@ pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
         let Some(transform) = world.get::<Transform>(parent) else {
             break;
         };
-        matrix = to_matrix(&transform) * matrix;
+        matrix = to_matrix(&transform.load()) * matrix;
         at = world.get::<Parent>(parent).map(|p| p.0);
     }
     Some(matrix)
 }
 
 /// `entity`'s transform in world space.
-pub fn world_transform_of(world: &World, entity: Entity) -> Option<Transform> {
-    let own = world.get::<Transform>(entity).copied()?;
+pub fn world_transform_of(world: &World, entity: Entity) -> Option<TransformValue> {
+    let own = world.get::<Transform>(entity)?.load();
     if world.get::<Parent>(entity).is_none() {
         // The world pose of an object with no parent is its stored value, not
         // a matrix round trip of it.
@@ -95,23 +95,42 @@ pub fn parent_matrix(world: &World, parent: Option<Entity>) -> DMat4 {
 }
 
 /// The local transform that places an object under `parent` at `world_pose`.
-pub fn local_for_world(world: &World, parent: Option<Entity>, world_pose: &Transform) -> Transform {
+pub fn local_for_world(
+    world: &World,
+    parent: Option<Entity>,
+    world_pose: &TransformValue,
+) -> TransformValue {
     from_matrix(parent_matrix(world, parent).inverse() * to_matrix(world_pose))
 }
 
-/// Place `entity` at `world_pose` in the world: writes the local transform
-/// that gives it, under its current parent.
-pub fn set_world_transform(world: &mut World, entity: Entity, world_pose: Transform) {
+/// The local transform that places `entity` at `world_pose` under its current
+/// parent.
+pub fn local_for_entity(world: &World, entity: Entity, world_pose: TransformValue) -> TransformValue {
     let parent = world.parent_of(entity);
     // With no parent the world pose is the local one; written as given, not
     // round-tripped through a matrix (a drag would drift its Euler angles).
-    let local = if parent.is_some() {
+    if parent.is_some() {
         local_for_world(world, parent, &world_pose)
     } else {
         world_pose
-    };
-    if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-        *transform = local;
+    }
+}
+
+/// Place `entity` at `world_pose` in the world: writes the local transform
+/// that gives it, under its current parent. A shared write: a scene read lock
+/// is enough (nothing happens if the entity has no [`Transform`]).
+pub fn set_world_transform(world: &World, entity: Entity, world_pose: TransformValue) {
+    let local = local_for_entity(world, entity, world_pose);
+    let _ = world.shared_view().write::<Transform>(entity, local);
+}
+
+/// Write many local transforms through `&World` as one commit (per
+/// [`MAX_BATCH`](pulsar_scenedb::MAX_BATCH) rows): a GPU flush uploads a
+/// group move whole. Entities without a [`Transform`] are skipped.
+pub fn write_transforms(world: &World, moves: &[(Entity, TransformValue)]) {
+    for chunk in moves.chunks(pulsar_scenedb::MAX_BATCH) {
+        // Cannot be too large: chunked to the limit.
+        let _ = world.shared_view().write_batch::<Transform>(chunk);
     }
 }
 
@@ -128,7 +147,7 @@ pub fn reparent_keeping_world(
     if let Some(pose) = pose {
         let local = local_for_world(world, new_parent, &pose);
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-            *transform = local;
+            transform.set(local);
         }
     }
     Ok(())
@@ -185,7 +204,7 @@ pub fn convert_legacy_world_transforms(world: &mut World, entities: &[Entity]) {
     // converted against its parent's world-space value, not its new local one.
     let poses: HashMap<Entity, DMat4> = world
         .query::<&Transform>()
-        .map(|(entity, transform)| (entity, to_matrix(transform)))
+        .map(|(entity, transform)| (entity, to_matrix(&transform.load())))
         .collect();
     for &entity in entities {
         let Some(parent) = world.get::<Parent>(entity).map(|p| p.0) else {
@@ -203,7 +222,7 @@ pub fn convert_legacy_world_transforms(world: &mut World, entities: &[Entity]) {
         };
         let local = from_matrix(parent_pose.inverse() * *own);
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-            *transform = local;
+            transform.set(local);
         }
     }
 }
@@ -222,16 +241,16 @@ mod tests {
     use super::*;
     use crate::world_ext::SpawnObject;
 
-    fn spawn(world: &mut World, parent: Option<Entity>, t: Transform) -> Entity {
+    fn spawn(world: &mut World, parent: Option<Entity>, t: TransformValue) -> Entity {
         world
             .spawn_object(SpawnObject::new("o").with_parent(parent).with_transform(t))
             .unwrap()
     }
 
-    fn at(position: [f64; 3]) -> Transform {
-        Transform {
+    fn at(position: [f64; 3]) -> TransformValue {
+        TransformValue {
             position,
-            ..Transform::default()
+            ..TransformValue::default()
         }
     }
 
@@ -254,9 +273,9 @@ mod tests {
         let parent = spawn(
             &mut world,
             None,
-            Transform {
+            TransformValue {
                 rotation: [0.0, 90.0, 0.0],
-                ..Transform::default()
+                ..TransformValue::default()
             },
         );
         let child = spawn(&mut world, Some(parent), at([1.0, 0.0, 0.0]));
@@ -270,7 +289,7 @@ mod tests {
         let folder = spawn(
             &mut world,
             None,
-            Transform {
+            TransformValue {
                 position: [5.0, 1.0, 0.0],
                 rotation: [0.0, 30.0, 0.0],
                 scale: [2.0, 2.0, 2.0],
@@ -285,9 +304,9 @@ mod tests {
             "{before:?} {after:?}"
         );
         // Moving the folder now moves the object, and only because of the link.
-        let mut moved = *world.get::<Transform>(folder).unwrap();
+        let mut moved = world.get::<Transform>(folder).unwrap().load();
         moved.position[0] += 10.0;
-        *world.get_mut::<Transform>(folder).unwrap() = moved;
+        world.get_mut::<Transform>(folder).unwrap().set(moved);
         let later = world_transform_of(&world, object).unwrap();
         assert!(near(
             later.position,
@@ -303,10 +322,10 @@ mod tests {
     fn setting_a_world_pose_writes_the_local_one() {
         let mut world = World::new();
         let parent = spawn(&mut world, None, at([10.0, 0.0, 0.0]));
-        let child = spawn(&mut world, Some(parent), Transform::default());
-        set_world_transform(&mut world, child, at([12.0, 0.0, 0.0]));
+        let child = spawn(&mut world, Some(parent), TransformValue::default());
+        set_world_transform(&world, child, at([12.0, 0.0, 0.0]));
         assert!(near(
-            world.get::<Transform>(child).unwrap().position,
+            world.get::<Transform>(child).unwrap().load().position,
             [2.0, 0.0, 0.0]
         ));
     }
@@ -319,11 +338,11 @@ mod tests {
         let child = spawn(&mut world, Some(parent), at([11.0, 2.0, 3.0]));
         convert_all_legacy_world_transforms(&mut world);
         assert!(near(
-            world.get::<Transform>(child).unwrap().position,
+            world.get::<Transform>(child).unwrap().load().position,
             [1.0, 2.0, 3.0]
         ));
         assert!(near(
-            world.get::<Transform>(parent).unwrap().position,
+            world.get::<Transform>(parent).unwrap().load().position,
             [10.0, 0.0, 0.0]
         ));
     }

@@ -9,7 +9,8 @@
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{
-    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, Visibility,
+    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformValue,
+    Visibility,
 };
 use crate::ObjectType;
 
@@ -45,7 +46,7 @@ pub struct SpawnObject {
     pub stable_id: Option<String>,
     pub name: String,
     pub parent: Option<Entity>,
-    pub transform: Transform,
+    pub transform: TransformValue,
     pub visibility: Visibility,
     pub object_type: ObjectType,
 }
@@ -56,7 +57,7 @@ impl SpawnObject {
             stable_id: None,
             name: name.into(),
             parent: None,
-            transform: Transform::default(),
+            transform: TransformValue::default(),
             visibility: Visibility::default(),
             object_type: ObjectType::Empty,
         }
@@ -77,8 +78,8 @@ impl SpawnObject {
         self
     }
 
-    pub fn with_transform(mut self, transform: Transform) -> Self {
-        self.transform = transform;
+    pub fn with_transform(mut self, transform: impl Into<TransformValue>) -> Self {
+        self.transform = transform.into();
         self
     }
 
@@ -263,7 +264,7 @@ impl SceneWorldExt for World {
         let entity = self.spawn_bundle((
             StableId(stable_id),
             Name(spec.name),
-            spec.transform,
+            Transform::new(spec.transform),
             spec.visibility,
             spec.object_type,
             SiblingIndex(next_ordinal()),

@@ -524,7 +524,7 @@ pub struct ViewportDebugView {
 pub struct CompletedDrag {
     /// Each object the drag moved, with the (parent-relative) transform it
     /// had when the drag started.
-    pub moved: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+    pub moved: Vec<(pulsar_scenedb::Entity, crate::scene::TransformValue)>,
 }
 
 /// What the viewport asks of the editor's edit history, in the order it
@@ -1867,10 +1867,12 @@ impl HelioRenderer {
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
         let Some(inner) = &mut self.inner else { return };
         if inner.interaction.is_dragging() {
-            let mut store = self.scene_store.write();
+            // The drag writes existing transforms only (shared writes), so it
+            // runs beside the frame instead of holding the scene exclusively.
+            let store = self.scene_store.read();
             inner
                 .interaction
-                .update_drag(&mut store.world, ray_origin, ray_direction);
+                .update_drag(&store.world, ray_origin, ray_direction);
             self.gizmo_dirty = true;
         } else {
             let store = self.scene_store.read();
@@ -1918,7 +1920,7 @@ impl HelioRenderer {
     /// to the UI to record as one undo step, if anything ended elsewhere.
     fn report_completed_move(
         &self,
-        started: Vec<(pulsar_scenedb::Entity, crate::scene::Transform)>,
+        started: Vec<(pulsar_scenedb::Entity, crate::scene::TransformValue)>,
     ) {
         let moved: Vec<_> = {
             let store = self.scene_store.read();
@@ -1928,7 +1930,7 @@ impl HelioRenderer {
                     store
                         .world
                         .get::<crate::scene::Transform>(*entity)
-                        .is_some_and(|now| now != before)
+                        .is_some_and(|now| now.load() != *before)
                 })
                 .collect()
         };

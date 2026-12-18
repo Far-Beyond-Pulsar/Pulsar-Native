@@ -28,7 +28,7 @@ use collab::{Client, ClientEvent, DocEvent, DocumentAdapter, DocumentId, Host, H
 use engine_backend::scene::SceneWorldExt as _;
 use engine_collaboration::{ApplyScope, Edit, SceneAdapter, SceneBackend, SceneOp, SceneUndo};
 use parking_lot::Mutex;
-use pulsar_scene_model::Transform;
+use pulsar_scene_model::{hierarchy_transform::write_transforms, Transform, TransformValue};
 use pulsar_scenedb::World;
 use pulsar_state_sync::{Endpoint, Interp, InterpConfig, Schema};
 use serde_json::Value;
@@ -36,7 +36,7 @@ use serde_json::Value;
 use super::shared::{Cmd, OutBox, Shared, Snapshot};
 use super::watch::{Dirty, Watch};
 use super::{capture_ids, color_of, field_id, tags, Capture, ClientWire, HostWire, TokenAuth};
-use crate::scene_edit::collab::{node_of, write_planned, LiveScene};
+use crate::scene_edit::collab::{move_planned, node_of, write_planned, LiveScene};
 use crate::scene_edit::objects;
 
 /// The adapter the session replicates: the live world, behind the watcher.
@@ -69,7 +69,7 @@ const PING_EVERY_US: u64 = 500_000;
 /// Presence is compared at most this often when nothing arrived.
 const PRESENCE_CHECK_US: u64 = 50_000;
 
-pub(super) fn lanes_of(t: &Transform) -> [f64; 9] {
+pub(super) fn lanes_of(t: &TransformValue) -> [f64; 9] {
     [
         t.position[0],
         t.position[1],
@@ -83,8 +83,8 @@ pub(super) fn lanes_of(t: &Transform) -> [f64; 9] {
     ]
 }
 
-pub(super) fn transform_of(v: &[f64]) -> Transform {
-    Transform {
+pub(super) fn transform_of(v: &[f64]) -> TransformValue {
+    TransformValue {
         position: [v[0], v[1], v[2]],
         rotation: [v[3] as f32, v[4] as f32, v[5] as f32],
         scale: [v[6] as f32, v[7] as f32, v[8] as f32],
@@ -96,7 +96,7 @@ pub struct PoseState {
     pub interp: Interp<String>,
     /// What interpolation last wrote for an object: a world that differs was
     /// written by someone else, and theirs wins.
-    pub shown: HashMap<String, Transform>,
+    pub shown: HashMap<String, TransformValue>,
     /// A remote op that was more than a move was applied since the last look.
     pub structural_applied: bool,
 }
@@ -139,6 +139,20 @@ impl SceneBackend for WatchedScene {
         self.inner
             .plan_write(id, node)
             .and_then(|plan| {
+                // A move is written beside the frame: the write is marked as
+                // this thread's own, not discarded, so a local move made at the
+                // same time is still seen.
+                let moved = self.inner.with_world(|w| {
+                    let mut watch = watch.lock();
+                    let now = watch.now_us;
+                    watch.collect(w, now);
+                    let r = move_planned(w, id, node, &plan)?;
+                    watch.data.forget_object(id);
+                    Some(r.map(|moved| watch.expect_moved(w, &moved)))
+                });
+                if let Some(done) = moved {
+                    return done;
+                }
                 self.inner.with_world_mut(|w| {
                     let mut watch = watch.lock();
                     watch.data.forget_object(id);
@@ -1020,7 +1034,7 @@ impl NetCore {
                 self.scene.with_world(|w| {
                     for id in &changed {
                         if let Some(t) = w.entity_for(id).and_then(|e| w.get::<Transform>(e)) {
-                            samples.push((id.clone(), lanes_of(t)));
+                            samples.push((id.clone(), lanes_of(&t.load())));
                         }
                     }
                 });
@@ -1114,7 +1128,7 @@ impl NetCore {
     }
 
     fn interpolate(&mut self, now_us: u64) -> bool {
-        let mut writes: Vec<(String, Transform, bool)> = Vec::new();
+        let mut writes: Vec<(String, TransformValue, bool)> = Vec::new();
         {
             let mut p = self.poses.lock();
             if p.interp.active() == 0 {
@@ -1136,12 +1150,14 @@ impl NetCore {
         let poses = Arc::clone(&self.poses);
         let watch = Arc::clone(&self.watch);
         let streaming: Vec<String> = self.streaming.keys().cloned().collect();
-        let done = self.scene.try_with_world_mut(LOCK_WAIT, |w| {
+        // Shared writes: a read lock, so a frame in progress does not stop them.
+        let done = self.scene.try_with_world(LOCK_WAIT, |w| {
             let mut watch = watch.lock();
             let now = watch.now_us;
             watch.collect(w, now);
             let mut p = poses.lock();
-            let mut n = 0u64;
+            let mut moves = Vec::with_capacity(writes.len());
+            let mut moved_ids = Vec::with_capacity(writes.len());
             for (id, t, settled) in &writes {
                 if streaming.contains(id) {
                     p.interp.forget(id);
@@ -1151,7 +1167,7 @@ impl NetCore {
                     p.interp.forget(id);
                     continue;
                 };
-                let cur = w.get::<Transform>(e).copied();
+                let cur = w.get::<Transform>(e).map(|t| t.load());
                 if let (Some(cur), Some(shown)) = (cur, p.shown.get(id)) {
                     if cur != *shown {
                         // Someone else (the local user) moved it: theirs wins.
@@ -1160,18 +1176,41 @@ impl NetCore {
                         continue;
                     }
                 }
-                if cur != Some(*t) {
-                    objects::set_transform(w, id, Some(t.position), Some(t.rotation), Some(t.scale));
-                    n += 1;
+                // What the world will hold: what an edit may store.
+                let mut t = *t;
+                match objects::validate_transform_fields(
+                    Some(t.position),
+                    Some(t.rotation),
+                    Some(t.scale),
+                ) {
+                    Ok(scale) => t.scale = scale.unwrap_or(t.scale),
+                    Err(reason) => {
+                        tracing::error!(object = %id, "rejected transform: {reason}");
+                        continue;
+                    }
+                }
+                if cur.is_some() && cur != Some(t) {
+                    watch.expect_echo(e, t);
+                    moves.push((e, t));
+                    moved_ids.push(id.as_str());
                 }
                 if *settled {
                     p.shown.remove(id);
                 } else {
-                    p.shown.insert(id.clone(), *t);
+                    p.shown.insert(id.clone(), t);
                 }
             }
-            watch.discard(w);
-            n
+            // One commit: a frame shows all of a remote group move or none of it.
+            write_transforms(w, &moves);
+            for id in &moved_ids {
+                let children = crate::scene_edit::classes::relayout_children(w, id);
+                let moved = objects::Moved {
+                    written: None,
+                    children,
+                };
+                watch.expect_moved(w, &moved);
+            }
+            moves.len() as u64
         });
         match done {
             Some(n) => {
@@ -1182,7 +1221,7 @@ impl NetCore {
                 true
             }
             None => {
-                // The renderer has the scene: those samples were consumed, the
+                // Something holds the scene exclusively: those samples were consumed, the
                 // next evaluation carries newer ones (a lossy lane never waits).
                 self.shared.counters.lock_skips.fetch_add(1, Relaxed);
                 false

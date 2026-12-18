@@ -95,7 +95,7 @@ pub mod script_refs;
 /// renderer's maintainers subscribe to, so mutations made through them are
 /// visible on the next frame exactly like editor edits.
 pub mod scene {
-    pub use engine_backend::scene::{Name, Transform, Visibility};
+    pub use engine_backend::scene::{Name, Transform, TransformValue, Visibility};
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;

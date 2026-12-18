@@ -43,7 +43,7 @@ impl NativeActor for Spinner {
 
     fn tick(&mut self, entity: Entity, world: &mut World, _cx: &mut ActorCx<'_>, delta_seconds: f32) {
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-            transform.rotation[1] += self.degrees_per_second * delta_seconds;
+            transform.get_mut().rotation[1] += self.degrees_per_second * delta_seconds;
         }
     }
 }

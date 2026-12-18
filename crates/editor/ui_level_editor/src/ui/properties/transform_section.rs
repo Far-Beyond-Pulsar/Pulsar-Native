@@ -265,6 +265,7 @@ impl TransformSection {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let transform = transform.load();
         let fields = [
             (&self.position_x, transform.position[0]),
             (&self.position_y, transform.position[1]),

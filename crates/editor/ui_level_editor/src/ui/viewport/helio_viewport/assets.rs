@@ -132,7 +132,7 @@ impl HelioViewport {
             id
         };
         crate::scene_edit::objects::set_transform(
-            &mut state.scene.world_mut(),
+            &state.scene.world(),
             &id,
             Some(position),
             None,
@@ -207,7 +207,7 @@ impl HelioViewport {
         let shared_before = state.scene.collab_capture(&[id.clone()]);
         if let Some(position) = release_position {
             crate::scene_edit::objects::set_transform(
-                &mut state.scene.world_mut(),
+                &state.scene.world(),
                 &id,
                 Some(position),
                 None,

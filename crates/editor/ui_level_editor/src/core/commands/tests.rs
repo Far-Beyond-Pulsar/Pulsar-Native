@@ -1014,17 +1014,19 @@ mod undo_redo_tests {
         .affected_ids[0]
             .clone();
         let entity = state.scene.world().entity_for(&id).expect("the cube");
-        let before = *state
+        let before = state
             .scene
             .world()
             .get::<engine_backend::scene::Transform>(entity)
-            .unwrap();
+            .unwrap()
+            .load();
         // What the renderer does while dragging.
         state
             .scene
             .world_mut()
             .get_mut::<engine_backend::scene::Transform>(entity)
             .unwrap()
+            .get_mut()
             .position = [4.0, 0.0, 0.0];
         let position = |state: &LevelEditorState| {
             state
@@ -1032,6 +1034,7 @@ mod undo_redo_tests {
                 .world()
                 .get::<engine_backend::scene::Transform>(entity)
                 .unwrap()
+                .load()
                 .position
         };
 
@@ -1045,11 +1048,12 @@ mod undo_redo_tests {
             lock(state.scene.history()).undo_label().as_deref(),
             Some("Move")
         );
-        let now = *state
+        let now = state
             .scene
             .world()
             .get::<engine_backend::scene::Transform>(entity)
-            .unwrap();
+            .unwrap()
+            .load();
         assert!(
             !state.scene.record_gizmo_drag(&[(entity, now)]),
             "a drag that ended where it started is not recorded"

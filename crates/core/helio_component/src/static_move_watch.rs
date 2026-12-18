@@ -33,7 +33,9 @@ impl StaticMoveWatch {
     /// Start watching from now: moves made before this call are not reported.
     pub fn new(world: &World) -> Self {
         Self {
-            cursor: world.open_change_cursor::<Transform>(),
+            // Coalesced: it only asks which objects moved, so a long shared-write
+            // drag cannot overflow the journal.
+            cursor: world.open_change_cursor_coalesced::<Transform>(),
             reported: HashSet::new(),
             scratch: Vec::new(),
         }
@@ -86,7 +88,7 @@ mod tests {
     }
 
     fn nudge(world: &mut World, e: Entity) {
-        world.get_mut::<Transform>(e).unwrap().position[0] += 1.0;
+        world.get_mut::<Transform>(e).unwrap().get_mut().position[0] += 1.0;
     }
 
     #[test]
@@ -118,7 +120,7 @@ mod tests {
         world.insert(unmarked, Transform::default());
         let mut watch = StaticMoveWatch::new(&world);
 
-        let _ = world.get_mut::<Transform>(fixed).unwrap().position; // borrow, no write
+        let _ = world.get_mut::<Transform>(fixed).unwrap().load().position; // borrow, no write
         nudge(&mut world, unmarked);
         assert!(watch.poll(&world).is_empty());
     }

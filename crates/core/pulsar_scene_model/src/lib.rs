@@ -34,7 +34,7 @@ pub use attachments::{
 };
 pub use components::{
     Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent, RemoteSelected, RenderProps, Selected,
-    SiblingIndex, StableId, Transform, TransformRow, Visibility,
+    SiblingIndex, StableId, Transform, TransformRow, TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
 pub use instance::{ComponentInstance, EditorObjectId};

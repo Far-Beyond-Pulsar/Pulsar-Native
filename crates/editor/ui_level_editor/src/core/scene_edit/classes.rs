@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform as WorldTransform};
+use engine_backend::scene::{SceneWorldExt, SpawnObject, TransformValue};
 use pulsar_class::world as class_world;
 use pulsar_class::{ClassDefinition, ClassInstance, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
@@ -80,7 +80,7 @@ pub fn instantiate_class(
         stable_id: None,
         name: name.unwrap_or_else(|| def.name.clone()),
         parent: parent_entity,
-        transform: WorldTransform::from(&transform),
+        transform: TransformValue::from(&transform),
         visibility: Default::default(),
         object_type: ObjectType::Blueprint,
     };
@@ -218,7 +218,7 @@ pub fn class_instance(world: &World, id: &str) -> Option<ClassInstance> {
 
 /// Re-place the generated children of `root_id` after its transform
 /// changed. Returns the ids moved.
-pub fn relayout_children(world: &mut World, root_id: &str) -> Vec<ObjectId> {
+pub fn relayout_children(world: &World, root_id: &str) -> Vec<ObjectId> {
     let Some(root) = entity(world, root_id) else {
         return Vec::new();
     };

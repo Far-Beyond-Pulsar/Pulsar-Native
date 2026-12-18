@@ -6,10 +6,11 @@
 //! a remote move rewrites a transform and nothing else: a component keeps its
 //! entity unless its class, id or place changed.
 //!
-//! The comparison ([`plan_node`]) needs only the scene's read lock; the write
-//! lock is held for the differences ([`write_planned`]). Writes stay exclusive:
-//! the scene's readers take plain references to rows, which SceneDB's shared
-//! access must never overlap (`.agents/MULTIUSER_EDITING_PLAN.md` 18.6).
+//! The comparison ([`plan_node`]) needs only the scene's read lock. A node
+//! that only moved its object is written under that same lock
+//! ([`move_planned`]): a transform is shared-written, so a remote move runs
+//! beside the frame. Everything else holds the write lock for the differences
+//! ([`write_planned`]).
 
 use engine_backend::scene::{attachments as attach, SceneWorldExt as _, SharedScene};
 use engine_collaboration::SceneBackend;
@@ -100,6 +101,59 @@ pub fn write_planned(world: &mut World, id: &str, node: &Value, plan: NodePlan) 
     let current = plan.revision != 0 && plan.revision == world.revision();
     let plan = if current { plan } else { plan_node(world, id, node)? };
     apply_plan(world, id, plan)
+}
+
+impl NodePlan {
+    /// Whether writing it changes nothing but an existing object's transform.
+    fn only_moves(&self) -> bool {
+        matches!(
+            self.object_change,
+            ObjectChange::Existing {
+                reparent: false,
+                fields: Fields::None | Fields::Transform
+            }
+        ) && matches!(&self.component_change, ComponentChange::Patch(differs) if differs.is_empty())
+    }
+}
+
+/// Write `plan` under a read lock if all it does is move its object. `None`
+/// when it needs the write lock ([`write_planned`]).
+pub fn move_planned(
+    world: &World,
+    id: &str,
+    node: &Value,
+    plan: &NodePlan,
+) -> Option<Result<objects::Moved, String>> {
+    let replanned;
+    let plan = if plan.revision != 0 && plan.revision == world.revision() {
+        plan
+    } else {
+        // Other shared writers may still be moving things; nothing else can
+        // change while this read lock is held.
+        replanned = plan_node(world, id, node).ok()?;
+        &replanned
+    };
+    if !plan.only_moves() {
+        return None;
+    }
+    if !matches!(
+        plan.object_change,
+        ObjectChange::Existing { fields: Fields::Transform, .. }
+    ) {
+        return Some(Ok(objects::Moved::default()));
+    }
+    profiling::profile_scope!("collab::scene::move_node");
+    let t = &plan.object.transform;
+    if objects::validate_transform(t).is_err() {
+        return Some(Err("the object was refused".into()));
+    }
+    Some(Ok(objects::move_object(
+        world,
+        id,
+        Some(t.position),
+        Some(t.rotation),
+        Some(t.scale),
+    )))
 }
 
 /// Compare `node` with the world, changing nothing.
@@ -262,7 +316,12 @@ impl SceneBackend for LiveScene {
 
     fn write(&mut self, id: &str, node: &Value) -> Result<(), String> {
         self.plan_write(id, node)
-            .and_then(|plan| write_planned(&mut self.scene.write().world, id, node, plan))
+            .and_then(|plan| {
+                if let Some(moved) = self.with_world(|w| move_planned(w, id, node, &plan)) {
+                    return moved.map(drop);
+                }
+                write_planned(&mut self.scene.write().world, id, node, plan)
+            })
             .inspect_err(|reason| {
                 tracing::warn!(object = id, "a collaborative edit could not be written: {reason}");
             })

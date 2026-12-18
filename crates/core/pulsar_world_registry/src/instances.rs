@@ -24,7 +24,7 @@ use pulsar_scene_model::attachments::{
     self, ComponentAttachments, ComponentInstanceId, ComponentMeta, InstanceError, NewInstance,
     UnresolvedComponent,
 };
-use pulsar_scene_model::{ClassSlot, ComponentInstance as ComponentRecord, Transform};
+use pulsar_scene_model::{ClassSlot, ComponentInstance as ComponentRecord, TransformValue};
 use pulsar_scenedb::{Entity, World};
 use serde_json::{Map, Value};
 
@@ -649,14 +649,14 @@ fn split_record(data: &Value) -> SplitRecord {
     }
 }
 
-fn transform_of(value: &Value) -> Transform {
+fn transform_of(value: &Value) -> TransformValue {
     let vec3 = |key: &str, default: [f32; 3]| {
         value
             .get(key)
             .and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok())
             .unwrap_or(default)
     };
-    Transform {
+    TransformValue {
         position: value
             .get("position")
             .and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok())

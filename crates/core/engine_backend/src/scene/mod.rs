@@ -90,7 +90,7 @@ pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
     ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
-    SpawnObject, StableId, Transform, Visibility,
+    SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -237,7 +237,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// by them. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world.get::<pulsar_scene_model::Transform>(entity)?.position;
+    let position = world.get::<pulsar_scene_model::Transform>(entity)?.load().position;
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
@@ -430,10 +430,12 @@ mod asset_pump_tests {
         let world = &mut scene.world;
         let near = world.spawn();
         let far = world.spawn();
-        let at = |x: f64| pulsar_scene_model::Transform {
-            position: [x, 0.0, 0.0],
-            rotation: [0.0; 3],
-            scale: [1.0; 3],
+        let at = |x: f64| {
+            pulsar_scene_model::Transform::new(pulsar_scene_model::TransformValue {
+                position: [x, 0.0, 0.0],
+                rotation: [0.0; 3],
+                scale: [1.0; 3],
+            })
         };
         world.insert(near, at(3.0));
         world.insert(far, at(300.0));
@@ -450,10 +452,12 @@ mod asset_pump_tests {
     fn what_is_in_view_ranks_before_what_is_behind_the_viewer() {
         let mut scene = new_scene();
         let world = &mut scene.world;
-        let at = |x: f64, z: f64| pulsar_scene_model::Transform {
-            position: [x, 0.0, z],
-            rotation: [0.0; 3],
-            scale: [1.0; 3],
+        let at = |x: f64, z: f64| {
+            pulsar_scene_model::Transform::new(pulsar_scene_model::TransformValue {
+                position: [x, 0.0, z],
+                rotation: [0.0; 3],
+                scale: [1.0; 3],
+            })
         };
         let ahead_far = world.spawn();
         let behind_near = world.spawn();

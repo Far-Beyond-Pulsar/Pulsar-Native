@@ -140,7 +140,7 @@ pub struct ClassSlot {
     pub slot_id: String,
     /// The slot's local transform, for a slot placed on its own generated
     /// child object.
-    pub local_transform: Option<crate::Transform>,
+    pub local_transform: Option<crate::TransformValue>,
 }
 
 /// On a component-instance entity whose class is not registered in this

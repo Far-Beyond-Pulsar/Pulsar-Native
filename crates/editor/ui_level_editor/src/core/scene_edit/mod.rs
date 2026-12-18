@@ -45,7 +45,8 @@ pub use history::{SceneHistoryDelta, SceneHistorySnapshot};
 // ── Transform ─────────────────────────────────────────────────────────────
 
 /// Editor transform: position, Euler rotation (degrees), and scale. The same
-/// values the world stores in `engine_backend::scene::Transform`.
+/// values the world stores in `engine_backend::scene::Transform`
+/// (`engine_backend::scene::TransformValue`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Transform {
     /// f64: an object on a planet keeps its millimetres.
@@ -64,8 +65,8 @@ impl Default for Transform {
     }
 }
 
-impl From<engine_backend::scene::Transform> for Transform {
-    fn from(t: engine_backend::scene::Transform) -> Self {
+impl From<engine_backend::scene::TransformValue> for Transform {
+    fn from(t: engine_backend::scene::TransformValue) -> Self {
         Self {
             position: t.position,
             rotation: t.rotation,
@@ -74,7 +75,7 @@ impl From<engine_backend::scene::Transform> for Transform {
     }
 }
 
-impl From<&Transform> for engine_backend::scene::Transform {
+impl From<&Transform> for engine_backend::scene::TransformValue {
     fn from(t: &Transform) -> Self {
         Self {
             position: t.position,

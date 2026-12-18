@@ -444,6 +444,7 @@ fn spawn_five_destroy_two_same_in_standalone_and_pie() {
                 world
                     .get::<engine_backend::scene::Transform>(rt3)
                     .unwrap()
+                    .load()
                     .position,
                 [2.0, 0.0, 0.0],
                 "spawned at the requested position"
@@ -3246,16 +3247,16 @@ mod roles {
     use crate::camera_selection::{select_world_camera, view_target_drives_camera};
     use crate::scripting::commands::WorldCommand;
     use crate::view_target::LOCAL_PLAYER;
-    use engine_backend::scene::Transform;
+    use engine_backend::scene::{Transform, TransformValue};
     use helio_component::components::{CameraComponent, CAMERA_CLASS_NAME};
     use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 
     fn at(position: [f64; 3]) -> Transform {
-        Transform {
+        Transform::new(TransformValue {
             position,
             rotation: [0.0; 3],
             scale: [1.0; 3],
-        }
+        })
     }
 
     fn view_target(game: &TickLoop) -> Option<Entity> {

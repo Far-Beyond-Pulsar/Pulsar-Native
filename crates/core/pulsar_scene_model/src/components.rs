@@ -45,11 +45,32 @@ pub struct Selected {
 /// a planet (an f32 steps by half a metre at Earth's radius); rotation (YXZ
 /// Euler degrees) and scale are f32. Mirrored to the GPU as
 /// [`TransformRow`].
+///
+/// Shared-written: [`Transform`] is a cell over this value, so an object can be
+/// moved through `&World` (`world.shared_view().write::<Transform>(..)`) while
+/// the frame reads it. Read it with [`Transform::load`]
+/// (`SharedCell::load`); never insert a bare `TransformValue`, which is a
+/// different component.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Transform {
+#[repr(C)]
+pub struct TransformValue {
     pub position: [f64; 3],
     pub rotation: [f32; 3],
     pub scale: [f32; 3],
+}
+
+// SAFETY: `Copy`, no handles, 24 + 12 + 12 bytes with no padding.
+unsafe impl pulsar_scenedb::SharedPlain for TransformValue {}
+
+pulsar_scenedb::shared_component! {
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct Transform(TransformValue);
+}
+
+impl From<Transform> for TransformValue {
+    fn from(transform: Transform) -> Self {
+        transform.load()
+    }
 }
 
 /// [`Transform`]'s GPU row, keyed by the object entity: the position as an
@@ -71,8 +92,8 @@ pub struct TransformRow {
     pub scale: [f32; 3],
 }
 
-impl From<&Transform> for TransformRow {
-    fn from(t: &Transform) -> Self {
+impl From<&TransformValue> for TransformRow {
+    fn from(t: &TransformValue) -> Self {
         let hi = t.position.map(|v| v as f32);
         let lo = [0, 1, 2].map(|i| (t.position[i] - f64::from(hi[i])) as f32);
         Self {
@@ -92,11 +113,11 @@ fn transform_row_dispatch(
 ) {
     // SAFETY: SceneDB reaches this only through `Transform`'s own
     // `ComponentId`, with a pointer to a live `Transform`.
-    let transform = unsafe { &*(data as *const Transform) };
+    let transform = unsafe { &*(data as *const Transform) }.load();
     pulsar_scenedb::gpu::write_derived_row(
         mirror,
         row,
-        &TransformRow::from(transform),
+        &TransformRow::from(&transform),
         is_new_insert,
     );
 }
@@ -119,7 +140,7 @@ pulsar_scenedb::pulsar_reflection::inventory::submit! {
     }
 }
 
-impl Default for Transform {
+impl Default for TransformValue {
     fn default() -> Self {
         Self {
             position: [0.0; 3],

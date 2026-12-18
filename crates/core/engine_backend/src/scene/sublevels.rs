@@ -44,10 +44,10 @@ fn fold(world: &mut World, entity: Entity) {
     let Some(actor) = world.get::<SubLevelActorRow>(entity).copied() else {
         return;
     };
-    if let Some(own) = world.get::<Transform>(entity).copied() {
+    if let Some(own) = world.get::<Transform>(entity).map(|t| t.load()) {
         let folded = from_matrix(to_matrix(&own) * actor.transform().as_dmat4());
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-            *transform = folded;
+            transform.set(folded);
         }
     }
     if let Some(mut component) = world.get_mut::<SubLevelActorRow>(entity) {
@@ -97,6 +97,7 @@ mod tests {
             world
                 .get::<Transform>(actor)
                 .unwrap()
+                .load()
                 .position
                 .map(|v| v as f32),
             [10.0, 0.0, 0.0]
@@ -117,6 +118,7 @@ mod tests {
             world
                 .get::<Transform>(actor)
                 .unwrap()
+                .load()
                 .position
                 .map(|v| v as f32),
             [10.0, 0.0, 0.0]

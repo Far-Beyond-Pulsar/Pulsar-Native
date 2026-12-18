@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, SharedPlain, SharedWorld, World};
+use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, SharedCell, SharedPlain, SharedWorld, World};
 use pulsar_state_sync::shared::*;
 use pulsar_state_sync::*;
 
@@ -45,7 +45,7 @@ fn world_of(n: usize) -> (SharedWorld, Vec<Entity>) {
         .map(|i| {
             let e = w.spawn();
             w.insert(e, Id(e.0));
-            w.insert(e, Pos3 { x: i as f32 * 0.5, y: 0.0, z: (i % 97) as f32 });
+            w.insert(e, SharedCell::new(Pos3 { x: i as f32 * 0.5, y: 0.0, z: (i % 97) as f32 }));
             e
         })
         .collect();
@@ -65,7 +65,7 @@ struct WorldSource {
 
 impl WorldSource {
     fn new(world: Arc<SharedWorld>, all: Vec<Entity>) -> Self {
-        let cursor = world.shared().open_change_cursor_coalesced::<Pos3>();
+        let cursor = world.shared().open_change_cursor_coalesced::<SharedCell<Pos3>>();
         WorldSource { world, cursor, changes: Vec::new(), all, reads: 0 }
     }
 }
@@ -76,7 +76,7 @@ impl ChangeSource<u64> for WorldSource {
         self.changes.clear();
         let read = g.read_changes(&mut self.cursor, &mut self.changes);
         let mut one = |e: Entity, out: &mut SnapshotBuf<u64>| {
-            if let Ok(p) = g.read::<Pos3>(e) {
+            if let Ok(p) = g.read::<SharedCell<Pos3>>(e) {
                 out.push(e.0, tick, &[f64::from(p.x), f64::from(p.y), f64::from(p.z)]);
             }
         };
@@ -106,7 +106,7 @@ struct WorldStore(Arc<SharedWorld>);
 impl StateStore<u64> for WorldStore {
     fn apply(&self, batch: &SnapshotBuf<u64>) -> usize {
         let items: Vec<(Entity, Pos3)> = batch.iter().map(|(k, _, l)| (Entity::from_bits(*k), Pos3 { x: l[0] as f32, y: l[1] as f32, z: l[2] as f32 })).collect();
-        self.0.write_many(&items)
+        self.0.write_many::<SharedCell<Pos3>>(&items)
     }
 }
 
@@ -116,7 +116,10 @@ struct WorldSpatial(Arc<SharedWorld>);
 impl SpatialSource<u64> for WorldSpatial {
     fn par_scan(&mut self, threads: usize, f: &(dyn Fn(&u64, [f32; 3], f32, Option<u32>) + Sync)) {
         let mut g = self.0.exclusive();
-        g.par_for_each::<(&Id, &Pos3)>(threads, |(id, p)| f(&id.0, [p.x, p.y, p.z], 1.0, None));
+        g.par_for_each::<(&Id, &SharedCell<Pos3>)>(threads, |(id, p)| {
+            let p = p.load();
+            f(&id.0, [p.x, p.y, p.z], 1.0, None)
+        });
     }
 }
 
@@ -154,7 +157,7 @@ fn capture_reads_each_changed_entity_once_however_often_it_was_written() {
     // Three rounds of writes to every entity between two captures.
     for round in 0..3 {
         let items: Vec<(Entity, Pos3)> = es.iter().enumerate().map(|(i, e)| (*e, Pos3 { x: i as f32 + round as f32, y: 1.0, z: 2.0 })).collect();
-        assert_eq!(sw.write_many(&items), 0);
+        assert_eq!(sw.write_many::<SharedCell<Pos3>>(&items), 0);
     }
     assert_eq!(src.poll(2, &mut buf), Poll::Complete);
     assert_eq!(buf.len(), n, "one record per entity, not one per write");
@@ -168,7 +171,7 @@ fn capture_reads_each_changed_entity_once_however_often_it_was_written() {
     assert!(buf.is_empty(), "nothing changed, nothing captured");
     // A cursor that lost its place (here: one from another world) gives a full snapshot.
     let (other, _) = world_of(1);
-    src.cursor = other.shared().open_change_cursor_coalesced::<Pos3>();
+    src.cursor = other.shared().open_change_cursor_coalesced::<SharedCell<Pos3>>();
     assert_eq!(src.poll(4, &mut buf), Poll::Full);
     assert_eq!(buf.len(), n);
 }
@@ -235,7 +238,7 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
     assert_eq!(skipped, 0);
     for (i, e) in es.iter().enumerate() {
         let want = quantised(&schema, &truth[i]);
-        let p = sw.shared().read::<Pos3>(*e).unwrap();
+        let p = sw.shared().read::<SharedCell<Pos3>>(*e).unwrap();
         assert_eq!([p.x, p.y, p.z], [want[0] as f32, want[1] as f32, want[2] as f32], "entity {i}");
     }
     // The same applies on one thread with one world lock held for the batch, for the comparison.
@@ -245,8 +248,8 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
         for b in &batches {
             for (k, _, l) in b.iter() {
                 let e = Entity::from_bits(*k);
-                if let Some(mut p) = g.get_mut::<Pos3>(e) {
-                    *p = Pos3 { x: l[0] as f32, y: l[1] as f32, z: l[2] as f32 };
+                if let Some(mut p) = g.get_mut::<SharedCell<Pos3>>(e) {
+                    p.set(Pos3 { x: l[0] as f32, y: l[1] as f32, z: l[2] as f32 });
                 }
             }
         }
@@ -294,7 +297,7 @@ fn interest_evaluated_inside_par_for_each_matches_the_single_threaded_result() {
     {
         let g = sw.shared();
         for e in &es {
-            let p = g.read::<Pos3>(*e).unwrap();
+            let p = g.read::<SharedCell<Pos3>>(*e).unwrap();
             map.set_pos(&e.0, [p.x, p.y, p.z]);
         }
     }
@@ -418,7 +421,7 @@ fn capture_and_fan_out_to_many_peers_in_parallel() {
         for chunk in moved.chunks(moved.len() / 4 + 1) {
             let sw = &sw;
             s.spawn(move || {
-                sw.write_many(chunk);
+                sw.write_many::<SharedCell<Pos3>>(chunk);
             });
         }
     });
