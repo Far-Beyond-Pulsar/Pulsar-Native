@@ -738,7 +738,9 @@ fn catalog_status(
 mod tests {
     use super::{blueprint_label, catalog_message, load_role_blueprints, BlueprintCatalogState};
     use pulsar_traits::builtin::{
-        GAME_MODE_ROLE, GAME_STATE_ROLE, PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE,
+        GAME_MODE_ROLE, GAME_MODE_TRAIT_ID, GAME_STATE_ROLE, GAME_STATE_TRAIT_ID,
+        PLAYER_CHARACTER_ROLE, PLAYER_CHARACTER_TRAIT_ID, PLAYER_CONTROLLER_ROLE,
+        PLAYER_CONTROLLER_TRAIT_ID,
     };
 
     /// The roles list what the project's index says implements their traits;
@@ -770,19 +772,43 @@ mod tests {
         )
         .unwrap();
         let roles = load_role_blueprints(dir.path(), false).unwrap();
+        // The enabled plugins' classes are implementers too (the gameplay
+        // plugin's player character, when the build links the Blueprint
+        // source that reads it): each role lists those of its own trait
+        // after the project's.
+        let plugins = pulsar_traits::TraitIndex::live(dir.path());
+        let listed = |trait_id: &str, project: &[&str]| -> Vec<String> {
+            let mut ids: Vec<String> = project.iter().map(|id| id.to_string()).collect();
+            ids.extend(
+                plugins
+                    .implementers_of(trait_id)
+                    .into_iter()
+                    .map(|entry| entry.id.clone()),
+            );
+            ids
+        };
         assert_eq!(
             roles[GAME_MODE_ROLE],
-            [
-                "classes/Both/graph_save.json",
-                "classes/Mode/graph_save.json"
-            ]
+            listed(
+                GAME_MODE_TRAIT_ID,
+                &[
+                    "classes/Both/graph_save.json",
+                    "classes/Mode/graph_save.json"
+                ]
+            )
         );
         assert_eq!(
             roles[PLAYER_CHARACTER_ROLE],
-            ["classes/Hero/graph_save.json"]
+            listed(PLAYER_CHARACTER_TRAIT_ID, &["classes/Hero/graph_save.json"])
         );
-        assert_eq!(roles[GAME_STATE_ROLE], ["classes/Both/graph_save.json"]);
-        assert!(roles[PLAYER_CONTROLLER_ROLE].is_empty());
+        assert_eq!(
+            roles[GAME_STATE_ROLE],
+            listed(GAME_STATE_TRAIT_ID, &["classes/Both/graph_save.json"])
+        );
+        assert_eq!(
+            roles[PLAYER_CONTROLLER_ROLE],
+            listed(PLAYER_CONTROLLER_TRAIT_ID, &[])
+        );
     }
 
     #[test]

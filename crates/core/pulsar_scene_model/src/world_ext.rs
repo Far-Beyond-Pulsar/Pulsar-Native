@@ -283,7 +283,7 @@ impl SceneWorldExt for World {
             (
                 StableId(stable_id),
                 Name(spec.name),
-                spec.transform,
+                Transform::new(spec.transform),
                 spec.visibility,
                 spec.object_type,
                 SiblingIndex(next_ordinal()),

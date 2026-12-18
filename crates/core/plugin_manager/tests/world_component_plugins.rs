@@ -24,6 +24,11 @@ fn cargo() -> String {
 /// also keeps the package selection, and so the shared libraries, the same.
 const IMPLEMENTATION_LIBRARIES: [&str; 2] = ["scenedb_impl", "profiling_impl"];
 
+/// The features the fixtures turn on in SceneDB's API (the workspace dependency
+/// asks for `gpu`), which its implementation has to be built with too. The
+/// inner build takes no features from the outer test run.
+const IMPLEMENTATION_FEATURES: [&str; 1] = ["scenedb_impl/gpu"];
+
 /// `cargo build` the fixture packages into `target`; returns `target/debug`.
 fn build(target: &str, packages: &[&str], features: &[&str]) -> PathBuf {
     let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(target);
@@ -32,9 +37,8 @@ fn build(target: &str, packages: &[&str], features: &[&str]) -> PathBuf {
     for package in packages.iter().chain(&IMPLEMENTATION_LIBRARIES) {
         command.args(["-p", package]);
     }
-    if !features.is_empty() {
-        command.args(["--features", &features.join(",")]);
-    }
+    let features = [&IMPLEMENTATION_FEATURES[..], features].concat();
+    command.args(["--features", &features.join(",")]);
     let status = command
         .arg("--target-dir")
         .arg(&target)
