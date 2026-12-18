@@ -10,10 +10,6 @@ plugins/vendor/materials/api/src/instance.rs: pulsar_scenedb::pulsar_reflection:
 plugins/vendor/materials/api/src/instance.rs: static REGISTER: std::sync::Once = std::sync::Once::new();  # SceneDB binding registered once
 plugins/vendor/materials/api/src/instance.rs: pulsar_scenedb::pulsar_reflection::inventory::submit! {  # SceneDB GPU mirror type attachment
 plugins/vendor/materials/api/src/instance.rs: pulsar_scenedb::pulsar_reflection::inventory::submit! {  # SceneDB GPU clear type attachment
-# The shadows' settings group: immutable, but a settings group is identified by
-# its address (`ShadowSettings::from_settings` checks it is this group); a
-# `const` would have none. Belongs with the lights' feature settings.
-plugins/vendor/lights/api/src/settings.rs: pub static SHADOWS: Group = Group {  # settings group compared by address
 # The material graphs a project has open, shared by the materials runtime and
 # the shader editor; belongs in the materials component crate (its runtime).
 plugins/vendor/materials/api/src/radiant/graph_registry.rs: static ACTIVE_GRAPHS: OnceLock<RwLock<RadiantGraphRegistry>> = OnceLock::new();  # material graph registry

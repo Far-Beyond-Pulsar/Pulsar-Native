@@ -203,3 +203,11 @@ pub fn get_project_path() -> Option<String> {
 }
 
 pub use ui_types_common::window_types::{WindowId, WindowRequest};
+
+/// The engine context's [`StateStore`], or without an engine (tests,
+/// standalone hosts) this binary's own. For state a contract crate shares
+/// across plugin libraries, which may not keep a `static` of its own.
+pub fn shared_store() -> &'static StateStore {
+    static OWN: std::sync::LazyLock<StateStore> = std::sync::LazyLock::new(StateStore::new);
+    EngineContext::global().map_or(&OWN, |context| &context.store)
+}
