@@ -383,46 +383,61 @@ impl LevelEditorPanel {
         // the state lock: a busy frame is retried in 2 ms. Detached: it ends
         // with the panel.
         let collab_state = Arc::clone(&shared_state);
-        cx.spawn(async move |this, cx| loop {
-            let open = collab_state.read().scene.collab.is_some();
-            let wake = crate::core::collab::wake_channel().1.clone();
-            {
-                let timer = cx.background_executor().timer(std::time::Duration::from_millis(if open { 100 } else { 250 }));
-                smol::future::or(async { let _ = wake.recv().await; }, timer).await;
-            }
-            let (notify, refresh) = loop {
-                profiling::profile_scope!("collab::ui::drain_tick");
-                let drained = collab_state.try_write().map(|mut s| {
-                    let selection = s.scene.selected_objects();
-                    match s.scene.pump_collab(&selection) {
-                        Some(pump) => (
-                            pump.remote_changed || pump.presence_changed || pump.views_changed,
-                            pump.presence_changed || (pump.remote_changed && !pump.moves_only),
-                        ),
-                        None => (false, false),
-                    }
-                });
-                match drained {
-                    Some(r) => break r,
-                    None => {
-                        cx.background_executor().timer(std::time::Duration::from_millis(2)).await;
-                    }
+        cx.spawn(async move |this, cx| {
+            loop {
+                let open = collab_state.read().scene.collab.is_some();
+                let wake = crate::core::collab::wake_channel().1.clone();
+                {
+                    let timer = cx.background_executor().timer(std::time::Duration::from_millis(if open { 100 } else { 250 }));
+                    smol::future::or(async { let _ = wake.recv().await; }, timer).await;
                 }
-            };
-            if notify {
-                let alive = cx.update(|cx| {
-                    let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
-                    // The others' carets are drawn by text fields in other panels.
-                    if refresh {
-                        cx.refresh_windows();
+                let (notify, refresh, reload) = loop {
+                    profiling::profile_scope!("collab::ui::drain_tick");
+                    let project = project_session::current();
+                    let drained = collab_state.try_write().map(|mut s| {
+                        let driven = crate::core::collab::session::drive(&mut s, project.clone());
+                        let selection = s.scene.selected_objects();
+                        let (notify, refresh) = match s.scene.pump_collab(&selection) {
+                            Some(pump) => (
+                                pump.remote_changed || pump.presence_changed || pump.views_changed,
+                                pump.presence_changed || (pump.remote_changed && !pump.moves_only),
+                            ),
+                            None => (false, false),
+                        };
+                        (notify || driven.changed, refresh || driven.changed, driven.reload)
+                    });
+                    match drained {
+                        Some(r) => break r,
+                        None => {
+                            cx.background_executor().timer(std::time::Duration::from_millis(2)).await;
+                        }
                     }
-                    alive
-                });
-                if !alive {
+                };
+                if let Some(path) = reload {
+                    let _ = cx.update(|cx| this.update(cx, |panel, cx| panel.begin_scene_load(path, cx)));
+                }
+                if notify {
+                    let alive = cx.update(|cx| {
+                        let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
+                        // The others' carets are drawn by text fields in other panels.
+                        if refresh {
+                            cx.refresh_windows();
+                        }
+                        alive
+                    });
+                    if !alive {
+                        break;
+                    }
+                } else if this.update(cx, |_, _| ()).is_err() {
                     break;
                 }
-            } else if this.update(cx, |_, _| ()).is_err() {
-                break;
+            }
+            // The tab is closed. The state outlives it (the caret hub holds it),
+            // so the level is given up here for the others to take over.
+            let mut state = collab_state.write();
+            state.scene.shared_level = Default::default();
+            if state.scene.collab.is_some() {
+                state.scene.stop_collab();
             }
         })
         .detach();

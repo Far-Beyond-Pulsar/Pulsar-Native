@@ -22,6 +22,7 @@ mod plugin_startup;
 mod radial_menu;
 mod render;
 mod script_problems;
+mod session;
 mod state;
 mod status_bar;
 mod tab_management;

@@ -448,7 +448,7 @@ owo-colors = "4"
 # ---------- GPUI (vendored) ----------
 gpui-ce      = { path = "crates/ui/wgpui", features = ["inspector", "flamegraph"] }
 wgpui-base   = { path = "crates/ui/wgpui-base" }
-ui           = { path = "crates/ui/wgpui-component/crates/ui", features = ["inspector", "flamegraph", "tree-sitter-languages", "chat-components"] }
+ui           = { path = "crates/ui/wgpui-component/crates/ui", features = ["inspector", "flamegraph", "tree-sitter-languages", "chat-components", "collab"] }
 ui-macros    = { path = "crates/ui/wgpui-component/crates/ui-macros" }
 
 # ---------- Core Engine ----------
@@ -646,6 +646,8 @@ engine_collaboration  = { path = "crates/editor/engine_collaboration" }
 ui_helio_viewport     = { path = "crates/editor/ui_helio_viewport" }
 ui_settings           = { path = "crates/editor/ui_settings" }
 ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
+ui_session_sync       = { path = "crates/editor/ui_session_sync" }
+project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }

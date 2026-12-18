@@ -21,8 +21,20 @@ impl Cel {
     }
 }
 
+/// An id for a new layer, frame, tag or slice: what keeps it the same item
+/// while others add and remove around it. Ids read from files that had none are
+/// small, so these start far above them.
+pub fn new_id() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    hasher.write_u64(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    (hasher.finish() >> 2) | (1 << 62)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
+    pub id: u64,
     pub name: String,
     pub visible: bool,
     pub locked: bool,
@@ -37,6 +49,7 @@ pub struct Layer {
 impl Layer {
     pub fn new(name: impl Into<String>, frames: usize) -> Self {
         Self {
+            id: new_id(),
             name: name.into(),
             visible: true,
             locked: false,
@@ -50,13 +63,18 @@ impl Layer {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
+    #[serde(default)]
+    pub id: u64,
     /// How long the frame shows, in milliseconds.
     pub duration_ms: u32,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { duration_ms: 100 }
+        Self {
+            id: new_id(),
+            duration_ms: 100,
+        }
     }
 }
 
@@ -90,6 +108,8 @@ impl Direction {
 /// A named animation: a frame range and how it plays.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tag {
+    #[serde(default)]
+    pub id: u64,
     pub name: String,
     pub from: usize,
     pub to: usize,
@@ -133,6 +153,8 @@ impl SliceKind {
 /// A rectangle of the canvas with a meaning.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Slice {
+    #[serde(default)]
+    pub id: u64,
     pub name: String,
     pub kind: SliceKind,
     /// x, y, width, height in canvas pixels.
@@ -187,11 +209,18 @@ impl Sprite {
                 "canvas {width}x{height} is outside 1..={MAX_DIM}"
             )));
         }
+        // Fixed ids: two people opening the same blank file agree on them.
+        let mut layer = Layer::new("Layer 1", 1);
+        layer.id = 1;
+        let frame = Frame {
+            id: 1,
+            ..Frame::default()
+        };
         Ok(Self {
             width,
             height,
-            layers: vec![Layer::new("Layer 1", 1)],
-            frames: vec![Frame::default()],
+            layers: vec![layer],
+            frames: vec![frame],
             tags: Vec::new(),
             slices: Vec::new(),
             palette: Palette::presets().remove(0).1,
@@ -229,6 +258,33 @@ impl Sprite {
         self.tags.iter().find(|t| t.name == name)
     }
 
+    /// Give every item without its own id one from its position, the same for
+    /// everyone who reads the same file.
+    pub fn assign_ids(&mut self) {
+        fn assign<'a>(ids: impl Iterator<Item = &'a mut u64>) {
+            let mut ids: Vec<&mut u64> = ids.collect();
+            let mut used = std::collections::HashSet::new();
+            let fresh: Vec<bool> = ids
+                .iter()
+                .map(|id| **id == 0 || !used.insert(**id))
+                .collect();
+            let mut next = 1;
+            for (index, id) in ids.iter_mut().enumerate() {
+                if fresh[index] {
+                    next = next.max(index as u64 + 1);
+                    while !used.insert(next) {
+                        next += 1;
+                    }
+                    **id = next;
+                }
+            }
+        }
+        assign(self.layers.iter_mut().map(|l| &mut l.id));
+        assign(self.frames.iter_mut().map(|f| &mut f.id));
+        assign(self.tags.iter_mut().map(|t| &mut t.id));
+        assign(self.slices.iter_mut().map(|s| &mut s.id));
+    }
+
     // ── layers ──────────────────────────────────────────────────────────────
 
     pub fn add_layer(&mut self, above: usize, name: Option<String>) -> usize {
@@ -251,6 +307,7 @@ impl Sprite {
     pub fn duplicate_layer(&mut self, i: usize) -> usize {
         let mut l = self.layers[i].clone();
         l.name = format!("{} copy", l.name);
+        l.id = new_id();
         self.layers.insert(i + 1, l);
         i + 1
     }
@@ -310,7 +367,8 @@ impl Sprite {
     }
 
     pub fn duplicate_frame(&mut self, i: usize) -> usize {
-        let f = self.frames[i];
+        let mut f = self.frames[i];
+        f.id = new_id();
         self.insert_frame(i + 1, f, Some(i));
         i + 1
     }
@@ -370,6 +428,7 @@ impl Sprite {
             [171, 71, 188],
         ];
         self.tags.push(Tag {
+            id: new_id(),
             name: format!("tag{}", n + 1),
             from: from.min(to),
             to: from.max(to).min(self.frames.len() - 1),
@@ -383,6 +442,7 @@ impl Sprite {
     pub fn add_slice(&mut self, kind: SliceKind, rect: [i32; 4]) -> usize {
         let n = self.slices.len();
         self.slices.push(Slice {
+            id: new_id(),
             name: format!("{}{}", kind.label().to_lowercase(), n + 1),
             kind,
             rect,

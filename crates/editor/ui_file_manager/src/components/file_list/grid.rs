@@ -8,6 +8,7 @@ use ui::{
     h_flex, input::TextInput, scroll::Scrollbar, v_flex, ActiveTheme as _, Icon, Sizable as _,
 };
 
+use crate::components::sync_badge::sync_badge;
 use crate::utils::{
     helpers::{get_icon_color_for_file_type, get_icon_for_file_type},
     types::*,
@@ -157,6 +158,10 @@ pub(super) fn render_grid_item(
         d.ensure_thumbnail(&item.path, cx);
     }
     let thumb = d.thumbnails.get(&item.path).and_then(|t| t.clone());
+    let sync = d
+        .sync_badges
+        .badge(&item.path, fld || cls)
+        .map(|badge| sync_badge(&badge, &item.path, fld || cls, cx));
     let paths = if sel {
         d.selected_items.iter().cloned().collect()
     } else {
@@ -279,6 +284,18 @@ pub(super) fn render_grid_item(
                                     .top_1()
                                     .right_1()
                                     .child(out_of_date_badge(&item.name, cx)),
+                            )
+                        })
+                        .when_some(sync, |e, sync| {
+                            e.child(
+                                div()
+                                    .absolute()
+                                    .top_1()
+                                    .left_1()
+                                    .px_1()
+                                    .rounded_sm()
+                                    .bg(cx.theme().background.opacity(0.85))
+                                    .child(sync),
                             )
                         }),
                 )

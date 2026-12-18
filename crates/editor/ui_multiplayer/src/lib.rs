@@ -1,26 +1,13 @@
-//! Multiplayer UI
-//!
-//! Real-time collaboration and multiplayer features
+//! The Multiplayer window: the entry point of the project-wide editing session
+//! (`project_session`), hosted or joined directly or through a relay server,
+//! with the people in it and the relay session's chat.
 
-mod chat;
 mod components;
-mod connection;
-mod diff;
-mod diff_viewer;
-mod file_sync;
-mod handlers;
-pub mod net;
-mod peer_state;
-mod presence;
-mod scene_share;
-pub mod screen;
-mod session_events;
+mod relay;
+mod screen;
+mod session;
 mod session_logic;
-mod sync_protocol;
 mod utils;
 
-// Re-export main types
-pub use diff::*;
-pub use diff_viewer::{DiffFileEntry, DiffViewer};
 pub use screen::MultiplayerWindow;
-pub use utils::types::*;
+pub use session::open_sync_review;

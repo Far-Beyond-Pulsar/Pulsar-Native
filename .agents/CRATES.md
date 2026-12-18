@@ -180,7 +180,8 @@ provides a piece of the GPUI-based editor UI shell.
 | `ui_helio_viewport` | Shared Helio frame pacing and publish-driven repaint pump |
 | `ui_loading_screen` | Splash + loading progress |
 | `ui_log_viewer` | Mission Control (a tool) and the editor's log and memory tracking; also the Tasks window (`components/task_panel.rs`) and `LogDrawer::for_task` |
-| `ui_multiplayer` | Multiplayer session UI and its network side (`net`: the relay client, the file sync) |
+| `ui_multiplayer` | The Multiplayer window: hosts and joins the project session, directly or through a relay |
+| `project_session` | The project-wide editing session: transport, people, levels, the file replica, MCP tools (`.agents/PROJECT_SESSION_PLAN.md` 7.3) |
 | `engine_collaboration` | Shared editing of a level: the scene as a `collab` document (`SceneAdapter`, ops, tags, diff); the bridge to the live world is `ui_level_editor::core::collab` (`.agents/MULTIUSER_EDITING_PLAN.md`) |
 | `ui_multiuser_status` | Presence indicators |
 | `ui_plugin_manager` | Plugin browser |

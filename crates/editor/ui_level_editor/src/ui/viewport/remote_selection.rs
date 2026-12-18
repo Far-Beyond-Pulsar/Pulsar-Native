@@ -31,6 +31,8 @@ pub(crate) fn feed(state: &LevelEditorState, gpu: &GpuRenderer) {
             session.people().into_iter().map(|(p, n, _, _)| (p, n)).collect();
         (session.views(), names)
     };
+    let display = project_session::prefs::display();
+    let views = if display.cameras { views } else { Vec::new() };
     let smoothed = smoothed_views(&views.into_iter().take(MAX_MARKERS).collect::<Vec<_>>());
     let markers: Vec<EditorMarker> = smoothed
         .into_iter()
@@ -40,7 +42,11 @@ pub(crate) fn feed(state: &LevelEditorState, gpu: &GpuRenderer) {
             yaw: look[0],
             pitch: look[1],
             color,
-            label: names.get(&pid).cloned().unwrap_or_else(|| format!("Editor {pid}")),
+            label: if display.names {
+                names.get(&pid).cloned().unwrap_or_else(|| format!("Editor {pid}"))
+            } else {
+                String::new()
+            },
         })
         .collect();
     gpu.set_editor_markers(&markers);

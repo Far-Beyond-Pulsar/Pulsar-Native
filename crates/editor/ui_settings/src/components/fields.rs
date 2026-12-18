@@ -7,13 +7,11 @@
 //! another.
 
 use gpui::{
-    prelude::FluentBuilder as _,
-    AnyElement, AppContext as _, Context, Corner, Entity, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseUpEvent, ParentElement as _, SharedString, Styled, Subscription,
-    Window, div, px,
+    div, prelude::FluentBuilder as _, px, AnyElement, AppContext as _, Context, Corner, Entity,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent, ParentElement as _,
+    SharedString, Styled, Subscription, Window,
 };
 use ui::{
-    ActiveTheme as _, IndexPath, Sizable as _, ThemeMode,
     button::Button,
     color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
     dropdown::{Dropdown, DropdownEvent, DropdownItem, DropdownState, SearchableVec},
@@ -23,6 +21,7 @@ use ui::{
     popover::Popover,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
+    ActiveTheme as _, IndexPath, Sizable as _, ThemeMode,
 };
 
 use engine_state::{Color, ConfigValue, FieldType, SettingInfo};
@@ -195,6 +194,9 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if info.namespace == crate::utils::multiuser::NAMESPACE {
+            return self.render_multiuser_field(&info.key, cx);
+        }
         if info.namespace == crate::utils::game::NAMESPACE {
             return self.render_game_field(&info.key, window, cx);
         }
@@ -399,11 +401,13 @@ impl SettingsScreen {
                 TextInput::new(&input)
                     .small()
                     .when(prompt_editor, |field| field.flex_1().min_w_0())
-                    .when(!prompt_editor, |field| field.w(px(if multiline { 360.0 } else { 260.0 })))
+                    .when(!prompt_editor, |field| {
+                        field.w(px(if multiline { 360.0 } else { 260.0 }))
+                    })
                     .into_any_element()
             }
             Some(FieldType::PathSelector { .. }) => {
-                use pulsar_settings::editor::{NS, editor_background as keys};
+                use pulsar_settings::editor::{editor_background as keys, NS};
                 if id.namespace == NS && id.key == keys::BACKGROUND_IMAGE {
                     if let Some(target) = ui_common::code_background::Target::from_owner(&id.owner)
                     {

@@ -45,6 +45,13 @@ It reads source text. It does not see a folder name held in a constant, a path
 built another way, a file written outside these two roots, or a file that is
 rewritten ever larger. Review has to catch those.
 
+## Session sync
+
+`engine_fs::sync` declares `.pulsar/sync/` (agreed versions, rewritten in place; merge bases trimmed to 512 MiB),
+`.pulsar/cache/sync/` (hash cache; partial transfers removed after a week unused) and `.pulsar/trash/sync/` (what a
+sync replaced or deleted: `sync::TRASH_BUDGET`, 4 GiB or 32 runs, the newest run and anything under an hour old
+always kept). The rest of `.pulsar/trash/` is the user's and is never trimmed.
+
 ## Logs
 
 A run's log is at most three 24 MB segments: `engine.log` (newest),

@@ -909,6 +909,76 @@ impl Document {
         self.touch();
     }
 
+    // ── shared editing ──────────────────────────────────────────────────────
+
+    /// The labels of the undo steps, oldest first.
+    pub fn undo_labels(&self) -> impl Iterator<Item = &str> {
+        self.undo_stack.iter().map(|e| e.label.as_str())
+    }
+
+    /// Takes a sprite holding others' changes. It is not an undo step; the
+    /// steps that would take their changes back are forgotten, and the
+    /// document counts as unsaved. A stroke in progress carries on over the
+    /// new pixels.
+    pub fn apply_shared(&mut self, sprite: Sprite) {
+        if sprite == self.sprite {
+            return;
+        }
+        // Pixel steps name cels by position.
+        let same_shape = (sprite.width, sprite.height) == (self.sprite.width, self.sprite.height)
+            && sprite
+                .layers
+                .iter()
+                .map(|l| l.id)
+                .eq(self.sprite.layers.iter().map(|l| l.id))
+            && sprite
+                .frames
+                .iter()
+                .map(|f| f.id)
+                .eq(self.sprite.frames.iter().map(|f| f.id));
+        // The active layer and frame stay the same ones, wherever they moved.
+        let layer = self.sprite.layers.get(self.layer).map(|l| l.id);
+        let frame = self.sprite.frames.get(self.frame).map(|f| f.id);
+        if !same_shape {
+            self.stroke = None;
+            self.lasso.clear();
+            self.preview_slice = None;
+        } else if let Some(s) = self.stroke.as_mut().filter(|s| !s.before.is_empty()) {
+            let theirs = sprite.cel(s.layer, s.frame).map(|c| c.pixels.as_slice());
+            let mine = self
+                .sprite
+                .cel(s.layer, s.frame)
+                .map(|c| c.pixels.as_slice());
+            for (i, before) in s.before.chunks_exact_mut(4).enumerate() {
+                let at = i * 4..i * 4 + 4;
+                let new = theirs.map_or(&[0u8; 4][..], |p| &p[at.clone()]);
+                if new != mine.map_or(&[0u8; 4][..], |p| &p[at.clone()]) {
+                    before.copy_from_slice(new);
+                }
+            }
+        }
+        self.sprite = sprite;
+        if let Some(at) = self.sprite.layers.iter().position(|l| Some(l.id) == layer) {
+            self.layer = at;
+        }
+        if let Some(at) = self.sprite.frames.iter().position(|f| Some(f.id) == frame) {
+            self.frame = at;
+        }
+        let keep_from = if same_shape {
+            self.undo_stack
+                .iter()
+                .rposition(|e| matches!(e.edit, Edit::Whole { .. }))
+                .map_or(0, |i| i + 1)
+        } else {
+            self.undo_stack.len()
+        };
+        self.undo_stack.drain(..keep_from);
+        self.redo_stack.clear();
+        self.saved_at = None;
+        self.clamp_active();
+        self.touch();
+    }
+
     // ── files ───────────────────────────────────────────────────────────────
 
     /// The sheet image the sprite saves beside itself: what a

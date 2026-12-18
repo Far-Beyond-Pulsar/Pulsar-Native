@@ -15,7 +15,9 @@ pulsar_mcp = { workspace = true }
 pulsar_class = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
-ui.workspace = true
+ui = { workspace = true, features = ["collab"] }
+# The project-wide editing session this shell takes part in.
+project_session = { workspace = true }
 
 # UI crates (all of them!)
 ui_common.workspace = true
@@ -33,6 +35,7 @@ helio_component.workspace = true
 pulsar_scenedb.workspace = true
 ui_type_debugger.workspace = true
 ui_file_manager.workspace = true
+ui_session_sync.workspace = true
 ui_plugin_manager.workspace = true
 # The Tasks pane embedded in the unified sidebar's activity bar.
 ui_log_viewer.workspace = true

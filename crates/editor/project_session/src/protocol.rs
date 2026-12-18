@@ -1,0 +1,129 @@
+//! What travels inside the encrypted transport: one channel byte, then the
+//! channel's bytes.
+
+use serde::{Deserialize, Serialize};
+
+/// Both ends must speak this.
+pub const PROTOCOL: u32 = 1;
+
+/// Session control ([`Ctrl`], JSON).
+pub const CH_CTRL: u8 = 0;
+/// File sync (`engine_fs::sync` messages).
+pub const CH_SYNC: u8 = 1;
+/// Live fields and presence (`collab::share` messages).
+pub const CH_SHARE: u8 = 2;
+/// One level's shared editing (see [`level_frame`]).
+pub const CH_LEVEL: u8 = 3;
+
+/// Longest participant name, bytes.
+pub const MAX_NAME: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: u32,
+    pub name: String,
+    /// `0x00RRGGBB`.
+    pub color: u32,
+    pub connected: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum Ctrl {
+    /// First message of a participant, and again after a reconnect. `key` is
+    /// random per process so a reconnect keeps its participant number.
+    Hello { protocol: u32, name: String, color: u32, key: u64 },
+    Welcome { id: u32, people: Vec<Person> },
+    Reject { reason: String },
+    People { people: Vec<Person> },
+    /// A participant opened (closed) a level in an editor.
+    LevelOpen { path: String },
+    LevelClose { path: String },
+    /// Who holds a level: sent to everyone who has it open. `generation` moves
+    /// when the authority does, and frames of another generation are dropped.
+    Level { path: String, channel: u16, generation: u32, authority: u32, members: Vec<u32> },
+    /// A participant chose another colour.
+    Color { color: u32 },
+    /// Leaving on purpose.
+    Bye,
+}
+
+pub fn ctrl(message: &Ctrl) -> Vec<u8> {
+    let mut out = vec![CH_CTRL];
+    // A `Ctrl` of plain fields always serializes.
+    out.extend(serde_json::to_vec(message).unwrap_or_default());
+    out
+}
+
+pub fn framed(channel: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 1);
+    out.push(channel);
+    out.extend_from_slice(payload);
+    out
+}
+
+/// Bytes of a level frame before its payload.
+pub const LEVEL_HEADER: usize = 11;
+
+/// `peer` is the other end of the level session: the destination when the frame
+/// goes to the session host, the source when it comes from it.
+pub fn level_frame(channel: u16, generation: u32, peer: u32, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(LEVEL_HEADER + payload.len());
+    out.push(CH_LEVEL);
+    out.extend(channel.to_le_bytes());
+    out.extend(generation.to_le_bytes());
+    out.extend(peer.to_le_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// `(channel, generation, peer, payload)` of a level frame without its channel
+/// byte.
+pub fn level_parts(bytes: &[u8]) -> Option<(u16, u32, u32, &[u8])> {
+    let header = bytes.get(..LEVEL_HEADER - 1)?;
+    Some((
+        u16::from_le_bytes(header[0..2].try_into().ok()?),
+        u32::from_le_bytes(header[2..6].try_into().ok()?),
+        u32::from_le_bytes(header[6..10].try_into().ok()?),
+        &bytes[LEVEL_HEADER - 1..],
+    ))
+}
+
+/// A project-relative level path as the session names it: forward slashes, no
+/// leading slash, nothing that leaves the project.
+pub fn valid_level_path(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 512 && !path.starts_with('/') && !path.split('/').any(|p| p == ".." || p.contains(':'))
+}
+
+/// A name as it is shown: trimmed, bounded, never empty.
+pub fn clean_name(name: &str) -> String {
+    let mut name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
+    while name.len() > MAX_NAME {
+        name.pop();
+    }
+    if name.is_empty() {
+        name.push_str("editor");
+    }
+    name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_frame_round_trips() {
+        let frame = level_frame(7, 3, 9, b"abc");
+        assert_eq!(frame[0], CH_LEVEL);
+        assert_eq!(level_parts(&frame[1..]), Some((7, 3, 9, &b"abc"[..])));
+        assert_eq!(level_parts(&frame[1..5]), None);
+    }
+
+    #[test]
+    fn level_paths_stay_inside_the_project() {
+        assert!(valid_level_path("levels/a.level"));
+        for bad in ["", "/etc/x", "a/../../x", "C:/x"] {
+            assert!(!valid_level_path(bad), "{bad}");
+        }
+    }
+}

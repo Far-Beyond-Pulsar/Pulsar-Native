@@ -77,7 +77,12 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
                     message: format!("Failed to open sprite {file_path:?}: {message}"),
                 })?;
         let undo = editor_context.services.undo.clone();
-        let panel = cx.new(|cx| SpriteEditor::new(document, undo, window, cx));
+        let readable = bytes.is_some();
+        let panel = cx.new(|cx| {
+            let mut editor = SpriteEditor::new(document, undo, window, cx);
+            editor.shareable = readable;
+            editor
+        });
         Ok(Arc::new(panel))
     }
 }

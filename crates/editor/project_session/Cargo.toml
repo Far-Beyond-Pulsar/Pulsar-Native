@@ -1,0 +1,31 @@
+[package]
+name = "project_session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The project-wide editing session: one transport (direct or relay) carrying file sync, live fields, presence and level sessions, off the frame loop."
+
+[lib]
+doctest = false
+
+[dependencies]
+anyhow = { workspace = true }
+collab = { path = "../../ui/wgpui-component/crates/collab", features = ["text"] }
+editor_task_queue = { workspace = true }
+engine_fs = { workspace = true }
+engine_state = { workspace = true }
+parking_lot = { workspace = true }
+pulsar_mcp = { workspace = true }
+pulsar_net = { path = "../../core/pulsar_net" }
+pulsar_plugins = { workspace = true }
+pulsar_settings = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+smol = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

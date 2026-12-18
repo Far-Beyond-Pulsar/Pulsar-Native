@@ -4,13 +4,11 @@
 //! own frame pump — see `ui/frame_pump.rs`). Each corresponds to a fixed part
 //! of the editor's default layout; panels a tool mode adds live with that mode.
 
-mod collab;
 mod hierarchy;
 pub(crate) mod properties;
 mod viewport;
 mod world_settings;
 
-pub use collab::CollabPanel;
 pub use hierarchy::HierarchyPanelWrapper;
 pub use properties::PropertiesPanelWrapper;
 pub use viewport::ViewportPanelWrapper;

@@ -60,10 +60,6 @@ impl LevelEditorPanel {
                     WorldSettingsPanel::new(shared_state.clone(), window, cx)
                 });
 
-                let collab_panel = cx.new(|cx| {
-                    use crate::CollabPanel;
-                    CollabPanel::new(shared_state.clone(), window, cx)
-                });
 
                 // NOTE: Panels are self-invalidating — each owns a frame pump
                 // that watches the state it renders (`frame_pump`, signatures in
@@ -78,8 +74,6 @@ impl LevelEditorPanel {
                         std::sync::Arc::new(properties_panel)
                             as std::sync::Arc<dyn ui::dock::PanelView>,
                         std::sync::Arc::new(world_settings_panel)
-                            as std::sync::Arc<dyn ui::dock::PanelView>,
-                        std::sync::Arc::new(collab_panel)
                             as std::sync::Arc<dyn ui::dock::PanelView>,
                     ],
                     Some(0),

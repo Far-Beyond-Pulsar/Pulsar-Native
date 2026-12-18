@@ -213,6 +213,10 @@ pub fn render_folder_node(
     } else {
         cx.theme().muted_foreground
     };
+    let sync = d
+        .sync_badges
+        .badge(&node.path, true)
+        .map(|badge| crate::components::sync_badge::sync_badge(&badge, &node.path, true, cx));
     let mut item = h_flex()
         .id(SharedString::from(format!("folder-{}", p.display())))
         .w_full()
@@ -342,7 +346,8 @@ pub fn render_folder_node(
                     .overflow_hidden()
                     .text_ellipsis()
                     .child(node.name.clone()),
-            ),
+            )
+            .children(sync),
         )
         .children(if exp {
             node.children

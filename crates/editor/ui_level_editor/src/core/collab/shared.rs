@@ -28,6 +28,10 @@ pub enum Cmd {
     Record { before: Capture, after: Capture, undoable: bool },
     Undo,
     Redo,
+    /// The colour we show ourselves in changed.
+    Color(u32),
+    /// What the others call us.
+    Name(String),
     Close,
 }
 

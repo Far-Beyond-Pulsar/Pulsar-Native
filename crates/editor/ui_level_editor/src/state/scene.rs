@@ -105,6 +105,8 @@ pub struct SceneDomain {
     /// arrive through [`Self::pump_collab`], and undo/redo become the
     /// participant's own.
     pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
+    /// The level held open in the project session (`core::collab::session`).
+    pub shared_level: crate::core::collab::session::SharedLevel,
 }
 
 /// One undoable change to a level.
@@ -153,6 +155,7 @@ impl Default for SceneDomain {
             undo_service: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
+            shared_level: Default::default(),
         }
     }
 }
@@ -180,6 +183,7 @@ impl SceneDomain {
             undo_service: self.undo_service.clone(),
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
+            shared_level: Default::default(),
         }
     }
 

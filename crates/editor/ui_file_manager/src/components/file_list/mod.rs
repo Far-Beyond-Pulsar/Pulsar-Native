@@ -94,6 +94,8 @@ pub struct FileManagerDrawer {
     /// on-disk `plugins/` or `pulsar/` folder the mount hides), shown above
     /// the files (`engine_fs::virtual_fs::mount_problems`).
     pub(crate) mount_problems: Vec<String>,
+    /// The shared-session badges of the rows drawn (`utils::sync_badge`).
+    pub(crate) sync_badges: crate::utils::sync_badge::SyncBadges,
 }
 
 impl FileManagerDrawer {
@@ -273,6 +275,7 @@ impl FileManagerDrawer {
             recent_commits: Vec::new(),
             commit_picker,
             folder_tree_hidden: false,
+            sync_badges: crate::utils::sync_badge::SyncBadges::new(cx),
             mount_problems: project_path
                 .as_deref()
                 .map(engine_fs::virtual_fs::mount_problems)
@@ -373,6 +376,7 @@ impl EventEmitter<ui_types_common::DragEvent> for FileManagerDrawer {}
 
 impl Render for FileManagerDrawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_badges.begin_frame();
         if self.asset_drag_emitted && !cx.has_active_drag() {
             self.asset_drag_emitted = false;
             cx.emit(ui_types_common::DragEvent::AssetDragCancelled);
@@ -513,6 +517,26 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, a: &RestoreFile, _w, cx| {
                 crate::handlers::handle_restore_file(this, a, _w, cx)
             }))
+            .when(!self.sync_badges.may_edit(), |element| {
+                let warning =
+                    crate::components::sync_badge::readable(cx.theme().warning, cx.theme());
+                element.child(
+                    ui::h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .bg(warning.opacity(0.12))
+                        .child(
+                            ui::Icon::new(ui::IconName::Lock)
+                                .text_color(warning)
+                                .size_3p5(),
+                        )
+                        .child("Editing is disabled until your files are synced with the session."),
+                )
+            })
             .children(self.mount_problems.iter().map(|problem| {
                 div()
                     .w_full()

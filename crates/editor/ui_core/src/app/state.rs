@@ -99,6 +99,8 @@ pub struct AppState {
     /// The footer, drawn as its own cached view. Background status updates
     /// notify it, not the app.
     pub status_bar: gpui::Entity<super::status_bar::StatusBar>,
+    /// Shown while this copy of a multi-user project may not be changed.
+    pub read_only_banner: gpui::Entity<ui_session_sync::ReadOnlyBanner>,
 }
 
 impl AppState {

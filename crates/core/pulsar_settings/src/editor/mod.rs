@@ -12,6 +12,7 @@ pub mod debugger;
 pub mod file_manager;
 pub mod mcp;
 pub mod memory_explorer;
+pub mod multiuser;
 pub mod navigation;
 pub mod radial_menu;
 pub mod renderer;
@@ -41,4 +42,5 @@ pub fn register_all(cfg: &'static ConfigManager) {
     debugger::register(cfg);
     mcp::register(cfg);
     memory_explorer::register(cfg);
+    multiuser::register(cfg);
 }

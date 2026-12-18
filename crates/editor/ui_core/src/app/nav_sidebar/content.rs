@@ -122,6 +122,9 @@ impl NavSidebar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.refresh_content_list(cx);
+        if let Some(badges) = &self.sync_badges {
+            badges.begin_frame();
+        }
         let root = usize::from(self.content_root_row.is_some());
         // An empty tree gets one row saying so.
         let count = root + self.content_list.len().max(1);
@@ -290,6 +293,7 @@ impl NavSidebar {
             }),
         })
         .child(self.render_name(&row.path, &row.name))
+        .children(self.sync_badge(&row.path, true, cx))
         .child(self.reveal_button(&row.path, &row.name, entry, selected, cx))
         .on_click(
             cx.listener(move |sidebar, event: &gpui::ClickEvent, window, cx| {
@@ -338,6 +342,7 @@ impl NavSidebar {
                 .text_color(file.color.unwrap_or(theme.muted_foreground)),
         )
         .child(self.render_name(&file.path, &file.name))
+        .children(self.sync_badge(&file.path, false, cx))
         .child(self.reveal_button(&file.path, &file.name, Entry::File, selected, cx))
         .on_click(
             cx.listener(move |sidebar, event: &gpui::ClickEvent, window, cx| {
@@ -350,6 +355,12 @@ impl NavSidebar {
         )
         .context_menu(self.entry_menu(file.path.clone(), Entry::File, false, cx))
         .into_any_element()
+    }
+
+    /// A row's shared-session badge; nothing outside a session.
+    fn sync_badge(&self, path: &Path, folder: bool, cx: &gpui::App) -> Option<AnyElement> {
+        let badge = self.sync_badges.as_ref()?.badge(path, folder)?;
+        Some(ui_file_manager::sync_badge(&badge, path, folder, cx))
     }
 
     /// A row's name, or its text field while it is being renamed.

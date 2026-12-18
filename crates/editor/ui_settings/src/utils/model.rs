@@ -114,13 +114,16 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
             pages
         }
         WindowKind::Project => {
-            let mut pages = vec![game_page(), Page {
-                id: "project:temp-files".into(),
-                title: "Temp Files".into(),
-                description: None,
-                sections: Vec::new(),
-                plugin: false,
-            }];
+            let mut pages = vec![
+                game_page(),
+                Page {
+                    id: "project:temp-files".into(),
+                    title: "Temp Files".into(),
+                    description: None,
+                    sections: Vec::new(),
+                    plugin: false,
+                },
+            ];
             pages.extend(owner_pages(
                 NS_PROJECT,
                 |owner| pulsar_settings::project::owner_origin(owner).is_none(),
@@ -135,6 +138,20 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
 /// The project's first page: what the game starts with. Its rows are not
 /// database settings: they are keys of the project file
 /// ([`super::game::GameSettings`]).
+pub fn multiuser_page(participant: bool) -> Page {
+    Page {
+        id: "project:multiuser".into(),
+        title: "Multi user".into(),
+        description: Some("How your copy follows a shared session. Yours alone.".into()),
+        sections: vec![Section {
+            title: "This copy".into(),
+            settings: super::multiuser::rows(participant),
+        }],
+        plugin: false,
+    }
+}
+
+/// The project's first page: what the game starts with. Its rows are not
 fn game_page() -> Page {
     Page {
         id: "project:game".into(),

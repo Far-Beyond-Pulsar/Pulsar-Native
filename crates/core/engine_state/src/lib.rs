@@ -150,6 +150,8 @@ pub fn set_project_path(path: String) {
     // Their settings: the enabled plugins' groups register, the disabled ones'
     // withdraw, and the user and project scopes reload.
     plugin_settings::activate(Some(std::path::Path::new(&path)));
+    // A participant's copy of a multi-user project is read-only until joined.
+    engine_fs::sync::open_project(std::path::Path::new(&path));
     if let Some(ctx) = EngineContext::global() {
         let current = get_project_path();
         if current.as_deref() != Some(path.as_str()) {

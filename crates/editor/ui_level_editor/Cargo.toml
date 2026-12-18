@@ -80,9 +80,9 @@ tracing.workspace = true
 # Starter content (`extend::StarterContent`): the shell downloads a plugin's pinned
 # archive and verifies its SHA-256.
 sha2 = { workspace = true }
-# The direct connection's handshake, AEAD records and UDP lane (core/collab/secure.rs): ring is already
-# in the lockfile through rustls; no primitive is written here.
-ring = "0.17"
+# The direct connection's transport (core/collab/tcp.rs adapts it to the session's wires).
+project_session = { workspace = true }
+pulsar_net = { path = "../../core/pulsar_net" }
 ureq = "2.12"
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }

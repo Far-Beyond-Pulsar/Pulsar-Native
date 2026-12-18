@@ -28,6 +28,9 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Screenshots of the settings pages (`components/multiuser.rs`). Test binaries only.
+gpui-ce = { workspace = true, features = ["test-support"] }
+image = { workspace = true }
 
 [lints]
 workspace = true

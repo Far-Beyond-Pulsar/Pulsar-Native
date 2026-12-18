@@ -31,12 +31,12 @@
 pub mod carets;
 mod control;
 pub mod core;
-pub mod relay;
+pub mod session;
 pub mod shared;
 mod tcp;
 pub mod watch;
 
-pub use control::{host, host_over_relay, join, join_over_relay, leave, status, Status};
+pub use control::{status, Status};
 pub use shared::NetStats;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -172,8 +172,6 @@ pub struct LevelCollab {
     scene: LiveScene,
     host: bool,
     last_selection: Vec<String>,
-    token: String,
-    endpoint: String,
     clock: Option<u64>,
     moves_owed: bool,
     notice_sent: Option<Instant>,
@@ -191,8 +189,6 @@ impl LevelCollab {
             scene,
             host,
             last_selection: Vec::new(),
-            token: String::new(),
-            endpoint: String::new(),
             clock: None,
             moves_owed: false,
             notice_sent: None,
@@ -545,20 +541,20 @@ impl LevelCollab {
         &self.scene
     }
 
-    /// Remember how this session is reached, for the panel to show.
-    pub fn set_info(&mut self, endpoint: String, token: String) {
-        self.endpoint = endpoint;
-        self.token = token;
+    /// Show this participant to the others as `name` (before [`Self::spawn`]).
+    pub fn set_name(&mut self, name: &str) {
+        match &mut self.core {
+            Some(core) => core.set_name(name.to_string()),
+            None => self.send(Cmd::Name(name.to_string())),
+        }
     }
 
-    /// The join token (the host's; empty for a guest).
-    pub fn token(&self) -> &str {
-        &self.token
-    }
-
-    /// `address:port` hosted or joined.
-    pub fn endpoint(&self) -> &str {
-        &self.endpoint
+    /// Show this participant to the others in `color` (before [`Self::spawn`]).
+    pub fn set_color(&mut self, color: u32) {
+        match &mut self.core {
+            Some(core) => core.set_color(color),
+            None => self.send(Cmd::Color(color)),
+        }
     }
 
     /// One line on where the session stands, for logs and tests.

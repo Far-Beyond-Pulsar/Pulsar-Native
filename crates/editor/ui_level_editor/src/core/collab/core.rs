@@ -248,6 +248,8 @@ pub struct NetCore {
     snap_dirty: bool,
     snap_at: u64,
     frame: Vec<u8>,
+    color: Option<u32>,
+    name: String,
     closed: bool,
     pub(super) last_busy: bool,
 }
@@ -286,6 +288,8 @@ impl NetCore {
             snap_dirty: true,
             snap_at: 0,
             frame: Vec::with_capacity(2048),
+            color: None,
+            name: String::new(),
             closed: false,
             last_busy: false,
         }
@@ -317,6 +321,20 @@ impl NetCore {
         client.add_doc(id.clone(), SceneAdapter::new(backend, tags()));
         let side = Side::Guest { client: Box::new(client), wire, hello_sent: false, was_connected: false };
         Self::build(shared, cmd_rx, side, id, scene, None, watch, poses)
+    }
+
+    /// The name this participant shows itself by.
+    pub(super) fn set_name(&mut self, name: String) {
+        self.name = name;
+        self.presence_dirty = true;
+        self.snap_dirty = true;
+    }
+
+    /// The colour this participant shows itself in.
+    pub(super) fn set_color(&mut self, color: u32) {
+        self.color = Some(color);
+        self.presence_dirty = true;
+        self.snap_dirty = true;
     }
 
     /// Time from a clock set by hand (tests), or the real one.
@@ -406,6 +424,8 @@ impl NetCore {
                     }
                     self.snap_dirty = true;
                 }
+                Cmd::Color(color) => self.set_color(color),
+                Cmd::Name(name) => self.set_name(name),
                 Cmd::Close => self.close(),
             }
         }
@@ -828,13 +848,14 @@ impl NetCore {
             return;
         }
         let presence = Presence {
-            color: color_of(self.participant.unwrap_or(0)),
+            color: self.color.unwrap_or_else(|| color_of(self.participant.unwrap_or(0))),
             pointer: self.my_view.map(|v| v.0),
             look: self.my_view.map(|v| v.1),
             focus: self.my_caret.as_ref().map(|(o, f, _)| collab::ids::FieldKey { obj: engine_collaboration::selection_key(o), field: field_id(f) }),
             caret: self.my_caret.as_ref().map(|(_, _, at)| (*at as u32, *at as u32)),
             selection: self.my_selection.iter().map(|i| engine_collaboration::selection_key(i)).collect(),
             active: true,
+            name: self.name.clone(),
             ..Default::default()
         };
         let id = self.id.clone();
@@ -1230,19 +1251,24 @@ impl NetCore {
         let presences = self.presences();
         let (host, connected, can_undo, can_redo) = match &self.side {
             Side::Host { host, undo, redo, .. } => {
-                people.push((0, "Host (you)".to_string(), true, color_of(0)));
+                people.push((0, "Host (you)".to_string(), true, self.color.unwrap_or_else(|| color_of(0))));
                 for (p, n, _, up) in host.participants() {
-                    people.push((p, n, up, color_of(p)));
+                    let color = presences.iter().find(|(who, _)| *who == p).map_or_else(|| color_of(p), |(_, pr)| pr.color);
+                    people.push((p, n, up, color));
                 }
                 (true, true, !undo.is_empty(), !redo.is_empty())
             }
             Side::Guest { client, .. } => {
                 let r = client.doc::<SceneDoc>(&self.id);
                 if let Some(me) = self.participant {
-                    people.push((me, "You".to_string(), client.is_connected(), color_of(me)));
+                    people.push((me, "You".to_string(), client.is_connected(), self.color.unwrap_or_else(|| color_of(me))));
                 }
                 for (p, pr) in &presences {
-                    let name = if *p == 0 { "Host".to_string() } else { format!("Editor {p}") };
+                    let name = match pr.name.as_str() {
+                        "" if *p == 0 => "Host".to_string(),
+                        "" => format!("Editor {p}"),
+                        name => name.to_string(),
+                    };
                     people.push((*p, name, true, pr.color));
                 }
                 (false, client.is_connected(), r.is_some_and(|r| r.can_undo()), r.is_some_and(|r| r.can_redo()))

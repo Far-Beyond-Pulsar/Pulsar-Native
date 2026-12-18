@@ -347,6 +347,7 @@ impl Render for PulsarApp {
             .track_focus(&self.state.focus_handle)
             .map(|el| Self::with_menu_actions(el, cx));
         Self::bind_app_actions(root, cx)
+            .child(self.state.read_only_banner.clone())
             .child(
                 self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx), cx),
             )

@@ -117,6 +117,7 @@ impl PulsarApp {
                 nav_sidebar: drawers.nav_sidebar,
                 nav_overlay: drawers.nav_overlay,
                 status_bar: drawers.status_bar,
+                read_only_banner: drawers.read_only_banner,
                 _multiuser_refresh_task: Some(multiuser_refresh_task),
                 layout_persist: false,
                 layout_slot: None,
@@ -146,6 +147,7 @@ impl PulsarApp {
             app.update_discord_presence(cx);
         }
 
+        super::session::spawn(window, cx);
         register_command_palette(&mut app, window, cx);
 
         // Global so pickers in utility windows and popped-out panels can

@@ -27,6 +27,9 @@ impl SessionCarets {
 
 impl CaretSource for SessionCarets {
     fn carets(&self, field: &str) -> Vec<(u32, usize)> {
+        if !project_session::prefs::display().cursors {
+            return Vec::new();
+        }
         profiling::profile_scope!("collab::carets::carets");
         let Some((session, object)) = self.session() else { return Vec::new() };
         let Some(session) = session.try_lock() else { return Vec::new() };
