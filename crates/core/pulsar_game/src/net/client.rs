@@ -67,14 +67,21 @@ impl Client {
                 }
                 Event::Message(HOST, bytes) => match decode::<ServerMessage>(&bytes) {
                     // Read at once: state datagrams need the session.
-                    Some(ServerMessage::Welcome { protocol, level, position_step }) => {
+                    Some(ServerMessage::Welcome {
+                        protocol,
+                        level,
+                        position_step,
+                    }) => {
                         if protocol != PROTOCOL || !(position_step > 0.0) {
                             tracing::error!(protocol, "The server runs another version");
                             self.close(now);
                             return;
                         }
                         tracing::info!("Joined the server");
-                        self.joined = Some(Joined { session: Session::new(session_config(position_step)), position_step });
+                        self.joined = Some(Joined {
+                            session: Session::new(session_config(position_step)),
+                            position_step,
+                        });
                         if let Some(level) = level {
                             self.inbox.push_back(ServerMessage::Level { level });
                         }
@@ -83,13 +90,19 @@ impl Client {
                     None => tracing::warn!("Unreadable message from the server"),
                 },
                 Event::State(_, bytes) => {
-                    let Some(joined) = &mut self.joined else { continue };
+                    let Some(joined) = &mut self.joined else {
+                        continue;
+                    };
                     let states = &mut self.states;
                     let result = joined.session.receive(
                         &bytes,
                         now,
                         |_, &key, _, tick, values| {
-                            let (Ok(net), Ok(lanes)) = (u32::try_from(key), Lanes::try_from(values)) else { return };
+                            let (Ok(net), Ok(lanes)) =
+                                (u32::try_from(key), Lanes::try_from(values))
+                            else {
+                                return;
+                            };
                             if states.len() < MAX_STATES || states.contains_key(&net) {
                                 states.insert(net, (tick, lanes));
                             }
@@ -128,28 +141,46 @@ impl Client {
         lanes: &Lanes,
     ) -> Option<Mirrored> {
         if let Some(entity) = world.entity_for(&stable_id) {
-            return Some(Mirrored { entity, created: false });
+            return Some(Mirrored {
+                entity,
+                created: false,
+            });
         }
         let entity = match (&game.scripts, class.is_empty()) {
             (Some(driver), false) => {
                 let entity = world.spawn();
                 let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-                driver.spawn_mirrored(world, entity, class, stable_id, [lanes[0], lanes[1], lanes[2]]);
+                driver.spawn_mirrored(
+                    world,
+                    entity,
+                    class,
+                    stable_id,
+                    [lanes[0], lanes[1], lanes[2]],
+                );
                 world.is_alive(entity).then_some(entity)?
             }
             _ => world
-                .spawn_object(SpawnObject::new(name).with_id(stable_id).with_transform(transform_of(lanes)))
+                .spawn_object(
+                    SpawnObject::new(name)
+                        .with_id(stable_id)
+                        .with_transform(transform_of(lanes)),
+                )
                 .map_err(|error| tracing::warn!("Could not mirror an object: {error}"))
                 .ok()?,
         };
-        Some(Mirrored { entity, created: true })
+        Some(Mirrored {
+            entity,
+            created: true,
+        })
     }
 
     /// Apply queued messages, in order, until one needs a level loaded.
     fn apply(&mut self, game: &mut TickLoop) {
         let store = game.scene_store.clone();
         while !game.level_load_pending() {
-            let Some(message) = self.inbox.pop_front() else { break };
+            let Some(message) = self.inbox.pop_front() else {
+                break;
+            };
             match message {
                 ServerMessage::Level { level } => {
                     // The load replaces the world's objects.
@@ -159,14 +190,27 @@ impl Client {
                         game.request_level(level);
                     }
                 }
-                ServerMessage::Spawn { net, tick, stable_id, name, class, lanes } => {
+                ServerMessage::Spawn {
+                    net,
+                    tick,
+                    stable_id,
+                    name,
+                    class,
+                    lanes,
+                } => {
                     if self.objects.contains_key(&net) {
                         continue;
                     }
                     let mut store = store.write();
-                    if let Some(object) = Self::spawn(game, &mut store.world, stable_id, name, &class, &lanes) {
+                    if let Some(object) =
+                        Self::spawn(game, &mut store.world, stable_id, name, &class, &lanes)
+                    {
                         self.objects.insert(net, object);
-                        if self.states.get(&net).is_none_or(|(newest, _)| *newest <= tick) {
+                        if self
+                            .states
+                            .get(&net)
+                            .is_none_or(|(newest, _)| *newest <= tick)
+                        {
                             self.states.insert(net, (tick, lanes));
                         }
                     }
@@ -189,7 +233,9 @@ impl Client {
                         Self::remove(game, &mut store.world, entity);
                     }
                 }
-                ServerMessage::Refused { reason } => tracing::error!("The server refused: {reason}"),
+                ServerMessage::Refused { reason } => {
+                    tracing::error!("The server refused: {reason}")
+                }
                 ServerMessage::Bye => tracing::info!("The server closed the session"),
                 ServerMessage::Welcome { .. } => {}
             }
@@ -201,8 +247,13 @@ impl Client {
         let Some(joined) = &self.joined else { return };
         let schema = session_config(joined.position_step).groups.remove(0).schema;
         for (net, object) in &self.objects {
-            let Some((_, lanes)) = self.states.get(net) else { continue };
-            let Some(local) = world.get::<Transform>(object.entity).map(|t| pulsar_scenedb::SharedCell::load(t)) else {
+            let Some((_, lanes)) = self.states.get(net) else {
+                continue;
+            };
+            let Some(local) = world
+                .get::<Transform>(object.entity)
+                .map(|t| pulsar_scenedb::SharedCell::load(t))
+            else {
                 continue;
             };
             let local = lanes_of(&local);
@@ -220,7 +271,9 @@ impl Client {
         }
         self.next_view_us = now + VIEW_US;
         let store = game.scene_store.read();
-        let Some(camera) = crate::camera_selection::select_world_camera(&store, game.view_targets().local()) else {
+        let Some(camera) =
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local())
+        else {
             return;
         };
         let position = camera.position.to_array().map(|v| v as f32);
@@ -229,7 +282,8 @@ impl Client {
             .is_none_or(|old| (0..3).any(|i| (old[i] - position[i]).abs() > 1.0));
         if moved {
             self.view = Some(position);
-            self.connection.send(&encode(&ClientMessage::View { position }));
+            self.connection
+                .send(&encode(&ClientMessage::View { position }));
         }
     }
 

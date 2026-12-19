@@ -51,7 +51,12 @@ impl Reliable {
         for index in 0..count {
             let data = message[index * CHUNK..message.len().min((index + 1) * CHUNK)].to_vec();
             self.queued += data.len();
-            self.unacked.push_back(Chunk { seq: self.next_seq, last: index + 1 == count, data, sent_at: None });
+            self.unacked.push_back(Chunk {
+                seq: self.next_seq,
+                last: index + 1 == count,
+                data,
+                sent_at: None,
+            });
             self.next_seq = self.next_seq.wrapping_add(1);
         }
         true
@@ -88,9 +93,13 @@ impl Reliable {
     /// Feed a received segment; whole messages are appended to `messages` in
     /// the order they were sent. Anything malformed ends the reading.
     pub fn read(&mut self, segment: &[u8], messages: &mut Vec<Vec<u8>>) {
-        let Some(ack) = segment.get(..HEAD) else { return };
+        let Some(ack) = segment.get(..HEAD) else {
+            return;
+        };
         let ack = u32::from_be_bytes([ack[0], ack[1], ack[2], ack[3]]);
-        while self.unacked.front().is_some_and(|c| c.sent_at.is_some() && ack.wrapping_sub(c.seq).wrapping_sub(1) < WINDOW) {
+        while self.unacked.front().is_some_and(|c| {
+            c.sent_at.is_some() && ack.wrapping_sub(c.seq).wrapping_sub(1) < WINDOW
+        }) {
             if let Some(chunk) = self.unacked.pop_front() {
                 self.queued -= chunk.data.len();
             }
@@ -100,7 +109,9 @@ impl Reliable {
             let seq = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
             let last = rest[4] != 0;
             let len = u16::from_be_bytes([rest[5], rest[6]]) as usize;
-            let Some(data) = rest.get(CHUNK_HEAD..CHUNK_HEAD + len) else { return };
+            let Some(data) = rest.get(CHUNK_HEAD..CHUNK_HEAD + len) else {
+                return;
+            };
             rest = &rest[CHUNK_HEAD + len..];
             // An old chunk again means our acknowledgement was lost.
             self.ack_owed = true;
@@ -130,7 +141,9 @@ mod tests {
     #[test]
     fn every_message_arrives_once_in_order_over_a_bad_link() {
         let (mut a, mut b) = (Reliable::default(), Reliable::default());
-        let sent: Vec<Vec<u8>> = (0..300usize).map(|i| vec![i as u8; (i * 37) % 2500]).collect();
+        let sent: Vec<Vec<u8>> = (0..300usize)
+            .map(|i| vec![i as u8; (i * 37) % 2500])
+            .collect();
         for message in &sent {
             assert!(a.send(message));
         }

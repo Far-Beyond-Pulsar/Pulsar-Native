@@ -73,8 +73,17 @@ impl Link {
     }
 
     /// Open one datagram; its messages and state go to the two sinks.
-    fn open(&mut self, datagram: &[u8], from: SocketAddr, now_us: u64, messages: &mut Vec<Vec<u8>>, state: &mut Vec<Vec<u8>>) {
-        let Ok(opened) = self.lane.open(datagram, from, Instant::now()) else { return };
+    fn open(
+        &mut self,
+        datagram: &[u8],
+        from: SocketAddr,
+        now_us: u64,
+        messages: &mut Vec<Vec<u8>>,
+        state: &mut Vec<Vec<u8>>,
+    ) {
+        let Ok(opened) = self.lane.open(datagram, from, Instant::now()) else {
+            return;
+        };
         self.addr = from;
         self.heard_us = now_us;
         let Opened::Data(data) = opened else { return };
@@ -174,7 +183,9 @@ impl Host {
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
     /// stopped acknowledging.
     pub fn send(&mut self, peer: u32, message: &[u8]) -> bool {
-        self.peers.get_mut(&peer).is_some_and(|p| p.link.reliable.send(message))
+        self.peers
+            .get_mut(&peer)
+            .is_some_and(|p| p.link.reliable.send(message))
     }
 
     /// Send a state datagram (at most [`MAX_STATE`] bytes) now.
@@ -200,7 +211,14 @@ impl Host {
 
     /// Read what arrived.
     pub fn poll(&mut self, now_us: u64, events: &mut Vec<Event>) {
-        let Host { io, roster, pending, peers, next_peer, timeout_us } = self;
+        let Host {
+            io,
+            roster,
+            pending,
+            peers,
+            next_peer,
+            timeout_us,
+        } = self;
         pending.retain(|_, p| now_us < p.since_us + PENDING_US);
         drain(io.as_mut(), |io, datagram, from| {
             if let Some((step, message)) = handshake_step(datagram) {
@@ -208,21 +226,40 @@ impl Host {
                     if let Some(known) = pending.get(&from).filter(|p| p.hello == message) {
                         let _ = io.send_to(&handshake_datagram(2, &known.challenge), from);
                     } else if pending.len() < MAX_PENDING {
-                        if let Ok((state, challenge)) = ServerHandshake::on_client_hello(message, roster) {
+                        if let Ok((state, challenge)) =
+                            ServerHandshake::on_client_hello(message, roster)
+                        {
                             let _ = io.send_to(&handshake_datagram(2, &challenge), from);
-                            pending.insert(from, Pending { hello: message.to_vec(), challenge, state, since_us: now_us });
+                            pending.insert(
+                                from,
+                                Pending {
+                                    hello: message.to_vec(),
+                                    challenge,
+                                    state,
+                                    since_us: now_us,
+                                },
+                            );
                         }
                     }
                 } else if step == 3 {
                     if let Some(p) = pending.remove(&from) {
-                        let Ok((proof, established)) = p.state.on_client_proof(message, roster) else { return };
+                        let Ok((proof, established)) = p.state.on_client_proof(message, roster)
+                        else {
+                            return;
+                        };
                         if peers.len() >= MAX_PEERS {
                             return;
                         }
                         let _ = io.send_to(&handshake_datagram(4, &proof), from);
                         let id = *next_peer;
                         *next_peer += 1;
-                        peers.insert(id, Peer { link: Link::new(&established, from, now_us), proof });
+                        peers.insert(
+                            id,
+                            Peer {
+                                link: Link::new(&established, from, now_us),
+                                proof,
+                            },
+                        );
                         events.push(Event::Connected(id));
                     } else if let Some(p) = peers.values().find(|p| p.link.addr == from) {
                         let _ = io.send_to(&handshake_datagram(4, &p.proof), from);
@@ -230,10 +267,15 @@ impl Host {
                 }
                 return;
             }
-            let Some(sid) = UdpLane::sid_of(datagram) else { return };
-            let Some((&id, peer)) = peers.iter_mut().find(|(_, p)| p.link.lane.sid() == sid) else { return };
+            let Some(sid) = UdpLane::sid_of(datagram) else {
+                return;
+            };
+            let Some((&id, peer)) = peers.iter_mut().find(|(_, p)| p.link.lane.sid() == sid) else {
+                return;
+            };
             let (mut messages, mut state) = (Vec::new(), Vec::new());
-            peer.link.open(datagram, from, now_us, &mut messages, &mut state);
+            peer.link
+                .open(datagram, from, now_us, &mut messages, &mut state);
             events.extend(messages.into_iter().map(|m| Event::Message(id, m)));
             events.extend(state.into_iter().map(|s| Event::State(id, s)));
         });
@@ -271,7 +313,12 @@ pub struct Client {
 
 impl Client {
     /// Connect through `io` to `server` with `password`.
-    pub fn new(io: Box<dyn Datagrams>, server: SocketAddr, password: Option<&str>, timeout_us: u64) -> Result<Self, String> {
+    pub fn new(
+        io: Box<dyn Datagrams>,
+        server: SocketAddr,
+        password: Option<&str>,
+        timeout_us: u64,
+    ) -> Result<Self, String> {
         let secret = Secret::parse(password.unwrap_or(OPEN_SECRET));
         let (handshake, hello) = ClientHandshake::start(secret).map_err(|e| e.to_string())?;
         Ok(Self {
@@ -314,7 +361,9 @@ impl Client {
             ClientState::Closed => return,
         };
         if self.sent_us.is_none_or(|at| now_us >= at + RETRY_US) {
-            let _ = self.io.send_to(&handshake_datagram(step, message), self.server);
+            let _ = self
+                .io
+                .send_to(&handshake_datagram(step, message), self.server);
             self.sent_us = Some(now_us);
         }
     }
@@ -322,32 +371,43 @@ impl Client {
     /// Read what arrived; events name the server [`HOST`].
     pub fn poll(&mut self, now_us: u64, events: &mut Vec<Event>) {
         let started = *self.started_us.get_or_insert(now_us);
-        let Client { io, server, state, sent_us, timeout_us, .. } = self;
+        let Client {
+            io,
+            server,
+            state,
+            sent_us,
+            timeout_us,
+            ..
+        } = self;
         drain(io.as_mut(), |io, datagram, from| {
             if from != *server {
                 return;
             }
             if let Some((step, message)) = handshake_step(datagram) {
                 *state = match (std::mem::replace(state, ClientState::Closed), step) {
-                    (ClientState::Hello(mut handshake, hello), 2) => match handshake.on_server_hello(message) {
-                        Ok(proof) => {
-                            let _ = io.send_to(&handshake_datagram(3, &proof), *server);
-                            *sent_us = Some(now_us);
-                            ClientState::Proof(handshake, proof)
+                    (ClientState::Hello(mut handshake, hello), 2) => {
+                        match handshake.on_server_hello(message) {
+                            Ok(proof) => {
+                                let _ = io.send_to(&handshake_datagram(3, &proof), *server);
+                                *sent_us = Some(now_us);
+                                ClientState::Proof(handshake, proof)
+                            }
+                            // A wrong password, or a forged answer: keep asking.
+                            Err(_) => ClientState::Hello(handshake, hello),
                         }
-                        // A wrong password, or a forged answer: keep asking.
-                        Err(_) => ClientState::Hello(handshake, hello),
-                    },
-                    (ClientState::Proof(handshake, _), 4) => match handshake.on_server_proof(message) {
-                        Ok(established) => {
-                            events.push(Event::Connected(HOST));
-                            ClientState::Up(Box::new(Link::new(&established, from, now_us)))
+                    }
+                    (ClientState::Proof(handshake, _), 4) => {
+                        match handshake.on_server_proof(message) {
+                            Ok(established) => {
+                                events.push(Event::Connected(HOST));
+                                ClientState::Up(Box::new(Link::new(&established, from, now_us)))
+                            }
+                            Err(_) => {
+                                events.push(Event::Disconnected(HOST));
+                                ClientState::Closed
+                            }
                         }
-                        Err(_) => {
-                            events.push(Event::Disconnected(HOST));
-                            ClientState::Closed
-                        }
-                    },
+                    }
                     (other, _) => other,
                 };
                 return;
@@ -376,10 +436,15 @@ mod tests {
     use super::*;
     use crate::udp::tests::{addr, shim_pair, B};
 
-    fn run(password: Option<&str>, client_password: Option<&str>, loss: u64) -> (Vec<Event>, Vec<Event>) {
+    fn run(
+        password: Option<&str>,
+        client_password: Option<&str>,
+        loss: u64,
+    ) -> (Vec<Event>, Vec<Event>) {
         let (client_io, host_io, _) = shim_pair(loss, 5, 5);
         let mut host = Host::new(Box::new(host_io), password, 10_000_000);
-        let mut client = Client::new(Box::new(client_io), addr(B), client_password, 10_000_000).unwrap();
+        let mut client =
+            Client::new(Box::new(client_io), addr(B), client_password, 10_000_000).unwrap();
         let (mut at_host, mut at_client) = (Vec::new(), Vec::new());
         let mut queued = false;
         for step in 0..1000u64 {

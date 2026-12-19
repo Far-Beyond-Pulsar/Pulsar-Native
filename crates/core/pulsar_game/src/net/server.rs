@@ -88,7 +88,12 @@ impl Server {
 
     fn join(&mut self, id: u32, now: u64) {
         if self.players.len() >= self.settings.max_players {
-            self.host.send(id, &encode(&ServerMessage::Refused { reason: "The server is full".to_owned() }));
+            self.host.send(
+                id,
+                &encode(&ServerMessage::Refused {
+                    reason: "The server is full".to_owned(),
+                }),
+            );
             self.host.disconnect(id, now);
             return;
         }
@@ -107,7 +112,13 @@ impl Server {
         for (&net, object) in &self.objects {
             session.set(0, &u64::from(net), &object.lanes);
         }
-        self.players.insert(id, Player { session, view: [0.0; 3] });
+        self.players.insert(
+            id,
+            Player {
+                session,
+                view: [0.0; 3],
+            },
+        );
         tracing::info!(player = id, "Player joined");
         let welcome = ServerMessage::Welcome {
             protocol: PROTOCOL,
@@ -116,7 +127,13 @@ impl Server {
         };
         self.tell(id, &welcome);
         for stable_id in self.destroyed.clone() {
-            self.tell(id, &ServerMessage::Despawn { net: None, stable_id });
+            self.tell(
+                id,
+                &ServerMessage::Despawn {
+                    net: None,
+                    stable_id,
+                },
+            );
         }
         self.next_interest_us = 0;
     }
@@ -150,7 +167,11 @@ impl Server {
                 // A client's state datagrams only acknowledge ours.
                 Event::State(id, bytes) => {
                     if let Some(player) = self.players.get_mut(&id) {
-                        if let Err(error) = player.session.receive(&bytes, now, |_, _, _, _, _| {}, |_, _, _| {}) {
+                        if let Err(error) =
+                            player
+                                .session
+                                .receive(&bytes, now, |_, _, _, _, _| {}, |_, _, _| {})
+                        {
                             tracing::debug!(player = id, ?error, "Bad state datagram");
                         }
                     }
@@ -176,17 +197,25 @@ impl Server {
     fn capture(&mut self, world: &World) {
         let step = self.settings.position_step;
         let schema = session_config(step).groups.remove(0).schema;
-        let marked: Vec<Entity> = world.query::<&Replicated>().map(|(entity, _)| entity).collect();
+        let marked: Vec<Entity> = world
+            .query::<&Replicated>()
+            .map(|(entity, _)| entity)
+            .collect();
         let mut seen = HashSet::with_capacity(marked.len());
         for entity in marked {
-            let Some(value) = world.get::<Transform>(entity).map(|t| pulsar_scenedb::SharedCell::load(t)) else {
+            let Some(value) = world
+                .get::<Transform>(entity)
+                .map(|t| pulsar_scenedb::SharedCell::load(t))
+            else {
                 continue;
             };
             let lanes = lanes_of(&value);
             let net = match self.ids.get(&entity) {
                 Some(&net) => net,
                 None => {
-                    let Some(stable_id) = world.stable_id_of(entity) else { continue };
+                    let Some(stable_id) = world.stable_id_of(entity) else {
+                        continue;
+                    };
                     let net = self.next_id;
                     self.next_id += 1;
                     self.ids.insert(entity, net);
@@ -195,7 +224,9 @@ impl Server {
                         Object {
                             entity,
                             stable_id: stable_id.to_owned(),
-                            name: world.get::<pulsar_scene_model::Name>(entity).map_or_else(String::new, |n| n.0.clone()),
+                            name: world
+                                .get::<pulsar_scene_model::Name>(entity)
+                                .map_or_else(String::new, |n| n.0.clone()),
                             class: pulsar_class::world::class_instance_of(world, entity)
                                 .map_or_else(String::new, |c| c.class_name),
                             // Never equal, so the first pass sends it.
@@ -206,9 +237,12 @@ impl Server {
                 }
             };
             seen.insert(net);
-            let Some(object) = self.objects.get_mut(&net) else { continue };
+            let Some(object) = self.objects.get_mut(&net) else {
+                continue;
+            };
             let changed = (0..9).any(|i| {
-                object.lanes[i].is_nan() || schema.quantise(i, lanes[i]) != schema.quantise(i, object.lanes[i])
+                object.lanes[i].is_nan()
+                    || schema.quantise(i, lanes[i]) != schema.quantise(i, object.lanes[i])
             });
             if changed {
                 object.lanes = lanes;
@@ -219,9 +253,16 @@ impl Server {
                 }
             }
         }
-        let gone: Vec<u32> = self.objects.keys().copied().filter(|net| !seen.contains(net)).collect();
+        let gone: Vec<u32> = self
+            .objects
+            .keys()
+            .copied()
+            .filter(|net| !seen.contains(net))
+            .collect();
         for net in gone {
-            let Some(object) = self.objects.remove(&net) else { continue };
+            let Some(object) = self.objects.remove(&net) else {
+                continue;
+            };
             self.ids.remove(&object.entity);
             let key = u64::from(net);
             self.map.remove(&key);
@@ -235,7 +276,10 @@ impl Server {
                     self.destroyed.pop_front();
                 }
                 self.destroyed.push_back(object.stable_id.clone());
-                self.tell_all(&ServerMessage::Despawn { net: Some(net), stable_id: object.stable_id });
+                self.tell_all(&ServerMessage::Despawn {
+                    net: Some(net),
+                    stable_id: object.stable_id,
+                });
             }
         }
     }
@@ -246,8 +290,12 @@ impl Server {
         for (&id, player) in &mut self.players {
             player.session.set_viewer_pos(player.view);
             for change in player.session.update_interest(&self.map) {
-                let Ok(net) = u32::try_from(change.key) else { continue };
-                let Some(object) = self.objects.get(&net) else { continue };
+                let Ok(net) = u32::try_from(change.key) else {
+                    continue;
+                };
+                let Some(object) = self.objects.get(&net) else {
+                    continue;
+                };
                 let message = if change.entered {
                     ServerMessage::Spawn {
                         net,
@@ -275,7 +323,9 @@ impl Server {
             if level != self.level {
                 self.forget_objects();
                 if let Some(level) = &level {
-                    self.tell_all(&ServerMessage::Level { level: level.clone() });
+                    self.tell_all(&ServerMessage::Level {
+                        level: level.clone(),
+                    });
                 }
                 self.level = level;
             }

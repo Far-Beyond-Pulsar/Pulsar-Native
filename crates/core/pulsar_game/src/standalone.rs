@@ -85,7 +85,9 @@ impl LaunchOptions {
     {
         let mut options = Self::default();
         let mut args = args.into_iter().map(Into::into).peekable();
-        let mut password = std::env::var("PULSAR_NET_PASSWORD").ok().filter(|p| !p.is_empty());
+        let mut password = std::env::var("PULSAR_NET_PASSWORD")
+            .ok()
+            .filter(|p| !p.is_empty());
         while let Some(arg) = args.next() {
             let (flag, inline) = match arg.split_once('=') {
                 Some((flag, value)) if flag.starts_with("--") => {
@@ -110,18 +112,26 @@ impl LaunchOptions {
                 }
                 "--content" => options.content = Some(PathBuf::from(value("--content")?)),
                 "--listen" => {
-                    let raw = inline.clone().or_else(|| args.next_if(|next| !next.starts_with("--")));
+                    let raw = inline
+                        .clone()
+                        .or_else(|| args.next_if(|next| !next.starts_with("--")));
                     let port = raw
                         .map(|raw| {
                             raw.parse()
                                 .map_err(|_| format!("--listen: `{raw}` is not a port\n{USAGE}"))
                         })
                         .transpose()?;
-                    options.net = Some(NetLaunch::Listen { port, password: None });
+                    options.net = Some(NetLaunch::Listen {
+                        port,
+                        password: None,
+                    });
                 }
                 "--connect" => {
                     let server = value("--connect")?;
-                    options.net = Some(NetLaunch::Connect { server, password: None });
+                    options.net = Some(NetLaunch::Connect {
+                        server,
+                        password: None,
+                    });
                 }
                 "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
@@ -130,7 +140,9 @@ impl LaunchOptions {
             }
         }
         match &mut options.net {
-            Some(NetLaunch::Listen { password: p, .. } | NetLaunch::Connect { password: p, .. }) => {
+            Some(
+                NetLaunch::Listen { password: p, .. } | NetLaunch::Connect { password: p, .. },
+            ) => {
                 *p = password;
             }
             None => {}

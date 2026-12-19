@@ -7,24 +7,120 @@ pub const NS: &str = "project";
 pub const OWNER: &str = "multiplayer";
 
 /// One whole-number setting: key, label, description, page, default, range.
-type Entry = (&'static str, &'static str, &'static str, &'static str, i64, i64, i64);
+type Entry = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    i64,
+    i64,
+    i64,
+);
 
-pub const PORT: Entry = ("port", "Port", "The UDP port a server listens on", "Multiplayer / Connection", 7777, 1, 65535);
-pub const TIMEOUT_S: Entry = ("timeout_s", "Timeout (s)", "A connection quiet for this long is dropped", "Multiplayer / Connection", 10, 1, 600);
-pub const MAX_PLAYERS: Entry = ("max_players", "Max Players", "Most players connected to a server", "Multiplayer / Session", 16, 1, 256);
-pub const SEND_RATE_HZ: Entry = ("send_rate_hz", "Send Rate (Hz)", "How often the server sends what changed", "Multiplayer / Rates", 30, 1, 240);
-pub const BUDGET_KB: Entry = ("player_budget_kb", "Budget per Player (kB/s)", "Most state sent to one player", "Multiplayer / Bandwidth", 64, 1, 100_000);
-pub const BURST_KB: Entry = ("player_burst_kb", "Burst per Player (kB)", "How far a player's budget may be saved up", "Multiplayer / Bandwidth", 16, 1, 10_000);
-pub const RADIUS_M: Entry = ("relevance_radius_m", "Relevance Radius (m)", "A player is told about objects this close to their camera", "Multiplayer / Interest", 150, 1, 1_000_000);
-pub const MARGIN_M: Entry = ("relevance_margin_m", "Exit Margin (m)", "How much further an object must go before it is dropped again", "Multiplayer / Interest", 20, 0, 1_000_000);
-pub const MAX_ENTITIES: Entry = ("max_entities_per_player", "Most Objects per Player", "The nearest win; 0 is no limit", "Multiplayer / Interest", 0, 0, 1_000_000);
-pub const POSITION_STEP_MM: Entry = ("position_step_mm", "Position Step (mm)", "Positions are sent rounded to this", "Multiplayer / Quantisation", 2, 1, 1000);
+pub const PORT: Entry = (
+    "port",
+    "Port",
+    "The UDP port a server listens on",
+    "Multiplayer / Connection",
+    7777,
+    1,
+    65535,
+);
+pub const TIMEOUT_S: Entry = (
+    "timeout_s",
+    "Timeout (s)",
+    "A connection quiet for this long is dropped",
+    "Multiplayer / Connection",
+    10,
+    1,
+    600,
+);
+pub const MAX_PLAYERS: Entry = (
+    "max_players",
+    "Max Players",
+    "Most players connected to a server",
+    "Multiplayer / Session",
+    16,
+    1,
+    256,
+);
+pub const SEND_RATE_HZ: Entry = (
+    "send_rate_hz",
+    "Send Rate (Hz)",
+    "How often the server sends what changed",
+    "Multiplayer / Rates",
+    30,
+    1,
+    240,
+);
+pub const BUDGET_KB: Entry = (
+    "player_budget_kb",
+    "Budget per Player (kB/s)",
+    "Most state sent to one player",
+    "Multiplayer / Bandwidth",
+    64,
+    1,
+    100_000,
+);
+pub const BURST_KB: Entry = (
+    "player_burst_kb",
+    "Burst per Player (kB)",
+    "How far a player's budget may be saved up",
+    "Multiplayer / Bandwidth",
+    16,
+    1,
+    10_000,
+);
+pub const RADIUS_M: Entry = (
+    "relevance_radius_m",
+    "Relevance Radius (m)",
+    "A player is told about objects this close to their camera",
+    "Multiplayer / Interest",
+    150,
+    1,
+    1_000_000,
+);
+pub const MARGIN_M: Entry = (
+    "relevance_margin_m",
+    "Exit Margin (m)",
+    "How much further an object must go before it is dropped again",
+    "Multiplayer / Interest",
+    20,
+    0,
+    1_000_000,
+);
+pub const MAX_ENTITIES: Entry = (
+    "max_entities_per_player",
+    "Most Objects per Player",
+    "The nearest win; 0 is no limit",
+    "Multiplayer / Interest",
+    0,
+    0,
+    1_000_000,
+);
+pub const POSITION_STEP_MM: Entry = (
+    "position_step_mm",
+    "Position Step (mm)",
+    "Positions are sent rounded to this",
+    "Multiplayer / Quantisation",
+    2,
+    1,
+    1000,
+);
 
 pub fn register(cfg: &'static ConfigManager) {
     let mut schema = NamespaceSchema::new("Multiplayer", "How a networked game runs");
     for (key, label, description, page, default, min, max) in [
-        PORT, TIMEOUT_S, MAX_PLAYERS, SEND_RATE_HZ, BUDGET_KB, BURST_KB, RADIUS_M, MARGIN_M,
-        MAX_ENTITIES, POSITION_STEP_MM,
+        PORT,
+        TIMEOUT_S,
+        MAX_PLAYERS,
+        SEND_RATE_HZ,
+        BUDGET_KB,
+        BURST_KB,
+        RADIUS_M,
+        MARGIN_M,
+        MAX_ENTITIES,
+        POSITION_STEP_MM,
     ] {
         schema = schema.setting(
             key,

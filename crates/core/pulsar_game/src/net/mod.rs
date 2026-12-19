@@ -46,9 +46,15 @@ impl NetRole {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NetLaunch {
     /// Host on this port (`None`: the project's).
-    Listen { port: Option<u16>, password: Option<String> },
+    Listen {
+        port: Option<u16>,
+        password: Option<String>,
+    },
     /// Join the server at `host:port`.
-    Connect { server: String, password: Option<String> },
+    Connect {
+        server: String,
+        password: Option<String>,
+    },
 }
 
 /// Where the session stands.
@@ -158,9 +164,14 @@ fn resolve(address: &str) -> Result<SocketAddr, String> {
 
 impl TickLoop {
     /// Become a listen server on `address`. Returns the address bound.
-    pub fn host(&mut self, address: SocketAddr, password: Option<&str>) -> Result<SocketAddr, String> {
+    pub fn host(
+        &mut self,
+        address: SocketAddr,
+        password: Option<&str>,
+    ) -> Result<SocketAddr, String> {
         let settings = NetSettings::load();
-        let socket = pulsar_net::game::bind(address).map_err(|e| format!("Cannot listen on {address}: {e}"))?;
+        let socket = pulsar_net::game::bind(address)
+            .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
         let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us);
         self.net = Some(Box::new(NetSession {
@@ -177,11 +188,20 @@ impl TickLoop {
     pub fn connect(&mut self, address: &str, password: Option<&str>) -> Result<(), String> {
         let server = resolve(address)?;
         let settings = NetSettings::load();
-        let local: SocketAddr = if server.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0u16; 8], 0).into() };
-        let socket = pulsar_net::game::bind(local).map_err(|e| format!("Cannot open a socket: {e}"))?;
-        let connection = pulsar_net::game::Client::new(Box::new(socket), server, password, settings.timeout_us)?;
+        let local: SocketAddr = if server.is_ipv4() {
+            ([0, 0, 0, 0], 0).into()
+        } else {
+            ([0u16; 8], 0).into()
+        };
+        let socket =
+            pulsar_net::game::bind(local).map_err(|e| format!("Cannot open a socket: {e}"))?;
+        let connection =
+            pulsar_net::game::Client::new(Box::new(socket), server, password, settings.timeout_us)?;
         if let Some(driver) = &self.scripts {
-            driver.lock().unwrap_or_else(|p| p.into_inner()).set_authority(false);
+            driver
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set_authority(false);
         }
         self.net = Some(Box::new(NetSession {
             side: Side::Client(client::Client::new(connection)),
@@ -203,9 +223,12 @@ impl TickLoop {
             None => return,
             Some(NetLaunch::Listen { port, password }) => {
                 let port = port.unwrap_or_else(|| NetSettings::load().port);
-                self.host(([0, 0, 0, 0], port).into(), password.as_deref()).map(drop)
+                self.host(([0, 0, 0, 0], port).into(), password.as_deref())
+                    .map(drop)
             }
-            Some(NetLaunch::Connect { server, password }) => self.connect(&server, password.as_deref()),
+            Some(NetLaunch::Connect { server, password }) => {
+                self.connect(&server, password.as_deref())
+            }
         };
         if let Err(error) = result {
             tracing::error!("{error}");
@@ -228,7 +251,11 @@ impl TickLoop {
             Some(Side::Server(server)) => server.counts(),
             Some(Side::Client(client)) => client.counts(),
         };
-        NetStatus { role: self.net_role(), peers, objects }
+        NetStatus {
+            role: self.net_role(),
+            peers,
+            objects,
+        }
     }
 
     /// Replicate `entity` (server): clients it is relevant to get it, its
@@ -243,7 +270,9 @@ impl TickLoop {
     /// The tick's network step. While a level is loading (`loading`) the
     /// connections are only kept alive.
     pub(crate) fn run_net(&mut self, loading: bool) {
-        let Some(mut net) = self.net.take() else { return };
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
         profiling::profile_scope!("TickLoop::net");
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
@@ -255,7 +284,9 @@ impl TickLoop {
 
     /// Tell the other side this one is leaving.
     pub(crate) fn end_net(&mut self) {
-        let Some(mut net) = self.net.take() else { return };
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
             Side::Server(server) => server.close(now),

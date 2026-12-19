@@ -46,7 +46,9 @@ pub(super) enum ServerMessage {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum ClientMessage {
     /// Where the player looks from: what interest is measured against.
-    View { position: [f32; 3] },
+    View {
+        position: [f32; 3],
+    },
     Bye,
 }
 

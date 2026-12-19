@@ -208,7 +208,15 @@ impl ScriptDriver {
         position: [f64; 3],
     ) {
         let mut report = DriverReport::default();
-        self.spawn_instance(world, entity, class, Some(stable_id), None, position, &mut report);
+        self.spawn_instance(
+            world,
+            entity,
+            class,
+            Some(stable_id),
+            None,
+            position,
+            &mut report,
+        );
     }
 
     /// The server destroyed `entity`: end its scripts and remove it.
