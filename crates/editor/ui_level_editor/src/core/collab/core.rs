@@ -24,7 +24,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use collab::host::Out;
-use collab::{Client, ClientEvent, DocEvent, DocumentAdapter, DocumentId, Host, HostConfig, Limits, LocalError, Presence, Role};
+use collab::{
+    Client, ClientEvent, DocEvent, DocumentAdapter, DocumentId, Host, HostConfig, Limits,
+    LocalError, Presence, Role,
+};
 use engine_backend::scene::SceneWorldExt as _;
 use engine_collaboration::{ApplyScope, Edit, SceneAdapter, SceneBackend, SceneOp, SceneUndo};
 use parking_lot::Mutex;
@@ -99,6 +102,8 @@ pub struct PoseState {
     pub shown: HashMap<String, TransformValue>,
     /// A remote op that was more than a move was applied since the last look.
     pub structural_applied: bool,
+    /// Any remote op was applied since the host last looked.
+    pub remote_applied: bool,
 }
 
 /// The live world as the adapter's backend, with the watcher kept honest: a
@@ -112,7 +117,11 @@ pub struct WatchedScene {
 
 impl WatchedScene {
     fn new(inner: LiveScene, watch: Arc<Mutex<Watch>>, poses: Arc<Mutex<PoseState>>) -> Self {
-        WatchedScene { inner, watch, poses }
+        WatchedScene {
+            inner,
+            watch,
+            poses,
+        }
     }
 
     fn drop_pose(&self, id: &str) {
@@ -163,7 +172,12 @@ impl SceneBackend for WatchedScene {
                     r
                 })
             })
-            .inspect_err(|reason| tracing::warn!(object = id, "a collaborative edit could not be written: {reason}"))
+            .inspect_err(|reason| {
+                tracing::warn!(
+                    object = id,
+                    "a collaborative edit could not be written: {reason}"
+                )
+            })
     }
     fn remove(&mut self, id: &str) -> bool {
         self.drop_pose(id);
@@ -217,16 +231,29 @@ impl SceneBackend for WatchedScene {
     }
     fn applying(&mut self, scope: Option<ApplyScope>) {
         if let Some(s) = scope {
-            if s.remote && !s.transform_only {
-                self.poses.lock().structural_applied = true;
+            if s.remote {
+                let mut p = self.poses.lock();
+                p.remote_applied = true;
+                p.structural_applied |= !s.transform_only;
             }
         }
     }
 }
 
 pub(super) enum Side {
-    Host { host: Box<Host>, wire: Box<dyn HostWire>, conns: Vec<collab::host::ConnId>, undo: Vec<SceneOp>, redo: Vec<SceneOp> },
-    Guest { client: Box<Client>, wire: Box<dyn ClientWire>, hello_sent: bool, was_connected: bool },
+    Host {
+        host: Box<Host>,
+        wire: Box<dyn HostWire>,
+        conns: Vec<collab::host::ConnId>,
+        undo: Vec<SceneOp>,
+        redo: Vec<SceneOp>,
+    },
+    Guest {
+        client: Box<Client>,
+        wire: Box<dyn ClientWire>,
+        hello_sent: bool,
+        was_connected: bool,
+    },
 }
 
 struct Streaming {
@@ -275,7 +302,16 @@ pub struct NetCore {
 }
 
 impl NetCore {
-    fn build(shared: Arc<Shared>, cmd_rx: Receiver<Cmd>, side: Side, id: DocumentId, scene: LiveScene, participant: Option<u32>, watch: Arc<Mutex<Watch>>, poses: Arc<Mutex<PoseState>>) -> Self {
+    fn build(
+        shared: Arc<Shared>,
+        cmd_rx: Receiver<Cmd>,
+        side: Side,
+        id: DocumentId,
+        scene: LiveScene,
+        participant: Option<u32>,
+        watch: Arc<Mutex<Watch>>,
+        poses: Arc<Mutex<PoseState>>,
+    ) -> Self {
         NetCore {
             shared,
             cmd_rx,
@@ -318,29 +354,68 @@ impl NetCore {
 
     fn parts(scene: &LiveScene) -> (Arc<Mutex<Watch>>, Arc<Mutex<PoseState>>, WatchedScene) {
         let watch = Arc::new(Mutex::new(Watch::default()));
-        let poses = Arc::new(Mutex::new(PoseState { interp: Interp::new(Schema::transform(), InterpConfig::default()), shown: HashMap::new(), structural_applied: false }));
+        let poses = Arc::new(Mutex::new(PoseState {
+            interp: Interp::new(Schema::transform(), InterpConfig::default()),
+            shown: HashMap::new(),
+            structural_applied: false,
+            remote_applied: false,
+        }));
         let backend = WatchedScene::new(scene.clone(), Arc::clone(&watch), Arc::clone(&poses));
         (watch, poses, backend)
     }
 
-    pub(super) fn host(shared: Arc<Shared>, cmd_rx: Receiver<Cmd>, scene: LiveScene, level: &str, token: &str, wire: Box<dyn HostWire>) -> Self {
+    pub(super) fn host(
+        shared: Arc<Shared>,
+        cmd_rx: Receiver<Cmd>,
+        scene: LiveScene,
+        level: &str,
+        token: &str,
+        wire: Box<dyn HostWire>,
+    ) -> Self {
         let id = super::doc_id(level);
         let mut cfg = HostConfig::new(Vec::new());
         // A digest hashes the whole scene: one per few seconds of edits, not one a second.
         cfg.digest_every = 256;
-        let mut host = Host::new(cfg, Box::new(TokenAuth { token: token.as_bytes().to_vec(), role: Role::Editor }));
+        let mut host = Host::new(
+            cfg,
+            Box::new(TokenAuth {
+                token: token.as_bytes().to_vec(),
+                role: Role::Editor,
+            }),
+        );
         let (watch, poses, backend) = Self::parts(&scene);
-        host.add_doc(id.clone(), SceneAdapter::new(backend, tags())).expect("a fresh host takes its document");
-        let side = Side::Host { host: Box::new(host), wire, conns: Vec::new(), undo: Vec::new(), redo: Vec::new() };
+        host.add_doc(id.clone(), SceneAdapter::new(backend, tags()))
+            .expect("a fresh host takes its document");
+        let side = Side::Host {
+            host: Box::new(host),
+            wire,
+            conns: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        };
         Self::build(shared, cmd_rx, side, id, scene, Some(0), watch, poses)
     }
 
-    pub(super) fn guest(shared: Arc<Shared>, cmd_rx: Receiver<Cmd>, scene: LiveScene, level: &str, name: &str, token: &str, wire: Box<dyn ClientWire>) -> Self {
+    pub(super) fn guest(
+        shared: Arc<Shared>,
+        cmd_rx: Receiver<Cmd>,
+        scene: LiveScene,
+        level: &str,
+        name: &str,
+        token: &str,
+        wire: Box<dyn ClientWire>,
+    ) -> Self {
         let id = super::doc_id(level);
-        let mut client = Client::new(name, Vec::new(), Limits::default()).with_auth(token.as_bytes().to_vec());
+        let mut client =
+            Client::new(name, Vec::new(), Limits::default()).with_auth(token.as_bytes().to_vec());
         let (watch, poses, backend) = Self::parts(&scene);
         client.add_doc(id.clone(), SceneAdapter::new(backend, tags()));
-        let side = Side::Guest { client: Box::new(client), wire, hello_sent: false, was_connected: false };
+        let side = Side::Guest {
+            client: Box::new(client),
+            wire,
+            hello_sent: false,
+            was_connected: false,
+        };
         Self::build(shared, cmd_rx, side, id, scene, None, watch, poses)
     }
 
@@ -373,7 +448,9 @@ impl NetCore {
     pub(super) fn is_live(&self) -> bool {
         match &self.side {
             Side::Host { .. } => true,
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).is_some_and(|r| r.is_live()),
+            Side::Guest { client, .. } => client
+                .doc::<SceneDoc>(&self.id)
+                .is_some_and(|r| r.is_live()),
         }
     }
 
@@ -420,17 +497,26 @@ impl NetCore {
 
     /// Whether the loop should keep spinning (something is moving or owed).
     pub(super) fn wants_fast(&self) -> bool {
-        self.last_busy || !self.streaming.is_empty() || self.poses.lock().interp.active() > 0 || self.eps.values().any(|e| e.due(self.now_us()))
+        self.last_busy
+            || !self.streaming.is_empty()
+            || self.poses.lock().interp.active() > 0
+            || self.eps.values().any(|e| e.due(self.now_us()))
     }
 
     fn drain_commands(&mut self, now: u64, now_us: u64) -> bool {
         let mut any = false;
         for _ in 0..CMD_PER_STEP {
-            let Ok(cmd) = self.cmd_rx.try_recv() else { break };
+            let Ok(cmd) = self.cmd_rx.try_recv() else {
+                break;
+            };
             self.shared.counters.queue_depth.fetch_sub(1, Relaxed);
             any = true;
             match cmd {
-                Cmd::Record { before, after, undoable } => {
+                Cmd::Record {
+                    before,
+                    after,
+                    undoable,
+                } => {
                     let _ = self.record_cmd(&before, &after, undoable, now, now_us);
                 }
                 Cmd::Undo => {
@@ -454,7 +540,14 @@ impl NetCore {
     }
 
     /// A recorded edit covers what the watcher saw of the same objects.
-    pub(super) fn record_cmd(&mut self, before: &Capture, after: &Capture, undoable: bool, now: u64, now_us: u64) -> Result<(), LocalError> {
+    pub(super) fn record_cmd(
+        &mut self,
+        before: &Capture,
+        after: &Capture,
+        undoable: bool,
+        now: u64,
+        now_us: u64,
+    ) -> Result<(), LocalError> {
         let ids: Vec<String> = before.0.keys().chain(after.0.keys()).cloned().collect();
         {
             let scene = self.scene.clone();
@@ -484,7 +577,8 @@ impl NetCore {
         }
         if self.namespace_set {
             let owner = self.namespace_owner;
-            self.scene.with_world(|w| pulsar_scene_model::clear_id_namespace(w, owner));
+            self.scene
+                .with_world(|w| pulsar_scene_model::clear_id_namespace(w, owner));
             self.namespace_set = false;
         }
         self.shared.stop.store(true, Relaxed);
@@ -492,16 +586,31 @@ impl NetCore {
 
     // ---- recorded edits -------------------------------------------------------
 
-    fn record_with(&mut self, before: &Capture, after: &Capture, undoable: bool, now: u64) -> Result<(), LocalError> {
+    fn record_with(
+        &mut self,
+        before: &Capture,
+        after: &Capture,
+        undoable: bool,
+        now: u64,
+    ) -> Result<(), LocalError> {
         profiling::profile_scope!("collab::net::record");
         let id = self.id.clone();
         match &mut self.side {
-            Side::Host { host, wire, undo, redo, .. } => {
-                let Some(doc) = host.doc::<SceneDoc>(&id) else { return Ok(()) };
+            Side::Host {
+                host,
+                wire,
+                undo,
+                redo,
+                ..
+            } => {
+                let Some(doc) = host.doc::<SceneDoc>(&id) else {
+                    return Ok(());
+                };
                 let Some((op, u)) = doc.local_change(&before.0, &after.0) else {
                     if let Some(why) = doc.unsendable(&before.0, &after.0) {
                         tracing::warn!("an edit is too large to share: {why}");
-                        self.shared.out.lock().error = Some(format!("an edit was too large to share: {why}"));
+                        self.shared.out.lock().error =
+                            Some(format!("an edit was too large to share: {why}"));
                     }
                     return Ok(());
                 };
@@ -525,11 +634,14 @@ impl NetCore {
                 }
             }
             Side::Guest { client, .. } => {
-                let Some(replica) = client.doc_mut::<SceneDoc>(&id) else { return Ok(()) };
+                let Some(replica) = client.doc_mut::<SceneDoc>(&id) else {
+                    return Ok(());
+                };
                 let Some((op, u)) = replica.doc().local_change(&before.0, &after.0) else {
                     if let Some(why) = replica.doc().unsendable(&before.0, &after.0) {
                         tracing::warn!("an edit is too large to share: {why}");
-                        self.shared.out.lock().error = Some(format!("an edit was too large to share: {why}"));
+                        self.shared.out.lock().error =
+                            Some(format!("an edit was too large to share: {why}"));
                     }
                     return Ok(());
                 };
@@ -544,7 +656,12 @@ impl NetCore {
     }
 
     /// [`Self::record_cmd`] on this core's own clock (manual mode).
-    pub(super) fn record_now(&mut self, before: &Capture, after: &Capture, undoable: bool) -> Result<(), LocalError> {
+    pub(super) fn record_now(
+        &mut self,
+        before: &Capture,
+        after: &Capture,
+        undoable: bool,
+    ) -> Result<(), LocalError> {
         let us = self.now_us();
         let r = self.record_cmd(before, after, undoable, us / 1000, us);
         self.refresh();
@@ -563,16 +680,27 @@ impl NetCore {
         let id = self.id.clone();
         let scene = self.scene.clone();
         let done = match &mut self.side {
-            Side::Host { host, wire, undo: us, redo: rs, .. } => {
+            Side::Host {
+                host,
+                wire,
+                undo: us,
+                redo: rs,
+                ..
+            } => {
                 let (from, to) = if undo { (us, rs) } else { (rs, us) };
-                let Some(op) = from.pop() else { return Ok(false) };
+                let Some(op) = from.pop() else {
+                    return Ok(false);
+                };
                 let ids = op.object_ids();
                 let before = scene.with_world(|w| capture_ids(w, &ids));
                 match host.submit_local::<SceneDoc>(&id, op, now) {
                     Ok((outs, _)) => {
                         send_all(wire.as_mut(), &self.shared, outs);
                         let after = scene.with_world(|w| capture_ids(w, &ids));
-                        if let Some(back) = host.doc::<SceneDoc>(&id).and_then(|d| d.local_change(&after.0, &before.0)) {
+                        if let Some(back) = host
+                            .doc::<SceneDoc>(&id)
+                            .and_then(|d| d.local_change(&after.0, &before.0))
+                        {
                             to.push(back.0);
                         }
                         true
@@ -581,7 +709,9 @@ impl NetCore {
                 }
             }
             Side::Guest { client, .. } => {
-                let Some(r) = client.doc_mut::<SceneDoc>(&id) else { return Ok(false) };
+                let Some(r) = client.doc_mut::<SceneDoc>(&id) else {
+                    return Ok(false);
+                };
                 if undo {
                     r.undo(now)?
                 } else {
@@ -620,7 +750,9 @@ impl NetCore {
         let mut changed_snapshot = false;
         let counters = &self.shared.counters;
         match &mut self.side {
-            Side::Host { host, wire, conns, .. } => {
+            Side::Host {
+                host, wire, conns, ..
+            } => {
                 for c in wire.accept() {
                     host.connect(c);
                     conns.push(c);
@@ -636,13 +768,14 @@ impl NetCore {
                     for bytes in &buf {
                         busy = true;
                         counters.bytes_in.fetch_add(bytes.len() as u64, Relaxed);
-                        let before = host.doc_state(&id);
+                        self.poses.lock().remote_applied = false;
                         let outs = {
                             profiling::profile_scope!("collab::net::decode");
                             host.recv(c, bytes, now)
                         };
                         send_all(wire.as_mut(), &self.shared, outs);
-                        if host.doc_state(&id) != before {
+                        // Not `doc_state`: that hashes the whole scene.
+                        if std::mem::take(&mut self.poses.lock().remote_applied) {
                             flags.moves = true;
                             counters.ops_in.fetch_add(1, Relaxed);
                         }
@@ -663,7 +796,12 @@ impl NetCore {
                     pose_in.push((p.from, p.data));
                 }
             }
-            Side::Guest { client, wire, hello_sent, was_connected } => {
+            Side::Guest {
+                client,
+                wire,
+                hello_sent,
+                was_connected,
+            } => {
                 if !wire.is_open() {
                     if *hello_sent {
                         client.disconnect();
@@ -724,7 +862,9 @@ impl NetCore {
                             flags.connected = Some(false);
                             changed_snapshot = true;
                         }
-                        ClientEvent::Pong(t) => counters.rtt_us.store(now_us.saturating_sub(t), Relaxed),
+                        ClientEvent::Pong(t) => {
+                            counters.rtt_us.store(now_us.saturating_sub(t), Relaxed)
+                        }
                         ClientEvent::Doc(_, d) => match d {
                             DocEvent::Applied { .. } => {
                                 flags.moves = true;
@@ -753,7 +893,9 @@ impl NetCore {
                             tracing::warn!("shared session protocol error: {e:?}");
                             flags.error = Some(format!("protocol error: {e:?}"));
                         }
-                        ClientEvent::DocUnavailable(d) => flags.error = Some(format!("the host has no document {d:?}")),
+                        ClientEvent::DocUnavailable(d) => {
+                            flags.error = Some(format!("the host has no document {d:?}"))
+                        }
                         _ => {}
                     }
                 }
@@ -775,7 +917,8 @@ impl NetCore {
             if !self.namespace_set {
                 let prefix = engine_collaboration::mint_id(p, 0).replace("-0", "-");
                 let owner = self.namespace_owner;
-                self.scene.with_world(|w| pulsar_scene_model::set_id_namespace(w, owner, &prefix));
+                self.scene
+                    .with_world(|w| pulsar_scene_model::set_id_namespace(w, owner, &prefix));
                 self.namespace_set = true;
             }
         }
@@ -829,8 +972,15 @@ impl NetCore {
 
     fn presences(&self) -> Vec<(u32, Presence)> {
         match &self.side {
-            Side::Guest { client, .. } => client.doc::<SceneDoc>(&self.id).map(|r| r.presences().map(|(p, pr)| (p, pr.clone())).collect()).unwrap_or_default(),
-            Side::Host { host, .. } => host.presences(&self.id).into_iter().map(|(p, pr)| (p, pr.clone())).collect(),
+            Side::Guest { client, .. } => client
+                .doc::<SceneDoc>(&self.id)
+                .map(|r| r.presences().map(|(p, pr)| (p, pr.clone())).collect())
+                .unwrap_or_default(),
+            Side::Host { host, .. } => host
+                .presences(&self.id)
+                .into_iter()
+                .map(|(p, pr)| (p, pr.clone()))
+                .collect(),
         }
     }
 
@@ -846,7 +996,15 @@ impl NetCore {
             }
             if let (Some(at), Some(look)) = (pr.pointer, pr.look) {
                 // Whole centimetres and degrees: a camera that hardly moved is not news.
-                (p, (at[0] * 100.0) as i32, (at[1] * 100.0) as i32, (at[2] * 100.0) as i32, (look[0] * 57.3) as i32, (look[1] * 57.3) as i32).hash(&mut view_h);
+                (
+                    p,
+                    (at[0] * 100.0) as i32,
+                    (at[1] * 100.0) as i32,
+                    (at[2] * 100.0) as i32,
+                    (look[0] * 57.3) as i32,
+                    (look[1] * 57.3) as i32,
+                )
+                    .hash(&mut view_h);
             }
             if let (Some(f), Some(c)) = (pr.focus, pr.caret) {
                 (p, pr.color, (f.field, c.1)).hash(&mut caret_h);
@@ -872,12 +1030,27 @@ impl NetCore {
             return;
         }
         let presence = Presence {
-            color: self.color.unwrap_or_else(|| color_of(self.participant.unwrap_or(0))),
+            color: self
+                .color
+                .unwrap_or_else(|| color_of(self.participant.unwrap_or(0))),
             pointer: self.my_view.map(|v| v.0),
             look: self.my_view.map(|v| v.1),
-            focus: self.my_caret.as_ref().map(|(o, f, _)| collab::ids::FieldKey { obj: engine_collaboration::selection_key(o), field: field_id(f) }),
-            caret: self.my_caret.as_ref().map(|(_, _, at)| (*at as u32, *at as u32)),
-            selection: self.my_selection.iter().map(|i| engine_collaboration::selection_key(i)).collect(),
+            focus: self
+                .my_caret
+                .as_ref()
+                .map(|(o, f, _)| collab::ids::FieldKey {
+                    obj: engine_collaboration::selection_key(o),
+                    field: field_id(f),
+                }),
+            caret: self
+                .my_caret
+                .as_ref()
+                .map(|(_, _, at)| (*at as u32, *at as u32)),
+            selection: self
+                .my_selection
+                .iter()
+                .map(|i| engine_collaboration::selection_key(i))
+                .collect(),
             active: true,
             name: self.name.clone(),
             ..Default::default()
@@ -918,7 +1091,10 @@ impl NetCore {
             let mut w = self.watch.lock();
             scene.with_world(|world| w.collect(world, now_us));
             if w.overflows > self.shared.counters.journal_overflows.load(Relaxed) {
-                self.shared.counters.journal_overflows.store(w.overflows, Relaxed);
+                self.shared
+                    .counters
+                    .journal_overflows
+                    .store(w.overflows, Relaxed);
                 // Too much changed to follow: the host's digest repairs the others.
                 if matches!(self.side, Side::Host { .. }) {
                     self.digest_due = Some(now_us + 1_000_000);
@@ -929,11 +1105,18 @@ impl NetCore {
             for (id, d) in w.dirty.iter_mut() {
                 if d.transform {
                     d.transform = false;
-                    let s = self.streaming.entry(id.clone()).or_insert(Streaming { changed: false, last_change_us: now_us });
+                    let s = self.streaming.entry(id.clone()).or_insert(Streaming {
+                        changed: false,
+                        last_change_us: now_us,
+                    });
                     s.changed = true;
                     s.last_change_us = d.last_us.max(s.last_change_us);
                 }
-                let quiet_for = if d.created { EDIT_QUIET_US / 2 } else { EDIT_QUIET_US };
+                let quiet_for = if d.created {
+                    EDIT_QUIET_US / 2
+                } else {
+                    EDIT_QUIET_US
+                };
                 if d.other() && now_us >= d.last_us + quiet_for {
                     take.push(id.clone());
                 }
@@ -946,7 +1129,12 @@ impl NetCore {
             w.dirty.retain(|_, d| d.other());
         }
         // Transforms that stopped changing without a recorded edit are committed.
-        let committed: Vec<String> = self.streaming.iter().filter(|(_, s)| !s.changed && now_us >= s.last_change_us + COMMIT_QUIET_US).map(|(id, _)| id.clone()).collect();
+        let committed: Vec<String> = self
+            .streaming
+            .iter()
+            .filter(|(_, s)| !s.changed && now_us >= s.last_change_us + COMMIT_QUIET_US)
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in committed {
             self.streaming.remove(&id);
             match ready.iter_mut().find(|(i, _, _)| *i == id) {
@@ -965,7 +1153,15 @@ impl NetCore {
             // Parents before children.
             ready.sort_by_key(|(id, _, _)| depth_of(world, id));
             for (id, d, with_transform) in &ready {
-                edits_for(world, id, d, *with_transform, &mut edits, &tags, &mut watch.data);
+                edits_for(
+                    world,
+                    id,
+                    d,
+                    *with_transform,
+                    &mut edits,
+                    &tags,
+                    &mut watch.data,
+                );
             }
         });
         // Sibling moves last, each after the move it follows.
@@ -990,13 +1186,15 @@ impl NetCore {
     fn submit_detected(&mut self, op: SceneOp, now: u64) {
         let id = self.id.clone();
         match &mut self.side {
-            Side::Host { host, wire, .. } => match host.submit_local_applied::<SceneDoc>(&id, op, now) {
-                Ok((outs, _)) => {
-                    self.shared.counters.ops_out.fetch_add(1, Relaxed);
-                    send_all(wire.as_mut(), &self.shared, outs);
+            Side::Host { host, wire, .. } => {
+                match host.submit_local_applied::<SceneDoc>(&id, op, now) {
+                    Ok((outs, _)) => {
+                        self.shared.counters.ops_out.fetch_add(1, Relaxed);
+                        send_all(wire.as_mut(), &self.shared, outs);
+                    }
+                    Err(r) => tracing::debug!("a detected edit was not taken: {r:?}"),
                 }
-                Err(r) => tracing::debug!("a detected edit was not taken: {r:?}"),
-            },
+            }
             Side::Guest { client, .. } => {
                 if let Some(rep) = client.doc_mut::<SceneDoc>(&id) {
                     self.shared.counters.ops_out.fetch_add(1, Relaxed);
@@ -1013,7 +1211,12 @@ impl NetCore {
     fn peer_ids(&self) -> Vec<u32> {
         match &self.side {
             Side::Guest { .. } => vec![0],
-            Side::Host { host, .. } => host.participants().into_iter().filter(|(_, _, _, up)| *up).map(|(p, ..)| p).collect(),
+            Side::Host { host, .. } => host
+                .participants()
+                .into_iter()
+                .filter(|(_, _, _, up)| *up)
+                .map(|(p, ..)| p)
+                .collect(),
         }
     }
 
@@ -1045,7 +1248,10 @@ impl NetCore {
                     }
                 });
                 for p in self.peer_ids() {
-                    let ep = self.eps.entry(p).or_insert_with(|| Endpoint::new(Schema::transform()));
+                    let ep = self
+                        .eps
+                        .entry(p)
+                        .or_insert_with(|| Endpoint::new(Schema::transform()));
                     for (id, l) in &samples {
                         ep.tx.set(id, l);
                     }
@@ -1057,7 +1263,9 @@ impl NetCore {
         let id = self.id.clone();
         for p in peers {
             for _ in 0..POSE_FRAMES_PER_STEP {
-                let Some(ep) = self.eps.get_mut(&p) else { break };
+                let Some(ep) = self.eps.get_mut(&p) else {
+                    break;
+                };
                 if !ep.due(now_us) {
                     break;
                 }
@@ -1106,7 +1314,10 @@ impl NetCore {
             let c = &self.shared.counters;
             c.pose_frames_in.fetch_add(1, Relaxed);
             let mut got: Vec<(String, u64, [f64; 9])> = Vec::new();
-            let ep = self.eps.entry(from).or_insert_with(|| Endpoint::new(Schema::transform()));
+            let ep = self
+                .eps
+                .entry(from)
+                .or_insert_with(|| Endpoint::new(Schema::transform()));
             let r = ep.receive(&data, now_us, |k, t, v| {
                 let mut l = [0.0; 9];
                 l.copy_from_slice(&v[..9]);
@@ -1117,7 +1328,11 @@ impl NetCore {
                 continue;
             }
             c.pose_samples_in.fetch_add(got.len() as u64, Relaxed);
-            let others: Vec<u32> = if is_host { self.peer_ids().into_iter().filter(|p| *p != from).collect() } else { Vec::new() };
+            let others: Vec<u32> = if is_host {
+                self.peer_ids().into_iter().filter(|p| *p != from).collect()
+            } else {
+                Vec::new()
+            };
             let mut p = self.poses.lock();
             for (k, t, l) in got {
                 // What this editor is dragging itself is not moved by anyone else's samples.
@@ -1126,7 +1341,10 @@ impl NetCore {
                 }
                 p.interp.push(&k, t, &l);
                 for o in &others {
-                    let ep = self.eps.entry(*o).or_insert_with(|| Endpoint::new(Schema::transform()));
+                    let ep = self
+                        .eps
+                        .entry(*o)
+                        .or_insert_with(|| Endpoint::new(Schema::transform()));
                     ep.tx.set(&k, &l);
                 }
             }
@@ -1146,8 +1364,13 @@ impl NetCore {
                 return true;
             }
             self.next_interp_us = now_us + INTERP_GAP_US;
-            p.interp.evaluate(now_us, |k, v, settled| writes.push((k.clone(), transform_of(v), settled)));
-            self.shared.counters.interp_active.store(p.interp.active() as u64, Relaxed);
+            p.interp.evaluate(now_us, |k, v, settled| {
+                writes.push((k.clone(), transform_of(v), settled))
+            });
+            self.shared
+                .counters
+                .interp_active
+                .store(p.interp.active() as u64, Relaxed);
         }
         if writes.is_empty() {
             return false;
@@ -1243,7 +1466,11 @@ impl NetCore {
         }
         profiling::profile_scope!("collab::net::marks");
         use pulsar_scene_model::RemoteSelected;
-        let selections: Vec<(u32, u32, Vec<collab::ids::ObjectId>)> = self.presences().into_iter().map(|(p, pr)| (p, pr.color, pr.selection)).collect();
+        let selections: Vec<(u32, u32, Vec<collab::ids::ObjectId>)> = self
+            .presences()
+            .into_iter()
+            .map(|(p, pr)| (p, pr.color, pr.selection))
+            .collect();
         let any = selections.iter().any(|(_, _, o)| !o.is_empty());
         // Which marks change: worked out under the read lock, since it walks
         // every object. The write lock is taken only if there is something to
@@ -1252,8 +1479,10 @@ impl NetCore {
             let revision = world.revision();
             let mut wanted: HashMap<pulsar_scenedb::Entity, u32> = HashMap::new();
             if any {
-                let keys: Vec<(pulsar_scenedb::Entity, collab::ids::ObjectId)> =
-                    world.query::<&pulsar_scene_model::StableId>().map(|(e, id)| (e, engine_collaboration::selection_key(&id.0))).collect();
+                let keys: Vec<(pulsar_scenedb::Entity, collab::ids::ObjectId)> = world
+                    .query::<&pulsar_scene_model::StableId>()
+                    .map(|(e, id)| (e, engine_collaboration::selection_key(&id.0)))
+                    .collect();
                 for (_, color, objects) in &selections {
                     for (entity, key) in &keys {
                         if objects.contains(key) {
@@ -1262,8 +1491,15 @@ impl NetCore {
                     }
                 }
             }
-            let shown: HashMap<pulsar_scenedb::Entity, u32> = world.query::<&RemoteSelected>().map(|(e, r)| (e, r.color)).collect();
-            let removed: Vec<pulsar_scenedb::Entity> = shown.keys().copied().filter(|e| !wanted.contains_key(e)).collect();
+            let shown: HashMap<pulsar_scenedb::Entity, u32> = world
+                .query::<&RemoteSelected>()
+                .map(|(e, r)| (e, r.color))
+                .collect();
+            let removed: Vec<pulsar_scenedb::Entity> = shown
+                .keys()
+                .copied()
+                .filter(|e| !wanted.contains_key(e))
+                .collect();
             wanted.retain(|entity, color| shown.get(entity) != Some(color));
             (revision, removed, wanted)
         };
@@ -1305,13 +1541,24 @@ impl NetCore {
         }
         self.snap_dirty = false;
         self.snap_at = now_us;
+        profiling::profile_scope!("collab::net::publish");
         let mut people = Vec::new();
         let presences = self.presences();
         let (host, connected, can_undo, can_redo) = match &self.side {
-            Side::Host { host, undo, redo, .. } => {
-                people.push((0, "Host (you)".to_string(), true, self.color.unwrap_or_else(|| color_of(0))));
+            Side::Host {
+                host, undo, redo, ..
+            } => {
+                people.push((
+                    0,
+                    "Host (you)".to_string(),
+                    true,
+                    self.color.unwrap_or_else(|| color_of(0)),
+                ));
                 for (p, n, _, up) in host.participants() {
-                    let color = presences.iter().find(|(who, _)| *who == p).map_or_else(|| color_of(p), |(_, pr)| pr.color);
+                    let color = presences
+                        .iter()
+                        .find(|(who, _)| *who == p)
+                        .map_or_else(|| color_of(p), |(_, pr)| pr.color);
                     people.push((p, n, up, color));
                 }
                 (true, true, !undo.is_empty(), !redo.is_empty())
@@ -1319,7 +1566,12 @@ impl NetCore {
             Side::Guest { client, .. } => {
                 let r = client.doc::<SceneDoc>(&self.id);
                 if let Some(me) = self.participant {
-                    people.push((me, "You".to_string(), client.is_connected(), self.color.unwrap_or_else(|| color_of(me))));
+                    people.push((
+                        me,
+                        "You".to_string(),
+                        client.is_connected(),
+                        self.color.unwrap_or_else(|| color_of(me)),
+                    ));
                 }
                 for (p, pr) in &presences {
                     let name = match pr.name.as_str() {
@@ -1329,23 +1581,52 @@ impl NetCore {
                     };
                     people.push((*p, name, true, pr.color));
                 }
-                (false, client.is_connected(), r.is_some_and(|r| r.can_undo()), r.is_some_and(|r| r.can_redo()))
+                (
+                    false,
+                    client.is_connected(),
+                    r.is_some_and(|r| r.can_undo()),
+                    r.is_some_and(|r| r.can_redo()),
+                )
             }
         };
-        let snap = Snapshot { host, live: self.is_live(), connected, participant: self.participant, people, presences, can_undo, can_redo, error: self.error.clone(), debug: self.debug_state() };
+        let snap = Snapshot {
+            host,
+            live: self.is_live(),
+            connected,
+            participant: self.participant,
+            people,
+            presences,
+            can_undo,
+            can_redo,
+            error: self.error.clone(),
+            debug: self.debug_state(),
+        };
         *self.shared.snap.lock() = Arc::new(snap);
     }
 
     pub(super) fn debug_state(&self) -> String {
         match &self.side {
-            Side::Host { host, conns, .. } => format!("host: conns {conns:?}, term {}, participants {:?}, doc {:?}", host.term(), host.participants(), host.doc_state(&self.id)),
-            Side::Guest { client, hello_sent, .. } => {
+            // No `doc_state` here: it hashes the whole scene, and this runs every publish.
+            Side::Host { host, conns, .. } => format!(
+                "host: conns {conns:?}, term {}, participants {:?}",
+                host.term(),
+                host.participants()
+            ),
+            Side::Guest {
+                client, hello_sent, ..
+            } => {
                 let r = client.doc::<SceneDoc>(&self.id);
                 format!(
                     "guest: hello_sent {hello_sent}, connected {}, participant {:?}, replica {:?}",
                     client.is_connected(),
                     client.participant(),
-                    r.map(|r| (r.is_live(), r.is_syncing(), r.applied_seq(), r.pending_len(), r.stats()))
+                    r.map(|r| (
+                        r.is_live(),
+                        r.is_syncing(),
+                        r.applied_seq(),
+                        r.pending_len(),
+                        r.stats()
+                    ))
                 )
             }
         }
@@ -1379,7 +1660,10 @@ fn depth_of(world: &World, id: &str) -> usize {
 
 fn send_all(wire: &mut dyn HostWire, shared: &Shared, outs: Vec<Out>) {
     for o in outs {
-        shared.counters.bytes_out.fetch_add(o.bytes.len() as u64, Relaxed);
+        shared
+            .counters
+            .bytes_out
+            .fetch_add(o.bytes.len() as u64, Relaxed);
         wire.send(o.conn, o.lane, &o.bytes);
     }
 }
@@ -1390,24 +1674,43 @@ fn split_oversize(edits: Vec<Edit>) -> (Vec<Edit>, Option<String>) {
     let mut why = None;
     let kept = edits
         .into_iter()
-        .filter(|e| match engine_collaboration::diff::unsendable(std::slice::from_ref(e)) {
-            Some(w) => {
-                why.get_or_insert(w);
-                false
-            }
-            None => true,
-        })
+        .filter(
+            |e| match engine_collaboration::diff::unsendable(std::slice::from_ref(e)) {
+                Some(w) => {
+                    why.get_or_insert(w);
+                    false
+                }
+                None => true,
+            },
+        )
         .collect();
     (kept, why)
 }
 
-fn edits_for(world: &World, id: &str, d: &Dirty, with_transform: bool, edits: &mut Vec<Edit>, tags: &engine_collaboration::Tags, cache: &mut super::watch::DataCache) {
-    let Some(node) = node_of(world, id) else { return };
+fn edits_for(
+    world: &World,
+    id: &str,
+    d: &Dirty,
+    with_transform: bool,
+    edits: &mut Vec<Edit>,
+    tags: &engine_collaboration::Tags,
+    cache: &mut super::watch::DataCache,
+) {
+    let Some(node) = node_of(world, id) else {
+        return;
+    };
     if d.created {
-        edits.push(Edit::Create { id: id.to_string(), node: node.to_string() });
+        edits.push(Edit::Create {
+            id: id.to_string(),
+            node: node.to_string(),
+        });
         return;
     }
-    let set = |path: &str, v: &Value| Edit::Set { id: id.to_string(), path: path.to_string(), value: v.to_string() };
+    let set = |path: &str, v: &Value| Edit::Set {
+        id: id.to_string(),
+        path: path.to_string(),
+        value: v.to_string(),
+    };
     if d.name {
         edits.push(set("name", &node["name"]));
     }
@@ -1419,34 +1722,57 @@ fn edits_for(world: &World, id: &str, d: &Dirty, with_transform: bool, edits: &m
         edits.push(set("props", &node["props"]));
     }
     if d.parent {
-        edits.push(Edit::Reparent { id: id.to_string(), parent: node["parent"].as_str().map(str::to_string) });
+        edits.push(Edit::Reparent {
+            id: id.to_string(),
+            parent: node["parent"].as_str().map(str::to_string),
+        });
     } else if d.order {
         // Moved among its siblings (a reparent already appends it last).
         let sibs = crate::scene_edit::collab::siblings_of(world, id);
         if let Some(p) = sibs.iter().position(|s| s == id) {
-            edits.push(Edit::MoveSibling { id: id.to_string(), after: p.checked_sub(1).map(|q| sibs[q].clone()) });
+            edits.push(Edit::MoveSibling {
+                id: id.to_string(),
+                after: p.checked_sub(1).map(|q| sibs[q].clone()),
+            });
         }
     }
     if with_transform {
         edits.push(set("transform", &node["transform"]));
     }
-    let comps: &[Value] = node["components"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let comps: &[Value] = node["components"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let iid = |c: &Value| c["data"]["__instance_id"].as_str().map(str::to_string);
     for (i, c) in comps.iter().enumerate() {
         let Some(this) = iid(c) else { continue };
         if d.added.contains(&this) {
             let after = if i == 0 { None } else { iid(&comps[i - 1]) };
-            edits.push(Edit::AddComponent { id: id.to_string(), after, component: c.to_string() });
+            edits.push(Edit::AddComponent {
+                id: id.to_string(),
+                after,
+                component: c.to_string(),
+            });
         } else if d.data.contains(&this) {
             let mut data = c["data"].clone();
             if let Some(m) = data.as_object_mut() {
                 m.remove(engine_collaboration::path::INSTANCE_ID);
             }
-            engine_collaboration::diff::data_edits(id, &format!("components/{this}/data"), cache.get(id, &this), &data, tags, edits);
+            engine_collaboration::diff::data_edits(
+                id,
+                &format!("components/{this}/data"),
+                cache.get(id, &this),
+                &data,
+                tags,
+                edits,
+            );
             cache.put(id, &this, data);
         }
     }
     for gone in &d.removed {
-        edits.push(Edit::RemoveComponent { id: id.to_string(), instance: gone.clone() });
+        edits.push(Edit::RemoveComponent {
+            id: id.to_string(),
+            instance: gone.clone(),
+        });
     }
 }

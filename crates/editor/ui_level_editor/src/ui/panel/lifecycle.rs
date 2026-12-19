@@ -370,7 +370,9 @@ impl LevelEditorPanel {
         let poll_state = Arc::clone(&shared_state);
         // Text fields show the other participants' carets of a shared session.
         cx.set_global(ui::input::CaretHub(Arc::new(
-            crate::core::collab::carets::SessionCarets { state: Arc::clone(&shared_state) },
+            crate::core::collab::carets::SessionCarets {
+                state: Arc::clone(&shared_state),
+            },
         )));
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
@@ -388,13 +390,27 @@ impl LevelEditorPanel {
                 let open = collab_state.read().scene.collab.is_some();
                 let wake = crate::core::collab::wake_channel().1.clone();
                 {
-                    let timer = cx.background_executor().timer(std::time::Duration::from_millis(if open { 100 } else { 250 }));
-                    smol::future::or(async { let _ = wake.recv().await; }, timer).await;
+                    let timer = cx
+                        .background_executor()
+                        .timer(std::time::Duration::from_millis(if open {
+                            100
+                        } else {
+                            250
+                        }));
+                    smol::future::or(
+                        async {
+                            let _ = wake.recv().await;
+                        },
+                        timer,
+                    )
+                    .await;
                 }
                 let (notify, refresh, reload) = loop {
-                    profiling::profile_scope!("collab::ui::drain_tick");
                     let project = project_session::current();
                     let drained = collab_state.try_write().map(|mut s| {
+                        // Inside the closure: a scope held over the await below would
+                        // swallow whatever else the UI thread ran meanwhile.
+                        profiling::profile_scope!("collab::ui::drain_tick");
                         let driven = crate::core::collab::session::drive(&mut s, project.clone());
                         let selection = s.scene.selected_objects();
                         let (notify, refresh) = match s.scene.pump_collab(&selection) {
@@ -404,17 +420,24 @@ impl LevelEditorPanel {
                             ),
                             None => (false, false),
                         };
-                        (notify || driven.changed, refresh || driven.changed, driven.reload)
+                        (
+                            notify || driven.changed,
+                            refresh || driven.changed,
+                            driven.reload,
+                        )
                     });
                     match drained {
                         Some(r) => break r,
                         None => {
-                            cx.background_executor().timer(std::time::Duration::from_millis(2)).await;
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(2))
+                                .await;
                         }
                     }
                 };
                 if let Some(path) = reload {
-                    let _ = cx.update(|cx| this.update(cx, |panel, cx| panel.begin_scene_load(path, cx)));
+                    let _ = cx
+                        .update(|cx| this.update(cx, |panel, cx| panel.begin_scene_load(path, cx)));
                 }
                 if notify {
                     let alive = cx.update(|cx| {
@@ -452,7 +475,11 @@ impl LevelEditorPanel {
                 // A shared session moves presence (carets, cameras, selections)
                 // through this loop: a frame, not three, between a key press
                 // and the other editor drawing it. Alone, 50 ms is plenty.
-                let tick = if poll_state.read().scene.collab.is_some() { 16 } else { 50 };
+                let tick = if poll_state.read().scene.collab.is_some() {
+                    16
+                } else {
+                    50
+                };
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(tick))
                     .await;

@@ -57,7 +57,10 @@ use crate::scene_edit::collab::LiveScene;
 use crate::scene_edit::objects;
 
 pub use self::core::SceneDoc;
-pub use tcp::{connect as connect_tcp, connect_secure, listen as listen_tcp, listen_secure, ClientOpts, Roster, TcpClientWire, TcpHostWire};
+pub use tcp::{
+    connect as connect_tcp, connect_secure, listen as listen_tcp, listen_secure, ClientOpts,
+    Roster, TcpClientWire, TcpHostWire,
+};
 
 /// The document kind of a level.
 pub const KIND: &str = "level";
@@ -127,11 +130,15 @@ const NOTICE_GAP: Duration = Duration::from_millis(100);
 /// The level's tags: the defaults, except that a transform is sent at once.
 /// The pose stream paces a drag itself; a merge window would only add latency.
 pub(crate) fn tags() -> Tags {
-    Tags::default().rule("transform", collab::Policy::SHARED.rate(collab::Rate::Coalesce(0)))
+    Tags::default().rule(
+        "transform",
+        collab::Policy::SHARED.rate(collab::Rate::Coalesce(0)),
+    )
 }
 
 fn doc_id(level: &str) -> DocumentId {
-    DocumentId::new(KIND, level).unwrap_or_else(|_| DocumentId::new(KIND, "level").expect("a valid id"))
+    DocumentId::new(KIND, level)
+        .unwrap_or_else(|_| DocumentId::new(KIND, "level").expect("a valid id"))
 }
 
 /// Admits a participant that presents the session token.
@@ -143,7 +150,12 @@ struct TokenAuth {
 impl collab::host::Authenticator for TokenAuth {
     fn authenticate(&mut self, _name: &str, auth: &[u8]) -> Result<Role, ()> {
         // Compare every byte regardless of where they differ.
-        let same = auth.len() == self.token.len() && auth.iter().zip(&self.token).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0;
+        let same = auth.len() == self.token.len()
+            && auth
+                .iter()
+                .zip(&self.token)
+                .fold(0u8, |a, (x, y)| a | (x ^ y))
+                == 0;
         if same {
             Ok(self.role)
         } else {
@@ -179,7 +191,13 @@ pub struct LevelCollab {
 }
 
 impl LevelCollab {
-    fn assemble(shared: Arc<Shared>, cmd_tx: SyncSender<Cmd>, core: NetCore, scene: LiveScene, host: bool) -> Self {
+    fn assemble(
+        shared: Arc<Shared>,
+        cmd_tx: SyncSender<Cmd>,
+        core: NetCore,
+        scene: LiveScene,
+        host: bool,
+    ) -> Self {
         LevelCollab {
             shared,
             cmd_tx,
@@ -207,22 +225,43 @@ impl LevelCollab {
 
     /// Join a session; `scene` is replaced by the authority's scene once
     /// joined, so open an empty level first.
-    pub fn join(scene: LiveScene, level: &str, name: &str, token: &str, wire: Box<dyn ClientWire>) -> Self {
+    pub fn join(
+        scene: LiveScene,
+        level: &str,
+        name: &str,
+        token: &str,
+        wire: Box<dyn ClientWire>,
+    ) -> Self {
         let shared = Shared::new();
         let (tx, rx) = sync_channel(CMD_BOUND);
-        let core = NetCore::guest(Arc::clone(&shared), rx, scene.clone(), level, name, token, wire);
+        let core = NetCore::guest(
+            Arc::clone(&shared),
+            rx,
+            scene.clone(),
+            level,
+            name,
+            token,
+            wire,
+        );
         Self::assemble(shared, tx, core, scene, false)
     }
 
     /// Run the session on its own thread from now on. The thread is a
     /// registered service (`collab` category) with a heartbeat.
     pub fn spawn(&mut self) -> std::io::Result<()> {
-        let Some(mut core) = self.core.take() else { return Ok(()) };
+        let Some(mut core) = self.core.take() else {
+            return Ok(());
+        };
         core.set_clock(None);
         let handle = editor_task_queue::spawn_service(
-            editor_task_queue::ServiceDescription::new("Shared editing net loop", "collab", "Collab net", editor_task_queue::ThreadRole::Io)
-                .owner("level editor")
-                .heartbeat(Duration::from_secs(3)),
+            editor_task_queue::ServiceDescription::new(
+                "Shared editing net loop",
+                "collab",
+                "Collab net",
+                editor_task_queue::ThreadRole::Io,
+            )
+            .owner("level editor")
+            .heartbeat(Duration::from_secs(3)),
             move |ctx| run(*core, ctx),
         )?;
         self.thread = Some(handle);
@@ -326,11 +365,20 @@ impl LevelCollab {
         self.record_as(before, after, true)
     }
 
-    fn record_as(&mut self, before: &Capture, after: &Capture, undoable: bool) -> Result<(), LocalError> {
+    fn record_as(
+        &mut self,
+        before: &Capture,
+        after: &Capture,
+        undoable: bool,
+    ) -> Result<(), LocalError> {
         if let Some(core) = &mut self.core {
             return core.record_now(before, after, undoable);
         }
-        self.send(Cmd::Record { before: before.clone(), after: after.clone(), undoable });
+        self.send(Cmd::Record {
+            before: before.clone(),
+            after: after.clone(),
+            undoable,
+        });
         Ok(())
     }
 
@@ -348,7 +396,11 @@ impl LevelCollab {
         if let Some(core) = &mut self.core {
             return core.undo_now(undo);
         }
-        let can = if undo { self.can_undo() } else { self.can_redo() };
+        let can = if undo {
+            self.can_undo()
+        } else {
+            self.can_redo()
+        };
         if can {
             self.send(if undo { Cmd::Undo } else { Cmd::Redo });
         }
@@ -395,7 +447,10 @@ impl LevelCollab {
     /// Share where this participant's editor camera is (world position, yaw
     /// and pitch). Cheap: a cell write; the net thread paces what is sent.
     pub fn set_view(&mut self, position: [f64; 3], yaw: f32, pitch: f32) {
-        let view = ([position[0] as f32, position[1] as f32, position[2] as f32], [yaw, pitch]);
+        let view = (
+            [position[0] as f32, position[1] as f32, position[2] as f32],
+            [yaw, pitch],
+        );
         self.local_change(|l| {
             if l.view == Some(view) {
                 return false;
@@ -425,7 +480,9 @@ impl LevelCollab {
             .presences
             .iter()
             .filter_map(|(_, pr)| match (pr.focus, pr.caret) {
-                (Some(f), Some((_, at))) if f.obj == obj && f.field == field => Some((pr.color, at as usize)),
+                (Some(f), Some((_, at))) if f.obj == obj && f.field == field => {
+                    Some((pr.color, at as usize))
+                }
                 _ => None,
             })
             .collect()
@@ -434,18 +491,30 @@ impl LevelCollab {
     /// Everyone else's selection: `(participant, color, selected objects)`, the
     /// objects as [`engine_collaboration::selection_key`] of their id.
     pub fn selections(&self) -> Vec<(u32, u32, Vec<ObjectId>)> {
-        self.snap().presences.iter().map(|(p, pr)| (*p, pr.color, pr.selection.clone())).collect()
+        self.snap()
+            .presences
+            .iter()
+            .map(|(p, pr)| (*p, pr.color, pr.selection.clone()))
+            .collect()
     }
 
     /// Where the others' editor cameras are: `(participant, color, position, [yaw, pitch])`.
     pub fn views(&self) -> Vec<(u32, u32, [f32; 3], [f32; 2])> {
-        self.snap().presences.iter().filter_map(|(p, pr): &(u32, Presence)| Some((*p, pr.color, pr.pointer?, pr.look?))).collect()
+        self.snap()
+            .presences
+            .iter()
+            .filter_map(|(p, pr): &(u32, Presence)| Some((*p, pr.color, pr.pointer?, pr.look?)))
+            .collect()
     }
 
     /// Who else has `id` selected: `(participant, color)`.
     pub fn selected_by(&self, id: &str) -> Vec<(u32, u32)> {
         let key = engine_collaboration::selection_key(id);
-        self.selections().into_iter().filter(|(_, _, sel)| sel.contains(&key)).map(|(p, c, _)| (p, c)).collect()
+        self.selections()
+            .into_iter()
+            .filter(|(_, _, sel)| sel.contains(&key))
+            .map(|(p, c, _)| (p, c))
+            .collect()
     }
 
     /// `(participant, name, connected)` for everyone the host knows.
@@ -454,7 +523,11 @@ impl LevelCollab {
         if !s.host {
             return Vec::new();
         }
-        s.people.iter().filter(|(p, ..)| *p != 0).map(|(p, n, up, _)| (*p, n.clone(), *up)).collect()
+        s.people
+            .iter()
+            .filter(|(p, ..)| *p != 0)
+            .map(|(p, n, up, _)| (*p, n.clone(), *up))
+            .collect()
     }
 
     /// Everyone in the session, us included: `(participant, name, connected, color)`.
@@ -494,7 +567,12 @@ impl LevelCollab {
                 moves = false;
             }
         }
-        if !manual && !moves && !structural && self.moves_owed && self.notice_sent.is_none_or(|t| t.elapsed() >= NOTICE_GAP) {
+        if !manual
+            && !moves
+            && !structural
+            && self.moves_owed
+            && self.notice_sent.is_none_or(|t| t.elapsed() >= NOTICE_GAP)
+        {
             moves = true;
         }
         if moves || structural {
@@ -570,11 +648,13 @@ impl Drop for LevelCollab {
 }
 
 /// The net thread: step, and wait when there is nothing to do. After any
-/// activity it keeps stepping (yielding) for [`HOT`] so a burst is answered
-/// within a step, not a timer tick; idle it sleeps for [`IDLE`] unless
-/// unparked (the UI queued a command).
+/// activity it waits only [`BUSY`] between steps for [`HOT`], so a burst is
+/// answered quickly; otherwise [`IDLE`]. Both waits end early when unparked
+/// (the UI queued a command). It never spins: a yield loop took a core and ran
+/// about 180,000 steps a second, which alone filled a profiler recording.
 fn run(mut core: NetCore, ctx: &editor_task_queue::TaskContext) {
     const HOT: Duration = Duration::from_millis(40);
+    const BUSY: Duration = Duration::from_micros(250);
     const IDLE: Duration = Duration::from_micros(500);
     let shared = Arc::clone(&core.shared);
     shared.set_thread(std::thread::current());
@@ -594,7 +674,7 @@ fn run(mut core: NetCore, ctx: &editor_task_queue::TaskContext) {
             hot_until = now + HOT;
         }
         if now < hot_until {
-            std::thread::yield_now();
+            std::thread::park_timeout(BUSY);
         } else {
             ctx.set_idle(true);
             std::thread::park_timeout(IDLE);
@@ -605,7 +685,9 @@ fn run(mut core: NetCore, ctx: &editor_task_queue::TaskContext) {
 }
 
 fn color_of(pid: u32) -> u32 {
-    const PALETTE: [u32; 8] = [0xE5484D, 0x3E63DD, 0x30A46C, 0xF76B15, 0x8E4EC6, 0x12A594, 0xD6409F, 0xAB6400];
+    const PALETTE: [u32; 8] = [
+        0xE5484D, 0x3E63DD, 0x30A46C, 0xF76B15, 0x8E4EC6, 0x12A594, 0xD6409F, 0xAB6400,
+    ];
     PALETTE[(pid as usize) % PALETTE.len()]
 }
 
