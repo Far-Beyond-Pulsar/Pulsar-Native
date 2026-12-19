@@ -55,7 +55,8 @@ use std::sync::{
 };
 
 /// The project settings the renderer's graph is built from: a change to
-/// any of them rebuilds it (live ones apply per frame).
+/// any of them rebuilds the graph, off the frame, while the old one draws
+/// (live ones apply per frame).
 #[derive(Clone)]
 pub(super) struct ProjectGraphSettings {
     pub renderer: helio::helio_settings::Resolved,
@@ -156,7 +157,7 @@ impl ProjectGraphSettings {
                 .all(|(a, b)| a.same_graph(b))
     }
 
-    /// What differs and rebuilds the renderer, as `group.key` names, for the
+    /// What differs and rebuilds the graph, as `group.key` names, for the
     /// log line that says why a rebuild happened (each is a candidate to
     /// become `Applies::Live` when its pass can read it each frame).
     pub fn rebuild_reasons(&self, other: &Self) -> Vec<String> {

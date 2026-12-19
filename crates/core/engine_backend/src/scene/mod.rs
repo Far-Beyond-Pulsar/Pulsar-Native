@@ -12,7 +12,10 @@
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
 pub mod level_view;
+/// Taking the shared scene's lock where the profiler can see it.
+pub mod lock;
 pub mod runtime_level;
+use lock::SceneLockExt as _;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
 pub mod classes;
@@ -146,7 +149,7 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     let resized;
     {
-        let scene = shared.read();
+        let scene = shared.read_traced();
         // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
         // creates no asset work by itself: queue the textures already bound at the
         // old bias for a staged upload at the new one, which makes work for the
@@ -163,7 +166,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     }
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
-    let mut scene = shared.write();
+    let mut scene = shared.write_traced();
     if resized {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
@@ -200,8 +203,8 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
 /// Tell the scene where the viewer is, so loads start nearest first
 /// (`new_scene` installs the ranking). Free when no asset work is pending.
 pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
-    if scene.read().world.asset_work_pending() {
-        scene.write().world.set_asset_focus(eye);
+    if scene.read_traced().world.asset_work_pending() {
+        scene.write_traced().world.set_asset_focus(eye);
     }
 }
 
@@ -209,8 +212,8 @@ pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
 /// texture uploads start with what is in view, nearest first ([`asset_priority`]).
 /// Free when no asset work is pending.
 pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
-    if scene.read().world.asset_work_pending() {
-        scene.write().world.set_asset_viewer(view);
+    if scene.read_traced().world.asset_work_pending() {
+        scene.write_traced().world.set_asset_viewer(view);
     }
 }
 
@@ -311,7 +314,7 @@ pub fn subscribe_asset_reloads(scene: &SharedScene) -> pulsar_events::AssetSubsc
         let Some(scene) = scene.upgrade() else {
             return;
         };
-        let queued = reload_updated_asset(&mut scene.write().world, event);
+        let queued = reload_updated_asset(&mut scene.write_traced().world, event);
         if queued > 0 {
             tracing::info!(kind = ?event.kind, path = ?event.path, "Reloading an updated asset");
         }

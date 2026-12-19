@@ -22,6 +22,7 @@
 //! rescan: every live instance constructs once, however many components the
 //! restore touched.
 
+use crate::scene::lock::SceneLockExt as _;
 use super::SharedScene;
 use parking_lot::Mutex;
 use pulsar_events::EventHub;
@@ -64,7 +65,7 @@ impl EditorConstructPump {
         if inner.session.construct_suspended() {
             return 0;
         }
-        let revision = scene.read().world.revision();
+        let revision = scene.read_traced().world.revision();
         if inner.last_revision == Some(revision) && !inner.session.rescan_pending() {
             return 0;
         }
@@ -73,7 +74,7 @@ impl EditorConstructPump {
             events,
             last_revision,
         } = &mut *inner;
-        let mut store = scene.write();
+        let mut store = scene.write_traced();
         let delivered = pulsar_world_registry::pump_construct(&mut store.world, events, session);
         // After the pump: its own constructs' writes are not new work.
         *last_revision = Some(store.world.revision());

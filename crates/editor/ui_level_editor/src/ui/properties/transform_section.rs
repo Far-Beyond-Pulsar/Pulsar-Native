@@ -3,6 +3,7 @@
 //! This component provides a clean UI for editing position, rotation, and scale
 //! of scene objects using the field binding system for automatic sync and undo/redo.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use std::sync::Arc;
@@ -51,7 +52,7 @@ fn axis_binding(
             // whole-object read cloned the props map and merged every
             // component's JSON per field per bump — cost that scaled with
             // how complex the inspected object was.
-            let world = db.read();
+            let world = db.read_traced();
             let transform = crate::scene_edit::objects::get_object_transform(&world.world, id);
             transform.map(|t| match axis {
                 Axis::Position => t.position[index],
@@ -61,7 +62,7 @@ fn axis_binding(
         },
         move |id, val, db| {
             let Some(t) = ({
-                let world = db.read();
+                let world = db.read_traced();
                 crate::scene_edit::objects::get_object_transform(&world.world, id)
             }) else {
                 return false;

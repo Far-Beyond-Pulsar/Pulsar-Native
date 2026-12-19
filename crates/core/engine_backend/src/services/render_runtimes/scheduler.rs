@@ -242,8 +242,8 @@ impl RenderRuntimes {
             return locked_elsewhere(runtime.building.load(Ordering::Acquire), now);
         };
         if needs_build {
-            // A first build, the one after a stop, a pipeline swap or changed
-            // graph settings compiles pipelines: a pooled task, so the other
+            // A first build, the one after a stop or a pipeline swap
+            // compiles pipelines: a pooled task, so the other
             // runtimes keep drawing (the one being rebuilt shows its last
             // frame meanwhile).
             self.build_in_background(runtime, &output);

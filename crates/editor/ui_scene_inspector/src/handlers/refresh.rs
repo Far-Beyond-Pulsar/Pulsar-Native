@@ -6,6 +6,7 @@
 //! value cannot crowd out the renderer. Paused, nothing is re-read until the
 //! selection moves or Refresh is pressed.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -73,7 +74,7 @@ struct Done {
 
 fn run(job: Job) -> Done {
     let editor_selection = job.follow.and_then(|followed| {
-        let selected = job.scene.read().world.selected_entity();
+        let selected = job.scene.read_traced().world.selected_entity();
         (selected != followed).then_some(selected)
     });
     // A selection the editor just made is read in this same job.
@@ -81,7 +82,7 @@ fn run(job: Job) -> Done {
     let selected = followed.or(job.selected);
 
     let index = job.index.and_then(|have| {
-        let revision = job.scene.read().world.revision();
+        let revision = job.scene.read_traced().world.revision();
         // A world without a change tracker reports 0: always scan it.
         if revision != 0 && have == Some(revision) {
             return None;
@@ -93,7 +94,7 @@ fn run(job: Job) -> Done {
 
     let start = Instant::now();
     let (detail, data, column) = {
-        let guard = job.scene.read();
+        let guard = job.scene.read_traced();
         let world = &guard.world;
         let detail = selected.and_then(|entity| detail::read_detail(world, entity));
         let data = detail

@@ -7,12 +7,12 @@
 //! (running on the GPUI main thread) can detect changes made by background
 //! threads (AI tools, asset import, etc.) and trigger a re-render.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
 use crate::world_settings_data::WorldSettingsData;
 use engine_backend::scene::{SceneWorldExt as _, SharedScene};
-use parking_lot::{
-    MappedRwLockReadGuard, MappedRwLockWriteGuard, RwLock, RwLockReadGuard, RwLockWriteGuard,
-};
+use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
+use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashSet;
@@ -198,19 +198,25 @@ impl SceneDomain {
     /// deadlock. A plain `read()` queues behind a waiting writer (the render
     /// thread writes the scene every frame), the writer waits for the first
     /// guard, and the UI thread then waits for the writer for good.
-    pub fn world(&self) -> MappedRwLockReadGuard<'_, World> {
-        RwLockReadGuard::map(self.scene.read_recursive(), |scene| &scene.world)
+    #[track_caller]
+    pub fn world(&self) -> WorldReadGuard<'_> {
+        WorldReadGuard(self.scene.read_recursive_at(std::panic::Location::caller()))
     }
 
     /// Write access to the scene's `World`. Same locking rule as [`Self::world`].
-    pub fn world_mut(&self) -> MappedRwLockWriteGuard<'_, World> {
-        RwLockWriteGuard::map(self.scene.write(), |scene| &mut scene.world)
+    #[track_caller]
+    pub fn world_mut(&self) -> WorldWriteGuard<'_> {
+        WorldWriteGuard(self.scene.write_at(std::panic::Location::caller()))
     }
 
     /// Monotonic count of every mutation the world has recorded -- what panel
     /// frame pumps compare to notice the scene changed.
+    #[track_caller]
     pub fn world_revision(&self) -> u64 {
-        self.scene.read().world.revision()
+        self.scene
+            .read_at(std::panic::Location::caller())
+            .world
+            .revision()
     }
 
     /// The shared scene handle, for consumers that must hold the same world the

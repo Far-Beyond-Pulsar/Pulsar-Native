@@ -11,6 +11,7 @@ mod client;
 mod protocol;
 mod server;
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
 use std::time::Instant;
 
@@ -261,7 +262,7 @@ impl TickLoop {
     /// Replicate `entity` (server): clients it is relevant to get it, its
     /// moves and its destruction.
     pub fn replicate(&mut self, entity: pulsar_scenedb::Entity) {
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         if store.world.is_alive(entity) {
             store.world.insert(entity, Replicated);
         }

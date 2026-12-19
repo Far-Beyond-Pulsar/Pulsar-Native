@@ -34,6 +34,7 @@
 //! editor's own writes are recognisable ([`is_own_write`]), so a reload path
 //! can ignore them.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -223,7 +224,7 @@ fn save_blocking(
         crate::extend::run_save_hooks(&scene);
     }
     let snapshot = {
-        let scene = scene.read();
+        let scene = scene.read_traced();
         let mut snapshot =
             level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
         snapshot.editor_data = Some(editor_data);

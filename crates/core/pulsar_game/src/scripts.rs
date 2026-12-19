@@ -26,6 +26,7 @@
 //! never despawns the owner or mutates its components; fresh sessions behave
 //! exactly like a plain registration plus the tag.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_scenedb::Entity;
 
 use crate::lifecycle::{ActorCarrier, NativeActor};
@@ -68,7 +69,7 @@ impl crate::tick::TickLoop {
 
     fn attach_native_actor(&mut self, type_path: String, actor: Box<dyn NativeActor>) -> Entity {
         let rebind = self.take_rebind_target(&type_path);
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
 
         let owner = match rebind.filter(|entity| world.is_alive(*entity)) {
@@ -123,7 +124,7 @@ impl crate::tick::TickLoop {
     /// protocol.
     pub fn begin_script_reload(&mut self) {
         let targets: Vec<RebindTarget> = {
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             store
                 .world
                 .query::<&ScriptTag>()

@@ -27,6 +27,7 @@
 //! a script asks for one (`game::load_level`). A level the game instance asks
 //! for in `on_init` replaces the startup level.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -509,7 +510,7 @@ pub fn run_headless_with(
         scripts: game.script_stats().clone(),
         instances: Vec::new(),
         problems: game.take_script_problems(),
-        world: engine_backend::scene::game_hooks::content_reports(&game.scene_store.read().world),
+        world: engine_backend::scene::game_hooks::content_reports(&game.scene_store.read_traced().world),
     };
     if let Some(driver) = &game.scripts {
         let driver = driver

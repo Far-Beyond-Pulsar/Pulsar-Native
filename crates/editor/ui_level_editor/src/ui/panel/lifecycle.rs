@@ -1,3 +1,4 @@
+use engine_backend::scene::lock::SceneLockExt as _;
 use super::handlers::step_history;
 use super::*;
 use engine_backend::subsystems::render::ViewportEdit;
@@ -66,7 +67,7 @@ impl LevelEditorPanel {
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
-                            let world = scene_db.read();
+                            let world = scene_db.read_traced();
                             crate::scene_edit::level_io::save_to_file_with_editor_camera(
                                 &world.world,
                                 &prepare_path,
@@ -161,31 +162,31 @@ impl LevelEditorPanel {
                     // for the whole load.
                     loading_state.write().scene.world_settings = prepared.world_settings.clone();
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::clear_for_hydration(&mut scene.world);
                     }
 
                     let mut objects = std::mem::take(&mut prepared.objects).into_iter().peekable();
                     while objects.peek().is_some() {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some(object) = objects.next() else { break };
                             level_io::add_hydrated_object(&mut scene.world, object);
                             completed += 1;
                         }
-                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
+                        engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::convert_legacy_transforms(&mut scene.world, &prepared.version);
                     }
                     let mut records = std::mem::take(&mut prepared.components)
                         .into_iter()
                         .peekable();
                     while records.peek().is_some() {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some((object_id, components)) = records.next() else {
@@ -198,12 +199,12 @@ impl LevelEditorPanel {
                             );
                             completed += components.len();
                         }
-                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
+                        engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     set_progress(0.86);
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::finish_prepared_hydration(&mut scene.world, &prepared);
                     }
                     // Asset workers compile shaders and decode meshes/textures.
@@ -220,7 +221,7 @@ impl LevelEditorPanel {
                         // pending work, and an idle renderer draws no frame
                         // that would copy them.
                         engine_backend::scene::pump_assets(&scene_db);
-                        if !scene_db.read().world.asset_work_pending() {
+                        if !scene_db.read_traced().world.asset_work_pending() {
                             break;
                         }
                         if std::time::Instant::now() >= deadline {

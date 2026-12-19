@@ -1,5 +1,6 @@
 //! A client's side: mirror what the server says into the local world.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{HashMap, VecDeque};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
@@ -201,7 +202,7 @@ impl Client {
                     if self.objects.contains_key(&net) {
                         continue;
                     }
-                    let mut store = store.write();
+                    let mut store = store.write_traced();
                     if let Some(object) =
                         Self::spawn(game, &mut store.world, stable_id, name, &class, &lanes)
                     {
@@ -219,7 +220,7 @@ impl Client {
                     self.states.remove(&net);
                     if let Some(object) = self.objects.remove(&net) {
                         if object.created {
-                            Self::remove(game, &mut store.write().world, object.entity);
+                            Self::remove(game, &mut store.write_traced().world, object.entity);
                         }
                     }
                 }
@@ -228,7 +229,7 @@ impl Client {
                         self.states.remove(&net);
                         self.objects.remove(&net);
                     }
-                    let mut store = store.write();
+                    let mut store = store.write_traced();
                     if let Some(entity) = store.world.entity_for(&stable_id) {
                         Self::remove(game, &mut store.world, entity);
                     }
@@ -270,7 +271,7 @@ impl Client {
             return;
         }
         self.next_view_us = now + VIEW_US;
-        let store = game.scene_store.read();
+        let store = game.scene_store.read_traced();
         let Some(camera) =
             crate::camera_selection::select_world_camera(&store, game.view_targets().local())
         else {
@@ -292,7 +293,7 @@ impl Client {
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
-                self.enforce(&mut game.scene_store.write().world);
+                self.enforce(&mut game.scene_store.write_traced().world);
             }
             self.report_view(game, now);
         }

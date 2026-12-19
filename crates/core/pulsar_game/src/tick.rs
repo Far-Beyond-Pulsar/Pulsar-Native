@@ -1,6 +1,7 @@
 pub mod levels;
 mod phases;
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
 use crate::window::{WindowBridge, WindowCommand, WindowDescriptor, WindowHandle, WindowManager};
@@ -597,7 +598,7 @@ impl TickLoop {
             if !self.levels.has_level() {
                 driver.hold_level_roles();
             }
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.start_game_instance(&mut store.world, class);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -748,7 +749,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver.end_play_all(&mut store.world);
         }
         self.events.drain_queued();
@@ -765,7 +766,7 @@ impl TickLoop {
     /// owners, never a behavior from the old library.
     pub fn end_component_runtime(&mut self) {
         profiling::profile_scope!("TickLoop::end_component_runtime");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         pulsar_world_registry::end_session(
             &mut store.world,
             &self.events,
@@ -840,7 +841,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.shutdown_game_instance(&mut store.world);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -850,7 +851,7 @@ impl TickLoop {
         self.end_component_runtime();
         self.end_scripts();
         if let Some(driver) = &game_instance {
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())

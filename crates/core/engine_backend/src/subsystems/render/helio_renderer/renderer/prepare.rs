@@ -52,32 +52,29 @@ impl HelioRenderer {
         }
     }
 
-    /// Drop the renderer when graph-affecting project settings changed.
+    /// Rebuild the render graph when graph-affecting project settings changed.
     ///
-    /// These rebuild at a frame boundary, which keeps pass topology and its
-    /// GPU allocations in sync with the UI.
+    /// The renderer stays, and with it everything loaded into it: the graph
+    /// drawing now is shown until the one built from the new settings replaces
+    /// it at a frame boundary.
     pub(super) fn rebuild_on_graph_settings_change(
         &mut self,
         graph_settings: &Arc<ProjectGraphSettings>,
     ) {
-        if self.inner.is_some()
-            && self.applied_graph_settings.as_ref().is_some_and(|applied| {
-                !Arc::ptr_eq(applied, graph_settings) && !applied.same_graph(graph_settings)
-            })
-        {
-            let reasons = self
-                .applied_graph_settings
-                .as_ref()
-                .map(|applied| applied.rebuild_reasons(graph_settings))
-                .unwrap_or_default();
-            tracing::info!(
-                ?reasons,
-                "Rebuilding Helio renderer because graph-affecting project settings changed"
-            );
-            self.inner = None;
-            self.applied_graph_settings = None;
-            self.reset_taa_next_frame = true;
+        let (Some(inner), Some(applied)) =
+            (self.inner.as_mut(), self.applied_graph_settings.as_ref())
+        else {
+            return;
+        };
+        if Arc::ptr_eq(applied, graph_settings) || applied.same_graph(graph_settings) {
+            return;
         }
+        tracing::info!(
+            reasons = ?applied.rebuild_reasons(graph_settings),
+            "Rebuilding the render graph because graph-affecting project settings changed"
+        );
+        inner.scene.apply_graph_settings();
+        self.applied_graph_settings = Some(Arc::clone(graph_settings));
     }
 
     /// Swap the pass topology when the level's pipeline changed.

@@ -102,9 +102,12 @@ Helio's `PassContext::frame_budget_ms`), so passes that stream work in keep
 the display's pace. A
 renderer's first build (seconds: pipelines compile) runs as a pooled task,
 **one build at a time** (a split layout's viewports would otherwise contend in
-the driver), so other runtimes keep drawing. A pipeline swap or a
-graph-affecting settings change rebuilds at the runtime's next frame boundary on
-the scheduler.
+the driver), so other runtimes keep drawing. A pipeline swap rebuilds at the
+runtime's next frame boundary. A graph-affecting settings change keeps the
+renderer (its host parts, derivations and loaded content) and rebuilds only the
+graph (`SceneRenderer::apply_graph_settings`, `helio::Renderer::reconfigure`) off
+the frame, while the old graph keeps drawing. It used to drop the renderer, so
+the viewport showed no scene until a new one was built and warmed up.
 
 A renderer another thread holds is **not** an idle runtime: the scheduler looks
 again after `LOCKED_CHECK` (1 ms), except during that runtime's own build, which

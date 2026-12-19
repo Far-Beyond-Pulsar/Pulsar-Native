@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use engine_backend::scene::lock::{self, SceneLockSite, SceneLockTotals};
 use engine_backend::services::render_runtimes::{self, RuntimePerformance};
 use pulsar_mcp::{Annotations, McpToolRegistration, ToolResult};
 use serde_json::{Value, json};
@@ -55,10 +56,110 @@ fn runtime_json(runtime: &RuntimePerformance) -> Value {
     })
 }
 
+/// How many call sites of the scene lock are listed.
+const LOCK_SITES: usize = 10;
+
+/// What the shared scenes' locks did over the window: the totals, and the call
+/// sites that waited or held a scene exclusively, the costliest first.
+struct SceneLocks {
+    totals: SceneLockTotals,
+    sites: Vec<SceneLockSite>,
+}
+
+impl SceneLocks {
+    /// What happened between an earlier reading of [`lock::totals`] and
+    /// [`lock::sites`] and now.
+    fn since(totals: &SceneLockTotals, sites: &[SceneLockSite]) -> Self {
+        let mut sites: Vec<SceneLockSite> = lock::sites()
+            .into_iter()
+            .map(|now| {
+                sites
+                    .iter()
+                    .find(|was| {
+                        (was.file, was.line, was.write) == (now.file, now.line, now.write)
+                    })
+                    .map_or_else(|| now.clone(), |was| now.since(was))
+            })
+            .filter(|site| site.waits > 0 || site.holds > 0)
+            .collect();
+        sites.sort_by(|a, b| (b.wait + b.hold).cmp(&(a.wait + a.hold)));
+        sites.truncate(LOCK_SITES);
+        Self {
+            totals: lock::totals().since(totals),
+            sites,
+        }
+    }
+
+    fn json(&self) -> (Value, Vec<Value>) {
+        let ms = |duration: Duration| round(duration.as_secs_f64() * 1000.0);
+        let totals = &self.totals;
+        let summary = json!({
+            "reads": totals.reads,
+            "writes": totals.writes,
+            "read_waits": totals.read_waits,
+            "write_waits": totals.write_waits,
+            "read_wait_ms": ms(totals.read_wait),
+            "write_wait_ms": ms(totals.write_wait),
+            "write_hold_ms": ms(totals.write_hold),
+        });
+        let sites = self
+            .sites
+            .iter()
+            .map(|site| {
+                json!({
+                    "site": format!("{}:{}", site.file, site.line),
+                    "access": if site.write { "write" } else { "read" },
+                    "waits": site.waits,
+                    "wait_ms": ms(site.wait),
+                    "longest_wait_ms": ms(site.longest_wait),
+                    "holds": site.holds,
+                    "hold_ms": ms(site.hold),
+                    "longest_hold_ms": ms(site.longest_hold),
+                    "blocked_by": site.blocked_by,
+                })
+            })
+            .collect();
+        (summary, sites)
+    }
+
+    fn text(&self) -> String {
+        let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
+        let totals = &self.totals;
+        let mut text = format!(
+            "Scene lock, all scenes over the window\n  reads {} ({} waited {:.2} ms), writes {} ({} waited {:.2} ms), held exclusively {:.2} ms\n",
+            totals.reads,
+            totals.read_waits,
+            ms(totals.read_wait),
+            totals.writes,
+            totals.write_waits,
+            ms(totals.write_wait),
+            ms(totals.write_hold),
+        );
+        for site in &self.sites {
+            text.push_str(&format!(
+                "  {} {}:{}  waits {} ({:.2} ms), holds {} ({:.2} ms){}\n",
+                if site.write { "write" } else { "read " },
+                site.file,
+                site.line,
+                site.waits,
+                ms(site.wait),
+                site.holds,
+                ms(site.hold),
+                site.blocked_by
+                    .as_deref()
+                    .map_or_else(String::new, |by| format!(", blocked by {by}")),
+            ));
+        }
+        text
+    }
+}
+
 /// The whole result: `runtimes`, one row each; `passes`, one row per runtime
 /// and timed render pass; `stats`, one row per runtime and
-/// counted stat; `warnings`, one row per render-graph warning.
-fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
+/// counted stat; `warnings`, one row per render-graph warning;
+/// `scene_lock` and `scene_lock_sites`, the shared scenes' locks.
+fn report(window: Duration, runtimes: &[RuntimePerformance], locks: &SceneLocks) -> Value {
+    let (scene_lock, scene_lock_sites) = locks.json();
     let stats: Vec<Value> = runtimes
         .iter()
         .flat_map(|runtime| {
@@ -90,6 +191,8 @@ fn report(window: Duration, runtimes: &[RuntimePerformance]) -> Value {
         "passes": passes,
         "stats": stats,
         "warnings": warnings,
+        "scene_lock": scene_lock,
+        "scene_lock_sites": scene_lock_sites,
     })
 }
 
@@ -136,9 +239,11 @@ fn show_performance(arguments: &str) -> ToolResult {
         Ok(window) => window,
         Err(message) => return ToolResult::error(message),
     };
+    let (totals, sites) = (lock::totals(), lock::sites());
     let runtimes = render_runtimes::global().performance(window);
-    let json = report(window, &runtimes);
-    let mut result = ToolResult::text(if runtimes.is_empty() {
+    let locks = SceneLocks::since(&totals, &sites);
+    let json = report(window, &runtimes, &locks);
+    let mut text = if runtimes.is_empty() {
         "No render runtime exists (no viewport or game renderer is open).\n".to_owned()
     } else {
         format!(
@@ -146,7 +251,10 @@ fn show_performance(arguments: &str) -> ToolResult {
             window.as_millis(),
             runtimes.iter().map(line).collect::<Vec<_>>().join("\n")
         )
-    });
+    };
+    text.push('\n');
+    text.push_str(&locks.text());
+    let mut result = ToolResult::text(text);
     result.structured = Some(json.to_string());
     result
 }
@@ -156,7 +264,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "show_performance",
         title: "Show performance",
-        description: "Frame rate, frame time, CPU time per frame, GPU time (total and per render pass) and the renderer's named frame statistics (draw calls, vertices, instances and whatever a pass counts) for every render runtime the engine runs (the level viewports, a game preview). Rates are measured over a short window of real frames, so the call takes about that long. A value the renderer does not report (no GPU timestamps, no allocator report) is null, never zero. With no runtime it says so.",
+        description: "Frame rate, frame time, CPU time per frame, GPU time (total and per render pass) and the renderer's named frame statistics (draw calls, vertices, instances and whatever a pass counts) for every render runtime the engine runs (the level viewports, a game preview). Also the shared scene lock over the same window: acquisitions, waits, exclusive hold time and the call sites responsible. Rates are measured over a short window of real frames, so the call takes about that long. A value the renderer does not report (no GPU timestamps, no allocator report) is null, never zero. With no runtime it says so.",
         input_schema: r#"{"type":"object","properties":{"window_ms":{"type":"integer","description":"How long to measure, in milliseconds. Default 500, clamped to 50..5000.","minimum":50,"maximum":5000}}}"#,
         annotations: Annotations::READ_ONLY,
         call: show_performance,
@@ -203,7 +311,11 @@ mod tests {
         assert!(text.contains("draw_calls"), "{text}");
         assert!(text.contains("pass GBuffer"), "{text}");
         assert!(runtime_json(&runtime)["gpu_ms"].is_null());
-        let all = report(Duration::from_millis(500), &[runtime]);
+        let locks = SceneLocks {
+            totals: SceneLockTotals::default(),
+            sites: Vec::new(),
+        };
+        let all = report(Duration::from_millis(500), &[runtime], &locks);
         assert_eq!(all["stats"][0]["stat"], "draw_calls");
         assert_eq!(all["stats"][0]["runtime"], "Level viewport");
         assert_eq!(all["runtimes"][0]["cpu_ms_last"], 1.5);

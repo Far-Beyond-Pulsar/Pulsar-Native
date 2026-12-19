@@ -1,5 +1,6 @@
 //! Main HelioRenderer — wgpu + Helio scene renderer backed by SceneDB.
 
+use crate::scene::lock::SceneLockExt as _;
 use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
 use std::sync::{mpsc, Arc, Mutex};
@@ -1457,10 +1458,10 @@ impl HelioRenderer {
     }
 
     /// Whether the next [`prepare_for_render`](Self::prepare_for_render) builds
-    /// a graph: the first one, a pipeline the level asks for that is not the
-    /// one built, or graph-affecting project settings that changed. A build
-    /// compiles pipelines (seconds on a cold driver), so a scheduler runs it off
-    /// its frame loop.
+    /// a graph on the calling thread: the first one, or a pipeline the level
+    /// asks for that is not the one built. A build compiles pipelines (seconds
+    /// on a cold driver), so a scheduler runs it off its frame loop. Changed
+    /// graph settings rebuild off the frame by themselves.
     /// What the last frame was for: drawn for the user or the scene, for
     /// content that moves on its own, or skipped because nothing changed.
     pub fn frame_kind(&self) -> FrameKind {
@@ -1474,13 +1475,7 @@ impl HelioRenderer {
         if self.inner.is_none() {
             return true;
         }
-        let settings_changed = self.applied_graph_settings.as_ref().is_some_and(|applied| {
-            let current = self.graph_settings_cache.load();
-            !Arc::ptr_eq(applied, &current) && !applied.same_graph(&current)
-        });
-        settings_changed
-            || *applied
-                != super::pipelines::pipeline_state(self.requested_pipeline.get().as_deref())
+        *applied != super::pipelines::pipeline_state(self.requested_pipeline.get().as_deref())
     }
 
     /// Drop the Helio renderer (graph, passes and their GPU resources). The
@@ -1583,7 +1578,7 @@ impl HelioRenderer {
     }
 
     pub fn get_scene_db_selected_id(&self) -> Option<String> {
-        self.scene_store.read().world.selected_id()
+        self.scene_store.read_traced().world.selected_id()
     }
 
     pub fn editor_mailbox(&self) -> HelioEditorMailbox {
@@ -1658,7 +1653,7 @@ impl HelioRenderer {
     }
 
     pub fn get_selected_object(&self) -> Option<pulsar_scenedb::Entity> {
-        self.scene_store.read().world.selected_entity()
+        self.scene_store.read_traced().world.selected_entity()
     }
 
     pub fn get_selected_scene_db_id(&self) -> Option<String> {
@@ -1666,7 +1661,7 @@ impl HelioRenderer {
     }
 
     pub fn select_by_scene_db_id(&mut self, scene_db_id: &str) -> bool {
-        let mut scene = self.scene_store.write();
+        let mut scene = self.scene_store.write_traced();
         let entity = scene.world.entity_for(scene_db_id);
         if entity.is_some() {
             scene.world.select(entity);
@@ -1677,7 +1672,7 @@ impl HelioRenderer {
     }
 
     pub fn deselect(&mut self) {
-        self.scene_store.write().world.select(None);
+        self.scene_store.write_traced().world.select(None);
         if let Some(inner) = &mut self.inner {
             inner.interaction.cancel_drag();
         }
@@ -1706,7 +1701,7 @@ impl HelioRenderer {
 
     pub fn select_object_atomic(&mut self, scene_db_id: Option<String>) -> bool {
         let exists = {
-            let mut scene = self.scene_store.write();
+            let mut scene = self.scene_store.write_traced();
             let entity = scene_db_id
                 .as_deref()
                 .and_then(|id| scene.world.entity_for(id));
@@ -1785,7 +1780,7 @@ impl HelioRenderer {
     pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
         let inner = self.inner.as_ref()?;
-        let scene = self.scene_store.read();
+        let scene = self.scene_store.read_traced();
         inner
             .interaction
             .placement_point(&scene.world, origin, direction, None)
@@ -1803,7 +1798,7 @@ impl HelioRenderer {
     ) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
         if let Some(inner) = &self.inner {
-            let scene = self.scene_store.read();
+            let scene = self.scene_store.read_traced();
             if let Some(point) =
                 inner
                     .interaction
@@ -1830,7 +1825,7 @@ impl HelioRenderer {
         self.gizmo_dirty = true;
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
         let Some(inner) = &mut self.inner else { return };
-        let store = self.scene_store.read();
+        let store = self.scene_store.read_traced();
         if inner
             .interaction
             .try_start_drag(&store.world, ray_origin, ray_direction)
@@ -1850,7 +1845,7 @@ impl HelioRenderer {
         drop(store);
         self.select_object_atomic(target.clone());
         if let (Some(handle), Some(id)) = (handle, target) {
-            let mut scene = self.scene_store.write();
+            let mut scene = self.scene_store.write_traced();
             if let Some(entity) = scene.world.entity_for(&id) {
                 scene.world.insert(
                     entity,
@@ -1869,13 +1864,13 @@ impl HelioRenderer {
         if inner.interaction.is_dragging() {
             // The drag writes existing transforms only (shared writes), so it
             // runs beside the frame instead of holding the scene exclusively.
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             inner
                 .interaction
                 .update_drag(&store.world, ray_origin, ray_direction);
             self.gizmo_dirty = true;
         } else {
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             self.gizmo_dirty |=
                 inner
                     .interaction
@@ -1923,7 +1918,7 @@ impl HelioRenderer {
         started: Vec<(pulsar_scenedb::Entity, crate::scene::TransformValue)>,
     ) {
         let moved: Vec<_> = {
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             started
                 .into_iter()
                 .filter(|(entity, before)| {
@@ -1961,7 +1956,7 @@ impl HelioRenderer {
         let (origin, direction) = self.build_pick_ray(to.x, to.y);
         let Some(inner) = &mut self.inner else { return };
         inner.interaction.cancel_drag();
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
         if click {
             let Some(hit) = inner

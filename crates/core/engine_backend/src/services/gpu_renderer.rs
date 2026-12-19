@@ -424,7 +424,7 @@ impl GpuRenderer {
     }
 
     /// Whether the next [`prepare_for_render`](Self::prepare_for_render) builds
-    /// a graph (the first, a new pipeline, changed graph settings).
+    /// a graph on the calling thread (the first, a new pipeline).
     pub fn needs_build(&mut self) -> bool {
         self.helio_renderer
             .as_mut()

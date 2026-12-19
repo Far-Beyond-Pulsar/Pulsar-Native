@@ -15,6 +15,7 @@
 //! knows none: a plugin's kind registers its source rows and its join
 //! ([`SceneRowsRegistration`]), and the spaces it puts in the frame's table
 //! ([`SpaceProducerRegistration`]).
+use crate::scene::lock::SceneLockExt as _;
 use std::sync::Arc;
 
 use helio_core::ENTITY_GENERATIONS_KEY;
@@ -617,22 +618,22 @@ impl SpaceSync {
         // A display's level file is read by a worker (never here, on the frame
         // thread): this applies it once it has arrived.
         let needs_sync = {
-            let world = &scene.read().world;
+            let world = &scene.read_traced().world;
             crate::scene::sublevel_display::needs_level_instance_sync(world)
                 || pulsar_scene_model::frames::needs_space_sync(world)
         };
         if needs_sync {
-            let mut scene = scene.write();
+            let mut scene = scene.write_traced();
             crate::scene::sublevel_display::sync_level_instances_deferred(&mut scene.world);
             pulsar_scene_model::frames::sync_spaces(&mut scene.world);
         }
         let mut table = SpaceTable::new(pulsar_scene_model::frames::frame_table(
-            &scene.read().world,
+            &scene.read_traced().world,
             origin,
         ));
         // Every other producer takes its slots from the same table.
         {
-            let world = &scene.read().world;
+            let world = &scene.read_traced().world;
             for producer in &mut self.producers {
                 producer.apply(world, origin, &mut table, payloads);
             }

@@ -3,6 +3,7 @@
 //! Each takes the store's lock for its own short stretch and drops it before
 //! returning, per the locking protocol on [`TickLoop`].
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
 use pulsar_core::GameTime;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ impl TickLoop {
     /// Starts watching for moves of fixed objects, once per loop.
     pub(super) fn ensure_static_move_watch(&mut self) {
         if self.static_moves.is_none() {
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             self.static_moves = Some(helio_component::StaticMoveWatch::new(&store.world));
         }
     }
@@ -49,7 +50,7 @@ impl TickLoop {
     /// apply at the next frame's animation phase.
     pub(super) fn run_before_systems(&self, time: GameTime) {
         profiling::profile_scope!("TickLoop::before_systems");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         for phase in engine_backend::scene::game_hooks::tick_phases() {
             if let Some(before_systems) = phase.before_systems {
                 before_systems(&mut store.world, time.delta.as_secs_f32());
@@ -62,7 +63,7 @@ impl TickLoop {
     /// nothing here may hold it across phases.
     pub(super) fn run_schedule(&mut self, time: pulsar_scenedb::GameTime) {
         profiling::profile_scope!("TickLoop::schedule");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         self.schedule.run(&mut store.world, time);
     }
 
@@ -88,7 +89,7 @@ impl TickLoop {
                     .insert_resource(inbox.clone());
             }
         }
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         // The point of view this tick's component systems see.
         let view = crate::camera_selection::select_world_camera(&store, self.view_targets.local());
         let scope = self.component_runtime.scope_mut();
@@ -128,7 +129,7 @@ impl TickLoop {
     /// components queued. Separate lock acquisition from the ECS systems on purpose.
     pub(super) fn flush_component_events(&mut self) {
         profiling::profile_scope!("TickLoop::flush_component_events");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         // World-mutating component methods append to per-owner outboxes.
         // Move them onto Gamma's deferred queue only after actors have
         // released their component/World borrows; the following flush
@@ -140,7 +141,7 @@ impl TickLoop {
     /// last drain, before SceneDB's end-of-window cleanup drains the
     /// independent removal journal.
     pub(super) fn process_component_removals(&mut self) {
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         pulsar_world_registry::process_component_removals_mut(
             &mut store.world,
             &self.events,
@@ -192,7 +193,7 @@ impl TickLoop {
     /// resolves it from the owner's current script instance.
     pub(super) fn publish_animation_notifies(&self) {
         profiling::profile_scope!("TickLoop::after_scripts");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         let driver = self
             .scripts
             .as_ref()
@@ -237,7 +238,7 @@ impl TickLoop {
     /// frame's moves are checked before it closes. Anything this tick
     /// moved that is authored fixed is a bug (it is logged once).
     pub(super) fn close_change_window(&mut self) {
-        let store = self.scene_store.read();
+        let store = self.scene_store.read_traced();
         if let Some(watch) = &mut self.static_moves {
             watch.poll(&store.world);
         }

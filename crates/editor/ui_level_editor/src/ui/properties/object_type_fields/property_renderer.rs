@@ -23,6 +23,7 @@
 //!   property values inside that lock instead of one acquisition per
 //!   property.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::ComponentInstance;
 use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY, RUNTIME_TYPE_REGISTRY};
@@ -251,7 +252,7 @@ impl ObjectTypeFieldsSection {
             .property_metadata_cache
             .get(class_name)?
             ._default_instance;
-        let scene = self.scene_db.read();
+        let scene = self.scene_db.read_traced();
         let world = &scene.world;
         let object_id = &self.object_id;
         let live =
@@ -643,7 +644,7 @@ impl ObjectTypeFieldsSection {
                 .iter()
                 .any(|slot| slot.removed || !slot.overridden.is_empty());
         let child_names: std::collections::HashMap<String, String> = {
-            let scene = self.scene_db.read();
+            let scene = self.scene_db.read_traced();
             view.slots
                 .iter()
                 .filter_map(|slot| slot.object_id.as_ref())

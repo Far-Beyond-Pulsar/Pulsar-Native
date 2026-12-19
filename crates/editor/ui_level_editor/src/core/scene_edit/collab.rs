@@ -12,6 +12,7 @@
 //! beside the frame. Everything else holds the write lock for the differences
 //! ([`write_planned`]).
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{attachments as attach, SceneWorldExt as _, SharedScene};
 use engine_collaboration::SceneBackend;
 use pulsar_scenedb::{Entity, World};
@@ -292,7 +293,7 @@ fn sync_components(
 
 impl SceneBackend for LiveScene {
     fn ids(&self) -> Vec<String> {
-        let scene = self.scene.read_recursive();
+        let scene = self.scene.read_recursive_traced();
         let world = &scene.world;
         objects::get_all_objects(world)
             .into_iter()
@@ -302,11 +303,11 @@ impl SceneBackend for LiveScene {
     }
 
     fn read(&self, id: &str) -> Option<Value> {
-        node_of(&self.scene.read_recursive().world, id)
+        node_of(&self.scene.read_recursive_traced().world, id)
     }
 
     fn children(&self, id: &str) -> Vec<String> {
-        let scene = self.scene.read_recursive();
+        let scene = self.scene.read_recursive_traced();
         let world = &scene.world;
         objects::get_children(world, id)
             .into_iter()
@@ -320,7 +321,7 @@ impl SceneBackend for LiveScene {
                 if let Some(moved) = self.with_world(|w| move_planned(w, id, node, &plan)) {
                     return moved.map(drop);
                 }
-                write_planned(&mut self.scene.write().world, id, node, plan)
+                write_planned(&mut self.scene.write_traced().world, id, node, plan)
             })
             .inspect_err(|reason| {
                 tracing::warn!(object = id, "a collaborative edit could not be written: {reason}");
@@ -328,27 +329,27 @@ impl SceneBackend for LiveScene {
     }
 
     fn remove(&mut self, id: &str) -> bool {
-        objects::remove_object(&mut self.scene.write().world, id)
+        objects::remove_object(&mut self.scene.write_traced().world, id)
     }
 
     fn clear(&mut self) {
-        objects::clear(&mut self.scene.write().world);
+        objects::clear(&mut self.scene.write_traced().world);
     }
 
     fn siblings(&self, id: &str) -> Vec<String> {
-        siblings_of(&self.scene.read_recursive().world, id)
+        siblings_of(&self.scene.read_recursive_traced().world, id)
     }
 
     fn place(&mut self, id: &str, after: Option<&str>) -> Result<(), String> {
-        place_after(&mut self.scene.write().world, id, after)
+        place_after(&mut self.scene.write_traced().world, id, after)
     }
 
     fn order_hash(&self) -> u64 {
-        order_hash(&self.scene.read_recursive().world)
+        order_hash(&self.scene.read_recursive_traced().world)
     }
 
     fn len(&self) -> usize {
-        let scene = self.scene.read_recursive();
+        let scene = self.scene.read_recursive_traced();
         scene.world.query::<&engine_backend::scene::StableId>().count()
     }
 }
@@ -356,7 +357,7 @@ impl SceneBackend for LiveScene {
 impl LiveScene {
     /// Run `f` with read access to the world.
     pub fn with_world<R>(&self, f: impl FnOnce(&World) -> R) -> R {
-        f(&self.scene.read_recursive().world)
+        f(&self.scene.read_recursive_traced().world)
     }
 
     /// [`Self::with_world`] that gives up after `wait`, like
@@ -375,13 +376,13 @@ impl LiveScene {
     /// (the renderer holds the scene every frame): `None` when it could not
     /// get the lock.
     pub fn try_with_world_mut<R>(&self, wait: std::time::Duration, f: impl FnOnce(&mut World) -> R) -> Option<R> {
-        let mut scene = self.scene.try_write_for(wait)?;
+        let mut scene = self.scene.try_write_for_traced(wait)?;
         Some(f(&mut scene.world))
     }
 
     /// Run `f` with write access to the world.
     pub fn with_world_mut<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
-        f(&mut self.scene.write().world)
+        f(&mut self.scene.write_traced().world)
     }
 }
 

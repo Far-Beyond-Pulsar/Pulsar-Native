@@ -1,6 +1,7 @@
 //! The server's side: who is connected, what is replicated, and what each
 //! player is told about.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use engine_backend::scene::SceneWorldExt;
@@ -335,7 +336,7 @@ impl Server {
                 for player in self.players.values_mut() {
                     player.session.set_tick(self.send_tick);
                 }
-                self.capture(&game.scene_store.read().world);
+                self.capture(&game.scene_store.read_traced().world);
                 if now >= self.next_interest_us {
                     self.next_interest_us = now + INTEREST_US;
                     self.update_interest();

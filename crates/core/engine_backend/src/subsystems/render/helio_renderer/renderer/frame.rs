@@ -1,5 +1,6 @@
 //! One editor frame: input and camera updates, then the draw.
 
+use crate::scene::lock::SceneLockExt as _;
 use super::*;
 
 impl HelioRenderer {
@@ -230,7 +231,7 @@ impl HelioRenderer {
                 let (origin, direction) = self.pointer_ray(norm_x, norm_y);
                 if direction != DVec3::ZERO {
                     (tool.0)(
-                        &mut self.scene_store.write().world,
+                        &mut self.scene_store.write_traced().world,
                         origin,
                         direction,
                         start,
@@ -357,7 +358,7 @@ impl HelioRenderer {
         // an inspector launched this process. After the GPU flush above.
         {
             profiling::profile_scope!("helio_publish_inspector_snapshot");
-            self.scene_store.read().world.publish_inspector_snapshot();
+            self.scene_store.read_traced().world.publish_inspector_snapshot();
         }
         phases.mark("inspector");
 
@@ -430,7 +431,7 @@ impl HelioRenderer {
         let realtime = crop.is_none() && self.viewport_realtime.load(Ordering::Acquire);
         let (scene_revision, animated) = {
             profiling::profile_scope!("helio_scene_store_read (revision)");
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             // Re-checked only when the revision changed.
             let animated = realtime && self.animated_content.live(&store.world);
             (store.world.revision(), animated)

@@ -13,6 +13,7 @@
 //! payloads the scene's content publishes (`pulsar_world_registry::
 //! scene_payloads`), [`SceneRenderer::render`] uploads the scene and draws.
 
+use crate::scene::lock::SceneLockExt as _;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
@@ -154,6 +155,19 @@ pub struct PreparedFrame {
     pub new_errors: Option<Vec<String>>,
 }
 
+/// `config` with what the plugins set from the project's settings: their host
+/// parts' and their features', which join whichever pipeline the level runs.
+fn configure_plugins(
+    config: helio::RendererConfig,
+    host_parts: &mut [Box<dyn RenderHostPart>],
+) -> helio::RendererConfig {
+    super::render_features::configure(
+        host_parts
+            .iter_mut()
+            .fold(config, |config, part| part.configure(config)),
+    )
+}
+
 pub struct SceneRenderer {
     pub renderer: Renderer,
     project_settings: super::project_settings::ProjectGraphSettingsCache,
@@ -242,7 +256,7 @@ impl SceneRenderer {
         // preset.
         let settings = super::project_settings::renderer();
         let scene_quality = {
-            let store = scene.read();
+            let store = scene.read_traced();
             temporal_quality(
                 pulsar_world_registry::scene_payloads(&store.world).temporal,
                 [width, height],
@@ -255,20 +269,15 @@ impl SceneRenderer {
                 setup(part.as_mut());
             }
         }
-        let mut config = host_parts.iter_mut().fold(
-            super::project_settings::renderer_config(width, height, format, &settings),
-            |config, part| part.configure(config),
-        );
+        let mut config = super::project_settings::renderer_config(width, height, format, &settings);
         if let Some(quality) = super::project_settings::tsr_quality(&settings, scene_quality) {
             config = config.with_tsr_quality(quality);
         }
-        // The plugins' features' settings: their features join whichever
-        // pipeline the level runs.
-        let config = super::render_features::configure(config);
+        let config = configure_plugins(config, &mut host_parts);
 
         let clock_device = Arc::clone(&device);
         let scene_db =
-            crate::scene::ensure_gpu_mirror(&mut scene.write(), device.clone(), queue.clone());
+            crate::scene::ensure_gpu_mirror(&mut scene.write_traced(), device.clone(), queue.clone());
         let spaces = SpaceSync::default();
         let mut builder = helio::RendererBuilder::new(config, scene_db.clone())
             .with_editor_mode(options.editor_mode)
@@ -344,6 +353,20 @@ impl SceneRenderer {
             options.pipeline.as_deref(),
         ));
         this
+    }
+
+    /// Takes the project's settings as they are now, for those the graph is
+    /// built from: the graph rebuilds off the frame thread and the one that
+    /// renders draws on until it is done. The renderer, its host parts, its
+    /// scene derivations and the loaded content stay.
+    pub fn apply_graph_settings(&mut self) {
+        let _vram_owner = helio_core::vram::helio();
+        let settings = super::project_settings::renderer();
+        let config = self.renderer.renderer_config().with_settings(&settings);
+        let config = configure_plugins(config, &mut self.host_parts);
+        self.renderer.reconfigure(config);
+        // Reported again when built, so the host parts hear of the new graph.
+        self.pipeline_reported = false;
     }
 
     /// Runs the pipeline `state` names: the renderer builds it off the frame
@@ -495,7 +518,7 @@ impl SceneRenderer {
     /// building, requests waiting on the renderer): its scene subsystems
     /// need steps to take what finished.
     pub fn content_settling(&self) -> bool {
-        pulsar_world_registry::scene_settling(&self.scene.read().world)
+        pulsar_world_registry::scene_settling(&self.scene.read_traced().world)
     }
 
     /// The renderer's diagnostics lines (`PULSAR_VOXEL_STATS`).
@@ -521,16 +544,20 @@ impl SceneRenderer {
     }
 
     /// Advance `scene` (this renderer's) a frame: SceneDB steps the
-    /// subsystems plugins added to every scene, and flushes its GPU mirror.
+    /// subsystems plugins added to every scene. The GPU mirror is not flushed
+    /// here: [`Self::upload`] (which [`Self::render`] runs) does that, under a
+    /// shared lock, so call one of them after this.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
         profiling::profile_scope!("helio_scene_store_step");
         pulsar_world_registry::install_scene_subsystems(scene);
-        scene.step();
+        // Not `step`: that also flushes the GPU mirror, with the caller's
+        // exclusive lock held. `upload` flushes it under a shared one.
+        scene.simulate();
     }
 
     /// What the frame reads from the scene, read once per world revision.
     fn scene_read(&mut self) -> Arc<SceneRead> {
-        let store = self.scene.read();
+        let store = self.scene.read_traced();
         let revision = store.world.revision();
         match &self.read {
             Some((read_at, read)) if *read_at == revision => read.clone(),
@@ -545,20 +572,20 @@ impl SceneRenderer {
     /// The ground under `eye`, as the scene's content reports it
     /// ([`super::camera_ground`]): a camera's local vertical and altitude.
     pub fn camera_ground(&mut self, eye: DVec3) -> CameraGround {
-        if !self.ground.reports(&self.scene.read().world) {
+        if !self.ground.reports(&self.scene.read_traced().world) {
             return CameraGround::default();
         }
-        let mut scene = self.scene.write();
+        let mut scene = self.scene.write_traced();
         self.ground.ground(&mut scene.world, eye)
     }
 
     /// Where a camera at `eye` should be instead when `eye` is inside solid
     /// ground: just above it.
     pub fn lift_out_of_ground(&mut self, eye: DVec3) -> Option<DVec3> {
-        if !self.ground.reports(&self.scene.read().world) {
+        if !self.ground.reports(&self.scene.read_traced().world) {
             return None;
         }
-        let mut scene = self.scene.write();
+        let mut scene = self.scene.write_traced();
         self.ground.lift_out_of_ground(&mut scene.world, eye)
     }
 
@@ -597,7 +624,7 @@ impl SceneRenderer {
         // (a voxel world's volumes), by contract key.
         let published = {
             profiling::profile_scope!("helio_scene_payloads");
-            let store = self.scene.read();
+            let store = self.scene.read_traced();
             pulsar_world_registry::scene_payloads(&store.world)
         };
         let mut payloads = helio_core::ScenePayloads::default();
@@ -639,10 +666,10 @@ impl SceneRenderer {
                 let certified = {
                     profiling::profile_scope!("helio_ground_clip_range");
                     // The write lock only when some content has planes to give.
-                    let reports = self.ground.reports(&self.scene.read().world);
+                    let reports = self.ground.reports(&self.scene.read_traced().world);
                     reports
                         .then(|| {
-                            let mut scene = self.scene.write();
+                            let mut scene = self.scene.write_traced();
                             self.ground.clip_range(&mut scene.world, view.eye)
                         })
                         .flatten()
@@ -688,7 +715,7 @@ impl SceneRenderer {
                 let optics_fov_y = {
                     profiling::profile_scope!("helio_view_field_of_view");
                     super::render_features::view_field_of_view(
-                        &self.scene.read().world,
+                        &self.scene.read_traced().world,
                         camera.view_id,
                         view.aspect,
                     )
@@ -708,7 +735,7 @@ impl SceneRenderer {
         let overscan = {
             profiling::profile_scope!("helio_view_overscan");
             super::render_features::view_overscan(
-                &self.scene.read().world,
+                &self.scene.read_traced().world,
                 camera.view_id,
                 view.aspect,
             )
@@ -771,9 +798,6 @@ impl SceneRenderer {
     /// finished loading, flush the GPU mirror and close the frame's change
     /// window. [`Self::render`] does it first.
     pub fn upload(&mut self) {
-        // `SceneDb::step` flushes the mirror too, but writes queued after it
-        // this frame (a gizmo drag, a script, a tool) must reach the GPU
-        // before the frame reads them.
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -786,12 +810,20 @@ impl SceneRenderer {
         if let Some(pump) = &self.construct_pump {
             pump.pump(&self.scene);
         }
+        // The frame's one flush: everything written since the last one (the
+        // step, a gizmo drag, a script, a tool) reaches the GPU before the
+        // frame reads it.
         profiling::profile_scope!("helio_flush_gpu_mirror");
         {
-            let store = self.scene.read();
-            store.world.flush_gpu_mirror(&self.queue);
+            let store = self.scene.read_traced();
+            if let Some(flushed) = store.world.flush_gpu_mirror(&self.queue) {
+                use crate::scene::lock::record_counter;
+                record_counter("GPU mirror flush ranges", f64::from(flushed.ranges), "");
+                record_counter("GPU mirror flush", flushed.bytes as f64 / 1024.0, "KiB");
+            }
             crate::scene::end_change_window(&store.world);
         }
+        crate::scene::lock::publish_counters();
         // What the plugins publish from the uploaded scene (the meshes'
         // ray-traced scene).
         profiling::profile_scope!("helio_publish_host_parts");

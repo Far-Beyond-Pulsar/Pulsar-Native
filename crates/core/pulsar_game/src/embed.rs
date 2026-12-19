@@ -21,6 +21,7 @@
 //! app owns all GPU state on the main thread and sidesteps `Send`/`Sync` bounds
 //! on Helio's renderer.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -610,7 +611,7 @@ impl EmbeddedGame {
         let suspended = tick_loop.control().input_mode() == crate::game_control::InputMode::Ui
             || (tick_loop.possession_gate().is_possessed()
                 && view_target_drives_camera(
-                    &self.scene_store.read(),
+                    &self.scene_store.read_traced(),
                     tick_loop.view_targets().local(),
                 ));
         self.freecam.set_suspended(suspended);
@@ -666,7 +667,7 @@ impl EmbeddedGame {
         //    therefore shows up on the very next frame. Meshes that finished
         //    loading are bound first, so they upload with it (SceneDB#84).
         engine_backend::scene::pump_assets(&self.scene_store);
-        self.renderer.step_scene(&mut self.scene_store.write());
+        self.renderer.step_scene(&mut self.scene_store.write_traced());
 
         // 3. Camera. The shared world's camera drives the view when present
         //    (the view target's, the best CameraComponent, a Camera-typed
@@ -676,7 +677,7 @@ impl EmbeddedGame {
         // The world's read lock is released before the ground is read.
         self.sync_freecam();
         let view_target = self.session.tick_loop.view_targets().local();
-        let world_camera = select_world_camera(&self.scene_store.read(), view_target);
+        let world_camera = select_world_camera(&self.scene_store.read_traced(), view_target);
         let cam = world_camera.unwrap_or_else(|| {
             let ground = self.renderer.camera_ground(self.freecam.position());
             self.freecam.follow_ground(ground);
@@ -776,7 +777,7 @@ impl EmbeddedGame {
                 if ev.pressed != 0 {
                     let claimed = at.is_some_and(|(x, y)| {
                         engine_backend::scene::game_hooks::pointer_claimed(
-                            &self.scene_store.read().world,
+                            &self.scene_store.read_traced().world,
                             x,
                             y,
                         )
