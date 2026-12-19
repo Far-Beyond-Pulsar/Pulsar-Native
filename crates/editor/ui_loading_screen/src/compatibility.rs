@@ -6,10 +6,13 @@ use std::{path::PathBuf, sync::Arc};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
 
+use engine_state::{ConfigValue, GlobalSettings};
 use gpui::{prelude::*, *};
+use pulsar_settings::editor::compatibility as setting;
 use serde::Deserialize;
 use ui::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     dropdown::{Dropdown, DropdownState},
     h_flex, v_flex, ActiveTheme as _, IndexPath,
 };
@@ -178,16 +181,73 @@ fn matching_issues(profile: &HardwareProfile, engine_version: &str) -> Vec<Known
         .collect()
 }
 
+/// The matched issues the notice has to show: none when the run skips it, else
+/// those whose id is not in `dismissed` (comma-separated).
+fn issues_to_show(mut matched: Vec<KnownIssue>, dismissed: &str, skip: bool) -> Vec<KnownIssue> {
+    if skip {
+        matched.clear();
+    } else {
+        matched.retain(|issue| !dismissed.split(',').any(|id| id.trim() == issue.id));
+    }
+    matched
+}
+
+fn dismissed_issues(settings: &GlobalSettings) -> String {
+    match settings.get(setting::OWNER, setting::DISMISSED_ISSUES) {
+        Some(ConfigValue::String(ids)) => ids,
+        _ => String::new(),
+    }
+}
+
+/// Adds the ids of `issues` to the saved list the notice no longer shows.
+fn dismiss(settings: &GlobalSettings, issues: &[KnownIssue]) -> Result<(), String> {
+    let saved = dismissed_issues(settings);
+    let mut ids: Vec<&str> = saved
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .collect();
+    for issue in issues {
+        if !ids.contains(&issue.id.as_str()) {
+            ids.push(&issue.id);
+        }
+    }
+    settings
+        .set_and_save(
+            setting::OWNER,
+            setting::DISMISSED_ISSUES,
+            ConfigValue::String(ids.join(",")),
+        )
+        .map_err(|error| error.to_string())
+}
+
 /// Checks the compiled issue database and shows a notice screen before the
-/// loading splash when the current machine and engine version are affected.
+/// loading splash when the current machine and engine version are affected by
+/// an issue the user has not dismissed. With `skip_notice` (scripted runs) the
+/// matched issues are only logged.
 pub fn open_before_loading(
     path: PathBuf,
     on_complete: Arc<dyn Fn(PathBuf, &mut gpui::App) + Send + Sync>,
     profile: HardwareProfile,
     engine_version: &'static str,
+    skip_notice: bool,
     cx: &mut gpui::App,
 ) {
-    let issues = matching_issues(&profile, engine_version);
+    let matched = matching_issues(&profile, engine_version);
+    if skip_notice {
+        for issue in &matched {
+            tracing::warn!(
+                "Compatibility notice skipped; known issue {}: {}",
+                issue.id,
+                issue.title
+            );
+        }
+    }
+    let issues = issues_to_show(
+        matched,
+        &dismissed_issues(&GlobalSettings::new()),
+        skip_notice,
+    );
     if issues.is_empty() {
         LoadingScreen::open((path, on_complete), cx);
     } else {
@@ -210,6 +270,7 @@ struct CompatibilityNotice {
     backend_alternatives: Vec<(String, String)>,
     backend_dropdown: Entity<DropdownState<Vec<gpui::SharedString>>>,
     switch_error: Option<String>,
+    dont_show_again: bool,
 }
 
 #[window_manager::register_window]
@@ -226,7 +287,7 @@ impl PulsarWindow for CompatibilityNotice {
     }
 
     fn window_options(_: &Self::Params) -> WindowOptions {
-        WindowConfig::dialog(620.0, 440.0)
+        WindowConfig::dialog(620.0, 480.0)
     }
 
     fn build(params: Self::Params, window: &mut Window, cx: &mut gpui::App) -> Entity<Self> {
@@ -246,6 +307,7 @@ impl PulsarWindow for CompatibilityNotice {
             backend_alternatives,
             backend_dropdown,
             switch_error: None,
+            dont_show_again: false,
         })
     }
 }
@@ -318,6 +380,15 @@ impl Render for CompatibilityNotice {
                 div().text_sm().text_color(cx.theme().danger).child(error.clone())
             }))
             .child(
+                Checkbox::new("compatibility-dont-show-again")
+                    .label("Don't show this again")
+                    .checked(self.dont_show_again)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.dont_show_again = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
                 h_flex()
                     .w_full()
                     .justify_end()
@@ -332,6 +403,15 @@ impl Render for CompatibilityNotice {
                             .label("Continue to loading screen")
                             .on_click(move |_, window, cx| {
                                 let (path, callback) = entity.update(cx, |this, _| {
+                                    if this.dont_show_again {
+                                        if let Err(error) =
+                                            dismiss(&GlobalSettings::new(), &this.issues)
+                                        {
+                                            tracing::warn!(
+                                                "Could not save the dismissed compatibility notice: {error}"
+                                            );
+                                        }
+                                    }
                                     (this.project_path.clone(), this.on_complete.clone())
                                 });
                                 LoadingScreen::open((path, callback), cx);
@@ -343,11 +423,11 @@ impl Render for CompatibilityNotice {
 }
 
 fn switch_backend_and_restart(preference: &str) -> Result<(), String> {
-    engine_state::GlobalSettings::new()
+    GlobalSettings::new()
         .set_and_save(
             "renderer",
             "backend_preference",
-            engine_state::ConfigValue::String(preference.to_owned()),
+            ConfigValue::String(preference.to_owned()),
         )
         .map_err(|error| format!("Could not save the graphics backend setting: {error}"))?;
 
@@ -363,4 +443,95 @@ fn switch_backend_and_restart(preference: &str) -> Result<(), String> {
         .spawn()
         .map_err(|error| format!("Could not restart Pulsar: {error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports: `super::*` would bring in gpui's `test` attribute.
+    use super::{
+        dismiss, dismissed_issues, issues_to_show, matching_issues, setting, ConfigValue,
+        GlobalSettings, HardwareProfile, KnownIssue, VersionRange,
+    };
+
+    fn vulkan() -> HardwareProfile {
+        HardwareProfile {
+            backend: "Vulkan".into(),
+            backend_alternatives: Vec::new(),
+            manufacturer: "NVIDIA".into(),
+            gpu_brand: "GeForce RTX 3060".into(),
+            driver: "616.64".into(),
+            os: "Windows 11".into(),
+        }
+    }
+
+    fn issue(id: &str) -> KnownIssue {
+        KnownIssue {
+            id: id.into(),
+            title: id.into(),
+            description: String::new(),
+            manufacturer: String::new(),
+            driver: String::new(),
+            gpu_brand: String::new(),
+            os: String::new(),
+            backend: String::new(),
+            engine_version: VersionRange::default(),
+        }
+    }
+
+    fn ids(issues: &[KnownIssue]) -> Vec<&str> {
+        issues.iter().map(|issue| issue.id.as_str()).collect()
+    }
+
+    #[test]
+    fn shows_matched_issues_that_were_not_dismissed() {
+        let shown = issues_to_show(vec![issue("a"), issue("b")], "", false);
+        assert_eq!(ids(&shown), ["a", "b"]);
+        assert!(issues_to_show(vec![issue("a")], "a", false).is_empty());
+    }
+
+    #[test]
+    fn a_new_issue_shows_after_others_were_dismissed() {
+        let shown = issues_to_show(vec![issue("a"), issue("new"), issue("b")], "a, b", false);
+        assert_eq!(ids(&shown), ["new"]);
+    }
+
+    #[test]
+    fn a_dismissed_id_does_not_hide_one_it_is_part_of() {
+        let shown = issues_to_show(vec![issue("vulkan")], "vulkan-writes", false);
+        assert_eq!(ids(&shown), ["vulkan"]);
+    }
+
+    #[test]
+    fn a_skipped_run_shows_nothing() {
+        assert!(issues_to_show(vec![issue("a")], "", true).is_empty());
+    }
+
+    #[test]
+    fn the_compiled_vulkan_issue_can_be_dismissed() {
+        let matched = matching_issues(&vulkan(), "0.1.0");
+        assert!(!matched.is_empty());
+        let dismissed = ids(&matched).join(",");
+        assert!(issues_to_show(matched, &dismissed, false).is_empty());
+    }
+
+    #[test]
+    fn dismissals_are_saved_and_load_again() {
+        let config = engine_state::global_config();
+        setting::register(config);
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let settings = GlobalSettings::with_dir(directory.path());
+
+        dismiss(&settings, &[issue("a")]).expect("save");
+        dismiss(&settings, &[issue("a"), issue("b")]).expect("save");
+        settings
+            .set(
+                setting::OWNER,
+                setting::DISMISSED_ISSUES,
+                ConfigValue::String(String::new()),
+            )
+            .expect("clear the value in memory");
+        settings.load_all();
+
+        assert_eq!(dismissed_issues(&settings), "a,b");
+    }
 }

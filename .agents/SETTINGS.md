@@ -129,6 +129,13 @@ maximum frame latency. `engine_state::settings::DevicePolicy` reads one mount an
 to `render_runtimes::request_engine_device`: nothing inside the device factory reads a namespace, so
 a game can never be created with (or default because of) the developer machine's editor settings.
 
+## Startup compatibility notice (`editor.compatibility`)
+
+`dismissed_issues` (comma-separated issue ids, page Startup) is what the notice's "Don't show this
+again" writes: an issue of `ui_loading_screen/data/known_issues.json` listed there no longer opens
+the notice, any other still does. A scripted run skips the notice without saved settings with
+`--skip-compatibility-notice` or `PULSAR_SKIP_COMPATIBILITY_NOTICE=1`; the matched issues are logged.
+
 ## The Game page (`Pulsar/project.json`)
 
 The Project Settings window's first page, **Game**, edits two keys of the project file the game reads,

@@ -1,5 +1,6 @@
 //! Editor settings, one module per group: advanced, appearance, build notifications, code
-//! editor, debugger, file manager, navigation, radial menu, renderer, source control and
+//! editor, compatibility notice,
+//! debugger, file manager, navigation, radial menu, renderer, source control and
 //! viewport.
 
 pub mod advanced;
@@ -7,8 +8,9 @@ pub mod ai;
 pub mod appearance;
 pub mod build_notifications;
 pub mod code_editor;
-pub mod editor_background;
+pub mod compatibility;
 pub mod debugger;
+pub mod editor_background;
 pub mod file_manager;
 pub mod mcp;
 pub mod memory_explorer;
@@ -31,6 +33,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     appearance::register(cfg);
     build_notifications::register(cfg);
     code_editor::register(cfg);
+    compatibility::register(cfg);
     editor_background::register_blueprints(cfg);
     file_manager::register(cfg);
     navigation::register(cfg);
