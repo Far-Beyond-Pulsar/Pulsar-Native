@@ -289,6 +289,10 @@ impl ScriptDriver {
         now: bool,
         report: &mut DriverReport,
     ) -> Option<Entity> {
+        // The server alone runs the game mode.
+        if !self.authority && role == GAME_MODE_ROLE {
+            return None;
+        }
         let label = pulsar_traits::roles::role(role).map_or(role, |r| r.label);
         let Some(binding) = roles.usable(role) else {
             if roles.get(role).is_none() {

@@ -1,7 +1,8 @@
-//! Project settings: the graphics, renderer device, rendering, simulation and streaming groups.
+//! Project settings: the graphics, renderer device, rendering, simulation, streaming and multiplayer groups.
 //! `register_all` adds them to a `ConfigManager`.
 
 pub mod graphics;
+pub mod multiplayer;
 pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
@@ -43,6 +44,7 @@ pulsar_plugins::registration!(ProjectSettingsRegistration);
 pub fn register_all(cfg: &'static ConfigManager) {
     graphics::register(cfg);
     rendering::register(cfg);
+    multiplayer::register(cfg);
     renderer_device::register(cfg);
     simulation::register(cfg);
     streaming::register(cfg);

@@ -126,6 +126,10 @@ pub struct TickLoop {
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
+    /// The network session, when this game hosts or has joined one
+    /// (`crate::net`).
+    pub(crate) net: Option<Box<crate::net::NetSession>>,
+    pub(crate) net_launch: Option<crate::net::NetLaunch>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -274,6 +278,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -331,6 +337,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -483,6 +491,7 @@ impl TickLoop {
         // the world, nothing of gameplay runs.
         if self.advance_level_flow() {
             self.pump_assets();
+            self.run_net(true);
             self.close_change_window();
             if let Some(pointer) = &self.pointer {
                 pointer.end_tick();
@@ -520,6 +529,9 @@ impl TickLoop {
         self.publish_animation_notifies();
         self.flush_after_scripts();
         self.pump_assets();
+        // Last, so the server sends this tick's result and a client's mirror
+        // of it wins over what ran here.
+        self.run_net(false);
         self.close_change_window();
 
         // What the sample took is in the world now: the frame's late look stops
@@ -813,6 +825,7 @@ impl TickLoop {
     /// ends the rest.
     pub fn end_session(&mut self) {
         profiling::profile_scope!("TickLoop::end_session");
+        self.end_net();
         self.cancel_level_requests();
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver

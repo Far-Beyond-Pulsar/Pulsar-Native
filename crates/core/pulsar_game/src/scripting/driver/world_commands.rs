@@ -186,3 +186,34 @@ impl ScriptDriver {
         report.destroyed.push(entity);
     }
 }
+
+/// What a multiplayer client does to mirror the server (`crate::net`).
+impl ScriptDriver {
+    /// Whether this game is the server or alone.
+    pub(crate) fn set_authority(&mut self, authority: bool) {
+        self.authority = authority;
+        if !authority {
+            // Ids of this client's own spawns never meet the server's.
+            self.spawn_serial = self.spawn_serial.max(1 << 40);
+        }
+    }
+
+    /// Build the server's instance of `class` in `entity`.
+    pub(crate) fn spawn_mirrored(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        class: &str,
+        stable_id: String,
+        position: [f64; 3],
+    ) {
+        let mut report = DriverReport::default();
+        self.spawn_instance(world, entity, class, Some(stable_id), None, position, &mut report);
+    }
+
+    /// The server destroyed `entity`: end its scripts and remove it.
+    pub(crate) fn destroy_mirrored(&mut self, world: &mut World, entity: Entity) {
+        let mut report = DriverReport::default();
+        self.apply_destroy(world, entity, &mut report);
+    }
+}

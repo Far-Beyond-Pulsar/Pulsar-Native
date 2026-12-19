@@ -1,6 +1,7 @@
 # Multiplayer in a game: plan
 
-Status: design, nothing in this document is built unless "What exists" says so (surveyed 2026-12-17).
+Status: design; M1 (transport for games) and M3 are built, see "As built" (section 13). Everything else
+is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
 
@@ -307,3 +308,34 @@ All confirmed.
 - How much of `engine_backend` and the plugins really builds without the renderer. Start M2 with a spike.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
+
+## 13. As built (2026-12-19)
+
+**M1, the part games need**: `pulsar_net::reliable` (ordered messages over lossy datagrams) and
+`pulsar_net::game` (`Host`, `Client`: the `secure` handshake over UDP, then sealed datagrams carrying a
+reliable and a state channel). The editor session still uses `stream`; it was not moved onto this.
+
+**M3**: `pulsar_game::net`.
+
+- `TickLoop::host` / `connect`, or `--listen [PORT]`, `--connect HOST:PORT`, `--password TEXT`
+  (`PULSAR_NET_PASSWORD`) on a built game. Without a password traffic is sealed but anyone may join.
+- `NetRole` (`has_authority()`); a client spawns no game mode.
+- `TickLoop::replicate(entity)` marks an object. Spawn, despawn and the stored transform replicate;
+  level objects are matched by stable id. Interest is by distance from the camera the client reports.
+- A client writes the server's transform over its own every tick. No prediction or interpolation yet.
+- Settings: `project.multiplayer` (port, timeout, players, send rate, budget, burst, radius, margin,
+  most objects, position step). Rotation and scale steps are fixed.
+- Gate: `pulsar_game/tests/multiplayer.rs` (100 objects, two clients and a late joiner, in one process
+  over loopback; packet loss is covered by the `pulsar_net` tests).
+
+**Limits, for later phases**
+
+- Marking is Rust only: no editor, Blueprint or script surface (M4).
+- Scripts still run on clients, including `world::spawn`, which makes a local-only object (M4: authority
+  node).
+- A replicated child sends its parent-relative transform; one spawned at run time under a parent arrives
+  unparented, and interest measures the local position.
+- The client's camera position is trusted (M5: possession).
+- Components and variables do not replicate, so a plain object spawned from nothing has no mesh on the
+  client: only class instances and level objects look right (M4).
+- `--listen` has no listen-and-dedicated distinction and the play panel does not use it (M2, M6).

@@ -38,6 +38,9 @@ pub mod pointer;
 // Script classes on the engine script VM (module.json builds).
 pub mod scripting;
 
+// Multiplayer: the server, the client and what replicates.
+pub mod net;
+
 // Window / rendering integration
 pub mod camera_selection;
 pub mod freecam;
