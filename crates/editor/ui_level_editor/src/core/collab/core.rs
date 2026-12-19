@@ -244,6 +244,8 @@ pub struct NetCore {
     clock_ms: Option<u64>,
     participant: Option<u32>,
     namespace_set: bool,
+    /// Orders this session against others that named the same world's ids.
+    namespace_owner: u64,
     local_gen: u64,
     my_view: Option<([f32; 3], [f32; 2])>,
     my_selection: Vec<String>,
@@ -284,6 +286,7 @@ impl NetCore {
             clock_ms: None,
             participant,
             namespace_set: false,
+            namespace_owner: pulsar_scene_model::new_id_namespace_owner(),
             local_gen: 0,
             my_view: None,
             my_selection: Vec::new(),
@@ -480,7 +483,8 @@ impl NetCore {
             client.disconnect();
         }
         if self.namespace_set {
-            pulsar_scene_model::set_id_namespace("");
+            let owner = self.namespace_owner;
+            self.scene.with_world(|w| pulsar_scene_model::clear_id_namespace(w, owner));
             self.namespace_set = false;
         }
         self.shared.stop.store(true, Relaxed);
@@ -769,7 +773,9 @@ impl NetCore {
         }
         if let Some(p) = self.participant {
             if !self.namespace_set {
-                pulsar_scene_model::set_id_namespace(&engine_collaboration::mint_id(p, 0).replace("-0", "-"));
+                let prefix = engine_collaboration::mint_id(p, 0).replace("-0", "-");
+                let owner = self.namespace_owner;
+                self.scene.with_world(|w| pulsar_scene_model::set_id_namespace(w, owner, &prefix));
                 self.namespace_set = true;
             }
         }

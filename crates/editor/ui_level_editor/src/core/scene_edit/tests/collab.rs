@@ -322,7 +322,6 @@ fn an_object_a_guest_creates_gets_an_id_in_its_own_namespace() {
     assert!(made.starts_with(&format!("u{who}-")), "{made}");
     assert!(p.host_scene.with_world(|w| w.entity_for(&made).is_some()));
     p.assert_same();
-    pulsar_scene_model::set_id_namespace("");
 }
 
 #[test]

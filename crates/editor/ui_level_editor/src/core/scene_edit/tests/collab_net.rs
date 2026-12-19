@@ -185,3 +185,53 @@ fn a_60hz_drag_guest_to_host_over_loopback_tcp_has_low_latency_and_even_steps() 
     assert!(p95 < 200.0, "p95 {p95:.1} ms");
     assert!(ratio < 4.0, "biggest step {ratio:.2}x the mean");
 }
+
+/// Host upload while one object is dragged for two seconds at 60 Hz, by guest count.
+#[test]
+#[ignore = "measures"]
+fn measure_host_upload_by_guests() {
+    for guests in [1usize, 2, 4, 8, 16] {
+        let host_scene = live();
+        let mut id = String::new();
+        host_scene.with_world_mut(|w| id = objects::add_object(w, object("cube"), None));
+        let wire = crate::core::collab::listen_tcp("127.0.0.1:0", 32).unwrap();
+        let addr = wire.local_addr().unwrap().to_string();
+        let mut host = LevelCollab::host(host_scene.clone(), "maps/net.level", "tok", Box::new(wire));
+        host.spawn().unwrap();
+        let mut joined = Vec::new();
+        for n in 0..guests {
+            let scene = live();
+            let cw = crate::core::collab::connect_tcp(&addr, Duration::from_secs(5)).unwrap();
+            let mut guest = LevelCollab::join(scene.clone(), "maps/net.level", &format!("g{n}"), "tok", Box::new(cw));
+            guest.spawn().unwrap();
+            wait_for("a guest to go live", Duration::from_secs(20), || guest.is_live());
+            wait_for("the level to arrive", Duration::from_secs(20), || scene.with_world(|w| w.entity_for(&id).is_some()));
+            joined.push(guest);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let before = host.net_stats();
+        let start = Instant::now();
+        let mut next = Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            let x = start.elapsed().as_secs_f64() * 10.0;
+            host_scene.with_world_mut(|w| {
+                objects::set_transform(w, &id, Some([x, 0.0, 0.0]), None, None);
+            });
+            next += Duration::from_micros(16_667);
+            while Instant::now() < next {
+                std::thread::sleep(Duration::from_micros(300));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let after = host.net_stats();
+        eprintln!(
+            "UPLOAD guests {guests}: {:.1} KiB/s all, {:.1} KiB/s drag frames",
+            (after.bytes_out - before.bytes_out) as f64 / 2.0 / 1024.0,
+            (after.pose_bytes_out - before.pose_bytes_out) as f64 / 2.0 / 1024.0
+        );
+        for mut g in joined {
+            g.close();
+        }
+        host.close();
+    }
+}

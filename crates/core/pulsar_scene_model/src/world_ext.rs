@@ -6,6 +6,8 @@
 //! world is swapped, undone or reloaded). Id lookup goes through an index that
 //! follows the world's own change journal (`id_index`).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{
@@ -89,15 +91,36 @@ impl SpawnObject {
     }
 }
 
-static ID_NAMESPACE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
+/// A world's id prefix and the owner that set it ([`World::extension`]).
+#[derive(Default)]
+struct IdNamespace(std::sync::RwLock<(u64, String)>);
 
-/// Prefix every generated object id with `prefix` (`""` for none). A shared
-/// editing session sets it to the participant's own, so two editors never
-/// mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
-/// Process-wide: it applies to ids generated after the call.
-pub fn set_id_namespace(prefix: &str) {
-    if let Ok(mut ns) = ID_NAMESPACE.write() {
-        *ns = prefix.to_string();
+static NEXT_NAMESPACE_OWNER: AtomicU64 = AtomicU64::new(1);
+
+/// A new owner for [`set_id_namespace`]; a later one outranks an earlier one.
+pub fn new_id_namespace_owner() -> u64 {
+    NEXT_NAMESPACE_OWNER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Prefix every object id `world` generates from now on with `prefix`. A
+/// shared editing session sets it to the participant's own, so two editors
+/// never mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
+/// It belongs to the world, so sessions on other worlds do not change it, and
+/// a session that is still closing does not override a newer `owner`.
+pub fn set_id_namespace(world: &World, owner: u64, prefix: &str) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if owner >= ns.0 {
+            *ns = (owner, prefix.to_string());
+        }
+    }
+}
+
+/// Drop the prefix `owner` set; a newer owner's stays.
+pub fn clear_id_namespace(world: &World, owner: u64) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if ns.0 == owner {
+            ns.1.clear();
+        }
     }
 }
 
@@ -111,7 +134,8 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             Ok(id)
         }
         None => Ok(loop {
-            let prefix = ID_NAMESPACE.read().map(|p| p.clone()).unwrap_or_default();
+            let namespace = world.extension::<IdNamespace>();
+            let prefix = namespace.0.read().map(|ns| ns.1.clone()).unwrap_or_default();
             let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;

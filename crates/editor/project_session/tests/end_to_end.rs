@@ -332,3 +332,37 @@ fn levels_have_one_holder_that_moves_and_frames_reach_it() {
     c.stop();
     host.stop();
 }
+
+/// How long a live-field message takes from one participant to the other
+/// through the real session (TCP on loopback), polled every 100 us.
+#[test]
+#[ignore = "measures"]
+fn measure_share_message_latency() {
+    let host_dir = project(&[]);
+    let guest_dir = project(&[]);
+    let host = End::host(host_dir.path());
+    let guest = End::join(guest_dir.path(), host.port(), Some(SyncMode::AuthorityLaw), "Bob");
+    guest.ready();
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = (host.session.take_share(), guest.session.take_share());
+    for size in [64usize, 1024] {
+        let mut times = Vec::new();
+        for n in 0..200u32 {
+            let mut bytes = vec![0u8; size];
+            bytes[..4].copy_from_slice(&n.to_le_bytes());
+            let sent = Instant::now();
+            guest.session.send_share(None, Lane::Reliable, bytes.clone());
+            loop {
+                if host.session.take_share().iter().any(|e| matches!(e, ShareIn::Data { bytes: b, .. } if *b == bytes)) {
+                    break;
+                }
+                assert!(sent.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            times.push(sent.elapsed().as_secs_f64() * 1000.0);
+            std::thread::sleep(Duration::from_millis(7));
+        }
+        times.sort_by(|a, b| a.total_cmp(b));
+        eprintln!("SHARE {size} bytes guest -> host: median {:.2} ms, p95 {:.2} ms, max {:.2} ms", times[100], times[190], times[199]);
+    }
+}

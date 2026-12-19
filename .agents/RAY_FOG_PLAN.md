@@ -471,7 +471,7 @@ Read from the code at that commit. Verified on the probe scene only: the forest 
 (`plugins/vendor/fog/feature/ray`). Feature id `helio.ray_fog`, one graph node `ray_fog` ("Fog: Ray Fog") in
 `Slot::Media` at order 20, after the froxel fog's composite (10). The node's build adds nothing while the
 setting is off: the graph has no ray fog pass. On, it reads the current scene colour and writes
-`ray_fogged_hdr`. It consumes `SCENE_LIGHTS` and the two row buffers `ray_fog_global` and `ray_fog_volumes`.
+`ray_fogged_hdr`. It consumes `SCENE_LIGHTS` and the row buffers `ray_fog_global`, `ray_fog_volumes` and `ray_fog_wind`.
 
 **Passes, in order** (`pass.rs`, `execute`):
 1. Noise: a compute pass that fills the tiling wisp noise once (`noise_ready`), not every frame.
@@ -530,6 +530,29 @@ blessed with 3 runs each, every run giving the same value:
   re-bless): #2280.
 - Non-Windows backends.
 - Whether the fog shader's old copy of the visibility functions was deleted (section 6, P1) was not checked.
+
+### Fixes after "as built" (2026-12-18; written from code, not built or run)
+
+- **Black viewport (Plugin_Fog#14).** With the froxel fog and ray fog both quiet, each publishes its input as
+  its output, so the lit image is read as `ray_fogged_hdr`. The graph followed only one such name when it
+  computed lifetimes, so the lit image's pooled texture could be handed to a later pass (transparency clears
+  it to 0). `helio-core` now follows every pass's `publish_alias` declarations transitively
+  (`resource_lifetime.rs`, `published_names`), and both composites declare theirs. A pass that publishes its
+  input as its output must declare it.
+- **Wind.** The row join copies the level's global wind (the foliage api's `WIND_SOURCES_BUFFER`) into one
+  row, `ray_fog_wind` (zero without a wind or without the foliage plugin); the march reads it, turns it into
+  each volume's axes and adds `wind_follow` of it to the authored drift. `wisp_speed` scales the authored
+  drift only. The pattern now moves the way drift and wind point (it moved the opposite way).
+- **The cap (replaces section 3, item 3).** A light's intensity is lux for the sun but candela for point and
+  spot lights, and both were added into one cap with no distance. Now the sun's scattering and the local
+  lights' are bounded separately. The sun's cap is `shaft_cap x E_sun / pi`. A local light's is
+  `shaft_cap / pi x I / mean(d^2)` over the part of the pixel's ray inside its range (and cone). The stat
+  `cap_hits` counts either knee.
+
+**Open (Plugin_Fog#16), not changed.** Code reading: `ray_fog.enabled` alone requests `ShadowAtlasDemand`, so
+on a ray-tier device (sun traced) the whole shadow system is built even with no ray fog component, and while
+rows are live `SUN_SHADOW_MAPS` asks for all the sun's cascades (to 1400 m) although the march ends at 120 m.
+That cost is in the shadow passes, not in `RayFog`. Not measured.
 
 ## Sources (technique references; not fetched beyond the search listings unless noted)
 

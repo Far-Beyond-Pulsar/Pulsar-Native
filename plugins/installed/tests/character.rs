@@ -150,7 +150,7 @@ fn a_character_walks_when_played() {
         .get_mut::<CharacterComponent>(instance)
         .unwrap()
         .move_input = [1.0, 0.0];
-    let start = world.get::<Transform>(owner).unwrap().position;
+    let start = world.get::<Transform>(owner).unwrap().load().position;
 
     let mut state = ComponentRuntimeState::default();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -158,7 +158,7 @@ fn a_character_walks_when_played() {
     while Instant::now() < deadline {
         pulsar_world_registry::tick_live_components(&mut world, &hub, 1.0 / 60.0, 1, &mut state);
         hub.flush(pulsar_events::FlushPoint::AfterSystems);
-        moved = world.get::<Transform>(owner).unwrap().position[0] - start[0];
+        moved = world.get::<Transform>(owner).unwrap().load().position[0] - start[0];
         if moved > 0.5 {
             break;
         }
@@ -236,7 +236,7 @@ fn a_character_capsule_rests_on_a_static_collider() {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().position = [0.0, -0.5, 0.0];
+    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -255,7 +255,7 @@ fn a_character_capsule_rests_on_a_static_collider() {
     .unwrap();
 
     let (owner, _instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().position = [0.0, 3.0, 0.0];
+    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 3.0, 0.0];
 
     let mut state = ComponentRuntimeState::default();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -265,7 +265,7 @@ fn a_character_capsule_rests_on_a_static_collider() {
     while Instant::now() < deadline && still < 120 {
         pulsar_world_registry::tick_live_components(&mut world, &hub, 1.0 / 60.0, 1, &mut state);
         hub.flush(pulsar_events::FlushPoint::AfterSystems);
-        let y = f64::from(world.get::<Transform>(owner).unwrap().position[1]);
+        let y = f64::from(world.get::<Transform>(owner).unwrap().load().position[1]);
         lowest = lowest.min(y);
         still = if (y - last).abs() < 1e-4 {
             still + 1
@@ -316,7 +316,7 @@ fn desired(world: &World, owner: Entity) -> Vec<f64> {
 }
 
 fn yaw(world: &World, owner: Entity) -> f32 {
-    world.get::<Transform>(owner).unwrap().rotation[1]
+    world.get::<Transform>(owner).unwrap().load().rotation[1]
 }
 
 fn near(got: &[f64], want: [f64; 3]) {
@@ -459,7 +459,7 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
         "the body faces where the camera looks"
     );
     assert_eq!(
-        world.get::<Transform>(owner).unwrap().rotation[0],
+        world.get::<Transform>(owner).unwrap().load().rotation[0],
         0.0,
         "pitch stays off"
     );
@@ -477,7 +477,7 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
         .unwrap()
         .use_controller_rotation_pitch = true;
     tick(&mut world, &hub, &mut state, 1);
-    assert_eq!(world.get::<Transform>(owner).unwrap().rotation[0], 25.0);
+    assert_eq!(world.get::<Transform>(owner).unwrap().load().rotation[0], 25.0);
 }
 
 /// Walk for `seconds` of wall time on a floor, ticking at 60 Hz, turning the view by `turn`
@@ -490,7 +490,7 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().position = [0.0, -0.5, 0.0];
+    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -508,7 +508,7 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     )
     .unwrap();
     let (owner, instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().position = [0.0, 1.5, 0.0];
+    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 1.5, 0.0];
     {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.move_input = [0.0, 1.0];
@@ -529,13 +529,13 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     }
     eprintln!(
         "settled at y = {:.3}",
-        world.get::<Transform>(owner).unwrap().position[1]
+        world.get::<Transform>(owner).unwrap().load().position[1]
     );
     world
         .get_mut::<CharacterComponent>(instance)
         .unwrap()
         .move_input = [0.0, 1.0];
-    let start = world.get::<Transform>(owner).unwrap().position;
+    let start = world.get::<Transform>(owner).unwrap().load().position;
     let begun = Instant::now();
     let mut next = begun;
     let mut path = 0.0_f64;
@@ -567,7 +567,7 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
         pulsar_world_registry::tick_live_components(&mut world, &hub, 1.0 / 60.0, 1, &mut state);
         hub.flush(pulsar_events::FlushPoint::AfterSystems);
         next += Duration::from_micros(16_667);
-        let at = world.get::<Transform>(owner).unwrap().position;
+        let at = world.get::<Transform>(owner).unwrap().load().position;
         path += ((at[0] - last[0]).powi(2) + (at[2] - last[2]).powi(2)).sqrt();
         last = at;
         if let Some(wait) = next.checked_duration_since(Instant::now()) {

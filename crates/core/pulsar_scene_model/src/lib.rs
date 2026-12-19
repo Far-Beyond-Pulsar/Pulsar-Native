@@ -45,7 +45,10 @@ pub use payload_catalog::{
 };
 pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
-pub use world_ext::{set_id_namespace, SceneError, SceneWorldExt, SpawnObject};
+pub use world_ext::{
+    clear_id_namespace, new_id_namespace_owner, set_id_namespace, SceneError, SceneWorldExt,
+    SpawnObject,
+};
 
 /// Same type as [`EditorObjectId`]; the alias the editor spells it as.
 pub type ObjectId = EditorObjectId;
