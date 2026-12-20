@@ -1269,7 +1269,7 @@ pushes/bumps pointers). Issue #652.
    byte-identical signature constants and names no phantom crate (`GameTime`,
    `gamma_core`); (c) layout contract test for the class-tree files.
 5. **Drift guard, layer 2 (end-to-end, `#[ignore]`)**:
-   `cargo test -p pulsar_game --test generated_project_compiles -- --ignored`
+   `cargo test -p pulsar_game --test integration generated_project_compiles:: -- --ignored`
    (= `just ci-drift-check`; fast probes = `just ci-drift-probe`). Generates a
    COMPLETE game project via `core_project_builder::ensure_core_bootstrap` +
    pbgc's public API into a temp dir and runs `cargo check` with a shared
@@ -1403,7 +1403,7 @@ tests incl. THE acceptance contract: reload rebinds to the same entity with
 component state preserved and the new shell ticking); engine_backend lib
 84/84 (3 discovery + 3 scaffolding/manifest-splice tests); ui_level_editor
 lib 50/50 (4 data-model tests); pie_abi clean check. E2E drift guard
-(`cargo test -p pulsar_game --test generated_project_compiles -- --ignored`)
+(`cargo test -p pulsar_game --test integration generated_project_compiles:: -- --ignored`)
 GREEN — freshly generated project now includes the scaffolded scripts crate
 and cargo-checks against current pins (~33 s warm). Clippy clean on every
 touched file; remaining pulsar_game clippy errors are the PRE-EXISTING

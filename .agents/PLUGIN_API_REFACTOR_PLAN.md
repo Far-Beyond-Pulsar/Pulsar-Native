@@ -476,7 +476,7 @@ Write scope: `pulsar_plugins`, `plugin_editor_api`, `plugin_manager`
 3. **Descriptor.** Add `root` module to `[modules]` (parse, validate, keep
    `deny_unknown_fields`); `installing_module` becomes the root. Update the
    `installed_plugins` generator
-   (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`)
+   (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`)
    so `installed_plugins` depends on each **root** and a new generated
    `build_all(&mut Host)` calls each enabled root's `build` in dependency order.
    `engine` drops `use installed_plugins as _` only after all 26 are migrated

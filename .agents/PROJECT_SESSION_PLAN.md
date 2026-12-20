@@ -291,7 +291,7 @@ few seconds.
 Small files travel many to a message and are written, flushed and renamed in parallel batches; flushing a batch after
 writing it, partial files spread over 256 folders and renames grouped by target folder are what made the difference.
 Reproduce (sizes by `SYNC_FILES`, `SYNC_MIB`, `SYNC_UPLOADS`):
-`cargo test -p engine_fs --release --test sync_session measure -- --ignored --nocapture`.
+`cargo test -p engine_fs --release --test integration sync_session::measure -- --ignored --nocapture`.
 
 **Not built or not verified** (in the engine; 7.3 has the session that runs it): two processes on two machines;
 remote-only files are fetched before `Ready`, never lazily; the mesh routing; Linux and macOS (which would also need

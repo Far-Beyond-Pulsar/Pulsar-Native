@@ -4,9 +4,8 @@
 // `#[derive(Reflectable)]` names its type-info static after the type.
 #![allow(non_upper_case_globals)]
 
-mod common;
 
-use common::{float, Asm, Harness};
+use crate::common::{float, Asm, Harness};
 use pulsar_reflection::{reflect_methods, Reflectable};
 use pulsar_scenedb::{component_methods, ComponentRef, Entity, World};
 use pulsar_script_vm::{

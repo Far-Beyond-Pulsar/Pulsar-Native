@@ -1,8 +1,7 @@
 //! The pieces alone: wire form, paths, tags, the adapter's rules, diffs.
 
-mod common;
 use collab::*;
-use common::*;
+use crate::common::*;
 use engine_collaboration::path::{self, canonical};
 use engine_collaboration::{diff, Edit, MemScene, SceneBackend, SceneOp, Tags};
 use serde_json::{json, Value};

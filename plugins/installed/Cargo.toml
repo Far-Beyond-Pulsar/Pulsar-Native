@@ -8,7 +8,7 @@ description = "The installed plugins: every plugin under plugins/vendor that des
 [dependencies]
 pulsar_plugins = { workspace = true }
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
@@ -66,7 +66,7 @@ water_plugin = { workspace = true }
 default = ["editor"]
 # The editor plugins: what the editor links in addition to the runtime.
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 editor = [
     "dep:ai_plugin",
     "skeletal_animation_plugin/editor",

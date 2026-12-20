@@ -645,7 +645,7 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
-        run: cargo test $PROFILE -p pulsar_package $IMPL --test blueprint_compile
+        run: cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::
 
       # #889: the generated project (main.rs now calls
       # pulsar_game::standalone::run) must still compile against the pins.
@@ -653,7 +653,7 @@ jobs:
         if: ${{ matrix.run_on == 'ubuntu-latest' }}
         run: |
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
-          cargo test $PROFILE -p pulsar_game $IMPL --test generated_project_compiles -- --ignored
+          cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
   # Core and editor know no kind, subsystem or tool (Pulsar-Native#1605):
   # no kernel crate depends on a plugin or a tool, and kernel code names no

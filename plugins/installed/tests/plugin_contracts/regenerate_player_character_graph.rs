@@ -6,7 +6,7 @@
 //! Regenerate with:
 //!
 //! ```text
-//! REGENERATE_PLAYER_CHARACTER=1 cargo test -p installed_plugins --test regenerate_player_character_graph
+//! REGENERATE_PLAYER_CHARACTER=1 cargo test -p installed_plugins --test plugin_contracts regenerate_player_character_graph::
 //! ```
 
 use installed_plugins as _;

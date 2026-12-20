@@ -13,11 +13,10 @@
 //! (an empty or missing directory), to inspect or re-check by hand. The check
 //! runs with `--keep-going`, so one failing crate does not hide the others.
 
-mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::{cargo, write, write_module};
+use crate::common::{cargo, write, write_module};
 use pulsar_project::sdk::SdkKind;
 use pulsar_project::{sync_with, EngineSdk, SyncOptions};
 use pulsar_script_vm::{BinOp, Constant, Function, Instr, Module, Type, Variable};
@@ -97,7 +96,7 @@ fn a_generated_project_compiles_against_this_engine() {
         report.problems
     );
     assert!(report.problems.is_empty(), "{:?}", report.problems);
-    let mirror_bytes: u64 = common::tree(&project.join(".pulsar/sdk"))
+    let mirror_bytes: u64 = crate::common::tree(&project.join(".pulsar/sdk"))
         .iter()
         .map(|(_, bytes)| bytes.len() as u64)
         .sum();

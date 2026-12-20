@@ -2,11 +2,10 @@
 //! that nothing holds a machine path, that a second sync does nothing, and
 //! how changes to the engine, the project and generated files are handled.
 
-mod common;
 
 use std::path::Path;
 
-use common::{cargo, project, read, tree, write, write_module, Engine};
+use crate::common::{cargo, project, read, tree, write, write_module, Engine};
 use pulsar_project::sdk::SdkKind;
 use pulsar_project::{sync_with, EngineSdk, SyncError, SyncOptions, SyncReport};
 

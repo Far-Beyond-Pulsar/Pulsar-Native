@@ -1,11 +1,10 @@
 //! Lists, maps and tuples: operations, value semantics, errors, the
 //! verifier's type rules and conversion to and from Rust types.
 
-mod common;
 
 use std::collections::{BTreeMap, HashMap};
 
-use common::{int, Asm, Harness};
+use crate::common::{int, Asm, Harness};
 use pulsar_script_vm::{
     verify, BinOp, CollOp, Constant, Instr, NativeRegistry, ScriptErrorKind, ScriptValue, Type,
     UnOp, Value,

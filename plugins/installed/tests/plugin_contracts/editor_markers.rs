@@ -5,7 +5,7 @@ use helio_pass_editor_markers::GpuMarker;
 
 fn module() -> naga::Module {
     let resolved = helio_core::shader::resolve(include_str!(
-        "../../../crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers/shaders/editor_markers.wgsl"
+        "../../../../crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers/shaders/editor_markers.wgsl"
     ));
     let module = naga::front::wgsl::parse_str(&resolved)
         .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&resolved)));

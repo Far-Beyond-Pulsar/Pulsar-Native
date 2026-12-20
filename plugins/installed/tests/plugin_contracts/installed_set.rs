@@ -16,7 +16,7 @@ use installed_plugins as _;
 const BEGIN: &str = "BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml";
 const END: &str = "END installed plugins";
 const HOW: &str =
-    "by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.";
+    "by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.";
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

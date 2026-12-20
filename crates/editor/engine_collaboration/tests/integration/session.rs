@@ -1,9 +1,8 @@
 //! Several users editing one scene through the authority.
 
-mod common;
 use collab::testkit::{Rng, Sim};
 use collab::*;
-use common::*;
+use crate::common::*;
 use engine_collaboration::{mint_id, path, Edit, SceneBackend};
 use serde_json::{json, Value};
 

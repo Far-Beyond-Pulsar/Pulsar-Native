@@ -1,0 +1,8 @@
+mod disk_budget_gate;
+mod file_index_lock_order;
+mod p2p_provider_test;
+mod picker;
+mod std_fs_allow_list;
+mod sync_edit_gate;
+mod sync_session;
+mod workspace_feature_policy;
