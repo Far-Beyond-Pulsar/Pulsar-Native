@@ -198,8 +198,20 @@ pub fn frame_stage(frame_start: u64, stage: FrameStage) {
     SLOTS[slot].store(now(), Ordering::Release);
 }
 
+/// Frames presented since the process started. Game code ticks on the
+/// simulation step, not once a frame, so a frame-rate readout needs this
+/// count.
+static FRAMES_PRESENTED: AtomicU64 = AtomicU64::new(0);
+
+/// How many frames have been presented so far: a game script's fps is the
+/// change of this over time.
+pub fn frames_presented() -> u64 {
+    FRAMES_PRESENTED.load(Ordering::Relaxed)
+}
+
 /// The frame's `present` returned: close the sample, if this frame carries one.
 pub fn frame_presented(frame_start: u64) {
+    FRAMES_PRESENTED.fetch_add(1, Ordering::Relaxed);
     {
         profiling::profile_scope!("Game::latency_look");
         look_presented();
