@@ -805,7 +805,7 @@ differs from the text below:
 - **Wiring.** A plain directory in the tree, like `plugins/vendor/typescript` and `trait_editor`
   (not a submodule yet, issue 26): a member and a workspace dependency in the root `Cargo.toml`, and the
   generated block of `plugins/installed` (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins
-  --test installed_set`: `rust_plugin` optional, behind `editor`, re-exported). A default editor build
+  --test plugin_contracts installed_set::`: `rust_plugin` optional, behind `editor`, re-exported). A default editor build
   links it and a project that lists no plugins runs it. `architecture/std-fs-allowed.txt` follows
   `discovery.rs` to its new path.
 - **`pulsar_lsp` names no server.** `src/rust_analyzer/` is gone (`mod.rs` is `server.rs` of the

@@ -68,7 +68,7 @@ In `compiler/`: parse, type-check against the script types and `natives`, and lo
 
 ## Step 6: wire and test
 
-1. Add the plugin to the workspace (`Cargo.toml` members and dependency), then regenerate the installed block: `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+1. Add the plugin to the workspace (`Cargo.toml` members and dependency), then regenerate the installed block: `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 2. Front end: a golden test (fixture classes against checked-in modules, as `typescript/compiler/tests/golden.rs`), a test per diagnostic, behaviour on the VM (`Program::link`, `Vm`), a parity test against another language's module if one exists.
 3. Plugin: `compile_project` writes modules; a failing recompile removes the stale module; a class owned by another language is not compiled.
 4. Assembly in `plugins/installed/tests` (the only place that links plugins with the kernel): the language is registered, its marker makes class dirs, disabling the plugin removes the language, markers, server, settings group and diagnostics (see `languages.rs`, `typescript_language.rs`). A packager test like `pulsar_package/tests/typescript_compile.rs`.

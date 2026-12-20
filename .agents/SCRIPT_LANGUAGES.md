@@ -260,7 +260,7 @@ without the plugin.
   together: `languages.rs`, `typescript_language.rs`): the language is registered, its markers make
   class dirs, disabling the plugin removes the language, markers, server, settings group and the
   diagnostics of both sources. Regenerate the installed block with
-  `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+  `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 - A packager check like `pulsar_package/tests/typescript_compile.rs`: a project with a class of
   the language builds headless with the language linked.
 
