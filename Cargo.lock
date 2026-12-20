@@ -6996,6 +6996,7 @@ dependencies = [
  "helio-light-api",
  "helio-mesh-api",
  "helio-pass-foliage-place",
+ "helio-pass-hiz",
  "helio-portal-api",
  "log",
  "naga",

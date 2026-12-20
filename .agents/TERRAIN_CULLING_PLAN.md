@@ -1,6 +1,6 @@
 # Large static mesh culling plan (terrain first)
 
-Status: plan only, nothing built (2026-12-11). Read-only investigation; no GPU was run for it, so every number marked
+Status: tiling built 2026-12-19, not yet compiled or run; see "As built" at the end. The plan is from 2026-12-11. Read-only investigation; no GPU was run for it, so every number marked
 "estimate" is arithmetic from the code and from the measurements below, not a measurement.
 
 Measured by the user (forest_ref_layout in the editor, 4090, clocks throttled): frame GPU-bound at about 31 ms; GBuffer
@@ -218,3 +218,18 @@ culling of the prior art (section 2d), ours without the per-chunk LOD; Deleted: 
 - The Hi-Z test's disocclusion behaviour on terrain tiles at fast camera motion.
 - Source links in section 2d were taken from search results; only the geometry clipmaps and GPU Gems pages were seen in
   results, the others are the authors' published locations and were not opened.
+
+## As built (2026-12-19)
+
+Load-time tiling, not a new `PMSH` version: the file and the import are unchanged.
+
+- `meshes_component::mesh_tiling`: a k-d split of each section's triangles on the asset worker; indices by tile,
+  vertices by first use; one bounding sphere a tile. Not for virtual-geometry or impostor meshes.
+- A tiled geometry has its own key (content id and tile options), so pools, BVH and BLAS never mix the two orders.
+- `MeshSectionDraw` is 32 bytes: the section's sphere (zero radius: the instance's). Both scene joins read it.
+- `INSTANCE_FLAG_NO_OCCLUSION`: tiles skip the Hi-Z test unless `mesh_tiles.occlusion_test` is on.
+- Settings group `mesh_tiles`: `enabled` (on), `min_triangles` (500k), `min_extent` (500 m), `tile_triangles`
+  (32k), `occlusion_test` (off). Read at load: a change applies when the mesh loads again.
+- An `LODComponent`'s authored levels do not apply to a tiled mesh (section counts differ): it keeps its own geometry.
+
+Open: the A/B image comparison, GPU times with tiles on and off, the shadow casters' draw count, load time added.

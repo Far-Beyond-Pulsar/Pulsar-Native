@@ -652,6 +652,13 @@ impl SceneRenderer {
                 ));
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             self.renderer.set_pass_stepping(self.pass_stepping);
+            self.renderer.set_cpu_options(helio::CpuOptions {
+                encode_workers: settings.number("encode_workers") as usize,
+                finish_segment_budget: std::time::Duration::from_micros(
+                    settings.number("finish_segment_budget_us") as u64,
+                ),
+                fold_host_submits: settings.bool("fold_host_submits"),
+            });
         }
 
         // Every frame is camera-relative: its world origin follows the eye
@@ -827,6 +834,8 @@ impl SceneRenderer {
         // What the plugins publish from the uploaded scene (the meshes'
         // ray-traced scene).
         profiling::profile_scope!("helio_publish_host_parts");
+        // Host work a frame that never drew left behind goes first.
+        self.renderer.flush_host_work();
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             // One scope a plugin, under its name.
             let _part = profiling::ProfileScope::new_static(owner);

@@ -350,6 +350,15 @@ Frame Start is warned, and a graph needs exactly one On Frame Start and one Outp
 Nodes that only supply data (host inputs, SceneDB buffers, resources) have no flow
 pins and sit outside the chain.
 
+**CPU cost settings** (`rendering`, "CPU Frame" page; none changes the image): `encode_workers` (8) and
+`finish_segment_budget_us` (100) size the threads finishing encoder segments; `fold_host_submits` sends what host
+parts record with the frame's submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved
+project settings and host-part state while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
+
+**Async compute**: not used. The wgpu fork creates one D3D12 queue (direct), so there is no second queue to
+overlap on; adding one needs queue, fence and resource-state support in the fork. The graph submits its compute
+command buffers ahead of the graphics ones.
+
 ## The default deferred graph
 
 `deferred_graph_asset(registry)` is On Frame Start, every pass in execution order,
