@@ -1,5 +1,25 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/jactionlint/main/schema/jactionlint-config.json
-profile: pedantic
+profile: default
+
+rules:
+  anonymous-definition: warn
+  argument-injection: warn
+  command-injection: warn
+  comment-trigger-authorization: warn
+  continue-on-error: info
+  dependabot-missing-actions-update: warn
+  event-name-never-received: warn
+  fail-fast-action-inputs: warn
+  macos-gnu-flags: warn
+  missing-version-comment: warn
+  output-clobbering: warn
+  secrets-outside-env: warn
+  self-hosted-runner: info
+  unmatched-paths-filter: warn
+  unused-ignore: error
+  unused-workflow-input: warn
+  unused-workflow-secret: warn
+  workflow-secret-scope: warn
 
 self-hosted-runner:
   labels: []

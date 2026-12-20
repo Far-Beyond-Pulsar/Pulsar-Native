@@ -1,4 +1,3 @@
-# jactionlint ignore=excessive-permissions
 name: PR Release Guard
 
 # `pull_request`, not `pull_request_target`: GitHub restricts `pull_request_target` on public
@@ -15,7 +14,7 @@ on:
       - reopened
       - ready_for_review
 
-# jactionlint ignore=missing-timeout,mutable-runner-label,undocumented-permissions
+# jactionlint ignore=missing-timeout
 jobs:
   block-force-release-commits:
     name: block-force-release-commits

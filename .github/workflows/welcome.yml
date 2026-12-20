@@ -1,4 +1,3 @@
-# jactionlint ignore=excessive-permissions
 name: Welcome Comments
 
 # jactionlint ignore=concurrency-limits
@@ -8,7 +7,7 @@ on:
   pull_request:
     types: [opened]
 
-# jactionlint ignore=deprecated-node-runtime,missing-timeout,mutable-runner-label,undocumented-permissions
+# jactionlint ignore=missing-timeout
 jobs:
   welcome-comment:
     name: welcome-comment

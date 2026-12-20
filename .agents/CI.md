@@ -10,7 +10,7 @@
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
 | `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
 
-Workflow lint (`workflows` job) runs jactionlint over the repository's workflows, actions and Dependabot config. Run it locally with `just jactionlint` (requires `jactionlint` and `shellcheck` on `PATH`; shellcheck checks `run:` scripts). `.github/jactionlint.yaml` uses the `pedantic` profile; existing findings are suppressed with `# jactionlint ignore=...` comments above the affected workflow blocks for now.
+Workflow lint (`workflows` job) runs jactionlint over the repository's workflows, actions and Dependabot config. Run it locally with `just jactionlint` (requires `jactionlint` and `shellcheck` on `PATH`; shellcheck checks `run:` scripts). `.github/jactionlint.yaml` uses the `default` profile plus selected high-signal pedantic rules; existing findings are suppressed with `# jactionlint ignore=...` comments above the affected workflow blocks for now.
 
 Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
 65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's

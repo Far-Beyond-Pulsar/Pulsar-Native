@@ -62,7 +62,7 @@ env:
   MONO_PATH: ${{ inputs.mono_path }}
   CARGO_SDK_VERSION: v0.1.1
 
-# jactionlint ignore=missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,superfluous-actions,template-injection,undocumented-permissions
+# jactionlint ignore=missing-timeout,pipeline-without-pipefail,superfluous-actions
 jobs:
   gate:
     name: version gate

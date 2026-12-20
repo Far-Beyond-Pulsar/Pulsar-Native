@@ -18,7 +18,6 @@ env:
   CARGO_NET_RETRY: "10"
   RUSTUP_MAX_RETRIES: "10"
 
-# jactionlint ignore=mutable-runner-label,require-expression-wrapping,require-shell,template-injection,unpinned-tools
 jobs:
   package:
     name: ${{ matrix.platform }}

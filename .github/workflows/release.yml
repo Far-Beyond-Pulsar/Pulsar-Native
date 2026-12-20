@@ -1,4 +1,3 @@
-# jactionlint ignore=excessive-permissions
 name: Release
 
 # ============================================================================
@@ -57,7 +56,7 @@ on:
         default: false
         type: boolean
 
-# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,secrets-outside-env,self-repository,shellcheck,superfluous-actions,template-injection,undocumented-permissions,unlocked-install,unpinned-tools
+# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,pipeline-without-pipefail,secrets-outside-env,shellcheck,superfluous-actions
 jobs:
   check-version:
     name: check-version
