@@ -2,6 +2,7 @@
 name = "pulsar_state_sync"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 publish = false
 description = "Game-grade replication core: quantised lanes, baseline/ack delta frames, interest, budgets, tick snapshots, prediction, fields. No editor, no engine, no transport."
 
@@ -18,7 +19,12 @@ scenedb = ["dep:pulsar_scenedb"]
 pulsar_scenedb = { workspace = true, optional = true }
 
 [[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
 name = "scenedb_shared"
+path = "tests/scenedb_shared.rs"
 required-features = ["scenedb"]
 
 [[bench]]

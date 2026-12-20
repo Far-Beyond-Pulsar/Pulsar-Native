@@ -2,13 +2,14 @@
 name = "installed_plugins"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 publish = false
 description = "The installed plugins: every plugin under plugins/vendor that describes itself (pulsar-plugin.toml), by its root crate; with `editor`, the roots' editor registrations and the editor tools. Generated from the descriptors. The editor links it; a project enables its plugins (pulsar_plugins); a game built for a project links only that project's roots."
 
 [dependencies]
 pulsar_plugins = { workspace = true }
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
@@ -65,7 +66,7 @@ water_plugin = { workspace = true }
 default = ["editor"]
 # The editor plugins: what the editor links in addition to the runtime.
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 editor = [
     "dep:ai_plugin",
     "skeletal_animation_plugin/editor",
@@ -236,5 +237,113 @@ pulsar_pie_abi = { workspace = true }
 pulsar_content = { workspace = true }
 pulsar_core = { workspace = true }
 
+[[test]]
+name = "gpu_local"
+path = "tests/gpu_local.rs"
+[[test]]
+name = "plugin_contracts"
+path = "tests/plugin_contracts.rs"
+[[test]]
+name = "absent_plugins"
+path = "tests/absent_plugins.rs"
+[[test]]
+name = "asset_reload"
+path = "tests/asset_reload.rs"
+[[test]]
+name = "catalog"
+path = "tests/catalog.rs"
+[[test]]
+name = "character"
+path = "tests/character.rs"
+[[test]]
+name = "contracts"
+path = "tests/contracts.rs"
+[[test]]
+name = "default_pipelines"
+path = "tests/default_pipelines.rs"
+[[test]]
+name = "game_instance"
+path = "tests/game_instance.rs"
+[[test]]
+name = "gameplay_defaults"
+path = "tests/gameplay_defaults.rs"
+[[test]]
+name = "impostor_acceptance"
+path = "tests/impostor_acceptance.rs"
+[[test]]
+name = "languages"
+path = "tests/languages.rs"
+[[test]]
+name = "level_editor"
+path = "tests/level_editor.rs"
+[[test]]
+name = "lifecycle"
+path = "tests/lifecycle.rs"
+[[test]]
+name = "memory_over_ticks"
+path = "tests/memory_over_ticks.rs"
+[[test]]
+name = "mesh_reimport"
+path = "tests/mesh_reimport.rs"
+[[test]]
+name = "random_world_blueprint"
+path = "tests/random_world_blueprint.rs"
+[[test]]
+name = "ray_tier_acceptance"
+path = "tests/ray_tier_acceptance.rs"
+[[test]]
+name = "render_acceptance"
+path = "tests/render_acceptance.rs"
+[[test]]
+name = "runtime_render_parity"
+path = "tests/runtime_render_parity.rs"
+[[test]]
+name = "scripting_plugins"
+path = "tests/scripting_plugins.rs"
+[[test]]
+name = "skinned_frames"
+path = "tests/skinned_frames.rs"
+[[test]]
+name = "texture_feedback_end_to_end"
+path = "tests/texture_feedback_end_to_end.rs"
+[[test]]
+name = "texture_heavy_level_probe"
+path = "tests/texture_heavy_level_probe.rs"
+[[test]]
+name = "texture_option_defaults"
+path = "tests/texture_option_defaults.rs"
+[[test]]
+name = "texture_residency_attribution"
+path = "tests/texture_residency_attribution.rs"
+[[test]]
+name = "tile_residency_probe"
+path = "tests/tile_residency_probe.rs"
+[[test]]
+name = "traits"
+path = "tests/traits.rs"
+[[test]]
+name = "typescript_language"
+path = "tests/typescript_language.rs"
+[[test]]
+name = "ui_widgets"
+path = "tests/ui_widgets.rs"
+[[test]]
+name = "virtual_geometry_acceptance"
+path = "tests/virtual_geometry_acceptance.rs"
+[[test]]
+name = "virtual_geometry_dense_acceptance"
+path = "tests/virtual_geometry_dense_acceptance.rs"
+[[test]]
+name = "voxel_planet_settings"
+path = "tests/voxel_planet_settings.rs"
+[[test]]
+name = "voxel_render_parity"
+path = "tests/voxel_render_parity.rs"
+[[test]]
+name = "vr_stereo_bench"
+path = "tests/vr_stereo_bench.rs"
+[[test]]
+name = "zz_clade_ab"
+path = "tests/zz_clade_ab.rs"
 [lints]
 workspace = true

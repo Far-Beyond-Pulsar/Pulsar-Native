@@ -2,6 +2,7 @@
 name = "pulsar-relay"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 description = "Pulsar Relay - P2P rendezvous, relay, and signaling server"
 
 [[bin]]
@@ -98,6 +99,10 @@ tempfile = { workspace = true }
 # [[bench]]
 # name = "crdt_convergence"
 # harness = false
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

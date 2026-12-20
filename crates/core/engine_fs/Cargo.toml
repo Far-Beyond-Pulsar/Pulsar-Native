@@ -2,6 +2,7 @@
 name = "engine_fs"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 
 [features]
 default = ["remote", "p2p"]
@@ -40,6 +41,10 @@ tempfile = { workspace = true }
 async-trait = "=0.1.92"
 tokio = { workspace = true, features = ["rt", "macros"] }
 toml = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

@@ -2,6 +2,7 @@
 name = "pulsar_project"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 publish = false
 description = "The one owner of every file the engine generates in a game project: the project model (Pulsar.toml, scripts crates, classes), the engine SDK mirrored into .pulsar/sdk, the generated Cargo workspace and game crate, and sync, which brings them up to date."
 
@@ -27,6 +28,10 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

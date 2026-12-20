@@ -2,6 +2,7 @@
 name = "engine_class_derive"
 version = "0.1.0"
 edition = "2024"
+autotests = false
 
 [lib]
 proc-macro = true
@@ -73,6 +74,10 @@ wgpu = { workspace = true }
 pollster = "=1.0.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

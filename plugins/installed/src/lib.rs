@@ -19,7 +19,7 @@
 //! also links it, so its registrations are present.
 
 // BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-// by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+// by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 #[cfg(feature = "editor")]
 pub use ai_plugin;
 #[cfg(feature = "editor")]

@@ -2,7 +2,12 @@
 name = "pulsar-multiplayer-core"
 version = "0.1.0"
 edition = "2021"
+autotests = false
 description = "Shared protocol types, session model, and transport abstractions for multiplayer collaboration"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [lints]
 workspace = true

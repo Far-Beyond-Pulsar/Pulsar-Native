@@ -208,7 +208,7 @@ ci-drift-probe:
 # fast probes cannot). First run compiles the whole engine dep tree; later
 # runs reuse a shared target dir.
 ci-drift-check:
-    cargo test -p pulsar_game --test generated_project_compiles -- --ignored --nocapture
+    cargo test -p pulsar_game --test integration generated_project_compiles:: -- --ignored --nocapture
 
 # ── Packaging (#926) ──────────────────────────────────────────────────────────
 # Package a project as a standalone game: `just package <project> <out>`.
