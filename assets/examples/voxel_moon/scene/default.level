@@ -716,9 +716,9 @@
             "outer_cone_angle": 45.0
           },
           "shadows": {
-            "cast_shadows": false,
-            "cast_static_shadows": false,
-            "cast_dynamic_shadows": false,
+            "cast_shadows": true,
+            "cast_static_shadows": true,
+            "cast_dynamic_shadows": true,
             "cast_volumetric_shadow": true,
             "cast_contact_shadows": false,
             "shadow_bias": 0.5,
