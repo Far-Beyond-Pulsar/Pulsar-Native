@@ -56,7 +56,7 @@ on:
         default: false
         type: boolean
 
-# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,pipeline-without-pipefail,secrets-outside-env,shellcheck,superfluous-actions
+# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
 jobs:
   check-version:
     name: check-version

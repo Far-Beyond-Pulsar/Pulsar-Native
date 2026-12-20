@@ -15,7 +15,6 @@ rules:
   deprecated-node-runtime: warn
   missing-version-comment: warn
   output-clobbering: warn
-  secrets-outside-env: warn
   self-hosted-runner: info
   unmatched-paths-filter: warn
   unused-ignore: error
