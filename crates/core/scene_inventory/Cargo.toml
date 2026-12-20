@@ -2,7 +2,6 @@
 name = "scene_inventory"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 publish = false
 description = "Executable Phase 0 inventory for the SceneDB corrective plan: links every crate that registers scene components or GPU schemas and checks the closure ledger against the linked registries and the source tree."
 
@@ -29,10 +28,6 @@ pulsar_scene_model = { workspace = true }
 # host (architecture/layers.toml): it reaches plugins only through the
 # installed set.
 installed_plugins = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

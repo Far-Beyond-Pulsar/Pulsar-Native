@@ -2,7 +2,6 @@
 name = "pulsar_script_runtime"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 description = "Runs script classes (engine bytecode modules) bound to entities: lifecycle events, custom events, instance variables and hot reload of classes and native libraries. Language-neutral."
 
 [dependencies]
@@ -14,10 +13,6 @@ thiserror        = { workspace = true }
 serde            = { workspace = true, features = ["derive"] }
 tracing          = { workspace = true }
 profiling        = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

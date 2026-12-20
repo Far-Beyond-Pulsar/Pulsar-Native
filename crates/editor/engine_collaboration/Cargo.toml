@@ -2,16 +2,11 @@
 name = "engine_collaboration"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 description = "Scene collaboration: a field-level document adapter over the editor's scene, for the collab protocol"
 
 [dependencies]
 collab = { path = "../../ui/wgpui-component/crates/collab" }
 serde_json = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

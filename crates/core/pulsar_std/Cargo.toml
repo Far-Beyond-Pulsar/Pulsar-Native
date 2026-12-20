@@ -2,7 +2,6 @@
 name = "pulsar_std"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 
 [features]
 default = ["native", "script-natives"]
@@ -28,10 +27,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 pulsar_reflection_derive = { workspace = true }
 pulsar_scenedb = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

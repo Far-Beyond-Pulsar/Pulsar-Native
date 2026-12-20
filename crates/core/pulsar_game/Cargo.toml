@@ -2,7 +2,6 @@
 name = "pulsar_game"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 description = "Pulsar game runtime: archetypal ECS, tick loop, async task pool, and actor lifecycle"
 
 [dependencies]
@@ -87,10 +86,6 @@ helio_component = { workspace = true }
 winit = { workspace = true, features = ["android-native-activity"] }
 # The game's log, written to Android's (`src/android.rs`).
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

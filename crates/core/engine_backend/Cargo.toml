@@ -1,6 +1,5 @@
 [package]
 edition = "2021"
-autotests = false
 name = "engine_backend"
 description = "A modern high-performance game engine backend written in Rust"
 publish = false
@@ -19,18 +18,6 @@ helio-core = { workspace = true }
 
 [build-dependencies]
 toml = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
-
-[[test]]
-name = "device_loss"
-path = "tests/device_loss.rs"
-
-[[test]]
-name = "editor_bloom_toggle"
-path = "tests/editor_bloom_toggle.rs"
 
 [lints]
 workspace = true

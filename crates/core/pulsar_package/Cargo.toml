@@ -2,7 +2,6 @@
 name = "pulsar_package"
 version = "0.1.0"
 edition = "2021"
-autotests = false
 description = "Packages a Pulsar project as a standalone game (Pulsar-Native#926): compiles every script class headlessly, cooks levels and prefabs (class GUIDs resolved, editor-only data dropped, asset paths made content-relative), collects the assets they use, writes Content/game.pak with an asset registry, and builds the game binary. The `pulsar` CLI (`pulsar package`, `pulsar build-scripts`)."
 
 [[bin]]
@@ -71,26 +70,6 @@ helio_component = { workspace = true }
 editor_task_queue = { workspace = true }
 pulsar_core = { workspace = true }
 tempfile = { workspace = true }
-
-[[test]]
-name = "integration"
-path = "tests/integration/main.rs"
-
-[[test]]
-name = "packaged_physics"
-path = "tests/packaged_physics.rs"
-
-[[test]]
-name = "physics_playground"
-path = "tests/physics_playground.rs"
-
-[[test]]
-name = "role_spawn"
-path = "tests/role_spawn.rs"
-
-[[test]]
-name = "smoke"
-path = "tests/smoke.rs"
 
 [lints]
 workspace = true
