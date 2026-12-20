@@ -197,9 +197,9 @@ style *args:
 fmt:
     scripts/fmt-check.sh --fix
 
-# Lint every GitHub Actions workflow in .github/workflows (requires actionlint).
-actionlint:
-    actionlint -shellcheck= -pyflakes=
+# Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
+jactionlint:
+    jactionlint
 
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the
