@@ -27,25 +27,15 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use super::error::SdkError;
-use super::fs::{is_file, read_string as read};
+use super::fs::{is_dir, is_file, read_string as read};
 use crate::hash;
 
 /// Bumped when the index's meaning changes; an index of another format is
 /// rebuilt (checkout) or refused (exported SDK).
-pub const INDEX_FORMAT: u32 = 1;
+pub const INDEX_FORMAT: u32 = 2;
 
 /// The index file at the root of an exported SDK.
 pub const INDEX_FILE: &str = "pulsar-sdk.json";
-
-/// The crates a generated game crate depends on by name, beyond the plugin
-/// roots (its glue, and what the Rust generated for classes names). Those
-/// that are members of the engine workspace root the dependency graph.
-fn game_crate_dependencies() -> impl Iterator<Item = &'static str> {
-    crate::render::GLUE_DEPENDENCIES
-        .iter()
-        .chain(crate::render::CLASS_DEPENDENCIES)
-        .map(|(name, _)| *name)
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SdkIndex {
@@ -63,6 +53,10 @@ pub struct SdkIndex {
     /// Descriptor sources (`pulsar-plugin.toml`), sorted by plugin id.
     pub plugins: Vec<String>,
     pub lock: String,
+    /// Files and directories outside the packages that packages embed
+    /// (`include_str!` and the like): the engine workspace's
+    /// `[workspace.metadata.pulsar] sdk-files`, relative to the SDK root.
+    pub files: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,7 +166,8 @@ impl SdkIndex {
         plugins.sort();
 
         let member_names: BTreeSet<&str> = members.iter().map(|m| m.name.as_str()).collect();
-        let mut roots: BTreeSet<String> = game_crate_dependencies()
+        let mut roots: BTreeSet<String> = crate::render::engine_dependencies()
+            .chain(IMPLEMENTATIONS)
             .filter(|name| member_names.contains(name))
             .map(str::to_owned)
             .collect();
@@ -210,8 +205,10 @@ impl SdkIndex {
             }
         }
 
+        let files = sdk_files(root, &manifest)?;
         let lock = read(&root.join("Cargo.lock"))?;
         Ok(Self {
+            files,
             format: INDEX_FORMAT,
             packages,
             crates,
@@ -229,6 +226,33 @@ impl SdkIndex {
             .get_key_value(package.workspace.as_deref()?)?;
         Some((dir.as_str(), workspace))
     }
+}
+
+/// `[workspace.metadata.pulsar] sdk-files`, each checked to exist.
+fn sdk_files(root: &Path, manifest: &toml::Table) -> Result<Vec<String>, SdkError> {
+    let listed = manifest
+        .get("workspace")
+        .and_then(|w| w.get("metadata"))
+        .and_then(|m| m.get("pulsar"))
+        .and_then(|p| p.get("sdk-files"))
+        .and_then(toml::Value::as_array);
+    let mut files = Vec::new();
+    for entry in listed.into_iter().flatten() {
+        let relative = entry
+            .as_str()
+            .and_then(crate::paths::normalize_rel)
+            .filter(|rel| !rel.is_empty())
+            .ok_or_else(|| format!("`sdk-files` entry {entry} is not a path in the engine"))?;
+        let path = crate::paths::join(root, &relative);
+        if !is_file(&path) && !is_dir(&path) {
+            return Err(SdkError::Message(format!(
+                "`sdk-files` lists {relative}, which the engine does not have"
+            )));
+        }
+        files.push(relative);
+    }
+    files.sort();
+    Ok(files)
 }
 
 /// The workspace the package at `dir` (relative to `root`) inherits from,
@@ -312,6 +336,11 @@ pub(crate) fn workspace_tables(manifest: &toml::Table) -> Result<SdkWorkspace, S
         profile: table(manifest.get("profile"), "profile")?,
     })
 }
+
+/// The implementations the shared APIs load at run time. Nothing depends on
+/// them, but a platform's build compiles them from the SDK beside the game
+/// (`pulsar_platforms::entry`).
+const IMPLEMENTATIONS: [&str; 2] = ["scenedb_impl", "profiling_impl"];
 
 /// The engine crate whose dependencies are the installed plugins' root
 /// crates (`plugins/installed`, generated from the vendored descriptors).

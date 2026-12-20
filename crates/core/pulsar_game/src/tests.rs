@@ -283,8 +283,8 @@ mod script_runtime_bindings {
     }
 }
 
-/// The script section of the generated `engine_main::setup()`
-/// (`engine_backend::services::core_project_builder`), compiled in-tree.
+/// The script section of a generated game's `setup` (`pulsar_project`),
+/// compiled in-tree.
 #[cfg(test)]
 mod generated_setup_script_section {
     use crate::prelude::*;

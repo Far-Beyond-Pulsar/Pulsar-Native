@@ -28,6 +28,7 @@
 //! This crate is GPUI-free so the editor, the game runtime and command-line
 //! tools can all use it.
 
+pub mod code;
 pub mod component;
 pub mod id;
 pub mod language;
@@ -44,24 +45,24 @@ pub mod template;
 pub mod world;
 
 pub use component::ClassInstance;
-pub use id::{ClassId, ClassMeta, CLASS_META_FILE};
-pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassProblem};
+pub use id::{CLASS_META_FILE, ClassId, ClassMeta};
+pub use language::{ClassProblem, check_owned, class_problems, is_owned_by, language_of};
 pub use lifecycle::{ClassEvent, ClassInbox};
-pub use modules::{module_file, ModuleSource, ModuleStore};
+pub use modules::{ModuleSource, ModuleStore, module_file};
 pub use native_script::NativeScriptComponent;
 pub use plan::{
-    migrate_slot_keys, plan_instance, InstancePlan, LocalTransform, PlannedChild, PlannedComponent,
+    InstancePlan, LocalTransform, PlannedChild, PlannedComponent, migrate_slot_keys, plan_instance,
 };
 pub use prefab::{
-    is_slot_uuid, new_slot_id, BlueprintClassRef, PrefabAsset, PrefabComponent, PrefabLoad,
-    RepairOutcome, PREFAB_FILE,
+    BlueprintClassRef, PREFAB_FILE, PrefabAsset, PrefabComponent, PrefabLoad, RepairOutcome,
+    is_slot_uuid, new_slot_id,
 };
 pub use registry::{
-    class_name_of_dir, find_class_dirs, project_root_of_class_dir, strip_class_ext,
-    ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
-    VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
+    CLASS_DIR_EXTENSION, CLASS_INDEX_FILE, ClassDefinition, ClassEntry, ClassIndex,
+    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, class_name_of_dir,
+    find_class_dirs, project_root_of_class_dir, strip_class_ext,
 };
-pub use template::{template, ClassTemplate};
+pub use template::{ClassTemplate, template};
 pub use world::{ClassPlacement, SlotHandle};
 
 /// Component class name of [`ClassInstance`].

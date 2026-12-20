@@ -12,7 +12,7 @@ use gpui::{App, Window};
 use rust_i18n::t;
 use std::path::Path;
 use std::sync::Arc;
-use ui::{notification::Notification, ContextModal as _};
+use ui::{ContextModal as _, notification::Notification};
 
 use crate::scene_edit::LevelEditorCameraState;
 use crate::state::{LevelEditorState, PieStartRequest};
@@ -267,8 +267,7 @@ fn build_pie_dylib(
 ) -> Result<PieStartRequest, String> {
     // A project whose gameplay is scripts plays on the engine the editor
     // runs: compile its scripts and start, with no game library to build.
-    let native = engine_backend::services::native_scripts::native_gameplay(root);
-    let Some(reason) = native else {
+    if !pulsar_project::has_code(root) {
         compile_for_play(root, task)?;
         return Ok(PieStartRequest {
             library: None,
@@ -280,8 +279,8 @@ fn build_pie_dylib(
             // An in-editor game already running only needs its classes again.
             scripts_only: reload && loaded_artifact.is_none(),
         });
-    };
-    tracing::info!(%reason, "PiE: the project has native gameplay; building its game library");
+    }
+    tracing::info!("PiE: the project has code of its own; building its game library");
 
     // PiE uses the release library (faster at runtime, and matches the artifact
     // `cargo build --release` / `cargo run --release` produce).
@@ -299,54 +298,52 @@ fn build_pie_dylib(
         }
     }
 
-    // Refresh engine-owned generated files before deciding whether the last
-    // artifact is reusable. In particular, a newer engine can change the
-    // pinned game dependencies without changing any project source files.
-    engine_backend::services::ensure_core_bootstrap(root)?;
+    // Bring the generated crates up to date before deciding whether the last
+    // artifact is reusable: a newer engine changes what a game is built from
+    // without changing any project source file.
+    let project = pulsar_project::sync(root).map_err(|error| error.to_string())?;
+    let dylib_path =
+        engine_backend::services::PieHost::output_dylib_path(root, &project.lib, release);
 
-    // Fastpath — reuse the existing artifact when nothing changed. Needs the
-    // crate name, which needs a manifest; if it's missing we fall through to a
-    // full build that generates it.
-    if let Ok(crate_name) = read_crate_name(root) {
-        let dylib_path =
-            engine_backend::services::PieHost::output_dylib_path(root, &crate_name, release);
-        if artifact_exists(&dylib_path)
-            && stamp_matches(&dylib_path, &engine_stamp())
-            && !any_source_newer(root, &dylib_path)
-        {
-            // Script classes are data (their compiled modules are
-            // reloaded in place); only native sources need cargo. With the
-            // running game loaded from this very artifact, Play again only
-            // reloads the classes.
-            let scripts_only = reload && same_artifact(&dylib_path, loaded_artifact);
-            tracing::info!(
-                lib = %dylib_path.display(),
-                scripts_only,
-                "PiE fastpath: no .rs/.toml changes since last build — reusing artifact"
-            );
-            task.report_progress(0.95, "Reusing existing build");
-            return Ok(PieStartRequest {
-                library: Some(dylib_path),
-                project_root: root.to_path_buf(),
-                scene_path: scene_path.to_path_buf(),
-                level_name,
-                view,
-                reload,
-                scripts_only,
-            });
-        }
+    // Fastpath — reuse the existing artifact when nothing changed.
+    if artifact_exists(&dylib_path)
+        && stamp_matches(&dylib_path, &engine_stamp())
+        && !any_source_newer(root, &dylib_path)
+    {
+        // Script classes are data (their compiled modules are
+        // reloaded in place); only native sources need cargo. With the
+        // running game loaded from this very artifact, Play again only
+        // reloads the classes.
+        let scripts_only = reload && same_artifact(&dylib_path, loaded_artifact);
+        tracing::info!(
+            lib = %dylib_path.display(),
+            scripts_only,
+            "PiE fastpath: no .rs/.toml changes since last build — reusing artifact"
+        );
+        task.report_progress(0.95, "Reusing existing build");
+        return Ok(PieStartRequest {
+            library: Some(dylib_path),
+            project_root: root.to_path_buf(),
+            scene_path: scene_path.to_path_buf(),
+            level_name,
+            view,
+            reload,
+            scripts_only,
+        });
     }
 
-    // Slow path — the bootstrap above refreshed scaffolding; build it now.
+    // Slow path — build it now.
     if task.is_cancelled() {
         return Err("Build cancelled".into());
     }
     task.report_progress(0.25, "Compiling game library");
     let output = std::process::Command::new("cargo")
-        .arg("build")
-        .arg("--lib")
-        .arg("--release")
+        .args(["build", "--release", "--package", &project.play_package])
         .current_dir(root)
+        // The project's own, whatever the environment says: the library is
+        // looked for there, and in the engine's target directory it would
+        // overwrite the engine's shared libraries.
+        .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .map_err(|e| format!("Failed to spawn cargo: {e}"))?;
 
@@ -359,12 +356,9 @@ fn build_pie_dylib(
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Keep the message bounded — the full log is on stderr/tracing.
         let tail: String = stderr.lines().rev().take(20).collect::<Vec<_>>().join("\n");
-        return Err(format!("cargo build --lib --release failed:\n{tail}"));
+        return Err(format!("cargo build of the game library failed:\n{tail}"));
     }
 
-    let crate_name = read_crate_name(root)?;
-    let dylib_path =
-        engine_backend::services::PieHost::output_dylib_path(root, &crate_name, release);
     if !artifact_exists(&dylib_path) {
         return Err(format!(
             "Build succeeded but library not found at {}",
@@ -549,24 +543,6 @@ fn any_source_newer(root: &Path, artifact: &Path) -> bool {
     false
 }
 
-/// Read the `[package] name` from the project's `Cargo.toml`.
-fn read_crate_name(root: &Path) -> Result<String, String> {
-    let toml = engine_fs::virtual_fs::read_to_string(&root.join("Cargo.toml"))
-        .map_err(|e| format!("Failed to read Cargo.toml: {e}"))?;
-    for line in toml.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("name") {
-            let rest = rest.trim_start();
-            if let Some(value) = rest.strip_prefix('=') {
-                let name = value.trim().trim_matches('"').trim();
-                if !name.is_empty() {
-                    return Ok(name.to_string());
-                }
-            }
-        }
-    }
-    Err("Could not find package name in Cargo.toml".to_string())
-}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -28,6 +28,7 @@ pub use pulsar_scenedb::{
 
 // The component lifecycle traits and the native script actors that run
 // through it (P5a of the component lifecycle plan).
+pub mod class;
 pub mod frame_pacer;
 pub mod frame_stats;
 pub mod late_look;
@@ -102,7 +103,7 @@ pub mod scene {
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
-    pub use pulsar_world_registry::{attach_value, AttachError};
+    pub use pulsar_world_registry::{AttachError, attach_value};
 
     /// Attach a component of the class `class_name` to `owner` and set its
     /// reflected `properties` by name (each value as JSON text), as the
@@ -167,7 +168,7 @@ extern crate self as pulsar_game;
 
 // No object kind's plugin is linked here: a game built for a project links
 // the project's enabled plugins' root crates
-// (`engine_backend::services::core_project_builder`), and their components,
+// (`pulsar_project`), and their components,
 // scene subsystems, payload publishers, render features and settings register
 // through `inventory`.
 
@@ -185,8 +186,15 @@ mod tests;
 #[cfg(test)]
 mod test_probe;
 
+// What game code writes as `pulsar::..` (the generated crate names this one
+// `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.
+pub use class::{Class, Cx};
+pub use pulsar_macros::class;
+pub use pulsar_scenedb::component_methods as methods;
+
 /// Convenience prelude — glob-import this to get the whole public API.
 pub mod prelude {
+    pub use crate::class::{Class, Cx};
     pub use crate::lifecycle::Actor;
     pub use crate::{
         freecam::FreeCam,

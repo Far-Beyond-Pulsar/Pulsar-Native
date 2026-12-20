@@ -1,3 +1,4 @@
+use pulsar_project::generated;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -199,7 +200,20 @@ pub(crate) struct FolderReader {
 }
 
 impl FolderReader {
+    /// The folder's entries, without what the engine generates: see
+    /// [`pulsar_project::generated`].
     pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+        let mut items = self.read_all_items(f);
+        if let Some(project) = &self.project_path {
+            items.retain(|item| {
+                !generated::is_generated_folder(project, &item.path)
+                    && (item.is_folder || !generated::is_generated_source(&item.path))
+            });
+        }
+        items
+    }
+
+    fn read_all_items(&self, f: &Path) -> Vec<FileItem> {
         if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(f) {
             return self.read_remote_items(f);
         }

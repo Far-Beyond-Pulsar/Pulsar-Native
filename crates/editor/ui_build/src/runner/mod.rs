@@ -705,11 +705,9 @@ fn execute(
         slice.status("");
 
         match step {
-            Step::RegenerateCoreProjectFiles => {
-                engine_backend::services::ensure_core_bootstrap(project_root)
-                    .map_err(StepError::Failed)
-                    .map(|()| slice.set(100))?
-            }
+            Step::RegenerateCoreProjectFiles => pulsar_project::sync(project_root)
+                .map_err(|error| StepError::Failed(error.to_string()))
+                .map(|_| slice.set(100))?,
             Step::PackContent { platform, profile } => {
                 pack::run(*platform, *profile, project_root, &slice, &cancel)?
             }

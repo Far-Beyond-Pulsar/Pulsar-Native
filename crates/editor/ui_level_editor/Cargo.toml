@@ -37,6 +37,8 @@ pulsar_state_sync = { path = "../../core/pulsar_state_sync" }
 engine_state.workspace = true
 editor_task_queue.workspace = true
 engine_backend.workspace = true
+# Play: generates the project's crates and says whether it has code to build.
+pulsar_project.workspace = true
 # Level file format types shared with the runtime loader (SceneFile's
 # BlueprintBindings, #650) so editor saves round-trip the section.
 pulsar_scene.workspace = true

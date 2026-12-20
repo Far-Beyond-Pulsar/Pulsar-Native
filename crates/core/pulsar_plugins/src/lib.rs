@@ -47,7 +47,7 @@
 //!   (`plugin_manager::catalog`) joins them with the descriptors.
 //! - A generated game links the enabled plugins' roots, without their
 //!   `editor` feature, and nothing else
-//!   (`engine_backend::services::core_project_builder`).
+//!   (`pulsar_project`).
 //!
 //! How others do it: another engine's plugin descriptor files (modules by type,
 //! `EnabledByDefault`, plugin dependencies) and the `project descriptor`'s `Plugins`
@@ -287,19 +287,19 @@ mod builder;
 mod handled;
 pub mod library;
 pub mod shared;
-pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
+pub use builder::{PluginBuilder, add_foreign, builds, built, import_library};
 pub use handled::Handled;
 
 mod icon;
-pub use icon::{icon_of, IconFormat, PluginIcon};
+pub use icon::{IconFormat, PluginIcon, icon_of};
 mod contracts;
 pub use contracts::{AbsentOptional, ContractKind, Problem, ProvidedContract, RequiredContract};
 
 #[doc(hidden)]
 pub mod contribution;
 pub use contribution::{
-    active_contributions, active_summaries, all_summaries, contributions, linked_contributions,
-    Contribution, ContributionSource, Summary,
+    Contribution, ContributionSource, Summary, active_contributions, active_summaries,
+    all_summaries, contributions, linked_contributions,
 };
 
 /// A registration a plugin's root crate can submit (`inventory`): it names

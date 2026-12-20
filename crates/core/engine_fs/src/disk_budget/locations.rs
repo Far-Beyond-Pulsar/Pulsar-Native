@@ -89,13 +89,43 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),
     // Nothing starts the memory tracker's database today; it only adds rows.
     at("memory", capped(256 * MIB, 10, 0, HOUR)),
-    at("profiling", Policy::UserData { warn_bytes: 2 * GIB }),
-    at("screenshots", Policy::UserData { warn_bytes: 512 * MIB }),
-    at("ai_scratch", Policy::UserData { warn_bytes: 256 * MIB }),
-    at("ai_memories", Policy::UserData { warn_bytes: 64 * MIB }),
-    at("chats", Policy::UserData { warn_bytes: 256 * MIB }),
+    at(
+        "profiling",
+        Policy::UserData {
+            warn_bytes: 2 * GIB,
+        },
+    ),
+    at(
+        "screenshots",
+        Policy::UserData {
+            warn_bytes: 512 * MIB,
+        },
+    ),
+    at(
+        "ai_scratch",
+        Policy::UserData {
+            warn_bytes: 256 * MIB,
+        },
+    ),
+    at(
+        "ai_memories",
+        Policy::UserData {
+            warn_bytes: 64 * MIB,
+        },
+    ),
+    at(
+        "chats",
+        Policy::UserData {
+            warn_bytes: 256 * MIB,
+        },
+    ),
     // Project prompt templates are authored data, like the saved chats.
-    at("commands", Policy::UserData { warn_bytes: 16 * MIB }),
+    at(
+        "commands",
+        Policy::UserData {
+            warn_bytes: 16 * MIB,
+        },
+    ),
     at("models", Policy::UserData { warn_bytes: GIB }),
     at(
         "thumbnail.png",
@@ -109,14 +139,21 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     // A publisher's upload scripts, logs and chunk cache, a folder each: all
     // made again by the next publish.
     at("publish", capped(4 * GIB, 16, 1, DAY)),
-    at("plugins", Policy::UserData { warn_bytes: 2 * GIB }),
+    at(
+        "plugins",
+        Policy::UserData {
+            warn_bytes: 2 * GIB,
+        },
+    ),
     at(
         "sdk",
         Policy::DoesNotAccumulate("a mirror of the engine SDK; a sync removes anything else"),
     ),
     at(
         "build",
-        Policy::DoesNotAccumulate("the generated game crate, rewritten by each generation"),
+        Policy::DoesNotAccumulate(
+            "the generated crates and class folders, rewritten by each generation and run",
+        ),
     ),
     settings("project"),
     settings("plugin"),

@@ -9,7 +9,7 @@ use engine_fs::virtual_fs;
 use crate::error::SyncError;
 use crate::paths;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectDescriptor {
     /// `[project] name`: what the game is called (its executable is named
     /// after it). Without one, the project's folder name.
@@ -17,6 +17,9 @@ pub struct ProjectDescriptor {
     /// `[project] version`, a Cargo version; `0.1.0` without one.
     pub version: Option<String>,
     pub plugins: pulsar_plugins::ProjectPlugins,
+    /// `[rust.dependencies]`: crates the project's `src/` uses, as in a
+    /// `Cargo.toml`; a `path` is relative to the project.
+    pub dependencies: toml::Table,
 }
 
 impl ProjectDescriptor {
@@ -37,6 +40,15 @@ impl ProjectDescriptor {
             Some(toml::Value::Table(t)) => Some(t),
             Some(_) => return Err(SyncError::Descriptor("`project` must be a table".into())),
         };
+        let dependencies = match doc.get("rust").and_then(|rust| rust.get("dependencies")) {
+            None => toml::Table::new(),
+            Some(toml::Value::Table(table)) => table.clone(),
+            Some(_) => {
+                return Err(SyncError::Descriptor(
+                    "`rust.dependencies` must be a table".into(),
+                ));
+            }
+        };
         let string = |key: &str| -> Result<Option<String>, SyncError> {
             match project.and_then(|p| p.get(key)) {
                 None => Ok(None),
@@ -52,6 +64,7 @@ impl ProjectDescriptor {
             name: string("name")?,
             version: string("version")?,
             plugins: pulsar_plugins::ProjectPlugins::parse(text).map_err(SyncError::Descriptor)?,
+            dependencies,
         })
     }
 }

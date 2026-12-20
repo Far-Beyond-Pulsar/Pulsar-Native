@@ -955,6 +955,19 @@ style = { level = "allow", priority = -1 }
 # Typos
 ###################################
 
+# Files outside any package that a package in a game's graph embeds or reads:
+# the SDK a game is built from carries them (`pulsar_project::sdk`).
+[workspace.metadata.pulsar]
+sdk-files = [
+    "assets/examples/voxel_blocks/scene/default.level",
+    "assets/examples/voxel_desert/scene/default.level",
+    "assets/examples/voxel_moon/scene/default.level",
+    "assets/examples/voxel_planet/scene/default.level",
+    "assets/images/logo_sqrkl.png",
+    "assets/images/logo_sqrkl_mac.png",
+    "assets/meshes/primitives",
+]
+
 [workspace.metadata.typos]
 files.extend-exclude = ["**/fixtures/*"]
 

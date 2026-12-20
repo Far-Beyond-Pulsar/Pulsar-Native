@@ -22,7 +22,7 @@ use crate::error::SyncError;
 use crate::model::ProjectModel;
 use crate::paths;
 use crate::render;
-use crate::sdk::{mirror, EngineSdk, MirrorRecord, MirrorReport};
+use crate::sdk::{EngineSdk, MirrorRecord, MirrorReport, mirror};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncOptions {
@@ -40,12 +40,16 @@ pub struct SyncReport {
     pub bin: String,
     /// The Play-In-Editor library's target name.
     pub lib: String,
+    /// The package that builds it.
+    pub play_package: String,
     pub files: ApplyReport,
     pub sdk: MirrorReport,
     pub lock_seeded: bool,
     pub gitignore_updated: bool,
     /// What is wrong but does not stop the game building.
     pub problems: Vec<String>,
+    /// What was changed in a project of the previous build system.
+    pub migrated: Vec<String>,
 }
 
 impl SyncReport {
@@ -76,6 +80,10 @@ pub fn sync_with(
     static SYNC: Mutex<()> = Mutex::new(());
     let _guard = SYNC.lock().unwrap_or_else(|poison| poison.into_inner());
 
+    let migrated = crate::legacy::migrate(project_root)?;
+    for note in &migrated {
+        tracing::info!(project = %project_root.display(), "{note}");
+    }
     let descriptor = ProjectDescriptor::read(project_root)?;
 
     let mirror_dir = paths::join(project_root, paths::SDK_DIR);
@@ -125,6 +133,7 @@ pub fn sync_with(
     }
 
     Ok(SyncReport {
+        play_package: model.play_package(),
         package: model.package,
         bin: model.bin,
         lib: model.lib,
@@ -133,6 +142,7 @@ pub fn sync_with(
         lock_seeded,
         gitignore_updated,
         problems: model.problems,
+        migrated,
     })
 }
 

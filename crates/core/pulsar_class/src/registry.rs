@@ -8,8 +8,8 @@ use engine_fs::virtual_fs;
 use serde_json::Value;
 
 use crate::component::ClassInstance;
-use crate::id::{ensure_class_id, ClassId, CLASS_META_FILE};
-use crate::prefab::{PrefabAsset, PREFAB_FILE};
+use crate::id::{CLASS_META_FILE, ClassId, ensure_class_id};
+use crate::prefab::{PREFAB_FILE, PrefabAsset};
 
 /// One class found on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +24,9 @@ pub struct ClassEntry {
 impl ClassEntry {
     /// Load the class's current definition from disk.
     pub fn load_definition(&self) -> Result<ClassDefinition, String> {
+        if let Some(class) = crate::code::by_id(&self.id) {
+            return class.definition(self.dir.clone());
+        }
         // Prefab first: a level placing the class needs stable slot ids, so
         // this repairs on load (replaced readable ids are recorded in
         // class.json, which is read after). A failed save is reported.
@@ -209,6 +212,13 @@ pub fn classes_dir(project_root: &Path) -> PathBuf {
     project_root.join("src").join("classes")
 }
 
+/// Where a game writes the folders of its Rust classes
+/// ([`crate::code::export`]): `<project>/.pulsar/build/classes`. Named
+/// here because the scan skips hidden directories.
+pub fn code_classes_dir(project_root: &Path) -> PathBuf {
+    project_root.join(".pulsar").join("build").join("classes")
+}
+
 /// The extension of Blueprint class folders (`<Name>.class/`).
 pub const CLASS_DIR_EXTENSION: &str = "class";
 
@@ -248,16 +258,15 @@ pub fn find_class_dirs(project_root: &Path) -> Vec<PathBuf> {
     // `engine_fs`, with no mount of the host's) mounts it here, idempotently,
     // before it lists anything, as `pulsar_traits`' index does.
     virtual_fs::mount_project(project_root);
-    let classes = classes_dir(project_root);
-    let mut found: Vec<PathBuf> = virtual_fs::list_dir(&classes)
-        .map(|entries| {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for classes in [classes_dir(project_root), code_classes_dir(project_root)] {
+        let entries = virtual_fs::list_dir(&classes).into_iter().flatten();
+        found.extend(
             entries
-                .into_iter()
                 .map(|e| classes.join(&e.name))
-                .filter(|p| is_class_dir(p))
-                .collect()
-        })
-        .unwrap_or_default();
+                .filter(|p| is_class_dir(p)),
+        );
+    }
     let mut stack = vec![(project_root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(entries) = virtual_fs::list_dir(&dir) else {
@@ -366,15 +375,25 @@ impl ClassRegistry {
     /// written into packaged content, where nothing is scanned or
     /// written), otherwise by scanning `<project>/src/classes/*` and
     /// assigning a GUID to every class that has none yet.
+    /// The classes this program's code defines ([`crate::code`]) are in it
+    /// with or without a folder.
     pub fn scan(project_root: &Path) -> Self {
-        if let Some(index) = ClassIndex::read(project_root) {
-            let mut registry = index.registry(project_root);
-            registry
-                .entries
-                .retain(|entry| !is_plugin_examples_path(project_root, &entry.dir));
-            return registry;
+        let mut registry = match ClassIndex::read(project_root) {
+            Some(index) => {
+                let mut registry = index.registry(project_root);
+                registry
+                    .entries
+                    .retain(|entry| !is_plugin_examples_path(project_root, &entry.dir));
+                registry
+            }
+            None => Self::from_dirs(find_class_dirs(project_root)),
+        };
+        for entry in crate::code::entries(project_root) {
+            if registry.by_id(&entry.id).is_none() {
+                registry.entries.push(entry);
+            }
         }
-        Self::from_dirs(find_class_dirs(project_root))
+        registry
     }
 
     /// Scan one classes directory (its direct children only).

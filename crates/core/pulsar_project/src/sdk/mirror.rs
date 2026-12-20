@@ -64,6 +64,70 @@ impl MirrorRecord {
     }
 }
 
+/// Changes a file's bytes on the way into the mirror.
+type Rewrite<'a> = &'a dyn Fn(Vec<u8>) -> Result<Vec<u8>, String>;
+
+/// One mirroring run: what was written, and the record of it.
+struct Copy<'a> {
+    dest: &'a Path,
+    previous: Option<&'a MirrorRecord>,
+    report: MirrorReport,
+    files: BTreeMap<String, FileStamp>,
+}
+
+impl Copy<'_> {
+    /// Bring `rel` in the mirror up to date with `source`. `trust` is whether
+    /// the record's stamp still says what the output would be.
+    fn file(
+        &mut self,
+        source: &Path,
+        rel: String,
+        trust: bool,
+        rewrite: Option<Rewrite<'_>>,
+    ) -> Result<(), SdkError> {
+        if rel == RECORD_FILE {
+            return Err(SdkError::Message(format!(
+                "the SDK has a file named {RECORD_FILE} at its root"
+            )));
+        }
+        let (source_size, source_modified_ns) = fs::stamp(source)?;
+        let out_path = paths::join(self.dest, &rel);
+        let kept = self
+            .previous
+            .and_then(|record| record.files.get(&rel))
+            .filter(|stamp| {
+                trust
+                    && stamp.source_size == source_size
+                    && stamp.source_modified_ns == source_modified_ns
+                    && fs::size(&out_path) == Some(stamp.output_size)
+            });
+        if let Some(stamp) = kept {
+            self.files.insert(rel, *stamp);
+            self.report.unchanged += 1;
+            return Ok(());
+        }
+        let mut bytes = fs::read(source)?;
+        if let Some(rewrite) = rewrite {
+            bytes = rewrite(bytes).map_err(|e| format!("{}: {e}", source.display()))?;
+        }
+        if fs::read_if_exists(&out_path)?.as_deref() != Some(bytes.as_slice()) {
+            fs::write(&out_path, &bytes)?;
+            self.report.written += 1;
+        } else {
+            self.report.unchanged += 1;
+        }
+        self.files.insert(
+            rel,
+            FileStamp {
+                source_size,
+                source_modified_ns,
+                output_size: bytes.len() as u64,
+            },
+        );
+        Ok(())
+    }
+}
+
 /// Mirror `index`'s packages from `source` (the SDK root) into `dest`.
 /// `force` compares every file's content instead of trusting the record, and
 /// removes every file the mirror does not have.
@@ -80,61 +144,32 @@ pub fn mirror(
         .as_ref()
         .is_none_or(|record| record.fingerprint != fingerprint);
 
-    let mut report = MirrorReport::default();
-    let mut files: BTreeMap<String, FileStamp> = BTreeMap::new();
+    let mut copy = Copy {
+        dest,
+        previous: previous.as_ref(),
+        report: MirrorReport::default(),
+        files: BTreeMap::new(),
+    };
     for package in &index.packages {
         let package_dir = paths::join(source, &package.dir);
         let manifest_rel = format!("{}/Cargo.toml", package.dir);
+        let normalized = |bytes: Vec<u8>| -> Result<Vec<u8>, String> {
+            let text = String::from_utf8(bytes).map_err(|_| "not UTF-8".to_owned())?;
+            normalize::normalize(&text, &package.dir, index.workspace_of(package), &|dir| {
+                index.has_dir(dir)
+            })
+            .map(String::into_bytes)
+        };
         for found in fs::walk_package(&package_dir)? {
             let rel = format!("{}/{}", package.dir, found.rel);
-            if rel == RECORD_FILE {
-                return Err(SdkError::Message(format!(
-                    "the SDK has a file named {RECORD_FILE} at its root"
-                )));
-            }
-            let is_manifest = rel == manifest_rel;
-            let (source_size, source_modified_ns) = fs::stamp(&found.path)?;
-            let out_path = paths::join(dest, &rel);
-            let kept = previous
-                .as_ref()
-                .and_then(|record| record.files.get(&rel))
-                .filter(|stamp| {
-                    stamp.source_size == source_size
-                        && stamp.source_modified_ns == source_modified_ns
-                        && (!is_manifest || !index_changed)
-                        && fs::size(&out_path) == Some(stamp.output_size)
-                });
-            if let Some(stamp) = kept {
-                files.insert(rel, *stamp);
-                report.unchanged += 1;
-                continue;
-            }
-            let bytes = fs::read(&found.path)?;
-            let bytes = if is_manifest {
-                let text = String::from_utf8(bytes)
-                    .map_err(|_| format!("{}: not UTF-8", found.path.display()))?;
-                normalize::normalize(&text, &package.dir, index.workspace_of(package))
-                    .map_err(|e| format!("{}: {e}", found.path.display()))?
-                    .into_bytes()
+            if rel == manifest_rel {
+                // Normalization also depends on the index.
+                copy.file(&found.path, rel, !index_changed, Some(&normalized))?;
             } else {
-                bytes
-            };
-            if fs::read_if_exists(&out_path)?.as_deref() != Some(bytes.as_slice()) {
-                fs::write(&out_path, &bytes)?;
-                report.written += 1;
-            } else {
-                report.unchanged += 1;
+                copy.file(&found.path, rel, true, None)?;
             }
-            files.insert(
-                rel,
-                FileStamp {
-                    source_size,
-                    source_modified_ns,
-                    output_size: bytes.len() as u64,
-                },
-            );
         }
-        if !files.contains_key(&manifest_rel) {
+        if !copy.files.contains_key(&manifest_rel) {
             return Err(SdkError::Message(format!(
                 "{}: the SDK's package `{}` has no Cargo.toml",
                 package_dir.display(),
@@ -142,6 +177,24 @@ pub fn mirror(
             )));
         }
     }
+    for extra in &index.files {
+        let path = paths::join(source, extra);
+        if super::fs::is_dir(&path) {
+            for rel in fs::all_files(&path)? {
+                copy.file(
+                    &paths::join(&path, &rel),
+                    format!("{extra}/{rel}"),
+                    true,
+                    None,
+                )?;
+            }
+        } else {
+            copy.file(&path, extra.clone(), true, None)?;
+        }
+    }
+    let Copy {
+        mut report, files, ..
+    } = copy;
 
     // What the mirror no longer has: the previous record's files, or (when
     // forced, or without a record) everything on disk.
