@@ -10,7 +10,6 @@ on:
 # jactionlint ignore=deprecated-node-runtime,missing-timeout
 jobs:
   welcome-comment:
-    name: welcome-comment
     runs-on: ubuntu-latest
     permissions:
       issues: write # post welcome comments on new issues

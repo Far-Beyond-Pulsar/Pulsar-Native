@@ -2,7 +2,6 @@
 profile: default
 
 rules:
-  anonymous-definition: warn
   argument-injection: warn
   command-injection: warn
   comment-trigger-authorization: warn

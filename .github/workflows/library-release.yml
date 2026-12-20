@@ -133,9 +133,7 @@ jobs:
       - name: Install the target for the pinned toolchain
         working-directory: pulsar
         shell: bash
-        run: rustup target add "${MATRIX_TARGET}"
-        env:
-          MATRIX_TARGET: ${{ matrix.target }}
+        run: rustup target add "${{ matrix.target }}"
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -161,9 +159,7 @@ jobs:
         shell: bash
         run: |
           cargo sdk pack --out "$RUNNER_TEMP/sdk" --archive "$RUNNER_TEMP/sdk.tar.gz" \
-            --package "$PACKAGE" -- --release --target "${MATRIX_TARGET}" -p sdk_roots
-        env:
-          MATRIX_TARGET: ${{ matrix.target }}
+            --package "$PACKAGE" -- --release --target "${{ matrix.target }}" -p sdk_roots
 
       - name: Package
         working-directory: pulsar

@@ -52,9 +52,7 @@ jobs:
       # rust-toolchain.toml pins the toolchain; the target must be installed for that one.
       - name: Install the target for the pinned toolchain
         shell: bash
-        run: rustup target add "${MATRIX_TARGET}"
-        env:
-          MATRIX_TARGET: ${{ matrix.target }}
+        run: rustup target add "${{ matrix.target }}"
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -91,11 +89,9 @@ jobs:
       - name: Build and package
         shell: bash
         env:
-          MATRIX_TARGET: ${{ matrix.target }}
-          MATRIX_PLATFORM: ${{ matrix.platform }}
           BUILDER: ${{ matrix.builder || 'cargo' }}
           RUST_BACKTRACE: "1"
-        run: scripts/package-release.sh --target "${MATRIX_TARGET}" --platform "${MATRIX_PLATFORM}" --out release-artifacts
+        run: scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
       - name: Check the package loads
         if: matrix.smoke
@@ -133,9 +129,7 @@ jobs:
 
       - name: Install the target for the pinned toolchain
         shell: bash
-        run: rustup target add "${MATRIX_TARGET}"
-        env:
-          MATRIX_TARGET: ${{ matrix.target }}
+        run: rustup target add "${{ matrix.target }}"
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -146,16 +140,12 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          cargo build --release --locked --target "${MATRIX_TARGET}" -p pulsar-relay --config .cargo/static-bundle.toml
+          cargo build --release --locked --target "${{ matrix.target }}" -p pulsar-relay --config .cargo/static-bundle.toml
           mkdir -p release-artifacts
-          asset="pulsar-relay-${MATRIX_PLATFORM}${MATRIX_EXTENSION}"
-          cp "target/${MATRIX_TARGET}/release/pulsar-relay${MATRIX_EXTENSION}" "release-artifacts/$asset"
+          asset="pulsar-relay-${{ matrix.platform }}${{ matrix.extension }}"
+          cp "target/${{ matrix.target }}/release/pulsar-relay${{ matrix.extension }}" "release-artifacts/$asset"
           cd release-artifacts
           if command -v sha256sum > /dev/null; then sha256sum "$asset" > "$asset.sha256"; else shasum -a 256 "$asset" > "$asset.sha256"; fi
-        env:
-          MATRIX_TARGET: ${{ matrix.target }}
-          MATRIX_PLATFORM: ${{ matrix.platform }}
-          MATRIX_EXTENSION: ${{ matrix.extension }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
