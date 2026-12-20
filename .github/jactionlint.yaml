@@ -6,6 +6,7 @@ rules:
   command-injection: warn
   comment-trigger-authorization: warn
   continue-on-error: info
+  dependabot-cooldown: off
   dependabot-missing-actions-update: warn
   event-name-never-received: warn
   fail-fast-action-inputs: warn
