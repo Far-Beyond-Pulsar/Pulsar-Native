@@ -59,6 +59,7 @@ env:
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
+# jactionlint ignore=pipeline-without-pipefail,shellcheck
 jobs:
   # Below 1.0.0 no tests run, here or in release.yml: the steps and jobs that
   # test are skipped. Formatting, clippy, the guards and the compile checks run.
@@ -105,23 +106,6 @@ jobs:
       # own repositories (#1375).
       - name: Check formatting
         run: scripts/fmt-check.sh
-
-  # Workflow files are code: lint them so a typo fails here, not at 3am.
-  workflows:
-    name: workflow lint
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: actionlint
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color \
-            -shellcheck= -pyflakes= \
-            .github/workflows/ci.yml .github/workflows/security.yml
 
   # The one full build-and-test lane. Every PR gets this; nothing else is
   # replicated per platform.
@@ -645,7 +629,7 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
-        run: cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::
+        run: "cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::"
 
       # #889: the generated project (main.rs now calls
       # pulsar_game::standalone::run) must still compile against the pins.

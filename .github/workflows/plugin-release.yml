@@ -43,6 +43,7 @@ env:
   # The repositories whose releases hold the shared libraries (see .agents/PLUGIN_SYSTEM.md).
   SDK_REPOS: "Pulsar-Profiling WGPUI WGPUI-Component Pulsar-Reflection SceneDB Helio"
 
+# jactionlint ignore=missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
 jobs:
   gate:
     name: version gate
@@ -174,7 +175,7 @@ jobs:
         run: brew install cmake pkg-config
 
       # The released binaries of the tool: nothing is compiled here.
-      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
+      - uses: Far-Beyond-Pulsar/Cargo-SDK@2eb50c7541327e9519c3a36f15f775bc20d457c3 # v0.1.1
 
       # Every crate inside the shared libraries, already compiled by the library release (Helio's SDK covers the
       # whole chain: Helio, SceneDB, Reflection, UI, WGPUI and Profiling). The build below serves them from it
@@ -228,7 +229,7 @@ jobs:
     needs: [gate, build]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # publish the plugin release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:

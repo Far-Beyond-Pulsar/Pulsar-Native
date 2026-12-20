@@ -197,6 +197,11 @@ style *args:
 fmt:
     scripts/fmt-check.sh --fix
 
+# Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
+# Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
+jactionlint:
+    jactionlint
+
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the
 # pinned crates inside pulsar_game's own test binary.

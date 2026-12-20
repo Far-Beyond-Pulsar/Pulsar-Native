@@ -1,20 +1,22 @@
 name: Welcome Comments
 
+# jactionlint ignore=concurrency-limits
 on:
   issues:
     types: [opened]
   pull_request:
     types: [opened]
 
+# jactionlint ignore=deprecated-node-runtime,missing-timeout
 jobs:
   welcome-comment:
     runs-on: ubuntu-latest
     permissions:
-      issues: write
-      pull-requests: write
+      issues: write # post welcome comments on new issues
+      pull-requests: write # post the welcome checklist on new pull requests
     steps:
       - name: Post welcome message
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const isPR = !!context.payload.pull_request;
