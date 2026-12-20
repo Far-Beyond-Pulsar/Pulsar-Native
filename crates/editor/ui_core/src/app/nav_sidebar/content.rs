@@ -68,28 +68,40 @@ impl NavSidebar {
             }
         }
         self.refresh_content_list(cx);
-        let Some(index) = self.content_list.index_of(path) else {
+        let index = self.content_list.index_of(path);
+        // Folders not read yet: the row is scrolled to when they arrive.
+        if index.is_none() && !self.drawer.read(cx).tree_listings_pending() {
             return false;
-        };
+        }
         if self.model.panes.is_collapsed(PaneKind::Content) {
             self.model.panes.toggle(PaneKind::Content);
         }
         self.model.section = super::model::SidebarSection::Files;
         self.selected = Some(path.to_path_buf());
-        let root = usize::from(self.content_root_row.is_some());
-        self.pane_view(PaneKind::Content)
-            .scroll
-            .scroll_to_item(index + root, gpui::ScrollStrategy::Nearest);
+        match index {
+            Some(index) => self.scroll_to_content_row(index),
+            None => self.pending_content_reveal = Some(path.to_path_buf()),
+        }
         self.close_task = None;
         self.hover.open();
         cx.notify();
         true
     }
 
+    fn scroll_to_content_row(&self, index: usize) {
+        let root = usize::from(self.content_root_row.is_some());
+        self.pane_view(PaneKind::Content)
+            .scroll
+            .scroll_to_item(index + root, gpui::ScrollStrategy::Nearest);
+    }
+
     /// Rebuild the content tree's rows when a folder was expanded or
     /// collapsed, or the project's files changed. Otherwise the rows built
     /// last time are kept, so drawing the tree costs nothing per change of
     /// hover or selection.
+    ///
+    /// No folder is read here: ones not read yet list no files until the
+    /// drawer's task delivers them, which changes its revision.
     fn refresh_content_list(&mut self, cx: &mut Context<Self>) {
         let drawer = self.drawer.read(cx);
         let key = (self.model.folder_revision(), drawer.content_revision());
@@ -107,11 +119,20 @@ impl NavSidebar {
         });
         self.content_list = std::rc::Rc::new(match tree {
             Some(root) => {
-                ContentList::build(&self.model, root, &|folder| drawer.files_in_shared(folder))
+                ContentList::build(&self.model, root, &|folder| drawer.tree_listing(folder))
             }
             None => ContentList::default(),
         });
         self.content_key = Some(key);
+        self.drawer
+            .update(cx, |drawer, cx| drawer.load_tree_listings(cx));
+        if let Some(path) = self.pending_content_reveal.take() {
+            if let Some(index) = self.content_list.index_of(&path) {
+                self.scroll_to_content_row(index);
+            } else if self.drawer.read(cx).tree_listings_pending() {
+                self.pending_content_reveal = Some(path);
+            }
+        }
     }
 
     /// The project's content as a windowed list: the root folder, then every

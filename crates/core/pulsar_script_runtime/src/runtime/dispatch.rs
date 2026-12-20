@@ -1,10 +1,13 @@
 //! Running lifecycle events, custom events and waiting calls on instances.
 
 use pulsar_scenedb::{Entity, World};
-use pulsar_script_vm::{Budget, Completion, Debugger, EventSink, FuncId, Host, Value};
+use pulsar_script_vm::{
+    Budget, Completion, DebugSnapshot, Debugger, EventSink, FuncId, Host, Value, Vm,
+};
+use std::collections::HashMap;
 
 use super::ScriptRuntime;
-use crate::class::{BEGIN_PLAY, END_PLAY};
+use crate::class::{Class, ScriptInstance, BEGIN_PLAY, END_PLAY};
 use crate::latent;
 use crate::RuntimeError;
 
@@ -13,6 +16,11 @@ impl ScriptRuntime {
     /// Failures are logged per instance and returned.
     pub fn dispatch_pending_begin_play(&mut self, world: &mut World) -> Vec<RuntimeError> {
         let pending = std::mem::take(&mut self.pending_begin_play);
+        for id in &pending {
+            if let Some(instance) = self.instances.get_mut(id) {
+                instance.begun = true;
+            }
+        }
         pending
             .iter()
             .filter_map(|id| self.run_lifecycle(id, BEGIN_PLAY, world).err())
@@ -112,7 +120,7 @@ impl ScriptRuntime {
         let ids: Vec<String> = self
             .order
             .iter()
-            .filter(|id| !self.pending_begin_play.contains(id))
+            .filter(|id| self.has_begun(id))
             .cloned()
             .collect();
         ids.iter()
@@ -169,8 +177,9 @@ impl ScriptRuntime {
 
     /// Whether `object_id` has run `begin_play` (or has none pending).
     pub fn has_begun(&self, object_id: &str) -> bool {
-        self.instances.contains_key(object_id)
-            && !self.pending_begin_play.iter().any(|id| id == object_id)
+        self.instances
+            .get(object_id)
+            .is_some_and(|instance| instance.begun)
     }
 
     pub(crate) fn run_lifecycle(
@@ -212,6 +221,39 @@ impl ScriptRuntime {
             .classes
             .get(&instance.class)
             .ok_or_else(|| RuntimeError::UnknownClass(instance.class.clone()))?;
+        Invocation {
+            vm: &mut self.vm,
+            debug_events: &mut self.debug_events,
+            events: self.events.as_deref().map(|e| e as &dyn EventSink),
+            time: self.time,
+            budgets: &self.class_budgets,
+            default_budget: self.budget,
+        }
+        .call(object_id, instance, class, func, args, world)
+    }
+}
+
+/// State shared by all invocations in a write phase. An already borrowed
+/// instance can run without looking itself up in the instance map again.
+pub(crate) struct Invocation<'a> {
+    pub(crate) vm: &'a mut Vm,
+    pub(crate) debug_events: &'a mut Vec<(String, DebugSnapshot)>,
+    pub(crate) events: Option<&'a dyn EventSink>,
+    pub(crate) time: f64,
+    pub(crate) budgets: &'a HashMap<String, u64>,
+    pub(crate) default_budget: u64,
+}
+
+impl Invocation<'_> {
+    pub(crate) fn call(
+        &mut self,
+        object_id: &str,
+        instance: &mut ScriptInstance,
+        class: &Class,
+        func: FuncId,
+        args: &[Value],
+        world: &mut World,
+    ) -> Result<Value, RuntimeError> {
         // Unbound instances run with a dangling entity: every component
         // access fails its liveness check instead of reaching anything.
         let mut host = Host::at_time(
@@ -219,13 +261,13 @@ impl ScriptRuntime {
             instance.entity.unwrap_or(Entity::DANGLING),
             self.time,
         )
-        .with_events(self.events.as_deref().map(|e| e as &dyn EventSink))
+        .with_events(self.events)
         .with_latent(Some(&mut instance.latent));
         let mut budget = Budget::new(
-            self.class_budgets
+            self.budgets
                 .get(&instance.class)
                 .copied()
-                .unwrap_or(self.budget),
+                .unwrap_or(self.default_budget),
         );
         let starting_budget = budget.remaining;
         let function_name = class
@@ -249,13 +291,11 @@ impl ScriptRuntime {
         );
         instance.debugger = self.vm.debugger.take().unwrap_or_default();
         self.vm.debugger = prior_debugger;
+        instance.instructions_executed = instance
+            .instructions_executed
+            .saturating_add(starting_budget - budget.remaining);
         match outcome {
-            Ok(Completion::Returned(value)) => {
-                instance.instructions_executed = instance
-                    .instructions_executed
-                    .saturating_add(starting_budget - budget.remaining);
-                Ok(value)
-            }
+            Ok(Completion::Returned(value)) => Ok(value),
             // A latent event: it finishes on a later tick, so the caller
             // gets unit now.
             Ok(Completion::Waiting {
@@ -263,9 +303,6 @@ impl ScriptRuntime {
                 continuation,
             }) => {
                 latent::park(instance, self.time, seconds, continuation);
-                instance.instructions_executed = instance
-                    .instructions_executed
-                    .saturating_add(starting_budget - budget.remaining);
                 Ok(Value::Unit)
             }
             Ok(Completion::Paused {
@@ -275,21 +312,13 @@ impl ScriptRuntime {
                 self.debug_events
                     .push((object_id.to_owned(), snapshot.clone()));
                 instance.paused.push((snapshot, continuation));
-                instance.instructions_executed = instance
-                    .instructions_executed
-                    .saturating_add(starting_budget - budget.remaining);
                 Ok(Value::Unit)
             }
-            Err(source) => {
-                instance.instructions_executed = instance
-                    .instructions_executed
-                    .saturating_add(starting_budget - budget.remaining);
-                Err(RuntimeError::Script {
-                    object_id: object_id.to_owned(),
-                    class: instance.class.clone(),
-                    source,
-                })
-            }
+            Err(source) => Err(RuntimeError::Script {
+                object_id: object_id.to_owned(),
+                class: instance.class.clone(),
+                source,
+            }),
         }
     }
 }

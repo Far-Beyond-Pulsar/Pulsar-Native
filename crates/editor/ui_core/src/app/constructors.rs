@@ -12,8 +12,8 @@ use super::construction::{
     build_center_dock, build_drawers, connect_language_servers, create_dock_area,
     create_plugin_manager, finish_construction, install_docks, persistent_center_tabs,
     publish_component_event_catalog, publish_project_path, register_drawer_windows,
-    spawn_multiuser_refresh, spawn_task_queue_refresh, subscribe_drawer_events,
-    sync_file_types_into_drawer, sync_project_into_drawers,
+    spawn_multiuser_refresh, subscribe_drawer_events, sync_file_types_into_drawer,
+    sync_project_into_drawers, watch_task_queue,
 };
 use super::PulsarApp;
 
@@ -101,7 +101,8 @@ impl PulsarApp {
                 chrome: Default::default(),
                 problems_drawer: drawers.problems_drawer,
                 type_debugger_drawer: drawers.type_debugger_drawer,
-                task_queue_refresh_task: None,
+                task_queue_watch: None,
+                shown_task_count: Default::default(),
                 center_tabs,
                 preview_tab_panels: Vec::new(),
                 language_servers,
@@ -136,7 +137,7 @@ impl PulsarApp {
             },
         };
 
-        app.state.task_queue_refresh_task = Some(spawn_task_queue_refresh(cx));
+        app.state.task_queue_watch = Some(watch_task_queue(cx));
         sync_file_types_into_drawer(&mut app, cx);
         if has_project {
             sync_project_into_drawers(&mut app, cx);

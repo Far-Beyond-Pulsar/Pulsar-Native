@@ -18,12 +18,13 @@ use ui::{
     scroll::{Scrollbar, ScrollbarState},
     v_flex, ActiveTheme, Icon, IconName, Sizable as _,
 };
+use ui_common::ui_tick::{self, UiTick};
 
 use crate::ui::viewport::performance::RendererStatsSource;
 
 type GpuEngine = Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>;
 
-const REFRESH: Duration = Duration::from_millis(250);
+const REFRESH: Duration = Duration::from_millis(200);
 /// Every log line is this tall (two lines of text): the list is uniform, so
 /// it virtualizes.
 const ROW_HEIGHT: f32 = 40.0;
@@ -104,7 +105,7 @@ pub struct WarningsOverlay {
     source: RendererStatsSource,
     /// The card this overlay fills; its header moves it.
     panel: PanelRef,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl WarningsOverlay {
@@ -115,22 +116,14 @@ impl WarningsOverlay {
             scrollbar: ScrollbarState::default(),
             source: RendererStatsSource::new(gpu_engine),
             panel,
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.poll();
-        this._tick = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(REFRESH).await;
-            if this
-                .update(cx, |this, cx| {
-                    if this.poll() {
-                        cx.notify();
-                    }
-                })
-                .is_err()
-            {
-                break;
+        this._tick = Some(ui_tick::every(REFRESH, cx, |this: &mut Self, cx| {
+            if this.poll() {
+                cx.notify();
             }
-        });
+        }));
         this
     }
 

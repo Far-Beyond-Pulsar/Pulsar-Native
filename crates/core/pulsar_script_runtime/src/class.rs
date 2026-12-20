@@ -70,6 +70,7 @@ impl Class {
 
 /// One live instance of a class.
 pub(crate) struct ScriptInstance {
+    pub(crate) begun: bool,
     pub(crate) class: String,
     pub(crate) state: Instance,
     pub(crate) entity: Option<Entity>,

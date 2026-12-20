@@ -111,6 +111,8 @@ fn open(cx: &mut TestAppContext, root: &Path) -> Editor {
         ui::init(cx);
         ui::themes::init(cx);
     });
+    // The content tree's folders are read by editor tasks, on other threads.
+    cx.executor().allow_parking();
     let root = root.to_path_buf();
     let mut app = None;
     let mut pages = Vec::new();
@@ -177,14 +179,29 @@ impl Editor {
     /// Draw until the layout settles. The sidebar applies its mode after a
     /// frame, and cached views record no fresh bounds unless marked changed.
     fn draw(&mut self) {
-        for _ in 0..3 {
-            for page in &self.pages {
-                page.update(&mut self.cx, |_, cx| cx.notify());
+        let drawer = self
+            .app
+            .read_with(&self.cx, |app, _| app.state.file_manager_drawer.clone());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            for _ in 0..3 {
+                for page in &self.pages {
+                    page.update(&mut self.cx, |_, cx| cx.notify());
+                }
+                self.app.update(&mut self.cx, |_, cx| cx.notify());
+                self.nav.update(&mut self.cx, |_, cx| cx.notify());
+                self.cx.update(|window, cx| window.draw(cx).clear());
+                self.cx.run_until_parked();
             }
-            self.app.update(&mut self.cx, |_, cx| cx.notify());
-            self.nav.update(&mut self.cx, |_, cx| cx.notify());
-            self.cx.update(|window, cx| window.draw(cx).clear());
-            self.cx.run_until_parked();
+            if !drawer.read_with(&self.cx, |drawer, _| drawer.tree_listings_pending()) {
+                break;
+            }
+            // Folders are still being read: wait, then draw what arrived.
+            while drawer.read_with(&self.cx, |drawer, _| drawer.tree_listings_pending()) {
+                assert!(std::time::Instant::now() < deadline, "folders never read");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                self.cx.run_until_parked();
+            }
         }
     }
 

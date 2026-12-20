@@ -56,6 +56,7 @@ pub mod text_line_editor;
 mod texture_asset_editor;
 pub mod thumbnails;
 pub mod ui_call;
+pub mod ui_tick;
 
 pub use asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 pub use inspector::{Inspector, InspectorCarry, InspectorRow};

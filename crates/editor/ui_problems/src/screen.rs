@@ -78,7 +78,7 @@ pub struct ProblemsDrawer {
     pub(crate) dismissed_only: bool,
     /// The findings store generation the items were built from.
     findings_generation: u64,
-    _poll: Task<()>,
+    _poll: ui_common::ui_tick::UiTick,
 }
 
 impl EventEmitter<NavigateToDiagnostic> for ProblemsDrawer {}
@@ -102,16 +102,10 @@ impl ProblemsDrawer {
             },
         )
         .detach();
-        let poll = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(FINDINGS_POLL).await;
-            let alive = this.update(cx, |drawer, cx| {
-                if pulsar_findings::generation() != drawer.findings_generation {
-                    drawer.refresh_items();
-                    cx.notify();
-                }
-            });
-            if alive.is_err() {
-                break;
+        let poll = ui_common::ui_tick::every(FINDINGS_POLL, cx, |drawer: &mut Self, cx| {
+            if pulsar_findings::generation() != drawer.findings_generation {
+                drawer.refresh_items();
+                cx.notify();
             }
         });
         let mut this = Self {

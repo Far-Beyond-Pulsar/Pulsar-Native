@@ -78,6 +78,12 @@ pub fn activate(screen: &mut SettingsScreen, target: Target, id: &str) {
             screen.content.scroll_to(ListOffset::default());
         }
         Target::Section(ix, section) => jump_to_section(screen, ix, section),
+        // Opens the group at its first section; the chevron closes it.
+        Target::Group(ix, first) => {
+            screen.expanded.insert(id.to_string());
+            jump_to_section(screen, ix, first);
+            refresh_tree(screen);
+        }
     }
 }
 

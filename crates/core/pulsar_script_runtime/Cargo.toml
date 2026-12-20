@@ -13,6 +13,8 @@ thiserror        = { workspace = true }
 serde            = { workspace = true, features = ["derive"] }
 tracing          = { workspace = true }
 profiling        = { workspace = true }
+indexmap         = "2"
+rayon            = "1"
 
 [lints]
 workspace = true
@@ -20,3 +22,7 @@ workspace = true
 [dev-dependencies]
 pulsar_script_math = { workspace = true }
 glam = { workspace = true }
+
+[[bench]]
+name = "runtime"
+harness = false

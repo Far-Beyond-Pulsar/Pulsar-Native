@@ -149,6 +149,13 @@ impl Debugger {
         self.breakpoints.iter()
     }
 
+    /// No instruction can stop, and there is no pending one-shot skip.
+    pub fn is_idle(&self) -> bool {
+        self.breakpoints.is_empty()
+            && self.command == DebugCommand::Continue
+            && !self.skip_breakpoint_once
+    }
+
     /// Resume a stopped VM. Stepping stops at the next source location when
     /// available, otherwise at the next instruction boundary.
     pub fn command(&mut self, command: DebugCommand, stopped: &DebugSnapshot) {
@@ -172,6 +179,9 @@ impl Debugger {
         depth: usize,
         location: Option<&SourceLoc>,
     ) -> Option<StopReason> {
+        if self.is_idle() {
+            return None;
+        }
         let key = Breakpoint {
             function: function.into(),
             pc,

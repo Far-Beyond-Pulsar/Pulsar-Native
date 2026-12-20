@@ -92,6 +92,8 @@ pub struct OverlayTable {
     columns: &'static [Column],
     swatches: bool,
     rows: Rc<[Row]>,
+    /// The list is at least this many rows tall.
+    min_rows: usize,
     empty: SharedString,
     footer: Vec<AnyElement>,
 }
@@ -112,6 +114,7 @@ impl OverlayTable {
             columns,
             swatches: false,
             rows: Rc::from([]),
+            min_rows: 0,
             empty: "Waiting for the renderer".into(),
             footer: Vec::new(),
         }
@@ -127,6 +130,14 @@ impl OverlayTable {
     pub fn rows(mut self, rows: impl Into<Rc<[Row]>>, swatches: bool) -> Self {
         self.rows = rows.into();
         self.swatches = swatches;
+        self
+    }
+
+    /// Keep the list at least `rows` tall (up to [`MAX_LIST_HEIGHT`]), so a
+    /// row count that wavers does not change the card's height: an isolated
+    /// view whose height changes rebuilds everything above it.
+    pub fn min_rows(mut self, rows: usize) -> Self {
+        self.min_rows = rows;
         self
     }
 
@@ -173,7 +184,7 @@ impl OverlayTable {
                 .into_any_element()
         } else {
             let rows = self.rows.clone();
-            let height = (count as f32 * ROW_HEIGHT).min(MAX_LIST_HEIGHT);
+            let height = (count.max(self.min_rows) as f32 * ROW_HEIGHT).min(MAX_LIST_HEIGHT);
             let scrolls = count as f32 * ROW_HEIGHT > MAX_LIST_HEIGHT;
             div()
                 .relative()

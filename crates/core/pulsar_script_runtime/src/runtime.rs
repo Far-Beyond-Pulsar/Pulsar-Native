@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use indexmap::IndexMap;
+
 use pulsar_script_vm::{CapabilityPolicy, DebugSnapshot, NativeLibraries, NativeRegistry, Vm};
 
 use crate::class::{Class, ScriptInstance};
@@ -17,7 +19,7 @@ use crate::reload::RelinkReport;
 
 mod classes;
 mod debugging;
-mod dispatch;
+pub(crate) mod dispatch;
 mod events;
 mod instances;
 mod natives;
@@ -27,7 +29,7 @@ pub struct ScriptRuntime {
     pub(crate) libraries: NativeLibraries,
     pub(crate) vm: Vm,
     pub(crate) classes: HashMap<String, Class>,
-    pub(crate) instances: HashMap<String, ScriptInstance>,
+    pub(crate) instances: IndexMap<String, ScriptInstance>,
     /// Instance ids in spawn order: events dispatch in this order.
     pub(crate) order: Vec<String>,
     pub(crate) pending_begin_play: Vec<String>,
@@ -78,7 +80,7 @@ impl ScriptRuntime {
             libraries: NativeLibraries::new(shadow_dir),
             vm: Vm::new(),
             classes: HashMap::new(),
-            instances: HashMap::new(),
+            instances: IndexMap::new(),
             order: Vec::new(),
             pending_begin_play: Vec::new(),
             time: 0.0,

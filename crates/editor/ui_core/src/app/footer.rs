@@ -222,6 +222,20 @@ fn plugin_manager_button(cx: &mut Context<PulsarApp>) -> Button {
         }))
 }
 
+/// The queued and running editor tasks: the number on the footer's task button.
+pub(super) fn active_task_count() -> usize {
+    editor_task_queue::global()
+        .snapshots()
+        .iter()
+        .filter(|task| {
+            matches!(
+                task.status,
+                editor_task_queue::TaskStatus::Queued | editor_task_queue::TaskStatus::Running
+            )
+        })
+        .count()
+}
+
 impl PulsarApp {
     pub(super) fn render_footer(
         &self,
@@ -288,16 +302,8 @@ impl PulsarApp {
             .count_all(ui_problems::FindingSeverity::Warning);
 
         let type_count = self.state.type_debugger_drawer.read(cx).total_count();
-        let active_task_count = editor_task_queue::global()
-            .snapshots()
-            .iter()
-            .filter(|task| {
-                matches!(
-                    task.status,
-                    editor_task_queue::TaskStatus::Queued | editor_task_queue::TaskStatus::Running
-                )
-            })
-            .count();
+        let active_task_count = active_task_count();
+        self.state.shown_task_count.set(active_task_count);
         let is_agent_chat_open = self
             .state
             .dock_area

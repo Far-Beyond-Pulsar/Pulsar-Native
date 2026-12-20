@@ -3022,6 +3022,182 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 }
 
 /// The final image's RGBA at pixel `(x, y)`.
+/// Neural fog's simulation: a `Simulated` volume's density grid advects with
+/// the wind, and a collider physics flags `fog_obstacle` acts as a hard wall —
+/// the voxels inside its shape hold no density while the fog piles against it.
+/// Reads the simulation's texture back through the pass (as the water cases
+/// read their sim), so it proves displacement on real frames, not just rows.
+#[test]
+fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
+    use installed_plugins::neural_fog_plugin::neural_fog_component::{
+        DensitySource, NeuralFogVolumeComponent,
+    };
+    use installed_plugins::physics_plugin::ColliderComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.0);
+    let mut state = LevelEditorState::new();
+
+    // A 3 m box of simulated fog at the origin; the wind (the settings'
+    // default, +X at 1 m/s) carries it in from its -X face.
+    execute_command(
+        &mut state,
+        SceneCommand::AddObjectWithComponents {
+            data: SceneObjectData {
+                id: String::new(),
+                name: "fog".to_string(),
+                object_type: ObjectType::Empty,
+                transform: Transform::default(),
+                visible: true,
+                locked: false,
+                parent: None,
+                children: vec![],
+                scene_path: String::new(),
+                props: Default::default(),
+                component_instances: None,
+            },
+            parent_id: None,
+            components: vec![TypedComponent::new(NeuralFogVolumeComponent {
+                density_source: DensitySource::Simulated,
+                size: [3.0; 3],
+                density: 1.0,
+                edge_fade: 0.02,
+                ..Default::default()
+            })],
+        },
+    );
+    // The hard wall: a thin box across the volume's middle.
+    let wall = add_object(&mut state, "wall", ObjectType::Empty);
+    components::add_component_value(
+        &mut state.scene.world_mut(),
+        &wall,
+        "ColliderComponent",
+        Some(Box::new(ColliderComponent {
+            fog_obstacle: true,
+            half_extents: [0.25, 1.5, 1.5],
+            ..Default::default()
+        })),
+    )
+    .expect("collider attached");
+
+    let mut renderer = harness.renderer(&state);
+    renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The simulation steps once per rendered frame at a fixed 1/60 s: enough
+    // frames for the wind to carry fog past the wall (the box is 3 m across).
+    harness.frames_at_least(&mut renderer, || {}, 240);
+
+    let texture = renderer
+        .debug_pass::<helio_pass_neural_fog::NeuralFogPass>()
+        .and_then(helio_pass_neural_fog::NeuralFogPass::sim_density)
+        .expect("the editor graph simulates neural fog");
+    let side = texture.size().width;
+    assert_eq!(side, 64, "the settings' default simulation resolution");
+    // Band 0 (the only volume's row), one z-slice at a time.
+    let row_bytes = side * 8;
+    let padded = row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let mut density = vec![0f32; (side * side * side as u32) as usize];
+    for z in 0..side {
+        let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("neural-fog-sim-readback"),
+            size: (padded * side) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = harness.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(side),
+                },
+            },
+            wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+        );
+        harness.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        harness.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        for y in 0..side {
+            for x in 0..side {
+                let o = (y * padded as u32 + x * 8) as usize;
+                density[(z * side * side + y * side + x) as usize] = half_to_f32(
+                    u16::from_le_bytes([bytes[o], bytes[o + 1]]),
+                );
+            }
+        }
+    }
+
+    // World X of a voxel's centre: the box spans [-1.5, 1.5] m.
+    let world_x = |x: u32| ((x as f32 + 0.5) / side as f32 * 2.0 - 1.0) * 1.5;
+    let mean_in = |lo: f32, hi: f32| {
+        let (mut sum, mut n) = (0.0f64, 0u32);
+        for z in 0..side {
+            for y in side / 4..3 * side / 4 {
+                for x in 0..side {
+                    let wx = world_x(x);
+                    if wx >= lo && wx <= hi {
+                        sum += density[(z * side * side + y * side + x) as usize] as f64;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        (sum / n.max(1) as f64) as f32
+    };
+    // Inside the wall's shape: no density, ever. Upwind of it: fog arrived.
+    let inside = mean_in(-0.2, 0.2);
+    let upwind = mean_in(-1.3, -0.5);
+    println!("SIMFOG inside {inside} upwind {upwind}");
+    assert!(inside < 0.01, "the collider did not carve the fog: {inside}");
+    assert!(upwind > 0.03, "no fog reached the wall's windward side: {upwind}");
+}
+
+/// An IEEE half float to `f32` (the simulation's density texels).
+fn half_to_f32(bits: u16) -> f32 {
+    let bits = bits as u32;
+    let sign = (bits >> 15) << 31;
+    let exponent = (bits >> 10) & 0x1f;
+    let fraction = bits & 0x3ff;
+    match exponent {
+        0 if fraction == 0 => f32::from_bits(sign),
+        0 => {
+            // Subnormal: renormalise into a normal float.
+            let mut m = fraction;
+            let mut e = -1i32;
+            while m & 0x400 == 0 {
+                m <<= 1;
+                e -= 1;
+            }
+            f32::from_bits(sign | (((e + 127) as u32) << 23) | ((m & 0x3ff) << 13))
+        }
+        0x1f => f32::from_bits(sign | 0x7f80_0000 | (fraction << 13)),
+        _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
+    }
+}
+
 fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * SIZE + x) * 4) as usize;
     frame.color[i..i + 4].try_into().unwrap()

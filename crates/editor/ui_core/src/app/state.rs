@@ -25,7 +25,9 @@ pub struct AppState {
     pub chrome: super::chrome::ChromeState,
     pub problems_drawer: Entity<ProblemsDrawer>,
     pub type_debugger_drawer: Entity<TypeDebuggerDrawer>,
-    pub task_queue_refresh_task: Option<Task<()>>,
+    pub task_queue_watch: Option<ui_common::ui_tick::UiTick>,
+    /// The task count the footer last drew.
+    pub shown_task_count: std::cell::Cell<usize>,
 
     /// Tab panels that already have preview callbacks and event handlers.
     pub preview_tab_panels: Vec<gpui::EntityId>,

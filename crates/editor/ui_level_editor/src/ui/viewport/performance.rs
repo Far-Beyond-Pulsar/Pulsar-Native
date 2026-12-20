@@ -5,7 +5,7 @@
 //! measured between frame timestamps ([`RateMeter`]), so they are exact and
 //! move every sample. The overlay's sections then read it at their own pace
 //! (see `components/performance_overlay`): the text sections at 10 Hz and the
-//! charts at 4 Hz.
+//! charts at 5 Hz.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -17,8 +17,9 @@ use gpui::SharedString;
 /// How often the text sections (headline, rendering, input) refresh.
 pub const TEXT_REFRESH: Duration = Duration::from_millis(100);
 
-/// How often the charts take a sample and redraw.
-pub const CHART_REFRESH: Duration = Duration::from_millis(250);
+/// How often the charts take a sample and redraw: a multiple of
+/// [`TEXT_REFRESH`], so both happen in the same redraw.
+pub const CHART_REFRESH: Duration = Duration::from_millis(200);
 
 /// Samples a chart keeps. Up to here its history grows; after that it rolls.
 pub const HISTORY_CAPACITY: usize = 1000;
