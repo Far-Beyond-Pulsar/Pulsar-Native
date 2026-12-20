@@ -8,16 +8,17 @@ on:
   pull_request:
     types: [opened]
 
-# jactionlint ignore=anonymous-definition,deprecated-node-runtime,missing-timeout,mutable-runner-label,undocumented-permissions,unpinned-uses
+# jactionlint ignore=deprecated-node-runtime,missing-timeout,mutable-runner-label,undocumented-permissions
 jobs:
   welcome-comment:
+    name: welcome-comment
     runs-on: ubuntu-latest
     permissions:
       issues: write
       pull-requests: write
     steps:
       - name: Post welcome message
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const isPR = !!context.payload.pull_request;

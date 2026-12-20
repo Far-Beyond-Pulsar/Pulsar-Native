@@ -57,9 +57,10 @@ on:
         default: false
         type: boolean
 
-# jactionlint ignore=anonymous-definition,cache-poisoning,insufficient-permissions,missing-permissions,missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,secrets-outside-env,self-repository,shellcheck,superfluous-actions,template-injection,undocumented-permissions,unlocked-install,unpinned-tools,unused-job-output
+# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,secrets-outside-env,self-repository,shellcheck,superfluous-actions,template-injection,undocumented-permissions,unlocked-install,unpinned-tools
 jobs:
   check-version:
+    name: check-version
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -68,9 +69,6 @@ jobs:
       allow_dangerous_release: ${{ steps.override.outputs.allow_dangerous_release }}
       validate_only: ${{ github.event.inputs.validate_only == 'true' }}
       version: ${{ steps.check.outputs.version }}
-      package_name: ${{ steps.get-name.outputs.package_name }}
-      first_crate: ${{ steps.get-crate.outputs.first_crate }}
-      previous_version: ${{ steps.check.outputs.previous_version }}
       current_version: ${{ steps.check.outputs.current_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -107,9 +105,11 @@ jobs:
 
       - name: Display crate path for debugging
         run: |
-          echo "First crate: ${{ steps.get-crate.outputs.first_crate }}"
+          echo "First crate: ${STEPS_GET_CRATE_FIRST_CRATE}"
           echo "Cargo.toml content:"
-          head -5 "${{ steps.get-crate.outputs.first_crate }}/Cargo.toml"
+          head -5 "${STEPS_GET_CRATE_FIRST_CRATE}/Cargo.toml"
+        env:
+          STEPS_GET_CRATE_FIRST_CRATE: ${{ steps.get-crate.outputs.first_crate }}
 
       - name: Get package name from Cargo.toml
         id: get-name
@@ -150,6 +150,7 @@ jobs:
           fi
 
   lint-and-test:
+    name: lint-and-test
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
@@ -158,6 +159,7 @@ jobs:
         run: echo "Starting lint and test fan-out"
 
   fmt-check:
+    name: fmt-check
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
@@ -176,6 +178,7 @@ jobs:
         run: scripts/fmt-check.sh
 
   clippy:
+    name: clippy
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
@@ -227,6 +230,7 @@ jobs:
 
   # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
   unit-tests:
+    name: unit-tests
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
     strategy:
@@ -297,6 +301,7 @@ jobs:
           cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --locked --no-fail-fast
 
   check-lockfile:
+    name: check-lockfile
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
@@ -321,6 +326,7 @@ jobs:
           git diff --exit-code -- Cargo.lock || (echo "Cargo.lock changed unexpectedly. Commit Cargo.lock updates before releasing." && exit 1)
 
   cargo-audit:
+    name: cargo-audit
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
@@ -375,6 +381,7 @@ jobs:
           exit 0
 
   validation-gate:
+    name: validation-gate
     needs:
       [
         check-version,
@@ -393,15 +400,15 @@ jobs:
         id: gate
         shell: bash
         run: |
-          if [ "${{ needs.check-version.outputs.allow_dangerous_release }}" = "true" ]; then
+          if [ "${NEEDS_CHECK_VERSION_ALLOW_DANGEROUS_RELEASE}" = "true" ]; then
             echo "release_allowed=true" >> "$GITHUB_OUTPUT"
             echo "Dangerous release enabled: skipping validation gate"
             exit 0
           fi
 
           # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
-          version="${{ needs.check-version.outputs.current_version }}"
-          unit_tests="${{ needs.unit-tests.result }}"
+          version="${NEEDS_CHECK_VERSION_CURRENT_VERSION}"
+          unit_tests="${NEEDS_UNIT_TESTS_RESULT}"
           tests_ok=false
           if [ "$unit_tests" = "success" ]; then
             tests_ok=true
@@ -410,11 +417,11 @@ jobs:
             echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
           fi
 
-          if [ "${{ needs.fmt-check.result }}" = "success" ] && \
-             [ "${{ needs.clippy.result }}" = "success" ] && \
+          if [ "${NEEDS_FMT_CHECK_RESULT}" = "success" ] && \
+             [ "${NEEDS_CLIPPY_RESULT}" = "success" ] && \
              [ "$tests_ok" = "true" ] && \
-             [ "${{ needs.check-lockfile.result }}" = "success" ] && \
-             [ "${{ needs.cargo-audit.result }}" = "success" ]; then
+             [ "${NEEDS_CHECK_LOCKFILE_RESULT}" = "success" ] && \
+             [ "${NEEDS_CARGO_AUDIT_RESULT}" = "success" ]; then
             echo "release_allowed=true" >> "$GITHUB_OUTPUT"
             echo "All release validations passed"
           else
@@ -422,8 +429,17 @@ jobs:
             echo "Release validation failed"
             exit 1
           fi
+        env:
+          NEEDS_CHECK_VERSION_ALLOW_DANGEROUS_RELEASE: ${{ needs.check-version.outputs.allow_dangerous_release }}
+          NEEDS_CHECK_VERSION_CURRENT_VERSION: ${{ needs.check-version.outputs.current_version }}
+          NEEDS_UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
+          NEEDS_FMT_CHECK_RESULT: ${{ needs.fmt-check.result }}
+          NEEDS_CLIPPY_RESULT: ${{ needs.clippy.result }}
+          NEEDS_CHECK_LOCKFILE_RESULT: ${{ needs.check-lockfile.result }}
+          NEEDS_CARGO_AUDIT_RESULT: ${{ needs.cargo-audit.result }}
 
   get-changelog:
+    name: get-changelog
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
@@ -431,7 +447,6 @@ jobs:
       contents: read
     outputs:
       prev_tag: ${{ steps.get_prev_tag.outputs.prev_tag }}
-      commits: ${{ steps.get_commits.outputs.commits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -490,10 +505,12 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
 
   generate-notes:
+    name: generate-notes
     needs: [check-version, get-changelog]
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       models: read
     outputs:
       notes: ${{ steps.generate_notes.outputs.notes }}
@@ -525,14 +542,13 @@ jobs:
           echo "EOF" >> $GITHUB_OUTPUT
 
   create-release:
+    name: create-release
     needs: [check-version, get-changelog, generate-notes, cargo-audit]
     # Run even if the notes jobs failed: the notes fall back to the commit list, then to a placeholder.
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -604,6 +620,7 @@ jobs:
     uses: ./.github/workflows/package-engine.yml
 
   upload-release:
+    name: upload-release
     needs: [check-version, create-release, build-release]
     # Run even if some build jobs failed — only upload what actually succeeded
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success'
@@ -647,6 +664,7 @@ jobs:
 
       - name: Upload all artifacts to release
         env:
+          NEEDS_CHECK_VERSION_VERSION: ${{ needs.check-version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
@@ -658,14 +676,15 @@ jobs:
           for file in "${files[@]}"; do
             if [ -f "$file" ]; then
               echo "Uploading: $file"
-              gh release upload "v${{ needs.check-version.outputs.version }}" \
+              gh release upload "v${NEEDS_CHECK_VERSION_VERSION}" \
                 "$file" \
-                --repo "${{ github.repository }}" \
+                --repo "${GITHUB_REPOSITORY}" \
                 --clobber
             fi
           done
 
   docker-release:
+    name: docker-release
     # Only depend on check-version so images build even on forced re-releases
     # where create-release might fail (tag already exists).
     needs: [check-version]
@@ -723,6 +742,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
   finalize-release:
+    name: finalize-release
     needs: [check-version, upload-release, docker-release]
     # Always run so the release is published even if some builds partially failed
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'

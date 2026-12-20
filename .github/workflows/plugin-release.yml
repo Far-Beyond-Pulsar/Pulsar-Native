@@ -43,7 +43,7 @@ env:
   # The repositories whose releases hold the shared libraries (see .agents/PLUGIN_SYSTEM.md).
   SDK_REPOS: "Pulsar-Profiling WGPUI WGPUI-Component Pulsar-Reflection SceneDB Helio"
 
-# jactionlint ignore=missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,shellcheck,superfluous-actions,template-injection,undocumented-permissions,unpinned-uses
+# jactionlint ignore=missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,shellcheck,superfluous-actions,template-injection,undocumented-permissions
 jobs:
   gate:
     name: version gate
@@ -158,7 +158,9 @@ jobs:
       - name: Install the target for the pinned toolchain
         working-directory: pulsar
         shell: bash
-        run: rustup target add "${{ matrix.target }}"
+        run: rustup target add "${MATRIX_TARGET}"
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -175,7 +177,7 @@ jobs:
         run: brew install cmake pkg-config
 
       # The released binaries of the tool: nothing is compiled here.
-      - uses: Far-Beyond-Pulsar/Cargo-SDK@v0.1.1
+      - uses: Far-Beyond-Pulsar/Cargo-SDK@2eb50c7541327e9519c3a36f15f775bc20d457c3 # v0.1.1
 
       # Every crate inside the shared libraries, already compiled by the library release (Helio's SDK covers the
       # whole chain: Helio, SceneDB, Reflection, UI, WGPUI and Profiling). The build below serves them from it
@@ -210,13 +212,18 @@ jobs:
         working-directory: pulsar
         shell: bash
         run: |
-          built="target/${{ matrix.target }}/release/${{ matrix.prefix }}${ROOT}.${{ matrix.ext }}"
+          built="target/${MATRIX_TARGET}/release/${MATRIX_PREFIX}${ROOT}.${MATRIX_EXT}"
           test -f "$built" || { echo "no library at $built"; find target -name "*${ROOT}*" -maxdepth 4 | sort; exit 1; }
-          asset="${ROOT}-${{ matrix.platform }}.${{ matrix.ext }}"
+          asset="${ROOT}-${MATRIX_PLATFORM}.${MATRIX_EXT}"
           mkdir -p ../out
           cp "$built" "../out/$asset"
           (cd ../out && if command -v sha256sum > /dev/null; then sha256sum "$asset"; else shasum -a 256 "$asset"; fi) > "../out/$asset.sha256"
           ls -l ../out
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+          MATRIX_PREFIX: ${{ matrix.prefix }}
+          MATRIX_EXT: ${{ matrix.ext }}
+          MATRIX_PLATFORM: ${{ matrix.platform }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

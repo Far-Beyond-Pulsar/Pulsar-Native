@@ -15,9 +15,10 @@ on:
       - reopened
       - ready_for_review
 
-# jactionlint ignore=anonymous-definition,missing-timeout,mutable-runner-label,undocumented-permissions
+# jactionlint ignore=missing-timeout,mutable-runner-label,undocumented-permissions
 jobs:
   block-force-release-commits:
+    name: block-force-release-commits
     runs-on: ubuntu-latest
     permissions:
       contents: read

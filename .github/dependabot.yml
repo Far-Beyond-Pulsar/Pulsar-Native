@@ -1,10 +1,11 @@
 version: 2
-# jactionlint ignore=dependabot-cooldown
 updates:
   - package-ecosystem: "cargo"
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: gpui
       - dependency-name: wry

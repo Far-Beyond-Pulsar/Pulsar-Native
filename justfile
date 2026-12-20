@@ -198,6 +198,7 @@ fmt:
     scripts/fmt-check.sh --fix
 
 # Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
+# Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
 jactionlint:
     jactionlint
 
