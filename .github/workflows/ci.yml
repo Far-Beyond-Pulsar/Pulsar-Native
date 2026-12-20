@@ -59,6 +59,7 @@ env:
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
+# jactionlint ignore=max-run-lines,mutable-runner-label,pipeline-without-pipefail,require-shell,shellcheck,template-injection
 jobs:
   # Below 1.0.0 no tests run, here or in release.yml: the steps and jobs that
   # test are skipped. Formatting, clippy, the guards and the compile checks run.

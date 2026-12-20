@@ -1,11 +1,14 @@
+# jactionlint ignore=excessive-permissions
 name: Welcome Comments
 
+# jactionlint ignore=concurrency-limits
 on:
   issues:
     types: [opened]
   pull_request:
     types: [opened]
 
+# jactionlint ignore=anonymous-definition,deprecated-node-runtime,missing-timeout,mutable-runner-label,undocumented-permissions,unpinned-uses
 jobs:
   welcome-comment:
     runs-on: ubuntu-latest

@@ -1,9 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jdx/jactionlint/main/schema/jactionlint-config.json
-profile: correctness
-
-rules:
-  shellcheck: off
-  pyflakes: off
+profile: pedantic
 
 self-hosted-runner:
   labels: []

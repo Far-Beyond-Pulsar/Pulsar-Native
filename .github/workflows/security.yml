@@ -20,6 +20,7 @@ concurrency:
 permissions:
   contents: read
 
+# jactionlint ignore=mutable-runner-label,require-shell
 jobs:
   # New or changed dependencies on a pull request: known-vulnerable versions
   # and disallowed licenses are rejected before they merge.

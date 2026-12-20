@@ -1,3 +1,4 @@
+# jactionlint ignore=excessive-permissions
 name: Release
 
 # ============================================================================
@@ -38,6 +39,7 @@ env:
   # Thumbnail URL shown in the top-right of the Discord embed (leave empty to omit)
   DISCORD_THUMBNAIL_URL: "https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png"
 
+# jactionlint ignore=concurrency-limits
 on:
   push:
     branches:
@@ -55,6 +57,7 @@ on:
         default: false
         type: boolean
 
+# jactionlint ignore=anonymous-definition,cache-poisoning,insufficient-permissions,missing-permissions,missing-timeout,mutable-runner-label,pipeline-without-pipefail,require-expression-wrapping,require-shell,secrets-outside-env,self-repository,shellcheck,superfluous-actions,template-injection,undocumented-permissions,unlocked-install,unpinned-tools,unused-job-output
 jobs:
   check-version:
     runs-on: ubuntu-latest

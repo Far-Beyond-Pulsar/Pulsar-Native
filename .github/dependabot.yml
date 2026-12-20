@@ -1,4 +1,5 @@
 version: 2
+# jactionlint ignore=dependabot-cooldown
 updates:
   - package-ecosystem: "cargo"
     directory: "/" # Location of package manifests
