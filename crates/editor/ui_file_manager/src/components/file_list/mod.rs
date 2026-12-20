@@ -59,9 +59,8 @@ pub struct FileManagerDrawer {
     pub(crate) directory_cache_dirty: bool,
     /// The folder being read for the listing, and its task (dropping it skips the result).
     pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
-    /// [`Self::files_in`] listings, by folder; cleared with the directory cache.
-    pub(crate) tree_files:
-        std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<Vec<FileItem>>>>,
+    /// The listings behind [`Self::tree_listing`].
+    pub(crate) tree_files: crate::utils::tree_listings::TreeListings,
     /// An item [`Self::reveal`] asked to scroll into view on the next render.
     pub(crate) pending_reveal: Option<PathBuf>,
     pub(crate) fs_event_listener: Option<gpui::Task<()>>,

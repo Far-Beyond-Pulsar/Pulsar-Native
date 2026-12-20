@@ -68,29 +68,61 @@ pub fn free_name_in(folder: &Path, name: &str) -> PathBuf {
 
 impl FileManagerDrawer {
     /// The files directly in `folder`, by name: not its subfolders, nor hidden
-    /// files. A folder-based asset counts as a file. Read once and kept until
-    /// something in the project changes on disk.
-    pub fn files_in(&self, folder: &Path) -> Vec<FileItem> {
-        self.files_in_shared(folder).as_ref().clone()
+    /// files. A folder-based asset counts as a file.
+    ///
+    /// Never reads the folder here: this is what a view's `render` calls. It
+    /// returns the listing last read (empty before the first read), and notes
+    /// a missing or outdated one for [`Self::load_tree_listings`].
+    pub fn tree_listing(&self, folder: &Path) -> std::rc::Rc<Vec<FileItem>> {
+        self.tree_files.get(folder)
     }
 
-    /// [`Self::files_in`] without copying the listing: views that only read
-    /// a window of a very large folder share the cached one.
-    pub fn files_in_shared(&self, folder: &Path) -> std::rc::Rc<Vec<FileItem>> {
-        if let Some(items) = self.tree_files.borrow().get(folder) {
-            return items.clone();
-        }
-        let mut items: Vec<FileItem> = self
-            .read_items_for_folder(folder)
-            .into_iter()
-            .filter(|item| !item.is_folder && !item.name.starts_with('.'))
-            .collect();
-        items.sort_by_cached_key(|item| item.name.to_lowercase());
-        let items = std::rc::Rc::new(items);
-        self.tree_files
-            .borrow_mut()
-            .insert(folder.to_path_buf(), items.clone());
-        items
+    /// Whether a listing [`Self::tree_listing`] was asked for is still to come.
+    pub fn tree_listings_pending(&self) -> bool {
+        self.tree_files.pending()
+    }
+
+    /// Read, in a task, the folders [`Self::tree_listing`] could not answer.
+    /// When a listing differs from what it returned, `content_revision`
+    /// changes and the drawer notifies.
+    pub fn load_tree_listings(&mut self, cx: &mut Context<Self>) {
+        use ui_common::in_task::InTask as _;
+        let Some(folders) = self.tree_files.start_load() else {
+            return;
+        };
+        let reader = self.folder_reader();
+        let generation = self.tree_files.generation();
+        let task = cx.in_task(
+            editor_task_queue::TaskDescription::new(
+                "Read content tree folders",
+                "file manager",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |ctx| {
+                ctx.set_phase("Reading the folders from the file index");
+                folders
+                    .into_iter()
+                    .map(|folder| {
+                        let mut items: Vec<FileItem> = reader
+                            .read_items_for_folder(&folder)
+                            .into_iter()
+                            .filter(|item| !item.is_folder && !item.name.starts_with('.'))
+                            .collect();
+                        items.sort_by_cached_key(|item| item.name.to_lowercase());
+                        (folder, items)
+                    })
+                    .collect::<Vec<_>>()
+            },
+            move |drawer, listings, cx| {
+                if drawer.tree_files.finish_load(generation, listings) {
+                    drawer.content_revision = drawer.content_revision.wrapping_add(1);
+                    cx.notify();
+                }
+                // Asked for while this ran.
+                drawer.load_tree_listings(cx);
+            },
+        );
+        self.tree_files.loading(task);
     }
 
     /// Changes whenever the folder tree or a cached listing is replaced.

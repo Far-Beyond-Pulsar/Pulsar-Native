@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+pub(crate) mod scalar;
 mod steps;
 
 use steps::{latent_suspend_requested, wait_seconds, CallSite};
@@ -175,6 +176,8 @@ pub struct Vm {
     regs: Vec<Value>,
     frames: Vec<Frame>,
     args: Vec<Value>,
+    scalar_regs: Vec<u64>,
+    scalar_vars: Vec<u64>,
     /// Call depth limit ([`ScriptErrorKind::StackOverflow`] past it).
     pub max_depth: usize,
     /// Integer `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg` that overflow,
@@ -197,6 +200,8 @@ impl Default for Vm {
             regs: Vec::new(),
             frames: Vec::new(),
             args: Vec::new(),
+            scalar_regs: Vec::new(),
+            scalar_vars: Vec::new(),
             max_depth: DEFAULT_MAX_DEPTH,
             checked_arithmetic: false,
             debugger: None,
@@ -274,6 +279,12 @@ impl Vm {
             return Err(ScriptError::new(ScriptErrorKind::BadEntryCall(
                 "instance does not belong to this program".into(),
             )));
+        }
+
+        if let Some(code) = &program.scalar {
+            if self.debugger.as_ref().is_none_or(Debugger::is_idle) {
+                return self.start_scalar(program, code, instance, func, args, budget);
+            }
         }
 
         let stack_base = self.regs.len();

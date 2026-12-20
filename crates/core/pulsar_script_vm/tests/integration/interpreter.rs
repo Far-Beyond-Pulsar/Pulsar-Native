@@ -112,6 +112,177 @@ fn loops_run_every_iteration() {
 }
 
 #[test]
+fn scalar_fusion_preserves_budget_errors_and_partial_variable_stores() {
+    let mut asm = Asm::new();
+    let one = asm.constant(Constant::Int(1));
+    let count = asm.var("count", Type::Int, None);
+    asm.function(
+        "run",
+        vec![Type::Int],
+        Type::Int,
+        vec![Type::Int, Type::Int, Type::Bool, Type::Int],
+        vec![
+            Const { dst: 2, index: one },
+            Binary {
+                op: BinOp::Lt,
+                dst: 3,
+                a: 1,
+                b: 0,
+            },
+            Branch {
+                cond: 3,
+                then: 3,
+                otherwise: 8,
+            },
+            LoadVar { dst: 4, var: count },
+            Binary {
+                op: BinOp::Add,
+                dst: 4,
+                a: 4,
+                b: 2,
+            },
+            StoreVar { var: count, src: 4 },
+            Binary {
+                op: BinOp::Add,
+                dst: 1,
+                a: 1,
+                b: 2,
+            },
+            Jump { target: 1 },
+            LoadVar { dst: 4, var: count },
+            Return { value: Some(4) },
+        ],
+    );
+    let program = asm.link(&NativeRegistry::new());
+    for initial in [0, i64::MAX - 1] {
+        for checked in [false, true] {
+            for fuel in 0..30 {
+                let run = |debug: bool| {
+                    let mut harness = Harness::new();
+                    harness.vm.checked_arithmetic = checked;
+                    if debug {
+                        let mut debugger = pulsar_script_vm::Debugger::new();
+                        debugger.set_breakpoint("unreachable", 0);
+                        harness.vm.attach_debugger(debugger);
+                    }
+                    let mut instance = program.instantiate();
+                    program
+                        .set_var(&mut instance, count as usize, int(initial))
+                        .unwrap();
+                    let mut budget = Budget::new(fuel);
+                    let mut host = Host::new(&mut harness.world, harness.entity);
+                    let result = harness.vm.call(
+                        &program,
+                        &mut instance,
+                        program.entry("run").unwrap(),
+                        &[int(3)],
+                        &mut host,
+                        &mut budget,
+                    );
+                    (
+                        result,
+                        budget.remaining,
+                        program.var(&instance, count as usize).unwrap().clone(),
+                    )
+                };
+                assert_eq!(
+                    run(false),
+                    run(true),
+                    "initial={initial}, checked={checked}, fuel={fuel}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn scalar_operations_match_the_value_interpreter() {
+    use pulsar_script_vm::Debugger;
+    let numeric_ops = [
+        BinOp::Add,
+        BinOp::Sub,
+        BinOp::Mul,
+        BinOp::Div,
+        BinOp::Rem,
+        BinOp::Eq,
+        BinOp::Ne,
+        BinOp::Lt,
+        BinOp::Le,
+        BinOp::Gt,
+        BinOp::Ge,
+    ];
+    let bool_ops = [BinOp::Eq, BinOp::Ne, BinOp::And, BinOp::Or];
+    let integers = [int(i64::MIN), int(-1), int(0), int(1), int(i64::MAX)];
+    let floats = [
+        float(f64::NEG_INFINITY),
+        float(-1.0),
+        float(-0.0),
+        float(0.0),
+        float(1.0),
+        float(f64::INFINITY),
+        float(f64::NAN),
+    ];
+    let booleans = [Value::Bool(false), Value::Bool(true)];
+    for (ty, ops, values) in [
+        (Type::Int, numeric_ops.as_slice(), integers.as_slice()),
+        (Type::Float, numeric_ops.as_slice(), floats.as_slice()),
+        (Type::Bool, bool_ops.as_slice(), booleans.as_slice()),
+    ] {
+        for &op in ops {
+            let mut asm = Asm::new();
+            let ret = if op.is_comparison() {
+                Type::Bool
+            } else {
+                ty.clone()
+            };
+            asm.function(
+                "run",
+                vec![ty.clone(), ty.clone()],
+                ret.clone(),
+                vec![ret],
+                vec![
+                    Binary {
+                        op,
+                        dst: 2,
+                        a: 0,
+                        b: 1,
+                    },
+                    Return { value: Some(2) },
+                ],
+            );
+            let program = asm.link(&NativeRegistry::new());
+            let mut fast = Harness::new();
+            let mut reference = Harness::new();
+            let mut debugger = Debugger::new();
+            debugger.set_breakpoint("unreachable", 0);
+            reference.vm.attach_debugger(debugger);
+            for checked in [false, true] {
+                fast.vm.checked_arithmetic = checked;
+                reference.vm.checked_arithmetic = checked;
+                for a in values {
+                    for b in values {
+                        let args = [a.clone(), b.clone()];
+                        let actual = fast.run(&program, "run", &args);
+                        let expected = reference.run(&program, "run", &args);
+                        match (&actual, &expected) {
+                            (Ok(Value::Float(a)), Ok(Value::Float(b)))
+                                if a.is_nan() && b.is_nan() => {}
+                            (Ok(Value::Float(a)), Ok(Value::Float(b))) => {
+                                assert_eq!(a.to_bits(), b.to_bits())
+                            }
+                            _ => assert_eq!(
+                                actual, expected,
+                                "{ty} {op:?} {args:?} checked={checked}"
+                            ),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn recursive_calls() {
     let mut asm = Asm::new();
     let two = asm.constant(Constant::Int(2));

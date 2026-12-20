@@ -15,6 +15,7 @@ mod state;
 pub mod sync_badge;
 mod thumbnails;
 pub mod tree;
+pub(crate) mod tree_listings;
 pub mod types;
 
 pub use actions::*;

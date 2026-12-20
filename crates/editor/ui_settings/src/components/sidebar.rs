@@ -1,5 +1,6 @@
 //! The navigation tree: the search box over a virtualized list of the
-//! visible tree rows (a folder, its pages, a page's sections).
+//! visible tree rows (a folder, its pages, a page's setting groups and
+//! sections).
 //!
 //! The search box is a plain full-width input in a column, not a header slot
 //! of `ui::sidebar::Sidebar`: that header lays its child out in a row whose
@@ -104,7 +105,7 @@ impl SettingsScreen {
             Target::Folder => Some(IconName::Folder),
             Target::Page(ix) if self.pages[ix].plugin => Some(IconName::Puzzle),
             Target::Page(_) => Some(IconName::Settings2),
-            Target::Section(..) => None,
+            Target::Section(..) | Target::Group(..) => None,
         };
         let chevron_id = SharedString::from(format!("settings-tree-chevron-{}", row.id));
         let toggle_id = row.id.clone();
@@ -178,6 +179,16 @@ impl SettingsScreen {
                         || self.pages[ix].sections.len() < 2)
             }
             Target::Section(ix, section) => ix == page_ix && self.selected_section == Some(section),
+            // A closed group stands for the section of it in view.
+            Target::Group(ix, first) => {
+                let sections = &self.pages[ix].sections;
+                ix == page_ix
+                    && !row.expanded
+                    && self
+                        .selected_section
+                        .and_then(|section| sections.get(section))
+                        .is_some_and(|section| section.group == sections[first].group)
+            }
         }
     }
 }

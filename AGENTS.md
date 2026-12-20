@@ -37,6 +37,10 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/FILE_MANAGER.md` | `ui_file_manager` — flat crate layout, modules, conventions |
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
+| `.agents/UI_REFACTOR_PLAN.md` | The UI framework refactor plan (spec, not built): a frame costs only what changed; measured cost today, retained node tree, compositor thread, estimated frame times, phases, decisions to confirm, how breakage is caught |
+| `.agents/UI_ELEMENT_INVENTORY.md` | Every custom element and `canvas` use to convert in the UI refactor: what each reads, side effects, declaration needed, difficulty, test, work groups |
+| `.agents/UI_TEST_BASELINE.md` | Results of the framework, component and motion tests and examples before the UI refactor, with commands and coverage gaps |
+| `.agents/UI_COMPOSITOR_DESIGN.md` | The compositor thread design (P1 of the UI refactor, not built): who owns surface and renderer, scene handoff, how viewport frames bypass the UI thread, steps with gates, trade-offs to confirm, risks |
 | `.agents/PANEL_CANVAS.md` | `ui::panel_canvas`: Panel Canvas slots, RnD (resize and drag) panels, drag/resize handles with window-level tracking; the viewport overlays use it; gallery example |
 | `.agents/TEXTURE_STREAMING_PLAN.md` | Texture streaming and quality plan: phases (budget, per-texture mip residency, demand feedback, groups and presets, slots), decisions, the Issues log and the trade-offs awaiting confirmation |
 | `.agents/DISK_USAGE.md` | Everything written to disk has a declared limit: `engine_fs::disk_budget`, `CappedLog`, the gate test |

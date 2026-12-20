@@ -177,6 +177,11 @@ members = [
     "plugins/vendor/fog/feature/ray",
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
+    "plugins/vendor/neural_fog",
+    "plugins/vendor/neural_fog/api",
+    "plugins/vendor/neural_fog/component",
+    "plugins/vendor/neural_fog/feature",
+    "plugins/vendor/neural_fog/editor",
     "plugins/vendor/post",
     "plugins/vendor/post/component",
     "plugins/vendor/post/feature",
@@ -510,6 +515,9 @@ audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
+neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
+neural_fog_plugin    = { path = "plugins/vendor/neural_fog" }
+neural_fog_editor    = { path = "plugins/vendor/neural_fog/editor" }
 post_component                     = { path = "plugins/vendor/post/component" }
 post_plugin                        = { path = "plugins/vendor/post" }
 post_editor                        = { path = "plugins/vendor/post/editor" }
@@ -712,6 +720,8 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # water's apis; physics water's), use them.
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
+helio-pass-neural-fog = { path = "plugins/vendor/neural_fog/feature" }
+helio-neural-fog-api  = { path = "plugins/vendor/neural_fog/api" }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }

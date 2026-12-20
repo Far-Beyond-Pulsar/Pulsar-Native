@@ -55,5 +55,9 @@ pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
 reflection_dylib = { workspace = true, features = ["gpui"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
 
+[dev-dependencies]
+# Headless tests of the shared UI tick (`ui_tick`).
+gpui-ce = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

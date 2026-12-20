@@ -8,10 +8,12 @@
 //! | Headline (UI FPS, Render FPS, Frame Time) | 10 Hz |
 //! | Rendering (draws, vertices, CPU, GPU, memory) | 10 Hz |
 //! | Input (latency)                           | 10 Hz |
-//! | Charts (FPS, frame time, latency)         | 4 Hz  |
+//! | Charts (FPS, frame time, latency)         | 5 Hz  |
 //!
+//! The sections refresh from the editor's shared tick
+//! ([`ui_common::ui_tick`]), so however many are due, the window redraws once.
 //! Each is mounted as an isolated cached view (`AnyView::cached_auto_height` +
-//! `isolated`). A section's own timer is the only thing that invalidates it, and
+//! `isolated`). Its own refresh is the only thing that invalidates it, and
 //! it refreshes in place: its ancestors do not render, lay out or prepaint, so
 //! the rest of the window is untouched. A text section only invalidates when
 //! the text it would show has changed. The overlay container itself never
@@ -26,13 +28,15 @@ use ui::{
     chart::AreaChart,
     h_flex, v_flex, ActiveTheme, Icon, IconName, Theme,
 };
+use ui_common::ui_tick::{self, UiTick};
 
 use super::super::performance::*;
 use crate::state::LevelEditorState;
 
 // ── Shared pieces ───────────────────────────────────────────────────────────
 
-/// Run `tick` on `view` every `period` until the view is dropped. The returned
+/// Run `tick` on `view` every `period` on a timer of its own, for sampling,
+/// which never redraws (anything that does uses [`ui_tick`]). The returned
 /// task must be kept: dropping it stops the timer.
 fn every<V: 'static>(
     period: Duration,
@@ -147,7 +151,7 @@ struct HeadlineStats {
     frame_ms: f64,
     /// What is on screen; a refresh that would show the same text does nothing.
     shown: [String; 3],
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl HeadlineStats {
@@ -159,14 +163,14 @@ impl HeadlineStats {
             render_fps: 0.0,
             frame_ms: 0.0,
             shown: Default::default(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -222,7 +226,7 @@ struct RenderingStats {
     shown: [String; 5],
     /// GPU pass stepping is on (badged on the card).
     pass_stepping: bool,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl RenderingStats {
@@ -232,14 +236,14 @@ impl RenderingStats {
             cursor: Cursor::default(),
             shown: Default::default(),
             pass_stepping: false,
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -333,7 +337,7 @@ struct InputStats {
     stats: SharedStats,
     cursor: Cursor,
     shown: String,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl InputStats {
@@ -342,14 +346,14 @@ impl InputStats {
             stats,
             cursor: Cursor::default(),
             shown: String::new(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -387,7 +391,7 @@ struct ChartSections {
     fps: History,
     frame_time: History,
     latency: History,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl ChartSections {
@@ -398,13 +402,13 @@ impl ChartSections {
             fps: History::default(),
             frame_time: History::default(),
             latency: History::default(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(CHART_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(CHART_REFRESH, cx, |this: &mut Self, cx| {
             this.sample();
             cx.notify();
-        });
+        }));
         this
     }
 

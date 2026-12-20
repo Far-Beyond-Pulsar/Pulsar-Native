@@ -6824,6 +6824,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-neural-fog-api"
+version = "0.1.0"
+
+[[package]]
 name = "helio-pass-billboard"
 version = "0.1.0"
 dependencies = [
@@ -7311,6 +7315,29 @@ dependencies = [
  "log",
  "pollster 0.4.0",
  "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-neural-fog"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-neural-fog-api",
+ "helio-scene-join",
+ "helio-settings",
+ "helio-tasks",
+ "naga",
+ "png",
+ "pollster 0.4.0",
+ "pulsar_reflection",
+ "scenedb_api",
+ "tracing",
  "wgpu",
 ]
 
@@ -8905,6 +8932,7 @@ dependencies = [
  "helio-pass-editor-markers",
  "helio-pass-foliage-place",
  "helio-pass-mesh-rays",
+ "helio-pass-neural-fog",
  "helio-pass-portal-cull",
  "helio-pass-shadow",
  "helio-pass-shadow-matrix",
@@ -8925,6 +8953,7 @@ dependencies = [
  "meshes_plugin",
  "mocap_plugin",
  "naga",
+ "neural_fog_plugin",
  "openxr",
  "parking_lot 0.12.5",
  "particles_plugin",
@@ -11372,6 +11401,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "neural_fog_component"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_class_derive",
+ "engine_state",
+ "helio-feature-api",
+ "helio-neural-fog-api",
+ "helio-pass-neural-fog",
+ "helio-scene-join",
+ "helio_component",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_scenedb_derive",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
+name = "neural_fog_editor"
+version = "0.1.0"
+dependencies = [
+ "neural_fog_component",
+ "ui_level_editor",
+]
+
+[[package]]
+name = "neural_fog_plugin"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_backend",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
+ "helio-neural-fog-api",
+ "helio-pass-neural-fog",
+ "helio-scene-join",
+ "neural_fog_component",
+ "neural_fog_editor",
+ "physics_plugin",
+ "plugin_editor_api",
+ "pollster 0.4.0",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "ui_level_editor",
+ "wgpu",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13357,6 +13442,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "helio-neural-fog-api",
  "helio-water-api",
  "helio_component",
  "inventory",
@@ -15045,9 +15131,11 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "glam 0.33.5",
+ "indexmap",
  "profiling_api",
  "pulsar_script_math",
  "pulsar_script_vm",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",

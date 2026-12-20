@@ -243,7 +243,10 @@ impl<V: 'static> SurfaceDriver<V> {
         {
             return;
         }
-        let animate = entity.update(cx, |view, cx| (self.render)(view, geometry, window, cx));
+        // A minimized window shows nothing: draw nothing, but keep the timer so
+        // drawing resumes on restore.
+        let animate = window.is_window_minimized()
+            || entity.update(cx, |view, cx| (self.render)(view, geometry, window, cx));
         if !animate {
             return;
         }
@@ -264,7 +267,9 @@ impl<V: 'static> SurfaceDriver<V> {
                         && window.was_view_rendered(animation.entity.entity_id())
                     {
                         animation.tick(window, cx);
-                        window.refresh_buffers();
+                        if !window.is_window_minimized() {
+                            window.refresh_buffers();
+                        }
                     }
                 });
             })

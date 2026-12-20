@@ -158,6 +158,8 @@ pub struct NavSidebar {
     content_root_row: Option<model::FolderRow>,
     /// `(expanded folders, drawer content)` revisions `content_list` was built at.
     content_key: Option<(u64, u64)>,
+    /// A revealed file to scroll to once its folder has been read.
+    pending_content_reveal: Option<PathBuf>,
     /// The Extensions pane's view, made the first time its section opens.
     extensions_view: Option<Entity<ui_plugin_manager::PluginManagerWindow>>,
     /// The Agents pane's view (the agent chat panel), made on first open.
@@ -251,6 +253,7 @@ impl NavSidebar {
             content_list: Default::default(),
             content_root_row: None,
             content_key: None,
+            pending_content_reveal: None,
             extensions_view: None,
             agents_view: None,
             tasks_view: None,

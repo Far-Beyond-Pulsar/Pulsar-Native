@@ -66,9 +66,11 @@ rebuilds the render graph, as a group's change does.
   Settings, the command palette): one page per engine `editor` owner, then a **Plugins** folder with
   one page per plugin that has editor settings.
 
-The navigation tree is at most three levels deep: the Plugins folder, a plugin's page, the
-page's sections. A section is a schema `page` (the text after the last ` / `); a page with one
-section lists none under it. The tree is a `uniform_list` over the flattened visible rows
+The navigation tree is at most four levels deep: the Plugins folder, a plugin's page, a setting
+group (owner) of that page, the group's sections. A section is a schema `page` (the text after
+the last ` / `); a page with one section lists none under it. A group level appears on a page
+with several owners, for an owner with two or more sections; an owner with one is a single row
+(`<group>: <section>`). Clicking a group opens it at its first section. The tree is a `uniform_list` over the flattened visible rows
 (`utils::model::tree_rows`). The page is a `gpui::list` with `measure_all`: each row (page
 header, section heading, setting) is measured, so a long description makes its row taller
 instead of overlapping the next, and a section jump scrolls to the heading's measured row (on

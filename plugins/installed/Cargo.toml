@@ -32,6 +32,7 @@ materials_plugin = { workspace = true }
 plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
+neural_fog_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
 physics2d_plugin = { workspace = true }
@@ -90,6 +91,7 @@ editor = [
     "dep:plugin_matter",
     "meshes_plugin/editor",
     "dep:mocap_plugin",
+    "neural_fog_plugin/editor",
     "particles_plugin/editor",
     "physics_plugin/editor",
     "physics2d_plugin/editor",
@@ -219,6 +221,9 @@ helio-pass-buffer-view = { workspace = true }
 helio-pass-editor-markers = { workspace = true }
 naga = { version = "30", features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
+# The simulated fog test (tests/render_acceptance.rs) reads the simulation's
+# density texture back through the pass.
+helio-pass-neural-fog = { workspace = true }
 # The traced impostor shadow tests (tests/impostor_acceptance.rs) read the
 # sun's cached faces back.
 helio-pass-shadow = { workspace = true }

@@ -1,6 +1,7 @@
 //! What a settings window shows, as plain data: its pages, each page's
-//! sections, and the navigation tree over them (at most three levels: a
-//! folder, its pages, a page's sections).
+//! sections, and the navigation tree over them (a folder, its pages, a
+//! page's sections; a page with several setting groups nests each group's
+//! sections under it, so at most four levels).
 //!
 //! The Project Settings window has one page per engine owner of the
 //! `project` namespace at the top level, then a "Plugins" folder with one
@@ -58,7 +59,13 @@ impl SettingId {
 /// One heading of a page and the settings under it, in declaration order.
 #[derive(Clone, Debug)]
 pub struct Section {
+    /// The heading on the page (`<group>: <name>` when grouped).
     pub title: String,
+    /// The settings group (owner) the section belongs to, on a page that
+    /// shows several.
+    pub group: Option<String>,
+    /// The label of the section's tree row inside its group.
+    pub name: String,
     pub settings: Vec<SettingInfo>,
 }
 
@@ -89,12 +96,15 @@ pub enum Target {
     Folder,
     Page(usize),
     Section(usize, usize),
+    /// A settings group of a page: the page and the group's first section.
+    Group(usize, usize),
 }
 
 /// One visible row of the navigation tree.
 #[derive(Clone, Debug)]
 pub struct TreeRow {
-    /// Stable id: the folder's, the page's, or `<page id>#<section index>`.
+    /// Stable id: the folder's, the page's, `<page id>/<group>`, or
+    /// `<page id>#<section index>`.
     pub id: String,
     pub label: String,
     pub depth: usize,
@@ -145,6 +155,8 @@ pub fn multiuser_page(participant: bool) -> Page {
         description: Some("How your copy follows a shared session. Yours alone.".into()),
         sections: vec![Section {
             title: "This copy".into(),
+            group: None,
+            name: "This copy".into(),
             settings: super::multiuser::rows(participant),
         }],
         plugin: false,
@@ -159,6 +171,8 @@ fn game_page() -> Page {
         description: Some("What the game starts with. Saved in Pulsar/project.json.".into()),
         sections: vec![Section {
             title: "Startup".into(),
+            group: None,
+            name: "Startup".into(),
             settings: super::game::rows(),
         }],
         plugin: false,
@@ -246,8 +260,10 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
                         title: if name_owners && page != owner_name {
                             format!("{owner_name}: {page}")
                         } else {
-                            page
+                            page.clone()
                         },
+                        group: name_owners.then(|| owner_name.clone()),
+                        name: page,
                         settings: vec![info],
                     },
                 )),
@@ -374,8 +390,8 @@ pub fn filter_pages(pages: &[Page], query: &str) -> Vec<Page> {
                         .cloned()
                         .collect();
                     (!settings.is_empty()).then(|| Section {
-                        title: section.title.clone(),
                         settings,
+                        ..section.clone()
                     })
                 })
                 .collect();
@@ -389,11 +405,60 @@ pub fn filter_pages(pages: &[Page], query: &str) -> Vec<Page> {
 
 /// The visible tree rows over `pages`: engine pages at the top level, then
 /// the Plugins folder holding the plugin pages; a page with two or more
-/// sections lists them under it. `expanded` holds the ids of open rows;
+/// sections lists them under it, and a group with two or more of them nests
+/// those under a row of its own. `expanded` holds the ids of open rows;
 /// `force_open` opens every row (while searching).
 pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let is_open = |id: &str| force_open || expanded.contains(id);
+
+    let section_row = |ix: usize, section_ix: usize, label: &str, depth: usize| TreeRow {
+        id: format!("{}#{section_ix}", pages[ix].id),
+        label: label.to_string(),
+        depth,
+        target: Target::Section(ix, section_ix),
+        expandable: false,
+        expanded: false,
+    };
+
+    let push_sections = |rows: &mut Vec<TreeRow>, ix: usize, depth: usize| {
+        let page = &pages[ix];
+        let mut done = BTreeSet::new();
+        for (section_ix, section) in page.sections.iter().enumerate() {
+            let Some(group) = section.group.as_deref() else {
+                rows.push(section_row(ix, section_ix, &section.title, depth));
+                continue;
+            };
+            if !done.insert(group) {
+                continue;
+            }
+            let members: Vec<(usize, &Section)> = page
+                .sections
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.group.as_deref() == Some(group))
+                .collect();
+            if members.len() < 2 {
+                rows.push(section_row(ix, section_ix, &section.title, depth));
+                continue;
+            }
+            let id = format!("{}/{group}", page.id);
+            let open = is_open(&id);
+            rows.push(TreeRow {
+                id,
+                label: group.to_string(),
+                depth,
+                target: Target::Group(ix, section_ix),
+                expandable: true,
+                expanded: open,
+            });
+            if open {
+                for (member_ix, member) in members {
+                    rows.push(section_row(ix, member_ix, &member.name, depth + 1));
+                }
+            }
+        }
+    };
 
     let push_page = |rows: &mut Vec<TreeRow>, ix: usize, depth: usize| {
         let page = &pages[ix];
@@ -408,19 +473,9 @@ pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) 
             expanded: open,
         });
         if open {
-            for (section_ix, section) in page.sections.iter().enumerate() {
-                rows.push(TreeRow {
-                    id: format!("{}#{section_ix}", page.id),
-                    label: section.title.clone(),
-                    depth: depth + 1,
-                    target: Target::Section(ix, section_ix),
-                    expandable: false,
-                    expanded: false,
-                });
-            }
+            push_sections(rows, ix, depth + 1);
         }
     };
-
     for ix in (0..pages.len()).filter(|&ix| !pages[ix].plugin) {
         push_page(&mut rows, ix, 0);
     }
@@ -500,6 +555,8 @@ mod tests {
                 .iter()
                 .map(|(title, keys)| Section {
                     title: (*title).into(),
+                    group: None,
+                    name: (*title).into(),
                     settings: keys.iter().map(|k| info(k, title)).collect(),
                 })
                 .collect(),
@@ -547,6 +604,47 @@ mod tests {
         assert!(
             !rows[7].expandable,
             "a page with one section lists none under it"
+        );
+    }
+
+    #[test]
+    fn a_group_with_several_sections_nests_them_one_level_deeper() {
+        let mut meshes = page(
+            "meshes",
+            true,
+            &[("A: One", &["a"]), ("A: Two", &["b"]), ("B: Only", &["c"])],
+        );
+        for (section, (group, name)) in meshes
+            .sections
+            .iter_mut()
+            .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
+        {
+            section.group = Some(group.into());
+            section.name = name.into();
+        }
+        let pages = [meshes];
+        let shape = |expanded: &[&str]| -> Vec<(usize, String)> {
+            let expanded = expanded.iter().map(|s| s.to_string()).collect();
+            tree_rows(&pages, &expanded, false)
+                .into_iter()
+                .map(|r| (r.depth, r.label))
+                .collect()
+        };
+        let row = |depth: usize, label: &str| (depth, label.to_string());
+        assert_eq!(
+            shape(&[PLUGINS_FOLDER, "meshes"]),
+            [row(0, "Plugins"), row(1, "meshes"), row(2, "A"), row(2, "B: Only")]
+        );
+        assert_eq!(
+            shape(&[PLUGINS_FOLDER, "meshes", "meshes/A"]),
+            [
+                row(0, "Plugins"),
+                row(1, "meshes"),
+                row(2, "A"),
+                row(3, "One"),
+                row(3, "Two"),
+                row(2, "B: Only"),
+            ]
         );
     }
 

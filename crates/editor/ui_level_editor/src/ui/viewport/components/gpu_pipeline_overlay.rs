@@ -1,7 +1,8 @@
 //! Render pipeline timing overlay.
 //!
-//! Like the performance overlay, it is a view with its own timer, mounted as an
-//! isolated cached view: it polls the renderer at [`REFRESH`] and re-renders
+//! Like the performance overlay, it is a view refreshed from the shared UI tick
+//! ([`ui_common::ui_tick`]), mounted as an isolated cached view: it polls the
+//! renderer at [`REFRESH`] and re-renders
 //! itself in place only when a new profile arrived. Nothing above it renders,
 //! lays out or prepaints. It reads the profile the renderer publishes after a
 //! frame (`RendererStatsFeed`), not the renderer itself, whose mutex the render
@@ -13,6 +14,7 @@ use std::time::Duration;
 
 use gpui::*;
 use ui::ActiveTheme;
+use ui_common::ui_tick::{self, UiTick};
 
 use super::overlay_table::{
     footer_note, footer_row, Cell, Column, OverlayTable, Row, TableScroll, CARD_WIDTH,
@@ -65,7 +67,9 @@ pub struct GpuPipelineOverlay {
     /// The pass list's scroll, kept across updates.
     scroll: TableScroll,
     source: RendererStatsSource,
-    _tick: Task<()>,
+    /// The most passes listed so far; the list keeps that height.
+    most_passes: usize,
+    _tick: Option<UiTick>,
 }
 
 impl GpuPipelineOverlay {
@@ -74,20 +78,15 @@ impl GpuPipelineOverlay {
             profile: None,
             scroll: TableScroll::default(),
             source: RendererStatsSource::new(gpu_engine),
-            _tick: Task::ready(()),
+            most_passes: 0,
+            _tick: None,
         };
         this.poll();
-        this._tick = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(REFRESH).await;
-            let updated = this.update(cx, |this, cx| {
-                if this.poll() {
-                    cx.notify();
-                }
-            });
-            if updated.is_err() {
-                break;
+        this._tick = Some(ui_tick::every(REFRESH, cx, |this: &mut Self, cx| {
+            if this.poll() {
+                cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -194,6 +193,7 @@ impl Render for GpuPipelineOverlay {
                 }
             })
             .collect();
+        self.most_passes = self.most_passes.max(rows.len());
         let total = |ms: Option<f32>| Cell {
             text: time_label(ms).into(),
             color: Some(timing_color(ms, success, warning, danger)),
@@ -201,6 +201,7 @@ impl Render for GpuPipelineOverlay {
         table
             .badge(label, color)
             .rows(rows, true)
+            .min_rows(self.most_passes)
             .footer(footer_row(
                 COLUMNS,
                 true,
@@ -211,13 +212,21 @@ impl Render for GpuPipelineOverlay {
                 ],
                 foreground,
             ))
+            // Two fixed lines: as one it wraps or not as the numbers grow,
+            // which changes the card's height.
             .footer(footer_note(
                 format!(
-                    "CPU frame {} · GPU frame {} · lag {} · drops {} · overflows {}",
+                    "CPU frame {} · GPU frame {}",
                     data.frame_count,
                     data.gpu_frame_count
                         .map(|frame| frame.to_string())
                         .unwrap_or_else(|| "—".to_owned()),
+                ),
+                cx,
+            ))
+            .footer(footer_note(
+                format!(
+                    "lag {} · drops {} · overflows {}",
                     data.gpu_lag_frames
                         .map(|lag| lag.to_string())
                         .unwrap_or_else(|| "—".to_owned()),

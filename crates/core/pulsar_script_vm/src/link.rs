@@ -24,9 +24,11 @@ pub struct Program {
     variables: Vec<Value>,
     subscriptions: Vec<LinkedSubscription>,
     generation: u64,
+    access: crate::native::Access,
     /// Generated code that runs the functions instead of the interpreter's
     /// instruction loop (see [`crate::compiled`]).
     pub(crate) compiled: Option<Arc<dyn CompiledCode>>,
+    pub(crate) scalar: Option<crate::interp::scalar::ScalarProgram>,
 }
 
 /// A module subscription after linking: the handler checked against the
@@ -126,6 +128,14 @@ impl Program {
         };
 
         let natives = resolve_imports(&module, registry, policy)?;
+        let access = if natives
+            .iter()
+            .all(|native| native.access() == crate::native::Access::Read)
+        {
+            crate::native::Access::Read
+        } else {
+            crate::native::Access::Write
+        };
         check_object_operations(&module)?;
 
         let registers = module
@@ -153,6 +163,11 @@ impl Program {
             .map(constant_value)
             .collect::<Result<Vec<_>, _>>()?;
         let subscriptions = link_subscriptions(&module, events)?;
+        let scalar = if compiled.is_none() {
+            crate::interp::scalar::ScalarProgram::link(&module, &constants)
+        } else {
+            None
+        };
 
         Ok(Self {
             module,
@@ -162,7 +177,9 @@ impl Program {
             variables,
             subscriptions,
             generation: registry.generation(),
+            access,
             compiled,
+            scalar,
         })
     }
 
@@ -171,15 +188,7 @@ impl Program {
     /// Such a program can run in a read-only host, concurrently with
     /// others, under a shared lock; any other needs exclusive access.
     pub fn access(&self) -> crate::native::Access {
-        if self
-            .natives
-            .iter()
-            .all(|native| native.access() == crate::native::Access::Read)
-        {
-            crate::native::Access::Read
-        } else {
-            crate::native::Access::Write
-        }
+        self.access
     }
 
     /// The module's event subscriptions, checked.
