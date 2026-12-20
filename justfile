@@ -198,7 +198,7 @@ fmt:
     scripts/fmt-check.sh --fix
 
 # Lint every GitHub Actions workflow in .github/workflows (requires actionlint).
-lint-workflows:
+actionlint:
     actionlint -shellcheck= -pyflakes=
 
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────

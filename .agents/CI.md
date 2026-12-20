@@ -10,7 +10,7 @@
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
 | `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
 
-Workflow lint (`workflows` job) runs actionlint over every file in `.github/workflows`. Run the same check locally with `just lint-workflows` (requires `actionlint` on `PATH`).
+Workflow lint (`workflows` job) runs actionlint over every file in `.github/workflows`. Run the same check locally with `just actionlint` (requires `actionlint` on `PATH`). `.github/actionlint.yaml` ignores most semantic/style rules while keeping YAML parse and workflow structure errors.
 
 Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
 65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's
