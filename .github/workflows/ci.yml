@@ -106,7 +106,7 @@ jobs:
       - name: Check formatting
         run: scripts/fmt-check.sh
 
-  # Workflow files are code: lint them so a typo fails here, not at 3am.
+  # Workflow files are code: lint every file in .github/workflows.
   workflows:
     name: workflow lint
     if: ${{ github.event.pull_request.draft != true }}
@@ -120,8 +120,7 @@ jobs:
       - name: actionlint
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color \
-            -shellcheck= -pyflakes= \
-            .github/workflows/ci.yml .github/workflows/security.yml
+            -shellcheck= -pyflakes=
 
   # The one full build-and-test lane. Every PR gets this; nothing else is
   # replicated per platform.

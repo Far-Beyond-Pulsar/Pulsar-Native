@@ -197,6 +197,10 @@ style *args:
 fmt:
     scripts/fmt-check.sh --fix
 
+# Lint every GitHub Actions workflow in .github/workflows (requires actionlint).
+lint-workflows:
+    actionlint -shellcheck= -pyflakes=
+
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the
 # pinned crates inside pulsar_game's own test binary.
