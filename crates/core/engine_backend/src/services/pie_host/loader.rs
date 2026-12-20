@@ -14,7 +14,7 @@ use pulsar_pie_abi::{
     SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS, SYM_TICK,
 };
 
-use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name, TempCopy};
+use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name};
 
 /// The game's entry points; the optional ones are missing from games built
 /// before they existed.
@@ -64,6 +64,7 @@ pub(super) fn load_path_for(dylib_path: &Path) -> Result<(PathBuf, Option<TempCo
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("pie_game");
+        sweep_old_copies(&tmp, name);
         tmp.push(format!("{name}_{stamp}.dll"));
         std::fs::copy(dylib_path, &tmp)
             .map_err(|e| format!("Failed to copy game dll to temp: {e}"))?;
@@ -71,6 +72,50 @@ pub(super) fn load_path_for(dylib_path: &Path) -> Result<(PathBuf, Option<TempCo
     } else {
         Ok((dylib_path.to_path_buf(), None))
     }
+}
+
+/// A copy younger than this may be another editor's, made a moment ago and
+/// not mapped yet: the sweep leaves it.
+const SWEEP_MIN_AGE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Removes the temp copies of `name` that earlier Plays left in `dir`
+/// (`<name>_<digits>.dll`). A copy still mapped, by this editor or another
+/// one, can't be deleted on Windows and stays; errors are ignored. Age is
+/// taken from the creation time: `fs::copy` keeps the build's write time.
+// std::fs allowed: temp copies of a build artifact, not project files
+#[allow(clippy::disallowed_methods)]
+fn sweep_old_copies(dir: &Path, name: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else {
+            continue;
+        };
+        if !is_old_copy(file_name, name) {
+            continue;
+        }
+        let old_enough = entry
+            .metadata()
+            .and_then(|meta| meta.created())
+            .ok()
+            .and_then(|created| now.duration_since(created).ok())
+            .is_some_and(|age| age >= SWEEP_MIN_AGE);
+        if old_enough {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Whether `file_name` is a temp copy of the library `name` (`<name>_<digits>.dll`).
+fn is_old_copy(file_name: &str, name: &str) -> bool {
+    file_name
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('_'))
+        .and_then(|rest| rest.strip_suffix(".dll"))
+        .is_some_and(|stamp| !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Connects the game library to this process, before any of its code runs.
@@ -224,4 +269,57 @@ pub(super) unsafe fn export_session_bus(event_bus: Option<FnEventBus>) -> Option
             }
         }
     })
+}
+
+/// The steps of [`super::PieHost::load`] between loading the library and `init`:
+/// connect its runtimes, check its ABI, resolve its entry points, map the
+/// viewport format.
+///
+/// # Safety
+/// As for [`attach_host_runtimes`]: the host keeps `lib` loaded.
+pub(super) unsafe fn prepare(
+    lib: &Library,
+    format: wgpu::TextureFormat,
+) -> Result<(EntryPoints, u32), String> {
+    attach_host_runtimes(lib)?;
+    check_abi_version(lib)?;
+    let entry = resolve_entry_points(lib)?;
+    let color_format = super::format_to_u32(format)
+        .ok_or_else(|| format!("Unsupported viewport format for PiE: {format:?}"))?;
+    Ok((entry, color_format))
+}
+
+/// Keeps a game library mapped for the rest of the process, as plugin
+/// libraries are (`.agents/PLUGIN_SYSTEM.md`, "The permanent library
+/// pattern"), and leaves its temp copy on disk (Windows can't delete a mapped
+/// image; a later load sweeps it).
+///
+/// The game is a second copy of the engine's crates, and stopping it doesn't
+/// take back everything that copy set up. Seen on Windows: after Play stopped
+/// and the library was freed, threads the copy had started were still alive in
+/// it (its own `editor-task-*` pool and
+/// watchdog, `Project File Index Watcher`, `Render Pipeline Assets`, and the
+/// `gilrs` force-feedback thread, a loop with no exit), and the editor's
+/// `exit_play_mode` despawned play-spawned entities whose component data
+/// points at constants in the copy. Each one faulted in the freed image.
+///
+/// The cost: every Play maps one more copy (and its idle threads) until the
+/// editor exits.
+pub(super) fn keep_loaded(lib: Library, temp_copy: Option<TempCopy>) {
+    std::mem::forget(lib);
+    std::mem::forget(temp_copy);
+}
+
+/// The temp copy of the game library loaded on Windows (the original stays
+/// locked while loaded, which would block the next build). Its drop removes
+/// the file; only a failed `Library::new` drops it, since a loaded library
+/// and its copy are kept for the process ([`keep_loaded`]).
+pub(super) struct TempCopy(PathBuf);
+
+impl Drop for TempCopy {
+    // Real machine: the temp copy libloading mapped (see `load`).
+    #[allow(clippy::disallowed_methods)]
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }

@@ -18,9 +18,11 @@
 //! * `device`/`queue` are held as `Arc`s for the whole session; `ctx.device` /
 //!   `ctx.queue` point into those allocations (`Arc::as_ptr`).
 //! * The resolved symbols are copied out as plain `fn` pointers; the `Library`
-//!   is kept alive in the struct and dropped **last** (after `shutdown`).
+//!   is kept alive in the struct and never unloaded (see [`loader::keep_loaded`]).
 
 mod loader;
+
+use loader::TempCopy;
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -176,9 +178,11 @@ pub struct PieHost {
     _queue: Arc<wgpu::Queue>,
 
     started: bool,
-    /// Dropped **last** — after `shutdown`. `Option` so `Drop` can order things.
+    /// Never unloaded: `stop` hands it to [`loader::keep_loaded`].
+    /// `Option` so `stop` can take it.
     lib: Option<Library>,
-    /// On Windows we load a temp copy; it is removed when dropped.
+    /// On Windows we load a temp copy; it stays on disk while the library is
+    /// mapped, and a later load sweeps it (`loader::load_path_for`).
     temp_copy: Option<TempCopy>,
 }
 
@@ -247,12 +251,15 @@ impl PieHost {
         let lib =
             Library::new(&load_path).map_err(|e| format!("Failed to load game library: {e}"))?;
 
-        loader::attach_host_runtimes(&lib)?;
-        loader::check_abi_version(&lib)?;
-        let entry = loader::resolve_entry_points(&lib)?;
-
-        let color_format = format_to_u32(format)
-            .ok_or_else(|| format!("Unsupported viewport format for PiE: {format:?}"))?;
+        // Loading ran the library's static constructors, and attaching runs
+        // more of its code: from here every exit keeps it loaded.
+        let (entry, color_format) = match loader::prepare(&lib, format) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                loader::keep_loaded(lib, temp_copy);
+                return Err(error);
+            }
+        };
 
         // Keep the device/queue alive; ctx points into them.
         let device = Arc::new(device.clone());
@@ -300,6 +307,9 @@ impl PieHost {
             drop(Arc::from_raw(
                 shared_world_ptr as *const RwLock<pulsar_scenedb::SceneDb>,
             ));
+            // It may have started threads or put things in the world before
+            // it failed.
+            loader::keep_loaded(lib, temp_copy);
             return Err("Game init returned failure (see log for details)".to_string());
         }
 
@@ -512,9 +522,7 @@ impl PieHost {
         (self.out_texture as *const wgpu::Texture).as_ref()
     }
 
-    // std::fs allowed: removes the temp copy of the game dylib made at load, not a project file
-    #[allow(clippy::disallowed_methods)]
-    /// Stop the game: run its teardown and unload the library.
+    /// Stop the game: run its teardown. The library stays loaded ([`loader::keep_loaded`]).
     pub fn stop(&mut self) {
         // Plugins drop their handles onto the game's hub now, while
         // its code is still loaded; then the editor's own.
@@ -534,33 +542,15 @@ impl PieHost {
         // If a misbehaving guest left a slice open, dropping the bridge here
         // releases that lock with the session anyway.
         self.world_bridge = None;
-        // Drop the library (dlclose / FreeLibrary) before the temp copy's
-        // drop removes the file.
-        self.lib = None;
-        self.temp_copy = None;
+        if let Some(lib) = self.lib.take() {
+            loader::keep_loaded(lib, self.temp_copy.take());
+        }
     }
 }
 
 impl Drop for PieHost {
     fn drop(&mut self) {
         self.stop();
-    }
-}
-
-/// The temp copy of the game library loaded on Windows (the original stays
-/// locked while loaded, which would block the next build). Removing it is the
-/// drop, so every exit from `load` that does not keep the library -- a
-/// missing symbol, an ABI mismatch, a failed `init` -- takes the copy with
-/// it instead of leaving one multi-megabyte DLL in the temp directory per
-/// failed Play. Declared before the `Library` locals in `load`, so it drops
-/// after them.
-struct TempCopy(PathBuf);
-
-impl Drop for TempCopy {
-    // Real machine: the temp copy libloading mapped (see `load`).
-    #[allow(clippy::disallowed_methods)]
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
     }
 }
 
