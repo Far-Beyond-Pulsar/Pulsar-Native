@@ -3,7 +3,7 @@
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), clippy + guards + nextest on **Linux**, packaging smoke test, pin checks |
-| `workflow-lint.yml` | PR (non-draft), push to `main`, nightly, manual | workflow lint (`jactionlint` over workflows, actions and Dependabot config) |
+| `workflow-lint.yml` | PR, push to `main`, nightly, manual | workflow lint (`jactionlint` over workflows, actions and Dependabot config) |
 | `ci.yml` (`cross-platform`, smoke on macOS/Windows) | `main`, nightly, `gh workflow run CI -f full=true` | Windows/macOS compile check and packaging smoke test; never per PR |
 | `security.yml` | PRs touching manifests; weekly | dependency review (needs the repo's Dependency graph enabled), `cargo audit` |
 | `release.yml` | push to `main` with a version bump | full release gate, then `package-engine.yml`, signing, publishing (stays a draft without the Windows x64 editor) |

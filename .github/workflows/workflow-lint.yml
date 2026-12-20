@@ -4,22 +4,9 @@ name: Workflow Lint
 # jactionlint ignore=concurrency-limits
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - ".agents/**"
-      - ".github/FUNDING.yml"
-      - "LICENSE*"
   push:
     branches:
       - main
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - ".agents/**"
-      - ".github/FUNDING.yml"
-      - "LICENSE*"
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -30,7 +17,6 @@ permissions:
 jobs:
   workflows:
     name: workflow lint
-    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
