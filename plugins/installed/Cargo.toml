@@ -235,3 +235,6 @@ widget_component = { workspace = true }
 pulsar_pie_abi = { workspace = true }
 pulsar_content = { workspace = true }
 pulsar_core = { workspace = true }
+
+[lints]
+workspace = true

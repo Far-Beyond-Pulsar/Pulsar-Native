@@ -1,4 +1,3 @@
-#[path = "../common/mod.rs"]
 mod common;
 
 mod game_sim;

@@ -16,7 +16,7 @@ use helio_component::texture_groups::{cook_settings, note_stale_source, GroupVal
 use parking_lot::RwLock;
 use pulsar_scenedb::{register_binding, AssetId, AssetView, Entity, SceneStore};
 
-// A group a plugin would register: no size limit, loaded in one step.
+/// A group a plugin would register: no size limit, loaded in one step.
 inventory::submit! {
     helio_component::texture_groups::TextureGroupRegistration {
         origin: pulsar_plugins::engine_origin!(),

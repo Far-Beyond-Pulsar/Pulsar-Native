@@ -88,7 +88,7 @@ fn findings() -> Vec<String> {
 }
 
 fn allowed() -> Vec<String> {
-    include_str!("../api_statics_allowed.txt")
+    include_str!("api_statics_allowed.txt")
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))

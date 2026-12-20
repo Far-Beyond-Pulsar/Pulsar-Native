@@ -19,8 +19,9 @@ pulsar_scenedb = { workspace = true, optional = true }
 
 [[test]]
 name = "scenedb_shared"
-path = "tests/scenedb_shared.rs"
+path = "tests/integration/scenedb_shared.rs"
 required-features = ["scenedb"]
+
 [[bench]]
 name = "replication"
 harness = false
