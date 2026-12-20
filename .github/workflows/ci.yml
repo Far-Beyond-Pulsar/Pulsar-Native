@@ -107,20 +107,6 @@ jobs:
       - name: Check formatting
         run: scripts/fmt-check.sh
 
-  # Workflow files are code: lint them with jactionlint.
-  workflows:
-    name: workflow lint
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: jactionlint
-        uses: jdx/jactionlint@a802612e0846e690cda57bfdd3113b53cf4683a2 # v2.7.2
-
   # The one full build-and-test lane. Every PR gets this; nothing else is
   # replicated per platform.
   linux:
