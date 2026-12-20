@@ -20,7 +20,7 @@ pulsar_scenedb = { workspace = true, optional = true }
 
 [[test]]
 name = "integration"
-path = "tests/integration.rs"
+path = "tests/integration/main.rs"
 
 [[test]]
 name = "scenedb_shared"

@@ -17,7 +17,7 @@ profiling        = { workspace = true }
 
 [[test]]
 name = "integration"
-path = "tests/integration.rs"
+path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

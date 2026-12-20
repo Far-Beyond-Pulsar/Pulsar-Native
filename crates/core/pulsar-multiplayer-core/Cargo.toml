@@ -7,7 +7,7 @@ description = "Shared protocol types, session model, and transport abstractions 
 
 [[test]]
 name = "integration"
-path = "tests/integration.rs"
+path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

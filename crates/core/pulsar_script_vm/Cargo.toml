@@ -23,7 +23,7 @@ pulsar_script_vm_test_library = { path = "tests/fixtures/test_library" }
 
 [[test]]
 name = "integration"
-path = "tests/integration.rs"
+path = "tests/integration/main.rs"
 
 [lints]
 workspace = true

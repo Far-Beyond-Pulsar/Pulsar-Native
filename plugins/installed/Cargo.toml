@@ -239,10 +239,10 @@ pulsar_core = { workspace = true }
 
 [[test]]
 name = "gpu_local"
-path = "tests/gpu_local.rs"
+path = "tests/gpu_local/main.rs"
 [[test]]
 name = "plugin_contracts"
-path = "tests/plugin_contracts.rs"
+path = "tests/plugin_contracts/main.rs"
 [[test]]
 name = "absent_plugins"
 path = "tests/absent_plugins.rs"
