@@ -645,7 +645,7 @@ jobs:
       # Headless Blueprint compile (#879) through the plugin's
       # ScriptLanguage::compile_project.
       - name: Blueprint headless compile
-        run: cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::
+        run: "cargo test $PROFILE -p pulsar_package $IMPL --test integration blueprint_compile::"
 
       # #889: the generated project (main.rs now calls
       # pulsar_game::standalone::run) must still compile against the pins.
