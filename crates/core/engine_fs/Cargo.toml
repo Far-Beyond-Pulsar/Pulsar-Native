@@ -18,6 +18,11 @@ ui_types_common = { workspace = true }
 uuid = { workspace = true }
 anyhow = { workspace = true }
 rusqlite = { workspace = true }
+# Project sync: content hashes, parallel hashing, line merge, `.gitignore`.
+sha2 = { workspace = true }
+rayon = "1"
+similar = { workspace = true }
+ignore = "0.4"
 tracing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

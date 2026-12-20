@@ -206,9 +206,7 @@ fn the_sidebar_replaces_the_tab_strip_and_never_moves_the_viewport(cx: &mut Test
 
 #[gpui::test]
 fn reveal_asset_opens_the_unpinned_content_tree(cx: &mut TestAppContext) {
-    let _settings = SETTINGS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _settings = crate::app::engine_globals();
     let dir = project();
     set("unified_sidebar", true);
     set("sidebar_pinned", false);
@@ -255,9 +253,7 @@ fn sidebar_screenshots() {
 /// app; now it replays.
 #[gpui::test]
 fn footer_updates_do_not_rebuild_the_sidebar(cx: &mut TestAppContext) {
-    let _settings = SETTINGS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _settings = crate::app::engine_globals();
     let dir = project();
     set("unified_sidebar", true);
     set("sidebar_pinned", false);
@@ -293,9 +289,7 @@ fn footer_updates_do_not_rebuild_the_sidebar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_panes_scroll_on_their_own_and_share_the_height(cx: &mut TestAppContext) {
     use super::panes::PaneKind;
-    let _settings = SETTINGS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _settings = crate::app::engine_globals();
     let dir = project();
     // Enough files that the content pane overflows.
     let maps = dir.path().join("Content/Maps");
@@ -391,9 +385,7 @@ fn the_panes_scroll_on_their_own_and_share_the_height(cx: &mut TestAppContext) {
 /// the selection is saved with the project.
 #[gpui::test]
 fn the_activity_bar_switches_the_drawer_section(cx: &mut TestAppContext) {
-    let _settings = SETTINGS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _settings = crate::app::engine_globals();
     let dir = project();
     set("unified_sidebar", true);
     set("sidebar_pinned", false);
@@ -443,20 +435,19 @@ fn the_activity_bar_switches_the_drawer_section(cx: &mut TestAppContext) {
     });
     ed.draw();
     assert!(ed.bounds("nav-sidebar-rail").is_some());
-    let drawer = ed.bounds("nav-sidebar-drawer");
-    assert!(drawer.is_none(), "the hover drawer is not inline");
+    // Debug bounds can't say the drawer is gone (see `hover_open`).
+    assert!(
+        !ed.nav.read_with(&ed.cx, |nav, _| nav.drawer_inline()),
+        "the hover drawer is not inline"
+    );
+    assert!(!ed.hover_open(), "nor open over the editor");
 
     set("unified_sidebar", false);
 }
 
-/// The navigation settings are process-wide; one walk at a time.
-static SETTINGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Every state of the sidebar, checked; with `shots`, also saved as PNGs.
 fn walk(cx: &mut TestAppContext, shots: Option<PathBuf>) {
-    let _settings = SETTINGS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _settings = crate::app::engine_globals();
     let dir = project();
     set("unified_sidebar", false);
     set("sidebar_pinned", false);

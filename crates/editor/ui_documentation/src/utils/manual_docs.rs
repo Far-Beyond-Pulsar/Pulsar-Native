@@ -33,6 +33,8 @@ pub struct ManualDocsState {
     pub markdown_preview: String,
     pub editor_input_state: Entity<InputState>,
     pub view_mode: ViewMode,
+    /// The selected file's part in a shared editing session.
+    pub shared: Option<super::shared_doc::SharedGuide>,
 }
 
 impl DocSource for ManualDocsState {
@@ -78,6 +80,7 @@ impl ManualDocsState {
             markdown_preview: String::new(),
             editor_input_state,
             view_mode: ViewMode::Split,
+            shared: None,
         };
 
         state.load_file_tree();
@@ -130,6 +133,8 @@ impl ManualDocsState {
     }
 
     pub fn select_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut App) {
+        // Before the input takes the new text, which is not the old file's.
+        self.unshare(cx);
         self.selected_file = Some(path.clone());
 
         if let Ok(content) = engine_fs::virtual_fs::read_to_string(&path) {
@@ -139,6 +144,7 @@ impl ManualDocsState {
             self.saved_markdown = content.clone();
             self.current_markdown = content.clone();
             self.markdown_preview = self.resolve_image_urls(&content);
+            self.share(window, cx);
         }
     }
 

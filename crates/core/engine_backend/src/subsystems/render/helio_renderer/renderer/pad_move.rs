@@ -1,6 +1,7 @@
 //! Applying the game controller (`pad_control`) to a frame: turning the
 //! camera, and flying it or moving the selection.
 
+use crate::scene::lock::SceneLockExt as _;
 use super::*;
 use crate::subsystems::render::helio_renderer::pad_control::{
     selection_speed, PadAction, PadDrive, PadRouter, AXIS_VIEW_ZOOM_RATE, LOOK_PITCH_RATE,
@@ -41,14 +42,14 @@ impl HelioRenderer {
             .and_then(|inner| {
                 inner
                     .interaction
-                    .movable_selection(&self.scene_store.read().world)
+                    .movable_selection(&self.scene_store.read_traced().world)
             });
         let move_is_stale = self.inner.as_ref().is_some_and(|inner| {
             inner.interaction.is_nudging()
                 && ((translating && selection.is_none())
                     || !inner
                         .interaction
-                        .nudge_matches_selection(&self.scene_store.read().world))
+                        .nudge_matches_selection(&self.scene_store.read_traced().world))
         });
         if move_is_stale {
             self.finish_pad_move();
@@ -124,7 +125,7 @@ impl HelioRenderer {
         let Some(inner) = self.inner.as_mut() else {
             return;
         };
-        let mut store = self.scene_store.write();
+        let store = self.scene_store.read_traced();
         let mut started = false;
         if !inner.interaction.is_nudging() {
             if !inner.interaction.begin_nudge(&store.world) {
@@ -135,7 +136,7 @@ impl HelioRenderer {
         // The speed follows the distance as it is now, so an object pushed
         // away keeps crossing the screen at the same rate.
         let delta = direction.as_dvec3() * selection_speed(distance, pad.boost) * f64::from(dt);
-        self.gizmo_dirty |= inner.interaction.nudge_by(&mut store.world, delta);
+        self.gizmo_dirty |= inner.interaction.nudge_by(&store.world, delta);
         if started {
             self.warn_if_selection_is_fixed(&store.world);
         }
@@ -177,7 +178,7 @@ impl HelioRenderer {
                 let target =
                     inner
                         .interaction
-                        .pick(&self.scene_store.read().world, origin, direction);
+                        .pick(&self.scene_store.read_traced().world, origin, direction);
                 self.select_object_atomic(target);
             }
             // A box of no size is a Shift-click: it adds or removes.
@@ -189,7 +190,7 @@ impl HelioRenderer {
                 if inner.interaction.is_nudging() {
                     inner
                         .interaction
-                        .cancel_nudge(&mut self.scene_store.write().world);
+                        .cancel_nudge(&self.scene_store.read_traced().world);
                     self.pad.router.require_rest();
                     self.pad.rest = 0.0;
                     self.gizmo_dirty = true;

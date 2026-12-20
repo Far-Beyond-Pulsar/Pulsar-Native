@@ -3,6 +3,7 @@
 //! This component provides editable fields for basic object properties that appear
 //! at the top of the properties panel.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme};
@@ -46,7 +47,7 @@ impl ObjectHeaderSection {
             StringBoundField::new(
                 StringFieldBinding::new_with_db(
                     |id, db| {
-                        let world = db.read();
+                        let world = db.read_traced();
                         crate::scene_edit::objects::get_object_name(&world.world, id)
                     },
                     move |id, name, _db| {
@@ -74,7 +75,7 @@ impl ObjectHeaderSection {
             BoolBoundField::new(
                 BoolFieldBinding::new_with_db(
                     |id, db| {
-                        let world = db.read();
+                        let world = db.read_traced();
                         crate::scene_edit::objects::get_object_visibility(&world.world, id)
                             .map(|(visible, _)| visible)
                     },
@@ -104,7 +105,7 @@ impl ObjectHeaderSection {
             BoolBoundField::new(
                 BoolFieldBinding::new_with_db(
                     |id, db| {
-                        let world = db.read();
+                        let world = db.read_traced();
                         crate::scene_edit::objects::get_object_visibility(&world.world, id)
                             .map(|(_, locked)| locked)
                     },
@@ -128,6 +129,11 @@ impl ObjectHeaderSection {
             )
         });
 
+        name_field
+            .read(cx)
+            .input
+            .clone()
+            .update(cx, |state, _| state.set_collab_field("Name"));
         Self {
             name_field,
             visible_field,
@@ -135,6 +141,12 @@ impl ObjectHeaderSection {
             object_id: row_id,
             scene_db: row_db,
         }
+    }
+
+    /// The name field's text, to show other people's carets in and to tell
+    /// them where this one is.
+    pub fn name_input(&self, cx: &App) -> Entity<ui::input::InputState> {
+        self.name_field.read(cx).input.clone()
     }
 
     /// Refresh all fields when scene data changes externally
@@ -151,7 +163,7 @@ impl ObjectHeaderSection {
 impl ObjectHeaderSection {
     /// "3 of 4,007,012 plants selected" when the object holds selected sub-objects (a layer's plants).
     fn sub_object_row(&self) -> Option<String> {
-        let scene = self.scene_db.read();
+        let scene = self.scene_db.read_traced();
         let world = &scene.world;
         let entity = world.entity_for(&self.object_id)?;
         let selected = world

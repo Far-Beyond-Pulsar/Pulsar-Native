@@ -161,6 +161,20 @@ pub(crate) fn catalog_risk(name: &str) -> Option<ToolRisk> {
         .map(|info| risk_from_annotations(info.annotations))
 }
 
+/// Whether the last refreshed catalog marks `name` read-only and the tool is the
+/// engine's own. A plugin's annotation (or one guessed from its tool's verb) is
+/// not trusted for this; see [`crate::policy::is_read_only`].
+pub(crate) fn catalog_is_read_only(name: &str) -> bool {
+    LAST_CATALOG
+        .lock()
+        .clone()
+        .is_some_and(|catalog| catalog.iter().any(|info| info.name == name && marked_read_only(info)))
+}
+
+fn marked_read_only(info: &ToolInfo) -> bool {
+    info.source == "engine" && info.annotations.read_only
+}
+
 /// Names this bridge has registered into chat registries, so a later refresh can
 /// drop entries the catalog no longer lists. Global because every chat registry
 /// derives from the same default one and is refreshed the same way; whether a
@@ -326,6 +340,17 @@ mod tests {
             is_error: true,
         };
         assert!(error_text("some_tool", &silent).contains("some_tool"));
+    }
+
+    #[test]
+    fn only_engine_tools_annotated_read_only_count_as_read_only() {
+        let from = |source: &str, annotations| ToolInfo {
+            source: source.to_owned(),
+            ..info("bridge_test_mark", annotations)
+        };
+        assert!(marked_read_only(&from("engine", Annotations::READ_ONLY)));
+        assert!(!marked_read_only(&from("engine", Annotations::WRITES)));
+        assert!(!marked_read_only(&from("pulsar.some_plugin", Annotations::READ_ONLY)));
     }
 
     #[test]

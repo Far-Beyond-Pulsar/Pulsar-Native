@@ -210,6 +210,7 @@ fn main() {
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
+    let skip_notice = parsed.skip_compatibility_notice;
 
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed.clone());
@@ -261,7 +262,7 @@ fn main() {
             t_gpui.elapsed().as_millis()
         );
 
-        startup::open_startup_project(uri_path, project_path, &hardware_profile, cx);
+        startup::open_startup_project(uri_path, project_path, &hardware_profile, skip_notice, cx);
 
         // The UI thread's beat: a timer on its own executor, so it only fires
         // when the thread is free. When it stops, the task queue records a

@@ -45,11 +45,32 @@ pub struct Selected {
 /// a planet (an f32 steps by half a metre at Earth's radius); rotation (YXZ
 /// Euler degrees) and scale are f32. Mirrored to the GPU as
 /// [`TransformRow`].
+///
+/// Shared-written: [`Transform`] is a cell over this value, so an object can be
+/// moved through `&World` (`world.shared_view().write::<Transform>(..)`) while
+/// the frame reads it. Read it with [`Transform::load`]
+/// (`SharedCell::load`); never insert a bare `TransformValue`, which is a
+/// different component.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Transform {
+#[repr(C)]
+pub struct TransformValue {
     pub position: [f64; 3],
     pub rotation: [f32; 3],
     pub scale: [f32; 3],
+}
+
+// SAFETY: `Copy`, no handles, 24 + 12 + 12 bytes with no padding.
+unsafe impl pulsar_scenedb::SharedPlain for TransformValue {}
+
+pulsar_scenedb::shared_component! {
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct Transform(TransformValue);
+}
+
+impl From<Transform> for TransformValue {
+    fn from(transform: Transform) -> Self {
+        transform.load()
+    }
 }
 
 /// [`Transform`]'s GPU row, keyed by the object entity: the position as an
@@ -71,8 +92,8 @@ pub struct TransformRow {
     pub scale: [f32; 3],
 }
 
-impl From<&Transform> for TransformRow {
-    fn from(t: &Transform) -> Self {
+impl From<&TransformValue> for TransformRow {
+    fn from(t: &TransformValue) -> Self {
         let hi = t.position.map(|v| v as f32);
         let lo = [0, 1, 2].map(|i| (t.position[i] - f64::from(hi[i])) as f32);
         Self {
@@ -92,11 +113,11 @@ fn transform_row_dispatch(
 ) {
     // SAFETY: SceneDB reaches this only through `Transform`'s own
     // `ComponentId`, with a pointer to a live `Transform`.
-    let transform = unsafe { &*(data as *const Transform) };
+    let transform = unsafe { &*(data as *const Transform) }.load();
     pulsar_scenedb::gpu::write_derived_row(
         mirror,
         row,
-        &TransformRow::from(transform),
+        &TransformRow::from(&transform),
         is_new_insert,
     );
 }
@@ -119,7 +140,7 @@ pulsar_scenedb::pulsar_reflection::inventory::submit! {
     }
 }
 
-impl Default for Transform {
+impl Default for TransformValue {
     fn default() -> Self {
         Self {
             position: [0.0; 3],
@@ -191,6 +212,58 @@ pulsar_scenedb::pulsar_reflection::inventory::submit! {
     pulsar_scenedb::gpu::GpuClearRegistration {
         component_id: pulsar_scenedb::component_id::<Visibility>,
         clear: object_hidden_clear,
+    }
+}
+
+/// An object another participant of a shared editing session has selected,
+/// and the color to outline it in (`0x00RRGGBB`). Not the local selection:
+/// the inspector, the gizmo and box select never see it. Several people on
+/// one object show the latest one's color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RemoteSelected {
+    pub color: u32,
+}
+
+/// [`RemoteSelected`]'s GPU row: the outline color while another participant
+/// has the object selected (high bit set so black is a color), 0 otherwise.
+/// Derived like [`ObjectSelected`]; the selection outline reads it
+/// (`helio_frame_api::selection::OBJECT_REMOTE_SELECTED`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, pulsar_scenedb::SceneStore)]
+#[gpu(layout = packed, buffer = "object_remote_selected")]
+#[repr(C)]
+pub struct ObjectRemoteSelected {
+    #[gpu]
+    pub color: u32,
+}
+
+fn object_remote_selected_dispatch(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    row: u32,
+    data: *const (),
+    is_new_insert: bool,
+) {
+    // SAFETY: reached only through `RemoteSelected`'s own `ComponentId`, whose
+    // data pointer is a `RemoteSelected`.
+    let remote = unsafe { &*(data as *const RemoteSelected) };
+    let row_value = ObjectRemoteSelected { color: 0x8000_0000 | (remote.color & 0x00FF_FFFF) };
+    pulsar_scenedb::gpu::write_derived_row(mirror, row, &row_value, is_new_insert);
+}
+
+fn object_remote_selected_clear(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, row: u32) {
+    pulsar_scenedb::gpu::clear_derived_row::<ObjectRemoteSelected>(mirror, row);
+}
+
+pulsar_scenedb::pulsar_reflection::inventory::submit! {
+    pulsar_scenedb::gpu::GpuMirrorRegistration {
+        component_id: pulsar_scenedb::component_id::<RemoteSelected>,
+        dispatch: object_remote_selected_dispatch,
+    }
+}
+
+pulsar_scenedb::pulsar_reflection::inventory::submit! {
+    pulsar_scenedb::gpu::GpuClearRegistration {
+        component_id: pulsar_scenedb::component_id::<RemoteSelected>,
+        clear: object_remote_selected_clear,
     }
 }
 

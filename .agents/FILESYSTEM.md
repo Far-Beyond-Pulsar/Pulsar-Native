@@ -67,6 +67,17 @@ The free functions clone the active layer out of its lock before calling it, so
 a provider whose events call back into the VFS (the file index refreshing a
 path) cannot deadlock.
 
+## File status in a shared session
+
+`engine_fs::sync_status::store()` says, per project file, whether this machine is the authority for it, has a
+matching copy, lacks it, is transferring it, is ahead or in conflict, and who is working on it. Empty outside a
+session. `ui_file_manager` shows it; `engine_fs::sync` feeds it once a session runs a `Replica` (nothing does yet).
+
+`engine_fs::sync` is the file sync of project-wide editing sessions (`PROJECT_SESSION_PLAN.md`, section 7.2 "Engine
+API"). In a session the VFS adds two things to a write of a shared path: a participant whose copy is not synced is
+refused (`sync::is_edit_locked`), and every accepted write is atomic and queued to be sent. Outside a session both cost
+one atomic load. Sync itself writes through `LocalFsProvider` and keeps what it replaces in `.pulsar/trash/sync/`.
+
 ## Plugin folders
 
 A plugin can **provide files** into every project: content packs, templates,

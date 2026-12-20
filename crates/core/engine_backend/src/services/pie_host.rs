@@ -27,7 +27,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use libloading::Library;
-use parking_lot::{RwLock, RwLockWriteGuard};
+use crate::scene::lock::{SceneLockExt as _, SceneWriteGuard};
+use parking_lot::RwLock;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAssetUpdated, FnControl, FnEventBus, FnEventsSnapshot, FnInput,
@@ -71,7 +72,7 @@ struct SliceGuard {
     // order, and the guard must be released while the allocation it borrows
     // from is still guaranteed alive.
     #[allow(dead_code)]
-    guard: RwLockWriteGuard<'static, pulsar_scenedb::SceneDb>,
+    guard: SceneWriteGuard<'static>,
     _keep_alive: crate::scene::SharedScene,
 }
 
@@ -100,7 +101,7 @@ impl PieWorldBridge {
         // allocation outlives every use of the borrow.
         let static_lock: &'static RwLock<pulsar_scenedb::SceneDb> =
             unsafe { &*Arc::as_ptr(&keep_alive) };
-        let mut guard = static_lock.write();
+        let mut guard = static_lock.write_traced();
         let ptr = &mut *guard as *mut pulsar_scenedb::SceneDb as *mut c_void;
         self.slice = Some(SliceGuard {
             guard,

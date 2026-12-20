@@ -477,9 +477,12 @@ fn project(root: &Path) {
         &root.join("Pulsar.toml"),
         "[project]\nname = \"Instance Game\"\nengine_version = \"nightly\"\n",
     );
+    // Only listed levels (and the startup level) are cooked: these are the ones
+    // the scripts load by name.
     write(
         &root.join("Pulsar/project.json"),
-        r#"{ "startup_level": "", "game_instance": "classes/Main.class" }"#,
+        r#"{ "startup_level": "", "game_instance": "classes/Main.class",
+             "levels": ["scene/a.level", "scene/b.level"] }"#,
     );
     write(
         &root.join("ui/Menu.widget"),
@@ -587,7 +590,7 @@ fn snapshot(game: &TickLoop) -> Snapshot {
         .into_iter()
         .filter_map(|id| {
             let entity = world.entity_for(id)?;
-            Some((id.to_owned(), world.get::<Transform>(entity)?.position[1]))
+            Some((id.to_owned(), world.get::<Transform>(entity)?.load().position[1]))
         })
         .collect();
     Snapshot {
@@ -879,7 +882,8 @@ fn a_game_instance_load_level_in_on_init_replaces_the_default_level() {
     // A default level, and a game instance that asks for another in on_init.
     write(
         &source.path().join("Pulsar/project.json"),
-        r#"{ "startup_level": "scene/a.level", "game_instance": "classes/Main.class" }"#,
+        r#"{ "startup_level": "scene/a.level", "game_instance": "classes/Main.class",
+             "levels": ["scene/b.level"] }"#,
     );
     let mut graph = main_graph();
     let nodes = graph["main_graph"]["nodes"].as_object_mut().unwrap();
@@ -968,6 +972,11 @@ fn gameplay_waits_for_a_whole_level() {
     write(
         &source.path().join("scene/big.level"),
         &level(objects, json!({}), json!({})),
+    );
+    write(
+        &source.path().join("Pulsar/project.json"),
+        r#"{ "startup_level": "", "game_instance": "classes/Main.class",
+             "levels": ["scene/big.level"] }"#,
     );
     let out = tempfile::tempdir().unwrap();
     package_loose(source.path(), out.path());

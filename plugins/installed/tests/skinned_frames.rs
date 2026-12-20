@@ -216,6 +216,7 @@ fn scene() -> Scene {
             world
                 .get_mut::<engine_backend::scene::Transform>(object)
                 .unwrap()
+                .get_mut()
                 .position = position;
             object
         };
@@ -262,6 +263,7 @@ fn scene() -> Scene {
         world
             .get_mut::<engine_backend::scene::Transform>(sun)
             .unwrap()
+            .get_mut()
             .rotation = [-40.0, 35.0, 0.0];
     }
     Scene {

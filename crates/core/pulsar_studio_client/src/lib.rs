@@ -220,6 +220,17 @@ pub enum ClientMessage {
         path: String,
         kind: String,
     },
+    /// A shared-editing frame (the relay carries it opaquely: a guest's goes
+    /// to the host, the host's to `to_peer_id` or, without one, to everyone).
+    CollabFrame {
+        session_id: String,
+        peer_id: String,
+        #[serde(default)]
+        to_peer_id: Option<String>,
+        lane: u8,
+        /// The frame's bytes, base64.
+        data: String,
+    },
     // Legacy file-based messages (kept for backwards compatibility)
     RequestFile {
         session_id: String,
@@ -338,6 +349,13 @@ pub enum ServerMessage {
         from_peer_id: String,
         path: String,
         kind: String,
+    },
+    /// A shared-editing frame from `from_peer_id`.
+    CollabFrame {
+        session_id: String,
+        from_peer_id: String,
+        lane: u8,
+        data: String,
     },
     // Legacy file messages
     RequestFile {
@@ -675,5 +693,30 @@ impl MultiuserClient {
         *self.status.write().await = ConnectionStatus::Disconnected;
         *self.latency_ms.write().await = None;
         *self.last_ping_at.write().await = None;
+    }
+}
+
+#[cfg(test)]
+mod collab_frame_tests {
+    use super::*;
+
+    #[test]
+    fn a_collab_frame_has_the_shape_the_relay_reads() {
+        let json = serde_json::to_value(ClientMessage::CollabFrame {
+            session_id: "s".into(),
+            peer_id: "p".into(),
+            to_peer_id: None,
+            lane: 1,
+            data: "AAAA".into(),
+        })
+        .unwrap();
+        assert_eq!(json["type"], "collab_frame");
+        assert_eq!(json["lane"], 1);
+        assert_eq!(json["data"], "AAAA");
+        // A frame without `to_peer_id` (a guest's) still reads.
+        let guest: ClientMessage = serde_json::from_str(r#"{"type":"collab_frame","session_id":"s","peer_id":"p","lane":0,"data":""}"#).unwrap();
+        assert!(matches!(guest, ClientMessage::CollabFrame { to_peer_id: None, .. }));
+        let server: ServerMessage = serde_json::from_str(r#"{"type":"collab_frame","session_id":"s","from_peer_id":"h","lane":0,"data":"x"}"#).unwrap();
+        assert!(matches!(server, ServerMessage::CollabFrame { .. }));
     }
 }

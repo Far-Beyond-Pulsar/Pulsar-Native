@@ -184,6 +184,8 @@ pub struct ScriptDriver {
     /// says it once.
     noted: HashSet<String>,
     spawn_serial: u64,
+    /// Whether this game is the server (or alone): a client spawns no game mode.
+    authority: bool,
     reloads: ReloadRequests,
     /// Event hub integration, once attached.
     events: Option<ScriptEvents>,
@@ -246,6 +248,7 @@ impl ScriptDriver {
             traits: RuntimeTraits::default(),
             noted: HashSet::new(),
             spawn_serial: 0,
+            authority: true,
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,
             level: String::new(),

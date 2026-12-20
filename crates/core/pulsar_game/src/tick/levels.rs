@@ -30,6 +30,7 @@
 //! Unity's `SceneManager.LoadSceneAsync` loads on a worker and activates in
 //! one frame, with `DontDestroyOnLoad` objects surviving.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -308,7 +309,7 @@ impl TickLoop {
                         HYDRATION_BUDGET
                     };
                     let stepped = {
-                        let mut store = self.scene_store.write();
+                        let mut store = self.scene_store.write_traced();
                         hydration.step(&mut store.world, budget)
                     };
                     match stepped {
@@ -437,7 +438,7 @@ impl TickLoop {
         editor_camera: Option<EditorCamera>,
     ) {
         {
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             if self.levels.blocking {
                 // A blocking load has the whole level, sublevels and assets,
                 // before its first tick.
@@ -498,7 +499,7 @@ impl TickLoop {
     /// native script actors go on.
     pub(super) fn end_level(&mut self) {
         profiling::profile_scope!("TickLoop::end_level");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {

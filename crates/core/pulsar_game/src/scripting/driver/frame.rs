@@ -2,6 +2,7 @@
 //! reconcile, begin_play, events, tick, world commands). Entry points:
 //! [`ScriptDriver::run_frame`] and `run_frame_shared`.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_scenedb::World;
 
 use super::world_commands::discard_commands;
@@ -51,7 +52,7 @@ impl ScriptDriver {
         self.frame_delta = delta_time;
 
         let asked = Instant::now();
-        let mut store = scene.write();
+        let mut store = scene.write_traced();
         let held = Instant::now();
         locks.write_wait += held - asked;
         let scope = self.frame_start(&mut store.world, &mut report);
@@ -60,7 +61,7 @@ impl ScriptDriver {
         drop(store);
 
         let asked = Instant::now();
-        let store = scene.read();
+        let store = scene.read_traced();
         let held = Instant::now();
         locks.read_wait = held - asked;
         {
@@ -73,7 +74,7 @@ impl ScriptDriver {
         drop(store);
 
         let asked = Instant::now();
-        let mut store = scene.write();
+        let mut store = scene.write_traced();
         let held = Instant::now();
         locks.write_wait += held - asked;
         {

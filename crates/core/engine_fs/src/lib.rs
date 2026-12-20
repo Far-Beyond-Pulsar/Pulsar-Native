@@ -13,6 +13,10 @@
 //! - [`file_index`]: the persistent, disposable SQLite index of a local
 //!   project's files and stable asset ids, and [`watchers`], which keeps it
 //!   current and publishes the asset updates plugins ask for.
+//! - [`sync`]: the file sync of project-wide editing sessions, and its edit
+//!   gate.
+//! - [`sync_plan`]: what joining a session does to each differing file.
+//! - [`sync_status`]: where each file stands in a shared session.
 //! - [`import_options`]: per-asset import settings.
 //!
 //! `std::fs` is a disallowed method across the workspace (the root
@@ -28,6 +32,9 @@ pub mod file_index;
 pub mod import_options;
 pub mod picker;
 pub mod providers;
+pub mod sync;
+pub mod sync_plan;
+pub mod sync_status;
 pub mod virtual_fs;
 pub mod watchers;
 

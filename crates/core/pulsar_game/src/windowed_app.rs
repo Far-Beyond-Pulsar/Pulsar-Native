@@ -6,6 +6,7 @@
 //! creates the `PulsarApp`, spawns the ECS tick thread, and hands the main
 //! thread to the winit event loop.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -1240,7 +1241,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     let claimed = !self.cursor_captured
                         && self.last_cursor.is_some()
                         && engine_backend::scene::game_hooks::pointer_claimed(
-                            &self.scene_store.read().world,
+                            &self.scene_store.read_traced().world,
                             x,
                             y,
                         );
@@ -1299,7 +1300,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 }
                 // The frame acquires its surface first (the wait for the
                 // display), then `sample` runs: it advances the shared world's
-                // SceneDB state and flushes its GPU mirror (Helio's scene join
+                // SceneDB state, the render flushes its GPU mirror (Helio's scene join
                 // reads the mirrored rows directly; same seam the editor
                 // viewport renderer uses, binding the meshes that finished
                 // loading so they upload with this frame, SceneDB#84), and
@@ -1322,7 +1323,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         let started = Instant::now();
                         {
                             profiling::profile_scope!("Game::step_scene");
-                            let mut store = scene_store.write();
+                            let mut store = scene_store.write_traced();
                             sampled[0] = started.elapsed();
                             renderer.step_scene(&mut store);
                         }
@@ -1333,7 +1334,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         profiling::profile_scope!("Game::camera_for_frame");
                         let (camera, late) =
                             crate::late_look::read_with_pending_motion(pointer, |motion| {
-                                let store = scene_store.read();
+                                let store = scene_store.read_traced();
                                 let turn =
                                     match (motion.filter(|_| late_look), view_targets.local()) {
                                         (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
@@ -1405,7 +1406,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // A menu suspends it too.
         let suspended = self.control.input_mode() == InputMode::Ui
             || (self.possession.is_possessed()
-                && view_target_drives_camera(&self.scene_store.read(), self.view_targets.local()));
+                && view_target_drives_camera(&self.scene_store.read_traced(), self.view_targets.local()));
         for gw in self.windows.values_mut() {
             gw.freecam.set_suspended(suspended);
             let start = gw.freecam.position();

@@ -5,7 +5,7 @@ use super::pick::{local_bounds, local_hits, nearest_sub_object};
 use super::registrations::view_icon;
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
-use crate::scene::{SceneWorldExt, StableId, Transform, Visibility};
+use crate::scene::{SceneWorldExt, StableId, TransformValue, Visibility};
 use glam::{DVec3, Vec2, Vec3};
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -196,7 +196,7 @@ impl SceneInteraction {
 /// The ray in the object's local space (rotation and scale undone, so the direction's length keeps a hit
 /// parameter a world distance); None for a degenerate scale.
 fn local_ray(
-    transform: Transform,
+    transform: TransformValue,
     view: View,
     origin: Vec3,
     direction: Vec3,
@@ -220,7 +220,7 @@ fn local_ray(
 fn content_hit_distance(
     world: &World,
     entity: Entity,
-    transform: Transform,
+    transform: TransformValue,
     view: View,
     origin: Vec3,
     direction: Vec3,
@@ -249,7 +249,7 @@ fn content_hit_distance(
 /// icons. Ray distance lets meshes occlude the icon.
 fn icon_hit(
     view: View,
-    transform: Transform,
+    transform: TransformValue,
     size: Vec2,
     origin: Vec3,
     direction: Vec3,
@@ -275,7 +275,7 @@ fn icon_hit(
 fn object_bounds(
     world: &World,
     entity: Entity,
-    transform: Transform,
+    transform: TransformValue,
     view: View,
 ) -> Option<(Vec3, Vec3)> {
     let local = local_bounds(world, entity);

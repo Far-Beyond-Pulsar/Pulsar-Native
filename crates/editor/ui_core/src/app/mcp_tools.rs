@@ -240,6 +240,7 @@ mod tests {
 
     #[gpui::test]
     fn opening_an_open_file_activates_its_tab_and_adds_none(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
         // Only the tabs' paths are compared: the files need not exist.
         let project = tempfile::tempdir().unwrap();
         let maps = project.path().join("Content").join("Maps");

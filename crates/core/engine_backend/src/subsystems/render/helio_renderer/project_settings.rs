@@ -7,9 +7,73 @@
 use helio::helio_settings::{self, Group, Resolved};
 
 /// `group`'s values in the project settings (defaults where unset or
-/// invalid).
+/// invalid). Resolved again only after a project setting changed
+/// (`rendering.skip_unchanged_work`): passes and host parts ask every frame.
 pub fn resolved(group: &'static Group) -> Resolved {
-    resolved_from(engine_state::settings::global_config(), group)
+    let config = engine_state::settings::global_config();
+    let mut cache = cache().lock().unwrap_or_else(|p| p.into_inner());
+    cache.follow(config);
+    if !cache.reuse {
+        return resolved_from(config, group);
+    }
+    cache
+        .groups
+        .entry(group.key)
+        .or_insert_with(|| resolved_from(config, group))
+        .clone()
+}
+
+/// Whether per-frame state may be kept while what it is made of has not
+/// changed (`rendering.skip_unchanged_work`). The host parts ask.
+pub fn skip_unchanged_work() -> bool {
+    let mut cache = cache().lock().unwrap_or_else(|p| p.into_inner());
+    cache.follow(engine_state::settings::global_config());
+    cache.reuse
+}
+
+/// The groups [`resolved`] has read from the process's project settings.
+struct ResolvedCache {
+    /// Counts project setting changes (the listener's).
+    changes: Arc<AtomicU64>,
+    /// The count `groups` and `reuse` were read at.
+    seen: Option<u64>,
+    reuse: bool,
+    groups: std::collections::HashMap<&'static str, Resolved>,
+    _listener: engine_state::settings::ListenerId,
+}
+
+impl ResolvedCache {
+    /// Forget what was resolved before the last change.
+    fn follow(&mut self, config: &engine_state::settings::ConfigManager) {
+        let changes = self.changes.load(Ordering::Acquire);
+        if self.seen == Some(changes) {
+            return;
+        }
+        self.seen = Some(changes);
+        self.groups.clear();
+        self.reuse = resolved_from(config, &helio_settings::RENDERER).bool("skip_unchanged_work");
+    }
+}
+
+fn cache() -> &'static std::sync::Mutex<ResolvedCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<ResolvedCache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let changes = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&changes);
+        // Listening before anything is read, so no change is missed.
+        let listener = engine_state::settings::global_config().on_any_change(move |event| {
+            if event.namespace == engine_state::settings::NS_PROJECT {
+                counted.fetch_add(1, Ordering::AcqRel);
+            }
+        });
+        std::sync::Mutex::new(ResolvedCache {
+            changes,
+            seen: None,
+            reuse: true,
+            groups: Default::default(),
+            _listener: listener,
+        })
+    })
 }
 
 fn resolved_from(
@@ -55,7 +119,8 @@ use std::sync::{
 };
 
 /// The project settings the renderer's graph is built from: a change to
-/// any of them rebuilds it (live ones apply per frame).
+/// any of them rebuilds the graph, off the frame, while the old one draws
+/// (live ones apply per frame).
 #[derive(Clone)]
 pub(super) struct ProjectGraphSettings {
     pub renderer: helio::helio_settings::Resolved,
@@ -156,7 +221,7 @@ impl ProjectGraphSettings {
                 .all(|(a, b)| a.same_graph(b))
     }
 
-    /// What differs and rebuilds the renderer, as `group.key` names, for the
+    /// What differs and rebuilds the graph, as `group.key` names, for the
     /// log line that says why a rebuild happened (each is a candidate to
     /// become `Applies::Live` when its pass can read it each frame).
     pub fn rebuild_reasons(&self, other: &Self) -> Vec<String> {

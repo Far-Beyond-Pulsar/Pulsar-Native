@@ -41,11 +41,7 @@ fn the_checked_in_probe_is_what_the_generator_emits() {
         return;
     }
     assert!(
-        SOURCE.replace(
-            "
-", "
-"
-        ) == emitted,
+        SOURCE.replace("\r\n", "\n") == emitted,
         "the generator's output changed: run this test with {UPDATE}=1, then build the tests again"
     );
 }

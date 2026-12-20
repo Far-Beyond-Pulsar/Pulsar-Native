@@ -420,6 +420,8 @@ mod tests {
             }
         }
 
+        // The run stops if the open project changes under it.
+        let _globals = crate::app::engine_globals();
         let provider = Arc::new(ScriptedProvider::default());
         let (tx, rx) = smol::channel::unbounded();
         let (_cancel_tx, cancel_rx) = smol::channel::bounded(1);

@@ -64,6 +64,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::float_range(0.01, 10.0)),
         )
         .setting(
+            "reduce_unfocused",
+            SchemaEntry::new(
+                "Draw a viewport slower while its window is not focused (see Unfocused Viewport FPS). Turn this off to keep every visible window at full rate, for example to watch a second editor beside the one you are using in a shared editing session. A minimized window or a hidden tab always draws nothing",
+                true,
+            )
+            .label("Reduce Frame Rate When Unfocused")
+            .page("Viewport")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
             "unfocused_fps",
             SchemaEntry::new(
                 "Frames a second a visible viewport draws while its window is not focused (0 pauses it until the window is focused again). A minimized window or a hidden tab draws nothing",

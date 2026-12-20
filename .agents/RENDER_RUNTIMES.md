@@ -102,9 +102,22 @@ Helio's `PassContext::frame_budget_ms`), so passes that stream work in keep
 the display's pace. A
 renderer's first build (seconds: pipelines compile) runs as a pooled task,
 **one build at a time** (a split layout's viewports would otherwise contend in
-the driver), so other runtimes keep drawing. A pipeline swap or a
-graph-affecting settings change rebuilds at the runtime's next frame boundary on
-the scheduler.
+the driver), so other runtimes keep drawing. A pipeline swap rebuilds at the
+runtime's next frame boundary. A graph-affecting settings change keeps the
+renderer (its host parts, derivations and loaded content) and rebuilds only the
+graph (`SceneRenderer::apply_graph_settings`, `helio::Renderer::reconfigure`) off
+the frame, while the old graph keeps drawing. It used to drop the renderer, so
+the viewport showed no scene until a new one was built and warmed up.
+
+A renderer another thread holds is **not** an idle runtime: the scheduler looks
+again after `LOCKED_CHECK` (1 ms), except during that runtime's own build, which
+wakes it when done. It used to treat a locked renderer as idle and sleep
+`IDLE_WAIT` (250 ms): in a shared editing session the UI thread locks the
+renderer every window frame (camera, remote selections), so viewports froze for
+about a quarter of a second every few seconds (39 gaps over 100 ms in a 75 s
+idle recording). In a recording the scheduler's sleep is the scope
+`render scheduler: idle wait`, a skipped turn `render scheduler: renderer locked
+elsewhere`.
 
 Unreal draws every viewport from its one render thread; Godot's
 `RenderingServer` draws all viewports in order each frame. Per-viewport loops on

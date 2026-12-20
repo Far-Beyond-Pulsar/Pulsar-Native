@@ -2,9 +2,9 @@
 //! objects a translate gizmo drag moves, carried by world-space offsets, and
 //! ended the same way, so it is one undo step.
 use super::{DragTarget, SceneInteraction, LOCATION_SNAP};
-use crate::scene::hierarchy_transform::{set_world_transform, world_transform_of};
+use crate::scene::hierarchy_transform::{local_for_entity, world_transform_of, write_transforms};
 use crate::scene::pivots::pivot_offset_of;
-use crate::scene::{SceneWorldExt, Transform, Visibility};
+use crate::scene::{SceneWorldExt, Transform, TransformValue, Visibility};
 use glam::DVec3;
 use pulsar_scenedb::{Entity, World};
 use std::sync::atomic::Ordering;
@@ -77,8 +77,7 @@ impl SceneInteraction {
                 initial: world_pose,
                 initial_local: world
                     .get::<Transform>(entity)
-                    .copied()
-                    .unwrap_or(world_pose),
+                    .map_or(world_pose, |t| t.load()),
                 pivot_offset: pivot_offset_of(world, entity),
             })
             .collect();
@@ -94,28 +93,28 @@ impl SceneInteraction {
     /// Carry the move in progress `delta` further (world space). Whether any
     /// object changed place. Each call places the objects from where they
     /// started, so a long move accumulates no rounding.
-    pub fn nudge_by(&mut self, world: &mut World, delta: DVec3) -> bool {
+    pub fn nudge_by(&mut self, world: &World, delta: DVec3) -> bool {
         let Some(nudge) = self.nudge.as_mut() else {
             return false;
         };
         nudge.travel += delta;
         let step = f64::from(f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed)));
         let travel = snapped_travel(nudge.pivot, nudge.travel, step);
-        let mut changed = false;
+        let mut moves = Vec::with_capacity(nudge.targets.len());
         for target in &nudge.targets {
             let mut moved = target.initial;
             moved.position = (DVec3::from_array(target.initial.position) + travel).to_array();
             if world_transform_of(world, target.entity) != Some(moved) {
-                set_world_transform(world, target.entity, moved);
-                changed = true;
+                moves.push((target.entity, local_for_entity(world, target.entity, moved)));
             }
         }
-        changed
+        write_transforms(world, &moves);
+        !moves.is_empty()
     }
 
     /// End the move in progress: each object with the (parent-relative)
     /// transform it started from, as [`Self::finish_drag`] reports one.
-    pub fn finish_nudge(&mut self) -> Option<Vec<(Entity, Transform)>> {
+    pub fn finish_nudge(&mut self) -> Option<Vec<(Entity, TransformValue)>> {
         Some(
             self.nudge
                 .take()?
@@ -127,20 +126,16 @@ impl SceneInteraction {
     }
 
     /// Put every object of the move in progress back and forget it.
-    pub fn cancel_nudge(&mut self, world: &mut World) -> bool {
-        let Some(started) = self.finish_nudge() else {
+    pub fn cancel_nudge(&mut self, world: &World) -> bool {
+        let Some(mut started) = self.finish_nudge() else {
             return false;
         };
-        for (entity, before) in started {
-            if world
+        started.retain(|&(entity, before)| {
+            world
                 .get::<Transform>(entity)
-                .is_some_and(|now| *now != before)
-            {
-                if let Some(mut transform) = world.get_mut::<Transform>(entity) {
-                    *transform = before;
-                }
-            }
-        }
+                .is_some_and(|now| now.load() != before)
+        });
+        write_transforms(world, &started);
         true
     }
 }

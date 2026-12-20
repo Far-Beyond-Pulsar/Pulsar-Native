@@ -6,10 +6,13 @@
 //! world is swapped, undone or reloaded). Id lookup goes through an index that
 //! follows the world's own change journal (`id_index`).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{
-    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, Visibility,
+    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformValue,
+    Visibility,
 };
 use crate::ObjectType;
 
@@ -45,7 +48,7 @@ pub struct SpawnObject {
     pub stable_id: Option<String>,
     pub name: String,
     pub parent: Option<Entity>,
-    pub transform: Transform,
+    pub transform: TransformValue,
     pub visibility: Visibility,
     pub object_type: ObjectType,
 }
@@ -56,7 +59,7 @@ impl SpawnObject {
             stable_id: None,
             name: name.into(),
             parent: None,
-            transform: Transform::default(),
+            transform: TransformValue::default(),
             visibility: Visibility::default(),
             object_type: ObjectType::Empty,
         }
@@ -77,14 +80,47 @@ impl SpawnObject {
         self
     }
 
-    pub fn with_transform(mut self, transform: Transform) -> Self {
-        self.transform = transform;
+    pub fn with_transform(mut self, transform: impl Into<TransformValue>) -> Self {
+        self.transform = transform.into();
         self
     }
 
     pub fn with_visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
+    }
+}
+
+/// A world's id prefix and the owner that set it ([`World::extension`]).
+#[derive(Default)]
+struct IdNamespace(std::sync::RwLock<(u64, String)>);
+
+static NEXT_NAMESPACE_OWNER: AtomicU64 = AtomicU64::new(1);
+
+/// A new owner for [`set_id_namespace`]; a later one outranks an earlier one.
+pub fn new_id_namespace_owner() -> u64 {
+    NEXT_NAMESPACE_OWNER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Prefix every object id `world` generates from now on with `prefix`. A
+/// shared editing session sets it to the participant's own, so two editors
+/// never mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
+/// It belongs to the world, so sessions on other worlds do not change it, and
+/// a session that is still closing does not override a newer `owner`.
+pub fn set_id_namespace(world: &World, owner: u64, prefix: &str) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if owner >= ns.0 {
+            *ns = (owner, prefix.to_string());
+        }
+    }
+}
+
+/// Drop the prefix `owner` set; a newer owner's stays.
+pub fn clear_id_namespace(world: &World, owner: u64) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if ns.0 == owner {
+            ns.1.clear();
+        }
     }
 }
 
@@ -98,7 +134,9 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             Ok(id)
         }
         None => Ok(loop {
-            let candidate = format!("object_{}", next_ordinal());
+            let namespace = world.extension::<IdNamespace>();
+            let prefix = namespace.0.read().map(|ns| ns.1.clone()).unwrap_or_default();
+            let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;
             }
@@ -250,7 +288,7 @@ impl SceneWorldExt for World {
         let entity = self.spawn_bundle((
             StableId(stable_id),
             Name(spec.name),
-            spec.transform,
+            Transform::new(spec.transform),
             spec.visibility,
             spec.object_type,
             SiblingIndex(next_ordinal()),
@@ -269,7 +307,7 @@ impl SceneWorldExt for World {
             (
                 StableId(stable_id),
                 Name(spec.name),
-                spec.transform,
+                Transform::new(spec.transform),
                 spec.visibility,
                 spec.object_type,
                 SiblingIndex(next_ordinal()),

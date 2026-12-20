@@ -6,9 +6,11 @@ use super::math::{
 use super::{
     DragState, Handle, SceneInteraction, HANDLE_PIXELS, LOCATION_SNAP, ROTATION_SNAP, SCALE_SNAP,
 };
-use crate::scene::hierarchy_transform::{set_world_transform, world_transform_of};
+use crate::scene::hierarchy_transform::{
+    local_for_entity, set_world_transform, world_transform_of, write_transforms,
+};
 use crate::scene::pivots::{pivot_point, position_for_pivot};
-use crate::scene::{GizmoType, SceneWorldExt, Transform, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, TransformValue, Visibility};
 use glam::{DVec3, EulerRot, Mat3, Quat, Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
 use std::sync::atomic::Ordering;
@@ -107,7 +109,11 @@ fn rotated(drag: &mut DragState, ray: &DragRay) -> Option<[f32; 3]> {
 }
 
 /// The dragged pose before snapping, or `None` to leave the drag unchanged.
-fn solve_drag(drag: &mut DragState, current: Transform, ray: &DragRay) -> Option<Transform> {
+fn solve_drag(
+    drag: &mut DragState,
+    current: TransformValue,
+    ray: &DragRay,
+) -> Option<TransformValue> {
     let delta = ray.cursor - drag.start;
     let axis_travel = axis_travel(drag, ray)?;
     let mut next = current;
@@ -120,7 +126,7 @@ fn solve_drag(drag: &mut DragState, current: Transform, ray: &DragRay) -> Option
     Some(next)
 }
 
-fn snap(mode: GizmoType, next: &mut Transform) {
+fn snap(mode: GizmoType, next: &mut TransformValue) {
     match mode {
         GizmoType::Translate => {
             // Snapped in world space, in f64.
@@ -141,7 +147,8 @@ fn snap(mode: GizmoType, next: &mut Transform) {
 
 impl SceneInteraction {
     /// Follow the ray from `o` (world) along `d` with the handle held.
-    pub fn update_drag(&mut self, world: &mut World, o: DVec3, d: Vec3) {
+    /// Shared writes only: a scene read lock is enough.
+    pub fn update_drag(&mut self, world: &World, o: DVec3, d: Vec3) {
         let Some(mut drag) = self.drag else {
             return;
         };
@@ -207,7 +214,7 @@ impl SceneInteraction {
     /// The pose the handles move: one object's live transform, or the
     /// group's pivot as the drag began (each frame is applied from the
     /// starting poses, so a group never accumulates rounding).
-    fn drag_current_pose(&self, world: &World, drag: &DragState) -> Option<Transform> {
+    fn drag_current_pose(&self, world: &World, drag: &DragState) -> Option<TransformValue> {
         if drag.group {
             Some(drag.initial)
         } else {
@@ -216,11 +223,15 @@ impl SceneInteraction {
     }
 
     /// The pivot's change, carried to every object about the pivot.
-    fn apply_group_drag(&self, world: &mut World, drag: &DragState, next: Transform) {
+    fn apply_group_drag(&self, world: &World, drag: &DragState, next: TransformValue) {
         let pivot_start = DVec3::from_array(drag.initial.position);
         let travel = DVec3::from_array(next.position) - pivot_start;
         let turn = rotation_quat(next);
         let stretch = Vec3::from_array(next.scale);
+        // Written as one commit, so a frame uploads the whole group or none
+        // of it. No target is inside another, so each local pose is
+        // independent of the others' writes.
+        let mut moves = Vec::with_capacity(self.drag_targets.len());
         for target in &self.drag_targets {
             let start = target.initial;
             // Each object's own pivot is the point the group turns or
@@ -247,8 +258,9 @@ impl SceneInteraction {
                 GizmoType::None => {}
             }
             if world_transform_of(world, target.entity) != Some(moved) {
-                set_world_transform(world, target.entity, moved);
+                moves.push((target.entity, local_for_entity(world, target.entity, moved)));
             }
         }
+        write_transforms(world, &moves);
     }
 }

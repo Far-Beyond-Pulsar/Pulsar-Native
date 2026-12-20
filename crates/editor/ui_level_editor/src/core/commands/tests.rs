@@ -919,7 +919,30 @@ mod undo_redo_tests {
             )
             .changed
         );
-        assert_eq!(count(&state), 3, "the display and the level's two objects");
+        // The command never reads the file (the UI thread): a worker does, and
+        // the frame's sync applies it.
+        let settle = |state: &mut LevelEditorState, expected: usize, what: &str| {
+            use engine_backend::scene::sublevel_display as display;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                {
+                    let mut world = state.scene.world_mut();
+                    if display::needs_level_instance_sync(&world) {
+                        display::sync_level_instances_deferred(&mut world);
+                    }
+                }
+                if count(state) == expected {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{what}: {} objects, not {expected}",
+                    count(state)
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        settle(&mut state, 3, "the display and the level's two objects");
 
         // The shown objects are generated content: saved levels never hold them.
         let (saved, _) = crate::scene_edit::level_io::level_contents(
@@ -930,14 +953,14 @@ mod undo_redo_tests {
 
         // A copy of the display shows its own copy of the level.
         let copy = crate::commands::duplicate_and_select(&mut state, &display).expect("copy");
-        assert_eq!(count(&state), 6, "two displays and two copies of the level");
+        settle(&mut state, 6, "two displays and two copies of the level");
         assert_ne!(copy, display);
 
         // Undo takes the copy's content away with the copy; redo brings both back.
         assert!(state.scene.undo());
-        assert_eq!(count(&state), 3);
+        settle(&mut state, 3, "undo");
         assert!(state.scene.redo());
-        assert_eq!(count(&state), 6);
+        settle(&mut state, 6, "redo");
 
         // Removing the display removes what it shows.
         assert!(
@@ -949,7 +972,7 @@ mod undo_redo_tests {
             )
             .changed
         );
-        assert_eq!(count(&state), 3, "the copy and its level remain");
+        settle(&mut state, 3, "the copy and its level remain");
     }
 
     /// Duplicating a folder copies its contents, as one undo step.
@@ -1014,17 +1037,19 @@ mod undo_redo_tests {
         .affected_ids[0]
             .clone();
         let entity = state.scene.world().entity_for(&id).expect("the cube");
-        let before = *state
+        let before = state
             .scene
             .world()
             .get::<engine_backend::scene::Transform>(entity)
-            .unwrap();
+            .unwrap()
+            .load();
         // What the renderer does while dragging.
         state
             .scene
             .world_mut()
             .get_mut::<engine_backend::scene::Transform>(entity)
             .unwrap()
+            .get_mut()
             .position = [4.0, 0.0, 0.0];
         let position = |state: &LevelEditorState| {
             state
@@ -1032,6 +1057,7 @@ mod undo_redo_tests {
                 .world()
                 .get::<engine_backend::scene::Transform>(entity)
                 .unwrap()
+                .load()
                 .position
         };
 
@@ -1045,11 +1071,12 @@ mod undo_redo_tests {
             lock(state.scene.history()).undo_label().as_deref(),
             Some("Move")
         );
-        let now = *state
+        let now = state
             .scene
             .world()
             .get::<engine_backend::scene::Transform>(entity)
-            .unwrap();
+            .unwrap()
+            .load();
         assert!(
             !state.scene.record_gizmo_drag(&[(entity, now)]),
             "a drag that ended where it started is not recorded"

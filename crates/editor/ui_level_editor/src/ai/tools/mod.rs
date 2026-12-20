@@ -34,6 +34,7 @@ use engine_backend::scene::{ObjectType, SceneWorldExt};
 use pulsar_scenedb::World;
 
 mod classes;
+mod collab;
 mod components;
 mod inspect;
 mod objects;

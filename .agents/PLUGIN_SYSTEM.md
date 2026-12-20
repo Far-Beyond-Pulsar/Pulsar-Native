@@ -762,7 +762,9 @@ dispatch, clear and release tables and the handle ledger (`.agents/native/scene_
 
 The UI framework is unchanged. Tests:
 `crates/core/plugin_manager/tests/world_component_plugins.rs` (fixture
-plugins, one built separately) and `plugin_loading.rs`.
+plugins: built with the host, built in another cargo invocation, and built
+with other engine features, which the operating system refuses to load) and
+`plugin_loading.rs`.
 
 ### Plugin loading
 

@@ -145,17 +145,18 @@ pub(crate) fn open_startup_project(
     uri_path: Option<std::path::PathBuf>,
     project_path: Option<std::path::PathBuf>,
     hardware_profile: &ui_loading_screen::HardwareProfile,
+    skip_notice: bool,
     cx: &mut gpui::App,
 ) {
     if let Some(path) = uri_path {
         tracing::info!("Opening project splash from URI: {}", path.display());
-        open_via_loading_screen(path, hardware_profile, cx);
+        open_via_loading_screen(path, hardware_profile, skip_notice, cx);
         return;
     }
     match project_path {
         Some(path) if engine_fs::virtual_fs::is_dir(&path) => {
             tracing::info!("Opening project from --project-path: {}", path.display());
-            open_via_loading_screen(path, hardware_profile, cx);
+            open_via_loading_screen(path, hardware_profile, skip_notice, cx);
         }
         Some(path) => {
             if engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
@@ -179,6 +180,7 @@ pub(crate) fn open_startup_project(
 fn open_via_loading_screen(
     path: std::path::PathBuf,
     hardware_profile: &ui_loading_screen::HardwareProfile,
+    skip_notice: bool,
     cx: &mut gpui::App,
 ) {
     use ui_common::PulsarWindowExt as _;
@@ -191,6 +193,7 @@ fn open_via_loading_screen(
         on_complete,
         hardware_profile.clone(),
         env!("CARGO_PKG_VERSION"),
+        skip_notice,
         cx,
     );
 }

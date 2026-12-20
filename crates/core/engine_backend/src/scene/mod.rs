@@ -12,7 +12,10 @@
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
 pub mod level_view;
+/// Taking the shared scene's lock where the profiler can see it.
+pub mod lock;
 pub mod runtime_level;
+use lock::SceneLockExt as _;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
 pub mod classes;
@@ -89,8 +92,8 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
-    SpawnObject, StableId, Transform, Visibility,
+    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
+    SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -146,7 +149,7 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     let resized;
     {
-        let scene = shared.read();
+        let scene = shared.read_traced();
         // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
         // creates no asset work by itself: queue the textures already bound at the
         // old bias for a staged upload at the new one, which makes work for the
@@ -163,7 +166,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     }
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
-    let mut scene = shared.write();
+    let mut scene = shared.write_traced();
     if resized {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
@@ -200,8 +203,8 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
 /// Tell the scene where the viewer is, so loads start nearest first
 /// (`new_scene` installs the ranking). Free when no asset work is pending.
 pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
-    if scene.read().world.asset_work_pending() {
-        scene.write().world.set_asset_focus(eye);
+    if scene.read_traced().world.asset_work_pending() {
+        scene.write_traced().world.set_asset_focus(eye);
     }
 }
 
@@ -209,8 +212,8 @@ pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
 /// texture uploads start with what is in view, nearest first ([`asset_priority`]).
 /// Free when no asset work is pending.
 pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
-    if scene.read().world.asset_work_pending() {
-        scene.write().world.set_asset_viewer(view);
+    if scene.read_traced().world.asset_work_pending() {
+        scene.write_traced().world.set_asset_viewer(view);
     }
 }
 
@@ -237,7 +240,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// by them. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world.get::<pulsar_scene_model::Transform>(entity)?.position;
+    let position = world.get::<pulsar_scene_model::Transform>(entity)?.load().position;
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
@@ -311,7 +314,7 @@ pub fn subscribe_asset_reloads(scene: &SharedScene) -> pulsar_events::AssetSubsc
         let Some(scene) = scene.upgrade() else {
             return;
         };
-        let queued = reload_updated_asset(&mut scene.write().world, event);
+        let queued = reload_updated_asset(&mut scene.write_traced().world, event);
         if queued > 0 {
             tracing::info!(kind = ?event.kind, path = ?event.path, "Reloading an updated asset");
         }
@@ -430,10 +433,12 @@ mod asset_pump_tests {
         let world = &mut scene.world;
         let near = world.spawn();
         let far = world.spawn();
-        let at = |x: f64| pulsar_scene_model::Transform {
-            position: [x, 0.0, 0.0],
-            rotation: [0.0; 3],
-            scale: [1.0; 3],
+        let at = |x: f64| {
+            pulsar_scene_model::Transform::new(pulsar_scene_model::TransformValue {
+                position: [x, 0.0, 0.0],
+                rotation: [0.0; 3],
+                scale: [1.0; 3],
+            })
         };
         world.insert(near, at(3.0));
         world.insert(far, at(300.0));
@@ -450,10 +455,12 @@ mod asset_pump_tests {
     fn what_is_in_view_ranks_before_what_is_behind_the_viewer() {
         let mut scene = new_scene();
         let world = &mut scene.world;
-        let at = |x: f64, z: f64| pulsar_scene_model::Transform {
-            position: [x, 0.0, z],
-            rotation: [0.0; 3],
-            scale: [1.0; 3],
+        let at = |x: f64, z: f64| {
+            pulsar_scene_model::Transform::new(pulsar_scene_model::TransformValue {
+                position: [x, 0.0, z],
+                rotation: [0.0; 3],
+                scale: [1.0; 3],
+            })
         };
         let ahead_far = world.spawn();
         let behind_near = world.spawn();

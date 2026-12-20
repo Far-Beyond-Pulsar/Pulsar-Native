@@ -45,12 +45,14 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("light_point", &["LightComponent"]),
         ("light_spot", &["LightComponent"]),
         ("light_directional", &["LightComponent"]),
+        ("light_rect", &["LightComponent"]),
         ("mesh_cube", &["StaticMeshComponent"]),
         ("mesh_sphere", &["StaticMeshComponent"]),
         ("mesh_cylinder", &["StaticMeshComponent"]),
         ("mesh_plane", &["StaticMeshComponent"]),
         ("sky", &["AtmosphereComponent"]),
         ("wind", &["WindComponent"]),
+        ("sprite2d", &["Sprite2DComponent"]),
     ];
     let menu: Vec<&str> = expected.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
@@ -136,8 +138,10 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "LightComponent",
             "GlobalFogComponent",
             "LocalFogVolumeComponent",
+            "RayFogComponent",
             "PostProcessVolumeComponent",
             "ReflectionCaptureComponent",
+            "RayFogVolumeComponent",
             "WaterVolumeComponent",
         ]
     );

@@ -11,6 +11,7 @@ use ui::{
 };
 use ui::{menu::context_menu::ContextMenuExt, StyledExt};
 
+use crate::components::sync_badge::sync_badge;
 use crate::utils::{
     helpers::{
         format_file_size, format_modified, get_icon_color_for_file_type, get_icon_for_file_type,
@@ -239,6 +240,10 @@ pub(super) fn render_list_item(
     let read_only = item.read_only_mount.clone();
     let import = d.import_state(&item.path).cloned();
     let out_of_date = import.as_ref().is_some_and(|state| state.is_out_of_date());
+    let sync = d
+        .sync_badges
+        .badge(&item.path, fld || cls)
+        .map(|badge| sync_badge(&badge, &item.path, fld || cls, cx));
     let paths = if sel {
         d.selected_items.iter().cloned().collect()
     } else {
@@ -462,6 +467,7 @@ pub(super) fn render_list_item(
             .child(Icon::new(icon).size(px(icon_px)).text_color(ic)),
     )
     .child(name_block)
+    .children(sync)
     .when(out_of_date, |e| e.child(out_of_date_badge(&item.name, cx)))
     .when(columns && wide && mode != ViewMode::Compact, |e| {
         e.child(column(TYPE_COL, type_text.clone()))

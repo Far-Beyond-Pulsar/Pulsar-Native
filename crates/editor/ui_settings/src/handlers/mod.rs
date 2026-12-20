@@ -6,9 +6,9 @@ use gpui::{px, Context, ListOffset, Window};
 use ui::{notification::Notification, ContextModal as _};
 
 use crate::components::SettingsScreen;
-use crate::utils::game;
 use crate::utils::model::{self, SettingId, Target, WindowKind, PLUGINS_FOLDER};
 use crate::utils::store;
+use crate::utils::{game, multiuser};
 
 /// Rebuild every page from the settings database (the plugin set changed, or
 /// the window opened), keeping the selection when its page still exists.
@@ -161,15 +161,23 @@ pub fn applied(id: &SettingId, cx: &mut gpui::App) {
     if id.namespace == appearance::NS && id.owner == appearance::OWNER {
         cx.defer(ui_common::appearance::apply);
     }
-    if id.namespace == NS && id.owner == code_editor::OWNER
-        && matches!(id.key.as_str(), code_editor::FONT_FAMILY | code_editor::FONT_SIZE | code_editor::EXTRA_LINE_SPACING)
+    if id.namespace == NS
+        && id.owner == code_editor::OWNER
+        && matches!(
+            id.key.as_str(),
+            code_editor::FONT_FAMILY | code_editor::FONT_SIZE | code_editor::EXTRA_LINE_SPACING
+        )
     {
         cx.defer(ui_common::appearance::apply_code_font);
     }
-    if id.namespace == NS && matches!(
-        id.key.as_str(), editor_background::BACKGROUND_IMAGE
-            | editor_background::BACKGROUND_BLUR | editor_background::BACKGROUND_TRANSPARENCY
-    ) {
+    if id.namespace == NS
+        && matches!(
+            id.key.as_str(),
+            editor_background::BACKGROUND_IMAGE
+                | editor_background::BACKGROUND_BLUR
+                | editor_background::BACKGROUND_TRANSPARENCY
+        )
+    {
         if let Some(target) = Target::from_owner(&id.owner) {
             cx.defer(move |cx| code_background::apply(target, cx));
         }
@@ -190,6 +198,13 @@ pub fn reset_setting(
     requires_restart: bool,
     cx: &mut gpui::App,
 ) {
+    if id.namespace == multiuser::NAMESPACE {
+        if let Some(settings) = screen.multiuser.as_mut() {
+            settings.reset();
+            mark_changed(screen, requires_restart);
+        }
+        return;
+    }
     if id.namespace == game::NAMESPACE {
         if let Some(settings) = screen.game.as_mut() {
             settings.reset(&id.key);
@@ -210,6 +225,13 @@ pub fn reset_setting(
 
 /// Whether the setting differs from its default.
 pub fn is_changed(screen: &SettingsScreen, id: &SettingId) -> bool {
+    if id.namespace == multiuser::NAMESPACE {
+        return id.key == multiuser::SYNC_MODE
+            && screen
+                .multiuser
+                .as_ref()
+                .is_some_and(|settings| settings.is_changed());
+    }
     if id.namespace == game::NAMESPACE {
         return screen
             .game
@@ -247,6 +269,12 @@ pub fn save_pending_changes(
                 if let Err(error) = engine_state::plugin_settings::save() {
                     tracing::error!("Error saving plugin settings: {error:?}");
                     errors.push(format!("Plugin settings: {error:#}"));
+                }
+                if let Some(copy) = screen.multiuser.as_mut() {
+                    if let Err(error) = copy.save() {
+                        tracing::error!("Error saving the sync mode: {error}");
+                        errors.push(format!("Multi user settings: {error}"));
+                    }
                 }
                 if let Some(game) = screen.game.as_mut() {
                     if let Err(error) = game.save() {

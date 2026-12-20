@@ -7,6 +7,7 @@ mod background;
 mod content;
 mod fields;
 mod game;
+mod multiuser;
 mod save_bar;
 mod sidebar;
 mod temp_files;
@@ -78,6 +79,8 @@ pub struct SettingsScreen {
     /// The Game page's keys of the project file (the project window with a
     /// project open).
     pub(crate) game: Option<crate::utils::game::GameSettings>,
+    /// The Multi user page's per-copy choices.
+    pub(crate) multiuser: Option<crate::utils::multiuser::MultiUserSettings>,
     /// The Game page's asset pickers, by key.
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
 
@@ -132,12 +135,17 @@ impl SettingsScreen {
             .as_deref()
             .filter(|_| kind == WindowKind::Project)
             .map(crate::utils::game::GameSettings::load);
+        let multiuser = project_path
+            .as_deref()
+            .filter(|_| kind == WindowKind::Project)
+            .map(crate::utils::multiuser::MultiUserSettings::load);
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
             kind,
             project_path,
             game,
+            multiuser,
             game_pickers: HashMap::new(),
             focus_handle: cx.focus_handle(),
             search,
@@ -181,7 +189,10 @@ impl SettingsScreen {
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
     pub fn show_page(&mut self, title: &str, cx: &mut Context<Self>) {
-        if !self.pages.iter().any(|page| page.title.eq_ignore_ascii_case(title))
+        if !self
+            .pages
+            .iter()
+            .any(|page| page.title.eq_ignore_ascii_case(title))
             && !self.query.is_empty()
         {
             self.clear_search_on_render = true;
@@ -210,7 +221,8 @@ impl Focusable for SettingsScreen {
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.clear_search_on_render) {
-            self.search.update(cx, |input,cx| input.set_value_silent("",window,cx));
+            self.search
+                .update(cx, |input, cx| input.set_value_silent("", window, cx));
         }
         // A plugin enabled or disabled since: its pages come and go.
         if pulsar_plugins::generation() != self.plugin_generation {
@@ -271,6 +283,14 @@ pub(crate) fn empty_note(text: &'static str, cx: &Context<SettingsScreen>) -> im
 impl SettingsScreen {
     /// The pages the window shows, rebuilt from the settings database.
     pub(crate) fn build_pages(&self) -> Vec<Page> {
-        model::build_pages(self.kind)
+        let mut pages = model::build_pages(self.kind);
+        if let Some(copy) = self.multiuser.as_ref() {
+            // After the Game page.
+            pages.insert(
+                1.min(pages.len()),
+                model::multiuser_page(copy.is_participant()),
+            );
+        }
+        pages
     }
 }

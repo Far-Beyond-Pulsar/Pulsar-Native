@@ -27,55 +27,193 @@ use ui::{h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable as _};
 /// The live editor for a single value chip. Keep the rest of the graph in
 /// Graphy's renderer and anchor the GPUI control to the chip's window position.
 pub fn pin_editor_overlay(
-    position: Point<Pixels>,
+    chip: Bounds<Pixels>,
+    canvas_bounds: Bounds<Pixels>,
     editor: AnyElement,
     close: impl Fn(&mut Window, &mut App) + 'static,
+    window: &Window,
     cx: &App,
 ) -> AnyElement {
+    let control_scale = chip.size.height / ui::Size::XSmall.control_height();
     let close = std::rc::Rc::new(close);
     let close_on_escape = close.clone();
-    deferred(
-        anchored()
-            .position(position)
-            .anchor(Corner::TopLeft)
-            .snap_to_window_with_margin(px(8.))
-            .child(
-                h_flex()
-                    .occlude()
-                    .w(px(312.))
-                    .p_2()
-                    .gap_1()
-                    .bg(cx.theme().popover)
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .rounded(cx.theme().radius)
-                    .shadow_md()
-                    .on_key_down(move |event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            cx.stop_propagation();
-                            close_on_escape(window, cx);
-                        }
-                    })
-                    .child(div().flex_1().min_w_0().child(editor))
-                    .child(
-                        Button::new("close-pin-editor")
-                            .icon(IconName::Close)
-                            .ghost()
-                            .xsmall()
-                            .tooltip("Close pin editor")
-                            .on_click(move |_, window, cx| close(window, cx)),
-                    ),
-            ),
-    )
+    deferred(PinEditorOverlay {
+        chip,
+        canvas_mask: ContentMask {
+            bounds: canvas_bounds,
+        },
+        rem_size: window.rem_size() * control_scale,
+        close,
+        child: h_flex()
+            .absolute()
+            .w(chip.size.width)
+            .min_h(chip.size.height)
+            .min_w_0()
+            .bg(cx.theme().background)
+            .rounded_sm()
+            .on_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    close_on_escape(window, cx);
+                }
+            })
+            .child(editor)
+            .into_any_element(),
+    })
     .with_priority(2)
     .into_any_element()
 }
 
-pub fn pin_value_label(value: Option<&serde_json::Value>) -> String {
+struct PinEditorOverlay {
+    chip: Bounds<Pixels>,
+    canvas_mask: ContentMask<Pixels>,
+    rem_size: Pixels,
+    child: AnyElement,
+    close: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+impl IntoElement for PinEditorOverlay {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for PinEditorOverlay {
+    type RequestLayoutState = ();
+    type PrepaintState = Hitbox;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (
+            window.with_rem_size(Some(self.rem_size), |window| {
+                self.child.request_layout(window, cx)
+            }),
+            (),
+        )
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hitbox {
+        let mut origin = self.chip.origin;
+        origin.y += (self.chip.size.height - bounds.size.height) * 0.5;
+        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+            let hitbox =
+                window.insert_hitbox(Bounds::new(origin, bounds.size), HitboxBehavior::BlockMouse);
+            window.with_element_offset(origin - bounds.origin, |window| {
+                window.with_rem_size(Some(self.rem_size), |window| {
+                    self.child.prepaint(window, cx)
+                });
+            });
+            hitbox
+        })
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Hitbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let close = self.close.clone();
+        window.on_mouse_down_outside_subtree(hitbox, move |_, window, cx| close(window, cx));
+        window.with_content_mask(Some(self.canvas_mask.clone()), |window| {
+            window.with_rem_size(Some(self.rem_size), |window| self.child.paint(window, cx));
+        });
+    }
+}
+
+/// Older graphs can carry an integer pin's value as an integral float or numeric text.
+pub fn normalize_pin_value<'a>(
+    value: &'a serde_json::Value,
+    ty: &pulsar_reflection::RuntimeTypeInfo,
+) -> std::borrow::Cow<'a, serde_json::Value> {
+    use serde_json::Value;
+    use std::{any::TypeId, borrow::Cow};
+
+    let id = ty.type_id;
+    if let Value::String(text) = value {
+        let text = text.trim();
+        let integer = if id == TypeId::of::<i64>() {
+            text.parse::<i64>().ok().map(Value::from)
+        } else if id == TypeId::of::<u64>() {
+            text.parse::<u64>().ok().map(Value::from)
+        } else if id == TypeId::of::<i32>() {
+            text.parse::<i32>().ok().map(Value::from)
+        } else if id == TypeId::of::<u32>() {
+            text.parse::<u32>().ok().map(Value::from)
+        } else {
+            return Cow::Borrowed(value);
+        };
+        if let Some(integer) = integer {
+            return Cow::Owned(integer);
+        }
+        if let Ok(number) = serde_json::from_str::<serde_json::Number>(text) {
+            let raw = Value::Number(number);
+            if let Cow::Owned(integer) = normalize_pin_value(&raw, ty) {
+                return Cow::Owned(integer);
+            }
+        }
+        return Cow::Borrowed(value);
+    }
+    let Value::Number(number) = value else {
+        return Cow::Borrowed(value);
+    };
+    let Some(float) = number
+        .as_f64()
+        .filter(|float| number.is_f64() && float.fract() == 0.)
+    else {
+        return Cow::Borrowed(value);
+    };
+    let normalized =
+        if id == TypeId::of::<i64>() && (-2_f64.powi(63)..2_f64.powi(63)).contains(&float) {
+            Value::from(float as i64)
+        } else if id == TypeId::of::<u64>() && (0. ..2_f64.powi(64)).contains(&float) {
+            Value::from(float as u64)
+        } else if id == TypeId::of::<i32>()
+            && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&float)
+        {
+            Value::from(float as i32)
+        } else if id == TypeId::of::<u32>() && (0. ..=f64::from(u32::MAX)).contains(&float) {
+            Value::from(float as u32)
+        } else {
+            return Cow::Borrowed(value);
+        };
+    Cow::Owned(normalized)
+}
+
+pub fn pin_value_label(
+    value: Option<&serde_json::Value>,
+    ty: &pulsar_reflection::RuntimeTypeInfo,
+) -> String {
     let Some(value) = value.filter(|value| !value.is_null()) else {
         return "Default…".into();
     };
-    let value: std::borrow::Cow<'_, str> = match value {
+    let normalized = normalize_pin_value(value, ty);
+    let value: std::borrow::Cow<'_, str> = match normalized.as_ref() {
         serde_json::Value::String(text) => text.as_str().into(),
         serde_json::Value::Array(_) => "Array…".into(),
         serde_json::Value::Object(_) => "Value…".into(),

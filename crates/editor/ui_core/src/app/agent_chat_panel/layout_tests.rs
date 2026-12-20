@@ -10,6 +10,7 @@ use ui::dock::{DockArea, TabPanel};
 fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext) {
     const LONG_SUGGESTION: &str =
         "Summarize my Cargo.toml dependencies and explain what each dependency contributes to startup, then highlight which ones are optional.";
+    let _globals = crate::app::engine_globals();
     engine_state::EngineContext::new().set_global();
     cx.update(ui::init);
     for width in [380., 1100.] {
@@ -120,6 +121,7 @@ fn native_chat_layout_keeps_the_stack_above_the_composer(cx: &mut TestAppContext
 /// being updated". The open must be deferred until after the update ends.
 #[gpui::test]
 fn ai_settings_opens_while_the_panel_is_being_updated(cx: &mut TestAppContext) {
+    let _globals = crate::app::engine_globals();
     engine_state::EngineContext::new().set_global();
     cx.update(|cx| {
         // As the engine binary does at startup, before any init.

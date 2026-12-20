@@ -25,6 +25,7 @@ pub(super) struct Drawers {
     pub nav_sidebar: Entity<super::nav_sidebar::NavSidebar>,
     pub nav_overlay: Entity<super::nav_sidebar::NavSidebarOverlay>,
     pub status_bar: Entity<super::status_bar::StatusBar>,
+    pub read_only_banner: Entity<ui_session_sync::ReadOnlyBanner>,
     pub problems_drawer: Entity<ProblemsDrawer>,
     pub type_debugger_drawer: Entity<TypeDebuggerDrawer>,
 }
@@ -204,6 +205,10 @@ pub(super) fn build_drawers(
         let app = cx.weak_entity();
         cx.new(|_| super::status_bar::StatusBar::new(app))
     };
+    let read_only_banner = cx.new(|cx| {
+        let project = || engine_state::get_project_path().map(std::path::PathBuf::from);
+        ui_session_sync::ReadOnlyBanner::new(project, window, cx)
+    });
     let problems_drawer = cx.new(|cx| ProblemsDrawer::new(window, cx));
     let type_debugger_drawer = cx.new(|cx| TypeDebuggerDrawer::new(window, cx));
     tracing::info!("[PulsarApp] drawers: {}ms", t.elapsed().as_millis());
@@ -212,6 +217,7 @@ pub(super) fn build_drawers(
         nav_sidebar,
         nav_overlay,
         status_bar,
+        read_only_banner,
         problems_drawer,
         type_debugger_drawer,
     }

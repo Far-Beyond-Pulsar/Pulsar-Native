@@ -60,6 +60,18 @@ impl RendezvousSession {
     pub(super) fn list_peers(&self) -> Vec<PeerSession> {
         self.peers.iter().map(|p| p.value().clone()).collect()
     }
+    /// The peers with the host first. The map's own order is arbitrary, and
+    /// clients take the first participant to be the host, so a list built from
+    /// it made every peer think it was the host some of the time.
+    pub(super) fn list_peers_host_first(&self) -> Vec<PeerSession> {
+        let mut peers = self.list_peers();
+        peers.sort_by(|a, b| {
+            (a.peer_id != self.host_id)
+                .cmp(&(b.peer_id != self.host_id))
+                .then_with(|| a.peer_id.cmp(&b.peer_id))
+        });
+        peers
+    }
     pub(super) fn peer_count(&self) -> usize {
         self.peers.len()
     }

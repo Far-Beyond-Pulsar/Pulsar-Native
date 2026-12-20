@@ -132,6 +132,8 @@ pub(crate) fn pinned_open() -> bool {
 pub struct NavSidebar {
     app: WeakEntity<PulsarApp>,
     drawer: Entity<FileManagerDrawer>,
+    /// The shared-session badges of the content rows drawn.
+    sync_badges: Option<ui_file_manager::SyncBadges>,
     project_path: Option<PathBuf>,
     pub(crate) model: SidebarModel,
     pub(crate) hover: HoverState,
@@ -226,6 +228,7 @@ impl NavSidebar {
             project_path,
             model: SidebarModel::default(),
             hover: HoverState::default(),
+            sync_badges: None,
             close_task: None,
             renaming: None,
             _rename_events: None,
@@ -363,6 +366,7 @@ impl NavSidebar {
     /// Redraw when the project's folders or files change on disk, so the
     /// content tree stays current without anything else notifying the sidebar.
     pub(crate) fn observe_drawer(&mut self, cx: &mut Context<Self>) {
+        self.sync_badges = Some(ui_file_manager::SyncBadges::new(cx));
         let drawer = self.drawer.clone();
         cx.observe(&drawer, |sidebar, drawer, cx| {
             let revision = drawer.read(cx).content_revision();

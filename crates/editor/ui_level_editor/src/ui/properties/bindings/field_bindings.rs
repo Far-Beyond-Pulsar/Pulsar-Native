@@ -3,6 +3,7 @@
 //! This module provides a trait-based system for declaratively mapping UI input fields
 //! to scene data fields with automatic bidirectional synchronization and undo/redo support.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use crate::scene_edit::{ObjectId, SceneObjectData};
 use engine_backend::scene::SharedScene;
 use std::sync::Arc;
@@ -73,7 +74,7 @@ impl FieldBinding for NumberFieldBinding {
         }
 
         let getter = self.getter.as_ref()?;
-        let world = db.read();
+        let world = db.read_traced();
         crate::scene_edit::objects::get_object(&world.world, object_id).map(|obj| getter(&obj))
     }
 
@@ -82,7 +83,7 @@ impl FieldBinding for NumberFieldBinding {
             return setter_db(object_id, value, db);
         }
 
-        let mut world = db.write();
+        let mut world = db.write_traced();
         if let Some(mut obj) = crate::scene_edit::objects::get_object(&world.world, object_id) {
             if let Some(setter) = &self.setter {
                 setter(&mut obj, value);
@@ -139,7 +140,7 @@ impl FieldBinding for StringFieldBinding {
             return getter_db(object_id, db);
         }
         let getter = self.getter.as_ref()?;
-        let world = db.read();
+        let world = db.read_traced();
         crate::scene_edit::objects::get_object(&world.world, object_id).map(|obj| getter(&obj))
     }
 
@@ -147,7 +148,7 @@ impl FieldBinding for StringFieldBinding {
         if let Some(setter_db) = &self.setter_db {
             return setter_db(object_id, value, db);
         }
-        let mut world = db.write();
+        let mut world = db.write_traced();
         if let Some(mut obj) = crate::scene_edit::objects::get_object(&world.world, object_id) {
             if let Some(setter) = &self.setter {
                 setter(&mut obj, value);
@@ -202,7 +203,7 @@ impl FieldBinding for BoolFieldBinding {
             return getter_db(object_id, db);
         }
         let getter = self.getter.as_ref()?;
-        let world = db.read();
+        let world = db.read_traced();
         crate::scene_edit::objects::get_object(&world.world, object_id).map(|obj| getter(&obj))
     }
 
@@ -210,7 +211,7 @@ impl FieldBinding for BoolFieldBinding {
         if let Some(setter_db) = &self.setter_db {
             return setter_db(object_id, value, db);
         }
-        let mut world = db.write();
+        let mut world = db.write_traced();
         if let Some(mut obj) = crate::scene_edit::objects::get_object(&world.world, object_id) {
             if let Some(setter) = &self.setter {
                 setter(&mut obj, value);

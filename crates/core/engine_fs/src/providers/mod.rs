@@ -3,7 +3,7 @@
 //! This module contains the core [`FsProvider`] trait and concrete implementations
 //! for both local disk and remote (HTTP-based) filesystems.
 
-mod local;
+pub(crate) mod local;
 #[cfg(feature = "p2p")]
 pub mod p2p;
 mod provider_trait;

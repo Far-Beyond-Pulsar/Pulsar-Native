@@ -199,6 +199,15 @@ pub struct ComponentData {
 /// `String`'s text, a `Vec`'s items) is not part of them, only the pointer,
 /// length and capacity that lead to it.
 pub fn value_bytes(value: &dyn Any) -> Vec<u8> {
+    // Shared-written: writers may be at work beside this read, so the bytes
+    // are those of a whole copy (whose write sequence reads zero).
+    if let Some(transform) = value.downcast_ref::<Transform>() {
+        return raw_bytes(&Transform::new(transform.load()));
+    }
+    raw_bytes(value)
+}
+
+fn raw_bytes(value: &dyn Any) -> Vec<u8> {
     let len = std::mem::size_of_val(value);
     let start = (value as *const dyn Any).cast::<u8>();
     // SAFETY: `start` and `len` are the address and size of the live value
@@ -341,7 +350,7 @@ fn reflected_regions(value: &dyn Any) -> Vec<Region> {
 mod tests {
     use super::*;
     use pulsar_scene_model::attachments::NewInstance;
-    use pulsar_scene_model::UnresolvedComponent;
+    use pulsar_scene_model::{TransformValue, UnresolvedComponent};
 
     struct Opaque(#[allow(dead_code)] u32);
 
@@ -351,11 +360,11 @@ mod tests {
         world.insert(entity, Name("Crate".into()));
         world.insert(
             entity,
-            Transform {
+            Transform::new(TransformValue {
                 position: [1.0, 2.0, 3.0],
                 rotation: [0.0; 3],
                 scale: [1.0; 3],
-            },
+            }),
         );
         entity
     }

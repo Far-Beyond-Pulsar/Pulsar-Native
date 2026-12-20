@@ -21,6 +21,7 @@ pub(crate) mod input_latch;
 pub mod input_state;
 mod input_thread;
 mod overlays;
+pub(crate) mod remote_selection;
 pub mod performance;
 pub(crate) mod view_settings;
 

@@ -132,6 +132,20 @@ impl HelioViewport {
     /// free. Called every window frame, so a viewport that stopped drawing
     /// takes it too.
     pub(super) fn apply_tool_requests(&mut self) {
+        // A shared session shows this editor camera to the others.
+        let shared = self.shared_state.try_read().and_then(|s| s.scene.collab.clone());
+        if let Some(session) = shared {
+            if let Ok(engine) = self.gpu_engine.try_lock() {
+                if let Some(camera) = engine.editor_camera_state() {
+                    if let Some(mut session) = session.try_lock() {
+                        session.set_view(camera.position, camera.yaw, camera.pitch);
+                    }
+                }
+                if let Some(state) = self.shared_state.try_read() {
+                    crate::ui::viewport::remote_selection::feed(&state, &engine);
+                }
+            }
+        }
         let pending = {
             let state = self.shared_state.read();
             state.build.pending_camera.is_some()

@@ -107,6 +107,16 @@ impl RendezvousCoordinator {
                 path,
                 kind,
             } => self.relay_file_changed(&sid, &pid, path, kind).await,
+            ClientMessage::CollabFrame {
+                session_id: sid,
+                peer_id: pid,
+                to_peer_id,
+                lane,
+                data,
+            } => {
+                self.relay_collab_frame(&sid, &pid, to_peer_id, lane, data)
+                    .await
+            }
             other => anyhow::bail!("{other:?} is not a session message"),
         }
     }

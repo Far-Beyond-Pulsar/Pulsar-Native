@@ -9,7 +9,7 @@
 use super::math::rotation_matrix;
 use super::pick::{describe_sub_object, PickRegistration};
 use crate::scene::hierarchy_transform::world_transform_of;
-use crate::scene::{InstanceSelection, Transform, Transient, Visibility};
+use crate::scene::{InstanceSelection, Transform, TransformValue, Transient, Visibility};
 use glam::Vec3;
 use pulsar_scene_model::HandleSet;
 use pulsar_scenedb::{Entity, World};
@@ -27,7 +27,10 @@ pub struct InstanceProxy {
 #[derive(Clone, Debug, PartialEq)]
 pub enum InstanceEdit {
     /// Move, turn and scale the set by `delta` (a pose relative to where the set was).
-    Transform { set: HandleSet, delta: Transform },
+    Transform {
+        set: HandleSet,
+        delta: TransformValue,
+    },
     /// Remove the set.
     Delete { set: HandleSet },
 }
@@ -71,7 +74,7 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
     let proxy = world.spawn();
     world.insert(
         proxy,
-        Transform {
+        Transform::new(TransformValue {
             position: [
                 at.position[0] + f64::from(moved.x),
                 at.position[1] + f64::from(moved.y),
@@ -79,7 +82,7 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
             ],
             rotation: info.rotation,
             scale: info.scale,
-        },
+        }),
     );
     world.insert(
         proxy,

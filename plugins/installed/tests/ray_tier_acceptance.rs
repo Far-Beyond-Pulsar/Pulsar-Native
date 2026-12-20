@@ -245,6 +245,7 @@ fn place(
     world
         .get_mut::<engine_backend::scene::Transform>(object)
         .unwrap()
+        .get_mut()
         .position = position;
     pulsar_world_registry::attach_value(world, object, mesh).unwrap();
 }
@@ -261,6 +262,7 @@ fn sun(world: &mut pulsar_scenedb::World, rotation: [f64; 3]) {
     world
         .get_mut::<engine_backend::scene::Transform>(object)
         .unwrap()
+        .get_mut()
         .rotation = rotation.map(|r| r as _);
 }
 

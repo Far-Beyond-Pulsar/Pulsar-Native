@@ -8,7 +8,7 @@
 
 use engine_backend::scene::{
     Name, ObjectType, RenderProps, SceneWorldExt, SpawnObject, StableId,
-    Transform as WorldTransform, Visibility as WorldVisibility,
+    Transform as WorldTransform, TransformValue, Visibility as WorldVisibility,
 };
 use pulsar_scenedb::{Entity, World};
 
@@ -27,10 +27,10 @@ pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObject
 
 /// [`entity_to_scene_object_data`] for a caller that already has the children
 /// (finding them searches every object).
-fn scene_object_data(world: &World, entity: Entity, children: &[Entity]) -> SceneObjectData {
+pub(super) fn scene_object_data(world: &World, entity: Entity, children: &[Entity]) -> SceneObjectData {
     let transform = world
         .get::<WorldTransform>(entity)
-        .copied()
+        .map(|t| t.load())
         .unwrap_or_default();
     let visibility = world
         .get::<WorldVisibility>(entity)
@@ -317,7 +317,7 @@ pub fn root_count(world: &World) -> usize {
 /// Just the object's transform.
 pub fn get_object_transform(world: &World, id: &str) -> Option<Transform> {
     let entity = world.entity_for(id)?;
-    world.get::<WorldTransform>(entity).copied().map(Into::into)
+    world.get::<WorldTransform>(entity).map(|t| t.load().into())
 }
 
 /// Just the object's name.
@@ -603,7 +603,7 @@ pub fn update_object(world: &mut World, obj: SceneObjectData) -> bool {
             return false;
         }
     };
-    world.insert(entity, WorldTransform::from(&transform));
+    world.insert(entity, WorldTransform::new((&transform).into()));
     world.insert(entity, Name(obj.name));
     world.insert(
         entity,
@@ -659,46 +659,80 @@ pub fn set_locked(world: &mut World, id: &str, locked: bool) -> bool {
 /// whole-object round trip and no component re-hydration. `None` fields are left
 /// unchanged; returns `false` if nothing actually changed or the object doesn't
 /// exist.
+///
+/// A shared write: a scene read lock is enough, so it runs beside a frame.
 pub fn set_transform(
-    world: &mut World,
+    world: &World,
     id: &str,
     position: Option<[f64; 3]>,
     rotation: Option<[f32; 3]>,
     scale: Option<[f32; 3]>,
 ) -> bool {
+    move_object(world, id, position, rotation, scale)
+        .written
+        .is_some()
+}
+
+/// What [`move_object`] wrote.
+#[derive(Default)]
+pub struct Moved {
+    /// The object and the transform it now has; `None` when nothing changed.
+    pub written: Option<(Entity, TransformValue)>,
+    /// Generated children of a class root, laid out again after it.
+    pub children: Vec<ObjectId>,
+}
+
+/// [`set_transform`], saying what it wrote.
+pub fn move_object(
+    world: &World,
+    id: &str,
+    position: Option<[f64; 3]>,
+    rotation: Option<[f32; 3]>,
+    scale: Option<[f32; 3]>,
+) -> Moved {
     profiling::profile_scope!("scene_edit::set_transform");
     let scale = match validate_transform_fields(position, rotation, scale) {
         Ok(scale) => scale,
         Err(reason) => {
             tracing::error!(object = %id, "rejected transform: {reason}");
-            return false;
+            return Moved::default();
         }
     };
     let Some(entity) = world.entity_for(id) else {
-        return false;
+        return Moved::default();
     };
-    let Some(mut transform) = world.get_mut::<WorldTransform>(entity) else {
-        return false;
+    let Some(current) = world.get::<WorldTransform>(entity).map(|t| t.load()) else {
+        return Moved::default();
     };
-    let mut changed = false;
-    if let Some(p) = position.filter(|p| transform.position != *p) {
-        transform.position = p;
-        changed = true;
+    let position = position.filter(|p| current.position != *p);
+    let rotation = rotation.filter(|r| current.rotation != *r);
+    let scale = scale.filter(|s| current.scale != *s);
+    if position.is_none() && rotation.is_none() && scale.is_none() {
+        return Moved::default();
     }
-    if let Some(r) = rotation.filter(|r| transform.rotation != *r) {
-        transform.rotation = r;
-        changed = true;
-    }
-    if let Some(s) = scale.filter(|s| transform.scale != *s) {
-        transform.scale = s;
-        changed = true;
-    }
-    drop(transform);
-    if changed {
+    // Only the fields named are written, so a concurrent writer of another
+    // field keeps its value.
+    let written = world
+        .shared_view()
+        .update::<WorldTransform>(entity, |transform| {
+            if let Some(p) = position {
+                transform.position = p;
+            }
+            if let Some(r) = rotation {
+                transform.rotation = r;
+            }
+            if let Some(s) = scale {
+                transform.scale = s;
+            }
+        });
+    let Ok(written) = written else {
+        return Moved::default();
+    };
+    Moved {
+        written: Some((entity, written)),
         // A class instance's generated children follow their root.
-        super::classes::relayout_children(world, id);
+        children: super::classes::relayout_children(world, id),
     }
-    changed
 }
 
 // ── Transform validation ───────────────────────────────────────────────────

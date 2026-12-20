@@ -89,6 +89,11 @@ pub struct FsWriter {
 enum WriterInner {
     /// Writes straight to an open file.
     Direct(Box<dyn std::io::Write + Send>),
+    /// Writes a staging file that `commit` puts in place at the end.
+    Staged {
+        stream: Box<dyn std::io::Write + Send>,
+        commit: Box<dyn FnOnce() -> Result<()> + Send>,
+    },
     /// Collects the bytes and hands them to `commit` at the end.
     Buffered {
         bytes: Vec<u8>,
@@ -101,6 +106,19 @@ impl FsWriter {
     pub fn direct(stream: Box<dyn std::io::Write + Send>) -> Self {
         Self {
             inner: WriterInner::Direct(stream),
+        }
+    }
+
+    /// A writer into a staging file that `commit` moves into place.
+    pub fn staged(
+        stream: Box<dyn std::io::Write + Send>,
+        commit: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Self {
+        Self {
+            inner: WriterInner::Staged {
+                stream,
+                commit: Box::new(commit),
+            },
         }
     }
 
@@ -118,6 +136,11 @@ impl FsWriter {
     pub fn finish(self) -> Result<()> {
         match self.inner {
             WriterInner::Direct(mut stream) => Ok(stream.flush()?),
+            WriterInner::Staged { mut stream, commit } => {
+                stream.flush()?;
+                drop(stream);
+                commit()
+            }
             WriterInner::Buffered { bytes, commit } => commit(bytes),
         }
     }
@@ -126,7 +149,7 @@ impl FsWriter {
 impl std::io::Write for FsWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         match &mut self.inner {
-            WriterInner::Direct(stream) => stream.write(buf),
+            WriterInner::Direct(stream) | WriterInner::Staged { stream, .. } => stream.write(buf),
             WriterInner::Buffered { bytes, .. } => {
                 bytes.extend_from_slice(buf);
                 Ok(buf.len())
@@ -136,7 +159,7 @@ impl std::io::Write for FsWriter {
 
     fn flush(&mut self) -> std::io::Result<()> {
         match &mut self.inner {
-            WriterInner::Direct(stream) => stream.flush(),
+            WriterInner::Direct(stream) | WriterInner::Staged { stream, .. } => stream.flush(),
             WriterInner::Buffered { .. } => Ok(()),
         }
     }

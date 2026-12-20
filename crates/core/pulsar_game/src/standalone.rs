@@ -27,6 +27,7 @@
 //! a script asks for one (`game::load_level`). A level the game instance asks
 //! for in `on_init` replaces the startup level.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -38,6 +39,7 @@ pub use pulsar_content::{install_content_key, ContentKey};
 use pulsar_core::TickMode;
 use serde::Serialize;
 
+use crate::net::NetLaunch;
 use crate::tick::{ScriptStats, TickLoop};
 
 /// Command-line options of a standalone game.
@@ -53,6 +55,8 @@ pub struct LaunchOptions {
     /// Publish the process for the editor's profiler
     /// (`--pulsar-profile`, or the `PULSAR_PROFILE` environment variable).
     pub profile: bool,
+    /// Host or join a multiplayer session (`--listen`, `--connect`).
+    pub net: Option<crate::net::NetLaunch>,
 }
 
 /// Headless frames when `--frames` is not given.
@@ -64,10 +68,14 @@ pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
 pub const USAGE: &str =
     "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
+    \n              [--listen [PORT] | --connect HOST:PORT] [--password TEXT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
     \n  --content DIR    read content from DIR instead of <exe dir>/Content or the project\
-    \n  --pulsar-profile let the editor's profiler record this process";
+    \n  --pulsar-profile let the editor's profiler record this process\
+    \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
+    \n  --connect HOST:PORT  join a multiplayer session\
+    \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)";
 
 impl LaunchOptions {
     /// Parse arguments (without the program name).
@@ -77,7 +85,10 @@ impl LaunchOptions {
         S: Into<String>,
     {
         let mut options = Self::default();
-        let mut args = args.into_iter().map(Into::into);
+        let mut args = args.into_iter().map(Into::into).peekable();
+        let mut password = std::env::var("PULSAR_NET_PASSWORD")
+            .ok()
+            .filter(|p| !p.is_empty());
         while let Some(arg) = args.next() {
             let (flag, inline) = match arg.split_once('=') {
                 Some((flag, value)) if flag.starts_with("--") => {
@@ -101,10 +112,41 @@ impl LaunchOptions {
                     );
                 }
                 "--content" => options.content = Some(PathBuf::from(value("--content")?)),
+                "--listen" => {
+                    let raw = inline
+                        .clone()
+                        .or_else(|| args.next_if(|next| !next.starts_with("--")));
+                    let port = raw
+                        .map(|raw| {
+                            raw.parse()
+                                .map_err(|_| format!("--listen: `{raw}` is not a port\n{USAGE}"))
+                        })
+                        .transpose()?;
+                    options.net = Some(NetLaunch::Listen {
+                        port,
+                        password: None,
+                    });
+                }
+                "--connect" => {
+                    let server = value("--connect")?;
+                    options.net = Some(NetLaunch::Connect {
+                        server,
+                        password: None,
+                    });
+                }
+                "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
                 "--help" | "-h" => return Err(USAGE.to_owned()),
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             }
+        }
+        match &mut options.net {
+            Some(
+                NetLaunch::Listen { password: p, .. } | NetLaunch::Connect { password: p, .. },
+            ) => {
+                *p = password;
+            }
+            None => {}
         }
         Ok(options)
     }
@@ -202,6 +244,7 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 /// instance already asked for one: how a standalone game starts. Returns the
 /// level that will load first, content-relative.
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
+    game.start_net();
     start_game_instance(game, content);
     if let Some(requested) = game.requested_level() {
         return Some(requested);
@@ -296,6 +339,9 @@ pub fn run_with(
     if options.headless {
         let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, threads);
         setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
+        if let Some(net) = options.net.clone() {
+            game.set_net_launch(net);
+        }
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
@@ -442,6 +488,10 @@ pub fn run_headless_with(
         }
         game.tick_once();
         ran += 1;
+        // A networked run is paced: the other side lives in real time.
+        if game.net_role() != crate::net::NetRole::Standalone {
+            std::thread::sleep(HEADLESS_STEP);
+        }
         take_loaded(&control);
         if let Some(after_tick) = hooks.after_tick.as_mut() {
             after_tick(game, index);
@@ -460,7 +510,7 @@ pub fn run_headless_with(
         scripts: game.script_stats().clone(),
         instances: Vec::new(),
         problems: game.take_script_problems(),
-        world: engine_backend::scene::game_hooks::content_reports(&game.scene_store.read().world),
+        world: engine_backend::scene::game_hooks::content_reports(&game.scene_store.read_traced().world),
     };
     if let Some(driver) = &game.scripts {
         let driver = driver

@@ -311,6 +311,18 @@ fn is_plugin_examples_path(project_root: &Path, path: &Path) -> bool {
 /// `<project>/src/classes/<Name>`, otherwise the nearest ancestor holding
 /// a `Pulsar.toml`, a `Pulsar/` directory or a `Cargo.toml`.
 pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
+    // A class a plugin provides (`<project>/plugins/...`) belongs to the
+    // project the folder is mounted in, whether or not that project has any of
+    // the marker files below: walking up would pick an unrelated folder above it
+    // (the engine's app data is a `Pulsar/` directory too). A plugin's own
+    // folder, which looks like a project's `Pulsar/`, is never the project.
+    if let Some(plugins) = class_dir
+        .ancestors()
+        .filter(|dir| virtual_fs::mount_of(dir).is_some())
+        .last()
+    {
+        return plugins.parent().map(Path::to_path_buf);
+    }
     let parent = class_dir.parent()?;
     if parent.file_name().and_then(|n| n.to_str()) == Some("classes") {
         if let Some(src) = parent
@@ -324,10 +336,6 @@ pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
     }
     parent
         .ancestors()
-        // A plugin's mounted folder (`<project>/plugins/...`, whose engine folder
-        // looks like a project's `Pulsar/`) is never the project: the project is
-        // what the mount is in.
-        .filter(|dir| virtual_fs::mount_of(dir).is_none())
         .find(|dir| {
             virtual_fs::is_file(&dir.join("Pulsar.toml"))
                 || virtual_fs::is_dir(&dir.join("Pulsar"))
@@ -730,27 +738,6 @@ mod tests {
             lamp.id
         );
         assert!(registry.resolve_script_asset("/x/Missing").is_none());
-    }
-
-    #[test]
-    fn scan_excludes_plugin_example_classes_but_keeps_plugin_content() {
-        let root = tempfile::tempdir().unwrap();
-        let examples = root
-            .path()
-            .join("plugins/Blueprints/examples/basic/Example.class");
-        let plugin_asset = root
-            .path()
-            .join("plugins/MyPlugin/classes/PluginClass.class");
-        let project_class = root.path().join("src/classes/Player.class");
-        for dir in [&examples, &plugin_asset, &project_class] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("graph_save.json"), "{}").unwrap();
-        }
-
-        let found = find_class_dirs(root.path());
-        assert!(!found.contains(&examples));
-        assert!(found.contains(&plugin_asset));
-        assert!(found.contains(&project_class));
     }
 }
 

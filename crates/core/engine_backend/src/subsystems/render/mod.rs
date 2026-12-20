@@ -16,6 +16,9 @@ pub use helio_renderer::{
     ViewKind, ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView,
     ViewportEdit, CAMERA_PIVOT_DISTANCE,
 };
+/// What a host publishes to show another participant's camera in the scene
+/// (`GpuRenderer::set_editor_markers`).
+pub use helio_frame_api::editor_markers::EditorMarker;
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};
 
 // Stub for compatibility

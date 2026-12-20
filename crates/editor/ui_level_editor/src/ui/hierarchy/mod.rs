@@ -61,6 +61,9 @@ struct SceneObjectItem {
     /// `helio_component::components::object_movability`); `None` for objects
     /// with no mesh or light.
     movability: Option<helio::Movability>,
+    /// Colors of the other participants who have this object selected (a
+    /// shared session).
+    others: Vec<u32>,
 }
 
 /// Object ids in the order the tree shows them (expanded branches only).
@@ -346,7 +349,7 @@ pub(crate) fn group_selection_into_folder(state: &mut LevelEditorState) -> bool 
             .collect();
         if !positions.is_empty() {
             let n = positions.len() as f64;
-            let mut centre = engine_backend::scene::Transform::default();
+            let mut centre = engine_backend::scene::TransformValue::default();
             for axis in 0..3 {
                 centre.position[axis] = positions.iter().map(|p| p[axis]).sum::<f64>() / n;
             }
@@ -553,8 +556,10 @@ impl HierarchyItem for SceneObjectItem {
                 .border_color(cx.theme().border)
                 .child(text)
         };
+        let others = self.others.clone();
         let row = h_flex()
             .gap_0p5()
+            .children(others.into_iter().map(|color| div().size(px(8.0)).rounded_full().bg(rgb(color))))
             .when(self.movability == Some(helio::Movability::Static), |row| {
                 row.child(badge("static", cx))
             });
@@ -724,6 +729,8 @@ pub struct HierarchyPanel {
     /// The undo history's revision the rows were built at: edits to a
     /// component's fields (a mesh's movability) reach a row only this way.
     history_revision: Option<u64>,
+    /// The other participants' selection the rows were built with.
+    remote_seen: Vec<(u32, Vec<collab::ObjectId>)>,
     /// Whether the rows have been built at all.
     built: bool,
     /// Shared with the tree each render (no per-frame copy of every row, #1895).
@@ -748,6 +755,7 @@ impl HierarchyPanel {
             watch: None,
             pending: Default::default(),
             history_revision: None,
+            remote_seen: Vec::new(),
             built: false,
             cached_items: Arc::from([]),
             cached_root_ids: Arc::from([]),
@@ -779,6 +787,11 @@ impl HierarchyPanel {
         self.history_revision = Some(history);
         self.pending.structure |= changes.structure || edited;
         self.pending.selection |= changes.selection;
+        let remote = remote_selection(state);
+        if remote != self.remote_seen {
+            self.remote_seen = remote;
+            self.pending.selection = true;
+        }
         // A loading level changes every frame, and rebuilding the rows holds
         // the scene for a pass over every object. The changes stay pending
         // and show when the load ends.
@@ -801,6 +814,7 @@ impl HierarchyPanel {
             return;
         }
 
+        let remote = remote_selection(state);
         use engine_backend::scene::SceneWorldExt;
         let world = state.scene.world();
         let selected: HashSet<String> = world
@@ -815,6 +829,7 @@ impl HierarchyPanel {
             let _flags_scope = gpui::render_stats::scope("hierarchy: selection flags");
             for item in Arc::make_mut(&mut self.cached_items) {
                 item.is_selected = selected.contains(&item.object.id);
+                item.others = remote_colors(&remote, &item.object.id);
             }
             return;
         }
@@ -840,6 +855,7 @@ impl HierarchyPanel {
                     ClassRole::None
                 };
                 let movability = helio_component::components::object_movability(&world, entity);
+                let obj_id = obj.id.clone();
                 SceneObjectItem {
                     object: Rc::new(obj),
                     state_arc: state_arc.clone(),
@@ -847,6 +863,7 @@ impl HierarchyPanel {
                     is_folder,
                     class_role,
                     movability,
+                    others: remote_colors(&remote, &obj_id),
                 }
             })
             .collect();
@@ -1056,11 +1073,15 @@ impl HierarchyPanel {
                                 },
                             );
                         } else if mods.alt {
-                            // Reorder doesn't fit a SceneCommand variant yet — call
-                            // directly. The store's own mutation counter
-                            // (`store_revision`) advances, so the hierarchy panel's
-                            // frame pump picks the change up without any manual
-                            // revision bookkeeping crate::scene_edit::objects::reorder_object_siblings(&mut here.state.scene.world_mut(), &object_id, &target_id);
+                            // Alt-drop swaps places with the sibling dropped on: one undo step,
+                            // replicated in a shared session.
+                            execute_command(
+                                &mut state,
+                                SceneCommand::SwapSiblings {
+                                    id: object_id,
+                                    other: target_id.clone(),
+                                },
+                            );
                         } else {
                             let result = execute_command(
                                 &mut state,
@@ -1128,3 +1149,22 @@ pub(crate) fn editor_camera_spawn_transform(
 }
 
 use ui::dock::PanelEvent;
+
+/// What the other participants of a shared session have selected: `(color, objects)`.
+fn remote_selection(state: &LevelEditorState) -> Vec<(u32, Vec<collab::ObjectId>)> {
+    state
+        .scene
+        .collab
+        .as_ref()
+        .map(|c| c.lock().selections().into_iter().map(|(_, color, sel)| (color, sel)).collect())
+        .unwrap_or_default()
+}
+
+/// The colors of the participants in `remote` who selected `id`.
+fn remote_colors(remote: &[(u32, Vec<collab::ObjectId>)], id: &str) -> Vec<u32> {
+    if remote.is_empty() {
+        return Vec::new();
+    }
+    let key = engine_collaboration::selection_key(id);
+    remote.iter().filter(|(_, sel)| sel.contains(&key)).map(|(color, _)| *color).collect()
+}

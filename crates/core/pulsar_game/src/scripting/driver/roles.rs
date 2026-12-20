@@ -289,6 +289,10 @@ impl ScriptDriver {
         now: bool,
         report: &mut DriverReport,
     ) -> Option<Entity> {
+        // The server alone runs the game mode.
+        if !self.authority && role == GAME_MODE_ROLE {
+            return None;
+        }
         let label = pulsar_traits::roles::role(role).map_or(role, |r| r.label);
         let Some(binding) = roles.usable(role) else {
             if roles.get(role).is_none() {
@@ -573,7 +577,7 @@ impl ScriptDriver {
     /// camera may fly again.
     /// Nothing is possessed afterwards. The seam for a later "possess another
     /// pawn".
-    pub(crate) fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
+    pub fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
         let Some(possessed) = self.possessed.take() else {
             return;
         };

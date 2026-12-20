@@ -3,11 +3,9 @@
 //! no arbitrary-command escape hatch; each tool is one bounded operation (status,
 //! diff, log, commit, restore).
 //!
-//! Risk classification lives in [`crate::policy`]: the reads run automatically, and
-//! `git_commit` is ReadOnly by an explicit owner decision — completed units of file
-//! work land in AI-named commits without approval friction, and every commit is
-//! additive and reversible through git. `git_restore` overwrites working-tree state
-//! destructively, so it asks.
+//! Risk classification lives in [`crate::policy`]: the reads run automatically.
+//! `git_commit` asks on every call, with [`commit_preview`] on its card, and
+//! `git_restore` asks because it overwrites working-tree state.
 //!
 //! The pure cores ([`status_json`], [`diff_json`], [`log_json`], [`commit_json`],
 //! [`restore_json`]) take a repository root and are unit tested against temporary
@@ -532,6 +530,102 @@ fn remove_index_prefix(index: &mut git2::Index, rel: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The tree a commit of `scoped` (`None`: every change) would record. The
+/// commit and its approval preview both build it here, so they cannot differ.
+/// `persist` writes the repository's own index for an unscoped commit; the
+/// preview passes `false` and leaves the index on disk as it was.
+fn commit_tree(
+    repo: &git2::Repository,
+    workdir: &Path,
+    base_tree: Option<&git2::Tree>,
+    scoped: Option<&[PathBuf]>,
+    persist: bool,
+) -> Result<git2::Oid> {
+    let Some(rels) = scoped else {
+        // Unscoped: stage every current change into the repository's real index
+        // (like `git add -A`, honouring .gitignore) and commit that.
+        let mut real = repo.index()?;
+        real.add_all(["."], git2::IndexAddOption::DEFAULT, None)?;
+        if persist {
+            real.write()?;
+        }
+        return Ok(real.write_tree_to(repo)?);
+    };
+
+    // Build the committed tree in an index isolated from the repository's own, so a
+    // path-scoped commit never sweeps up unrelated staged changes.
+    let mut index = git2::Index::new()?;
+    if let Some(tree) = base_tree {
+        index.read_tree(tree)?;
+    }
+    for rel in rels {
+        let covered = covered_files(workdir, rel);
+        if covered.is_empty() {
+            // Gone from the worktree: stage the deletion.
+            remove_index_prefix(&mut index, rel)?;
+        } else {
+            for file in &covered {
+                stage_workdir_file(&mut index, repo, workdir, file)?;
+            }
+        }
+    }
+    Ok(index.write_tree_to(repo)?)
+}
+
+/// Files listed on a `git_commit` approval card before the rest are only counted.
+const MAX_PREVIEW_FILES: usize = 500;
+
+/// What a `git_commit` call with these arguments would commit, as the text of
+/// its approval card: the message, the scope and the changed files. A call that
+/// cannot be previewed says why.
+pub fn commit_preview(args: &Value) -> String {
+    workspace_root()
+        .and_then(|root| commit_preview_in(&root, args))
+        .unwrap_or_else(|error| format!("Could not list what would be committed: {error:#}"))
+}
+
+fn commit_preview_in(root: &Path, args: &Value) -> Result<String> {
+    let message = args.get("message").and_then(Value::as_str).unwrap_or("").trim();
+    let paths: Option<Vec<String>> = match args.get("paths") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(serde_json::from_value(value.clone()).context("`paths` is not a list")?),
+    };
+    let scoped = parse_paths(&paths)?;
+    let repo = open_repo(root)?;
+    let workdir = repo
+        .workdir()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.to_path_buf());
+    let base_tree = head_commit(&repo).map(|head| head.tree()).transpose()?;
+    let tree = commit_tree(&repo, &workdir, base_tree.as_ref(), scoped.as_deref(), false)?;
+    let tree = repo.find_tree(tree)?;
+    let diff = repo.diff_tree_to_tree(base_tree.as_ref(), Some(&tree), None)?;
+
+    let total = diff.deltas().len();
+    let scope = match &paths {
+        Some(paths) => format!("in: {}", paths.join(", ")),
+        None => "every change in the repository (no paths given)".to_string(),
+    };
+    let mut lines = vec![
+        format!("message: {}", message.lines().next().unwrap_or("")),
+        format!("{total} file(s), {scope}"),
+    ];
+    for delta in diff.deltas().take(MAX_PREVIEW_FILES) {
+        let code = match delta.status() {
+            git2::Delta::Added => 'A',
+            git2::Delta::Deleted => 'D',
+            _ => 'M',
+        };
+        if let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) {
+            lines.push(format!("{code} {}", to_posix(path)));
+        }
+    }
+    if total > MAX_PREVIEW_FILES {
+        lines.push(format!("... and {} more", total - MAX_PREVIEW_FILES));
+    }
+    Ok(lines.join("\n"))
+}
+
 fn commit_json(root: &Path, message: String, paths: Option<Vec<String>>) -> Result<Value> {
     let message = message.trim().to_string();
     ensure!(!message.is_empty(), "A commit message is required.");
@@ -545,37 +639,7 @@ fn commit_json(root: &Path, message: String, paths: Option<Vec<String>>) -> Resu
     let head = head_commit(&repo);
     let base_tree = head.as_ref().map(git2::Commit::tree).transpose()?;
 
-    // Build the committed tree in an index isolated from the repository's own, so a
-    // path-scoped commit never sweeps up unrelated staged changes.
-    let mut index = git2::Index::new()?;
-    if let Some(tree) = &base_tree {
-        index.read_tree(tree)?;
-    }
-
-    let tree_oid = match &scoped {
-        Some(rels) => {
-            for rel in rels {
-                let covered = covered_files(&workdir, rel);
-                if covered.is_empty() {
-                    // Gone from the worktree: stage the deletion.
-                    remove_index_prefix(&mut index, rel)?;
-                } else {
-                    for file in &covered {
-                        stage_workdir_file(&mut index, &repo, &workdir, file)?;
-                    }
-                }
-            }
-            index.write_tree_to(&repo)?
-        }
-        None => {
-            // Unscoped: stage every current change into the repository's real index
-            // (like `git add -A`, honouring .gitignore) and commit that.
-            let mut real = repo.index()?;
-            real.add_all(["."], git2::IndexAddOption::DEFAULT, None)?;
-            real.write()?;
-            real.write_tree_to(&repo)?
-        }
-    };
+    let tree_oid = commit_tree(&repo, &workdir, base_tree.as_ref(), scoped.as_deref(), true)?;
 
     if base_tree.as_ref().map(git2::Tree::id) == Some(tree_oid) {
         bail!("Nothing to commit — the selected changes are already at their committed state.");
@@ -986,6 +1050,33 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("Nothing to commit"), "got: {error}");
+    }
+
+    #[test]
+    fn commit_preview_lists_what_the_commit_takes_and_leaves_the_index() {
+        let repo = TempRepo::new();
+        repo.write("a.txt", "one");
+        repo.write("sub/b.txt", "one");
+        repo.commit_all("initial");
+
+        repo.write("a.txt", "two");
+        std::fs::remove_file(repo.dir.join("sub/b.txt")).unwrap();
+        repo.write("new.txt", "fresh");
+        let before = status_json(&repo.dir).unwrap();
+
+        // No paths: every change.
+        let all = commit_preview_in(&repo.dir, &json!({ "message": "wip\n\nbody" })).unwrap();
+        assert!(all.starts_with("message: wip\n3 file(s), every change"), "{all}");
+        for line in ["M a.txt", "D sub/b.txt", "A new.txt"] {
+            assert!(all.lines().any(|l| l == line), "{line} missing from {all}");
+        }
+        // Scoped: only those.
+        let one = commit_preview_in(&repo.dir, &json!({ "message": "m", "paths": ["a.txt"] })).unwrap();
+        assert!(one.contains("1 file(s), in: a.txt"), "{one}");
+        assert!(one.contains("M a.txt") && !one.contains("new.txt"), "{one}");
+
+        // Previewing staged and committed nothing.
+        assert_eq!(status_json(&repo.dir).unwrap(), before);
     }
 
     #[test]

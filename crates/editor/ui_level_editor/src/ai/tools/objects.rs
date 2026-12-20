@@ -565,8 +565,7 @@ pub fn level_editor_reparent_object(
 
 /// Change an object's order among its siblings in the hierarchy.
 ///
-/// Sibling order is not recorded in undo history, like the Hierarchy panel's
-/// own reordering.
+/// An undo step like any other edit.
 ///
 /// # Arguments
 /// * `id` - Object to move.
@@ -582,27 +581,16 @@ pub fn level_editor_reorder_object(
     let state_arc = edit_scene(ctx)?;
     let mut state = state_arc.write();
     require_object(&state, &id)?;
-    let changed = {
-        let mut world = state.scene.world_mut();
-        match direction.as_str() {
-            "up" => {
-                scene_edit::objects::move_object_up(&mut world, &id);
-                true
-            }
-            "down" => {
-                scene_edit::objects::move_object_down(&mut world, &id);
-                true
-            }
-            "swap" => {
-                let target = target_id.ok_or_else(|| anyhow!("`swap` needs `target_id`"))?;
-                scene_edit::objects::reorder_object_siblings(&mut world, &id, &target)
-            }
-            other => bail!("Unknown direction '{other}'. Use up, down or swap."),
-        }
+    // One undoable command (and, in a shared session, a replicated sibling move).
+    let other = match direction.as_str() {
+        "up" | "down" => crate::core::commands::object::sibling_neighbor(&state.scene.world(), &id, direction == "up"),
+        "swap" => Some(target_id.ok_or_else(|| anyhow!("`swap` needs `target_id`"))?),
+        other => bail!("Unknown direction '{other}'. Use up, down or swap."),
     };
-    if changed {
-        state.scene.bump_revision(true);
-    }
+    let changed = match other {
+        Some(other) => execute_command(&mut state, SceneCommand::SwapSiblings { id: id.clone(), other }).changed,
+        None => false,
+    };
     let world = state.scene.world();
     let siblings: Vec<String> =
         match scene_edit::objects::get_object(&world, &id).and_then(|o| o.parent) {

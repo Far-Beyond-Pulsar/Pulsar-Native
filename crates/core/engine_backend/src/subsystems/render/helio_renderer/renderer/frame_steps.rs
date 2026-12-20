@@ -1,5 +1,6 @@
 //! The steps of drawing one frame: scene step, frame preparation, submission.
 
+use crate::scene::lock::SceneLockExt as _;
 use super::*;
 
 impl HelioRenderer {
@@ -26,7 +27,7 @@ impl HelioRenderer {
     /// Apply the deselect and gizmo-mode commands the UI queued.
     pub(super) fn apply_pending_editor_commands(&mut self, inner: &mut HelioInner) {
         if self.pending_deselect.swap(false, Ordering::AcqRel) {
-            self.scene_store.write().world.select(None);
+            self.scene_store.write_traced().world.select(None);
             inner.interaction.cancel_drag();
             self.gizmo_dirty = true;
         }
@@ -43,7 +44,7 @@ impl HelioRenderer {
     pub(super) fn publish_idle_frame(&mut self, dt: f32) {
         {
             profiling::profile_scope!("helio_idle_publish_inspector_snapshot");
-            self.scene_store.read().world.publish_inspector_snapshot();
+            self.scene_store.read_traced().world.publish_inspector_snapshot();
         }
         self.update_frame_metrics(dt);
     }
@@ -80,7 +81,7 @@ impl HelioRenderer {
             // edits, hierarchy) for as long as either side holds the scene.
             let mut scene_store = {
                 profiling::profile_scope!("helio_scene_store_write_lock_wait");
-                self.scene_store.write()
+                self.scene_store.write_traced()
             };
             {
                 // The plugins' editor line sets (a spline's curve) are drawn
@@ -193,7 +194,7 @@ impl HelioRenderer {
         }
         let store = {
             profiling::profile_scope!("helio_scene_store_read_lock_wait (gizmo)");
-            self.scene_store.read()
+            self.scene_store.read_traced()
         };
         if self.capture_view.hide_gizmos {
             return;

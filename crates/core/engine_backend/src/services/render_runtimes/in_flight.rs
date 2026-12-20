@@ -6,13 +6,17 @@
 //! upload staging, command memory and the bind groups and buffers it replaced,
 //! until the process runs out of memory or the device out of descriptors.
 //! A runtime therefore starts a frame only while fewer than
-//! [`MAX_FRAMES_IN_FLIGHT`] of its frames are still on the GPU.
+//! `rendering.frames_in_flight` of its frames are still on the GPU.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Frames of one runtime the GPU may still be working on when the next starts.
-const MAX_FRAMES_IN_FLIGHT: usize = 2;
+/// Frames of one runtime the GPU may still be working on when the next starts
+/// (the project's `rendering.frames_in_flight`, 2 unless set).
+fn most_in_flight() -> usize {
+    use crate::subsystems::render::helio_renderer::project_settings;
+    (project_settings::renderer().number("frames_in_flight") as usize).max(1)
+}
 
 /// One runtime's submitted frames that the GPU has not finished.
 #[derive(Default)]
@@ -29,12 +33,13 @@ impl FramesInFlight {
     /// when the runtime is at its limit.
     pub(super) fn has_room(&self, device: &wgpu::Device) -> bool {
         let count = self.count();
-        if count.load(Ordering::Acquire) < MAX_FRAMES_IN_FLIGHT {
+        let most = most_in_flight();
+        if count.load(Ordering::Acquire) < most {
             return true;
         }
         // Runs the completion callbacks of what the GPU has finished.
         let _ = device.poll(wgpu::PollType::Poll);
-        count.load(Ordering::Acquire) < MAX_FRAMES_IN_FLIGHT
+        count.load(Ordering::Acquire) < most
     }
 
     /// Count the frame just submitted to `queue` until the GPU finishes it.

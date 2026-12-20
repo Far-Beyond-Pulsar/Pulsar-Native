@@ -17,13 +17,17 @@ allocator-api2 = { version = "=0.2.21", default-features = false, features = ["a
 annotate-snippets = { version = "=0.12.5", default-features = false, features = ["default"] }
 anstyle = { version = "=1.0.14", default-features = false, features = ["default", "std"] }
 anyhow = { version = "=1.0.104", default-features = false, features = ["default", "std"] }
+append-only-bytes = { version = "=0.1.12", default-features = false, features = ["default", "u32_range"] }
 approx = { version = "=0.5.1", default-features = false, features = ["default", "std"] }
 ar_archive_writer = { version = "=0.5.3", default-features = false, features = [] }
+arbitrary = { version = "=1.4.2", default-features = false, features = ["derive", "derive_arbitrary"] }
 arboard = { version = "=3.6.1", default-features = false, features = ["core-graphics", "default", "image", "image-data", "wayland-data-control", "windows-sys", "wl-clipboard-rs"] }
 arc-swap = { version = "=1.9.2", default-features = false, features = [] }
+archery = { version = "=1.2.3", default-features = false, features = [] }
 arraydeque = { version = "=0.5.1", default-features = false, features = ["default", "std"] }
 arrayref = { version = "=0.3.9", default-features = false, features = [] }
 arrayvec = { version = "=0.7.8", default-features = false, features = ["default", "std"] }
+arref = { version = "=0.1.0", default-features = false, features = [] }
 ash = { version = "=0.38.0+1.3.281", default-features = false, features = ["debug", "default", "libloading", "loaded", "std"] }
 async-channel-1_9_0 = { package = "async-channel", version = "=1.9.0", default-features = false, features = [] }
 async-channel-2_5_0 = { package = "async-channel", version = "=2.5.0", default-features = false, features = ["default", "std"] }
@@ -76,7 +80,10 @@ chrono = { version = "=0.4.45", default-features = false, features = ["alloc", "
 circular-buffer = { version = "=1.2.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.5", default-features = false, features = ["image", "wayland"] }
 cmov = { version = "=0.5.4", default-features = false, features = [] }
+cobs = { version = "=0.3.0", default-features = false, features = [] }
 codespan-reporting = { version = "=0.13.1", default-features = false, features = [] }
+collab = { path = "../../crates/ui/wgpui-component/crates/collab", default-features = false, features = ["default", "text"] }
+collab-derive = { path = "../../crates/ui/wgpui-component/crates/collab-derive", default-features = false, features = [] }
 color_quant = { version = "=1.1.0", default-features = false, features = [] }
 compression-codecs = { version = "=0.4.38", default-features = false, features = ["brotli", "deflate", "deflate64", "flate2", "gzip", "memchr"] }
 compression-core = { version = "=0.4.32", default-features = false, features = [] }
@@ -102,10 +109,14 @@ ctor = { version = "=0.6.3", default-features = false, features = ["__no_warn_on
 ctor-proc-macro = { version = "=0.0.7", default-features = false, features = ["default"] }
 ctutils = { version = "=0.4.8", default-features = false, features = [] }
 cursor-icon = { version = "=1.2.0", default-features = false, features = ["alloc", "default", "std"] }
+darling = { version = "=0.20.11", default-features = false, features = ["default", "suggestions"] }
+darling_core = { version = "=0.20.11", default-features = false, features = ["strsim", "suggestions"] }
+darling_macro = { version = "=0.20.11", default-features = false, features = [] }
 dashmap = { version = "=6.2.1", default-features = false, features = [] }
 data-url = { version = "=0.3.2", default-features = false, features = ["alloc", "default", "std"] }
 deflate64 = { version = "=0.1.12", default-features = false, features = ["default"] }
 deranged = { version = "=0.5.8", default-features = false, features = ["default"] }
+derive_arbitrary = { version = "=1.4.2", default-features = false, features = [] }
 derive_more-0_99_20 = { package = "derive_more", version = "=0.99.20", default-features = false, features = ["add", "add_assign", "as_mut", "as_ref", "constructor", "convert_case", "default", "deref", "deref_mut", "display", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "iterator", "mul", "mul_assign", "not", "rustc_version", "sum", "try_into", "unwrap"] }
 derive_more-2_1_1 = { package = "derive_more", version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "full", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "std", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 derive_more-impl = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
@@ -130,8 +141,12 @@ dynify-macros = { version = "=0.1.2", default-features = false, features = [] }
 either = { version = "=1.18.0", default-features = false, features = ["default", "serde", "std", "use_std"] }
 encoding_rs = { version = "=0.8.35", default-features = false, features = ["alloc", "default"] }
 encoding_rs_io = { version = "=0.1.8", default-features = false, features = [] }
+ensure-cov = { version = "=0.1.0", default-features = false, features = [] }
+enum-as-inner-0_5_1 = { package = "enum-as-inner", version = "=0.5.1", default-features = false, features = [] }
+enum-as-inner-0_6_1 = { package = "enum-as-inner", version = "=0.6.1", default-features = false, features = [] }
 enum-iterator = { version = "=2.3.0", default-features = false, features = [] }
 enum-iterator-derive = { version = "=1.5.0", default-features = false, features = [] }
+enum_dispatch = { version = "=0.3.13", default-features = false, features = [] }
 equator = { version = "=0.4.2", default-features = false, features = [] }
 equator-macro = { version = "=0.4.2", default-features = false, features = [] }
 equivalent = { version = "=1.0.2", default-features = false, features = [] }
@@ -181,11 +196,12 @@ futures-sink = { version = "=0.3.34", default-features = false, features = ["all
 futures-task = { version = "=0.3.34", default-features = false, features = ["alloc", "std"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "async-await-macro", "channel", "default", "futures-channel", "futures-io", "futures-macro", "futures-sink", "io", "memchr", "sink", "slab", "std"] }
 generic-array = { version = "=0.14.9", default-features = false, features = ["more_lengths", "zeroize"] }
+generic-btree = { version = "=0.10.9", default-features = false, features = [] }
 getrandom-0_2_17 = { package = "getrandom", version = "=0.2.17", default-features = false, features = ["js", "js-sys", "rdrand", "std", "wasm-bindgen"] }
 getrandom-0_3_4 = { package = "getrandom", version = "=0.3.4", default-features = false, features = ["std"] }
 getrandom-0_4_3 = { package = "getrandom", version = "=0.4.3", default-features = false, features = ["std", "sys_rng"] }
 gif = { version = "=0.14.2", default-features = false, features = ["color_quant", "default", "raii_no_panic", "std"] }
-glam = { version = "=0.33.5", default-features = false, features = ["all-types", "approx", "bytemuck", "default", "f64", "float-types", "i16", "i32", "i64", "i8", "integer-types", "isize", "libm", "nostd-libm", "serde", "size-types", "std", "u16", "u32", "u64", "u8", "usize"] }
+glam = { version = "=0.33.5", default-features = false, features = ["all-types", "approx", "bytemuck", "default", "f64", "float-types", "i16", "i32", "i64", "i8", "integer-types", "isize", "nostd-libm", "serde", "size-types", "std", "u16", "u32", "u64", "u8", "usize"] }
 glob = { version = "=0.3.4", default-features = false, features = [] }
 globset = { version = "=0.4.20", default-features = false, features = ["default", "log"] }
 globwalk = { version = "=0.8.1", default-features = false, features = [] }
@@ -206,11 +222,16 @@ grid = { version = "=0.18.0", default-features = false, features = ["std"] }
 h2 = { version = "=0.4.19", default-features = false, features = [] }
 half = { version = "=2.7.1", default-features = false, features = ["alloc", "bytemuck", "default", "num-traits", "std"] }
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
+hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
+hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
 hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["ahash", "inline-more", "raw"] }
-hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
+hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
 hashlink = { version = "=0.9.1", default-features = false, features = [] }
-heck = { version = "=0.5.0", default-features = false, features = [] }
+heapless-0_7_17 = { package = "heapless", version = "=0.7.17", default-features = false, features = ["atomic-polyfill", "cas", "serde"] }
+heapless-0_9_4 = { package = "heapless", version = "=0.9.4", default-features = false, features = [] }
+heck-0_4_1 = { package = "heck", version = "=0.4.1", default-features = false, features = ["default"] }
+heck-0_5_0 = { package = "heck", version = "=0.5.0", default-features = false, features = [] }
 helio = { path = "../../crates/renderer/helio/crates/helio", default-features = false, features = ["default", "profiling", "shader-hot-reload"] }
 helio-components = { path = "../../crates/renderer/helio/crates/helio-components", default-features = false, features = ["default", "gpu"] }
 helio-core = { path = "../../crates/renderer/helio/crates/helio-core", default-features = false, features = ["default", "profiling", "shader-hot-reload"] }
@@ -220,9 +241,10 @@ helio-graph-asset = { path = "../../crates/renderer/helio/crates/helio-graph-ass
 helio-pass-buffer-view = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view", default-features = false, features = [] }
 helio-pass-debug-overlay = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-debug-overlay", default-features = false, features = [] }
 helio-pass-denoise = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise", default-features = false, features = [] }
+helio-pass-editor-markers = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers", default-features = false, features = [] }
 helio-pass-fxaa = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-fxaa", default-features = false, features = [] }
-helio-pass-history = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-history", default-features = false, features = [] }
 helio-pass-gtao = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-gtao", default-features = false, features = [] }
+helio-pass-history = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-history", default-features = false, features = [] }
 helio-pass-hiz = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-hiz", default-features = false, features = [] }
 helio-pass-light-tree = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-light-tree", default-features = false, features = [] }
 helio-pass-perf-overlay = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay", default-features = false, features = [] }
@@ -259,12 +281,15 @@ icu_normalizer_data = { version = "=2.0.0", default-features = false, features =
 icu_properties = { version = "=2.0.2", default-features = false, features = ["compiled_data", "default"] }
 icu_properties_data = { version = "=2.0.1", default-features = false, features = [] }
 icu_provider = { version = "=2.3.1", default-features = false, features = ["alloc", "baked"] }
+ident_case = { version = "=1.0.1", default-features = false, features = [] }
 idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data", "std"] }
 idna_adapter = { version = "=1.2.1", default-features = false, features = ["compiled_data"] }
 ignore = { version = "=0.4.33", default-features = false, features = [] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "tga", "tiff", "webp"] }
 image-webp = { version = "=0.2.4", default-features = false, features = [] }
 imagesize = { version = "=0.14.0", default-features = false, features = ["aesprite", "bmp", "dds", "default", "exr", "farbfeld", "gif", "hdr", "heif", "ico", "ilbm", "jpeg", "jxl", "ktx2", "mod", "png", "pnm", "psd", "qoi", "tga", "tiff", "vtf", "webp"] }
+imbl = { version = "=7.1.0", default-features = false, features = ["serde"] }
+imbl-sized-chunks = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 include-zstd = { version = "=0.1.3", default-features = false, features = [] }
 include-zstd-derive = { version = "=0.1.3", default-features = false, features = [] }
 indexmap = { version = "=2.14.0", default-features = false, features = ["default", "serde", "std"] }
@@ -273,6 +298,7 @@ intrusive-collections = { version = "=0.9.7", default-features = false, features
 inventory = { version = "=0.3.24", default-features = false, features = [] }
 ipnet = { version = "=2.12.1", default-features = false, features = ["default", "std"] }
 itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
+itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_14_0 = { package = "itertools", version = "=0.14.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itoa = { version = "=1.0.18", default-features = false, features = [] }
 jobserver = { version = "=0.1.35", default-features = false, features = [] }
@@ -281,6 +307,7 @@ khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0",
 kurbo = { version = "=0.13.1", default-features = false, features = ["default", "std"] }
 kv-log-macro = { version = "=1.0.7", default-features = false, features = [] }
 lazy_static = { version = "=1.5.0", default-features = false, features = ["spin", "spin_no_std"] }
+leb128 = { version = "=0.2.7", default-features = false, features = [] }
 lebe = { version = "=0.5.3", default-features = false, features = [] }
 libloading-0_8_9 = { package = "libloading", version = "=0.8.9", default-features = false, features = [] }
 libloading-0_9_0 = { package = "libloading", version = "=0.9.0", default-features = false, features = ["default", "std"] }
@@ -294,6 +321,14 @@ litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.0.0", default-features = false, features = [] }
 lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
 log = { version = "=0.4.34", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
+loro = { version = "=1.21.1", default-features = false, features = ["counter", "default"] }
+loro-common = { version = "=1.21.0", default-features = false, features = ["counter", "serde_json"] }
+loro-delta = { version = "=1.21.0", default-features = false, features = [] }
+loro-internal = { version = "=1.21.1", default-features = false, features = ["counter"] }
+loro-kv-store = { version = "=1.21.1", default-features = false, features = [] }
+loro-rle = { version = "=1.6.0", default-features = false, features = [] }
+loro-thunderdome = { version = "=0.6.2", default-features = false, features = ["default", "std"] }
+loro_fractional_index = { version = "=1.18.0", default-features = false, features = ["serde"] }
 lru-slab = { version = "=0.1.2", default-features = false, features = [] }
 lsp-types = { version = "=0.97.0", default-features = false, features = ["default"] }
 lyon = { version = "=1.0.19", default-features = false, features = [] }
@@ -301,6 +336,7 @@ lyon_algorithms = { version = "=1.0.20", default-features = false, features = ["
 lyon_geom = { version = "=1.0.19", default-features = false, features = ["std"] }
 lyon_path = { version = "=1.0.19", default-features = false, features = ["std"] }
 lyon_tessellation = { version = "=1.0.20", default-features = false, features = ["default", "std"] }
+lz4_flex = { version = "=0.11.6", default-features = false, features = ["checked-decode", "default", "frame", "safe-decode", "safe-encode", "std"] }
 mac = { version = "=0.1.1", default-features = false, features = [] }
 markdown = { version = "=1.0.0", default-features = false, features = ["default", "serde"] }
 markup5ever-0_12_1 = { package = "markup5ever", version = "=0.12.1", default-features = false, features = [] }
@@ -308,6 +344,7 @@ markup5ever-0_39_0 = { package = "markup5ever", version = "=0.39.0", default-fea
 markup5ever_rcdom-0_39_0_unofficial = { package = "markup5ever_rcdom", version = "=0.39.0+unofficial", default-features = false, features = [] }
 markup5ever_rcdom-0_3_0 = { package = "markup5ever_rcdom", version = "=0.3.0", default-features = false, features = [] }
 mathjax-svg-rs = { version = "=0.4.0", default-features = false, features = [] }
+md5 = { version = "=0.7.0", default-features = false, features = ["default", "std"] }
 memchr = { version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
 memmap2 = { version = "=0.9.11", default-features = false, features = [] }
 memoffset = { version = "=0.9.1", default-features = false, features = ["default"] }
@@ -319,14 +356,18 @@ moxcms = { version = "=0.8.1", default-features = false, features = ["avx", "avx
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["std"] }
 new_debug_unreachable = { version = "=1.0.6", default-features = false, features = [] }
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
+nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.1", default-features = false, features = [] }
 notify-6_1_1 = { package = "notify", version = "=6.1.1", default-features = false, features = ["crossbeam-channel", "default", "fsevent-sys", "macos_fsevent"] }
 notify-8_2_0 = { package = "notify", version = "=8.2.0", default-features = false, features = ["default", "fsevent-sys", "kqueue", "macos_fsevent", "macos_kqueue", "mio"] }
 notify-types = { version = "=2.1.0", default-features = false, features = [] }
+num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
 num-bigint = { version = "=0.4.8", default-features = false, features = ["default", "serde", "std"] }
 num-complex = { version = "=0.4.6", default-features = false, features = ["bytemuck", "default", "std"] }
 num-conv = { version = "=0.2.2", default-features = false, features = [] }
 num-integer = { version = "=0.1.47", default-features = false, features = ["default", "i128", "std"] }
+num-iter = { version = "=0.1.46", default-features = false, features = ["i128", "std"] }
+num-rational = { version = "=0.4.2", default-features = false, features = ["default", "num-bigint", "num-bigint-std", "std"] }
 num-traits = { version = "=0.2.19", default-features = false, features = ["default", "i128", "libm", "std"] }
 num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 num_enum = { version = "=0.7.6", default-features = false, features = ["default", "std"] }
@@ -372,6 +413,7 @@ pollster-0_4_0 = { package = "pollster", version = "=0.4.0", default-features = 
 polycool = { version = "=0.4.0", default-features = false, features = ["std"] }
 portable-atomic = { version = "=1.15.0", default-features = false, features = ["default", "fallback"] }
 postage = { version = "=0.5.0", default-features = false, features = ["blocking", "default", "futures", "futures-traits", "log", "logging", "pollster"] }
+postcard = { version = "=1.2.0", default-features = false, features = ["alloc", "default", "heapless", "heapless-cas", "use-std"] }
 potential_utf = { version = "=0.1.6", default-features = false, features = ["zerovec"] }
 powerfmt = { version = "=0.2.0", default-features = false, features = [] }
 ppv-lite86 = { version = "=0.2.21", default-features = false, features = ["simd", "std"] }
@@ -393,6 +435,7 @@ pxfm = { version = "=0.1.30", default-features = false, features = [] }
 quark = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quark-macros = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quick-error = { version = "=2.0.1", default-features = false, features = [] }
+quick_cache = { version = "=0.6.24", default-features = false, features = ["ahash", "default", "parking_lot"] }
 quinn = { version = "=0.11.11", default-features = false, features = ["bloom", "default", "log", "platform-verifier", "ring", "runtime-tokio", "rustls-ring"] }
 quinn-proto = { version = "=0.11.19", default-features = false, features = ["bloom", "log", "platform-verifier", "ring", "rustls-ring"] }
 quinn-udp = { version = "=0.5.15", default-features = false, features = ["log", "tracing"] }
@@ -406,6 +449,7 @@ rand_core-0_10_1 = { package = "rand_core", version = "=0.10.1", default-feature
 rand_core-0_6_4 = { package = "rand_core", version = "=0.6.4", default-features = false, features = ["alloc", "getrandom", "std"] }
 rand_core-0_9_5 = { package = "rand_core", version = "=0.9.5", default-features = false, features = ["os_rng", "std"] }
 rand_pcg = { version = "=0.10.2", default-features = false, features = [] }
+rand_xoshiro = { version = "=0.7.0", default-features = false, features = [] }
 rangemap = { version = "=1.8.0", default-features = false, features = [] }
 raw-window-handle = { version = "=0.6.2", default-features = false, features = ["alloc", "std"] }
 rayon = { version = "=1.12.0", default-features = false, features = [] }
@@ -448,6 +492,7 @@ rustversion = { version = "=1.0.23", default-features = false, features = [] }
 rustybuzz = { version = "=0.20.1", default-features = false, features = ["default", "std"] }
 ryu = { version = "=1.0.23", default-features = false, features = [] }
 ryu-js = { version = "=1.0.3", default-features = false, features = [] }
+safe_arch = { version = "=0.7.4", default-features = false, features = ["bytemuck", "default"] }
 same-file = { version = "=1.0.6", default-features = false, features = [] }
 schemars = { version = "=1.2.2", default-features = false, features = ["default", "derive", "indexmap2", "schemars_derive", "std"] }
 schemars_derive = { version = "=1.2.2", default-features = false, features = [] }
@@ -457,6 +502,8 @@ self_cell = { version = "=1.3.0", default-features = false, features = [] }
 semver = { version = "=1.0.28", default-features = false, features = ["default", "serde", "std"] }
 serde = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
 serde-saphyr = { version = "=0.0.29", default-features = false, features = ["default", "deserialize", "serialize"] }
+serde_columnar = { version = "=0.3.14", default-features = false, features = [] }
+serde_columnar_derive = { version = "=0.3.7", default-features = false, features = [] }
 serde_core = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "rc", "result", "std"] }
 serde_derive = { version = "=1.0.229", default-features = false, features = ["default"] }
 serde_derive_internals = { version = "=0.30.0", default-features = false, features = [] }
@@ -480,7 +527,7 @@ skrifa-0_44_0 = { package = "skrifa", version = "=0.44.0", default-features = fa
 slab = { version = "=0.4.12", default-features = false, features = ["default", "std"] }
 slotmap = { version = "=1.1.1", default-features = false, features = ["default", "std"] }
 small_btree = { version = "=0.1.0", default-features = false, features = [] }
-smallvec = { version = "=1.15.2", default-features = false, features = ["const_generics", "const_new", "serde", "union"] }
+smallvec = { version = "=1.15.2", default-features = false, features = ["const_generics", "const_new", "serde", "union", "write"] }
 smol = { version = "=2.0.2", default-features = false, features = [] }
 smol_str-0_2_2 = { package = "smol_str", version = "=0.2.2", default-features = false, features = ["default", "std"] }
 smol_str-0_3_6 = { package = "smol_str", version = "=0.3.6", default-features = false, features = ["default", "std"] }
@@ -500,6 +547,7 @@ string_cache-0_8_9 = { package = "string_cache", version = "=0.8.9", default-fea
 string_cache-0_9_0 = { package = "string_cache", version = "=0.9.0", default-features = false, features = ["serde", "serde_support"] }
 string_cache_codegen-0_5_4 = { package = "string_cache_codegen", version = "=0.5.4", default-features = false, features = [] }
 string_cache_codegen-0_6_1 = { package = "string_cache_codegen", version = "=0.6.1", default-features = false, features = [] }
+strsim = { version = "=0.11.1", default-features = false, features = [] }
 strum = { version = "=0.28.0", default-features = false, features = ["default", "derive", "std", "strum_macros"] }
 strum_macros = { version = "=0.28.0", default-features = false, features = [] }
 subtle = { version = "=2.6.1", default-features = false, features = ["const-generics", "i128"] }
@@ -523,6 +571,7 @@ thiserror-1_0_69 = { package = "thiserror", version = "=1.0.69", default-feature
 thiserror-2_0_20 = { package = "thiserror", version = "=2.0.20", default-features = false, features = ["default", "std"] }
 thiserror-impl-1_0_69 = { package = "thiserror-impl", version = "=1.0.69", default-features = false, features = [] }
 thiserror-impl-2_0_20 = { package = "thiserror-impl", version = "=2.0.20", default-features = false, features = [] }
+thread_local = { version = "=1.1.10", default-features = false, features = [] }
 tiff = { version = "=0.11.3", default-features = false, features = ["default", "deflate", "fax", "jpeg", "lzw"] }
 time = { version = "=0.3.55", default-features = false, features = ["alloc", "formatting", "large-dates", "local-offset", "macros", "parsing", "std"] }
 time-core = { version = "=0.1.9", default-features = false, features = ["large-dates"] }
@@ -584,10 +633,11 @@ tree-sitter-zig = { version = "=1.1.2", default-features = false, features = [] 
 triomphe = { version = "=0.1.16", default-features = false, features = ["arc-swap", "default", "serde", "stable_deref_trait", "std"] }
 try-lock = { version = "=0.2.5", default-features = false, features = [] }
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["apple-layout", "core_maths", "default", "glyph-names", "gvar-alloc", "no-std-float", "opentype-layout", "std", "variable-fonts"] }
+twox-hash = { version = "=2.1.3", default-features = false, features = ["alloc", "std", "xxhash32", "xxhash3_128", "xxhash3_64"] }
 typeid = { version = "=1.0.3", default-features = false, features = [] }
 typenum = { version = "=1.20.1", default-features = false, features = ["const-generics"] }
 ucd-trie = { version = "=0.1.7", default-features = false, features = ["default", "std"] }
-ui = { path = "../../crates/ui/wgpui-component/crates/ui", default-features = false, features = ["chat-components", "default", "flamegraph", "inspector", "tree-sitter-languages"] }
+ui = { path = "../../crates/ui/wgpui-component/crates/ui", default-features = false, features = ["chat-components", "collab", "default", "flamegraph", "inspector", "tree-sitter-languages"] }
 ui-macros = { path = "../../crates/ui/wgpui-component/crates/ui-macros", default-features = false, features = [] }
 unicase = { version = "=2.9.0", default-features = false, features = [] }
 unicode-bidi = { version = "=0.3.18", default-features = false, features = ["default", "hardcoded-data", "std"] }
@@ -627,6 +677,7 @@ wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch =
 wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "fragile-send-sync-non-atomic-wasm", "std", "web"] }
 wgpui-base = { path = "../../crates/ui/wgpui-base", default-features = false, features = ["editor-core"] }
 which = { version = "=6.0.3", default-features = false, features = [] }
+wide = { version = "=0.7.33", default-features = false, features = ["default", "std"] }
 winit = { version = "=0.30.13", default-features = false, features = ["ahash", "bytemuck", "default", "memmap2", "percent-encoding", "rwh_06", "sctk", "sctk-adwaita", "wayland", "wayland-backend", "wayland-client", "wayland-csd-adwaita", "wayland-dlopen", "wayland-protocols", "wayland-protocols-plasma", "x11", "x11-dl", "x11rb"] }
 winnow-0_7_15 = { package = "winnow", version = "=0.7.15", default-features = false, features = ["alloc", "default", "std"] }
 winnow-1_0_4 = { package = "winnow", version = "=1.0.4", default-features = false, features = ["alloc", "ascii", "binary", "default", "parser", "std"] }
@@ -636,6 +687,7 @@ xml5ever-0_18_1 = { package = "xml5ever", version = "=0.18.1", default-features 
 xml5ever-0_39_0 = { package = "xml5ever", version = "=0.39.0", default-features = false, features = [] }
 xmlwriter = { version = "=0.1.0", default-features = false, features = [] }
 xsum = { version = "=0.1.6", default-features = false, features = [] }
+xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh32"] }
 yazi = { version = "=0.2.1", default-features = false, features = ["std"] }
 yoke = { version = "=0.8.3", default-features = false, features = ["alloc", "derive", "zerofrom"] }
 yoke-derive = { version = "=0.8.2", default-features = false, features = [] }
@@ -687,7 +739,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
+io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -757,7 +809,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -775,12 +827,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -817,7 +869,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -835,12 +887,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -881,7 +933,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
+io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -954,7 +1006,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -972,12 +1024,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -1031,7 +1083,7 @@ linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default
 mio-0_8_11 = { package = "mio", version = "=0.8.11", default-features = false, features = ["default", "log", "os-ext", "os-poll"] }
 mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
-nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "user"] }
+nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "memoffset", "socket", "uio", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "event", "fs", "ioctl", "poll"] }
 nom = { version = "=8.0.0", default-features = false, features = ["alloc", "default", "std"] }
 num_threads = { version = "=0.1.7", default-features = false, features = [] }
@@ -1096,13 +1148,17 @@ allocator-api2 = { version = "=0.2.21", default-features = false, features = ["a
 annotate-snippets = { version = "=0.12.5", default-features = false, features = ["default"] }
 anstyle = { version = "=1.0.14", default-features = false, features = ["default", "std"] }
 anyhow = { version = "=1.0.104", default-features = false, features = ["default", "std"] }
+append-only-bytes = { version = "=0.1.12", default-features = false, features = ["default", "u32_range"] }
 approx = { version = "=0.5.1", default-features = false, features = ["default", "std"] }
 ar_archive_writer = { version = "=0.5.3", default-features = false, features = [] }
+arbitrary = { version = "=1.4.2", default-features = false, features = ["derive", "derive_arbitrary"] }
 arboard = { version = "=3.6.1", default-features = false, features = ["core-graphics", "default", "image", "image-data", "wayland-data-control", "windows-sys", "wl-clipboard-rs"] }
 arc-swap = { version = "=1.9.2", default-features = false, features = [] }
+archery = { version = "=1.2.3", default-features = false, features = [] }
 arraydeque = { version = "=0.5.1", default-features = false, features = ["default", "std"] }
 arrayref = { version = "=0.3.9", default-features = false, features = [] }
 arrayvec = { version = "=0.7.8", default-features = false, features = ["default", "std"] }
+arref = { version = "=0.1.0", default-features = false, features = [] }
 ash = { version = "=0.38.0+1.3.281", default-features = false, features = ["debug", "default", "libloading", "loaded", "std"] }
 async-channel-1_9_0 = { package = "async-channel", version = "=1.9.0", default-features = false, features = [] }
 async-channel-2_5_0 = { package = "async-channel", version = "=2.5.0", default-features = false, features = ["default", "std"] }
@@ -1155,7 +1211,10 @@ chrono = { version = "=0.4.45", default-features = false, features = ["alloc", "
 circular-buffer = { version = "=1.2.1", default-features = false, features = ["alloc", "default", "std"] }
 clipboard-rs = { version = "=0.3.5", default-features = false, features = ["image", "wayland"] }
 cmov = { version = "=0.5.4", default-features = false, features = [] }
+cobs = { version = "=0.3.0", default-features = false, features = [] }
 codespan-reporting = { version = "=0.13.1", default-features = false, features = [] }
+collab = { path = "../../crates/ui/wgpui-component/crates/collab", default-features = false, features = ["default", "text"] }
+collab-derive = { path = "../../crates/ui/wgpui-component/crates/collab-derive", default-features = false, features = [] }
 color_quant = { version = "=1.1.0", default-features = false, features = [] }
 compression-codecs = { version = "=0.4.38", default-features = false, features = ["brotli", "deflate", "deflate64", "flate2", "gzip", "memchr"] }
 compression-core = { version = "=0.4.32", default-features = false, features = [] }
@@ -1181,10 +1240,14 @@ ctor = { version = "=0.6.3", default-features = false, features = ["__no_warn_on
 ctor-proc-macro = { version = "=0.0.7", default-features = false, features = ["default"] }
 ctutils = { version = "=0.4.8", default-features = false, features = [] }
 cursor-icon = { version = "=1.2.0", default-features = false, features = ["alloc", "default", "std"] }
+darling = { version = "=0.20.11", default-features = false, features = ["default", "suggestions"] }
+darling_core = { version = "=0.20.11", default-features = false, features = ["strsim", "suggestions"] }
+darling_macro = { version = "=0.20.11", default-features = false, features = [] }
 dashmap = { version = "=6.2.1", default-features = false, features = [] }
 data-url = { version = "=0.3.2", default-features = false, features = ["alloc", "default", "std"] }
 deflate64 = { version = "=0.1.12", default-features = false, features = ["default"] }
 deranged = { version = "=0.5.8", default-features = false, features = ["default"] }
+derive_arbitrary = { version = "=1.4.2", default-features = false, features = [] }
 derive_more-0_99_20 = { package = "derive_more", version = "=0.99.20", default-features = false, features = ["add", "add_assign", "as_mut", "as_ref", "constructor", "convert_case", "default", "deref", "deref_mut", "display", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "iterator", "mul", "mul_assign", "not", "rustc_version", "sum", "try_into", "unwrap"] }
 derive_more-2_1_1 = { package = "derive_more", version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "full", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "std", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
 derive_more-impl = { version = "=2.1.1", default-features = false, features = ["add", "add_assign", "as_ref", "constructor", "debug", "default", "deref", "deref_mut", "display", "eq", "error", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "mul", "mul_assign", "not", "sum", "try_from", "try_into", "try_unwrap", "unwrap"] }
@@ -1209,8 +1272,12 @@ dynify-macros = { version = "=0.1.2", default-features = false, features = [] }
 either = { version = "=1.18.0", default-features = false, features = ["default", "serde", "std", "use_std"] }
 encoding_rs = { version = "=0.8.35", default-features = false, features = ["alloc", "default"] }
 encoding_rs_io = { version = "=0.1.8", default-features = false, features = [] }
+ensure-cov = { version = "=0.1.0", default-features = false, features = [] }
+enum-as-inner-0_5_1 = { package = "enum-as-inner", version = "=0.5.1", default-features = false, features = [] }
+enum-as-inner-0_6_1 = { package = "enum-as-inner", version = "=0.6.1", default-features = false, features = [] }
 enum-iterator = { version = "=2.3.0", default-features = false, features = [] }
 enum-iterator-derive = { version = "=1.5.0", default-features = false, features = [] }
+enum_dispatch = { version = "=0.3.13", default-features = false, features = [] }
 equator = { version = "=0.4.2", default-features = false, features = [] }
 equator-macro = { version = "=0.4.2", default-features = false, features = [] }
 equivalent = { version = "=1.0.2", default-features = false, features = [] }
@@ -1260,11 +1327,12 @@ futures-sink = { version = "=0.3.34", default-features = false, features = ["all
 futures-task = { version = "=0.3.34", default-features = false, features = ["alloc", "std"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "async-await-macro", "channel", "default", "futures-channel", "futures-io", "futures-macro", "futures-sink", "io", "memchr", "sink", "slab", "std"] }
 generic-array = { version = "=0.14.9", default-features = false, features = ["more_lengths", "zeroize"] }
+generic-btree = { version = "=0.10.9", default-features = false, features = [] }
 getrandom-0_2_17 = { package = "getrandom", version = "=0.2.17", default-features = false, features = ["js", "js-sys", "rdrand", "std", "wasm-bindgen"] }
 getrandom-0_3_4 = { package = "getrandom", version = "=0.3.4", default-features = false, features = ["std"] }
 getrandom-0_4_3 = { package = "getrandom", version = "=0.4.3", default-features = false, features = ["std", "sys_rng"] }
 gif = { version = "=0.14.2", default-features = false, features = ["color_quant", "default", "raii_no_panic", "std"] }
-glam = { version = "=0.33.5", default-features = false, features = ["all-types", "approx", "bytemuck", "default", "f64", "float-types", "i16", "i32", "i64", "i8", "integer-types", "isize", "libm", "nostd-libm", "serde", "size-types", "std", "u16", "u32", "u64", "u8", "usize"] }
+glam = { version = "=0.33.5", default-features = false, features = ["all-types", "approx", "bytemuck", "default", "f64", "float-types", "i16", "i32", "i64", "i8", "integer-types", "isize", "nostd-libm", "serde", "size-types", "std", "u16", "u32", "u64", "u8", "usize"] }
 glob = { version = "=0.3.4", default-features = false, features = [] }
 globset = { version = "=0.4.20", default-features = false, features = ["default", "log"] }
 globwalk = { version = "=0.8.1", default-features = false, features = [] }
@@ -1285,11 +1353,16 @@ grid = { version = "=0.18.0", default-features = false, features = ["std"] }
 h2 = { version = "=0.4.19", default-features = false, features = [] }
 half = { version = "=2.7.1", default-features = false, features = ["alloc", "bytemuck", "default", "num-traits", "std"] }
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
+hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
+hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
 hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["ahash", "inline-more", "raw"] }
-hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
+hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
 hashlink = { version = "=0.9.1", default-features = false, features = [] }
-heck = { version = "=0.5.0", default-features = false, features = [] }
+heapless-0_7_17 = { package = "heapless", version = "=0.7.17", default-features = false, features = ["atomic-polyfill", "cas", "serde"] }
+heapless-0_9_4 = { package = "heapless", version = "=0.9.4", default-features = false, features = [] }
+heck-0_4_1 = { package = "heck", version = "=0.4.1", default-features = false, features = ["default"] }
+heck-0_5_0 = { package = "heck", version = "=0.5.0", default-features = false, features = [] }
 helio = { path = "../../crates/renderer/helio/crates/helio", default-features = false, features = ["default", "profiling", "shader-hot-reload"] }
 helio-components = { path = "../../crates/renderer/helio/crates/helio-components", default-features = false, features = ["default", "gpu"] }
 helio-core = { path = "../../crates/renderer/helio/crates/helio-core", default-features = false, features = ["default", "profiling", "shader-hot-reload"] }
@@ -1299,9 +1372,10 @@ helio-graph-asset = { path = "../../crates/renderer/helio/crates/helio-graph-ass
 helio-pass-buffer-view = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-buffer-view", default-features = false, features = [] }
 helio-pass-debug-overlay = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-debug-overlay", default-features = false, features = [] }
 helio-pass-denoise = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise", default-features = false, features = [] }
+helio-pass-editor-markers = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers", default-features = false, features = [] }
 helio-pass-fxaa = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-fxaa", default-features = false, features = [] }
-helio-pass-history = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-history", default-features = false, features = [] }
 helio-pass-gtao = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-gtao", default-features = false, features = [] }
+helio-pass-history = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-history", default-features = false, features = [] }
 helio-pass-hiz = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-hiz", default-features = false, features = [] }
 helio-pass-light-tree = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-light-tree", default-features = false, features = [] }
 helio-pass-perf-overlay = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay", default-features = false, features = [] }
@@ -1338,12 +1412,15 @@ icu_normalizer_data = { version = "=2.0.0", default-features = false, features =
 icu_properties = { version = "=2.0.2", default-features = false, features = ["compiled_data", "default"] }
 icu_properties_data = { version = "=2.0.1", default-features = false, features = [] }
 icu_provider = { version = "=2.3.1", default-features = false, features = ["alloc", "baked"] }
+ident_case = { version = "=1.0.1", default-features = false, features = [] }
 idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data", "std"] }
 idna_adapter = { version = "=1.2.1", default-features = false, features = ["compiled_data"] }
 ignore = { version = "=0.4.33", default-features = false, features = [] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "exr", "gif", "hdr", "ico", "jpeg", "png", "tga", "tiff", "webp"] }
 image-webp = { version = "=0.2.4", default-features = false, features = [] }
 imagesize = { version = "=0.14.0", default-features = false, features = ["aesprite", "bmp", "dds", "default", "exr", "farbfeld", "gif", "hdr", "heif", "ico", "ilbm", "jpeg", "jxl", "ktx2", "mod", "png", "pnm", "psd", "qoi", "tga", "tiff", "vtf", "webp"] }
+imbl = { version = "=7.1.0", default-features = false, features = ["serde"] }
+imbl-sized-chunks = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 include-zstd = { version = "=0.1.3", default-features = false, features = [] }
 include-zstd-derive = { version = "=0.1.3", default-features = false, features = [] }
 indexmap = { version = "=2.14.0", default-features = false, features = ["default", "serde", "std"] }
@@ -1352,6 +1429,7 @@ intrusive-collections = { version = "=0.9.7", default-features = false, features
 inventory = { version = "=0.3.24", default-features = false, features = [] }
 ipnet = { version = "=2.12.1", default-features = false, features = ["default", "std"] }
 itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
+itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_14_0 = { package = "itertools", version = "=0.14.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itoa = { version = "=1.0.18", default-features = false, features = [] }
 jobserver = { version = "=0.1.35", default-features = false, features = [] }
@@ -1360,6 +1438,7 @@ khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_0",
 kurbo = { version = "=0.13.1", default-features = false, features = ["default", "std"] }
 kv-log-macro = { version = "=1.0.7", default-features = false, features = [] }
 lazy_static = { version = "=1.5.0", default-features = false, features = ["spin", "spin_no_std"] }
+leb128 = { version = "=0.2.7", default-features = false, features = [] }
 lebe = { version = "=0.5.3", default-features = false, features = [] }
 libloading-0_8_9 = { package = "libloading", version = "=0.8.9", default-features = false, features = [] }
 libloading-0_9_0 = { package = "libloading", version = "=0.9.0", default-features = false, features = ["default", "std"] }
@@ -1373,6 +1452,14 @@ litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.0.0", default-features = false, features = [] }
 lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
 log = { version = "=0.4.34", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
+loro = { version = "=1.21.1", default-features = false, features = ["counter", "default"] }
+loro-common = { version = "=1.21.0", default-features = false, features = ["counter", "serde_json"] }
+loro-delta = { version = "=1.21.0", default-features = false, features = [] }
+loro-internal = { version = "=1.21.1", default-features = false, features = ["counter"] }
+loro-kv-store = { version = "=1.21.1", default-features = false, features = [] }
+loro-rle = { version = "=1.6.0", default-features = false, features = [] }
+loro-thunderdome = { version = "=0.6.2", default-features = false, features = ["default", "std"] }
+loro_fractional_index = { version = "=1.18.0", default-features = false, features = ["serde"] }
 lru-slab = { version = "=0.1.2", default-features = false, features = [] }
 lsp-types = { version = "=0.97.0", default-features = false, features = ["default"] }
 lyon = { version = "=1.0.19", default-features = false, features = [] }
@@ -1380,6 +1467,7 @@ lyon_algorithms = { version = "=1.0.20", default-features = false, features = ["
 lyon_geom = { version = "=1.0.19", default-features = false, features = ["std"] }
 lyon_path = { version = "=1.0.19", default-features = false, features = ["std"] }
 lyon_tessellation = { version = "=1.0.20", default-features = false, features = ["default", "std"] }
+lz4_flex = { version = "=0.11.6", default-features = false, features = ["checked-decode", "default", "frame", "safe-decode", "safe-encode", "std"] }
 mac = { version = "=0.1.1", default-features = false, features = [] }
 markdown = { version = "=1.0.0", default-features = false, features = ["default", "serde"] }
 markup5ever-0_12_1 = { package = "markup5ever", version = "=0.12.1", default-features = false, features = [] }
@@ -1387,6 +1475,7 @@ markup5ever-0_39_0 = { package = "markup5ever", version = "=0.39.0", default-fea
 markup5ever_rcdom-0_39_0_unofficial = { package = "markup5ever_rcdom", version = "=0.39.0+unofficial", default-features = false, features = [] }
 markup5ever_rcdom-0_3_0 = { package = "markup5ever_rcdom", version = "=0.3.0", default-features = false, features = [] }
 mathjax-svg-rs = { version = "=0.4.0", default-features = false, features = [] }
+md5 = { version = "=0.7.0", default-features = false, features = ["default", "std"] }
 memchr = { version = "=2.8.3", default-features = false, features = ["alloc", "default", "std"] }
 memmap2 = { version = "=0.9.11", default-features = false, features = [] }
 memoffset = { version = "=0.9.1", default-features = false, features = ["default"] }
@@ -1398,14 +1487,18 @@ moxcms = { version = "=0.8.1", default-features = false, features = ["avx", "avx
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["std"] }
 new_debug_unreachable = { version = "=1.0.6", default-features = false, features = [] }
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
+nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.1", default-features = false, features = [] }
 notify-6_1_1 = { package = "notify", version = "=6.1.1", default-features = false, features = ["crossbeam-channel", "default", "fsevent-sys", "macos_fsevent"] }
 notify-8_2_0 = { package = "notify", version = "=8.2.0", default-features = false, features = ["default", "fsevent-sys", "kqueue", "macos_fsevent", "macos_kqueue", "mio"] }
 notify-types = { version = "=2.1.0", default-features = false, features = [] }
+num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
 num-bigint = { version = "=0.4.8", default-features = false, features = ["default", "serde", "std"] }
 num-complex = { version = "=0.4.6", default-features = false, features = ["bytemuck", "default", "std"] }
 num-conv = { version = "=0.2.2", default-features = false, features = [] }
 num-integer = { version = "=0.1.47", default-features = false, features = ["default", "i128", "std"] }
+num-iter = { version = "=0.1.46", default-features = false, features = ["i128", "std"] }
+num-rational = { version = "=0.4.2", default-features = false, features = ["default", "num-bigint", "num-bigint-std", "std"] }
 num-traits = { version = "=0.2.19", default-features = false, features = ["default", "i128", "libm", "std"] }
 num_cpus = { version = "=1.17.0", default-features = false, features = [] }
 num_enum = { version = "=0.7.6", default-features = false, features = ["default", "std"] }
@@ -1451,6 +1544,7 @@ pollster-0_4_0 = { package = "pollster", version = "=0.4.0", default-features = 
 polycool = { version = "=0.4.0", default-features = false, features = ["std"] }
 portable-atomic = { version = "=1.15.0", default-features = false, features = ["default", "fallback"] }
 postage = { version = "=0.5.0", default-features = false, features = ["blocking", "default", "futures", "futures-traits", "log", "logging", "pollster"] }
+postcard = { version = "=1.2.0", default-features = false, features = ["alloc", "default", "heapless", "heapless-cas", "use-std"] }
 potential_utf = { version = "=0.1.6", default-features = false, features = ["zerovec"] }
 powerfmt = { version = "=0.2.0", default-features = false, features = [] }
 ppv-lite86 = { version = "=0.2.21", default-features = false, features = ["simd", "std"] }
@@ -1472,6 +1566,7 @@ pxfm = { version = "=0.1.30", default-features = false, features = [] }
 quark = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quark-macros = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quick-error = { version = "=2.0.1", default-features = false, features = [] }
+quick_cache = { version = "=0.6.24", default-features = false, features = ["ahash", "default", "parking_lot"] }
 quinn = { version = "=0.11.11", default-features = false, features = ["bloom", "default", "log", "platform-verifier", "ring", "runtime-tokio", "rustls-ring"] }
 quinn-proto = { version = "=0.11.19", default-features = false, features = ["bloom", "log", "platform-verifier", "ring", "rustls-ring"] }
 quinn-udp = { version = "=0.5.15", default-features = false, features = ["log", "tracing"] }
@@ -1485,6 +1580,7 @@ rand_core-0_10_1 = { package = "rand_core", version = "=0.10.1", default-feature
 rand_core-0_6_4 = { package = "rand_core", version = "=0.6.4", default-features = false, features = ["alloc", "getrandom", "std"] }
 rand_core-0_9_5 = { package = "rand_core", version = "=0.9.5", default-features = false, features = ["os_rng", "std"] }
 rand_pcg = { version = "=0.10.2", default-features = false, features = [] }
+rand_xoshiro = { version = "=0.7.0", default-features = false, features = [] }
 rangemap = { version = "=1.8.0", default-features = false, features = [] }
 raw-window-handle = { version = "=0.6.2", default-features = false, features = ["alloc", "std"] }
 rayon = { version = "=1.12.0", default-features = false, features = [] }
@@ -1527,6 +1623,7 @@ rustversion = { version = "=1.0.23", default-features = false, features = [] }
 rustybuzz = { version = "=0.20.1", default-features = false, features = ["default", "std"] }
 ryu = { version = "=1.0.23", default-features = false, features = [] }
 ryu-js = { version = "=1.0.3", default-features = false, features = [] }
+safe_arch = { version = "=0.7.4", default-features = false, features = ["bytemuck", "default"] }
 same-file = { version = "=1.0.6", default-features = false, features = [] }
 schemars = { version = "=1.2.2", default-features = false, features = ["default", "derive", "indexmap2", "schemars_derive", "std"] }
 schemars_derive = { version = "=1.2.2", default-features = false, features = [] }
@@ -1536,6 +1633,8 @@ self_cell = { version = "=1.3.0", default-features = false, features = [] }
 semver = { version = "=1.0.28", default-features = false, features = ["default", "serde", "std"] }
 serde = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
 serde-saphyr = { version = "=0.0.29", default-features = false, features = ["default", "deserialize", "serialize"] }
+serde_columnar = { version = "=0.3.14", default-features = false, features = [] }
+serde_columnar_derive = { version = "=0.3.7", default-features = false, features = [] }
 serde_core = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "rc", "result", "std"] }
 serde_derive = { version = "=1.0.229", default-features = false, features = ["default"] }
 serde_derive_internals = { version = "=0.30.0", default-features = false, features = [] }
@@ -1559,7 +1658,7 @@ skrifa-0_44_0 = { package = "skrifa", version = "=0.44.0", default-features = fa
 slab = { version = "=0.4.12", default-features = false, features = ["default", "std"] }
 slotmap = { version = "=1.1.1", default-features = false, features = ["default", "std"] }
 small_btree = { version = "=0.1.0", default-features = false, features = [] }
-smallvec = { version = "=1.15.2", default-features = false, features = ["const_generics", "const_new", "serde", "union"] }
+smallvec = { version = "=1.15.2", default-features = false, features = ["const_generics", "const_new", "serde", "union", "write"] }
 smol = { version = "=2.0.2", default-features = false, features = [] }
 smol_str-0_2_2 = { package = "smol_str", version = "=0.2.2", default-features = false, features = ["default", "std"] }
 smol_str-0_3_6 = { package = "smol_str", version = "=0.3.6", default-features = false, features = ["default", "std"] }
@@ -1579,6 +1678,7 @@ string_cache-0_8_9 = { package = "string_cache", version = "=0.8.9", default-fea
 string_cache-0_9_0 = { package = "string_cache", version = "=0.9.0", default-features = false, features = ["serde", "serde_support"] }
 string_cache_codegen-0_5_4 = { package = "string_cache_codegen", version = "=0.5.4", default-features = false, features = [] }
 string_cache_codegen-0_6_1 = { package = "string_cache_codegen", version = "=0.6.1", default-features = false, features = [] }
+strsim = { version = "=0.11.1", default-features = false, features = [] }
 strum = { version = "=0.28.0", default-features = false, features = ["default", "derive", "std", "strum_macros"] }
 strum_macros = { version = "=0.28.0", default-features = false, features = [] }
 subtle = { version = "=2.6.1", default-features = false, features = ["const-generics", "i128"] }
@@ -1602,6 +1702,7 @@ thiserror-1_0_69 = { package = "thiserror", version = "=1.0.69", default-feature
 thiserror-2_0_20 = { package = "thiserror", version = "=2.0.20", default-features = false, features = ["default", "std"] }
 thiserror-impl-1_0_69 = { package = "thiserror-impl", version = "=1.0.69", default-features = false, features = [] }
 thiserror-impl-2_0_20 = { package = "thiserror-impl", version = "=2.0.20", default-features = false, features = [] }
+thread_local = { version = "=1.1.10", default-features = false, features = [] }
 tiff = { version = "=0.11.3", default-features = false, features = ["default", "deflate", "fax", "jpeg", "lzw"] }
 time = { version = "=0.3.55", default-features = false, features = ["alloc", "formatting", "large-dates", "local-offset", "macros", "parsing", "std"] }
 time-core = { version = "=0.1.9", default-features = false, features = ["large-dates"] }
@@ -1663,10 +1764,11 @@ tree-sitter-zig = { version = "=1.1.2", default-features = false, features = [] 
 triomphe = { version = "=0.1.16", default-features = false, features = ["arc-swap", "default", "serde", "stable_deref_trait", "std"] }
 try-lock = { version = "=0.2.5", default-features = false, features = [] }
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["apple-layout", "core_maths", "default", "glyph-names", "gvar-alloc", "no-std-float", "opentype-layout", "std", "variable-fonts"] }
+twox-hash = { version = "=2.1.3", default-features = false, features = ["alloc", "std", "xxhash32", "xxhash3_128", "xxhash3_64"] }
 typeid = { version = "=1.0.3", default-features = false, features = [] }
 typenum = { version = "=1.20.1", default-features = false, features = ["const-generics"] }
 ucd-trie = { version = "=0.1.7", default-features = false, features = ["default", "std"] }
-ui = { path = "../../crates/ui/wgpui-component/crates/ui", default-features = false, features = ["chat-components", "default", "flamegraph", "inspector", "tree-sitter-languages"] }
+ui = { path = "../../crates/ui/wgpui-component/crates/ui", default-features = false, features = ["chat-components", "collab", "default", "flamegraph", "inspector", "tree-sitter-languages"] }
 ui-macros = { path = "../../crates/ui/wgpui-component/crates/ui-macros", default-features = false, features = [] }
 unicase = { version = "=2.9.0", default-features = false, features = [] }
 unicode-bidi = { version = "=0.3.18", default-features = false, features = ["default", "hardcoded-data", "std"] }
@@ -1706,6 +1808,7 @@ wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch =
 wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "fragile-send-sync-non-atomic-wasm", "std", "web"] }
 wgpui-base = { path = "../../crates/ui/wgpui-base", default-features = false, features = ["editor-core"] }
 which = { version = "=6.0.3", default-features = false, features = [] }
+wide = { version = "=0.7.33", default-features = false, features = ["default", "std"] }
 winit = { version = "=0.30.13", default-features = false, features = ["ahash", "bytemuck", "default", "memmap2", "percent-encoding", "rwh_06", "sctk", "sctk-adwaita", "wayland", "wayland-backend", "wayland-client", "wayland-csd-adwaita", "wayland-dlopen", "wayland-protocols", "wayland-protocols-plasma", "x11", "x11-dl", "x11rb"] }
 winnow-0_7_15 = { package = "winnow", version = "=0.7.15", default-features = false, features = ["alloc", "default", "std"] }
 winnow-1_0_4 = { package = "winnow", version = "=1.0.4", default-features = false, features = ["alloc", "ascii", "binary", "default", "parser", "std"] }
@@ -1715,6 +1818,7 @@ xml5ever-0_18_1 = { package = "xml5ever", version = "=0.18.1", default-features 
 xml5ever-0_39_0 = { package = "xml5ever", version = "=0.39.0", default-features = false, features = [] }
 xmlwriter = { version = "=0.1.0", default-features = false, features = [] }
 xsum = { version = "=0.1.6", default-features = false, features = [] }
+xxhash-rust = { version = "=0.8.21", default-features = false, features = ["xxh32"] }
 yazi = { version = "=0.2.1", default-features = false, features = ["std"] }
 yoke = { version = "=0.8.3", default-features = false, features = ["alloc", "derive", "zerofrom"] }
 yoke-derive = { version = "=0.8.2", default-features = false, features = [] }
@@ -1766,7 +1870,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
+io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -1836,7 +1940,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -1854,12 +1958,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -1896,7 +2000,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -1914,12 +2018,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -1960,7 +2064,7 @@ foreign-types-shared = { version = "=0.3.1", default-features = false, features 
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
-io-surface = { version = "=0.16.1", default-features = false, features = ["default", "link"] }
+io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
 kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
@@ -2033,7 +2137,7 @@ url = { version = "=2.5.8", default-features = false, features = ["default", "st
 wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows-linux-android", "wgsl"] }
 wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -2051,12 +2155,12 @@ windows-numerics = { version = "=0.3.1", default-features = false, features = ["
 windows-registry-0_4_0 = { package = "windows-registry", version = "=0.4.0", default-features = false, features = ["default", "std"] }
 windows-registry-0_6_1 = { package = "windows-registry", version = "=0.6.1", default-features = false, features = ["default", "std"] }
 windows-result-0_3_4 = { package = "windows-result", version = "=0.3.4", default-features = false, features = ["std"] }
-windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["std"] }
+windows-result-0_4_1 = { package = "windows-result", version = "=0.4.1", default-features = false, features = ["default", "std"] }
 windows-strings-0_3_1 = { package = "windows-strings", version = "=0.3.1", default-features = false, features = ["std"] }
 windows-strings-0_5_1 = { package = "windows-strings", version = "=0.5.1", default-features = false, features = ["std"] }
 windows-sys-0_48_0 = { package = "windows-sys", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_52_0 = { package = "windows-sys", version = "=0.52.0", default-features = false, features = ["Win32", "Win32_Devices", "Win32_Devices_HumanInterfaceDevice", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_System", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Input_Touch", "Win32_UI_Shell", "Win32_UI_TextServices", "Win32_UI_WindowsAndMessaging", "default"] }
-windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
+windows-sys-0_60_2 = { package = "windows-sys", version = "=0.60.2", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "default"] }
 windows-sys-0_61_2 = { package = "windows-sys", version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Foundation", "Win32_Globalization", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-targets-0_48_5 = { package = "windows-targets", version = "=0.48.5", default-features = false, features = [] }
 windows-targets-0_52_6 = { package = "windows-targets", version = "=0.52.6", default-features = false, features = [] }
@@ -2110,7 +2214,7 @@ linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default
 mio-0_8_11 = { package = "mio", version = "=0.8.11", default-features = false, features = ["default", "log", "os-ext", "os-poll"] }
 mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
-nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "user"] }
+nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "memoffset", "socket", "uio", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "event", "fs", "ioctl", "poll"] }
 nom = { version = "=8.0.0", default-features = false, features = ["alloc", "default", "std"] }
 num_threads = { version = "=0.1.7", default-features = false, features = [] }

@@ -4,6 +4,7 @@
 //! [`OBJECT_ICON_PROP_KEY`].  A [`AssetPicker`] entity is created lazily
 //! on first render and kept alive in [`ObjectTypeFieldsSection::icon_asset_picker`].
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_state;
 use gpui::{prelude::*, *};
 use serde_json::Value;
@@ -18,7 +19,7 @@ const OBJECT_ICON_PROP_KEY: &str = "icon_asset";
 impl ObjectTypeFieldsSection {
     /// Reads the icon asset path from the object's prop map.
     pub(super) fn read_object_icon_path(&self) -> String {
-        let world = self.scene_db.read();
+        let world = self.scene_db.read_traced();
         crate::scene_edit::objects::get_object(&world.world, &self.object_id)
             .and_then(|obj| obj.props.get(OBJECT_ICON_PROP_KEY).cloned())
             .and_then(|v| v.as_str().map(str::to_string))
@@ -27,7 +28,7 @@ impl ObjectTypeFieldsSection {
 
     /// Persists an icon asset path into the object's prop map.
     pub(super) fn write_object_icon_path(&self, path: String) {
-        let mut world = self.scene_db.write();
+        let mut world = self.scene_db.write_traced();
         let Some(mut obj) = crate::scene_edit::objects::get_object(&world.world, &self.object_id)
         else {
             return;

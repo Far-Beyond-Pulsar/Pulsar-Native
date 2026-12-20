@@ -7,7 +7,7 @@ use pulsar_class::world::{
     is_generated_child, placement, slot_map, store_class_instance,
 };
 use pulsar_class::{ClassInstance, ClassRegistry, CLASS_INSTANCE};
-use pulsar_scene_model::{ComponentInstance, SceneWorldExt, SpawnObject, Transform};
+use pulsar_scene_model::{ComponentInstance, SceneWorldExt, SpawnObject, TransformValue};
 use pulsar_scenedb::{Entity, World};
 use serde_json::json;
 
@@ -63,7 +63,7 @@ fn lamp_prefab(intensity: f64, label: &str) -> serde_json::Value {
 fn spawn_at(name: &str, x: f64) -> SpawnObject {
     SpawnObject::new(name)
         .with_id(name)
-        .with_transform(Transform {
+        .with_transform(TransformValue {
             position: [x, 0.0, 0.0],
             ..Default::default()
         })

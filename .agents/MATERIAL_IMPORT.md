@@ -70,6 +70,29 @@ also state sidedness and coverage themselves (below).
 - Images read from a second UV set are read from set 0 (`MaterialInput`).
 - Normal scale and occlusion strength.
 
+## Glow that lights nothing
+
+A material whose emission is non-zero (or a graph feeding `emissive_color`) is a
+light: its row carries `FLAG_EMITS` and the meshes' ray-traced scene gives each
+section using it an emitter slot. The switch `emissive_lights_scene` (default
+true) turns that off. A graph sets it on its output node (**Emissive Lights
+Scene** in the Details panel); a `.mat` surface document has a field of the same
+name (edit the file; it has no editor). A graph that says nothing keeps its
+source surface's value.
+
+Off, the row carries `FLAG_GLOW_ONLY` instead of `FLAG_EMITS`:
+
+- no emitter slot, so no direct light from it;
+- no bounce light: a `SurfaceDetail::Diffuse` hit (GI probes, the radiance
+  cache, diffuse bounces) reads no emission from it, on meshes and voxels.
+  Keeping it would still light the scene, only noisily, since an unlisted
+  emitter is found by chance;
+- it still glows on screen (and blooms), and full-detail hits (reflections) see
+  the glow.
+
+The path-traced reference view ignores the switch: it traces full-detail hits
+for every bounce, so it shows the physical result.
+
 ## Glass (specular transmission)
 
 A graph is glass when its output sets `specular_transmission` (0 to 1, glTF `KHR_materials_transmission`).

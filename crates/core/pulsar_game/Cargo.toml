@@ -34,6 +34,11 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 pulsar_reflection = { workspace = true }
 pulsar_world_registry = { workspace = true }
 
+# Multiplayer (src/net).
+pulsar_net = { path = "../pulsar_net" }
+pulsar_state_sync = { path = "../pulsar_state_sync" }
+pulsar_scene_model = { workspace = true }
+
 # Script object model (#654): ActorRef/ComponentRef identity types behind the
 # graph reference nodes' JSON shapes.
 pulsar_script_object_model = { workspace = true }
@@ -86,12 +91,6 @@ tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 workspace = true
 
 [dev-dependencies]
-# Every installed plugin's root crate: a few unit tests run the game with a
-# plugin's component (a light's properties from scripts, the input plugin's
-# possession), naming `installed_plugins::<module>`. The game's tests with
-# every plugin (render parity, plugin pass lists, memory over ticks) are the
-# installed set's own (`plugins/installed/tests`).
-installed_plugins = { workspace = true }
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }
 # A test language claims the Blueprint class marker in the unit tests (#2021).

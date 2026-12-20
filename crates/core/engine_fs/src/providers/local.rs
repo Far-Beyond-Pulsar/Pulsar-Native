@@ -324,6 +324,159 @@ impl LocalFsProvider {
     }
 }
 
+/// What is at a path, without following links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DiskStat {
+    pub is_dir: bool,
+    /// A symbolic link or another redirection (a Windows junction).
+    pub is_link: bool,
+    pub size: u64,
+    pub modified_ns: u128,
+}
+
+fn disk_stat(meta: &std::fs::Metadata) -> DiskStat {
+    #[cfg(windows)]
+    let is_link = {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    };
+    #[cfg(not(windows))]
+    let is_link = meta.file_type().is_symlink();
+    DiskStat {
+        is_dir: meta.is_dir(),
+        is_link,
+        size: meta.len(),
+        modified_ns: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos()),
+    }
+}
+
+/// The disk operations project sync needs. None of them emits a file event
+/// (sync publishes its own, as remote changes) or checks the sandbox root
+/// (sync validates its paths against the project itself).
+impl LocalFsProvider {
+    pub(crate) fn lstat(&self, path: &Path) -> Option<DiskStat> {
+        std::fs::symlink_metadata(path).ok().map(|m| disk_stat(&m))
+    }
+
+    /// Whether there is certainly nothing at `path` (not merely unreadable).
+    pub(crate) fn is_missing(&self, path: &Path) -> bool {
+        matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    }
+
+    /// The children of `dir` with their stats, in no particular order.
+    pub(crate) fn scan_dir(&self, dir: &Path) -> Result<Vec<(String, DiskStat)>> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            // A name that is not Unicode cannot travel.
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            // `DirEntry::metadata` does not follow links, and costs no extra
+            // system call on Windows.
+            let Ok(meta) = entry.metadata() else { continue };
+            out.push((name, disk_stat(&meta)));
+        }
+        Ok(out)
+    }
+
+    /// Up to `len` bytes from `offset`.
+    pub(crate) fn read_at(&self, path: &Path, offset: u64, len: usize) -> Result<Vec<u8>> {
+        use std::io::{Read, Seek};
+        let mut file = std::fs::File::open(path)?;
+        file.seek(std::io::SeekFrom::Start(offset))?;
+        let mut bytes = Vec::with_capacity(len);
+        file.take(len as u64).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// Write `bytes` at `offset`, creating the file and its folders.
+    pub(crate) fn write_at(&self, path: &Path, offset: u64, bytes: &[u8]) -> Result<()> {
+        use std::io::Seek;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+        file.seek(std::io::SeekFrom::Start(offset))?;
+        file.write_all(bytes)?;
+        Ok(())
+    }
+
+    /// Create or replace a file with `bytes`, without flushing it.
+    pub(crate) fn write_new(&self, path: &Path, bytes: &[u8]) -> Result<()> {
+        match std::fs::write(path, bytes) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                Ok(std::fs::write(path, bytes)?)
+            }
+            other => Ok(other?),
+        }
+    }
+
+    /// `path` as the filesystem spells it.
+    pub(crate) fn true_path(&self, path: &Path) -> Option<PathBuf> {
+        std::fs::canonicalize(path).ok()
+    }
+
+    /// A file kept open for writing blocks into, created if need be.
+    pub(crate) fn open_blocks(&self, path: &Path) -> Result<BlockFile> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Ok(BlockFile(OpenOptions::new().write(true).create(true).truncate(false).open(path)?))
+    }
+
+    /// Flush an existing file to disk.
+    pub(crate) fn sync_file(&self, path: &Path) -> Result<()> {
+        OpenOptions::new().write(true).open(path)?.sync_all()?;
+        Ok(())
+    }
+
+    /// Cut or extend an existing file to `len`, and flush it to disk.
+    pub(crate) fn set_len_and_sync(&self, path: &Path, len: u64) -> Result<()> {
+        let file = OpenOptions::new().write(true).create(true).truncate(false).open(path)?;
+        file.set_len(len)?;
+        file.sync_all()?;
+        Ok(())
+    }
+
+    /// Atomically put the file `from` at `to`, replacing what is there. Not
+    /// written through: the caller flushes the content before, and saves what
+    /// records the move (written through, so ordered after it) afterwards.
+    pub(crate) fn move_over(&self, from: &Path, to: &Path) -> Result<()> {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(from, to).with_context(|| format!("Failed to replace '{}'", to.display()))
+    }
+
+    /// Put a second copy of `from` at `to` (a hard link where possible).
+    pub(crate) fn keep_copy(&self, from: &Path, to: &Path) -> Result<()> {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if std::fs::hard_link(from, to).is_err() {
+            std::fs::copy(from, to)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn remove_quietly(&self, path: &Path) -> Result<()> {
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+
+    /// Remove `dir` if it holds nothing.
+    pub(crate) fn remove_dir_if_empty(&self, dir: &Path) -> bool {
+        std::fs::remove_dir(dir).is_ok()
+    }
+}
+
 #[cfg(windows)]
 fn staging_path_conflicts(candidate: &Path, destination: &Path) -> bool {
     candidate
@@ -422,6 +575,18 @@ fn publish_new_file(staged_path: &Path, destination: &Path) -> std::io::Result<(
 #[cfg(not(any(unix, windows)))]
 fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::rename(staged_path, destination)
+}
+
+/// See [`LocalFsProvider::open_blocks`].
+pub(crate) struct BlockFile(std::fs::File);
+
+impl BlockFile {
+    pub fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<()> {
+        use std::io::Seek;
+        self.0.seek(std::io::SeekFrom::Start(offset))?;
+        self.0.write_all(bytes)?;
+        Ok(())
+    }
 }
 
 impl Default for LocalFsProvider {

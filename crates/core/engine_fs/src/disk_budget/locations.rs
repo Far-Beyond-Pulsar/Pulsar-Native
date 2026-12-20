@@ -71,9 +71,19 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
              streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
              impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: the Clade editor's \
-             preview, three files rewritten in place; stale *.tmp files: the sweep",
+             preview, three files rewritten in place; sync/: the sync hash cache (rewritten in place) and partial \
+             transfers (removed when unused for a week); stale *.tmp files: the sweep",
         ),
     ),
+    at(
+        "sync",
+        Policy::LimitedByOwner(
+            "engine_fs::sync: one state file per project joined, rewritten in place; merge bases \
+             trimmed to 512 MiB after each sync",
+        ),
+    ),
+    // What a session sync replaced or deleted. `trash` as a whole is the user's.
+    at("trash/sync", Policy::Capped(crate::sync::TRASH_BUDGET)),
     at("thumbnails", capped(256 * MIB, 20_000, 0, HOUR)),
     at("crash-reports", capped(64 * MIB, 50, 5, HOUR)),
     at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),

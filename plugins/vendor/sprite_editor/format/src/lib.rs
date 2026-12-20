@@ -24,6 +24,7 @@ pub mod palette;
 pub mod playback;
 pub mod raster;
 pub mod selection;
+pub mod shared;
 pub mod swatches;
 pub mod timeline;
 pub mod tools;

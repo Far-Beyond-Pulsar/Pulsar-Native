@@ -130,9 +130,9 @@ fn subagent_executor(
         let instructions = req.instructions.unwrap_or_default();
 
         // Build tool list for sub-agent. A subagent runs on a worker thread with
-        // no UI, so it cannot show approval cards: only read-only tools are
-        // offered to it (the same policy the main gate uses), plus the recursive
-        // and UI-only tools it must never have. This keeps `spawn_subagent` from
+        // no UI, so it cannot show approval cards: only tools marked read-only
+        // are offered to it (as in plan mode), minus the recursive and UI-only
+        // tools it must never have. This keeps `spawn_subagent` from
         // becoming a back door around the permission layer — anything gated stays
         // with the main agent, which can ask the user.
         let sub_tools: Vec<agent_chat_core::ToolDefinition> = registry
@@ -149,8 +149,8 @@ fn subagent_executor(
                 )
                     // Read-only by policy AND not denied by the project's rules: a
                     // deny rule must reach subagents too, or it would be bypassable.
-                    && agent_chat_tools::risk_for(&def.name) == agent_chat_tools::ToolRisk::ReadOnly
-                    && agent_chat_tools::decide_for(&def.name) != agent_chat_tools::PolicyDecision::Deny
+                    && agent_chat_tools::is_read_only(&def.name)
+                    &&agent_chat_tools::decide_for(&def.name) != agent_chat_tools::PolicyDecision::Deny
             })
             .filter_map(|def| {
                 let params = def.parameters_schema;
@@ -289,8 +289,8 @@ fn subagent_executor(
             });
 
             // Execute tools in parallel (sub-agent context), preserving call order.
-            // Subagents are read-only by policy, so no approval gate applies here;
-            // the main agent's gate is what keeps mutations user-approved.
+            // No approval gate applies here, so a call to anything that was not
+            // offered is refused rather than run.
             let handles: Vec<_> = response
                 .tool_calls
                 .iter()
@@ -299,7 +299,11 @@ fn subagent_executor(
                     let ctx = sub_tool_context.clone();
                     let name = call.name.clone();
                     let args = call.arguments_json.clone();
+                    let offered = sub_tools.iter().any(|tool| tool.name == name);
                     std::thread::spawn(move || {
+                        if !offered {
+                            return format!("Tool error: `{name}` is not available to subagents.");
+                        }
                         registry
                             .execute(&name, args, &ctx)
                             .map(|v| v.to_string())
@@ -522,7 +526,9 @@ pub(super) fn execute_tool_calls(
             continue;
         }
         let effective = effective_tool(&call.name, &call.arguments_json);
-        if mode == super::afk::ChatMode::Plan && risk_for(&effective) != agent_chat_tools::ToolRisk::ReadOnly {
+        // Judged by the called name, as the offered list is: a router is not
+        // offered in plan mode, whatever it would route to.
+        if mode == super::afk::ChatMode::Plan && !agent_chat_tools::is_read_only(&call.name) {
             slots.push(refuse(call, "Plan mode only permits read-only tools.".into()));
             continue;
         }
@@ -542,7 +548,11 @@ pub(super) fn execute_tool_calls(
                 let sent = tx.try_send(StreamEvent::ToolApprovalRequest {
                     id: call.id.clone(),
                     name: call.name.clone(),
-                    args_preview: preview_args(&call.arguments_json),
+                    args_preview: if call.name == "git_commit" {
+                        agent_chat_tools::git_commit_preview(&call.arguments_json)
+                    } else {
+                        preview_args(&call.arguments_json)
+                    },
                     risk_label: risk_for(&effective).label().to_owned(),
                     waiter: waiter.clone(),
                 });
@@ -624,4 +634,69 @@ fn started_subagent(value: &serde_json::Value) -> Option<StartedSubagent> {
             .to_string(),
         created_at_ms: value.get("created_at_ms").and_then(|time| time.as_u64()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::afk::ChatMode;
+    use super::super::stream_event::{ApprovalDecision, StreamEvent};
+    use super::execute_tool_calls;
+    use agent_chat_core::ToolCall;
+
+    fn call(name: &str, args: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: name.to_string(),
+            name: name.to_string(),
+            arguments_json: args,
+        }
+    }
+
+    #[test]
+    fn plan_mode_refuses_calls_that_were_not_offered() {
+        let (tx, _rx) = smol::channel::unbounded();
+        let calls = [
+            call("git_commit", serde_json::json!({"message": "m"})),
+            call("level_editor_spawn_object", serde_json::json!({})),
+            call(
+                "call_plugin_tool",
+                serde_json::json!({"tool_name": "level_editor_list_objects"}),
+            ),
+        ];
+        let results = execute_tool_calls(
+            &agent_chat_tools::build_default_registry(),
+            &agent_chat_tools::ToolContext::default(),
+            &tx,
+            &calls,
+            ChatMode::Plan,
+        );
+        assert_eq!(results.len(), 3);
+        for (_, name, result) in results {
+            assert_eq!(result, "Plan mode only permits read-only tools.", "{name}");
+        }
+    }
+
+    #[test]
+    fn git_commit_asks_in_agent_and_afk_modes() {
+        for mode in [ChatMode::Agent, ChatMode::Afk] {
+            let (tx, rx) = smol::channel::unbounded();
+            let user = std::thread::spawn(move || loop {
+                let event = rx.recv_blocking().expect("an approval request");
+                if let StreamEvent::ToolApprovalRequest { name, waiter, .. } = event {
+                    let (lock, cvar) = &*waiter;
+                    *lock.lock().unwrap() = Some(ApprovalDecision::Deny);
+                    cvar.notify_all();
+                    return name;
+                }
+            });
+            let results = execute_tool_calls(
+                &agent_chat_tools::build_default_registry(),
+                &agent_chat_tools::ToolContext::default(),
+                &tx,
+                &[call("git_commit", serde_json::json!({"message": "m"}))],
+                mode,
+            );
+            assert_eq!(user.join().unwrap(), "git_commit");
+            assert!(results[0].2.contains("User denied"), "{}", results[0].2);
+        }
+    }
 }

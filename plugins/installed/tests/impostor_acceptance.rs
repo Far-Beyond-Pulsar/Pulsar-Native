@@ -45,6 +45,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const RADIUS: f32 = 40.0;
 /// Frames rendered before one is read: the temporal resolve settles.
 const SETTLE: usize = 48;
+/// Frames a stored atlas's coverage is compared over ([`against_all`]).
+const COVERAGE_FRAMES: usize = 16;
 /// The sun: low enough that the lit side keeps its colours.
 const SUN: f32 = 4.0;
 
@@ -331,39 +333,7 @@ impl Frame {
 
     /// `self` against the reference.
     fn against(&self, reference: &Frame) -> Comparison {
-        let (mut mine, mut theirs, mut only, mut both) = (0usize, 0usize, 0usize, 0usize);
-        let (mut my_light, mut their_light, mut error) = (0.0f64, 0.0f64, 0.0f64);
-        for pixel in 0..self.color.len() / 4 {
-            let (a, b) = (self.drawn(pixel), reference.drawn(pixel));
-            mine += usize::from(a);
-            theirs += usize::from(b);
-            only += usize::from(a != b);
-            if a {
-                my_light += f64::from(self.luminance(pixel));
-            }
-            if b {
-                their_light += f64::from(reference.luminance(pixel));
-            }
-            if a && b {
-                both += 1;
-                error += (0..3)
-                    .map(|c| {
-                        f64::from(
-                            self.color[pixel * 4 + c].abs_diff(reference.color[pixel * 4 + c]),
-                        )
-                    })
-                    .sum::<f64>()
-                    / 3.0;
-            }
-        }
-        Comparison {
-            covered: [mine, theirs],
-            coverage_error: only as f32 / theirs.max(1) as f32,
-            luminance_ratio: ((my_light / mine.max(1) as f64)
-                / (their_light / theirs.max(1) as f64).max(1e-6))
-                as f32,
-            color_error: (error / both.max(1) as f64) as f32,
-        }
+        against_all(std::slice::from_ref(self), std::slice::from_ref(reference))
     }
 
     /// The share of the mesh's pixels inside a patch of a hue neither the red
@@ -415,6 +385,51 @@ impl Frame {
     }
 }
 
+/// `mine` against `theirs`, two captures of as many frames each. Coverage is
+/// compared by the share of the frames that draw the mesh on each pixel: an
+/// impostor's edge is dithered anew every frame, so two single frames differ
+/// there by chance alone (about as much as the bound on a stored atlas).
+fn against_all(mine: &[Frame], theirs: &[Frame]) -> Comparison {
+    assert_eq!(mine.len(), theirs.len());
+    let (mut covered, mut reference_covered, mut only, mut both) = (0usize, 0usize, 0usize, 0usize);
+    let (mut my_light, mut their_light, mut error) = (0.0f64, 0.0f64, 0.0f64);
+    for pixel in 0..mine[0].color.len() / 4 {
+        let (mut here, mut there) = (0usize, 0usize);
+        for (frame, reference) in mine.iter().zip(theirs) {
+            let (a, b) = (frame.drawn(pixel), reference.drawn(pixel));
+            here += usize::from(a);
+            there += usize::from(b);
+            if a {
+                my_light += f64::from(frame.luminance(pixel));
+            }
+            if b {
+                their_light += f64::from(reference.luminance(pixel));
+            }
+            if a && b {
+                both += 1;
+                error += (0..3)
+                    .map(|c| {
+                        f64::from(
+                            frame.color[pixel * 4 + c].abs_diff(reference.color[pixel * 4 + c]),
+                        )
+                    })
+                    .sum::<f64>()
+                    / 3.0;
+            }
+        }
+        covered += here;
+        reference_covered += there;
+        only += here.abs_diff(there);
+    }
+    Comparison {
+        covered: [covered / mine.len(), reference_covered / mine.len()],
+        coverage_error: only as f32 / reference_covered.max(1) as f32,
+        luminance_ratio: ((my_light / covered.max(1) as f64)
+            / (their_light / reference_covered.max(1) as f64).max(1e-6)) as f32,
+        color_error: (error / both.max(1) as f64) as f32,
+    }
+}
+
 struct Harness {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -453,6 +468,15 @@ impl Harness {
         renderer
     }
 
+    /// [`Self::renderer`] without camera jitter, for frames compared between
+    /// renderers: each is captured after however many frames its load took,
+    /// so their jitter phases would differ along every edge.
+    fn unjittered(&self, state: &LevelEditorState, camera: EditorCameraState) -> HelioRenderer {
+        let mut renderer = self.renderer(state, camera);
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
+        renderer
+    }
+
     fn frames(
         &self,
         renderer: &mut HelioRenderer,
@@ -486,6 +510,13 @@ impl Harness {
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect(),
         }
+    }
+
+    /// The next [`COVERAGE_FRAMES`] frames of a settled view.
+    fn sequence(&self, renderer: &mut HelioRenderer, camera: EditorCameraState) -> Vec<Frame> {
+        (0..COVERAGE_FRAMES)
+            .map(|_| self.frames(renderer, camera, 2))
+            .collect()
     }
 
     /// Renders until an atlas is resident, then settles.
@@ -679,7 +710,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     let near = camera(1.6);
 
     let state = scene(lumpy_mesh(false));
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     // A cold renderer's first frames may not draw the mesh yet.
     harness.frames(&mut renderer, far, 4 * SETTLE);
     let far_classic = harness.frames(&mut renderer, far, SETTLE);
@@ -689,9 +720,10 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
     drop(renderer);
 
     let state = scene(lumpy_mesh(true));
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let far_impostor = harness.until_resident(&mut renderer, far);
     far_impostor.dump("far_impostor");
+    let far_frames = harness.sequence(&mut renderer, far);
     let near_impostor = harness.frames(&mut renderer, near, SETTLE);
     near_impostor.dump("near_switched_back");
 
@@ -713,7 +745,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
         .and_then(|m| m.modified())
         .expect("atlas time");
     drop(renderer);
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)
@@ -722,7 +754,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
         written,
         "the atlas was baked again"
     );
-    let reload_difference = reloaded.against(&far_impostor);
+    let reload_difference = against_all(&harness.sequence(&mut renderer, far), &far_frames);
     println!("far, reloaded atlas against baked: {reload_difference:?}");
     assert!(
         reload_difference.coverage_error < 0.02 && reload_difference.color_error < 1.0,
@@ -821,22 +853,24 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
     assert!(placed.impostor, "the asset's setting seeds the instance");
 
     let state = scene(placed.clone());
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let baked = harness.until_resident(&mut renderer, far);
     baked.dump("mesh_file_far_impostor");
+    let baked_frames = harness.sequence(&mut renderer, far);
     let atlas = project.join("assets/lumpy.mesh.impostor");
     assert_eq!(atlas_files(&file), [atlas.clone()]);
-    assert!(
-        !project.join(".pulsar/cache/impostor").exists(),
-        "the atlas also went to the cache"
-    );
+    // The bake's unfinished progress goes through the cache folder, which
+    // stays; nothing may be left in it.
+    let cached =
+        std::fs::read_dir(project.join(".pulsar/cache/impostor")).map_or(0, Iterator::count);
+    assert_eq!(cached, 0, "the atlas also went to the cache");
     let written = std::fs::metadata(&atlas)
         .and_then(|m| m.modified())
         .expect("atlas time");
 
     drop(renderer);
     let state = scene(placed);
-    let mut renderer = harness.renderer(&state, far);
+    let mut renderer = harness.unjittered(&state, far);
     let reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)
@@ -845,7 +879,8 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
         written,
         "the atlas was baked again"
     );
-    let difference = reloaded.against(&baked);
+    let reloaded_frames = harness.sequence(&mut renderer, far);
+    let difference = against_all(&reloaded_frames, &baked_frames);
     println!("mesh file, reloaded atlas against baked: {difference:?}");
     assert!(difference.covered[1] > 5000, "the mesh is not drawn");
     assert!(
@@ -876,7 +911,7 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
     }
     let repainted = harness.until_resident(&mut renderer, far);
     repainted.dump("mesh_file_repainted_impostor");
-    let change = repainted.against(&reloaded);
+    let change = against_all(&harness.sequence(&mut renderer, far), &reloaded_frames);
     println!("mesh file, repainted against before: {change:?}");
     assert!(
         change.coverage_error < 0.02 && change.color_error > 3.0,

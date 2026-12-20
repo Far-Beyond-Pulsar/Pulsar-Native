@@ -42,6 +42,9 @@ pub struct GameViewport {
     last_frame: Instant,
     /// Whether this tab currently owns input (click to capture, Esc to release).
     captured: bool,
+    /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
+    /// as modifier changes, never as keys.
+    modifiers_down: [bool; 2],
     /// Where the panel was last painted, in window coordinates: pointer
     /// positions are fractions of it.
     bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -78,6 +81,7 @@ impl GameViewport {
             pie_blit: None,
             last_frame: Instant::now(),
             captured: false,
+            modifiers_down: [false; 2],
             bounds: Default::default(),
             was_active: false,
             events_open: false,
@@ -233,6 +237,7 @@ impl GameViewport {
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key.as_str() == "escape" {
             if self.captured {
+                self.forward_modifiers(Modifiers::default());
                 self.captured = false;
                 cx.notify();
                 cx.stop_propagation();
@@ -248,6 +253,39 @@ impl GameViewport {
                 pressed: 1,
                 delta: 0.0,
             });
+            cx.stop_propagation();
+        }
+    }
+
+    /// Shift and Ctrl reach the game as the keys `ShiftLeft` (60) and
+    /// `ControlLeft` (55), down and up, while the tab is captured.
+    fn forward_modifiers(&mut self, modifiers: Modifiers) {
+        for (slot, (down, code)) in [(modifiers.shift, 60u32), (modifiers.control, 55u32)]
+            .into_iter()
+            .enumerate()
+        {
+            if self.modifiers_down[slot] != down {
+                self.modifiers_down[slot] = down;
+                self.forward(InputEvent {
+                    kind: input_kind::KEY,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: code,
+                    pressed: u32::from(down),
+                    delta: 0.0,
+                });
+            }
+        }
+    }
+
+    fn on_modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.captured {
+            self.forward_modifiers(event.modifiers);
             cx.stop_propagation();
         }
     }
@@ -598,6 +636,7 @@ impl Render for GameViewport {
             .bg(gpui::rgb(0x000000))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
+            .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))

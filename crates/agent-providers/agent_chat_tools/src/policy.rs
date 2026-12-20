@@ -14,6 +14,9 @@
 //! - Router tools (`call_plugin_tool`, `execute_plugin_tool`) are classified by
 //!   the plugin tool they route to, so approving one review-gated edit does not
 //!   blanket-approve every plugin capability.
+//! - "Runs without approval" is not "changes nothing". Plan mode and subagents
+//!   use [`is_read_only`], a separate positive mark, never [`ToolRisk`].
+//! - A few tools ([`always_asks`]) ask every time; no allow rule covers them.
 //!
 //! Classification principles (every entry in [`curated_risk`] follows one):
 //! 1. Pure reads, queries and engine bookkeeping are ReadOnly.
@@ -24,10 +27,10 @@
 //!    persists until an explicit save are ReadOnly; the tools that persist,
 //!    delete, or start disruptive modes (play control) ask. Graph editors get
 //!    no such guarantee here, so their mutations ask.
-//! 4. Additive, git-revertible checkpoints are ReadOnly by owner decision:
-//!    `git_commit` lands AI-named commits without approval friction, and every
-//!    commit is reversible through git. Destructive rewrites of working-tree
-//!    state (`git_restore`) still ask.
+//! 4. Writing to the repository asks. `git_commit` asks every time (without
+//!    `paths` it takes the user's half-finished work along), and so does
+//!    anything that rewrites working-tree state (`git_restore` asks unless
+//!    the user allowed it).
 //! 5. Everything else — unknown names, plugin-routed tools without a
 //!    resolvable target — is Mutating.
 
@@ -53,6 +56,90 @@ impl ToolRisk {
             ToolRisk::Mutating => "mutating",
         }
     }
+}
+
+/// The curated tools that change nothing: no file, repository, scene, asset or
+/// editor setting. This is the positive mark [`is_read_only`] looks for, so a
+/// tool left out here is withheld from Plan mode and subagents. Running without
+/// approval (`curated_risk`) does not put a tool on this list.
+const CHANGES_NOTHING: &[&str] = &[
+    // Chat bookkeeping, project views, navigation, web and git reads.
+    "cd",
+    "list_files",
+    "list_chat_files",
+    "read_chat_file",
+    "show_chat_image",
+    "tree",
+    "task_list_read",
+    "task_list_update",
+    "spawn_subagent",
+    "query_running_subagents",
+    "get_subagent_result",
+    "open_file_in_default_editor",
+    "query_open_editors",
+    "activate_open_editor",
+    "query_available_file_types",
+    "query_file_editors",
+    "query_plugin_tools",
+    "query_tools_for_plugin",
+    "web_search",
+    "fetch_url",
+    "git_status",
+    "git_diff",
+    "git_log",
+    // Code editor reads. Proposals are edits, review or not.
+    "code_editor_list_open_files",
+    "code_editor_read",
+    "code_editor_get_selection",
+    "code_editor_get_diagnostics",
+    "code_editor_go_to",
+    // Level editor queries.
+    "level_editor_query_scene",
+    "level_editor_list_objects",
+    "level_editor_get_object",
+    "level_editor_get_hierarchy",
+    "level_editor_get_camera",
+    "level_editor_list_component_classes",
+    "level_editor_describe_component_class",
+    "level_editor_get_components",
+    "level_editor_list_classes",
+    "level_editor_get_class_instance",
+    "level_editor_list_splines",
+    // Graph queries.
+    "blueprint_query_graph",
+    "blueprint_search_node_definitions",
+    "blueprint_list_nodes",
+    "blueprint_get_node",
+    "blueprint_list_comments",
+    "blueprint_nodes_in_comment",
+    "blueprint_list_connections",
+    "blueprint_get_subgraph",
+    "material_graph_query_graph",
+    "material_graph_search_node_definitions",
+    "material_graph_list_nodes",
+    "material_graph_get_node",
+    "material_graph_list_comments",
+    "material_graph_nodes_in_comment",
+    "material_graph_list_connections",
+    "material_graph_get_subgraph",
+];
+
+/// Whether `name` is positively marked as changing nothing: a curated name on
+/// [`CHANGES_NOTHING`], or an engine catalog tool annotated `read_only`.
+/// Everything else is not, including routers, unmarked names and every plugin
+/// tool from the catalog, whatever its annotation says.
+pub fn is_read_only(name: &str) -> bool {
+    if curated_risk(name).is_some() {
+        CHANGES_NOTHING.contains(&name)
+    } else {
+        crate::mcp_bridge::catalog_is_read_only(name)
+    }
+}
+
+/// Tools that ask on every call, in every mode. No allow rule, old or new,
+/// covers them; a deny rule still refuses them.
+pub fn always_asks(name: &str) -> bool {
+    name == "git_commit"
 }
 
 /// The curated classification of every tool the engine registers itself.
@@ -88,12 +175,6 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "git_status",
         "git_diff",
         "git_log",
-        // `git_commit` is ReadOnly by an explicit owner decision, not by one of the
-        // principles above: completed units of file work land in AI-named commits as
-        // automatic checkpoints, and asking each time would be friction without
-        // safety — a commit is additive and fully reversible through git (and
-        // `git_restore`). The destructive half of the pair, `git_restore`, asks.
-        "git_commit",
     ])
     .is_some()
     {
@@ -197,6 +278,8 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
     if [
         "cancel_subagent",
         "write_chat_file",
+        // Writes to the repository; also on `always_asks`.
+        "git_commit",
         // `git_restore` overwrites working-tree content with an older revision and
         // deletes files added since — destructive by design, so it asks.
         "git_restore",
@@ -314,6 +397,9 @@ pub fn load_rules() -> PermissionRules {
 /// it (the latest explicit intent wins). Without an open project the rule
 /// cannot be persisted; that is logged and the tool simply asks again next time.
 pub fn add_allow_rule(tool_name: &str) {
+    if always_asks(tool_name) {
+        return;
+    }
     let Some(path) = store_path() else {
         tracing::warn!(
             "[agent_chat] no open project; the allow rule for {tool_name} was not persisted."
@@ -344,6 +430,9 @@ pub fn add_allow_rule(tool_name: &str) {
 fn decide_with(rules: &PermissionRules, tool_name: &str) -> PolicyDecision {
     if rules.deny.iter().any(|name| name == tool_name) {
         return PolicyDecision::Deny;
+    }
+    if always_asks(tool_name) {
+        return PolicyDecision::Ask;
     }
     if risk_for(tool_name) == ToolRisk::ReadOnly || rules.allow.iter().any(|name| name == tool_name)
     {
@@ -380,8 +469,45 @@ mod tests {
         assert_eq!(risk_for("level_editor_delete_objects"), ToolRisk::Mutating); // deletes
         assert_eq!(risk_for("blueprint_add_node"), ToolRisk::Mutating); // no verified undo here
         assert_eq!(risk_for("web_search"), ToolRisk::ReadOnly);
-        assert_eq!(risk_for("git_commit"), ToolRisk::ReadOnly); // owner decision: auto-checkpointing, git-revertible
+        assert_eq!(risk_for("git_commit"), ToolRisk::Mutating); // writes to the repository
         assert_eq!(risk_for("git_restore"), ToolRisk::Mutating); // overwrites working-tree state
+    }
+
+    #[test]
+    fn git_commit_asks_even_with_an_allow_rule() {
+        let mut rules = PermissionRules::default();
+        assert_eq!(decide_with(&rules, "git_commit"), PolicyDecision::Ask);
+        // A rule saved by an earlier "Always allow", or written by hand.
+        rules.allow.push("git_commit".into());
+        assert_eq!(decide_with(&rules, "git_commit"), PolicyDecision::Ask);
+        rules.deny.push("git_commit".into());
+        assert_eq!(decide_with(&rules, "git_commit"), PolicyDecision::Deny);
+    }
+
+    #[test]
+    fn read_only_is_a_positive_mark_and_not_the_risk_class() {
+        for name in ["list_files", "git_diff", "level_editor_list_objects", "code_editor_read"] {
+            assert!(is_read_only(name), "{name}");
+        }
+        // These run without approval in Agent mode, and still change things.
+        for name in [
+            "level_editor_spawn_object",
+            "level_editor_move_objects",
+            "level_editor_set_transform",
+            "level_editor_undo",
+            "code_editor_propose_edit",
+        ] {
+            assert_eq!(risk_for(name), ToolRisk::ReadOnly, "{name}");
+            assert!(!is_read_only(name), "{name}");
+        }
+        // Unmarked, unknown and routers are denied by default.
+        for name in ["git_commit", "some_plugin_tool", "call_plugin_tool", "execute_plugin_tool"] {
+            assert!(!is_read_only(name), "{name}");
+        }
+        // Whatever is marked must be a curated tool that runs without approval.
+        for name in CHANGES_NOTHING {
+            assert_eq!(curated_risk(name), Some(ToolRisk::ReadOnly), "{name}");
+        }
     }
 
     #[test]

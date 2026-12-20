@@ -3,6 +3,7 @@
 //! This component provides a clean UI for editing position, rotation, and scale
 //! of scene objects using the field binding system for automatic sync and undo/redo.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use std::sync::Arc;
@@ -51,7 +52,7 @@ fn axis_binding(
             // whole-object read cloned the props map and merged every
             // component's JSON per field per bump — cost that scaled with
             // how complex the inspected object was.
-            let world = db.read();
+            let world = db.read_traced();
             let transform = crate::scene_edit::objects::get_object_transform(&world.world, id);
             transform.map(|t| match axis {
                 Axis::Position => t.position[index],
@@ -61,7 +62,7 @@ fn axis_binding(
         },
         move |id, val, db| {
             let Some(t) = ({
-                let world = db.read();
+                let world = db.read_traced();
                 crate::scene_edit::objects::get_object_transform(&world.world, id)
             }) else {
                 return false;
@@ -235,6 +236,14 @@ impl TransformSection {
             )
         });
 
+        // In a shared session each field has a name the others know it by.
+        for (field, name) in [
+            (&position_x, "Position X"), (&position_y, "Position Y"), (&position_z, "Position Z"),
+            (&rotation_x, "Rotation X"), (&rotation_y, "Rotation Y"), (&rotation_z, "Rotation Z"),
+            (&scale_x, "Scale X"), (&scale_y, "Scale Y"), (&scale_z, "Scale Z"),
+        ] {
+            field.read(cx).input.clone().update(cx, |state, _| state.set_collab_field(name));
+        }
         Self {
             position_x,
             position_y,
@@ -257,6 +266,7 @@ impl TransformSection {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let transform = transform.load();
         let fields = [
             (&self.position_x, transform.position[0]),
             (&self.position_y, transform.position[1]),

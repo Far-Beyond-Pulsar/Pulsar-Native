@@ -35,9 +35,9 @@ fn setup(mode: GizmoType) -> (World, SceneInteraction, Entity) {
 #[test]
 fn distant_planet_origin_has_no_gizmo_beyond_camera_far_plane() {
     let (mut world, interaction, entity) = setup(GizmoType::Translate);
-    let mut planet = *world.get::<Transform>(entity).unwrap();
+    let mut planet = world.get::<Transform>(entity).unwrap().load();
     planet.position = [0.0, 0.0, -1_000_000.0];
-    world.insert(entity, planet);
+    world.insert(entity, Transform::new(planet));
     assert_eq!(world.selected_entity(), Some(entity));
     assert!(interaction.selected(&world).is_some());
     assert!(interaction
@@ -85,20 +85,20 @@ fn press_captures_without_hover_and_drag_continues_off_handle() {
     let away = pivot + Vec3::new(length * 4.0, length * 2.0, 0.0);
     interaction.update_hover(&world, DVec3::ZERO, away.normalize());
     assert_eq!(interaction.hovered, Some(Handle::Axis(0)));
-    interaction.update_drag(&mut world, DVec3::ZERO, away.normalize());
+    interaction.update_drag(&world, DVec3::ZERO, away.normalize());
     // The cursor is 3.3 handle lengths along the axis from where the drag
     // started; the moved position lands on the location snap grid.
     let step = f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed));
     let expected = (3.3 * length / step).round() * step;
-    let x = world.get::<Transform>(entity).unwrap().position[0];
+    let x = world.get::<Transform>(entity).unwrap().load().position[0];
     assert!(
         (x - f64::from(expected)).abs() < 1e-3 && x > 0.0,
         "dragged off the handle to x = {x}, expected {expected}"
     );
     interaction.cancel_drag();
-    let final_transform = *world.get::<Transform>(entity).unwrap();
-    interaction.update_drag(&mut world, DVec3::ZERO, start.normalize());
-    assert_eq!(*world.get::<Transform>(entity).unwrap(), final_transform);
+    let final_transform = world.get::<Transform>(entity).unwrap().load();
+    interaction.update_drag(&world, DVec3::ZERO, start.normalize());
+    assert_eq!(world.get::<Transform>(entity).unwrap().load(), final_transform);
 }
 
 #[test]
@@ -111,19 +111,19 @@ fn dragging_a_folder_moves_what_is_inside_it_without_rewriting_it() {
         .unwrap();
     spawn_cube(&mut world, "outside", -10.0);
     let outside = world.entity_for("outside").unwrap();
-    assert_eq!(world.get::<Transform>(inside).unwrap().position, [0.0; 3]);
+    assert_eq!(world.get::<Transform>(inside).unwrap().load().position, [0.0; 3]);
 
     let pivot = Vec3::new(0.0, 0.0, -10.0);
     let length = interaction.view.length(pivot).unwrap();
     let start = pivot + Vec3::X * length * 0.7;
     assert!(interaction.try_start_drag(&world, DVec3::ZERO, start.normalize()));
     let away = pivot + Vec3::new(length * 4.0, length * 2.0, 0.0);
-    interaction.update_drag(&mut world, DVec3::ZERO, away.normalize());
+    interaction.update_drag(&world, DVec3::ZERO, away.normalize());
 
-    let moved = world.get::<Transform>(folder).unwrap().position[0];
+    let moved = world.get::<Transform>(folder).unwrap().load().position[0];
     assert!(moved > 0.0, "the folder did not move");
     assert_eq!(
-        world.get::<Transform>(inside).unwrap().position,
+        world.get::<Transform>(inside).unwrap().load().position,
         [0.0; 3],
         "the contents are not rewritten"
     );
@@ -132,14 +132,14 @@ fn dragging_a_folder_moves_what_is_inside_it_without_rewriting_it() {
         (world_x - moved).abs() < 1e-4,
         "contents follow: {world_x} vs {moved}"
     );
-    assert_eq!(world.get::<Transform>(outside).unwrap().position[0], 0.0);
+    assert_eq!(world.get::<Transform>(outside).unwrap().load().position[0], 0.0);
 }
 
 #[test]
 fn dragging_a_child_moves_it_in_the_world_and_stores_it_relative() {
     let (mut world, mut interaction, folder) = setup(GizmoType::Translate);
     // The folder stands 4 to the right of where the child will be dragged.
-    world.get_mut::<Transform>(folder).unwrap().position = [4.0, 0.0, -10.0];
+    world.get_mut::<Transform>(folder).unwrap().get_mut().position = [4.0, 0.0, -10.0];
     spawn_cube(&mut world, "child", -10.0);
     let child = world.entity_for("child").unwrap();
     crate::scene::hierarchy_transform::reparent_keeping_world(&mut world, child, Some(folder))
@@ -153,10 +153,10 @@ fn dragging_a_child_moves_it_in_the_world_and_stores_it_relative() {
     let start = pivot + Vec3::X * length * 0.7;
     assert!(interaction.try_start_drag(&world, DVec3::ZERO, start.normalize()));
     let away = pivot + Vec3::new(length * 4.0, length * 2.0, 0.0);
-    interaction.update_drag(&mut world, DVec3::ZERO, away.normalize());
+    interaction.update_drag(&world, DVec3::ZERO, away.normalize());
 
     let after = world_transform_of(&world, child).unwrap();
-    let local = world.get::<Transform>(child).unwrap().position[0];
+    let local = world.get::<Transform>(child).unwrap().load().position[0];
     assert!(
         after.position[0] > 0.0,
         "the child moved right in the world"
@@ -178,7 +178,7 @@ fn dragging_a_child_moves_it_in_the_world_and_stores_it_relative() {
 #[test]
 fn ring_is_pickable_between_axes() {
     let (world, interaction, entity) = setup(GizmoType::Rotate);
-    let t = *world.get::<Transform>(entity).unwrap();
+    let t = world.get::<Transform>(entity).unwrap().load();
     let pivot = DVec3::from_array(t.position).as_vec3();
     let length = interaction.view.length(pivot).unwrap();
     let point = pivot + Vec3::new(0.6, 0.6, 0.0) * length;
@@ -207,7 +207,7 @@ fn handle_size_is_constant_with_distance() {
 fn hover_margin_is_in_pixels_and_empty_space_does_not_capture() {
     let (_, interaction, _) = setup(GizmoType::Translate);
     for depth in [2.0, 40.0, 1000.0] {
-        let t = Transform {
+        let t = TransformValue {
             position: [0.0, 0.0, -depth],
             ..Default::default()
         };
@@ -228,7 +228,7 @@ fn hover_margin_is_in_pixels_and_empty_space_does_not_capture() {
 #[test]
 fn plane_and_center_handles_capture_and_locked_objects_do_not() {
     let (mut world, mut interaction, entity) = setup(GizmoType::Translate);
-    let t = *world.get::<Transform>(entity).unwrap();
+    let t = world.get::<Transform>(entity).unwrap().load();
     let pivot = DVec3::from_array(t.position).as_vec3();
     let length = interaction.view.length(pivot).unwrap();
     let plane = pivot + Vec3::new(0.33, 0.33, 0.0) * length;
@@ -250,8 +250,8 @@ fn rotation_follows_ring_plane_and_preserves_other_fields() {
     let start = pivot + Vec3::new(0.6, 0.6, 0.0) * length;
     assert!(interaction.try_start_drag(&world, DVec3::ZERO, start.normalize()));
     let end = pivot + Vec3::new(-0.6, 0.6, 0.0) * length;
-    interaction.update_drag(&mut world, DVec3::ZERO, end.normalize());
-    let t = world.get::<Transform>(entity).unwrap();
+    interaction.update_drag(&world, DVec3::ZERO, end.normalize());
+    let t = world.get::<Transform>(entity).unwrap().load();
     assert!((t.rotation[2] - 90.0).abs() < 0.01);
     assert_eq!(t.position, pivot.as_dvec3().to_array());
     assert_eq!(t.scale, [1.0; 3]);
@@ -272,8 +272,8 @@ fn rotation_turns_an_object_about_its_pivot_and_holds_the_pivot_still() {
     let start = pivot + Vec3::new(-0.6, 0.6, 0.0) * length;
     assert!(interaction.try_start_drag(&world, DVec3::ZERO, start.normalize()));
     let end = pivot + Vec3::new(-0.6, -0.6, 0.0) * length;
-    interaction.update_drag(&mut world, DVec3::ZERO, end.normalize());
-    let t = *world.get::<Transform>(entity).unwrap();
+    interaction.update_drag(&world, DVec3::ZERO, end.normalize());
+    let t = world.get::<Transform>(entity).unwrap().load();
     assert!((t.rotation[2] - 90.0).abs() < 0.01);
     let at = crate::scene::pivots::pivot_point(&t, [1.0, 0.0, 0.0]);
     for (axis, expected) in [1.0, 0.0, -10.0].into_iter().enumerate() {
@@ -314,7 +314,7 @@ fn projected_rotation_tracks_oblique_rings_through_multiple_turns() {
 #[test]
 fn hidden_rotation_quadrants_do_not_capture() {
     let (world, interaction, entity) = setup(GizmoType::Rotate);
-    let t = *world.get::<Transform>(entity).unwrap();
+    let t = world.get::<Transform>(entity).unwrap().load();
     let pivot = DVec3::from_array(t.position).as_vec3();
     let length = interaction.view.length(pivot).unwrap();
     let hidden = interaction
@@ -404,6 +404,37 @@ fn rotation_remains_stable_far_outside_ring() {
     }
 }
 
+#[test]
+fn a_drag_writes_beside_a_frame_holding_the_read_lock() {
+    let (world, mut interaction, entity) = setup(GizmoType::Translate);
+    let mut cursor = world.open_change_cursor_coalesced::<Transform>();
+    let scene = parking_lot::RwLock::new(world);
+
+    let pivot = Vec3::new(0.0, 0.0, -10.0);
+    let length = interaction.view.length(pivot).unwrap();
+    let start = pivot + Vec3::X * length * 0.7;
+    let away = pivot + Vec3::new(length * 4.0, 0.0, 0.0);
+    // The frame: holds the scene for reading across the whole drag.
+    let frame = scene.read();
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let ui = scene
+                .try_read_for(std::time::Duration::from_secs(10))
+                .expect("a drag needs only the read lock");
+            assert!(interaction.try_start_drag(&ui, DVec3::ZERO, start.normalize()));
+            interaction.update_drag(&ui, DVec3::ZERO, away.normalize());
+        });
+    });
+    assert!(
+        frame.get::<Transform>(entity).unwrap().load().position[0] > 0.0,
+        "the frame sees the drag"
+    );
+    let mut changes = Vec::new();
+    let _ = frame.read_changes(&mut cursor, &mut changes);
+    assert_eq!(changes.len(), 1, "a watcher sees the shared write: {changes:?}");
+    assert_eq!(changes[0].entity, entity);
+}
+
 /// A test kind's content: a unit box on objects carrying it.
 struct TestBox;
 
@@ -423,7 +454,7 @@ inventory::submit! {
 
 fn spawn_cube(world: &mut World, id: &str, z: f64) {
     let object = world
-        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(Transform {
+        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(TransformValue {
             position: [0.0, 0.0, z],
             ..Default::default()
         }))
@@ -434,16 +465,16 @@ fn spawn_cube(world: &mut World, id: &str, z: f64) {
 #[test]
 fn a_cursorless_move_moves_the_selection_whatever_tool_is_chosen() {
     let (mut world, mut interaction, entity) = setup(GizmoType::None);
-    let before = *world.get::<Transform>(entity).unwrap();
+    let before = world.get::<Transform>(entity).unwrap().load();
     let (primary, pivot) = interaction.movable_selection(&world).unwrap();
     assert_eq!((primary, pivot), (entity, DVec3::new(0.0, 0.0, -10.0)));
     assert!(interaction.begin_nudge(&world));
     // Many small steps add up, though each is less than the snap step.
     let step = f64::from(f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed)));
     for _ in 0..40 {
-        interaction.nudge_by(&mut world, DVec3::X * step * 0.1);
+        interaction.nudge_by(&world, DVec3::X * step * 0.1);
     }
-    let now = *world.get::<Transform>(entity).unwrap();
+    let now = world.get::<Transform>(entity).unwrap().load();
     assert!((now.position[0] - 4.0 * step).abs() < 1e-6, "{now:?}");
     assert_eq!(now.position[1], 0.0);
     // The whole move is reported once, from where it began.
@@ -457,12 +488,12 @@ fn a_cancelled_cursorless_move_puts_everything_back() {
     spawn_cube(&mut world, "second", -4.0);
     let second = world.entity_for("second").unwrap();
     world.select_all(&[first, second]);
-    let at = |world: &World, entity| world.get::<Transform>(entity).unwrap().position;
+    let at = |world: &World, entity| world.get::<Transform>(entity).unwrap().load().position;
     let before = [at(&world, first), at(&world, second)];
     assert!(interaction.begin_nudge(&world));
-    assert!(interaction.nudge_by(&mut world, DVec3::new(0.0, 0.0, -30.0)));
+    assert!(interaction.nudge_by(&world, DVec3::new(0.0, 0.0, -30.0)));
     assert!(at(&world, first) != before[0] && at(&world, second) != before[1]);
-    assert!(interaction.cancel_nudge(&mut world));
+    assert!(interaction.cancel_nudge(&world));
     assert_eq!([at(&world, first), at(&world, second)], before);
     assert!(!interaction.is_nudging());
 }
@@ -524,9 +555,9 @@ fn two_cubes(mode: GizmoType) -> (World, SceneInteraction, Entity, Entity) {
     let left = world.entity_for("left").unwrap();
     let right = world.entity_for("right").unwrap();
     for (entity, x) in [(left, -2.0), (right, 2.0)] {
-        let mut t = *world.get::<Transform>(entity).unwrap();
+        let mut t = world.get::<Transform>(entity).unwrap().load();
         t.position[0] = x;
-        world.insert(entity, t);
+        world.insert(entity, Transform::new(t));
     }
     (world, interaction, left, right)
 }
@@ -569,10 +600,10 @@ fn group_gizmo_sits_at_the_average_and_moves_every_object() {
     let start = at + Vec3::X * length * 0.7;
     assert!(interaction.try_start_drag(&world, DVec3::ZERO, start.normalize()));
     let away = at + Vec3::new(length * 4.0, 0.0, 0.0);
-    interaction.update_drag(&mut world, DVec3::ZERO, away.normalize());
+    interaction.update_drag(&world, DVec3::ZERO, away.normalize());
     let step = f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed));
     let travel = f64::from((3.3 * length / step).round() * step);
-    let x = |e| world.get::<Transform>(e).unwrap().position[0];
+    let x = |e| world.get::<Transform>(e).unwrap().load().position[0];
     assert!(
         (x(left) - (-2.0 + travel)).abs() < 1e-3,
         "left at {}",
@@ -589,7 +620,7 @@ fn group_gizmo_sits_at_the_average_and_moves_every_object() {
     assert_eq!(moved.len(), 2);
     assert!(moved.contains(&(
         left,
-        Transform {
+        TransformValue {
             position: [-2.0, 0.0, -10.0],
             ..Default::default()
         }
@@ -692,7 +723,7 @@ fn spawn_marked<T: pulsar_scenedb::Component>(
     marker: T,
 ) -> Entity {
     let object = world
-        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(Transform {
+        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(TransformValue {
             position: [0.0, 0.0, z],
             ..Default::default()
         }))
@@ -836,7 +867,7 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
     let proxy =
         super::proxy::spawn_instance_proxy(&mut world, layer).expect("a selected sub-object");
     // The layer is at (0, 0, -10): the sub-object at (2, 2, 3) local is at (2, 2, -7).
-    let at = world.get::<Transform>(proxy).unwrap();
+    let at = world.get::<Transform>(proxy).unwrap().load();
     assert_eq!(at.position, [2.0, 2.0, -7.0]);
     assert_eq!((at.rotation, at.scale), ([0.0, 90.0, 0.0], [2.0; 3]));
     assert!(world.get::<Transient>(proxy).is_some());

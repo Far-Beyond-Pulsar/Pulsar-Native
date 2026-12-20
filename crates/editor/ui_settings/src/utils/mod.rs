@@ -2,4 +2,5 @@
 
 pub mod game;
 pub mod model;
+pub mod multiuser;
 pub mod store;

@@ -12,6 +12,7 @@ pub mod operations;
 mod project_files;
 mod rename;
 mod state;
+pub mod sync_badge;
 mod thumbnails;
 pub mod tree;
 pub mod types;

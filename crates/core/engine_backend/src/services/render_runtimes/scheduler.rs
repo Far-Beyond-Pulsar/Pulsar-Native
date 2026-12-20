@@ -53,6 +53,22 @@ const GPU_BEHIND_CHECK: Duration = Duration::from_millis(1);
 const YIELD_CHECK: Duration = Duration::from_millis(8);
 /// The scheduler's longest sleep when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
+/// How soon a runtime whose renderer another thread holds (the editor UI
+/// reading the camera or feeding selections) looks again.
+const LOCKED_CHECK: Duration = Duration::from_millis(1);
+
+/// The turn of a runtime whose renderer is locked. A build in flight wakes the
+/// scheduler when it is done; anyone else holds the renderer for microseconds
+/// and wakes nobody, so treating it as idle stops the viewport for
+/// [`IDLE_WAIT`].
+fn locked_elsewhere(building: bool, now: Instant) -> Step {
+    if building {
+        return Step::Idle;
+    }
+    profiling::profile_scope!("render scheduler: renderer locked elsewhere");
+    Step::DueAt(now + LOCKED_CHECK)
+}
+
 impl RenderRuntimes {
     /// The scheduler's loop.
     pub(super) fn run(&'static self, ctx: &editor_task_queue::TaskContext) {
@@ -104,6 +120,8 @@ impl RenderRuntimes {
     }
 
     fn sleep_until(&self, until: Instant) {
+        // Named so that a gap between frames shows what the thread was doing.
+        profiling::profile_scope!("render scheduler: idle wait");
         let (flag, condvar) = &self.wake;
         let mut woken = flag.lock().unwrap_or_else(|e| e.into_inner());
         while !*woken {
@@ -221,11 +239,11 @@ impl RenderRuntimes {
             .try_lock()
             .map(|mut renderer| renderer.needs_build())
         else {
-            return Step::Idle;
+            return locked_elsewhere(runtime.building.load(Ordering::Acquire), now);
         };
         if needs_build {
-            // A first build, the one after a stop, a pipeline swap or changed
-            // graph settings compiles pipelines: a pooled task, so the other
+            // A first build, the one after a stop or a pipeline swap
+            // compiles pipelines: a pooled task, so the other
             // runtimes keep drawing (the one being rebuilt shows its last
             // frame meanwhile).
             self.build_in_background(runtime, &output);
@@ -483,6 +501,7 @@ impl RenderRuntimes {
         let _span = runtime.task.context().span().entered();
         let Ok(mut renderer) = runtime.renderer.try_lock() else {
             // The owner holds it (an edit, a capture): next pass.
+            profiling::profile_scope!("render scheduler: renderer locked elsewhere");
             return;
         };
         let started = Instant::now();

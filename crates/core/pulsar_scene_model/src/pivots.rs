@@ -15,7 +15,7 @@
 use glam::{DQuat, DVec3, EulerRot};
 use pulsar_scenedb::{Entity, World};
 
-use crate::components::{RenderProps, Transform};
+use crate::components::{RenderProps, TransformValue};
 
 /// The object prop that carries the pivot offset (`[x, y, z]`) in a saved
 /// scene.
@@ -68,7 +68,7 @@ pub fn set_pivot_offset(world: &mut World, entity: Entity, offset: [f32; 3]) -> 
 }
 
 /// The orientation of `transform` (YXZ Euler degrees, as everywhere).
-pub fn orientation(transform: &Transform) -> DQuat {
+pub fn orientation(transform: &TransformValue) -> DQuat {
     DQuat::from_euler(
         EulerRot::YXZ,
         f64::from(transform.rotation[1]).to_radians(),
@@ -79,7 +79,7 @@ pub fn orientation(transform: &Transform) -> DQuat {
 
 /// The world vector from `transform`'s position to its pivot: `offset`
 /// scaled and turned by the transform.
-pub fn pivot_vector(transform: &Transform, offset: [f32; 3]) -> DVec3 {
+pub fn pivot_vector(transform: &TransformValue, offset: [f32; 3]) -> DVec3 {
     let scaled = DVec3::new(
         f64::from(offset[0]) * f64::from(transform.scale[0]),
         f64::from(offset[1]) * f64::from(transform.scale[1]),
@@ -90,19 +90,23 @@ pub fn pivot_vector(transform: &Transform, offset: [f32; 3]) -> DVec3 {
 
 /// `transform`'s pivot in the world (`transform` being the object's world
 /// transform).
-pub fn pivot_point(transform: &Transform, offset: [f32; 3]) -> [f64; 3] {
+pub fn pivot_point(transform: &TransformValue, offset: [f32; 3]) -> [f64; 3] {
     (DVec3::from_array(transform.position) + pivot_vector(transform, offset)).to_array()
 }
 
 /// The position that puts `transform`'s pivot at `pivot` (its rotation and
 /// scale as given).
-pub fn position_for_pivot(transform: &Transform, offset: [f32; 3], pivot: [f64; 3]) -> [f64; 3] {
+pub fn position_for_pivot(
+    transform: &TransformValue,
+    offset: [f32; 3],
+    pivot: [f64; 3],
+) -> [f64; 3] {
     (DVec3::from_array(pivot) - pivot_vector(transform, offset)).to_array()
 }
 
 /// The offset that puts `transform`'s pivot at the world point `point`: the
 /// inverse of [`pivot_point`].
-pub fn offset_for_point(transform: &Transform, point: [f64; 3]) -> [f32; 3] {
+pub fn offset_for_point(transform: &TransformValue, point: [f64; 3]) -> [f32; 3] {
     let local = orientation(transform).inverse()
         * (DVec3::from_array(point) - DVec3::from_array(transform.position));
     let axis = |i: usize| {
@@ -121,8 +125,8 @@ mod tests {
     use super::*;
     use crate::world_ext::{SceneWorldExt, SpawnObject};
 
-    fn placed() -> Transform {
-        Transform {
+    fn placed() -> TransformValue {
+        TransformValue {
             position: [10.0, 2.0, -3.0],
             rotation: [10.0, 70.0, -20.0],
             scale: [2.0, 0.5, 3.0],

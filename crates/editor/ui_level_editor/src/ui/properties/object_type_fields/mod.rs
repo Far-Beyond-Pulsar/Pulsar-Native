@@ -13,6 +13,7 @@
 //! The legacy "Object Type" card that hard-coded `ObjectType` enum variants
 //! has been removed.  Component behaviour now drives all object logic.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SharedScene;
 use gpui::{prelude::*, *};
 use pulsar_reflection::{PropertyMetadata, REGISTRY};
@@ -284,7 +285,7 @@ impl ObjectTypeFieldsSection {
             let registry = self
                 .class_registry
                 .get_or_insert_with(crate::scene_edit::classes::project_registry);
-            let world = self.scene_db.read();
+            let world = self.scene_db.read_traced();
             self.class_view = crate::scene_edit::classes::class_instance_view(
                 &world.world,
                 &self.object_id,
@@ -305,7 +306,7 @@ impl ObjectTypeFieldsSection {
         // an initial build or an actual class-definition refresh.
         if self.class_view.is_none() && self.slot_defaults.is_empty() {
             let belongs_to_class = {
-                let world = self.scene_db.read();
+                let world = self.scene_db.read_traced();
                 crate::scene_edit::classes::class_root_of(&world.world, &self.object_id).is_some()
             };
             if !belongs_to_class {
@@ -323,7 +324,7 @@ impl ObjectTypeFieldsSection {
         let registry = self
             .class_registry
             .get_or_insert_with(crate::scene_edit::classes::project_registry);
-        let world = self.scene_db.read();
+        let world = self.scene_db.read_traced();
         self.slot_defaults =
             crate::scene_edit::classes::slot_defaults(&world.world, &self.object_id, registry);
         self.class_view = crate::scene_edit::classes::class_instance_view(
@@ -471,7 +472,7 @@ impl Render for ObjectTypeFieldsSection {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ── Detect structural changes without full get_components() ────────
         let current_count = {
-            let world = self.scene_db.read();
+            let world = self.scene_db.read_traced();
             crate::scene_edit::components::component_count(&world.world, &self.object_id)
         };
         let count_changed = current_count != self.cached_component_count;
@@ -506,7 +507,7 @@ impl Render for ObjectTypeFieldsSection {
         // must be rebuilt; the component tree item re-reads it for itself.
         if self.layout_dirty {
             let attached = {
-                let world = self.scene_db.read();
+                let world = self.scene_db.read_traced();
                 crate::scene_edit::components::get_components_metadata(
                     &world.world,
                     &self.object_id,
@@ -580,7 +581,7 @@ impl ObjectTypeFieldsSection {
                     .content(move |_window, _cx| list.clone())
                     .into_any_element();
                 let attached = {
-                    let world = self.scene_db.read();
+                    let world = self.scene_db.read_traced();
                     crate::scene_edit::components::get_components_metadata(
                         &world.world,
                         &self.object_id,

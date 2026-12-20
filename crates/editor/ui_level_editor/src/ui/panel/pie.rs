@@ -7,6 +7,7 @@
 //! crate-name probing). Re-exported at the `panel` level so existing
 //! `crate::ui::panel::begin_pie` paths keep compiling.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{App, Window};
 use rust_i18n::t;
 use std::path::Path;
@@ -30,6 +31,14 @@ pub(crate) fn begin_pie(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if shared_state.read().scene.collab.is_some() {
+        window.push_notification(
+            Notification::error(t!("Notification.Title.PlayInEditor").to_string())
+                .message("Leave the shared session before playing: a local game would change the level for everyone."),
+            cx,
+        );
+        return;
+    }
     {
         let mut st = shared_state.write();
         // Play pressed again before the viewport processed a Stop: the
@@ -118,7 +127,7 @@ pub(crate) fn begin_pie(
             task.set_phase("Writing the scene for Play");
             let registry = crate::scene_edit::classes::project_registry();
             let snapshot = {
-                let scene = play_scene.read();
+                let scene = play_scene.read_traced();
                 crate::scene_edit::level_io::snapshot_level(
                     &scene.world,
                     &registry,

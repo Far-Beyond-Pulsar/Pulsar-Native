@@ -191,6 +191,7 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |
 | kernel | `helio.pass.debug_overlay` | Output: Debug Overlay | none: no shipped pipeline draws it; place it after the display slot's nodes |
 | kernel | `helio.pass.selection_mask_clear`, `helio.pass.selection_outline` | Selection: Clear Mask, Output: Selection Outline | opens phase SelectionMask; slot Display, 5 (editor only) |
+| kernel | `helio.pass.editor_markers` | Output: Editor Markers | slot Display, 6 (editor only) |
 
 ### The selection outline
 
@@ -222,6 +223,62 @@ entity, so a click writes the rows of the objects whose selection changed and no
   (`a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection`),
   `plugins/vendor/meshes/feature/gbuffer/tests/selection_shaders.rs`, and
   `helio-pass-selection-outline`'s shader test.
+
+### The editor markers
+
+What an editor shows inside the scene that is not scene content: a presence avatar. In a shared
+editing session each other participant's viewport camera is one (their position, yaw and pitch,
+colour and name). `helio-pass-editor-markers` (feature `helio.editor_markers`, node
+`editor_markers`, slot Display 6, editor only) draws them over the final image; it knows no
+editor, session or participant.
+
+- **Contract.** `helio_frame_api::editor_markers`: the host publishes an `Arc<EditorMarkers>`
+  (a `Vec<EditorMarker { id, position: [f64; 3], yaw, pitch, color: 0x00RRGGBB, label }>`) as a
+  **view payload** under `EDITOR_MARKERS`, the same seam as the portals' editor labels. A
+  marker is not an entity and not a scene buffer: it costs the scene nothing and a game never
+  has one. Yaw is about +Y with 0 looking down -Z, pitch up from the horizon, as
+  `EditorCameraState`. Bounds: `MAX_MARKERS` = 32 (the nearest win), `MAX_LABEL_CHARS` = 32
+  (printable ASCII; anything else draws as `?`, the engine font is ASCII).
+- **Host call.** `GpuRenderer::set_editor_markers(&[EditorMarker])` (also
+  `HelioEditorMailbox::set_editor_markers`): replaces the set, an empty slice withdraws it, a set
+  equal to the one shown publishes nothing (so it may be called every UI frame; a change wakes
+  one frame). `EditorMarker` is re-exported as `engine_backend::subsystems::render::EditorMarker`.
+- **The avatar** is four parts in the participant's colour, 0.34 m per local unit (grown so the
+  head is never under a 22 px radius):
+  1. **The head**: a translucent hologram head (skull, jaw, nose, eye sockets, ears, neck) as a
+     signed distance field sphere-traced inside its bounding quad: an exact silhouette, a true
+     depth per pixel, frost white drawn toward the colour, a fresnel rim and a wire grid (rings
+     and meridians) from the object-space position. Four taps and a one-pixel fringe cover the
+     edge on an image with no anti-aliasing after it.
+  2. **The view plane**: a 16:9 rectangle, 3 x 1.69 units (about 1 m wide), 3.4 units (1.2 m)
+     in front of the head: a translucent fill, a faint grid and scanlines, a 2 px border.
+     Intersected analytically per pixel; its footprint on the plane sets the edge, so no taps.
+  3. **The laser**: from the plane's centre along the look direction, 20 units (about 7 m), a
+     thin core and soft glow, fading out. The vertex stage marches it against the scene's depth
+     (24 samples, a 5 step bisection) and ends it, with a dot and ring, where the scene stops it.
+     A laser that starts behind geometry is drawn dimmed in full.
+  4. **The tag**: the name above the head, constant pixel size, glowing text in the colour (the
+     engine's one font: the atlas `helio_pass_debug_overlay::create_font_texture`, one font texel
+     to two pixels; the pass owns one 8 KB copy) with a dark halo and no pill.
+- **Occlusion.** The scene's depth is read in the shader: a head sample, plane pixel or laser
+  pixel behind it is drawn at 0.4 alpha, a tag whose anchor lies behind it at 0.6, not hidden (as
+  the selection outline).
+- **Order.** One draw per part per marker, markers far to near; within a marker the head, plane
+  and laser order by which side the eye is on (from the front: head, plane, laser; from behind the
+  reverse), then the tag.
+- **Cost.** Four instanced quads per marker; the head's trace runs only on pixels inside its
+  bounding quad, the plane's and the laser's quads are a few arithmetic operations a pixel, and
+  the plane's quad covers only its projected rectangle. Nothing records outside the editor
+  (`set_editor_mode`; the node is editor only, so a packaged game's graphs lose it) or while no
+  marker is published. It uploads only a change (at most 32 x 96 bytes) and writes nothing to
+  disk. GPU time: the test prints the pass's time for eight avatars (see the test below).
+- **Not built:** orthographic views (the size floor assumes a perspective projection);
+  non-ASCII names; a frustum outline.
+- Tests: `plugins/installed/tests/render_acceptance.rs`
+  (`another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn`;
+  dumps `editor_markers_*.png` (3x) with `RENDER_ACCEPTANCE_DUMP_DIR`),
+  `plugins/installed/tests/editor_markers.rs` (the program validates, the row is the program's
+  struct, the node is editor only).
 
 Voxel is one `ChunkPass` (residency, generation, G-buffer, the cut ray streams walk, sun pages are inside
 it), so it is one node. The debug overlay node takes the host's `DebugOverlayState` as the
@@ -292,6 +349,21 @@ both (ties by authoring order); a node that executes but is not on the chain fro
 Frame Start is warned, and a graph needs exactly one On Frame Start and one Output.
 Nodes that only supply data (host inputs, SceneDB buffers, resources) have no flow
 pins and sit outside the chain.
+
+**CPU cost settings** (`rendering`, "CPU Frame" page; none changes the image): `encode_workers` (8) and
+`finish_segment_budget_us` (100) size the threads finishing encoder segments; `fold_host_submits` sends what host
+parts record with the frame's submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved
+project settings and host-part state while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
+
+**Upscaling** (`rendering`, "Upscaling" page): `upscale_texture_sharpening` (1) adds that much of
+`log2(render scale)` to the level material and impostor textures are read at (`UpscaleOptions`,
+`camera.view_info.x`; a material entry point sets `scene_texture_footprint` from it, a compute one scales its
+own UV gradients); `upscale_history_frames` (64), `upscale_moving_history_frames` (4) and
+`upscale_filter_width` (0.4) are TSR's history lengths and reconstruction sigma.
+
+**Async compute**: not used. The wgpu fork creates one D3D12 queue (direct), so there is no second queue to
+overlap on; adding one needs queue, fence and resource-state support in the fork. The graph submits its compute
+command buffers ahead of the graphics ones.
 
 ## The default deferred graph
 

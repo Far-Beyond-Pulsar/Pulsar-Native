@@ -1,3 +1,4 @@
+use engine_backend::scene::lock::SceneLockExt as _;
 use super::handlers::step_history;
 use super::*;
 use engine_backend::subsystems::render::ViewportEdit;
@@ -66,7 +67,7 @@ impl LevelEditorPanel {
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
-                            let world = scene_db.read();
+                            let world = scene_db.read_traced();
                             crate::scene_edit::level_io::save_to_file_with_editor_camera(
                                 &world.world,
                                 &prepare_path,
@@ -161,31 +162,31 @@ impl LevelEditorPanel {
                     // for the whole load.
                     loading_state.write().scene.world_settings = prepared.world_settings.clone();
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::clear_for_hydration(&mut scene.world);
                     }
 
                     let mut objects = std::mem::take(&mut prepared.objects).into_iter().peekable();
                     while objects.peek().is_some() {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some(object) = objects.next() else { break };
                             level_io::add_hydrated_object(&mut scene.world, object);
                             completed += 1;
                         }
-                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
+                        engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::convert_legacy_transforms(&mut scene.world, &prepared.version);
                     }
                     let mut records = std::mem::take(&mut prepared.components)
                         .into_iter()
                         .peekable();
                     while records.peek().is_some() {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some((object_id, components)) = records.next() else {
@@ -198,12 +199,12 @@ impl LevelEditorPanel {
                             );
                             completed += components.len();
                         }
-                        parking_lot::RwLockWriteGuard::unlock_fair(scene);
+                        engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
                         set_progress(0.05 + 0.78 * completed as f32 / total);
                     }
                     set_progress(0.86);
                     {
-                        let mut scene = scene_db.write();
+                        let mut scene = scene_db.write_traced();
                         level_io::finish_prepared_hydration(&mut scene.world, &prepared);
                     }
                     // Asset workers compile shaders and decode meshes/textures.
@@ -220,7 +221,7 @@ impl LevelEditorPanel {
                         // pending work, and an idle renderer draws no frame
                         // that would copy them.
                         engine_backend::scene::pump_assets(&scene_db);
-                        if !scene_db.read().world.asset_work_pending() {
+                        if !scene_db.read_traced().world.asset_work_pending() {
                             break;
                         }
                         if std::time::Instant::now() >= deadline {
@@ -368,10 +369,102 @@ impl LevelEditorPanel {
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
+        // Text fields show the other participants' carets of a shared session.
+        cx.set_global(ui::input::CaretHub(Arc::new(
+            crate::core::collab::carets::SessionCarets {
+                state: Arc::clone(&shared_state),
+            },
+        )));
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
+        // A shared editing session runs on its own net thread; this only takes
+        // what it left for the editor (flags, no I/O, no waiting). The net thread
+        // wakes it when there is something, and it sleeps otherwise (a slow
+        // fallback tick notices a session being opened or closed). It never waits for
+        // the state lock: a busy frame is retried in 2 ms. Detached: it ends
+        // with the panel.
+        let collab_state = Arc::clone(&shared_state);
+        cx.spawn(async move |this, cx| {
+            loop {
+                let open = collab_state.read().scene.collab.is_some();
+                let wake = crate::core::collab::wake_channel().1.clone();
+                {
+                    let timer = cx
+                        .background_executor()
+                        .timer(std::time::Duration::from_millis(if open {
+                            100
+                        } else {
+                            250
+                        }));
+                    smol::future::or(
+                        async {
+                            let _ = wake.recv().await;
+                        },
+                        timer,
+                    )
+                    .await;
+                }
+                let (notify, refresh, reload) = loop {
+                    let project = project_session::current();
+                    let drained = collab_state.try_write().map(|mut s| {
+                        // Inside the closure: a scope held over the await below would
+                        // swallow whatever else the UI thread ran meanwhile.
+                        profiling::profile_scope!("collab::ui::drain_tick");
+                        let driven = crate::core::collab::session::drive(&mut s, project.clone());
+                        let selection = s.scene.selected_objects();
+                        let (notify, refresh) = match s.scene.pump_collab(&selection) {
+                            Some(pump) => (
+                                pump.remote_changed || pump.presence_changed || pump.views_changed,
+                                pump.presence_changed || (pump.remote_changed && !pump.moves_only),
+                            ),
+                            None => (false, false),
+                        };
+                        (
+                            notify || driven.changed,
+                            refresh || driven.changed,
+                            driven.reload,
+                        )
+                    });
+                    match drained {
+                        Some(r) => break r,
+                        None => {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(2))
+                                .await;
+                        }
+                    }
+                };
+                if let Some(path) = reload {
+                    let _ = cx
+                        .update(|cx| this.update(cx, |panel, cx| panel.begin_scene_load(path, cx)));
+                }
+                if notify {
+                    let alive = cx.update(|cx| {
+                        let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
+                        // The others' carets are drawn by text fields in other panels.
+                        if refresh {
+                            cx.refresh_windows();
+                        }
+                        alive
+                    });
+                    if !alive {
+                        break;
+                    }
+                } else if this.update(cx, |_, _| ()).is_err() {
+                    break;
+                }
+            }
+            // The tab is closed. The state outlives it (the caret hub holds it),
+            // so the level is given up here for the others to take over.
+            let mut state = collab_state.write();
+            state.scene.shared_level = Default::default();
+            if state.scene.collab.is_some() {
+                state.scene.stop_collab();
+            }
+        })
+        .detach();
         let poller = cx.spawn(async move |this, cx| {
             let mut last: Option<(
                 (bool, bool, bool, bool, u64),
@@ -380,8 +473,16 @@ impl LevelEditorPanel {
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             loop {
+                // A shared session moves presence (carets, cameras, selections)
+                // through this loop: a frame, not three, between a key press
+                // and the other editor drawing it. Alone, 50 ms is plenty.
+                let tick = if poll_state.read().scene.collab.is_some() {
+                    16
+                } else {
+                    50
+                };
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(50))
+                    .timer(std::time::Duration::from_millis(tick))
                     .await;
                 // A sublevel's file is read by a worker and lands in some
                 // frame's sync: the hierarchy shows it from the next revision.
@@ -450,6 +551,8 @@ impl LevelEditorPanel {
                         mailbox.set_render_pipeline(pipeline.clone());
                     }
                 }
+                // A shared editing session is pumped by its own, faster loop
+                // (below): a drag is shared and shown frame by frame.
                 // Finished moves become undo steps, whichever viewport made
                 // them, and the controller's undo and redo run after the
                 // moves queued before them.

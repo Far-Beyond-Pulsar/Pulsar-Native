@@ -1,12 +1,10 @@
-//! Render functions of the multiplayer window: connection form and the session tabs (chat,
-//! file sync, presence, session info).
+//! Render functions of the multiplayer window: the connection form, the
+//! session view and the chat.
 
-mod chat_tab;
+mod chat;
+mod common;
 mod connection_form;
-mod file_sync_tab;
-mod presence_tab;
-mod session_info;
-mod tabs;
+mod session_view;
 
 pub use connection_form::render_connection_form;
-pub use tabs::render_active_session;
+pub use session_view::render_session;

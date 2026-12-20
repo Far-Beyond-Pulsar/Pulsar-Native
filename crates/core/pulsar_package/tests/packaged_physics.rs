@@ -216,6 +216,7 @@ fn run_cooked(content_dir: &Path, frames: u64) -> Observed {
             .world
             .get::<Transform>(store.world.entity_for(id).unwrap())
             .unwrap()
+            .load()
             .position[1]
     };
     let mut seen = std::mem::take(&mut *seen.lock().unwrap());

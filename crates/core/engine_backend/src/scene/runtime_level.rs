@@ -39,7 +39,7 @@ use pulsar_scenedb::{Entity, World};
 
 use crate::scene::hierarchy_transform;
 use crate::scene::{
-    ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, Transform, Visibility,
+    ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
 
 /// Errors from [`RuntimeLevel::load`].
@@ -799,7 +799,7 @@ fn spawn_file_object(
             stable_id: Some(obj.id.clone()),
             name: obj.name.clone(),
             parent,
-            transform: Transform {
+            transform: TransformValue {
                 position: obj.world_position(),
                 rotation: obj.world_rotation(),
                 scale: obj.world_scale(),
@@ -948,6 +948,7 @@ fn editor_camera(editor: &Value) -> Option<EditorCamera> {
 
 #[cfg(test)]
 mod tests {
+    use crate::scene::Transform;
     // A class of these tests has the marker of a language (a kernel crate's
     // tests never link a plugin).
     pulsar_language::submit_test_language!("test.graph", ["graph_save.json"]);
@@ -1010,7 +1011,7 @@ mod tests {
             let scene = level.scene();
             let scene = scene.read();
             let cube = scene.world.entity_for("cube").unwrap();
-            scene.world.get::<Transform>(cube).unwrap().position
+            scene.world.get::<Transform>(cube).unwrap().load().position
         };
         assert_eq!(
             local_of_cube(&level("2.1")),
@@ -1035,7 +1036,7 @@ mod tests {
 
         let sun = world.entity_for("sun").expect("sun loaded");
         assert_eq!(
-            world.get::<Transform>(sun).unwrap().position,
+            world.get::<Transform>(sun).unwrap().load().position,
             [1.0, 5.0, 2.0]
         );
         assert_eq!(world.get::<Visibility>(sun).unwrap().visible, true);
@@ -1092,8 +1093,8 @@ mod tests {
             let stepped = world.entity_for(id).expect("stepped has it");
             let single = whole.world.entity_for(id).unwrap();
             assert_eq!(
-                world.get::<Transform>(stepped).unwrap().position,
-                whole.world.get::<Transform>(single).unwrap().position
+                world.get::<Transform>(stepped).unwrap().load().position,
+                whole.world.get::<Transform>(single).unwrap().load().position
             );
         }
         let cube = world.entity_for("cube").unwrap();

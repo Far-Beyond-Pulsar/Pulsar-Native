@@ -1,6 +1,7 @@
 pub mod levels;
 mod phases;
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
 use crate::window::{WindowBridge, WindowCommand, WindowDescriptor, WindowHandle, WindowManager};
@@ -126,6 +127,10 @@ pub struct TickLoop {
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
+    /// The network session, when this game hosts or has joined one
+    /// (`crate::net`).
+    pub(crate) net: Option<Box<crate::net::NetSession>>,
+    pub(crate) net_launch: Option<crate::net::NetLaunch>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -274,6 +279,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -331,6 +338,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -483,6 +492,7 @@ impl TickLoop {
         // the world, nothing of gameplay runs.
         if self.advance_level_flow() {
             self.pump_assets();
+            self.run_net(true);
             self.close_change_window();
             if let Some(pointer) = &self.pointer {
                 pointer.end_tick();
@@ -520,6 +530,9 @@ impl TickLoop {
         self.publish_animation_notifies();
         self.flush_after_scripts();
         self.pump_assets();
+        // Last, so the server sends this tick's result and a client's mirror
+        // of it wins over what ran here.
+        self.run_net(false);
         self.close_change_window();
 
         // What the sample took is in the world now: the frame's late look stops
@@ -585,7 +598,7 @@ impl TickLoop {
             if !self.levels.has_level() {
                 driver.hold_level_roles();
             }
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.start_game_instance(&mut store.world, class);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -736,7 +749,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver.end_play_all(&mut store.world);
         }
         self.events.drain_queued();
@@ -753,7 +766,7 @@ impl TickLoop {
     /// owners, never a behavior from the old library.
     pub fn end_component_runtime(&mut self) {
         profiling::profile_scope!("TickLoop::end_component_runtime");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         pulsar_world_registry::end_session(
             &mut store.world,
             &self.events,
@@ -813,6 +826,7 @@ impl TickLoop {
     /// ends the rest.
     pub fn end_session(&mut self) {
         profiling::profile_scope!("TickLoop::end_session");
+        self.end_net();
         self.cancel_level_requests();
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
@@ -827,7 +841,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.shutdown_game_instance(&mut store.world);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -837,7 +851,7 @@ impl TickLoop {
         self.end_component_runtime();
         self.end_scripts();
         if let Some(driver) = &game_instance {
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())

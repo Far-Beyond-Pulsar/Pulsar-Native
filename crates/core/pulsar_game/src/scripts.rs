@@ -26,6 +26,7 @@
 //! never despawns the owner or mutates its components; fresh sessions behave
 //! exactly like a plain registration plus the tag.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_scenedb::Entity;
 
 use crate::lifecycle::{ActorCarrier, NativeActor};
@@ -68,7 +69,7 @@ impl crate::tick::TickLoop {
 
     fn attach_native_actor(&mut self, type_path: String, actor: Box<dyn NativeActor>) -> Entity {
         let rebind = self.take_rebind_target(&type_path);
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
 
         let owner = match rebind.filter(|entity| world.is_alive(*entity)) {
@@ -123,7 +124,7 @@ impl crate::tick::TickLoop {
     /// protocol.
     pub fn begin_script_reload(&mut self) {
         let targets: Vec<RebindTarget> = {
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             store
                 .world
                 .query::<&ScriptTag>()
@@ -166,7 +167,7 @@ mod tests {
     use super::*;
     use crate::lifecycle::ActorCx;
     use crate::tick::TickLoop;
-    use engine_backend::scene::Transform;
+    use engine_backend::scene::{Transform, TransformValue};
     use pulsar_core::TickMode;
     use pulsar_scenedb::World;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -233,10 +234,10 @@ mod tests {
             let mut store = g.scene_store.write();
             store.world.insert(
                 original,
-                Transform {
+                Transform::new(TransformValue {
                     position: [7.5, 0.0, 2.0],
-                    ..Transform::default()
-                },
+                    ..TransformValue::default()
+                }),
             );
         }
 
@@ -256,7 +257,7 @@ mod tests {
             let store = g.scene_store.read();
             let world = &store.world;
             assert_eq!(
-                world.get::<Transform>(original).map(|t| t.position),
+                world.get::<Transform>(original).map(|t| t.load().position),
                 Some([7.5, 0.0, 2.0]),
                 "component state preserved across the rebind"
             );

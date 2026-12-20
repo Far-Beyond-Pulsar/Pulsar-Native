@@ -372,7 +372,7 @@ fn every_panel_feed_receives_edits_with_their_values() {
         0,
         pulsar_world_registry::InstanceValue::Value(Box::new(light)),
     ));
-    world.get_mut::<Transform>(entity).unwrap().position = [1.0, 2.0, 3.0];
+    world.get_mut::<Transform>(entity).unwrap().get_mut().position = [1.0, 2.0, 3.0];
 
     for feed in [&panel_a, &panel_b] {
         let updates = feed.take();
@@ -390,7 +390,7 @@ fn every_panel_feed_receives_edits_with_their_values() {
                 .value
                 .as_deref()?
                 .downcast_ref::<Transform>()
-                .map(|t| t.position),
+                .map(|t| t.load().position),
             _ => None,
         });
         assert_eq!(position, Some([1.0, 2.0, 3.0]));
@@ -430,13 +430,13 @@ fn a_level_load_ends_the_feed_and_the_selection_follows_the_loaded_object() {
         .expect("the loaded level has the object");
     assert!(!world.is_alive(before));
     let next = ObjectFeed::subscribe(world, after, || {}).unwrap();
-    world.get_mut::<Transform>(after).unwrap().position = [4.0, 5.0, 6.0];
+    world.get_mut::<Transform>(after).unwrap().get_mut().position = [4.0, 5.0, 6.0];
     assert!(
         feed.take().is_empty(),
         "the old feed ended with the old object"
     );
     let position = next.take().into_iter().find_map(|u| match u {
-        ObjectUpdate::Changed(d) => d.value?.downcast_ref::<Transform>().map(|t| t.position),
+        ObjectUpdate::Changed(d) => d.value?.downcast_ref::<Transform>().map(|t| t.load().position),
         ObjectUpdate::Despawned => None,
     });
     assert_eq!(position, Some([4.0, 5.0, 6.0]));

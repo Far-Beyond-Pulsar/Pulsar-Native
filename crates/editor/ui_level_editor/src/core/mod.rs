@@ -13,6 +13,7 @@
 //! their components live under `crate::ui` (+ `workspace`).
 
 pub mod asset_updates;
+pub mod collab;
 pub mod commands;
 pub mod native_scripts;
 pub mod scene_edit;

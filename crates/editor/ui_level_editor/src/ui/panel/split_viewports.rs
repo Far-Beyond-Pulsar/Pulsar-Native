@@ -11,6 +11,7 @@
 //! stays the perspective view, the others look from the side, from above and
 //! from the front.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::sync::Arc;
 
 use engine_backend::scene::SceneWorldExt;
@@ -232,7 +233,7 @@ impl LevelEditorPanel {
     /// and the camera is not on top of it.
     fn selection_distance(&self, eye: [f64; 3]) -> Option<f64> {
         let scene = self.shared_state.read().scene.shared_scene();
-        let scene = scene.read();
+        let scene = scene.read_traced();
         let id = scene.world.selected_id()?;
         let position =
             crate::scene_edit::objects::get_object_transform(&scene.world, &id)?.position;

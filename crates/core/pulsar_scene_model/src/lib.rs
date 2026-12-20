@@ -33,8 +33,8 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectSelected, Parent, RenderProps, Selected,
-    SiblingIndex, StableId, Transform, TransformRow, Visibility,
+    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent, RemoteSelected, RenderProps, Selected,
+    SiblingIndex, StableId, Transform, TransformRow, TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
 pub use instance::{ComponentInstance, EditorObjectId};
@@ -45,7 +45,10 @@ pub use payload_catalog::{
 };
 pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
-pub use world_ext::{SceneError, SceneWorldExt, SpawnObject};
+pub use world_ext::{
+    clear_id_namespace, new_id_namespace_owner, set_id_namespace, SceneError, SceneWorldExt,
+    SpawnObject,
+};
 
 /// Same type as [`EditorObjectId`]; the alias the editor spells it as.
 pub type ObjectId = EditorObjectId;
