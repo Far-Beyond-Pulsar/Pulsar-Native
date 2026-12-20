@@ -46,6 +46,7 @@ ui_loading_screen.workspace = true
 ui_log_viewer.workspace = true
 ui_mcp.workspace = true
 editor_task_queue.workspace = true
+pulsar_settings.workspace = true
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tracing = { workspace = true }

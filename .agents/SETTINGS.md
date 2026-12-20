@@ -399,3 +399,8 @@ back-face normal flip for cards), and a setting that reaches nothing is not adde
 `rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
 editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
 `SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.
+
+**UI** (`editor.ui`): `compositor_thread` (off by default, needs a restart, Windows only) runs the
+framework's compositor thread. `engine/src/compositor.rs` reads it before the GPUI application
+is built and lists the thread in the Tasks window. `WGPUI_COMPOSITOR_THREAD=1` turns it on for
+one run.
