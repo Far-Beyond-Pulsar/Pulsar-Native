@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
+      issues: write # report the guard result on issues
+      pull-requests: write # report the guard result on pull requests
     steps:
       - name: Scan PR commits for force-release marker
         id: scan

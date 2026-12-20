@@ -11,6 +11,8 @@ rules:
   event-name-never-received: warn
   fail-fast-action-inputs: warn
   macos-gnu-flags: warn
+  undocumented-permissions: info
+  deprecated-node-runtime: warn
   missing-version-comment: warn
   output-clobbering: warn
   secrets-outside-env: warn
