@@ -819,7 +819,7 @@ fn a_session_runs_over_a_loopback_socket() {
     assert_eq!(read(guest.path(), "src/a.rs").unwrap(), b"fn a() {}\n");
 }
 
-/// `cargo test -p engine_fs --release --test sync_session -- --ignored --nocapture`
+/// `cargo test -p engine_fs --release --test integration sync_session:: -- --ignored --nocapture`
 #[test]
 #[ignore = "measures; writes tens of thousands of files"]
 fn measure_large_projects() {

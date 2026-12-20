@@ -1,12 +1,11 @@
 //! Loading, reloading and unloading a real native library (the
 //! `test_library` fixture, built by Cargo as a dev-dependency).
 
-mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{int, Asm, Harness};
+use crate::common::{int, Asm, Harness};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pulsar_script_vm::{

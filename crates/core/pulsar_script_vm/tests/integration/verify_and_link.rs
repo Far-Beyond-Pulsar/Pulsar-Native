@@ -1,10 +1,9 @@
 //! Modules that must be rejected before they run.
 
-mod common;
 
 use std::sync::Arc;
 
-use common::Asm;
+use crate::common::Asm;
 use pulsar_script_vm::{
     BinOp, Constant, Instr, LinkError, NativeFn, NativeRegistry, Param, Program, Type, UnOp,
 };

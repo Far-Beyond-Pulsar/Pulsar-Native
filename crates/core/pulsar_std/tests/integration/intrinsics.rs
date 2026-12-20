@@ -47,7 +47,7 @@ fn stateful_flow_nodes_keep_their_palette_metadata() {
 
 #[test]
 fn the_flow_module_has_no_global_state_or_blocking_calls() {
-    let source = include_str!("../src/engine/nodes/flow/mod.rs");
+    let source = include_str!("../../src/engine/nodes/flow/mod.rs");
     for forbidden in [
         "static ",
         "thread::sleep",

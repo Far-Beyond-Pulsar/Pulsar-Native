@@ -1,0 +1,10 @@
+mod common;
+
+mod binary_format;
+mod collections;
+mod events;
+mod interpreter;
+mod libraries;
+mod module_builder;
+mod verify_and_link;
+mod world;

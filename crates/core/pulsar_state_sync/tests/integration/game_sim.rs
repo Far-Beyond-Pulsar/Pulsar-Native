@@ -2,11 +2,10 @@
 //! and priority, tick snapshots, prediction and reconciliation, per-property
 //! policy, delta coded fields, and all of it together.
 
-mod common;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use common::{Link, Rng};
+use crate::common::{Link, Rng};
 use pulsar_state_sync::*;
 
 fn quantised(s: &Schema, v: &[f64]) -> Vec<f64> {

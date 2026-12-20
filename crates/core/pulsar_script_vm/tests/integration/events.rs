@@ -1,10 +1,9 @@
 //! Declared events, subscriptions and the `event::*` natives.
 
-mod common;
 
 use std::sync::{Arc, Mutex};
 
-use common::Asm;
+use crate::common::Asm;
 use pulsar_scenedb::Entity;
 use pulsar_script_vm::{
     Budget, Constant, EventCatalog, EventDecl, EventField, EventRef, EventSignature, EventSink,
