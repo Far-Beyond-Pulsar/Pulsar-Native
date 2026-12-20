@@ -659,6 +659,12 @@ impl SceneRenderer {
                 ),
                 fold_host_submits: settings.bool("fold_host_submits"),
             });
+            self.renderer.set_upscale_options(helio::UpscaleOptions {
+                texture_sharpening: settings.number("upscale_texture_sharpening") as f32,
+                history_frames: settings.number("upscale_history_frames") as f32,
+                moving_history_frames: settings.number("upscale_moving_history_frames") as f32,
+                filter_sigma: settings.number("upscale_filter_width") as f32,
+            });
         }
 
         // Every frame is camera-relative: its world origin follows the eye

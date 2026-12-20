@@ -355,6 +355,12 @@ pins and sit outside the chain.
 parts record with the frame's submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved
 project settings and host-part state while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
 
+**Upscaling** (`rendering`, "Upscaling" page): `upscale_texture_sharpening` (1) adds that much of
+`log2(render scale)` to the level material and impostor textures are read at (`UpscaleOptions`,
+`camera.view_info.x`; a material entry point sets `scene_texture_footprint` from it, a compute one scales its
+own UV gradients); `upscale_history_frames` (64), `upscale_moving_history_frames` (4) and
+`upscale_filter_width` (0.4) are TSR's history lengths and reconstruction sigma.
+
 **Async compute**: not used. The wgpu fork creates one D3D12 queue (direct), so there is no second queue to
 overlap on; adding one needs queue, fence and resource-state support in the fork. The graph submits its compute
 command buffers ahead of the graphics ones.
