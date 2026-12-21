@@ -114,9 +114,11 @@ pub(super) fn render_file_content(
                         if let Some(p) = sf.clone() {
                             match engine_fs::virtual_fs::mount_of(&p) {
                                 Some(mount) => {
-                                    crate::components::context_menus::read_only_context_menu(mount)(
-                                        m, w, cx,
-                                    )
+                                    crate::components::context_menus::read_only_context_menu(
+                                        mount,
+                                        p,
+                                        false,
+                                    )(m, w, cx)
                                 }
                                 None => crate::components::context_menus::folder_context_menu(
                                     p,

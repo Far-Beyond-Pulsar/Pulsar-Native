@@ -370,6 +370,55 @@ pub fn is_class_dir(dir: &Path) -> bool {
             || virtual_fs::is_file(&module))
 }
 
+/// Copy a class directory into the project's classes directory as a new,
+/// editable class: the one action that turns a read-only class — a plugin's
+/// `PlayerCharacter.class`, served from its mount — into one the project can
+/// change.
+///
+/// The copy keeps the source's contents (graph, prefab, module) but is given a
+/// fresh class id: the class-id rule gives a copied class directory a new id
+/// rather than the one it was copied from, so the two never share one and the
+/// source keeps its own. The source is not modified. Returns the new class
+/// directory.
+pub fn copy_class_dir(src: &Path, project_root: &Path) -> Result<PathBuf, String> {
+    virtual_fs::mount_project(project_root);
+    if !is_class_dir(src) {
+        return Err(format!("{} is not a class directory", src.display()));
+    }
+    let name = class_name_of_dir(src);
+    let parent = classes_dir(project_root);
+    virtual_fs::create_dir_all(&parent).map_err(|error| {
+        format!("could not create {}: {error}", parent.display())
+    })?;
+    let mut dest = parent.join(format!("{name}.{CLASS_DIR_EXTENSION}"));
+    let mut copy = 1;
+    while virtual_fs::exists(&dest).unwrap_or(false) {
+        dest = parent.join(format!("{name}_copy{copy}.{CLASS_DIR_EXTENSION}"));
+        copy += 1;
+    }
+    copy_dir_virtual(src, &dest)?;
+    crate::id::assign_fresh_class_id(&dest)?;
+    Ok(dest)
+}
+
+/// Copy `src` into `dst` (created if absent) through the virtual filesystem,
+/// so a read-only mount is read and the project is written.
+fn copy_dir_virtual(src: &Path, dst: &Path) -> Result<(), String> {
+    virtual_fs::create_dir_all(dst)
+        .map_err(|error| format!("could not create {}: {error}", dst.display()))?;
+    for entry in virtual_fs::list_dir(src).map_err(|error| error.to_string())? {
+        let from = src.join(&entry.name);
+        let to = dst.join(&entry.name);
+        if entry.is_dir {
+            copy_dir_virtual(&from, &to)?;
+        } else {
+            let bytes = virtual_fs::read_file(&from).map_err(|error| error.to_string())?;
+            virtual_fs::create_file(&to, &bytes).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 impl ClassRegistry {
     /// The project's classes: from its class index (`Pulsar/class_index.json`,
     /// written into packaged content, where nothing is scanned or
@@ -757,6 +806,70 @@ mod tests {
             lamp.id
         );
         assert!(registry.resolve_script_asset("/x/Missing").is_none());
+    }
+
+    #[test]
+    fn copying_a_class_dir_into_the_project_gives_the_copy_a_fresh_id() {
+        let project = tempfile::tempdir().unwrap();
+        // The source stands in for a plugin's read-only class folder.
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("PlayerCharacter.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+        std::fs::write(src.join("graph_save.json"), "{}").unwrap();
+        std::fs::write(src.join("prefab.json"), "{}").unwrap();
+
+        let dest = copy_class_dir(&src, project.path()).unwrap();
+
+        // It landed in the project's classes directory under the same name.
+        assert_eq!(
+            dest,
+            classes_dir(project.path()).join("PlayerCharacter.class")
+        );
+        // The contents came along.
+        assert!(virtual_fs::is_file(&dest.join("graph_save.json")));
+        assert!(virtual_fs::is_file(&dest.join("prefab.json")));
+        // The copy got a fresh id, not the source's.
+        let id = crate::id::read_class_id(&dest).unwrap();
+        assert_ne!(id.as_str(), "plugin-guid");
+        // The source is untouched.
+        assert_eq!(
+            crate::id::read_class_id(&src).unwrap().as_str(),
+            "plugin-guid"
+        );
+    }
+
+    #[test]
+    fn the_copied_class_is_a_project_class_of_its_own() {
+        let project = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("Hero.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+        std::fs::write(src.join("graph_save.json"), "{}").unwrap();
+
+        let dest = copy_class_dir(&src, project.path()).unwrap();
+        let copied_id = crate::id::read_class_id(&dest).unwrap();
+
+        // The project's scan finds the copy as a class with its own id.
+        let registry = ClassRegistry::scan(project.path());
+        let hero = registry.by_name("Hero").expect("the copy is a project class");
+        assert_eq!(hero.id, copied_id);
+        assert_eq!(hero.dir, dest);
+    }
+
+    #[test]
+    fn copying_a_class_twice_does_not_collide() {
+        let project = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("Hero.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+
+        let first = copy_class_dir(&src, project.path()).unwrap();
+        let second = copy_class_dir(&src, project.path()).unwrap();
+        assert_ne!(first, second);
+        assert!(virtual_fs::is_dir(&second));
     }
 }
 
