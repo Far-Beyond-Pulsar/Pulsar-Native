@@ -186,6 +186,12 @@ mod tests;
 #[cfg(test)]
 mod test_probe;
 
+/// The process's content root (`pulsar_content::current`) is a global: tests
+/// that install it or read it hold this lock for their whole duration, so two
+/// of them never read each other's project.
+#[cfg(test)]
+pub(crate) static CONTENT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 // What game code writes as `pulsar::..` (the generated crate names this one
 // `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.
 pub use class::{Class, Cx};

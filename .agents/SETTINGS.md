@@ -171,7 +171,11 @@ text by the window otherwise (it shows the value the project wrote for Custom, n
 the window cannot show a derived value; the preset's description lists each preset's numbers). `-1` in a
 key is "from Streaming" (built-in groups; `streaming.max_texture_size` and `coarse_texture_size`) or "from
 the Medium preset" (a plugin's group): a project with no `texture_quality` file behaves as before and
-nothing is written over it. Per-texture overrides (rules by glob, entries by path) are
+nothing is written over it. `streaming.max_texture_size` also caps `max_size` under every preset, `auto`
+included: the effective size is the smaller of the preset's and the cap, a preset with no limit (`ultra`)
+gets the cap, and `0` there disables the cap (so High's 4096 and Ultra's no limit become the cap, 2048 by
+default, unless the project raises it or sets it to 0). Under Custom the cap is the `-1` fallback for the
+built-in groups and an explicit group key wins over it. Per-texture overrides (rules by glob, entries by path) are
 `<project>/.pulsar/texture_groups.json`, read by `texture_groups::overrides`; the full format and
 resolution order are in that module's docs.
 
@@ -233,7 +237,7 @@ window shows the value as text meanwhile; search still finds them). A dependant 
 | `texture_overrides_check_ms` | 1000 | 100 to 3 600 000 | `texture_groups::overrides` | live |
 | `texture_load_retries` | 3 | 1 to 100 | `reconcile_detail_within` (`fail`) | live |
 | `texture_read_ahead` | 8 | 1 to 1024 | `reconcile_detail_within` (cooked reads in flight when `asset_bind_max_per_frame` is 0) | live |
-| `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (the `-1` "from Streaming" values) | live for floor and bias; a size applies when a texture next loads |
+| `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (caps every preset's `max_size`; the `-1` "from Streaming" values of Custom) | live for floor and bias; a size applies when a texture next loads |
 | `cpu_cache_mb`, `derived_cache_mb` | 1024, 32768 | existing | SceneDB's residency cache and `engine_backend::scene::helio_bridge::install_derived_cache` | on load |
 
 Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation

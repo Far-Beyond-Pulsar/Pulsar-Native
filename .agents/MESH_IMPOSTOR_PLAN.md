@@ -1091,10 +1091,12 @@ Built behind a setting, default unchanged:
 1. Hidden level tabs free their renderer: `editor.viewport.hidden_release_seconds` (default 0 = off). Above 0, a
    tab hidden that long frees its renderer's GPU resources and rebuilds them when shown (seconds of hitch on show);
    tabs that start hidden build only when shown. Which N, and should the default leave 0?
-2. Texture cap precedence (finding, no code change): `streaming.max_texture_size` is read only by the Custom preset.
-   Under `auto` (High on any desktop GPU) colour and normal maps load at 4096 whatever the cap says. Letting the cap win
-   changes every default project (4096 to 2048 texel density), so it is not done. Should `streaming.max_texture_size`
-   clamp every preset?
+2. Texture cap precedence (finding, resolved by #2261): `streaming.max_texture_size` used to be read only by the
+   Custom preset, so under `auto` (High on any desktop GPU) colour and normal maps loaded at 4096 whatever the cap
+   said. The cap now clamps every preset: the smaller of the preset's size and the cap wins, Ultra's no limit gets
+   the cap, and `0` there disables the cap. With the shipped default of 2048, High and Ultra therefore resolve to
+   2048 unless the project raises the cap or sets it to 0. Custom's `-1` keys still inherit the cap and an explicit
+   group key wins over it.
 Built without a trade-off (no visible change): water's ocean (about 27 MiB of FFT textures) is allocated when water
 first joins the frame and freed when it leaves (`LazyOcean`); the file manager's folder listing and the layout file
 write run in editor tasks.
