@@ -41,6 +41,34 @@ pub fn current_endpoint() -> Option<Endpoint> {
     })
 }
 
+/// The project's path as the endpoint file should name it, `None` when no
+/// project is open.
+fn open_project() -> Option<std::path::PathBuf> {
+    engine_state::get_project_path().map(std::path::PathBuf::from)
+}
+
+/// Whether the endpoint file names a project other than the open one (a cheap
+/// read; a task does the write): the server may start before the project is
+/// published, and the editor may move to another project.
+fn endpoint_project_out_of_step() -> bool {
+    let wanted = open_project();
+    let slot = SERVER.lock();
+    slot.as_ref()
+        .is_some_and(|running| running.server.endpoint_project() != wanted.as_deref())
+}
+
+/// Name the open project in the endpoint file. Runs in a task: it writes the
+/// file.
+fn sync_endpoint_project() {
+    let wanted = open_project();
+    let mut slot = SERVER.lock();
+    if let Some(running) = slot.as_mut() {
+        if running.server.endpoint_project() != wanted.as_deref() {
+            running.server.set_endpoint_project(wanted);
+        }
+    }
+}
+
 /// `(enabled, port)` now: the settings, with the environment's override for one
 /// session (`PULSAR_MCP=1`, `PULSAR_MCP_PORT`).
 fn wanted() -> (bool, u16) {
@@ -91,6 +119,7 @@ fn apply(enabled: bool, port: u16) {
         match McpServer::start(McpConfig {
             port,
             token: None,
+            project: open_project(),
             endpoint_file: Some(pulsar_mcp::default_endpoint_file()),
         }) {
             Ok(server) => {
@@ -121,6 +150,19 @@ pub(crate) fn install(cx: &mut App) {
             None,
         );
         loop {
+            if endpoint_project_out_of_step() {
+                editor_task_queue::global().submit(
+                    editor_task_queue::TaskDescription::new(
+                        "Update MCP endpoint project",
+                        "mcp",
+                        editor_task_queue::TaskDuration::Short,
+                    ),
+                    move |_| {
+                        sync_endpoint_project();
+                        Ok::<(), String>(())
+                    },
+                );
+            }
             if let Some((enabled, port)) = out_of_step() {
                 if !APPLYING.swap(true, std::sync::atomic::Ordering::AcqRel) {
                     editor_task_queue::global().submit(

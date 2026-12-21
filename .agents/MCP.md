@@ -27,10 +27,15 @@ the crates that own the systems they touch (`ui_build`, `ui_log_viewer`, `ui_cor
 ## Security
 
 - Binds `127.0.0.1` only (never all interfaces).
-- **Bearer token**, 256 random bits, generated per server start and written with the URL to
-  `<app data>/mcp/endpoint.json` (Windows: `%APPDATA%\Pulsar\Pulsar_Engine\data\mcp\endpoint.json`),
-  not into the project (projects are under version control). The file also holds a ready-made
-  `.mcp.json` entry. It is deleted when the server stops. Compared in constant time; `401` otherwise.
+- **Bearer token**, 256 random bits, generated per server start and written with the URL, the
+  process id and the open project's path to the editor's endpoint file
+  `<app data>/mcp/endpoint-<pid>.json` (Windows:
+  `%APPDATA%\Pulsar\Pulsar_Engine\data\mcp\endpoint-<pid>.json`), not into the project (projects
+  are under version control). One file per editor process, so a second editor started with MCP on
+  does not hide the first: `pulsar_mcp::list_endpoints()` reads them all and a client picks the
+  project it wants. The file also holds a ready-made `.mcp.json` entry. It is deleted when its
+  server stops. If the configured port is taken the server binds a free one and the file names the
+  port it got. Compared in constant time; `401` otherwise.
 - **DNS-rebinding defence**: the `Host` header must be `127.0.0.1`, `localhost` or `[::1]` with the
   server's own port, and an `Origin`, when sent, must be a loopback origin (`403` otherwise).
 - Tools carry **annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`; `openWorldHint` is
@@ -46,20 +51,29 @@ the crates that own the systems they touch (`ui_build`, `ui_log_viewer`, `ui_cor
 
 ## Connecting a client
 
-Start the editor with the server on, then read the endpoint file:
+Start the editor with the server on, then read the editor's endpoint file
+(`endpoint-<pid>.json`, one per editor process):
 
 ```json
 { "url": "http://127.0.0.1:47832/mcp", "token": "<64 hex>", "pid": 1234,
+  "project": "D:/projects/forest",
   "client_config": { "mcpServers": { "pulsar": { "type": "http", "url": "http://127.0.0.1:47832/mcp",
                      "headers": { "Authorization": "Bearer <64 hex>" } } } } }
 ```
+
+With several editors running, the `mcp` directory holds one file each; pick the one whose
+`project` is the editor you mean (or list them all with `pulsar_mcp::list_endpoints()`, which
+reads the directory). A file whose editor died without removing it stays until its pid is reused.
 
 Copy `client_config` into the project's (or your user's) `.mcp.json`. The token changes with each
 server start, so refresh it then. Claude Code: `claude mcp add --transport http pulsar <url> --header
 "Authorization: Bearer <token>"`. Without a client, any HTTP tool works:
 
 ```powershell
-$e = Get-Content "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp\endpoint.json" | ConvertFrom-Json
+$mcp = "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp"
+$e = Get-ChildItem $mcp -Filter 'endpoint-*.json' |
+  ForEach-Object { Get-Content $_.FullName | ConvertFrom-Json } |
+  Where-Object { $_.project -like '*forest*' } | Select-Object -First 1
 Invoke-RestMethod $e.url -Method Post -Headers @{ Authorization = "Bearer $($e.token)" } `
   -ContentType application/json `
   -Body '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"build_status","arguments":{}}}'
@@ -240,9 +254,11 @@ libraries from `cargo run -p plugin_builder -- --release --out <dir>` with `PULS
 
 ## Tests
 
-- `pulsar_mcp`: protocol unit tests, and `tests/http.rs` over a real socket: initialize, list a
+- `pulsar_mcp`: protocol unit tests, `tests/http.rs` over a real socket: initialize, list a
   registered tool, call it, a missing argument, no/wrong/mis-schemed token (401), foreign Host or Origin
-  (403), `GET` (405), and the endpoint file.
+  (403), `GET` (405), and the endpoint file; `tests/endpoints.rs`: one file per editor process (two
+  servers keep their own, each naming its project), a taken port falls back to a free one, and the
+  listing skips what it cannot read.
 - `ui_log_viewer`: log filters, cursors, `logs_wait` (returns on arrival, times out empty).
 - `editor_task_queue`: a multi-line message is one log row per line.
 - Plugin-registered tool: see `plugins/installed/tests` (the fixture plugin).
