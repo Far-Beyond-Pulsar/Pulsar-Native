@@ -13,7 +13,13 @@ rustflags = ["-C", "prefer-dynamic"]
 rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN", "-C", "link-arg=-Wl,-rpath,$ORIGIN/../.."]
 
 [target.'cfg(target_os = "macos")']
-rustflags = ["-C", "link-arg=-Wl,-rpath,@loader_path", "-C", "link-arg=-Wl,-rpath,@loader_path/../.."]
+# reflection_dylib also links io-surface directly when Cargo unifies editor
+# features. WGPUI's own framework link does not reach that separate dylib.
+rustflags = [
+    "-C", "link-arg=-Wl,-rpath,@loader_path",
+    "-C", "link-arg=-Wl,-rpath,@loader_path/../..",
+    "-C", "link-arg=-Wl,-framework,IOSurface",
+]
 
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition"]
