@@ -105,7 +105,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(
             "max_texture_size",
             SchemaEntry::new(
-                "Largest side, in texels, a texture is kept at; larger images are scaled down as they load (0 = no cap). Only the Custom preset of Texture Quality reads this (for its built-in groups, until it sets its own); the other presets, auto included, use their own sizes",
+                "Largest side, in texels, a texture is kept at; larger images are scaled down as they load (0 = no cap). Caps every Texture Quality preset, auto included: the smaller of the preset's size and this wins, and a preset with no limit (Ultra) gets this. Under the Custom preset it is the fallback for the built-in groups' -1 keys until they set their own, and an explicit group key wins over it",
                 2048_i64,
             )
             .label("Max Texture Size")

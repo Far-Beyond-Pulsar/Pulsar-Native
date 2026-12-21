@@ -4,6 +4,7 @@ name: Package engine
 # executable (scripts/package-release.sh). The release calls this; run it by hand to try the packages
 # without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`.
 
+# jactionlint ignore=concurrency-limits
 on:
   workflow_call:
   workflow_dispatch:
@@ -72,7 +73,7 @@ jobs:
       - name: Install cross
         if: matrix.builder == 'cross'
         run: |
-          cargo install cross --git https://github.com/cross-rs/cross
+          cargo install cross --locked --git https://github.com/cross-rs/cross
           cat > Cross.toml <<EOF
           [target.${{ matrix.target }}]
           pre-build = [

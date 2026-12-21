@@ -74,6 +74,7 @@ impl Engine {
             &format!(
                 r#"[workspace]
 resolver = "2"
+metadata.pulsar.sdk-files = ["shared/embedded.txt", "shared/models"]
 members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool"]
 # A workspace of its own (as the renderer submodule is): its crates inherit
 # from it, not from this one.
@@ -87,6 +88,7 @@ edition = "2021"
 unsafe_code = "forbid"
 
 [workspace.dependencies]
+lights_component = {{ path = "plugins/lights/component" }}
 pulsar_game = {{ path = "crates/pulsar_game" }}
 render = {{ path = "renderer/crates/render" }}
 tracing-subscriber = {{ path = "crates/tracing-subscriber" }}
@@ -185,6 +187,8 @@ not_in_the_game = {{ opt-level = 3 }}
             &r.join("crates/fixture_plugin/pulsar-plugin.toml"),
             "id = \"pulsar.fixture\"\nname = \"Fixture\"\nroot = \"fixture_plugin\"\n",
         );
+        write(&r.join("shared/embedded.txt"), "embedded");
+        write(&r.join("shared/models/cube.obj"), "cube");
         // The engine's installed set.
         stub(
             r,
@@ -269,6 +273,26 @@ impl pulsar_language::ScriptLanguage for StubLanguage {
     }
 }
 
+/// Lists the files it is given, so the test sees what reached the language.
+fn stub_crate_root(sources: &pulsar_language::NativeSources) -> pulsar_language::NativeRoot {
+    pulsar_language::NativeRoot {
+        code: sources
+            .files
+            .iter()
+            .map(|file| format!("// {}/{file}\n", sources.dir))
+            .collect(),
+        problems: Vec::new(),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    pulsar_language::NativeLanguage {
+        origin: pulsar_plugins::engine_origin!(),
+        language: "stub",
+        crate_root: stub_crate_root,
+    }
+}
+
 fn stub_compiler() -> std::sync::Arc<dyn pulsar_language::ScriptLanguage> {
     std::sync::Arc::new(StubLanguage)
 }
@@ -278,7 +302,7 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         id: "stub",
         display_name: "Stub",
-        file_extensions: &[],
+        file_extensions: &["stub"],
         language_ids: &[],
         highlight_id: "",
         class_markers: &["graph_save.json"],

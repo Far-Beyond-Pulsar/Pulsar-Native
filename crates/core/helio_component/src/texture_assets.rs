@@ -305,9 +305,9 @@ pub fn preferred_cook_format() -> CookFormat {
 
 /// The largest side, in texels, an image is decoded at when nothing says
 /// otherwise; larger images are scaled down (aspect kept) as they load. The
-/// project setting is `streaming.max_texture_size` (0 disables the cap), which
-/// the Custom texture quality preset takes for its built-in groups
-/// ([`crate::texture_groups`]).
+/// project setting is `streaming.max_texture_size` (0 disables the cap): it caps
+/// `max_size` under every texture quality preset, and is the Custom preset's
+/// fallback for the built-in groups ([`crate::texture_groups`]).
 pub const DEFAULT_MAX_TEXTURE_SIZE: u32 = 2048;
 
 /// The largest side a colour texture is decoded at now: the `color` group's

@@ -1,32 +1,58 @@
 //! End-to-end generated-project drift check.
 //!
-//! Generates a COMPLETE minimal game project (engine bootstrap files from
-//! `core_project_builder` plus a class exported by `pulsar_script_codegen`)
-//! into a temp dir and runs `cargo check` on it, and on the entry package a
-//! desktop platform makes around it, against the exact crate pins
-//! the running engine resolves. This is the full-fidelity guard behind the
-//! always-compiled probe in `pulsar_game::export_probe` (built from
-//! `build.rs`): it catches anything that probe cannot (manifest baking,
-//! patch-table resolution, `engine_main` bootstrap code, class-tree wiring).
+//! Generates a game project against this engine checkout
+//! (`pulsar_project::sync`, with a class compiled to Rust) and `cargo check`s
+//! it, and the entry package a desktop platform makes over its game library.
+//! This is the full-fidelity guard behind the always-compiled probe in
+//! `pulsar_game::export_probe` (built from `build.rs`): it catches anything
+//! that probe cannot (the SDK mirror, the generated manifests and glue, the
+//! class tree). A user's `src/` is checked by the Rust plugin's own test
+//! (`plugins/vendor/rust/tests/game_code.rs`).
 //!
 //! It is `#[ignore]`d by default because the first run compiles the entire
 //! engine dependency tree for the generated project (subsequent runs reuse
-//! the shared target dir). Run it explicitly:
+//! the same target directory). Run it explicitly:
 //!
 //! ```text
 //! just ci-drift-check
 //! ```
-//!
-//! The generated manifest bakes the engine workspace's own dependency specs
-//! and `[patch]` tables at build time, so this check always exercises the
-//! exact revs CI would resolve (all patched sources are git pins or
-//! in-repo paths: nothing machine-local).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
-use pulsar_script_codegen::actor::class_files;
+use pulsar_project::{EngineSdk, SyncOptions, SyncReport, sync_with};
 use pulsar_script_vm::{BinOp, Constant, Function, Instr, Module, Type, Variable};
+
+/// A class folder holding this file is compiled to Rust.
+const MARKER: &str = "drift_probe.marker";
+
+struct ToRust;
+
+impl pulsar_language::ScriptLanguage for ToRust {
+    fn compile_target(&self, _class_dir: &Path) -> Result<Option<String>, String> {
+        Ok(Some("rust".to_owned()))
+    }
+}
+
+fn compiler() -> Arc<dyn pulsar_language::ScriptLanguage> {
+    Arc::new(ToRust)
+}
+
+pulsar_plugins::inventory::submit! {
+    pulsar_language::Language {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "drift_probe",
+        display_name: "Drift probe",
+        file_extensions: &[],
+        language_ids: &[],
+        highlight_id: "",
+        class_markers: &[MARKER],
+        config_files: &[],
+        compiler: Some(compiler),
+        server: None,
+    }
+}
 
 /// A class with one variable, `count`, that `tick` increments.
 fn counter_class(name: &str) -> Module {
@@ -61,9 +87,9 @@ fn counter_class(name: &str) -> Module {
     m
 }
 
-/// The package a platform building a program makes around `project`.
+/// The package a platform building a program makes over `project`'s game.
 fn entry_package(project: &Path) -> pulsar_platforms::Preparation {
-    use pulsar_platforms::entry::{prepare, standalone_main, Entry, EntryKind};
+    use pulsar_platforms::entry::{Entry, EntryKind, prepare, standalone_main};
     prepare(
         &pulsar_platforms::TargetContext {
             platform: engine_state::build_config::TargetPlatform::host().expect("a known host"),
@@ -79,28 +105,23 @@ fn entry_package(project: &Path) -> pulsar_platforms::Preparation {
     .expect("the entry package")
 }
 
-/// Write the engine bootstrap and one exported class into `project`.
-fn generate_project(project: &Path, class: &str) {
-    // 1. Engine-owned bootstrap: Cargo.toml (baked deps + patches), lib.rs
-    //    (PIE shim), engine_main.rs, Pulsar/level.json.
-    engine_backend::services::ensure_core_bootstrap(project)
-        .expect("bootstrap files for the generated project");
-
-    // 2. The class tree, through the exporter's public API: the same call the
-    //    Blueprint Editor makes after compiling a class.
-    for (path, content) in
-        class_files(class, &counter_class(class), &[]).expect("the class exports")
-    {
-        let path = project.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).expect("class directory");
-        std::fs::write(path, content).expect("class file");
+/// Generate `project` with the class `Counter` compiled to Rust.
+fn generate_project(project: &Path) -> SyncReport {
+    if !project.join("Pulsar.toml").exists() {
+        std::fs::write(project.join("Pulsar.toml"), "").unwrap();
     }
+    let class = project.join("Counter.class");
+    std::fs::create_dir_all(&class).unwrap();
+    std::fs::write(class.join(MARKER), "").unwrap();
+    let (entry, store) = pulsar_class::ModuleStore::for_class_dir(&class).unwrap();
+    let module = counter_class("Counter").to_json().unwrap();
+    store
+        .write(&entry, "drift_probe", String::new(), module.as_bytes())
+        .unwrap();
 
-    // 3. The bootstrap scans src/classes/ to regenerate classes/mod.rs; run
-    //    it again now that the class directory exists so the module tree is
-    //    fully wired.
-    engine_backend::services::ensure_core_bootstrap(project)
-        .expect("classes/mod.rs regeneration after writing the class tree");
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let sdk = EngineSdk::at(&engine).expect("this checkout is an SDK");
+    sync_with(project, &sdk, SyncOptions::default()).expect("the project generates")
 }
 
 /// Generate the full project and `cargo check` it against current pins.
@@ -108,65 +129,15 @@ fn generate_project(project: &Path, class: &str) {
 #[ignore = "heavy: cargo-checks a whole generated game project; run via `just ci-drift-check`"]
 fn generated_project_compiles_against_current_pins() {
     let project = tempfile::tempdir().expect("temp project dir");
-    generate_project(project.path(), "drift_probe");
+    let report = generate_project(project.path());
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
 
-    // Verify generation actually produced a compilable crate before invoking
-    // cargo (guards against silent virtual-fs no-ops). The scripts/ crate
-    // is part of that contract: it must exist AND its path
-    // dependencies must resolve to real manifests (a wrong engine-checkout
-    // anchor otherwise surfaces only as cargo ENOENT).
-    for required in [
-        "Cargo.toml",
-        "src/lib.rs",
-        "src/classes/mod.rs",
-        "src/classes/drift_probe/events/events.rs",
-    ] {
-        assert!(
-            project.path().join(required).exists(),
-            "generated project is missing {required}"
-        );
-    }
-    let script_manifest = std::fs::read_dir(project.path().join("scripts"))
-        .ok()
-        .and_then(|entries| {
-            entries
-                .flatten()
-                .find(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-        })
-        .map(|e| e.path().join("Cargo.toml"))
-        .expect("scripts/ crate scaffolded");
-    assert!(
-        script_manifest.exists(),
-        "scaffolded script crate manifest missing: {}",
-        script_manifest.display()
-    );
-    let script_text =
-        std::fs::read_to_string(&script_manifest).expect("script crate manifest readable");
-    const PATH_KEY: &str = "path = \"";
-    for line in script_text.lines() {
-        let Some(start) = line.find(PATH_KEY) else {
-            continue;
-        };
-        let rest = &line[start + PATH_KEY.len()..];
-        let Some(end) = rest.find('"') else { continue };
-        let dep_path = &rest[..end];
-        let resolved = if Path::new(dep_path).is_absolute() {
-            std::path::PathBuf::from(dep_path)
-        } else {
-            script_manifest.parent().unwrap().join(dep_path)
-        };
-        assert!(
-            resolved.join("Cargo.toml").exists(),
-            "script crate path dep does not resolve: {dep_path} -> {}",
-            resolved.display()
-        );
-    }
-
-    // Compile it, and the program a platform makes of it. A shared target dir
-    // makes repeat runs incremental.
-    let started = std::time::Instant::now();
     let status = cargo_check(project.path(), &[])
         .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
+    assert!(
+        status.success(),
+        "a freshly generated project does not compile"
+    );
     let manifest = entry_package(project.path()).manifest;
     let entry = cargo_check(
         project.path(),
@@ -175,23 +146,13 @@ fn generated_project_compiles_against_current_pins() {
     .unwrap_or_else(|e| panic!("failed to spawn cargo check: {e}"));
     assert!(
         entry.success(),
-        "the program made of the project does not compile"
-    );
-    println!(
-        "cargo check of the generated project finished in {:?} ({status})",
-        started.elapsed()
-    );
-    assert!(
-        status.success(),
-        "freshly generated project failed to compile against current pins \
-         (signature/crate drift between the exporter and the pinned revs?)"
+        "the program made of the game does not compile"
     );
 }
 
 /// A project that disables plugins builds without them (Phase C step 2): its
 /// Pulsar.toml turns off the voxel, lights, materials and meshes plugins,
-/// the generated game links none of their crates, and it compiles (its
-/// starter script attaches its cube by class name, linking no plugin).
+/// the generated game links none of their crates, and it compiles.
 #[test]
 #[ignore = "heavy: cargo-checks a whole generated game project; run via `just ci-drift-check`"]
 fn a_project_without_some_plugins_compiles_without_them() {
@@ -202,8 +163,9 @@ fn a_project_without_some_plugins_compiles_without_them() {
          \"pulsar.materials\" = false\n\"pulsar.meshes\" = false\n",
     )
     .unwrap();
-    generate_project(project.path(), "absent_probe");
-    let manifest = std::fs::read_to_string(project.path().join("Cargo.toml")).unwrap();
+    generate_project(project.path());
+    let manifest =
+        std::fs::read_to_string(project.path().join(".pulsar/build/game/Cargo.toml")).unwrap();
     for absent in [
         "voxel_plugin",
         "lights_plugin",
@@ -255,23 +217,9 @@ fn a_project_without_some_plugins_compiles_without_them() {
 #[ignore = "heavy: builds and runs a generated game project in debug and release"]
 fn exported_class_variables_are_per_actor_in_debug_and_release() {
     let project = tempfile::tempdir().expect("temp project dir");
-    generate_project(project.path(), "counter");
+    generate_project(project.path());
 
-    // SceneDB's manifest contains a historical double-slash Git URL for its
-    // Reflection dependency. The generated project's ordinary patch table is
-    // keyed by the normalized URL, so offline Cargo otherwise asks for a Git
-    // revision that is not cached. Patch that temporary-project source to the
-    // same Pulsar-Reflection rev the workspace pins.
-    let rev = "2dab12bfb147d813e508e1db0b5220ba9ba167ae";
-    let generated_manifest = project.path().join("Cargo.toml");
-    let mut manifest =
-        std::fs::read_to_string(&generated_manifest).expect("generated project manifest");
-    manifest.push_str(&format!(
-        "\n[patch.\"https://github.com//Far-Beyond-Pulsar/Pulsar-Reflection\"]\npulsar_reflection = {{ git = \"https://github.com/Far-Beyond-Pulsar/Pulsar-Reflection\", rev = \"{rev}\" }}\npulsar_reflection_derive = {{ git = \"https://github.com/Far-Beyond-Pulsar/Pulsar-Reflection\", rev = \"{rev}\" }}\n"
-    ));
-    std::fs::write(&generated_manifest, manifest).expect("patch temporary manifest");
-
-    let bin_dir = project.path().join("src/bin");
+    let bin_dir = project.path().join(".pulsar/build/game/src/bin");
     std::fs::create_dir_all(&bin_dir).expect("create generated probe binary dir");
     std::fs::write(
         bin_dir.join("exported_counter.rs"),
@@ -303,8 +251,17 @@ fn main() {
     )
     .expect("write generated runner");
 
+    // The probe loads SceneDB and the profiler at run time, as a platform's
+    // build does.
+    let implementations = pulsar_platforms::entry::add_implementations(
+        project.path(),
+        &project.path().join(".pulsar/build/game/Cargo.toml"),
+        engine_state::build_config::TargetPlatform::host().expect("a known host"),
+    )
+    .expect("the implementation libraries");
+
     for profile in ["debug", "release"] {
-        let output = cargo_run_generated_probe(project.path(), profile)
+        let output = cargo_run_generated_probe(project.path(), &implementations, profile)
             .unwrap_or_else(|e| panic!("failed to launch generated {profile} probe: {e}"));
         assert!(
             output.status.success(),
@@ -328,12 +285,17 @@ fn main() {
     }
 }
 
-/// Run `cargo check` inside `project_dir`, reusing one shared target dir so
-/// repeated drift checks are incremental rather than cold builds.
+/// Where generated projects build: stable, so reruns are incremental, and
+/// never the engine's own target directory. A generated project compiles the
+/// engine from its mirror, and its shared libraries have the same file names
+/// as the engine's: in one directory each overwrites the other's.
+fn target_dir() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("generated-project")
+}
+
+/// Run `cargo check` inside `project_dir`.
 fn cargo_check(project_dir: &Path, args: &[&str]) -> std::io::Result<std::process::ExitStatus> {
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("pulsar_drift_check_target"));
+    let target_dir = target_dir();
 
     let mut cmd = Command::new(cargo_exe());
     cmd.arg("check")
@@ -357,21 +319,65 @@ fn cargo_check(project_dir: &Path, args: &[&str]) -> std::io::Result<std::proces
     Ok(output.status)
 }
 
+/// Build the probe with the implementation libraries beside it, then run it.
+/// (`cargo run` takes one package, and another selection would rebuild them
+/// differently.)
 fn cargo_run_generated_probe(
     project_dir: &Path,
+    packages: &[String],
     profile: &str,
 ) -> std::io::Result<std::process::Output> {
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("pulsar_drift_check_target"));
+    let target_dir = target_dir();
     let mut cmd = Command::new(cargo_exe());
-    cmd.arg("run").arg("--bin").arg("exported_counter");
+    // `--lib` too: a `--bin` filter alone skips the implementation libraries.
+    cmd.args(["build", "--lib", "--bin", "exported_counter"]);
+    for package in packages {
+        cmd.args(["--package", package]);
+    }
     if profile == "release" {
         cmd.arg("--release");
     }
-    cmd.current_dir(project_dir)
-        .env("CARGO_TARGET_DIR", target_dir)
+    let built = cmd
+        .current_dir(project_dir)
+        .env("CARGO_TARGET_DIR", &target_dir)
+        .output()?;
+    if !built.status.success() {
+        return Ok(built);
+    }
+    let built_in = target_dir.join(profile);
+    let probe = format!("exported_counter{}", std::env::consts::EXE_SUFFIX);
+    Command::new(built_in.join(probe))
+        .env(
+            library_path_variable(),
+            library_path(&built_in.join("deps"))?,
+        )
+        .current_dir(project_dir)
         .output()
+}
+
+fn library_path_variable() -> &'static str {
+    if cfg!(windows) {
+        "PATH"
+    } else if cfg!(target_os = "macos") {
+        "DYLD_FALLBACK_LIBRARY_PATH"
+    } else {
+        "LD_LIBRARY_PATH"
+    }
+}
+
+/// The library search path `cargo run` would give the probe: its build's
+/// libraries and the toolchain's (the standard library is shared).
+fn library_path(deps: &Path) -> std::io::Result<std::ffi::OsString> {
+    let sysroot = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()?;
+    let sysroot = PathBuf::from(String::from_utf8_lossy(&sysroot.stdout).trim());
+    let libraries = if cfg!(windows) { "bin" } else { "lib" };
+    let mut folders = vec![deps.to_path_buf(), sysroot.join(libraries)];
+    if let Some(current) = std::env::var_os(library_path_variable()) {
+        folders.extend(std::env::split_paths(&current));
+    }
+    std::env::join_paths(folders).map_err(std::io::Error::other)
 }
 
 fn cargo_exe() -> std::path::PathBuf {

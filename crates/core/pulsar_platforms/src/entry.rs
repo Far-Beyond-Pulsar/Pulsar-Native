@@ -1,13 +1,11 @@
-//! The package a platform has Cargo build, in place of the project's own.
+//! The package a platform has Cargo build for a game.
 //!
-//! A project holds a game but no program: what its entry point is depends on
-//! what produces the binary, an executable here, a library an app loads there.
-//! Before a build the target's platform plugin calls [`prepare`], which makes a
-//! package of the game in the target directory: the project's dependencies,
-//! patches, profiles and lockfile, and a minimal `pmain.rs` of the platform's,
-//! which compiles in the modules the engine generates (`engine_main`,
-//! `plugins`, `classes`). The project's manifest and sources are not touched,
-//! and its own `lib.rs` is not part of the game.
+//! A project holds a game but no entry point for a platform: an executable
+//! here, a library an app loads there. Before a build the target's platform
+//! plugin calls [`prepare`], which makes a package in the target directory:
+//! a minimal `pmain.rs` of the platform's over the game library the project
+//! generator wrote (`.pulsar/build/game`), with the project's patches,
+//! profiles and lockfile. The project's own files are not touched.
 //!
 //! `pmain.rs` is made anew in the build folder by every build, or, when the
 //! project's "Entry Files" setting asks for it, kept in the project at
@@ -41,12 +39,12 @@ const MADE: &str = "# Made by every platform build from the project's manifest: 
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const LOCK: &str = "Cargo.lock";
 const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
-/// The engine's generated modules the entry file compiles in.
-const MODULES: [(&str, &str); 3] = [
-    ("classes", "classes/mod.rs"),
-    ("engine_main", "engine_main.rs"),
-    ("plugins", "plugins.rs"),
-];
+/// The generated game library the entry package depends on, and how `pmain.rs`
+/// names it.
+const GAME_DIR: &str = ".pulsar/build/game";
+const GAME: &str = "game";
+/// The engine crates `pmain.rs` names, from the project's workspace.
+const ENTRY_DEPENDENCIES: [&str; 3] = ["pulsar_game", "tracing", "tracing-subscriber"];
 
 const NAMESPACE: &str = "project";
 const OWNER: &str = "platforms";
@@ -86,7 +84,7 @@ pub struct Entry {
     pub kind: EntryKind,
     /// The crate's inner attributes, at the top of `pmain.rs`; empty for none.
     pub attributes: &'static str,
-    /// The code of `pmain.rs` after the engine's modules, given the elements of
+    /// The code of `pmain.rs` after its attributes, given the elements of
     /// the content key's array literal.
     pub main: fn(key: &str) -> String,
 }
@@ -114,9 +112,9 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
         {key}
     ]));
 
-    // Content discovery, `engine_main::setup`, then the window (or a
+    // Content discovery, `game::setup`, then the window (or a
     // headless run: `--headless --frames N`, `--content DIR`).
-    std::process::exit(pulsar_game::standalone::run(engine_main::setup));
+    std::process::exit(pulsar_game::standalone::run(game::setup));
 }}
 "#
     )
@@ -155,7 +153,7 @@ pub fn target_directory(project_root: &Path) -> Result<PathBuf, String> {
 /// shared API it uses, from where that API comes and with its features, and
 /// give the packages a build has to name: the made one and those. None when
 /// it uses no such API.
-fn add_implementations(
+pub fn add_implementations(
     root: &Path,
     manifest: &Path,
     platform: TargetPlatform,
@@ -315,23 +313,22 @@ fn prepare_in(
     entry: &Entry,
     in_project: bool,
 ) -> Result<PathBuf, String> {
-    let sources = root.join("src");
-    if let Some((_, file)) = MODULES
-        .iter()
-        .find(|(_, file)| !virtual_fs::is_file(&sources.join(file)))
-    {
-        return Err(format!(
-            "The project has no src/{file}: turn on the configuration's \"Regenerate core \
-             project files\" step"
-        ));
-    }
+    let read = |path: PathBuf| {
+        virtual_fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "{}: {error} (turn on the configuration's \"Regenerate core project files\" \
+                 step)",
+                path.display()
+            )
+        })
+    };
+    let workspace = read(root.join(MANIFEST))?;
+    let game = read(root.join(GAME_DIR).join(MANIFEST))?;
     create(folder)?;
-    let (path, from_entry) = if in_project {
-        // Relative, so that the file means the same in every checkout.
-        let path = root.join("platforms").join(entry.platform).join(ENTRY_FILE);
-        (path, "../../src".to_owned())
+    let path = if in_project {
+        root.join("platforms").join(entry.platform).join(ENTRY_FILE)
     } else {
-        (folder.join(ENTRY_FILE), slashes(&sources))
+        folder.join(ENTRY_FILE)
     };
     let key = ContentKey::load_or_create(root).map_err(|error| error.to_string())?;
     let ours = match virtual_fs::read_to_string(&path) {
@@ -342,15 +339,10 @@ fn prepare_in(
         if let Some(parent) = path.parent() {
             create(parent)?;
         }
-        write(&path, &source(entry, &from_entry, &key))?;
+        write(&path, &source(entry, &key))?;
     }
 
-    let project = root.join(MANIFEST);
-    let text = virtual_fs::read_to_string(&project)
-        .map_err(|error| format!("{}: {error}", project.display()))?;
-    let has_build_script = virtual_fs::is_file(&root.join("build.rs"));
-    let manifest = entry_manifest(&text, root, &path, entry.kind, has_build_script)
-        .map_err(|error| format!("{}: {error}", project.display()))?;
+    let manifest = entry_manifest(&workspace, &game, root, &path, entry.kind)?;
     let made = folder.join(MANIFEST);
     write(&made, &manifest)?;
     // The versions the project is locked to.
@@ -360,18 +352,14 @@ fn prepare_in(
     Ok(made)
 }
 
-/// `pmain.rs`, with the engine's modules under `sources`.
-fn source(entry: &Entry, sources: &str, key: &ContentKey) -> String {
-    let modules: String = MODULES
-        .iter()
-        .map(|(name, file)| format!("#[path = \"{sources}/{file}\"]\nmod {name};\n"))
-        .collect();
+/// `pmain.rs`.
+fn source(entry: &Entry, key: &ContentKey) -> String {
     let key: Vec<String> = key.0.iter().map(|byte| format!("0x{byte:02x}")).collect();
     let main = (entry.main)(&key.join(", "));
     format!(
         "//! The game's entry point on {platform}.  {MARKER}\n//!\n\
          //! Made by every build for it; remove the marker above to keep your changes.\n\n\
-         {attributes}{modules}\n{main}",
+         {attributes}{main}",
         platform = entry.platform,
         attributes = match entry.attributes {
             "" => String::new(),
@@ -380,66 +368,39 @@ fn source(entry: &Entry, sources: &str, key: &ContentKey) -> String {
     )
 }
 
-/// The manifest of the package: `project`'s, with `entry` as a library in place
-/// of its targets and every path made to mean the same from elsewhere. A
-/// program is named after the package, so that it does not collide with the
-/// project's library in the same target directory.
+/// The manifest of the package: `entry` over the game library, with what the
+/// project's `workspace` manifest says about where crates come from and how
+/// they are built. A program is named after the game with a suffix, so that it
+/// does not collide with the project's own executable in the same target
+/// directory.
 fn entry_manifest(
-    project: &str,
+    workspace: &str,
+    game: &str,
     root: &Path,
     entry: &Path,
     kind: EntryKind,
-    has_build_script: bool,
 ) -> Result<String, String> {
-    let mut project: Table = toml::from_str(project).map_err(|error| error.to_string())?;
-    let mut package = match project.remove("package") {
-        Some(Value::Table(package)) => package,
-        _ => return Err("it has no [package]".to_owned()),
+    let parse = |text: &str| -> Result<Table, String> {
+        toml::from_str(text).map_err(|error| error.to_string())
     };
-    if let Some((key, _)) = package
-        .iter()
-        .find(|(_, value)| value.get("workspace").is_some())
-    {
-        return Err(format!(
-            "package.{key} is inherited from a workspace, which a platform's package cannot follow"
-        ));
-    }
-    for gone in ["workspace", "readme", "license-file", "default-run"] {
-        package.remove(gone);
-    }
-    for targets in ["autobins", "autoexamples", "autotests", "autobenches"] {
-        package.insert(targets.into(), false.into());
-    }
-    match package.get("build") {
-        Some(Value::String(script)) => {
-            let script = absolute(root, script);
-            package.insert("build".into(), script.into());
-        }
-        None if has_build_script => {
-            package.insert("build".into(), absolute(root, "build.rs").into());
-        }
-        _ => {}
-    }
-    if let Some(Value::Table(metadata)) = package.get_mut("metadata")
-        && let Some(Value::Table(android)) = metadata.get_mut("android")
-    {
-        for key in ["assets", "resources", "runtime_libs"] {
-            absolute_value(root, android.get_mut(key));
-        }
-        if let Some(Value::Table(signing)) = android.get_mut("signing") {
-            for (_, profile) in signing.iter_mut() {
-                absolute_value(root, profile.get_mut("path"));
-            }
-        }
-    }
+    let mut workspace = parse(workspace)?;
+    let game = parse(game)?;
+    let package = |key: &str| {
+        game.get("package")
+            .and_then(|package| package.get(key))
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("the game crate has no package.{key}"))
+    };
+    let (name, version) = (package("name")?, package("version")?);
 
-    let name = package
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or("its package has no name")?
-        .to_owned();
     let mut made = Table::new();
-    made.insert("package".into(), package.into());
+    let mut own = Table::new();
+    own.insert("name".into(), format!("{name}_entry").into());
+    own.insert("version".into(), version.into());
+    own.insert("edition".into(), "2021".into());
+    own.insert("publish".into(), false.into());
+    made.insert("package".into(), own.into());
+
     let mut target = Table::new();
     target.insert("path".into(), slashes(entry).into());
     match kind {
@@ -448,76 +409,62 @@ fn entry_manifest(
             made.insert("bin".into(), Value::Array(vec![target.into()]));
         }
         EntryKind::Library => {
+            target.insert("name".into(), name.into());
             target.insert("crate-type".into(), Value::Array(vec!["cdylib".into()]));
             made.insert("lib".into(), target.into());
         }
     }
-    for name in [
-        "dependencies",
-        "build-dependencies",
-        "target",
-        "features",
-        "patch",
-        "replace",
-        "profile",
-        "lints",
-    ] {
-        if let Some(mut value) = project.remove(name) {
-            match (name, &mut value) {
-                ("dependencies" | "build-dependencies" | "replace", Value::Table(table)) => {
-                    dependencies(root, table)?;
-                }
-                ("patch", Value::Table(sources)) => {
-                    for (_, source) in sources.iter_mut() {
-                        if let Value::Table(table) = source {
-                            dependencies(root, table)?;
-                        }
-                    }
-                }
-                ("target", Value::Table(targets)) => {
-                    for (_, target) in targets.iter_mut() {
-                        let Value::Table(target) = target else {
-                            continue;
-                        };
-                        target.remove("dev-dependencies");
-                        for kind in ["dependencies", "build-dependencies"] {
-                            if let Some(Value::Table(table)) = target.get_mut(kind) {
-                                dependencies(root, table)?;
-                            }
-                        }
-                    }
-                }
-                _ => {}
+
+    let provided = workspace
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"));
+    let mut dependencies = Table::new();
+    let mut library = Table::new();
+    library.insert("package".into(), name.into());
+    library.insert("path".into(), slashes(&root.join(GAME_DIR)).into());
+    dependencies.insert(GAME.into(), library.into());
+    for dependency in ENTRY_DEPENDENCIES {
+        let mut spec = match provided.and_then(|provided| provided.get(dependency)) {
+            Some(Value::Table(spec)) => spec.clone(),
+            Some(Value::String(version)) => {
+                Table::from_iter([("version".to_owned(), version.clone().into())])
             }
-            made.insert(name.into(), value);
+            _ => return Err(format!("the project's workspace has no {dependency}")),
+        };
+        // The features the game asks of it.
+        if let Some(features) = game
+            .get("dependencies")
+            .and_then(|own| own.get(dependency)?.get("features"))
+        {
+            spec.insert("features".into(), features.clone());
         }
+        absolute_value(root, spec.get_mut("path"));
+        dependencies.insert(dependency.into(), spec.into());
+    }
+    made.insert("dependencies".into(), dependencies.into());
+
+    if let Some(Value::Table(mut patch)) = workspace.remove("patch") {
+        for (_, source) in patch.iter_mut() {
+            let Value::Table(source) = source else {
+                continue;
+            };
+            for (_, spec) in source.iter_mut() {
+                if let Value::Table(spec) = spec {
+                    absolute_value(root, spec.get_mut("path"));
+                }
+            }
+        }
+        made.insert("patch".into(), patch.into());
+    }
+    if let Some(profile) = workspace.remove("profile") {
+        made.insert("profile".into(), profile);
     }
     // A workspace of its own, wherever the target directory is.
-    let mut workspace = Table::new();
-    if let Some(resolver) = project
-        .get("workspace")
-        .and_then(|workspace| workspace.get("resolver"))
-    {
-        workspace.insert("resolver".into(), resolver.clone());
-    }
-    made.insert("workspace".into(), workspace.into());
+    let mut own = Table::new();
+    own.insert("resolver".into(), "2".into());
+    made.insert("workspace".into(), own.into());
     let made = toml::to_string(&made).map_err(|error| error.to_string())?;
     Ok(format!("{MADE}{made}"))
-}
-
-/// Make the `path`s of a table of dependencies absolute.
-fn dependencies(root: &Path, table: &mut Table) -> Result<(), String> {
-    for (name, dependency) in table.iter_mut() {
-        if dependency.get("workspace").is_some() {
-            return Err(format!(
-                "{name} is inherited from a workspace, which a platform's package cannot follow"
-            ));
-        }
-        if let Value::Table(dependency) = dependency {
-            absolute_value(root, dependency.get_mut("path"));
-        }
-    }
-    Ok(())
 }
 
 fn absolute_value(root: &Path, value: Option<&mut Value>) {
@@ -559,58 +506,75 @@ mod tests {
         main: |_| "fn app() {}\n".to_owned(),
     };
 
-    const PROJECT: &str = r#"
-[package]
-name = "game"
-version = "0.1.0"
-edition = "2021"
+    const WORKSPACE: &str = r#"
+[workspace]
+members = [".pulsar/build/game"]
 
-[lib]
-path = "src/lib.rs"
-
-[dependencies]
-scripts = { path = "scripts/game_scripts" }
+[workspace.dependencies]
+pulsar_game = { path = ".pulsar/sdk/pulsar_game" }
 tracing = "0.1"
-
-[dev-dependencies]
-image = "0.25"
+tracing-subscriber = "0.3"
 
 [patch."https://example.invalid/x"]
-x = { path = "vendor/x" }
+x = { path = ".pulsar/sdk/x" }
+
+[profile.release]
+lto = "thin"
+"#;
+
+    const GAME_MANIFEST: &str = r#"
+[package]
+name = "star_fall"
+version = "1.2.0"
+
+[dependencies]
+tracing-subscriber = { workspace = true, features = ["fmt"] }
 "#;
 
     fn project(root: &Path) {
-        for (_, file) in MODULES {
-            let path = root.join("src").join(file);
-            create(path.parent().unwrap()).unwrap();
-            write(&path, "").unwrap();
-        }
-        write(&root.join(MANIFEST), PROJECT).unwrap();
+        create(&root.join(GAME_DIR)).unwrap();
+        write(&root.join(MANIFEST), WORKSPACE).unwrap();
+        write(&root.join(GAME_DIR).join(MANIFEST), GAME_MANIFEST).unwrap();
+    }
+
+    fn made(kind: EntryKind) -> Table {
+        let made = entry_manifest(
+            WORKSPACE,
+            GAME_MANIFEST,
+            Path::new("/p"),
+            Path::new("/t/pmain.rs"),
+            kind,
+        )
+        .unwrap();
+        toml::from_str(&made).unwrap()
     }
 
     #[test]
-    fn the_package_is_the_projects_with_an_entry_of_its_own() {
-        let root = Path::new("/p");
-        let made = entry_manifest(
-            PROJECT,
-            root,
-            Path::new("/t/pmain.rs"),
-            EntryKind::Library,
-            false,
-        )
-        .unwrap();
-        let made: Table = toml::from_str(&made).unwrap();
+    fn the_package_is_the_game_library_with_an_entry_of_its_own() {
+        let made = made(EntryKind::Library);
         assert_eq!(made["lib"]["path"].as_str(), Some("/t/pmain.rs"));
         assert_eq!(made["lib"]["crate-type"][0].as_str(), Some("cdylib"));
+        let root = Path::new("/p");
+        let under = |rel: &str| slashes(&root.join(rel));
+        let dependencies = &made["dependencies"];
+        assert_eq!(dependencies["game"]["package"].as_str(), Some("star_fall"));
         assert_eq!(
-            made["dependencies"]["scripts"]["path"].as_str(),
-            Some(slashes(&root.join("scripts/game_scripts")).as_str())
+            dependencies["game"]["path"].as_str(),
+            Some(under(GAME_DIR).as_str())
+        );
+        assert_eq!(
+            dependencies["pulsar_game"]["path"].as_str(),
+            Some(under(".pulsar/sdk/pulsar_game").as_str())
+        );
+        assert_eq!(
+            dependencies["tracing-subscriber"]["features"][0].as_str(),
+            Some("fmt")
         );
         assert_eq!(
             made["patch"]["https://example.invalid/x"]["x"]["path"].as_str(),
-            Some(slashes(&root.join("vendor/x")).as_str())
+            Some(under(".pulsar/sdk/x").as_str())
         );
-        assert!(made.get("dev-dependencies").is_none());
+        assert_eq!(made["profile"]["release"]["lto"].as_str(), Some("thin"));
         assert!(made.get("workspace").is_some());
     }
 
@@ -625,7 +589,7 @@ x = { path = "vendor/x" }
         assert!(!virtual_fs::is_dir(&root.join("platforms")));
         assert_eq!(
             virtual_fs::read_to_string(&root.join(MANIFEST)).unwrap(),
-            PROJECT
+            WORKSPACE
         );
     }
 
@@ -637,11 +601,7 @@ x = { path = "vendor/x" }
         let made = folder.path().join("made");
         prepare_in(&root, &made, &APP, true).unwrap();
         let entry = root.join("platforms/somewhere").join(ENTRY_FILE);
-        let written = virtual_fs::read_to_string(&entry).unwrap();
-        assert!(
-            written.contains("\"../../src/engine_main.rs\""),
-            "{written}"
-        );
+        assert!(virtual_fs::read_to_string(&entry).unwrap().contains(MARKER));
         write(&entry, "// mine").unwrap();
         prepare_in(&root, &made, &APP, true).unwrap();
         assert_eq!(virtual_fs::read_to_string(&entry).unwrap(), "// mine");
@@ -678,17 +638,9 @@ x = { path = "vendor/x" }
     }
 
     #[test]
-    fn a_program_is_a_binary_beside_the_projects_library() {
-        let made = entry_manifest(
-            PROJECT,
-            Path::new("/p"),
-            Path::new("/t/pmain.rs"),
-            EntryKind::Program,
-            false,
-        )
-        .unwrap();
-        let made: Table = toml::from_str(&made).unwrap();
-        assert_eq!(made["bin"][0]["name"].as_str(), Some("game_game"));
+    fn a_program_is_a_binary_beside_the_projects_own() {
+        let made = made(EntryKind::Program);
+        assert_eq!(made["bin"][0]["name"].as_str(), Some("star_fall_game"));
         assert!(made.get("lib").is_none());
     }
 }

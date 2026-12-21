@@ -31,7 +31,7 @@ use engine_backend::subsystems::render::{
 };
 use parking_lot::RwLock;
 use pulsar_pie_abi::{
-    EngineContext as PieContext, InputEvent, LogFn, INIT_ERR, INIT_OK, LOG_ERROR, LOG_INFO,
+    EngineContext as PieContext, INIT_ERR, INIT_OK, InputEvent, LOG_ERROR, LOG_INFO, LogFn,
     PIE_ABI_VERSION,
 };
 
@@ -452,7 +452,7 @@ impl EmbeddedGame {
     }
 
     /// Build the embedded game from the host context and a project-supplied
-    /// `setup` closure (the generated `engine_main::setup`, which registers the
+    /// `setup` closure (the generated `setup`, which registers the
     /// project's actor classes / blueprint dispatcher on the tick loop).
     /// This is the library form: it also sets up this library's own copies of
     /// the engine's process globals.
@@ -546,7 +546,7 @@ impl EmbeddedGame {
                 return Err(format!(
                     "PiE: the host passed session kind {}, which an embedded game cannot be",
                     ctx.session_kind
-                ))
+                ));
             }
         }
         // Native hot reload: when the host stopped a still-running
@@ -667,7 +667,8 @@ impl EmbeddedGame {
         //    therefore shows up on the very next frame. Meshes that finished
         //    loading are bound first, so they upload with it (SceneDB#84).
         engine_backend::scene::pump_assets(&self.scene_store);
-        self.renderer.step_scene(&mut self.scene_store.write_traced());
+        self.renderer
+            .step_scene(&mut self.scene_store.write_traced());
 
         // 3. Camera. The shared world's camera drives the view when present
         //    (the view target's, the best CameraComponent, a Camera-typed

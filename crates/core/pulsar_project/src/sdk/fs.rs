@@ -46,6 +46,10 @@ pub fn is_file(path: &Path) -> bool {
     path.is_file()
 }
 
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
+}
+
 /// Size and modification time (nanoseconds since the epoch) of a file.
 pub fn stamp(path: &Path) -> Result<(u64, u128), SdkError> {
     let meta = std::fs::metadata(path).map_err(|e| SdkError::io(&path, e))?;

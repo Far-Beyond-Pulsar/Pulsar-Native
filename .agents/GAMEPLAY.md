@@ -13,10 +13,11 @@ The toolbar's Build split button runs the selected build configuration
 through `ui_build::run_configuration`. Its steps, in order, each part of one editor task (`Build: <name>`,
 log = the build's output, shown live in the Build Dashboard):
 
-1. **Regenerate core project files** (`engine_backend::services::ensure_core_bootstrap`): the game
-   crate's `Cargo.toml` (the enabled plugins' root crates, `pulsar_game`, the baked `[patch]` table), `src/`
-   glue, `scripts/`. The project is a library with no program of its own: a `src/main.rs` the engine
-   generated before is removed. It also aligns the game's `Cargo.lock` with the engine's git pins (below).
+1. **Regenerate core project files** (`pulsar_project::sync`): the engine SDK mirrored into
+   `.pulsar/sdk/`, the generated crates under `.pulsar/build/` (the game, the Play library, the crate of
+   `src/`), the root virtual-workspace `Cargo.toml` and `Cargo.lock`. The user writes only `Pulsar.toml`,
+   `src/` and `scripts/`. A project of the previous builder is migrated first (its files move to
+   `.pulsar/trash/old-build/`). See `.agents/GAME_CODE_AND_BUILD_PLAN.md`.
 2. **Pack content** (`pulsar_package::pack_content`, through the `pulsar_content::ContentPacker`
    registration): compile every class with each language plugin (`ScriptLanguage::compile_project`),
    verify and link every module against the engine's natives and the project's declared events, cook
@@ -60,13 +61,10 @@ all of it.
 
 A project holds no `main`. Before every check or build the target platform's `prepare` makes a package
 in `<target dir>/pulsar/entry/<platform>/` (`pulsar_platforms::entry`) that Cargo is given with
-`--manifest-path` and the project's `--target-dir`: the project's dependencies, patches, profiles,
-features and lockfile (paths made absolute, dev dependencies and the project's own targets left out),
-and a minimal `pmain.rs`. `pmain.rs` compiles in the generated `src/engine_main.rs`, `src/plugins.rs` and
-`src/classes/` and holds the content key. Desktop, web and iOS platforms make a program
-(`<package>_game`); Android and Quest a `cdylib` with `android_main`. The project's own `lib.rs` and
-`main.rs` are not part of the game: gameplay code belongs in script crates and plugins. Dependencies
-inherited from a workspace are refused.
+`--manifest-path` and the project's `--target-dir`: a minimal `pmain.rs` over the generated game library
+(`.pulsar/build/game`), with the project workspace's patches, profiles and lockfile (paths made
+absolute). Desktop, web and iOS platforms make a program (`<package>_game`); Android and Quest a `cdylib`
+with `android_main`. `pmain.rs` holds the content key.
 
 `pmain.rs` is hidden in that folder by default. The project setting "Entry Files" (project settings,
 Build) writes it to `platforms/<platform>/pmain.rs` instead; removing its generated marker keeps the
@@ -160,7 +158,7 @@ platform reports a missing "Web runtime", so a build stops before Cargo.
 part of the build: the build dashboard stays running until the device has the game, and a failure is a
 failed build, with the failure dialog and a finding.
 
-An Android game is set up (`engine_main::setup`) only once its content is unpacked, and ends by
+An Android game is set up (the game library's `setup`) only once its content is unpacked, and ends by
 returning from `android_main`: ending the process made Android start a failed game again, endlessly.
 
 **Android packages** (`platform_android_api::apk`, shared by Android and Meta Quest) are made with
@@ -226,15 +224,9 @@ licence from them; nothing implies their endorsement.
   a root mounts it first (`pulsar_class::find_class_dirs`, the Blueprint plugin's `project_class_dirs`,
   the input plugin's `Library::scan`), idempotently, as `pulsar_traits`' index already did.
   `plugins/installed/tests/gameplay_defaults.rs::the_mounted_class_is_found_and_compiled_without_the_project_being_mounted_first`.
-- **The game's `cargo build` failed in `helio-core`** (`no method named sizes found for struct
-  wgpu::Blas`, `request_rebuild`): the game has its own `Cargo.lock`, kept from an earlier generation,
-  and the baked `[patch.crates-io]` named the wgpu fork by *branch*, so the game resolved another commit
-  than the engine's. Fix (`engine_backend/src/services/git_pins.rs`, `build.rs`): the baked manifest
-  carries the commit the engine's own `Cargo.lock` pins (`rev`, not `branch`) for every git source named
-  by branch, and an existing game lockfile has every git package the engine also pins moved to the
-  engine's commit (`Moved git packages of the game's Cargo.lock to the engine's pinned commits`).
-  Neither bumps a rev or repoints a branch. Tests in `git_pins` and
-  `core_project_builder::tests::baked_git_patches_carry_the_engines_pinned_commit`.
+- **A game built from different commits than the engine**: the project's `Cargo.lock` is seeded from the
+  engine's own and seeded again when the engine changes (`pulsar_project::render::lock`), so git
+  dependencies named by branch stay at the engine's commits.
 - **A shipped game spawned no roles**: `Game Mode class 'graph_save' is not in this project`. A role's
   class was guessed from its asset path by asking the *language registry* which file names are class
   markers; a game links no language, so `graph_save.json` was not a marker and the class became its

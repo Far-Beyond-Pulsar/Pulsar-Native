@@ -62,6 +62,8 @@ thiserror = { workspace = true }
 plugin_editor_api = { workspace = true }
 pulsar_world_registry.workspace = true
 engine_backend = { workspace = true }
+# Generates the game project's crates before Cargo builds them.
+pulsar_project = { workspace = true }
 plugin_manager = { workspace = true }
 
 [dev-dependencies]

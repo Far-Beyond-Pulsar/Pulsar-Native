@@ -21,7 +21,7 @@ serde_json            = { workspace = true }
 # The module store's source hashes.
 twox-hash             = { workspace = true }
 tracing               = { workspace = true }
-uuid                  = { workspace = true, features = ["v4"] }
+uuid                  = { workspace = true, features = ["v4", "v5"] }
 glam                  = { workspace = true }
 # Class files are read through the virtual filesystem, so a packaged game
 # (pulsar_content's pak provider) serves them from its pak.

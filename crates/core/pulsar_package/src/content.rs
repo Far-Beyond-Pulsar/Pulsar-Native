@@ -47,9 +47,22 @@ pub(crate) fn cook_content(
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
+        input_mappings: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_class_index_and_scripting(&registry)?;
+    // The project's trait index: a packaged game checks its classes against
+    // the same index the editor writes (the PlayerCharacter possession check),
+    // so the pak ships it.
+    match trait_index_file(project) {
+        Some((rel, bytes)) => {
+            cook.files.insert(rel, bytes);
+        }
+        None => cook.report.warnings.push(format!(
+            "trait index {} not found; the packaged game cannot check project classes' traits",
+            pulsar_traits::TraitIndex::RELATIVE_PATH
+        )),
+    }
     cook.add_plugin_snapshot();
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
@@ -79,7 +92,19 @@ pub(crate) fn cook_content(
 
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
+    cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_bytes)?;
     cook.finish(registry_out, asset_bytes)
+}
+
+/// The project's trait index, to ship into the pak: a packaged game checks
+/// its classes' traits against the same index the editor writes (the
+/// PlayerCharacter possession check reads it), so the pak ships it beside
+/// the project settings. `None` when the project has none (a failed
+/// rebuild): the game falls back to the engine's and the plugins' traits.
+fn trait_index_file(project: &Path) -> Option<(String, Vec<u8>)> {
+    let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
+    let bytes = virtual_fs::read_file(&project.join(rel)).ok()?;
+    Some((rel.to_owned(), bytes))
 }
 
 /// The settings saved from the editor's Project Settings
@@ -171,6 +196,8 @@ struct Cook<'a> {
     assets: cook::AssetSet,
     files: BTreeMap<String, Vec<u8>>,
     selected_pipelines: BTreeMap<String, PathBuf>,
+    /// The `world_settings.player_input_mapping` values of the cooked levels.
+    input_mappings: Vec<String>,
 }
 
 impl Cook<'_> {
@@ -431,8 +458,71 @@ impl Cook<'_> {
         }
         let rel = pulsar_content::normalize_rel(rel)
             .ok_or_else(|| PackageError::Cook(format!("bad level path {rel}")))?;
+        // The level's input mapping, as authored: the runtime passes it on
+        // as written and finds it in the content, so the cook ships the file
+        // it names (and the actions it and the classes name).
+        if let Some(mapping) = cooked
+            .pointer("/world_settings/player_input_mapping")
+            .and_then(serde_json::Value::as_str)
+        {
+            let mapping = mapping.trim();
+            if !mapping.is_empty() {
+                self.input_mappings.push(mapping.to_owned());
+            }
+        }
         self.files.insert(rel.clone(), json_bytes(&cooked));
         self.report.levels.push(rel);
+        Ok(())
+    }
+
+    /// The project's input assets: the mappings the cooked levels name and
+    /// the actions those mappings and the classes' scripts name. They ship at
+    /// their project-relative paths, as authored: the runtime scans the
+    /// content for them, and a level's `player_input_mapping` names that path.
+    fn add_input_assets(
+        &mut self,
+        compiled: &[compile::CompiledClass],
+        registry_out: &mut AssetRegistry,
+        asset_bytes: &mut BTreeMap<String, Vec<u8>>,
+    ) -> Result<(), PackageError> {
+        // The action names the classes' scripts subscribe to: every
+        // `input::<name>.<phase>` subscription of a compiled module.
+        let mut module_actions = Vec::new();
+        for class in compiled {
+            let Some(module) = &class.module else {
+                continue;
+            };
+            for subscription in &module.subscriptions {
+                let pulsar_script_vm::EventRef::Name(name) = &subscription.event else {
+                    continue;
+                };
+                let Some(action) = name.strip_prefix("input::") else {
+                    continue;
+                };
+                let Some((name, _phase)) = action.rsplit_once('.') else {
+                    continue;
+                };
+                module_actions.push((class.entry.name.as_str(), name.to_owned()));
+            }
+        }
+        let deps = cook::input_dependencies(
+            self.project,
+            &self.resolver,
+            &self.input_mappings,
+            &module_actions,
+        );
+        for (context, value) in &deps.unresolved {
+            self.report
+                .warnings
+                .push(format!("{context}: input `{value}` not found; not shipped"));
+        }
+        for (rel, source) in &deps.files {
+            let bytes = virtual_fs::read_file(source)
+                .map_err(|e| PackageError::Cook(format!("input asset {rel}: {e}")))?;
+            let bytes = as_shipped(&mut self.report.warnings, rel, bytes);
+            registry_out.insert(cook::asset_record(rel, source, self.project, &bytes));
+            asset_bytes.insert(rel.clone(), bytes);
+        }
         Ok(())
     }
 
@@ -829,6 +919,24 @@ mod asset_dependency_tests {
     use super::*;
 
     static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn the_trait_index_ships_when_the_project_has_one() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        // A project without an index ships none (the game falls back).
+        assert!(trait_index_file(project.path()).is_none());
+
+        let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
+        let path = project.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{\"schema_version\": 3}").unwrap();
+        let (shipped_rel, bytes) = trait_index_file(project.path()).unwrap();
+        assert_eq!(shipped_rel, ".pulsar/trait_index.json");
+        assert_eq!(bytes, b"{\"schema_version\": 3}");
+    }
 
     #[test]
     fn saved_project_settings_ship_and_nothing_else_of_dot_pulsar() {

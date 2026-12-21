@@ -8,7 +8,10 @@
 //!   Cargo.toml               generated, committed: the virtual workspace, every path relative
 //!   Cargo.lock               seeded from the engine's, then Cargo's; committed
 //!   .pulsar/sdk/             generated per machine: the engine SDK mirror (sdk)
-//!   .pulsar/build/game/      generated: the game crate (glue)
+//!   src/                     user: the game's code
+//!   .pulsar/build/code/      generated: the crate that compiles src/
+//!   .pulsar/build/game/      generated: the game (library and executable)
+//!   .pulsar/build/play/      generated: the Play-In-Editor library
 //!   .pulsar/build/generated.json   what was generated, and its hashes (apply)
 //! ```
 //!
@@ -21,7 +24,9 @@
 pub mod apply;
 pub mod descriptor;
 pub mod error;
+pub mod generated;
 mod hash;
+mod legacy;
 pub mod model;
 pub mod paths;
 pub mod render;
@@ -30,5 +35,6 @@ mod sync;
 mod toml_out;
 
 pub use error::SyncError;
+pub use model::has_code;
 pub use sdk::EngineSdk;
-pub use sync::{sync, sync_with, SyncOptions, SyncReport};
+pub use sync::{SyncOptions, SyncReport, sync, sync_with};

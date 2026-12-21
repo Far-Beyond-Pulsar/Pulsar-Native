@@ -1,7 +1,7 @@
 //! Gameplay script-crate actors: identity-tagged registration + native
 //! hot reload.
 //!
-//! A user's `scripts/` crate (scaffolded by `core_project_builder`) registers
+//! A user's `scripts/` crate (in the project) registers
 //! its actor types through [`TickLoop::register_native_actor`]. The actor runs
 //! through the component lifecycle (`crate::lifecycle`): an owner entity, an
 //! instance entity carrying an [`ActorCarrier`], `begin_play` on the first
@@ -170,8 +170,8 @@ mod tests {
     use engine_backend::scene::{Transform, TransformValue};
     use pulsar_core::TickMode;
     use pulsar_scenedb::World;
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     /// Counts ticks in a shared cell so tests can observe which behavior
     /// drives after the swap.

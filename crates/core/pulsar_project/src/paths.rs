@@ -16,12 +16,20 @@ pub const BUILD_DIR: &str = ".pulsar/build";
 /// The generated game crate (glue: launcher, Play-In-Editor shim, plugin
 /// links, setup, classes compiled to Rust).
 pub const GAME_DIR: &str = ".pulsar/build/game";
+/// The project's own code.
+pub const SOURCE_DIR: &str = "src";
+/// The generated Play-In-Editor library.
+pub const PLAY_DIR: &str = ".pulsar/build/play";
+/// The generated crate that compiles it.
+pub const CODE_DIR: &str = ".pulsar/build/code";
 /// The generation record (`apply::GenerationRecord`).
 pub const GENERATION_RECORD: &str = ".pulsar/build/generated.json";
 /// The root virtual-workspace manifest: generated, portable, committed.
 pub const ROOT_MANIFEST: &str = "Cargo.toml";
 /// Seeded from the engine's lockfile, then Cargo's: committed.
 pub const LOCKFILE: &str = "Cargo.lock";
+/// Where files of the previous build system are moved.
+pub const RETIRED_DIR: &str = ".pulsar/trash/old-build";
 pub const GITIGNORE: &str = ".gitignore";
 
 /// The `.gitignore` lines a project needs: build output and the per-machine

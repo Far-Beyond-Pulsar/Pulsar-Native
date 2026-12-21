@@ -16,8 +16,10 @@
 //!    `prefab.json`, the module in the binary encoding), levels (class
 //!    GUIDs resolved, editor-only data dropped, asset paths
 //!    content-relative), `Pulsar/scripting.json`, a cooked
-//!    `Pulsar/project.json` (profile, startup level) and every referenced
-//!    asset, with `Pulsar/asset_registry.json`.
+//!    `Pulsar/project.json` (profile, startup level), the project's trait
+//!    index (`.pulsar/trait_index.json`), the input assets the levels and
+//!    classes name, and every referenced asset, with
+//!    `Pulsar/asset_registry.json`.
 //!    No shipped file may name an absolute path or `CARGO_MANIFEST_DIR`.
 //! 3. **Write** the pak set in `<out>/Content/` (`pulsar_content::pak`:
 //!    compressed, encrypted with the project's content key, in containers
@@ -48,8 +50,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    write_pak_set, BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
-    PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
+    BuildProfile, CONTENT_DIR_NAME, ContentKey, PROJECT_SETTINGS_FILE, PackSettings,
+    ProjectSettings, TOC_FILE_NAME, write_pak_set,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -219,7 +221,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if options.skip_build {
         tracing::warn!("--skip-build: the game executable was not built");
     } else {
-        engine_backend::services::ensure_core_bootstrap(&project).map_err(PackageError::Build)?;
+        pulsar_project::sync(&project).map_err(|e| PackageError::Build(e.to_string()))?;
         report.executable = Some(build_game(
             &project,
             &options.out,

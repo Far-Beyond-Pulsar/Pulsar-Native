@@ -18,6 +18,8 @@ ui_types_common.workspace = true
 engine_fs = { workspace = true }
 # Class marker files of the enabled languages (folders shown as one file).
 pulsar_language = { workspace = true }
+# Which files the engine generates: the drawer does not show them.
+pulsar_project = { workspace = true }
 
 # Reflection system
 pulsar_reflection = { workspace = true }

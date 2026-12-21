@@ -16,8 +16,6 @@ serde_json = { workspace = true }
 pollster = "=0.4.0"
 helio-core = { workspace = true }
 
-[build-dependencies]
-toml = { workspace = true }
 
 [lints]
 workspace = true

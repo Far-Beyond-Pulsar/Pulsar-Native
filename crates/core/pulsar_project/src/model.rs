@@ -10,13 +10,14 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use engine_fs::virtual_fs;
+use pulsar_language::{Language, LanguageRegistry, NativeLanguage, NativeSources};
 
 use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
 use crate::paths;
 use crate::sdk::SdkIndex;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProjectModel {
     /// The game crate's package name (a Rust identifier).
     pub package: String,
@@ -27,13 +28,40 @@ pub struct ProjectModel {
     pub version: String,
     /// Root crates of the enabled runtime plugins, sorted.
     pub plugin_roots: Vec<String>,
+    /// Their component crates, which game code can name.
+    pub component_crates: Vec<String>,
     /// Sorted by directory.
     pub scripts: Vec<ScriptCrate>,
+    /// The crate of the project's `src/`, if it has code.
+    pub code: Option<GameCode>,
     /// Classes compiled to Rust, sorted by module name.
     pub classes: Vec<RustClass>,
     /// What is wrong but does not stop the game building (an unresolved
     /// plugin requirement, a class set to Rust that has no compiled module).
     pub problems: Vec<String>,
+}
+
+/// The package name of the crate that compiles `src/`.
+pub const CODE_PACKAGE: &str = "game_code";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameCode {
+    /// Its `lib.rs`, written by the sources' language.
+    pub root: String,
+    /// The project's own dependencies, paths relative to the crate.
+    pub dependencies: toml::Table,
+}
+
+impl GameCode {
+    /// Whether the crate root declares a top-level module `name`.
+    pub(crate) fn declares(&self, name: &str) -> bool {
+        let line = format!("pub mod {name}");
+        self.root.lines().any(|written| {
+            written
+                .strip_prefix(&line)
+                .is_some_and(|rest| rest.starts_with([';', ' ']))
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +84,11 @@ pub struct RustClass {
 pub const COMPILE_TARGET_RUST: &str = "rust";
 
 impl ProjectModel {
+    /// The package of the Play-In-Editor library.
+    pub fn play_package(&self) -> String {
+        format!("{}_play", self.package)
+    }
+
     pub fn resolve(
         project_root: &Path,
         descriptor: &ProjectDescriptor,
@@ -72,6 +105,7 @@ impl ProjectModel {
             .map(str::to_owned)
             .collect();
         plugin_roots.sort();
+        let component_crates = component_crates(index, &plugin_roots);
 
         let scripts = scripts_crates(project_root, index, &mut problems)?;
 
@@ -85,6 +119,7 @@ impl ProjectModel {
             .iter()
             .map(String::as_str)
             .chain(scripts.iter().map(|s| s.name.as_str()))
+            .chain([CODE_PACKAGE])
             .collect();
         let package = package_ident(&name, &taken);
         let lib = format!("{package}_pie");
@@ -99,6 +134,14 @@ impl ProjectModel {
             )));
         }
 
+        let code = game_code(project_root, descriptor, &mut problems);
+        let own_module = crate::render::game::PLUGINS_MODULE;
+        if code.as_ref().is_some_and(|code| code.declares(own_module)) {
+            problems.push(format!(
+                "src/{own_module} takes the name of the module that gathers the plugins' \
+                 components, so there is none: rename it to get `crate::{own_module}`"
+            ));
+        }
         let classes = rust_classes(project_root, &mut problems);
 
         Ok(Self {
@@ -107,7 +150,9 @@ impl ProjectModel {
             lib,
             version,
             plugin_roots,
+            component_crates,
             scripts,
+            code,
             classes,
             problems,
         })
@@ -201,6 +246,110 @@ fn is_absolute_anywhere(path: &str) -> bool {
     path.starts_with('/')
         || path.starts_with('\\')
         || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+}
+
+/// The component crate of each plugin that has one: the package in its root
+/// crate's `component/` folder, if the engine's workspace provides it.
+fn component_crates(index: &SdkIndex, plugin_roots: &[String]) -> Vec<String> {
+    plugin_roots
+        .iter()
+        .filter_map(|root| {
+            let dir = format!("{}/component", index.package_by_name(root)?.dir);
+            index.packages.iter().find(|package| package.dir == dir)
+        })
+        .map(|package| package.name.clone())
+        .filter(|name| index.workspace.dependencies.contains_key(name))
+        .collect()
+}
+
+/// Whether the project has code of its own to compile: sources in `src/`,
+/// scripts crates, or classes compiled to Rust. Without any, it plays on the
+/// engine as it is.
+pub fn has_code(project_root: &Path) -> bool {
+    let descriptor = ProjectDescriptor::default();
+    let mut problems = Vec::new();
+    let scripts = paths::join(project_root, paths::SCRIPTS_DIR);
+    game_code(project_root, &descriptor, &mut problems).is_some()
+        || virtual_fs::list_dir(&scripts)
+            .into_iter()
+            .flatten()
+            .any(|entry| virtual_fs::is_file(&scripts.join(entry.name).join("Cargo.toml")))
+        || !rust_classes(project_root, &mut problems).is_empty()
+}
+
+/// The crate for `src/`: the files of the enabled [`NativeLanguage`], laid out
+/// by it. Names no language.
+fn game_code(
+    project_root: &Path,
+    descriptor: &ProjectDescriptor,
+    problems: &mut Vec<String>,
+) -> Option<GameCode> {
+    let languages = LanguageRegistry::current();
+    // One crate has one root, so one language writes it: the first with files.
+    let mut natives: Vec<_> = pulsar_plugins::registered::<NativeLanguage>().collect();
+    natives.sort_by_key(|native| native.language);
+    for native in natives {
+        let Some(language) = languages.by_id(native.language) else {
+            continue;
+        };
+        let source_dir = paths::join(project_root, paths::SOURCE_DIR);
+        let mut files = Vec::new();
+        source_files(&source_dir, "", language, &mut files);
+        if files.is_empty() {
+            continue;
+        }
+        files.sort();
+        let root = (native.crate_root)(&NativeSources {
+            dir: paths::relative(&format!("{}/src", paths::CODE_DIR), paths::SOURCE_DIR),
+            files,
+        });
+        problems.extend(root.problems);
+        return Some(GameCode {
+            root: root.code,
+            dependencies: code_dependencies(descriptor, problems),
+        });
+    }
+    None
+}
+
+/// The files under `dir` that are `language`'s, relative to `src/`. Class folders
+/// hold what editors write, not project code.
+fn source_files(dir: &Path, at: &str, language: &Language, files: &mut Vec<String>) {
+    for entry in virtual_fs::list_dir(dir).into_iter().flatten() {
+        let path = dir.join(&entry.name);
+        let relative = format!("{at}{}", entry.name);
+        if !entry.is_dir {
+            if language.handles(&path) && !crate::generated::is_generated_source(&path) {
+                files.push(relative);
+            }
+        } else if !entry.name.starts_with('.') && !pulsar_class::registry::is_class_dir(&path) {
+            source_files(&path, &format!("{relative}/"), language, files);
+        }
+    }
+}
+
+/// `[rust.dependencies]` as the code crate's manifest spells them: relative
+/// paths rebased from the project's root to the crate's.
+fn code_dependencies(descriptor: &ProjectDescriptor, problems: &mut Vec<String>) -> toml::Table {
+    let mut dependencies = descriptor.dependencies.clone();
+    for (name, spec) in dependencies.iter_mut() {
+        let Some(path) = spec.as_table_mut().and_then(|spec| spec.get_mut("path")) else {
+            continue;
+        };
+        let Some(written) = path.as_str() else {
+            continue;
+        };
+        if is_absolute_anywhere(written) {
+            problems.push(format!(
+                "Pulsar.toml: the path of dependency `{name}` is absolute, so the project builds \
+                 only on this machine"
+            ));
+        } else {
+            let to_project = paths::relative(paths::CODE_DIR, "");
+            *path = format!("{to_project}/{}", written.replace('\\', "/")).into();
+        }
+    }
+    dependencies
 }
 
 /// The classes whose saved compile target is Rust, generated. A class that

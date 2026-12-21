@@ -85,6 +85,7 @@ pub mod appdata; // App data and resource directory management
 pub mod args; // Command-line argument parsing
 pub mod assets; // Asset embedding and management
 pub mod consts; // Engine constants (name, version, authors, etc.)
+mod compositor;
 mod dev_bootstrap;
 pub mod discord; // Discord Rich Presence integration
 #[cfg(all(windows, target_arch = "aarch64"))]
@@ -229,6 +230,7 @@ fn main() {
     profiling::profile_scope!("Engine::EventLoop");
 
     // create and run GPUI application
+    compositor::configure();
     let (gpui_app, renderer_backends) = startup::build_gpui_application();
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 

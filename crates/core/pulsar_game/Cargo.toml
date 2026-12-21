@@ -16,6 +16,9 @@ pulsar_component_lifecycle = { workspace = true }
 # Play-In-Editor embedding ABI (host <-> embedded game dylib)
 pulsar_pie_abi = { workspace = true }
 
+# `#[pulsar::class]` (src/class.rs).
+pulsar_macros = { workspace = true }
+
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
@@ -103,7 +106,9 @@ tempfile = { workspace = true }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }
-# The generated-project check builds the entry package a platform makes.
+# The generated-project check generates a project and builds the entry package
+# a platform makes over it.
+pulsar_project = { workspace = true }
 pulsar_platforms = { workspace = true }
 # The end-to-end generated-project check and the export drift probe
 # (src/export_probe.rs) export classes through the real generator.

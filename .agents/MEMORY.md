@@ -84,7 +84,7 @@ ones), each with its default, range, reader and whether it applies live, is in
 
 | Key | Default | What |
 |---|---|---|
-| `max_texture_size` | 2048 | Largest decoded side in texels; `0` disables the cap |
+| `max_texture_size` | 2048 | Largest decoded side in texels; caps every Texture Quality preset (`0` disables the cap) |
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
 | `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup |

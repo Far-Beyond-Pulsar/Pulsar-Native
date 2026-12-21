@@ -1,10 +1,10 @@
 pub mod levels;
 mod phases;
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
 use crate::window::{WindowBridge, WindowCommand, WindowDescriptor, WindowHandle, WindowManager};
+use engine_backend::scene::lock::SceneLockExt as _;
 
 use parking_lot::RwLock;
 use pulsar_core::{Clock, GameTime, TaskPool, TickMode};
@@ -682,7 +682,7 @@ impl TickLoop {
     /// Turn on the script phase for the project at `project_root`: a script
     /// driver on a fresh runtime (every engine native), following this
     /// loop's world. Idempotent; returns the driver. The generated
-    /// `engine_main::setup()` calls this.
+    /// `game::setup()` calls this.
     pub fn enable_scripting(
         &mut self,
         project_root: impl Into<std::path::PathBuf>,
@@ -710,7 +710,7 @@ impl TickLoop {
     /// the process installed (`pulsar_content::current`, set by the
     /// standalone launcher and by Play-in-Editor), with the script limits
     /// and capability allowlist of its project settings. Idempotent. The
-    /// generated `engine_main::setup()` calls this; nothing about the
+    /// generated `game::setup()` calls this; nothing about the
     /// project's location is compiled into the game.
     pub fn enable_project_scripting(
         &mut self,
@@ -726,6 +726,13 @@ impl TickLoop {
                 content
             }
         };
+        // A project run from its sources writes its Rust classes' folders
+        // before the driver scans for classes. Packaged content has them.
+        if engine_fs::virtual_fs::is_file(&content.root().join(pulsar_plugins::PROJECT_FILE)) {
+            if let Err(error) = crate::class::export(content.root()) {
+                tracing::error!("could not write the Rust classes' folders: {error}");
+            }
+        }
         let events = self.events.clone();
         tracing::info!(content = %content.root().display(), "Script driver enabled");
         let mut driver = crate::scripting::new_content_driver(&content);
@@ -915,7 +922,7 @@ impl TickLoop {
     ///         .unwrap();
     ///
     ///     let mut game = TickLoop::new(TickMode::default(), threads);
-    ///     engine_main::setup(&mut game).unwrap();
+    ///     game::setup(&mut game).unwrap();
     ///
     ///     game.run_with_windows(event_loop, WindowDescriptor {
     ///         title: "My Game".into(),
@@ -998,7 +1005,7 @@ impl TickLoop {
         let wm = Arc::new(WindowManager::new(Arc::clone(&bridge)));
         self.window_manager = Some(Arc::clone(&wm));
 
-        // Pre-allocate a handle for the primary window so `engine_main` can
+        // Pre-allocate a handle for the primary window so the game's setup can
         // record it before the level starts (e.g. store it in an actor).
         let primary_handle = WindowHandle::next();
         let initial_windows = vec![(primary_handle, primary_window)];

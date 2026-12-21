@@ -11,7 +11,11 @@
 //!   workspace root reads (`[workspace]`, `[patch]`, `[profile]`,
 //!   `[replace]`);
 //! - `[package]` paths to files that are not mirrored (`readme`,
-//!   `license-file`) and `package.workspace` are removed.
+//!   `license-file`) and `package.workspace` are removed;
+//! - optional dependencies on packages that are not mirrored (an editor crate
+//!   behind a plugin's `editor` feature) are removed, with the features that
+//!   name them: Cargo reads the manifest of one a weak feature (`x?/y`) names
+//!   even when nothing enables it.
 //!
 //! Normalizing a normalized manifest changes nothing, so an exported SDK
 //! (already normalized) mirrors through the same code.
@@ -40,10 +44,12 @@ const DROPPED_PACKAGE_KEYS: &[&str] = &["workspace", "readme", "license-file", "
 /// Normalize `manifest`, the manifest of the package at `package_dir`
 /// (relative to the SDK root), against `workspace`: the directory (relative to
 /// the SDK root) and tables of the workspace it inherits from, if any.
+/// `is_mirrored` says whether the package in a directory is in the mirror.
 pub fn normalize(
     manifest: &str,
     package_dir: &str,
     workspace: Option<(&str, &SdkWorkspace)>,
+    is_mirrored: &dyn Fn(&str) -> bool,
 ) -> Result<String, String> {
     let body = manifest.strip_prefix(HEADER).unwrap_or(manifest);
     let mut doc: toml::Table = toml::from_str(body).map_err(|e| e.to_string())?;
@@ -95,8 +101,61 @@ pub fn normalize(
         }
     }
 
+    drop_unmirrored(&mut doc, package_dir, is_mirrored);
+
     let body = toml::to_string(&doc).map_err(|e| e.to_string())?;
     Ok(format!("{HEADER}\n{body}"))
+}
+
+/// Remove the optional path dependencies whose package is not mirrored, and
+/// every feature value naming one.
+fn drop_unmirrored(doc: &mut toml::Table, package_dir: &str, is_mirrored: &dyn Fn(&str) -> bool) {
+    let mut dropped: Vec<String> = Vec::new();
+    let mut drop_from = |deps: &mut toml::Table| {
+        deps.retain(|name, spec| {
+            let optional = spec.get("optional").and_then(toml::Value::as_bool) == Some(true);
+            let dir = spec
+                .get("path")
+                .and_then(toml::Value::as_str)
+                .and_then(|path| paths::normalize_rel(&format!("{package_dir}/{path}")));
+            let keep = !optional || dir.is_none_or(|dir| is_mirrored(&dir));
+            if !keep {
+                dropped.push(name.to_string());
+            }
+            keep
+        });
+    };
+    for table in DEP_TABLES {
+        if let Some(deps) = doc.get_mut(*table).and_then(toml::Value::as_table_mut) {
+            drop_from(deps);
+        }
+    }
+    if let Some(targets) = doc.get_mut("target").and_then(toml::Value::as_table_mut) {
+        for (_, target) in targets.iter_mut() {
+            for table in DEP_TABLES {
+                if let Some(deps) = target.get_mut(*table).and_then(toml::Value::as_table_mut) {
+                    drop_from(deps);
+                }
+            }
+        }
+    }
+    let Some(features) = doc.get_mut("features").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    for (_, values) in features.iter_mut() {
+        if let Some(values) = values.as_array_mut() {
+            values.retain(|value| {
+                let value = value.as_str().unwrap_or_default();
+                let named = value.strip_prefix("dep:").unwrap_or(value);
+                let named = named
+                    .split('/')
+                    .next()
+                    .unwrap_or(named)
+                    .trim_end_matches('?');
+                !dropped.iter().any(|name| name == named)
+            });
+        }
+    }
 }
 
 fn is_inherited(value: &toml::Value) -> bool {
@@ -135,7 +194,7 @@ fn resolve_dependencies(
             _ => {
                 return Err(format!(
                     "workspace dependency `{name}` is not a version or a table"
-                ))
+                ));
             }
         };
         if let Some(path) = resolved.get("path").and_then(toml::Value::as_str) {
@@ -235,7 +294,13 @@ path = "tests/lights.rs"
 
     #[test]
     fn inherited_values_resolve_and_workspace_only_tables_go() {
-        let out = normalize(MANIFEST, "plugins/vendor/lights", Some(("", &workspace()))).unwrap();
+        let out = normalize(
+            MANIFEST,
+            "plugins/vendor/lights",
+            Some(("", &workspace())),
+            &|_| true,
+        )
+        .unwrap();
         assert!(out.starts_with(HEADER));
         let doc: toml::Table = toml::from_str(&out).unwrap();
         let package = doc["package"].as_table().unwrap();
@@ -288,6 +353,7 @@ path = "tests/lights.rs"
             manifest,
             "crates/renderer/helio/crates/helio",
             Some(("crates/renderer/helio", &renderer)),
+            &|_| true,
         )
         .unwrap();
         let doc: toml::Table = toml::from_str(&out).unwrap();
@@ -298,21 +364,48 @@ path = "tests/lights.rs"
             "rebased from the renderer's workspace root, not the engine's"
         );
 
-        let error = normalize(manifest, "x", None).unwrap_err();
+        let error = normalize(manifest, "x", None, &|_| true).unwrap_err();
         assert!(error.contains("package.version"), "{error}");
     }
 
     #[test]
+    fn an_optional_dependency_that_is_not_mirrored_goes_with_its_features() {
+        let manifest = "[package]\nname = \"x\"\n\
+            [features]\neditor = [\"dep:ed\", \"other\"]\nbuiltin = [\"ed?/builtin\", \"keep?/b\"]\n\
+            [dependencies]\ned = { path = \"editor\", optional = true }\n\
+            keep = { path = \"keep\", optional = true }\n";
+        let out = normalize(manifest, "plugins/x", None, &|dir| dir == "plugins/x/keep").unwrap();
+        let doc: toml::Table = toml::from_str(&out).unwrap();
+        assert!(doc["dependencies"].get("ed").is_none());
+        assert!(doc["dependencies"].get("keep").is_some());
+        let features = |name: &str| doc["features"][name].as_array().unwrap().clone();
+        assert_eq!(features("editor"), vec![toml::Value::from("other")]);
+        assert_eq!(features("builtin"), vec![toml::Value::from("keep?/b")]);
+    }
+
+    #[test]
     fn normalizing_is_idempotent() {
-        let once = normalize(MANIFEST, "plugins/vendor/lights", Some(("", &workspace()))).unwrap();
-        let twice = normalize(&once, "plugins/vendor/lights", Some(("", &workspace()))).unwrap();
+        let once = normalize(
+            MANIFEST,
+            "plugins/vendor/lights",
+            Some(("", &workspace())),
+            &|_| true,
+        )
+        .unwrap();
+        let twice = normalize(
+            &once,
+            "plugins/vendor/lights",
+            Some(("", &workspace())),
+            &|_| true,
+        )
+        .unwrap();
         assert_eq!(once, twice);
     }
 
     #[test]
     fn an_inherited_value_the_workspace_lacks_is_an_error() {
         let manifest = "[package]\nname = \"x\"\nlicense.workspace = true\n";
-        let error = normalize(manifest, "x", Some(("", &workspace()))).unwrap_err();
+        let error = normalize(manifest, "x", Some(("", &workspace())), &|_| true).unwrap_err();
         assert!(error.contains("package.license"), "{error}");
     }
 }
