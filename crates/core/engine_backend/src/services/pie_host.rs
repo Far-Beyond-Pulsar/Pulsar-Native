@@ -246,7 +246,7 @@ impl PieHost {
 
         let (load_path, temp_copy) = loader::load_path_for(dylib_path)?;
         let lib =
-            Library::new(&load_path).map_err(|e| format!("Failed to load game library: {e}"))?;
+            Library::new(&load_path).map_err(|e| loader::explain_load_error(dylib_path, &e))?;
 
         loader::attach_host_runtimes(&lib)?;
         loader::check_abi_version(&lib)?;

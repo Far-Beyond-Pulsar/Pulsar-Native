@@ -4188,6 +4188,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_language",
+ "pulsar_library_image",
  "pulsar_pie_abi",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -13842,6 +13843,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_install_layout",
  "pulsar_language",
+ "pulsar_library_image",
  "pulsar_lsp",
  "pulsar_plugins",
  "pulsar_script_vm",
@@ -14935,6 +14937,13 @@ dependencies = [
  "serde_json",
  "tracing",
  "ureq 3.4.0",
+]
+
+[[package]]
+name = "pulsar_library_image"
+version = "0.1.0"
+dependencies = [
+ "rustc-demangle",
 ]
 
 [[package]]
