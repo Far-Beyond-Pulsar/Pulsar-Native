@@ -52,14 +52,18 @@ const CAMERA_MODES: &[CameraModeButton] = &[
     },
 ];
 
-/// Render camera mode buttons.
+/// Render camera mode buttons. The modes a level's kind does not offer (a 2D
+/// world: the 3D views) are absent, not disabled.
 fn camera_mode_buttons(
     state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
     current_mode: CameraMode,
 ) -> impl IntoElement {
-    h_flex()
-        .gap_1()
-        .children(CAMERA_MODES.iter().map(|mode_btn| {
+    let offered =
+        crate::extend::offered_camera_modes(state_arc.read().scene.current_scene.as_deref());
+    let buttons = CAMERA_MODES
+        .iter()
+        .filter(|mode_btn| offered.contains(&mode_btn.mode))
+        .map(|mode_btn| {
             let state_clone = state_arc.clone();
             let target_mode = mode_btn.mode;
             let icon = mode_btn.icon.clone();
@@ -82,7 +86,8 @@ fn camera_mode_buttons(
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_camera_mode(target_mode);
                 })
-        }))
+        });
+    h_flex().gap_1().children(buttons)
 }
 
 /// Render camera speed controls.

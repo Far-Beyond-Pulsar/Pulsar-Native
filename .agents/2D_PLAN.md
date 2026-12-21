@@ -222,10 +222,10 @@ those).
 | I-1 | No 2D editor grid, snap or layers panel. The 3D ground grid is invisible in the front view. Needs an editor-only canvas overlay (Display slot) or debug lines. | open |
 | I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in `world_settings` and a way to reach the pass (frame setting), not a global. | open |
 | I-3 | No texture feedback node for the 2D world: textures for 2D sprites are not demand-streamed. | open |
-| I-4 | The camera mode picker still offers the 3D views in a 2D level. | open |
-| I-5 | Save As defaults to `untitled.level` in a 2D level. | open |
+| I-4 | The camera mode picker still offers the 3D views in a 2D level. | fixed (#2311): the kind names the camera modes its picker offers (`LevelKindRegistration::camera_modes`); the 2D kind offers the front view only |
+| I-5 | Save As defaults to `untitled.level` in a 2D level. | fixed (#2311): `extend::save_as_default_name` defaults to the kind's extension (`untitled.level2d`) |
 | I-6 | The 2D game camera is the existing orthographic `CameraComponent` (`orthographic_size` is half the visible height in world units). Not run. | unverified |
-| I-7 | A 2D level has no starter objects (no camera). | open |
+| I-7 | A 2D level has no starter objects (no camera). | fixed (#2311): the kind names the objects a new file starts with (`LevelKindRegistration::default_objects`); the 2D kind starts with an orthographic camera |
 | I-8 | Radiance cascades lighting and 2D physics plugins: see section 8. | see 8 |
 
 ## 8. P6: physics and lighting
