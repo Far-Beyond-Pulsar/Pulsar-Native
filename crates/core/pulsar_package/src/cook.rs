@@ -435,7 +435,9 @@ pub fn input_dependencies(
     // The actions the classes' scripts name.
     let mut named: BTreeMap<String, String> = BTreeMap::new();
     for (class, name) in module_actions {
-        named.entry(name.clone()).or_insert_with(|| (*class).to_owned());
+        named
+            .entry(name.clone())
+            .or_insert_with(|| (*class).to_owned());
     }
 
     // The project's action files: ship the bound and the named ones that are
@@ -470,7 +472,10 @@ pub fn input_dependencies(
     }
     for (name, class) in &named {
         if !shipped_names.contains(name) {
-            unresolved.push((format!("class {class} script"), format!("input action {name}")));
+            unresolved.push((
+                format!("class {class} script"),
+                format!("input action {name}"),
+            ));
         }
     }
 
@@ -530,7 +535,8 @@ fn find_mapping_by_id(project: &Path, id: &str) -> Option<(String, PathBuf)> {
 
 /// An asset id in one spelling: trimmed, braces off, lower case.
 fn normalize_asset_id(id: &str) -> String {
-    id.trim().trim_matches(|c| c == '{' || c == '}')
+    id.trim()
+        .trim_matches(|c| c == '{' || c == '}')
         .to_ascii_lowercase()
 }
 

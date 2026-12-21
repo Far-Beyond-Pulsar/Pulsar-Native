@@ -22,10 +22,20 @@ const BUSY_TICK: Duration = Duration::from_millis(1);
 const IDLE_TICK: Duration = Duration::from_millis(5);
 
 pub(crate) enum Cmd {
-    Share { to: Option<u32>, lane: Lane, bytes: Vec<u8> },
+    Share {
+        to: Option<u32>,
+        lane: Lane,
+        bytes: Vec<u8>,
+    },
     LevelOpen(String),
     LevelClose(String),
-    LevelSend { channel: u16, generation: u32, to: u32, lane: Lane, bytes: Vec<u8> },
+    LevelSend {
+        channel: u16,
+        generation: u32,
+        to: u32,
+        lane: Lane,
+        bytes: Vec<u8>,
+    },
     SyncOut(u32, Vec<u8>),
     SyncReject(u32, String),
     SyncOpened,
@@ -71,7 +81,16 @@ pub(crate) struct NetArgs {
 
 impl Net {
     pub fn new(args: NetArgs) -> Self {
-        let NetArgs { shared, transport, host, name, color, key, commands, sync } = args;
+        let NetArgs {
+            shared,
+            transport,
+            host,
+            name,
+            color,
+            key,
+            commands,
+            sync,
+        } = args;
         let net = Self {
             shared,
             transport,
@@ -92,7 +111,12 @@ impl Net {
             stopping: false,
         };
         if host {
-            let me = Person { id: 0, name: net.name.clone(), color: net.color, connected: true };
+            let me = Person {
+                id: 0,
+                name: net.name.clone(),
+                color: net.color,
+                connected: true,
+            };
             net.shared.update(|s| {
                 s.me = 0;
                 s.people = vec![me];
@@ -106,7 +130,11 @@ impl Net {
         let mut hot_until = Instant::now();
         while !self.stopping && !ctx.is_cancelled() {
             ctx.heartbeat();
-            let tick = if Instant::now() < hot_until { BUSY_TICK } else { IDLE_TICK };
+            let tick = if Instant::now() < hot_until {
+                BUSY_TICK
+            } else {
+                IDLE_TICK
+            };
             match commands.recv_timeout(tick) {
                 Ok(cmd) => {
                     hot_until = Instant::now() + HOT;
@@ -151,7 +179,11 @@ impl Net {
     }
 
     fn send_to(&mut self, participant: u32, lane: Lane, bytes: &[u8]) {
-        let conn = if self.host { self.by_id.get(&participant).copied() } else { Some(HOST) };
+        let conn = if self.host {
+            self.by_id.get(&participant).copied()
+        } else {
+            Some(HOST)
+        };
         if let Some(conn) = conn {
             self.send(conn, lane, bytes);
         }
@@ -181,7 +213,11 @@ impl Net {
                     self.table.open(&path, 0);
                     self.notify_level(&path);
                 } else if self.welcomed {
-                    self.send(HOST, Lane::Reliable, &protocol::ctrl(&Ctrl::LevelOpen { path }));
+                    self.send(
+                        HOST,
+                        Lane::Reliable,
+                        &protocol::ctrl(&Ctrl::LevelOpen { path }),
+                    );
                 }
             }
             Cmd::LevelClose(path) => {
@@ -190,26 +226,51 @@ impl Net {
                         self.notify_level(&path);
                     }
                 } else if self.welcomed {
-                    self.send(HOST, Lane::Reliable, &protocol::ctrl(&Ctrl::LevelClose { path }));
+                    self.send(
+                        HOST,
+                        Lane::Reliable,
+                        &protocol::ctrl(&Ctrl::LevelClose { path }),
+                    );
                 }
             }
-            Cmd::LevelSend { channel, generation, to, lane, bytes } => {
+            Cmd::LevelSend {
+                channel,
+                generation,
+                to,
+                lane,
+                bytes,
+            } => {
                 if self.host {
                     self.route_level(0, channel, generation, to, lane, &bytes);
                 } else if self.welcomed {
-                    self.send(HOST, lane, &protocol::level_frame(channel, generation, to, &bytes, lane));
+                    self.send(
+                        HOST,
+                        lane,
+                        &protocol::level_frame(channel, generation, to, &bytes, lane),
+                    );
                 }
             }
             Cmd::SyncOut(peer, bytes) => {
-                let conn = if self.host { self.by_id.get(&peer).copied() } else { self.welcomed.then_some(HOST) };
+                let conn = if self.host {
+                    self.by_id.get(&peer).copied()
+                } else {
+                    self.welcomed.then_some(HOST)
+                };
                 if let Some(conn) = conn {
-                    self.backlog.entry(conn).or_default().push_back(protocol::framed(protocol::CH_SYNC, &bytes));
+                    self.backlog
+                        .entry(conn)
+                        .or_default()
+                        .push_back(protocol::framed(protocol::CH_SYNC, &bytes));
                 }
                 self.flush_backlog();
             }
             Cmd::SyncReject(peer, why) => {
                 tracing::warn!("session: dropping participant {peer}: {why}");
-                let conn = if self.host { self.by_id.get(&peer).copied() } else { Some(HOST) };
+                let conn = if self.host {
+                    self.by_id.get(&peer).copied()
+                } else {
+                    Some(HOST)
+                };
                 if let Some(conn) = conn {
                     self.transport.kick(conn);
                     self.event(Event::Down(conn));
@@ -223,7 +284,11 @@ impl Net {
                 if self.host {
                     self.recolor(0, color);
                 } else if self.welcomed {
-                    self.send(HOST, Lane::Reliable, &protocol::ctrl(&Ctrl::Color { color }));
+                    self.send(
+                        HOST,
+                        Lane::Reliable,
+                        &protocol::ctrl(&Ctrl::Color { color }),
+                    );
                 }
             }
             Cmd::Stop => self.stopping = true,
@@ -254,7 +319,12 @@ impl Net {
                 if self.host {
                     self.conns.insert(conn, None);
                 } else {
-                    let hello = Ctrl::Hello { protocol: protocol::PROTOCOL, name: self.name.clone(), color: self.color, key: self.key };
+                    let hello = Ctrl::Hello {
+                        protocol: protocol::PROTOCOL,
+                        name: self.name.clone(),
+                        color: self.color,
+                        key: self.key,
+                    };
                     self.send(HOST, Lane::Reliable, &protocol::ctrl(&hello));
                 }
             }
@@ -269,7 +339,9 @@ impl Net {
                 }
             }
             Event::Frame(conn, bytes) => {
-                let Some((&channel, body)) = bytes.split_first() else { return };
+                let Some((&channel, body)) = bytes.split_first() else {
+                    return;
+                };
                 if self.host {
                     self.host_frame(conn, channel, body);
                 } else {
@@ -290,7 +362,9 @@ impl Net {
     }
 
     fn publish_people(&mut self, people: Vec<Person>) {
-        let message = protocol::ctrl(&Ctrl::People { people: people.clone() });
+        let message = protocol::ctrl(&Ctrl::People {
+            people: people.clone(),
+        });
         self.shared.update(|s| s.people = people);
         self.broadcast(Lane::Reliable, &message);
     }
@@ -340,11 +414,18 @@ impl Net {
     /// `wanted`, or a free colour of the palette when another participant has it:
     /// a colour names a person in the viewport.
     fn free_color(&self, wanted: u32, id: u32) -> u32 {
-        let taken: Vec<u32> = self.people().iter().filter(|p| p.id != id).map(|p| p.color).collect();
+        let taken: Vec<u32> = self
+            .people()
+            .iter()
+            .filter(|p| p.id != id)
+            .map(|p| p.color)
+            .collect();
         if !taken.contains(&wanted) {
             return wanted;
         }
-        let mut palette = pulsar_settings::editor::multiuser::COLORS.iter().map(|c| c.2);
+        let mut palette = pulsar_settings::editor::multiuser::COLORS
+            .iter()
+            .map(|c| c.2);
         palette.find(|c| !taken.contains(c)).unwrap_or(wanted)
     }
 
@@ -359,11 +440,23 @@ impl Net {
     }
 
     fn host_frame(&mut self, conn: Conn, channel: u8, body: &[u8]) {
-        let Some(&id) = self.conns.get(&conn) else { return };
+        let Some(&id) = self.conns.get(&conn) else {
+            return;
+        };
         if channel == protocol::CH_CTRL {
-            let Ok(message) = serde_json::from_slice::<Ctrl>(body) else { return };
+            let Ok(message) = serde_json::from_slice::<Ctrl>(body) else {
+                return;
+            };
             match (message, id) {
-                (Ctrl::Hello { protocol: theirs, name, color, key }, None) => self.greet(conn, theirs, &name, color, key),
+                (
+                    Ctrl::Hello {
+                        protocol: theirs,
+                        name,
+                        color,
+                        key,
+                    },
+                    None,
+                ) => self.greet(conn, theirs, &name, color, key),
                 (Ctrl::LevelOpen { path }, Some(id)) if protocol::valid_level_path(&path) => {
                     self.table.open(&path, id);
                     self.notify_level(&path);
@@ -385,12 +478,24 @@ impl Net {
         let Some(id) = id else { return };
         match channel {
             protocol::CH_SYNC => {
-                let _ = self.sync.send(SyncCmd::Receive { peer: id, bytes: body.to_vec() });
+                let _ = self.sync.send(SyncCmd::Receive {
+                    peer: id,
+                    bytes: body.to_vec(),
+                });
             }
-            protocol::CH_SHARE => self.shared.share_in(ShareIn::Data { from: id, bytes: body.to_vec() }),
+            protocol::CH_SHARE => self.shared.share_in(ShareIn::Data {
+                from: id,
+                bytes: body.to_vec(),
+            }),
             protocol::CH_LEVEL | protocol::CH_LEVEL_LOSSY => {
-                let Some((level, generation, to, payload)) = protocol::level_parts(body) else { return };
-                let lane = if channel == protocol::CH_LEVEL_LOSSY { Lane::Lossy } else { Lane::Reliable };
+                let Some((level, generation, to, payload)) = protocol::level_parts(body) else {
+                    return;
+                };
+                let lane = if channel == protocol::CH_LEVEL_LOSSY {
+                    Lane::Lossy
+                } else {
+                    Lane::Reliable
+                };
                 self.route_level(id, level, generation, to, lane, payload);
             }
             _ => {}
@@ -399,8 +504,15 @@ impl Net {
 
     fn greet(&mut self, conn: Conn, theirs: u32, name: &str, color: u32, key: u64) {
         if theirs != protocol::PROTOCOL {
-            let reason = format!("the host speaks session protocol {}, this editor {theirs}", protocol::PROTOCOL);
-            self.send(conn, Lane::Reliable, &protocol::ctrl(&Ctrl::Reject { reason }));
+            let reason = format!(
+                "the host speaks session protocol {}, this editor {theirs}",
+                protocol::PROTOCOL
+            );
+            self.send(
+                conn,
+                Lane::Reliable,
+                &protocol::ctrl(&Ctrl::Reject { reason }),
+            );
             return;
         }
         let id = *self.keys.entry(key).or_insert_with(|| {
@@ -420,10 +532,21 @@ impl Net {
         self.by_id.insert(id, conn);
         let mut people = self.people();
         people.retain(|p| p.id != id);
-        people.push(Person { id, name, color, connected: true });
-        let welcome = Ctrl::Welcome { id, people: people.clone() };
+        people.push(Person {
+            id,
+            name,
+            color,
+            connected: true,
+        });
+        let welcome = Ctrl::Welcome {
+            id,
+            people: people.clone(),
+        };
         self.send(conn, Lane::Reliable, &protocol::ctrl(&welcome));
-        let _ = self.sync.send(SyncCmd::Connect { peer: id, authority: false });
+        let _ = self.sync.send(SyncCmd::Connect {
+            peer: id,
+            authority: false,
+        });
         self.publish_people(people);
         self.shared.share_in(ShareIn::Joined(id));
     }
@@ -431,13 +554,19 @@ impl Net {
     fn guest_frame(&mut self, channel: u8, body: &[u8]) {
         match channel {
             protocol::CH_CTRL => {
-                let Ok(message) = serde_json::from_slice::<Ctrl>(body) else { return };
+                let Ok(message) = serde_json::from_slice::<Ctrl>(body) else {
+                    return;
+                };
                 match message {
                     Ctrl::Welcome { id, people } => self.welcomed_as(id, people),
                     Ctrl::People { people } => self.shared.update(|s| s.people = people),
-                    Ctrl::Level { path, channel, generation, authority, members } => {
-                        self.apply_level(&path, channel, generation, authority, members)
-                    }
+                    Ctrl::Level {
+                        path,
+                        channel,
+                        generation,
+                        authority,
+                        members,
+                    } => self.apply_level(&path, channel, generation, authority, members),
                     Ctrl::Reject { reason } => {
                         self.transport.kick(HOST);
                         self.fail(reason);
@@ -447,11 +576,20 @@ impl Net {
                 }
             }
             protocol::CH_SYNC => {
-                let _ = self.sync.send(SyncCmd::Receive { peer: 0, bytes: body.to_vec() });
+                let _ = self.sync.send(SyncCmd::Receive {
+                    peer: 0,
+                    bytes: body.to_vec(),
+                });
             }
-            protocol::CH_SHARE => self.shared.share_in(ShareIn::Data { from: 0, bytes: body.to_vec() }),
+            protocol::CH_SHARE => self.shared.share_in(ShareIn::Data {
+                from: 0,
+                bytes: body.to_vec(),
+            }),
             protocol::CH_LEVEL | protocol::CH_LEVEL_LOSSY => {
-                let Some((channel, generation, source, payload)) = protocol::level_parts(body) else { return };
+                let Some((channel, generation, source, payload)) = protocol::level_parts(body)
+                else {
+                    return;
+                };
                 let port = self.port_of(channel, generation);
                 if let Some(port) = port {
                     port.push(source, payload.to_vec());
@@ -470,27 +608,51 @@ impl Net {
             s.link = LinkState::Connected;
             s.error = None;
         });
-        let _ = self.sync.send(SyncCmd::Connect { peer: 0, authority: true });
+        let _ = self.sync.send(SyncCmd::Connect {
+            peer: 0,
+            authority: true,
+        });
         self.shared.share_in(ShareIn::Joined(0));
         let open: Vec<String> = self.shared.levels.lock().keys().cloned().collect();
         for path in open {
-            self.send(HOST, Lane::Reliable, &protocol::ctrl(&Ctrl::LevelOpen { path }));
+            self.send(
+                HOST,
+                Lane::Reliable,
+                &protocol::ctrl(&Ctrl::LevelOpen { path }),
+            );
         }
     }
 
     fn port_of(&self, channel: u16, generation: u32) -> Option<Arc<LevelPort>> {
         let levels = self.shared.levels.lock();
-        levels.values().find(|h| h.channel == channel && h.generation == generation).and_then(|h| h.port.clone())
+        levels
+            .values()
+            .find(|h| h.channel == channel && h.generation == generation)
+            .and_then(|h| h.port.clone())
     }
 
     /// Host: deliver a level frame from `source`. The authority's frames go to
     /// `to`; everyone else's go to the authority.
-    fn route_level(&mut self, source: u32, channel: u16, generation: u32, to: u32, lane: Lane, payload: &[u8]) {
-        let Some(entry) = self.table.by_channel(channel) else { return };
+    fn route_level(
+        &mut self,
+        source: u32,
+        channel: u16,
+        generation: u32,
+        to: u32,
+        lane: Lane,
+        payload: &[u8],
+    ) {
+        let Some(entry) = self.table.by_channel(channel) else {
+            return;
+        };
         if entry.generation != generation || !entry.members.contains(&source) {
             return;
         }
-        let to = if source == entry.authority { to } else { entry.authority };
+        let to = if source == entry.authority {
+            to
+        } else {
+            entry.authority
+        };
         if !entry.members.contains(&to) {
             return;
         }
@@ -499,16 +661,28 @@ impl Net {
                 port.push(source, payload.to_vec());
             }
         } else {
-            self.send_to(to, lane, &protocol::level_frame(channel, generation, source, payload, lane));
+            self.send_to(
+                to,
+                lane,
+                &protocol::level_frame(channel, generation, source, payload, lane),
+            );
         }
     }
 
     /// Host: tell everyone holding `path` who holds it.
     fn notify_level(&mut self, path: &str) {
-        let Some(entry) = self.table.levels.get(path) else { return };
+        let Some(entry) = self.table.levels.get(path) else {
+            return;
+        };
         let (channel, generation, authority) = (entry.channel, entry.generation, entry.authority);
         let members: Vec<u32> = entry.members.iter().copied().collect();
-        let message = protocol::ctrl(&Ctrl::Level { path: path.to_string(), channel, generation, authority, members: members.clone() });
+        let message = protocol::ctrl(&Ctrl::Level {
+            path: path.to_string(),
+            channel,
+            generation,
+            authority,
+            members: members.clone(),
+        });
         for &member in &members {
             if member == 0 {
                 self.apply_level(path, channel, generation, authority, members.clone());
@@ -518,10 +692,19 @@ impl Net {
         }
     }
 
-    fn apply_level(&mut self, path: &str, channel: u16, generation: u32, authority: u32, members: Vec<u32>) {
+    fn apply_level(
+        &mut self,
+        path: &str,
+        channel: u16,
+        generation: u32,
+        authority: u32,
+        members: Vec<u32>,
+    ) {
         {
             let mut levels = self.shared.levels.lock();
-            let Some(held) = levels.get_mut(path) else { return };
+            let Some(held) = levels.get_mut(path) else {
+                return;
+            };
             if held.port.is_none() || held.channel != channel || held.generation != generation {
                 held.close();
                 held.port = Some(LevelPort::new(channel, generation, self.commands.clone()));

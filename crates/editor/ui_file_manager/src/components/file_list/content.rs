@@ -115,9 +115,7 @@ pub(super) fn render_file_content(
                             match engine_fs::virtual_fs::mount_of(&p) {
                                 Some(mount) => {
                                     crate::components::context_menus::read_only_context_menu(
-                                        mount,
-                                        p,
-                                        false,
+                                        mount, p, false,
                                     )(m, w, cx)
                                 }
                                 None => crate::components::context_menus::folder_context_menu(

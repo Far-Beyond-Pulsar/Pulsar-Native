@@ -45,24 +45,24 @@ pub mod template;
 pub mod world;
 
 pub use component::ClassInstance;
-pub use id::{CLASS_META_FILE, ClassId, ClassMeta};
-pub use language::{ClassProblem, check_owned, class_problems, is_owned_by, language_of};
+pub use id::{ClassId, ClassMeta, CLASS_META_FILE};
+pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassProblem};
 pub use lifecycle::{ClassEvent, ClassInbox};
-pub use modules::{ModuleSource, ModuleStore, module_file};
+pub use modules::{module_file, ModuleSource, ModuleStore};
 pub use native_script::NativeScriptComponent;
 pub use plan::{
-    InstancePlan, LocalTransform, PlannedChild, PlannedComponent, migrate_slot_keys, plan_instance,
+    migrate_slot_keys, plan_instance, InstancePlan, LocalTransform, PlannedChild, PlannedComponent,
 };
 pub use prefab::{
-    BlueprintClassRef, PREFAB_FILE, PrefabAsset, PrefabComponent, PrefabLoad, RepairOutcome,
-    is_slot_uuid, new_slot_id,
+    is_slot_uuid, new_slot_id, BlueprintClassRef, PrefabAsset, PrefabComponent, PrefabLoad,
+    RepairOutcome, PREFAB_FILE,
 };
 pub use registry::{
-    CLASS_DIR_EXTENSION, CLASS_INDEX_FILE, ClassDefinition, ClassEntry, ClassIndex,
-    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, class_name_of_dir, copy_class_dir,
-    find_class_dirs, project_root_of_class_dir, strip_class_ext,
+    class_name_of_dir, copy_class_dir, find_class_dirs, project_root_of_class_dir, strip_class_ext,
+    ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
+    VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
-pub use template::{ClassTemplate, template};
+pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};
 
 /// Component class name of [`ClassInstance`].

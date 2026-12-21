@@ -121,21 +121,21 @@ fn subagent_executor(
     Arc::new(
         move |req: agent_chat_tools::SubagentLlmRequest,
               on_progress: &dyn Fn(agent_chat_tools::SubagentProgress)| {
-        let model_used = req
-            .model
-            .clone()
-            .filter(|m| !m.trim().is_empty())
-            .unwrap_or_else(|| default_subagent_model.clone());
+            let model_used = req
+                .model
+                .clone()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| default_subagent_model.clone());
 
-        let instructions = req.instructions.unwrap_or_default();
+            let instructions = req.instructions.unwrap_or_default();
 
-        // Build tool list for sub-agent. A subagent runs on a worker thread with
-        // no UI, so it cannot show approval cards: only tools marked read-only
-        // are offered to it (as in plan mode), minus the recursive and UI-only
-        // tools it must never have. This keeps `spawn_subagent` from
-        // becoming a back door around the permission layer — anything gated stays
-        // with the main agent, which can ask the user.
-        let sub_tools: Vec<agent_chat_core::ToolDefinition> = registry
+            // Build tool list for sub-agent. A subagent runs on a worker thread with
+            // no UI, so it cannot show approval cards: only tools marked read-only
+            // are offered to it (as in plan mode), minus the recursive and UI-only
+            // tools it must never have. This keeps `spawn_subagent` from
+            // becoming a back door around the permission layer — anything gated stays
+            // with the main agent, which can ask the user.
+            let sub_tools: Vec<agent_chat_core::ToolDefinition> = registry
             .definitions()
             .into_iter()
             .filter(|def| {
@@ -165,21 +165,21 @@ fn subagent_executor(
             })
             .collect();
 
-        let enable_tools = !sub_tools.is_empty();
+            let enable_tools = !sub_tools.is_empty();
 
-        let sub_tool_context = agent_chat_tools::make_tool_context(
-            req.workspace_root.clone(),
-            None,
-            agent_chat_tools::PulsarToolExtras {
-                plugin_bridge: None,
-                open_file_request: None,
-                query_open_editors: None,
-                activate_open_editor_request: None,
-                subagent_executor: None,
-            },
-        );
+            let sub_tool_context = agent_chat_tools::make_tool_context(
+                req.workspace_root.clone(),
+                None,
+                agent_chat_tools::PulsarToolExtras {
+                    plugin_bridge: None,
+                    open_file_request: None,
+                    query_open_editors: None,
+                    activate_open_editor_request: None,
+                    subagent_executor: None,
+                },
+            );
 
-        let mut current_messages = vec![
+            let mut current_messages = vec![
             ChatMessage {
                 role: ChatRole::System,
                 content: format!(
@@ -214,161 +214,167 @@ fn subagent_executor(
             },
         ];
 
-        let mut all_chunks: Vec<String> = Vec::new();
-        let mut last_raw_response = serde_json::Value::Null;
-        // Adaptive cap: a generous ceiling, but the loop also stops early when the
-        // transcript grows past a character budget so one runaway subagent cannot
-        // consume unbounded context or wall-clock time.
-        const MAX_SUB_ITERATIONS: u32 = 24;
-        const SUBAGENT_CHAR_BUDGET: usize = 120_000;
+            let mut all_chunks: Vec<String> = Vec::new();
+            let mut last_raw_response = serde_json::Value::Null;
+            // Adaptive cap: a generous ceiling, but the loop also stops early when the
+            // transcript grows past a character budget so one runaway subagent cannot
+            // consume unbounded context or wall-clock time.
+            const MAX_SUB_ITERATIONS: u32 = 24;
+            const SUBAGENT_CHAR_BUDGET: usize = 120_000;
 
-        for sub_iter in 1..=MAX_SUB_ITERATIONS {
-            on_progress(agent_chat_tools::SubagentProgress {
-                iteration: sub_iter,
-                phase: format!("Thinking (iteration {sub_iter})"),
-            });
+            for sub_iter in 1..=MAX_SUB_ITERATIONS {
+                on_progress(agent_chat_tools::SubagentProgress {
+                    iteration: sub_iter,
+                    phase: format!("Thinking (iteration {sub_iter})"),
+                });
 
-            let sub_request = ChatRequest {
-                model: model_used.clone(),
-                messages: current_messages.clone(),
-                enable_tool_calls: enable_tools,
-                tools: sub_tools.clone(),
-                temperature: Some(0.2),
-                top_p: Some(1.0),
-                max_tokens: Some(4096),
-            };
+                let sub_request = ChatRequest {
+                    model: model_used.clone(),
+                    messages: current_messages.clone(),
+                    enable_tool_calls: enable_tools,
+                    tools: sub_tools.clone(),
+                    temperature: Some(0.2),
+                    top_p: Some(1.0),
+                    max_tokens: Some(4096),
+                };
 
-            let mut iter_chunks: Vec<String> = Vec::new();
-            let response = provider_for_subagent
-                .chat_streaming(sub_request, &mut |chunk| iter_chunks.push(chunk))
-                .map_err(|e| format!("Sub-agent provider error: {e}"))?;
+                let mut iter_chunks: Vec<String> = Vec::new();
+                let response = provider_for_subagent
+                    .chat_streaming(sub_request, &mut |chunk| iter_chunks.push(chunk))
+                    .map_err(|e| format!("Sub-agent provider error: {e}"))?;
 
-            all_chunks.extend(iter_chunks.clone());
-            last_raw_response = response.raw_response.clone();
+                all_chunks.extend(iter_chunks.clone());
+                last_raw_response = response.raw_response.clone();
 
-            let assistant_text = response
-                .assistant_message
-                .clone()
-                .or_else(|| {
-                    if iter_chunks.is_empty() {
-                        None
-                    } else {
-                        Some(iter_chunks.join(""))
-                    }
-                })
-                .unwrap_or_default();
+                let assistant_text = response
+                    .assistant_message
+                    .clone()
+                    .or_else(|| {
+                        if iter_chunks.is_empty() {
+                            None
+                        } else {
+                            Some(iter_chunks.join(""))
+                        }
+                    })
+                    .unwrap_or_default();
 
-            if response.tool_calls.is_empty() {
+                if response.tool_calls.is_empty() {
+                    current_messages.push(ChatMessage {
+                        role: ChatRole::Assistant,
+                        content: assistant_text,
+                        images: Vec::new(),
+                        tool_call_id: None,
+                        tool_calls: vec![],
+                    });
+                    break;
+                }
+
+                // Assistant turn with tool calls
                 current_messages.push(ChatMessage {
                     role: ChatRole::Assistant,
                     content: assistant_text,
                     images: Vec::new(),
                     tool_call_id: None,
-                    tool_calls: vec![],
+                    tool_calls: response.tool_calls.clone(),
                 });
-                break;
+
+                let tool_names: Vec<String> =
+                    response.tool_calls.iter().map(|c| c.name.clone()).collect();
+                on_progress(agent_chat_tools::SubagentProgress {
+                    iteration: sub_iter,
+                    phase: format!(
+                        "Running {} tool(s): {}",
+                        tool_names.len(),
+                        tool_names.join(", ")
+                    ),
+                });
+
+                // Execute tools in parallel (sub-agent context), preserving call order.
+                // No approval gate applies here, so a call to anything that was not
+                // offered is refused rather than run.
+                let handles: Vec<_> = response
+                    .tool_calls
+                    .iter()
+                    .map(|call| {
+                        let registry = registry.clone();
+                        let ctx = sub_tool_context.clone();
+                        let name = call.name.clone();
+                        let args = call.arguments_json.clone();
+                        let offered = sub_tools.iter().any(|tool| tool.name == name);
+                        std::thread::spawn(move || {
+                            if !offered {
+                                return format!(
+                                    "Tool error: `{name}` is not available to subagents."
+                                );
+                            }
+                            registry
+                                .execute(&name, args, &ctx)
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|e| format!("Tool error: {e}"))
+                        })
+                    })
+                    .collect();
+
+                for (call, handle) in response.tool_calls.iter().zip(handles) {
+                    let result = handle
+                        .join()
+                        .unwrap_or_else(|_| "Tool task panicked.".to_string());
+                    current_messages.push(ChatMessage {
+                        role: ChatRole::Tool,
+                        content: result,
+                        images: Vec::new(),
+                        tool_call_id: Some(call.id.clone()),
+                        tool_calls: vec![],
+                    });
+                }
+
+                // Adaptive stop: once the transcript is large enough that another
+                // round would bloat context, finish with what we have rather than
+                // burning iterations on diminishing returns.
+                let total_chars: usize = current_messages.iter().map(|m| m.content.len()).sum();
+                if total_chars > SUBAGENT_CHAR_BUDGET {
+                    on_progress(agent_chat_tools::SubagentProgress {
+                        iteration: sub_iter,
+                        phase: "Context budget reached; finishing with current findings"
+                            .to_string(),
+                    });
+                    break;
+                }
             }
 
-            // Assistant turn with tool calls
-            current_messages.push(ChatMessage {
-                role: ChatRole::Assistant,
-                content: assistant_text,
-                images: Vec::new(),
-                tool_call_id: None,
-                tool_calls: response.tool_calls.clone(),
-            });
-
-            let tool_names: Vec<String> = response
-                .tool_calls
+            // Extract the final assistant response from the transcript
+            let assistant_message = current_messages
                 .iter()
-                .map(|c| c.name.clone())
-                .collect();
-            on_progress(agent_chat_tools::SubagentProgress {
-                iteration: sub_iter,
-                phase: format!("Running {} tool(s): {}", tool_names.len(), tool_names.join(", ")),
-            });
+                .rev()
+                .find(|m| m.role == ChatRole::Assistant && !m.content.is_empty())
+                .map(|m| m.content.clone())
+                .unwrap_or_default();
 
-            // Execute tools in parallel (sub-agent context), preserving call order.
-            // No approval gate applies here, so a call to anything that was not
-            // offered is refused rather than run.
-            let handles: Vec<_> = response
-                .tool_calls
+            let child_transcript = current_messages
                 .iter()
-                .map(|call| {
-                    let registry = registry.clone();
-                    let ctx = sub_tool_context.clone();
-                    let name = call.name.clone();
-                    let args = call.arguments_json.clone();
-                    let offered = sub_tools.iter().any(|tool| tool.name == name);
-                    std::thread::spawn(move || {
-                        if !offered {
-                            return format!("Tool error: `{name}` is not available to subagents.");
-                        }
-                        registry
-                            .execute(&name, args, &ctx)
-                            .map(|v| v.to_string())
-                            .unwrap_or_else(|e| format!("Tool error: {e}"))
+                .map(|m| {
+                    let role = match m.role {
+                        ChatRole::System => "system",
+                        ChatRole::User => "user",
+                        ChatRole::Assistant => "assistant",
+                        ChatRole::Tool => "tool",
+                        ChatRole::AgentEvent => "agent_event",
+                    };
+                    serde_json::json!({
+                        "role": role,
+                        "content": m.content,
                     })
                 })
                 .collect();
 
-            for (call, handle) in response.tool_calls.iter().zip(handles) {
-                let result = handle.join().unwrap_or_else(|_| "Tool task panicked.".to_string());
-                current_messages.push(ChatMessage {
-                    role: ChatRole::Tool,
-                    content: result,
-                    images: Vec::new(),
-                    tool_call_id: Some(call.id.clone()),
-                    tool_calls: vec![],
-                });
-            }
-
-            // Adaptive stop: once the transcript is large enough that another
-            // round would bloat context, finish with what we have rather than
-            // burning iterations on diminishing returns.
-            let total_chars: usize = current_messages.iter().map(|m| m.content.len()).sum();
-            if total_chars > SUBAGENT_CHAR_BUDGET {
-                on_progress(agent_chat_tools::SubagentProgress {
-                    iteration: sub_iter,
-                    phase: "Context budget reached; finishing with current findings".to_string(),
-                });
-                break;
-            }
-        }
-
-        // Extract the final assistant response from the transcript
-        let assistant_message = current_messages
-            .iter()
-            .rev()
-            .find(|m| m.role == ChatRole::Assistant && !m.content.is_empty())
-            .map(|m| m.content.clone())
-            .unwrap_or_default();
-
-        let child_transcript = current_messages
-            .iter()
-            .map(|m| {
-                let role = match m.role {
-                    ChatRole::System => "system",
-                    ChatRole::User => "user",
-                    ChatRole::Assistant => "assistant",
-                    ChatRole::Tool => "tool",
-                    ChatRole::AgentEvent => "agent_event",
-                };
-                serde_json::json!({
-                    "role": role,
-                    "content": m.content,
-                })
+            Ok(agent_chat_tools::SubagentLlmResponse {
+                provider_id: provider_for_subagent.id().to_string(),
+                model_used,
+                assistant_message,
+                streamed_chunks: all_chunks,
+                raw_response: last_raw_response,
+                child_transcript,
             })
-            .collect();
-
-        Ok(agent_chat_tools::SubagentLlmResponse {
-            provider_id: provider_for_subagent.id().to_string(),
-            model_used,
-            assistant_message,
-            streamed_chunks: all_chunks,
-            raw_response: last_raw_response,
-            child_transcript,
-        })
         },
     )
 }
@@ -529,7 +535,10 @@ pub(super) fn execute_tool_calls(
         // Judged by the called name, as the offered list is: a router is not
         // offered in plan mode, whatever it would route to.
         if mode == super::afk::ChatMode::Plan && !agent_chat_tools::is_read_only(&call.name) {
-            slots.push(refuse(call, "Plan mode only permits read-only tools.".into()));
+            slots.push(refuse(
+                call,
+                "Plan mode only permits read-only tools.".into(),
+            ));
             continue;
         }
         match decide_for(&effective) {
@@ -588,7 +597,11 @@ pub(super) fn execute_tool_calls(
                 }
             }
             PolicyDecision::Allow => {
-                slots.push((call.id.clone(), call.name.clone(), Slot::Pending(submit(call))));
+                slots.push((
+                    call.id.clone(),
+                    call.name.clone(),
+                    Slot::Pending(submit(call)),
+                ));
             }
         }
     }

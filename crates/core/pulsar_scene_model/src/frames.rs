@@ -311,14 +311,12 @@ mod tests {
 
     fn at(world: &mut World, parent: Option<Entity>, position: [f64; 3]) -> Entity {
         world
-            .spawn_object(
-                SpawnObject::new("o")
-                    .with_parent(parent)
-                    .with_transform(TransformValue {
-                        position,
-                        ..TransformValue::default()
-                    }),
-            )
+            .spawn_object(SpawnObject::new("o").with_parent(parent).with_transform(
+                TransformValue {
+                    position,
+                    ..TransformValue::default()
+                },
+            ))
             .unwrap()
     }
 

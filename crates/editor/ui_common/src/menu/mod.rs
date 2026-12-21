@@ -4,17 +4,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext,
-    Context, Entity, InteractiveElement as _, IntoElement, Menu, MenuItem,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
+    actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext, Context, Entity,
+    InteractiveElement as _, IntoElement, Menu, MenuItem, MouseButton, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window,
 };
 use ui::{
     badge::Badge,
     button::{Button, ButtonVariants as _},
     locale,
     menu::AppMenuBar,
-    ActiveTheme as _, ContextModal as _, IconName, Sizable as _,
-    TitleBar,
+    ActiveTheme as _, ContextModal as _, IconName, Sizable as _, TitleBar,
 };
 
 use crate::profile_dropdown::ProfileDropdownEvent;

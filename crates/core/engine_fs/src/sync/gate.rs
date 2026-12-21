@@ -16,7 +16,11 @@ pub struct EditLocked {
 
 impl std::fmt::Display for EditLocked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "'{}' cannot be changed until the session has finished syncing", self.path.display())
+        write!(
+            f,
+            "'{}' cannot be changed until the session has finished syncing",
+            self.path.display()
+        )
     }
 }
 
@@ -50,14 +54,20 @@ pub(crate) fn shared(path: &Path) -> Option<String> {
         return None;
     }
     let relative = store().relative(&lexical(path))?;
-    let ignored = !relative.is_empty() && RULES.get_or_init(|| Rules::new("")).ignored(&relative, false);
+    let ignored = !relative.is_empty()
+        && RULES
+            .get_or_init(|| Rules::new(""))
+            .ignored(&relative, false);
     (!ignored).then_some(relative)
 }
 
 /// Refuse a change to a shared path while this copy is not synced.
 pub(crate) fn check(path: &Path) -> anyhow::Result<()> {
     if !store().may_edit() && shared(path).is_some() {
-        return Err(EditLocked { path: path.to_path_buf() }.into());
+        return Err(EditLocked {
+            path: path.to_path_buf(),
+        }
+        .into());
     }
     Ok(())
 }
@@ -65,7 +75,10 @@ pub(crate) fn check(path: &Path) -> anyhow::Result<()> {
 /// For a writer that cannot go through [`crate::virtual_fs`] (a database
 /// file): `write` runs only if the session allows changing `path`, and a change
 /// is reported so it reaches the others.
-pub fn external_write<T>(path: &Path, write: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+pub fn external_write<T>(
+    path: &Path,
+    write: impl FnOnce() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
     check(path)?;
     let out = write()?;
     written(path);

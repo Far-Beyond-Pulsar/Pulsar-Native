@@ -19,7 +19,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-pub use crate::secure::{Roster, SecureError, Secret};
+pub use crate::secure::{Roster, Secret, SecureError};
 pub use crate::udp::{Datagrams, UdpStats};
 
 mod client;
@@ -60,7 +60,12 @@ pub struct ClientOpts {
 
 impl Default for ClientOpts {
     fn default() -> Self {
-        ClientOpts { udp: true, probe_timeout: Duration::from_secs(2), udp_dest: None, udp_io: None }
+        ClientOpts {
+            udp: true,
+            probe_timeout: Duration::from_secs(2),
+            udp_dest: None,
+            udp_io: None,
+        }
     }
 }
 

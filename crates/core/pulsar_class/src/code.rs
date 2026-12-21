@@ -11,9 +11,9 @@ use engine_fs::virtual_fs;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::id::{CLASS_META_FILE, ClassId};
+use crate::id::{ClassId, CLASS_META_FILE};
 use crate::prefab::PREFAB_FILE;
-use crate::registry::{CLASS_DIR_EXTENSION, ClassDefinition, ClassEntry, code_classes_dir};
+use crate::registry::{code_classes_dir, ClassDefinition, ClassEntry, CLASS_DIR_EXTENSION};
 
 /// One class written in code.
 pub struct CodeClass {

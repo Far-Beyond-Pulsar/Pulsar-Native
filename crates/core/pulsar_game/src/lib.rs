@@ -103,7 +103,7 @@ pub mod scene {
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
-    pub use pulsar_world_registry::{AttachError, attach_value};
+    pub use pulsar_world_registry::{attach_value, AttachError};
 
     /// Attach a component of the class `class_name` to `owner` and set its
     /// reflected `properties` by name (each value as JSON text), as the

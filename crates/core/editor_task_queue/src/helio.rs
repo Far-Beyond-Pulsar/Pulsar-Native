@@ -140,9 +140,7 @@ mod tests {
                 .role(helio_tasks::Role::Compute)
                 .pool("helio-encoder-finish")
                 .heartbeat(Duration::from_millis(300)),
-            Box::new(move |ctx| {
-                while let Ok(_job) = ctx.wait(|| inbox.recv()) {}
-            }),
+            Box::new(move |ctx| while let Ok(_job) = ctx.wait(|| inbox.recv()) {}),
         )
         .unwrap();
         // Far longer than the heartbeat: the loop waits for work the whole time.

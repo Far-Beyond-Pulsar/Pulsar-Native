@@ -26,8 +26,8 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use libloading::Library;
 use crate::scene::lock::{SceneLockExt as _, SceneWriteGuard};
+use libloading::Library;
 use parking_lot::RwLock;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_pie_abi::{

@@ -8,8 +8,8 @@ use engine_fs::virtual_fs;
 use serde_json::Value;
 
 use crate::component::ClassInstance;
-use crate::id::{CLASS_META_FILE, ClassId, ensure_class_id};
-use crate::prefab::{PREFAB_FILE, PrefabAsset};
+use crate::id::{ensure_class_id, ClassId, CLASS_META_FILE};
+use crate::prefab::{PrefabAsset, PREFAB_FILE};
 
 /// One class found on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,9 +387,8 @@ pub fn copy_class_dir(src: &Path, project_root: &Path) -> Result<PathBuf, String
     }
     let name = class_name_of_dir(src);
     let parent = classes_dir(project_root);
-    virtual_fs::create_dir_all(&parent).map_err(|error| {
-        format!("could not create {}: {error}", parent.display())
-    })?;
+    virtual_fs::create_dir_all(&parent)
+        .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
     let mut dest = parent.join(format!("{name}.{CLASS_DIR_EXTENSION}"));
     let mut copy = 1;
     while virtual_fs::exists(&dest).unwrap_or(false) {
@@ -853,7 +852,9 @@ mod tests {
 
         // The project's scan finds the copy as a class with its own id.
         let registry = ClassRegistry::scan(project.path());
-        let hero = registry.by_name("Hero").expect("the copy is a project class");
+        let hero = registry
+            .by_name("Hero")
+            .expect("the copy is a project class");
         assert_eq!(hero.id, copied_id);
         assert_eq!(hero.dir, dest);
     }

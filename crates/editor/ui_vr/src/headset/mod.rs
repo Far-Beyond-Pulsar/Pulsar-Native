@@ -21,13 +21,13 @@ use std::time::{Duration, Instant};
 use engine_backend::services::gpu_renderer::GpuRenderer;
 use engine_backend::subsystems::render::{PadAction, PendingPointerEvent, RayAction};
 use glam::DVec3;
-use gpui::{App, AppContext as _, Context, Entity, Global, ScrollDelta, Window, point, px};
+use gpui::{point, px, App, AppContext as _, Context, Entity, Global, ScrollDelta, Window};
 use pulsar_vr::controls::VrAction;
 use pulsar_vr::{Aim, Handedness, PanelEvent, PanelEventKind, Pointer, PointerTarget, Pose, Ray};
 use pulsar_vr_overlay::Follows;
 use pulsar_vr_runtime::{SessionSetup, Status, Tracking};
-use ui::ContextModal as _;
 use ui::notification::Notification;
+use ui::ContextModal as _;
 
 use crate::draw::Scene;
 use crate::forward::{Forwarder, Held};

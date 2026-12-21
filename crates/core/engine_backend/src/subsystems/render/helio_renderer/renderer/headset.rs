@@ -2,8 +2,8 @@
 //! runtime places, and picking and moving along rays from a hand instead of
 //! pixels under a cursor.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 use glam::Mat4;
 
 /// An eye the headset places: the view this renderer draws from while set,

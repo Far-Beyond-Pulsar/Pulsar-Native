@@ -7,11 +7,11 @@
 //! (running on the GPUI main thread) can detect changes made by background
 //! threads (AI tools, asset import, etc.) and trigger a re-render.
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
 use crate::world_settings_data::WorldSettingsData;
-use engine_backend::scene::{SceneWorldExt as _, SharedScene};
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
+use engine_backend::scene::{SceneWorldExt as _, SharedScene};
 use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
 use pulsar_scenedb::{Entity, World};
@@ -301,7 +301,9 @@ impl SceneDomain {
         // Another level replaces the one the session shares: leave it rather
         // than send the new level over the old one's edits.
         if !keep_history && self.collab.is_some() {
-            tracing::warn!("a level was opened while a shared session was open; the session was left");
+            tracing::warn!(
+                "a level was opened while a shared session was open; the session was left"
+            );
             self.stop_collab();
         }
         self.current_scene = path;
@@ -387,7 +389,15 @@ impl SceneDomain {
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
-            shared_pair = shared_post.map(|post| (self.collab.as_ref().map(|s| s.lock().capture(&world, &ids)).unwrap_or_default(), post));
+            shared_pair = shared_post.map(|post| {
+                (
+                    self.collab
+                        .as_ref()
+                        .map(|s| s.lock().capture(&world, &ids))
+                        .unwrap_or_default(),
+                    post,
+                )
+            });
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*now);
@@ -646,12 +656,17 @@ impl SceneDomain {
     /// Open a shared editing session over this scene. Local history is not
     /// used while it is open (undo is the participant's own, see
     /// [`Self::undo`]).
-    pub fn start_collab(&mut self, mut session: crate::core::collab::LevelCollab) -> Result<(), String> {
+    pub fn start_collab(
+        &mut self,
+        mut session: crate::core::collab::LevelCollab,
+    ) -> Result<(), String> {
         // The session runs on its own thread; the editor drains it when it is woken.
         session.set_wake(Arc::new(|| {
             let _ = crate::core::collab::wake_channel().0.try_send(());
         }));
-        session.spawn().map_err(|e| format!("could not start the shared editing thread: {e}"))?;
+        session
+            .spawn()
+            .map_err(|e| format!("could not start the shared editing thread: {e}"))?;
         self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
         Ok(())
     }
@@ -698,8 +713,14 @@ impl SceneDomain {
     }
 
     /// Tell the session what an edit did, given its [`Self::collab_capture`].
-    pub(crate) fn collab_record(&self, before: Option<crate::core::collab::Capture>, ids: &[ObjectId]) {
-        let (Some(session), Some(before)) = (&self.collab, before) else { return };
+    pub(crate) fn collab_record(
+        &self,
+        before: Option<crate::core::collab::Capture>,
+        ids: &[ObjectId],
+    ) {
+        let (Some(session), Some(before)) = (&self.collab, before) else {
+            return;
+        };
         let mut session = session.lock();
         let after = session.capture(&self.world(), ids);
         if let Err(error) = session.record(&before, &after) {

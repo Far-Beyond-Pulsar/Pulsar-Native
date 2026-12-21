@@ -31,24 +31,75 @@ pub enum DirItem {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    Hello { protocol: u16, replica: ReplicaId, project: u64, authority: bool, now_ms: u64 },
-    DirRequest { path: String, from: u32 },
-    DirListing { path: String, from: u32, total: u32, items: Vec<DirItem> },
+    Hello {
+        protocol: u16,
+        replica: ReplicaId,
+        project: u64,
+        authority: bool,
+        now_ms: u64,
+    },
+    DirRequest {
+        path: String,
+        from: u32,
+    },
+    DirListing {
+        path: String,
+        from: u32,
+        total: u32,
+        items: Vec<DirItem>,
+    },
     /// A new version; small contents travel with it.
-    Announce { path: String, record: Record, inline: Option<Vec<u8>> },
+    Announce {
+        path: String,
+        record: Record,
+        inline: Option<Vec<u8>>,
+    },
     /// The sender of an [`Self::Announce`] may stop repeating it.
-    Ack { path: String, version: VersionVector },
+    Ack {
+        path: String,
+        version: VersionVector,
+    },
     /// A concurrent change that could not be merged: `current` is kept.
-    Reject { path: String, current: Record },
-    ListRequest { path: String, hash: Hash, first: u32 },
-    ChunkList { path: String, hash: Hash, first: u32, total: u32, chunks: Vec<(u32, Hash)> },
-    Get { path: String, hash: Hash, offset: u64, len: u32 },
-    Data { path: String, hash: Hash, offset: u64, bytes: Vec<u8> },
+    Reject {
+        path: String,
+        current: Record,
+    },
+    ListRequest {
+        path: String,
+        hash: Hash,
+        first: u32,
+    },
+    ChunkList {
+        path: String,
+        hash: Hash,
+        first: u32,
+        total: u32,
+        chunks: Vec<(u32, Hash)>,
+    },
+    Get {
+        path: String,
+        hash: Hash,
+        offset: u64,
+        len: u32,
+    },
+    Data {
+        path: String,
+        hash: Hash,
+        offset: u64,
+        bytes: Vec<u8>,
+    },
     /// The requested content is no longer there.
-    Gone { path: String, hash: Hash },
+    Gone {
+        path: String,
+        hash: Hash,
+    },
     /// Whole files of at most one block, many at a time.
-    GetFiles { files: Vec<(String, Hash)> },
-    Files { files: Vec<(String, Hash, Vec<u8>)> },
+    GetFiles {
+        files: Vec<(String, Hash)>,
+    },
+    Files {
+        files: Vec<(String, Hash, Vec<u8>)>,
+    },
 }
 
 #[derive(Default)]
@@ -151,7 +202,12 @@ impl<'a> Reader<'a> {
             1 => Some(self.hash()?),
             _ => bail!("bad record"),
         };
-        Ok(Record { hash, size: self.u64()?, modified: self.u64()?, version: self.version()? })
+        Ok(Record {
+            hash,
+            size: self.u64()?,
+            modified: self.u64()?,
+            version: self.version()?,
+        })
     }
 }
 
@@ -159,7 +215,13 @@ impl Message {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
         match self {
-            Self::Hello { protocol, replica, project, authority, now_ms } => {
+            Self::Hello {
+                protocol,
+                replica,
+                project,
+                authority,
+                now_ms,
+            } => {
                 w.u8(0);
                 w.u16(*protocol);
                 w.u64(*replica);
@@ -172,7 +234,12 @@ impl Message {
                 w.str(path);
                 w.u32(*from);
             }
-            Self::DirListing { path, from, total, items } => {
+            Self::DirListing {
+                path,
+                from,
+                total,
+                items,
+            } => {
                 w.u8(2);
                 w.str(path);
                 w.u32(*from);
@@ -193,7 +260,11 @@ impl Message {
                     }
                 }
             }
-            Self::Announce { path, record, inline } => {
+            Self::Announce {
+                path,
+                record,
+                inline,
+            } => {
                 w.u8(3);
                 w.str(path);
                 w.record(record);
@@ -221,7 +292,13 @@ impl Message {
                 w.hash(hash);
                 w.u32(*first);
             }
-            Self::ChunkList { path, hash, first, total, chunks } => {
+            Self::ChunkList {
+                path,
+                hash,
+                first,
+                total,
+                chunks,
+            } => {
                 w.u8(7);
                 w.str(path);
                 w.hash(hash);
@@ -233,14 +310,24 @@ impl Message {
                     w.hash(hash);
                 }
             }
-            Self::Get { path, hash, offset, len } => {
+            Self::Get {
+                path,
+                hash,
+                offset,
+                len,
+            } => {
                 w.u8(8);
                 w.str(path);
                 w.hash(hash);
                 w.u64(*offset);
                 w.u32(*len);
             }
-            Self::Data { path, hash, offset, bytes } => {
+            Self::Data {
+                path,
+                hash,
+                offset,
+                bytes,
+            } => {
                 w.u8(9);
                 w.str(path);
                 w.hash(hash);
@@ -274,7 +361,10 @@ impl Message {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        ensure!(bytes.len() <= MAX_MESSAGE, "message over {MAX_MESSAGE} bytes");
+        ensure!(
+            bytes.len() <= MAX_MESSAGE,
+            "message over {MAX_MESSAGE} bytes"
+        );
         let mut r = Reader(bytes);
         let message = match r.u8()? {
             0 => Self::Hello {
@@ -284,18 +374,32 @@ impl Message {
                 authority: r.u8()? != 0,
                 now_ms: r.u64()?,
             },
-            1 => Self::DirRequest { path: r.str()?, from: r.u32()? },
+            1 => Self::DirRequest {
+                path: r.str()?,
+                from: r.u32()?,
+            },
             2 => {
                 let (path, from, total) = (r.str()?, r.u32()?, r.u32()?);
                 let mut items = Vec::new();
                 for _ in 0..r.count(MAX_ITEMS)? {
                     items.push(match r.u8()? {
-                        0 => DirItem::File { name: r.str()?, record: r.record()? },
-                        1 => DirItem::Dir { name: r.str()?, digest: r.hash()? },
+                        0 => DirItem::File {
+                            name: r.str()?,
+                            record: r.record()?,
+                        },
+                        1 => DirItem::Dir {
+                            name: r.str()?,
+                            digest: r.hash()?,
+                        },
                         _ => bail!("bad directory item"),
                     });
                 }
-                Self::DirListing { path, from, total, items }
+                Self::DirListing {
+                    path,
+                    from,
+                    total,
+                    items,
+                }
             }
             3 => {
                 let (path, record) = (r.str()?, r.record()?);
@@ -303,22 +407,55 @@ impl Message {
                     0 => None,
                     _ => Some(r.bytes(MAX_BLOCK)?.to_vec()),
                 };
-                Self::Announce { path, record, inline }
+                Self::Announce {
+                    path,
+                    record,
+                    inline,
+                }
             }
-            4 => Self::Ack { path: r.str()?, version: r.version()? },
-            5 => Self::Reject { path: r.str()?, current: r.record()? },
-            6 => Self::ListRequest { path: r.str()?, hash: r.hash()?, first: r.u32()? },
+            4 => Self::Ack {
+                path: r.str()?,
+                version: r.version()?,
+            },
+            5 => Self::Reject {
+                path: r.str()?,
+                current: r.record()?,
+            },
+            6 => Self::ListRequest {
+                path: r.str()?,
+                hash: r.hash()?,
+                first: r.u32()?,
+            },
             7 => {
                 let (path, hash, first, total) = (r.str()?, r.hash()?, r.u32()?, r.u32()?);
                 let mut chunks = Vec::new();
                 for _ in 0..r.count(MAX_CHUNKS_PER_MESSAGE)? {
                     chunks.push((r.u32()?, r.hash()?));
                 }
-                Self::ChunkList { path, hash, first, total, chunks }
+                Self::ChunkList {
+                    path,
+                    hash,
+                    first,
+                    total,
+                    chunks,
+                }
             }
-            8 => Self::Get { path: r.str()?, hash: r.hash()?, offset: r.u64()?, len: r.u32()? },
-            9 => Self::Data { path: r.str()?, hash: r.hash()?, offset: r.u64()?, bytes: r.bytes(MAX_BLOCK)?.to_vec() },
-            10 => Self::Gone { path: r.str()?, hash: r.hash()? },
+            8 => Self::Get {
+                path: r.str()?,
+                hash: r.hash()?,
+                offset: r.u64()?,
+                len: r.u32()?,
+            },
+            9 => Self::Data {
+                path: r.str()?,
+                hash: r.hash()?,
+                offset: r.u64()?,
+                bytes: r.bytes(MAX_BLOCK)?.to_vec(),
+            },
+            10 => Self::Gone {
+                path: r.str()?,
+                hash: r.hash()?,
+            },
             11 => {
                 let mut files = Vec::new();
                 for _ in 0..r.count(MAX_BATCH)? {
@@ -359,9 +496,14 @@ impl FrameReader {
 
     /// The next whole message. An error means the stream is beyond repair.
     pub fn next_message(&mut self) -> Result<Option<Vec<u8>>> {
-        let Some(head) = self.buffer.get(..4) else { return Ok(None) };
+        let Some(head) = self.buffer.get(..4) else {
+            return Ok(None);
+        };
         let len = u32::from_le_bytes(head.try_into()?) as usize;
-        ensure!(len <= MAX_MESSAGE, "frame of {len} bytes, over {MAX_MESSAGE}");
+        ensure!(
+            len <= MAX_MESSAGE,
+            "frame of {len} bytes, over {MAX_MESSAGE}"
+        );
         if self.buffer.len() < 4 + len {
             return Ok(None);
         }
@@ -378,25 +520,90 @@ mod tests {
     fn samples() -> Vec<Message> {
         let mut version = VersionVector::default();
         version.bump(3, 9);
-        let record = Record { hash: Some([5; 32]), size: 7, modified: 8, version: version.clone() };
+        let record = Record {
+            hash: Some([5; 32]),
+            size: 7,
+            modified: 8,
+            version: version.clone(),
+        };
         let items = vec![
-            DirItem::File { name: "f".into(), record: record.clone() },
-            DirItem::Dir { name: "d".into(), digest: [1; 32] },
+            DirItem::File {
+                name: "f".into(),
+                record: record.clone(),
+            },
+            DirItem::Dir {
+                name: "d".into(),
+                digest: [1; 32],
+            },
         ];
         vec![
-            Message::Hello { protocol: 1, replica: 2, project: 3, authority: true, now_ms: 4 },
-            Message::DirRequest { path: "a".into(), from: 1 },
-            Message::DirListing { path: String::new(), from: 0, total: 2, items },
-            Message::Announce { path: "p".into(), record: record.clone(), inline: Some(vec![1, 2, 3]) },
-            Message::Ack { path: "p".into(), version },
-            Message::Reject { path: "p".into(), current: record },
-            Message::ListRequest { path: "p".into(), hash: [2; 32], first: 0 },
-            Message::ChunkList { path: "p".into(), hash: [2; 32], first: 0, total: 1, chunks: vec![(4, [3; 32])] },
-            Message::Get { path: "p".into(), hash: [2; 32], offset: 1, len: 2 },
-            Message::Data { path: "p".into(), hash: [2; 32], offset: 1, bytes: vec![9; 100] },
-            Message::Gone { path: "p".into(), hash: [2; 32] },
-            Message::GetFiles { files: vec![("a".into(), [1; 32]), ("b".into(), [2; 32])] },
-            Message::Files { files: vec![("a".into(), [1; 32], vec![1; 9]), ("b".into(), [2; 32], Vec::new())] },
+            Message::Hello {
+                protocol: 1,
+                replica: 2,
+                project: 3,
+                authority: true,
+                now_ms: 4,
+            },
+            Message::DirRequest {
+                path: "a".into(),
+                from: 1,
+            },
+            Message::DirListing {
+                path: String::new(),
+                from: 0,
+                total: 2,
+                items,
+            },
+            Message::Announce {
+                path: "p".into(),
+                record: record.clone(),
+                inline: Some(vec![1, 2, 3]),
+            },
+            Message::Ack {
+                path: "p".into(),
+                version,
+            },
+            Message::Reject {
+                path: "p".into(),
+                current: record,
+            },
+            Message::ListRequest {
+                path: "p".into(),
+                hash: [2; 32],
+                first: 0,
+            },
+            Message::ChunkList {
+                path: "p".into(),
+                hash: [2; 32],
+                first: 0,
+                total: 1,
+                chunks: vec![(4, [3; 32])],
+            },
+            Message::Get {
+                path: "p".into(),
+                hash: [2; 32],
+                offset: 1,
+                len: 2,
+            },
+            Message::Data {
+                path: "p".into(),
+                hash: [2; 32],
+                offset: 1,
+                bytes: vec![9; 100],
+            },
+            Message::Gone {
+                path: "p".into(),
+                hash: [2; 32],
+            },
+            Message::GetFiles {
+                files: vec![("a".into(), [1; 32]), ("b".into(), [2; 32])],
+            },
+            Message::Files {
+                files: vec![
+                    ("a".into(), [1; 32], vec![1; 9]),
+                    ("b".into(), [2; 32], Vec::new()),
+                ],
+            },
         ]
     }
 

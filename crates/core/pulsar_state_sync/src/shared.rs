@@ -42,7 +42,12 @@ pub struct SnapshotBuf<K> {
 
 impl<K> SnapshotBuf<K> {
     pub fn new(lane_count: usize) -> Self {
-        SnapshotBuf { lane_count, keys: Vec::new(), ticks: Vec::new(), lanes: Vec::new() }
+        SnapshotBuf {
+            lane_count,
+            keys: Vec::new(),
+            ticks: Vec::new(),
+            lanes: Vec::new(),
+        }
     }
     pub fn lane_count(&self) -> usize {
         self.lane_count
@@ -66,7 +71,11 @@ impl<K> SnapshotBuf<K> {
     }
     pub fn iter(&self) -> impl Iterator<Item = (&K, u32, &[f64])> {
         let n = self.lane_count;
-        self.keys.iter().zip(&self.ticks).enumerate().map(move |(i, (k, t))| (k, *t, &self.lanes[i * n..(i + 1) * n]))
+        self.keys
+            .iter()
+            .zip(&self.ticks)
+            .enumerate()
+            .map(move |(i, (k, t))| (k, *t, &self.lanes[i * n..(i + 1) * n]))
     }
     /// The batch as slices (for a store that writes in chunks).
     pub fn parts(&self) -> (&[K], &[u32], &[f64]) {
@@ -129,11 +138,18 @@ const SHARDS: usize = 16;
 /// judgement reads each peer's previous state only), the relevant ones go to
 /// a shard chosen by key hash, and then the peers commit in parallel. Returns
 /// each session's entered/left changes, in session order.
-pub fn par_update_interest<K: StateKey>(src: &mut dyn SpatialSource<K>, sessions: &mut [Session<K>], threads: usize) -> Vec<Vec<Change<K>>> {
+pub fn par_update_interest<K: StateKey>(
+    src: &mut dyn SpatialSource<K>,
+    sessions: &mut [Session<K>],
+    threads: usize,
+) -> Vec<Vec<Change<K>>> {
     let np = sessions.len();
-    let shards: Vec<Vec<Mutex<Vec<(K, Candidate)>>>> = (0..np).map(|_| (0..SHARDS).map(|_| Mutex::new(Vec::new())).collect()).collect();
+    let shards: Vec<Vec<Mutex<Vec<(K, Candidate)>>>> = (0..np)
+        .map(|_| (0..SHARDS).map(|_| Mutex::new(Vec::new())).collect())
+        .collect();
     {
-        let views: Vec<Option<&crate::interest::PeerInterest<K>>> = sessions.iter().map(|s| s.interest()).collect();
+        let views: Vec<Option<&crate::interest::PeerInterest<K>>> =
+            sessions.iter().map(|s| s.interest()).collect();
         let shards = &shards;
         let views = &views;
         src.par_scan(threads, &move |key, pos, prio, owner| {
@@ -148,7 +164,10 @@ pub fn par_update_interest<K: StateKey>(src: &mut dyn SpatialSource<K>, sessions
             let shard = (h as usize) % SHARDS;
             for (p, v) in views.iter().enumerate() {
                 if let Some(c) = v.and_then(|i| i.decide(key, pos, prio, owner)) {
-                    shards[p][shard].lock().expect("shard").push((key.clone(), c));
+                    shards[p][shard]
+                        .lock()
+                        .expect("shard")
+                        .push((key.clone(), c));
                 }
             }
         });
@@ -157,7 +176,10 @@ pub fn par_update_interest<K: StateKey>(src: &mut dyn SpatialSource<K>, sessions
         .iter_mut()
         .zip(shards)
         .map(|(s, sh)| {
-            let all: Vec<(K, Candidate)> = sh.into_iter().flat_map(|m| m.into_inner().expect("shard")).collect();
+            let all: Vec<(K, Candidate)> = sh
+                .into_iter()
+                .flat_map(|m| m.into_inner().expect("shard"))
+                .collect();
             (s, all, Vec::new())
         })
         .collect();
@@ -168,12 +190,21 @@ pub fn par_update_interest<K: StateKey>(src: &mut dyn SpatialSource<K>, sessions
 }
 
 /// Give every session the changes in `snap` (group `group`), peers in parallel.
-pub fn par_fan_out<K: StateKey>(sessions: &mut [Session<K>], group: usize, snap: &SnapshotBuf<K>, threads: usize) {
+pub fn par_fan_out<K: StateKey>(
+    sessions: &mut [Session<K>],
+    group: usize,
+    snap: &SnapshotBuf<K>,
+    threads: usize,
+) {
     par_for_each_mut(sessions, threads, |s| s.set_snapshot(group, snap));
 }
 
 /// Apply several batches (one per receiving thread) into one store.
-pub fn par_apply<K: StateKey>(store: &dyn StateStore<K>, batches: &[SnapshotBuf<K>], threads: usize) -> usize {
+pub fn par_apply<K: StateKey>(
+    store: &dyn StateStore<K>,
+    batches: &[SnapshotBuf<K>],
+    threads: usize,
+) -> usize {
     let skipped = std::sync::atomic::AtomicUsize::new(0);
     let mut idx: Vec<&SnapshotBuf<K>> = batches.iter().collect();
     par_for_each_mut(&mut idx, threads, |b| {

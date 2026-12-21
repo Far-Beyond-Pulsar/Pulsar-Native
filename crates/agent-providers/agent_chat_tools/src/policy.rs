@@ -486,7 +486,12 @@ mod tests {
 
     #[test]
     fn read_only_is_a_positive_mark_and_not_the_risk_class() {
-        for name in ["list_files", "git_diff", "level_editor_list_objects", "code_editor_read"] {
+        for name in [
+            "list_files",
+            "git_diff",
+            "level_editor_list_objects",
+            "code_editor_read",
+        ] {
             assert!(is_read_only(name), "{name}");
         }
         // These run without approval in Agent mode, and still change things.
@@ -501,7 +506,12 @@ mod tests {
             assert!(!is_read_only(name), "{name}");
         }
         // Unmarked, unknown and routers are denied by default.
-        for name in ["git_commit", "some_plugin_tool", "call_plugin_tool", "execute_plugin_tool"] {
+        for name in [
+            "git_commit",
+            "some_plugin_tool",
+            "call_plugin_tool",
+            "execute_plugin_tool",
+        ] {
             assert!(!is_read_only(name), "{name}");
         }
         // Whatever is marked must be a curated tool that runs without approval.
@@ -513,7 +523,10 @@ mod tests {
     #[test]
     fn routers_are_judged_by_their_target() {
         let args = json!({ "tool_name": "code_editor_propose_edit", "file_path": "a.rs" });
-        assert_eq!(effective_tool("call_plugin_tool", &args), "code_editor_propose_edit");
+        assert_eq!(
+            effective_tool("call_plugin_tool", &args),
+            "code_editor_propose_edit"
+        );
         // A review-gated edit routed through the plugin bridge runs without a
         // second approval; an unknown routed tool still asks.
         let rules = PermissionRules::default();
@@ -521,22 +534,28 @@ mod tests {
             decide_with(&rules, "code_editor_propose_edit"),
             PolicyDecision::Allow
         );
-        assert_eq!(
-            decide_with(&rules, "some_plugin_tool"),
-            PolicyDecision::Ask
-        );
+        assert_eq!(decide_with(&rules, "some_plugin_tool"), PolicyDecision::Ask);
         // No resolvable target: the router itself is unknown ⇒ ask.
         let bare = json!({});
-        assert_eq!(effective_tool("call_plugin_tool", &bare), "call_plugin_tool");
+        assert_eq!(
+            effective_tool("call_plugin_tool", &bare),
+            "call_plugin_tool"
+        );
         assert_eq!(decide_with(&rules, "call_plugin_tool"), PolicyDecision::Ask);
     }
 
     #[test]
     fn allow_rules_lift_mutating_tools_and_deny_wins() {
         let mut rules = PermissionRules::default();
-        assert_eq!(decide_with(&rules, "level_editor_save_scene"), PolicyDecision::Ask);
+        assert_eq!(
+            decide_with(&rules, "level_editor_save_scene"),
+            PolicyDecision::Ask
+        );
         rules.allow.push("level_editor_save_scene".into());
-        assert_eq!(decide_with(&rules, "level_editor_save_scene"), PolicyDecision::Allow);
+        assert_eq!(
+            decide_with(&rules, "level_editor_save_scene"),
+            PolicyDecision::Allow
+        );
         // An explicit deny beats both the risk class and an allow rule.
         rules.deny.push("list_files".into());
         assert_eq!(decide_with(&rules, "list_files"), PolicyDecision::Deny);

@@ -37,4 +37,4 @@ mod toml_out;
 pub use error::SyncError;
 pub use model::has_code;
 pub use sdk::EngineSdk;
-pub use sync::{SyncOptions, SyncReport, sync, sync_with};
+pub use sync::{sync, sync_with, SyncOptions, SyncReport};

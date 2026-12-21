@@ -70,7 +70,16 @@ impl<K: StateKey> Default for FieldSender<K> {
 
 impl<K: StateKey> FieldSender<K> {
     pub fn new() -> Self {
-        FieldSender { index: HashMap::new(), slots: Vec::new(), by_key: HashMap::new(), pending: Default::default(), inflight: VecDeque::new(), seq: 0, stats: FieldStats::default(), resend_us: 80_000 }
+        FieldSender {
+            index: HashMap::new(),
+            slots: Vec::new(),
+            by_key: HashMap::new(),
+            pending: Default::default(),
+            inflight: VecDeque::new(),
+            seq: 0,
+            stats: FieldStats::default(),
+            resend_us: 80_000,
+        }
     }
 
     pub fn stats(&self) -> FieldStats {
@@ -101,7 +110,18 @@ impl<K: StateKey> FieldSender<K> {
             }
             None => {
                 let i = self.slots.len() as u32;
-                self.slots.push(Some(FSlot { key: key.clone(), field, cur: value.to_vec(), ver: 1, sent: VecDeque::new(), acked: None, fresh: true, sent_at: 0, acc: 0.0, parked: false }));
+                self.slots.push(Some(FSlot {
+                    key: key.clone(),
+                    field,
+                    cur: value.to_vec(),
+                    ver: 1,
+                    sent: VecDeque::new(),
+                    acked: None,
+                    fresh: true,
+                    sent_at: 0,
+                    acc: 0.0,
+                    parked: false,
+                }));
                 self.index.insert(id, i);
                 self.by_key.entry(key.clone()).or_default().push(i);
                 self.pending.insert(i);
@@ -149,14 +169,19 @@ impl<K: StateKey> FieldSender<K> {
         if ack == 0 {
             return;
         }
-        let acked = |seq: u32| seq == ack || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0);
+        let acked = |seq: u32| {
+            seq == ack
+                || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0)
+        };
         let mut i = 0;
         while i < self.inflight.len() {
             let f = &self.inflight[i];
             if acked(f.seq) {
                 let f = self.inflight.remove(i).expect("in range");
                 for (slot, ver) in f.items {
-                    let Some(s) = self.slots.get_mut(slot as usize).and_then(Option::as_mut) else { continue };
+                    let Some(s) = self.slots.get_mut(slot as usize).and_then(Option::as_mut) else {
+                        continue;
+                    };
                     if s.acked.is_none_or(|a| a < ver) {
                         s.acked = Some(ver);
                     }
@@ -177,20 +202,42 @@ impl<K: StateKey> FieldSender<K> {
     }
 
     pub fn has_due(&self, now: u64) -> bool {
-        self.pending.iter().any(|&i| self.slots[i as usize].as_ref().is_some_and(|s| Self::due(s, now, self.resend_us)))
+        self.pending.iter().any(|&i| {
+            self.slots[i as usize]
+                .as_ref()
+                .is_some_and(|s| Self::due(s, now, self.resend_us))
+        })
     }
 
     /// Build a frame of at most `max_bytes` (see `StateSender::build`).
-    pub fn build_with(&mut self, now: u64, ack: (u32, u32), force: bool, max_bytes: usize, out: &mut Vec<u8>, sel: &mut dyn Select<K>) -> bool {
+    pub fn build_with(
+        &mut self,
+        now: u64,
+        ack: (u32, u32),
+        force: bool,
+        max_bytes: usize,
+        out: &mut Vec<u8>,
+        sel: &mut dyn Select<K>,
+    ) -> bool {
         out.clear();
         let mut cands: Vec<(f32, u32)> = Vec::new();
         for &i in &self.pending {
-            let Some(s) = self.slots[i as usize].as_ref() else { continue };
+            let Some(s) = self.slots[i as usize].as_ref() else {
+                continue;
+            };
             if !Self::due(s, now, self.resend_us) || !sel.allow(&s.key) {
                 continue;
             }
             let w = sel.weight(&s.key);
-            cands.push((s.acc + if w.is_finite() { w.clamp(0.001, 1.0e6) } else { 1.0 }, i));
+            cands.push((
+                s.acc
+                    + if w.is_finite() {
+                        w.clamp(0.001, 1.0e6)
+                    } else {
+                        1.0
+                    },
+                i,
+            ));
         }
         cands.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let limit = max_bytes.saturating_sub(HEADER_RESERVE);
@@ -204,7 +251,10 @@ impl<K: StateKey> FieldSender<K> {
                 s.acc = acc;
                 continue;
             }
-            let base = s.acked.filter(|a| s.ver - *a < FIELD_HISTORY as u32).and_then(|a| s.sent.iter().find(|(v, _)| *v == a));
+            let base = s
+                .acked
+                .filter(|a| s.ver - *a < FIELD_HISTORY as u32)
+                .and_then(|a| s.sent.iter().find(|(v, _)| *v == a));
             let start = body.len();
             keybuf.clear();
             s.key.write(&mut keybuf);
@@ -216,9 +266,19 @@ impl<K: StateKey> FieldSender<K> {
             if let Some((bv, b)) = base {
                 let pre = b.iter().zip(&s.cur).take_while(|(x, y)| x == y).count();
                 let maxsuf = b.len().min(s.cur.len()) - pre;
-                let suf = b.iter().rev().zip(s.cur.iter().rev()).take(maxsuf).take_while(|(x, y)| x == y).count();
+                let suf = b
+                    .iter()
+                    .rev()
+                    .zip(s.cur.iter().rev())
+                    .take(maxsuf)
+                    .take_while(|(x, y)| x == y)
+                    .count();
                 let mid = &s.cur[pre..s.cur.len() - suf];
-                let dcost = varint_len(u64::from(*bv)) + varint_len(pre as u64) + varint_len(suf as u64) + varint_len(mid.len() as u64) + mid.len();
+                let dcost = varint_len(u64::from(*bv))
+                    + varint_len(pre as u64)
+                    + varint_len(suf as u64)
+                    + varint_len(mid.len() as u64)
+                    + mid.len();
                 if dcost < varint_len(0) + varint_len(s.cur.len() as u64) + s.cur.len() {
                     put_varint(&mut body, u64::from(*bv));
                     put_varint(&mut body, pre as u64);
@@ -263,7 +323,10 @@ impl<K: StateKey> FieldSender<K> {
         put_varint(out, items.len() as u64);
         out.extend_from_slice(&body);
         if !items.is_empty() {
-            self.inflight.push_back(FInflight { seq: self.seq, items: items.clone() });
+            self.inflight.push_back(FInflight {
+                seq: self.seq,
+                items: items.clone(),
+            });
         }
         while self.inflight.len() > MAX_INFLIGHT {
             self.inflight.pop_front();
@@ -296,7 +359,13 @@ impl<K: StateKey> Default for FieldReceiver<K> {
 
 impl<K: StateKey> FieldReceiver<K> {
     pub fn new() -> Self {
-        FieldReceiver { slots: HashMap::new(), newest: 0, bits: 0, malformed: 0, missing_base: 0 }
+        FieldReceiver {
+            slots: HashMap::new(),
+            newest: 0,
+            bits: 0,
+            malformed: 0,
+            missing_base: 0,
+        }
     }
 
     pub fn ack(&self) -> (u32, u32) {
@@ -304,7 +373,10 @@ impl<K: StateKey> FieldReceiver<K> {
     }
 
     pub fn value(&self, key: &K, field: u8) -> Option<&[u8]> {
-        self.slots.get(&(key.clone(), field)).and_then(|s| s.hist.iter().max_by_key(|(v, _)| *v)).map(|(_, b)| b.as_slice())
+        self.slots
+            .get(&(key.clone(), field))
+            .and_then(|s| s.hist.iter().max_by_key(|(v, _)| *v))
+            .map(|(_, b)| b.as_slice())
     }
 
     pub fn forget(&mut self, key: &K) {
@@ -332,7 +404,11 @@ impl<K: StateKey> FieldReceiver<K> {
 
     /// Decode a frame; `sink(key, field, bytes)` for each field whose newest
     /// version it advanced. Returns `(fresh, ack, ack_bits, entries)`.
-    pub fn receive(&mut self, bytes: &[u8], mut sink: impl FnMut(&K, u8, &[u8])) -> Result<(bool, u32, u32, usize), DecodeError> {
+    pub fn receive(
+        &mut self,
+        bytes: &[u8],
+        mut sink: impl FnMut(&K, u8, &[u8]),
+    ) -> Result<(bool, u32, u32, usize), DecodeError> {
         let r = self.receive_inner(bytes, &mut sink);
         if r.is_err() {
             self.malformed += 1;
@@ -340,7 +416,11 @@ impl<K: StateKey> FieldReceiver<K> {
         r
     }
 
-    fn receive_inner(&mut self, bytes: &[u8], sink: &mut impl FnMut(&K, u8, &[u8])) -> Result<(bool, u32, u32, usize), DecodeError> {
+    fn receive_inner(
+        &mut self,
+        bytes: &[u8],
+        sink: &mut impl FnMut(&K, u8, &[u8]),
+    ) -> Result<(bool, u32, u32, usize), DecodeError> {
         let mut r = Reader::new(bytes);
         if r.u8()? != KIND_FIELDS {
             return Err(DecodeError::BadKind);
@@ -384,7 +464,15 @@ impl<K: StateKey> FieldReceiver<K> {
                 }
                 (pre, suf, r.take(len)?.to_vec())
             };
-            es.push(E { key, field, ver, base, pre, suf, mid });
+            es.push(E {
+                key,
+                field,
+                ver,
+                base,
+                pre,
+                suf,
+                mid,
+            });
         }
         if !r.is_done() {
             return Err(DecodeError::Invalid);
@@ -396,7 +484,13 @@ impl<K: StateKey> FieldReceiver<K> {
             if self.slots.len() >= 1 << 20 && !self.slots.contains_key(&(e.key.clone(), e.field)) {
                 continue; // bounded
             }
-            let slot = self.slots.entry((e.key.clone(), e.field)).or_insert_with(|| FRecv { hist: Vec::new(), latest: 0 });
+            let slot = self
+                .slots
+                .entry((e.key.clone(), e.field))
+                .or_insert_with(|| FRecv {
+                    hist: Vec::new(),
+                    latest: 0,
+                });
             let value: Vec<u8> = if e.base == 0 {
                 e.mid
             } else {
@@ -428,7 +522,12 @@ impl<K: StateKey> FieldReceiver<K> {
             }
             if e.ver > slot.latest {
                 slot.latest = e.ver;
-                let v = &slot.hist.iter().find(|(x, _)| *x == e.ver).expect("just inserted").1;
+                let v = &slot
+                    .hist
+                    .iter()
+                    .find(|(x, _)| *x == e.ver)
+                    .expect("just inserted")
+                    .1;
                 sink(&e.key, e.field, v);
             }
         }

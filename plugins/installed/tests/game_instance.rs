@@ -590,7 +590,10 @@ fn snapshot(game: &TickLoop) -> Snapshot {
         .into_iter()
         .filter_map(|id| {
             let entity = world.entity_for(id)?;
-            Some((id.to_owned(), world.get::<Transform>(entity)?.load().position[1]))
+            Some((
+                id.to_owned(),
+                world.get::<Transform>(entity)?.load().position[1],
+            ))
         })
         .collect();
     Snapshot {

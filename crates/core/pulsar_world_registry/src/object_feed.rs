@@ -158,7 +158,11 @@ mod tests {
         world.insert(object, Transform::default());
         let (feed, wakes) = watch(&mut world, object);
 
-        world.get_mut::<Transform>(object).unwrap().get_mut().position = [1.0, 2.0, 3.0];
+        world
+            .get_mut::<Transform>(object)
+            .unwrap()
+            .get_mut()
+            .position = [1.0, 2.0, 3.0];
         let updates = feed.take();
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
         assert_eq!(

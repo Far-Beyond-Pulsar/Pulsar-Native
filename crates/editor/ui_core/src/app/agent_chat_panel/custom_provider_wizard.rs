@@ -75,16 +75,12 @@ mod tests {
         let catalog =
             AgentChatPanel::build_provider_catalog(&entries, &states, &saved, &HashMap::new(), &[]);
         assert_eq!(catalog.len(), 4);
-        assert!(
-            catalog
-                .iter()
-                .any(|provider| provider.id == "test_cloud" && !provider.deletable)
-        );
-        assert!(
-            catalog
-                .iter()
-                .any(|provider| provider.id == "lm_studio" && !provider.deletable)
-        );
+        assert!(catalog
+            .iter()
+            .any(|provider| provider.id == "test_cloud" && !provider.deletable));
+        assert!(catalog
+            .iter()
+            .any(|provider| provider.id == "lm_studio" && !provider.deletable));
         for instance in saved {
             assert!(catalog.iter().any(|provider| provider.id == instance.id
                 && provider.label == instance.name

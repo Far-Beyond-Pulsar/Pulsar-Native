@@ -772,7 +772,8 @@ pub fn write_record_value(
     let Some(registration) = crate::find(&class) else {
         return Err(AttachError::UnknownClass(class));
     };
-    let value = (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
+    let value =
+        (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
     set_instance_value(world, instance, InstanceValue::Value(value))
 }
 

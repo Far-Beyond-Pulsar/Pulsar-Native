@@ -26,7 +26,9 @@ use pulsar_scenedb::gpu::{
 };
 
 use pulsar_scene_model::attachments::ComponentOwner;
-use pulsar_scene_model::{ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow};
+use pulsar_scene_model::{
+    ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,
+};
 
 // The selection rows are what the renderer's selection outline reads.
 const _: () = helio_frame_api::selection::OBJECT_SELECTED

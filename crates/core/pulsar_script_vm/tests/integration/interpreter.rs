@@ -1,6 +1,5 @@
 //! Instructions, control flow, calls, strings, budgets and errors.
 
-
 use crate::common::{float, int, Asm, Harness};
 use pulsar_script_vm::{
     BinOp, Budget, Completion, Constant, Host, Instr, Module, NativeRegistry, Param,

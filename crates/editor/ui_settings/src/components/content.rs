@@ -80,13 +80,17 @@ impl SettingsScreen {
     }
 
     fn render_page_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let ai_page = self.current_page().is_some_and(|(_, page)| page.id == "editor:ai");
+        let ai_page = self
+            .current_page()
+            .is_some_and(|(_, page)| page.id == "editor:ai");
         if ai_page && self.ai_connections.is_none() {
             if let Some(factory) = cx.try_global::<crate::AiConnectionsFactory>().copied() {
                 self.ai_connections = Some((factory.0)(window, cx));
             }
         }
-        let temp_files = self.current_page().is_some_and(|(_, page)| page.id == "project:temp-files");
+        let temp_files = self
+            .current_page()
+            .is_some_and(|(_, page)| page.id == "project:temp-files");
         let temp_files = temp_files.then(|| self.render_temp_files(cx));
         let theme = cx.theme();
         let Some((_, page)) = self.current_page() else {

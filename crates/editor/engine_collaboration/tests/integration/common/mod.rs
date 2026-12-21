@@ -29,19 +29,32 @@ pub fn comp(iid: &str, class: &str, data: Value) -> Value {
 }
 
 pub fn create(id: &str, parent: Option<&str>, comps: Vec<Value>) -> Edit {
-    Edit::Create { id: id.into(), node: node(id, parent, comps).to_string() }
+    Edit::Create {
+        id: id.into(),
+        node: node(id, parent, comps).to_string(),
+    }
 }
 
 pub fn set(id: &str, path: &str, v: Value) -> Edit {
-    Edit::Set { id: id.into(), path: path.into(), value: v.to_string() }
+    Edit::Set {
+        id: id.into(),
+        path: path.into(),
+        value: v.to_string(),
+    }
 }
 
 pub fn admin() -> Actor {
-    Actor { id: ParticipantId(1), role: Role::Admin }
+    Actor {
+        id: ParticipantId(1),
+        role: Role::Admin,
+    }
 }
 
 pub fn editor(n: u32) -> Actor {
-    Actor { id: ParticipantId(n), role: Role::Editor }
+    Actor {
+        id: ParticipantId(n),
+        role: Role::Editor,
+    }
 }
 
 pub fn host_with(role: Role) -> Host {
@@ -51,11 +64,21 @@ pub fn host_with(role: Role) -> Host {
 }
 
 pub fn calm() -> NetCfg {
-    NetCfg { min_delay: 5, max_delay: 30, drop_lossy: 0.0, dup_lossy: 0.0 }
+    NetCfg {
+        min_delay: 5,
+        max_delay: 30,
+        drop_lossy: 0.0,
+        dup_lossy: 0.0,
+    }
 }
 
 pub fn rough() -> NetCfg {
-    NetCfg { min_delay: 1, max_delay: 150, drop_lossy: 0.3, dup_lossy: 0.2 }
+    NetCfg {
+        min_delay: 1,
+        max_delay: 150,
+        drop_lossy: 0.3,
+        dup_lossy: 0.2,
+    }
 }
 
 pub fn session(n: usize, seed: u64, cfg: NetCfg) -> Sim {
@@ -76,7 +99,11 @@ pub fn replica(sim: &Sim, i: usize) -> &DocReplica<Doc> {
 
 pub fn edit(sim: &mut Sim, i: usize, edits: Vec<Edit>) -> Result<u64, LocalError> {
     let now = sim.now;
-    sim.clients[i].client.doc_mut::<Doc>(&doc_id()).unwrap().local(SceneOp(edits), now)
+    sim.clients[i]
+        .client
+        .doc_mut::<Doc>(&doc_id())
+        .unwrap()
+        .local(SceneOp(edits), now)
 }
 
 pub fn read(sim: &Sim, i: usize, id: &str) -> Option<Value> {
@@ -99,6 +126,10 @@ pub fn settle(sim: &mut Sim) {
 pub fn assert_converged(sim: &Sim) {
     let want = sim.host.doc::<Doc>(&doc_id()).unwrap().digest();
     for i in 0..sim.clients.len() {
-        assert_eq!(replica(sim, i).doc().digest(), want, "client {i} differs from the authority");
+        assert_eq!(
+            replica(sim, i).doc().digest(),
+            want,
+            "client {i} differs from the authority"
+        );
     }
 }

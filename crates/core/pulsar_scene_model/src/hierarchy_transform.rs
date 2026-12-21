@@ -105,7 +105,11 @@ pub fn local_for_world(
 
 /// The local transform that places `entity` at `world_pose` under its current
 /// parent.
-pub fn local_for_entity(world: &World, entity: Entity, world_pose: TransformValue) -> TransformValue {
+pub fn local_for_entity(
+    world: &World,
+    entity: Entity,
+    world_pose: TransformValue,
+) -> TransformValue {
     let parent = world.parent_of(entity);
     // With no parent the world pose is the local one; written as given, not
     // round-tripped through a matrix (a drag would drift its Euler angles).

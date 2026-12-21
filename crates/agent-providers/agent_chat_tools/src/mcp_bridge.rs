@@ -94,9 +94,8 @@ fn result_to_value(result: &ToolResult) -> Value {
     }
     let mut text = texts.join("\n");
     if images > 0 {
-        let note = format!(
-            "[the tool also returned {images} image(s); images are not shown in chat]"
-        );
+        let note =
+            format!("[the tool also returned {images} image(s); images are not shown in chat]");
         if text.is_empty() {
             text = note;
         } else {
@@ -165,10 +164,11 @@ pub(crate) fn catalog_risk(name: &str) -> Option<ToolRisk> {
 /// engine's own. A plugin's annotation (or one guessed from its tool's verb) is
 /// not trusted for this; see [`crate::policy::is_read_only`].
 pub(crate) fn catalog_is_read_only(name: &str) -> bool {
-    LAST_CATALOG
-        .lock()
-        .clone()
-        .is_some_and(|catalog| catalog.iter().any(|info| info.name == name && marked_read_only(info)))
+    LAST_CATALOG.lock().clone().is_some_and(|catalog| {
+        catalog
+            .iter()
+            .any(|info| info.name == name && marked_read_only(info))
+    })
 }
 
 fn marked_read_only(info: &ToolInfo) -> bool {
@@ -230,9 +230,7 @@ fn sync_with(registry: &mut ToolRegistry, catalog: &[ToolInfo], owned: &mut BTre
             }
             continue;
         }
-        registry.register(Arc::new(CatalogTool {
-            info: info.clone(),
-        }));
+        registry.register(Arc::new(CatalogTool { info: info.clone() }));
         owned.insert(info.name.clone());
     }
 }
@@ -330,7 +328,10 @@ mod tests {
 
     #[test]
     fn error_results_become_actionable_errors() {
-        let message = error_text("some_tool", &ToolResult::error("pass a project path instead"));
+        let message = error_text(
+            "some_tool",
+            &ToolResult::error("pass a project path instead"),
+        );
         assert!(message.contains("some_tool"));
         assert!(message.contains("pass a project path instead"));
         // A failed call that said nothing still names the tool.
@@ -350,13 +351,22 @@ mod tests {
         };
         assert!(marked_read_only(&from("engine", Annotations::READ_ONLY)));
         assert!(!marked_read_only(&from("engine", Annotations::WRITES)));
-        assert!(!marked_read_only(&from("pulsar.some_plugin", Annotations::READ_ONLY)));
+        assert!(!marked_read_only(&from(
+            "pulsar.some_plugin",
+            Annotations::READ_ONLY
+        )));
     }
 
     #[test]
     fn annotations_map_to_risk() {
-        assert_eq!(risk_from_annotations(Annotations::READ_ONLY), ToolRisk::ReadOnly);
-        assert_eq!(risk_from_annotations(Annotations::WRITES), ToolRisk::Mutating);
+        assert_eq!(
+            risk_from_annotations(Annotations::READ_ONLY),
+            ToolRisk::ReadOnly
+        );
+        assert_eq!(
+            risk_from_annotations(Annotations::WRITES),
+            ToolRisk::Mutating
+        );
         assert_eq!(
             risk_from_annotations(Annotations::DESTRUCTIVE),
             ToolRisk::Mutating
@@ -411,7 +421,11 @@ mod tests {
 
         // Execution goes through the live catalog and converts the result.
         let value = registry
-            .execute("bridge_test_live", json!({ "x": 1 }), &ToolContext::default())
+            .execute(
+                "bridge_test_live",
+                json!({ "x": 1 }),
+                &ToolContext::default(),
+            )
             .unwrap();
         assert_eq!(value["result"]["x"], 1);
 
@@ -424,8 +438,14 @@ mod tests {
 
         // The policy classifies catalog tools from their annotations: reads run,
         // everything else asks.
-        assert_eq!(crate::policy::risk_for("bridge_test_live"), ToolRisk::ReadOnly);
-        assert_eq!(crate::policy::risk_for("bridge_test_write"), ToolRisk::Mutating);
+        assert_eq!(
+            crate::policy::risk_for("bridge_test_live"),
+            ToolRisk::ReadOnly
+        );
+        assert_eq!(
+            crate::policy::risk_for("bridge_test_write"),
+            ToolRisk::Mutating
+        );
 
         pulsar_mcp::catalog::remove_provider("bridge-test-provider");
     }

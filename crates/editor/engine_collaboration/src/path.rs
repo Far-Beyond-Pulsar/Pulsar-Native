@@ -41,7 +41,11 @@ pub fn split(path: &str) -> Result<Vec<String>, Reject> {
     if path.is_empty() || path.len() > MAX_PATH_LEN {
         return Err(bad());
     }
-    let segs: Vec<String> = path.split('/').map(unescape).collect::<Option<_>>().ok_or_else(bad)?;
+    let segs: Vec<String> = path
+        .split('/')
+        .map(unescape)
+        .collect::<Option<_>>()
+        .ok_or_else(bad)?;
     if segs.len() > MAX_DEPTH || segs.iter().any(|s| s.is_empty()) {
         return Err(bad());
     }
@@ -54,7 +58,10 @@ pub fn instance_id(component: &Value) -> Option<&str> {
 }
 
 fn component_index(node: &Value, iid: &str) -> Option<usize> {
-    node.get("components")?.as_array()?.iter().position(|c| instance_id(c) == Some(iid))
+    node.get("components")?
+        .as_array()?
+        .iter()
+        .position(|c| instance_id(c) == Some(iid))
 }
 
 /// Paths an edit may not name: identity, derived data, and structure that has
@@ -64,7 +71,9 @@ pub fn protected(segs: &[String]) -> bool {
         "id" | "children" | "parent" | "sibling_after" => true,
         "components" => {
             // Only inside one component, and never its identity.
-            segs.len() < 3 || (segs[2] == "data" && segs.get(3).map(String::as_str) == Some(INSTANCE_ID)) || segs[2] == "class_name"
+            segs.len() < 3
+                || (segs[2] == "data" && segs.get(3).map(String::as_str) == Some(INSTANCE_ID))
+                || segs[2] == "class_name"
         }
         _ => false,
     }
@@ -125,12 +134,18 @@ pub fn set(node: &mut Value, segs: &[String], value: Value) -> Result<Option<Val
     if segs[0] == "components" && segs.len() < 3 {
         return Err(bad());
     }
-    let parent = if parent_segs.is_empty() { Some(&mut *node) } else { walk(node, parent_segs) };
+    let parent = if parent_segs.is_empty() {
+        Some(&mut *node)
+    } else {
+        walk(node, parent_segs)
+    };
     match parent {
         Some(Value::Object(m)) => Ok(m.insert(last.clone(), value)),
         Some(Value::Array(a)) => {
             let i: usize = last.parse().map_err(|_| bad())?;
-            let slot = a.get_mut(i).ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
+            let slot = a
+                .get_mut(i)
+                .ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
             Ok(Some(std::mem::replace(slot, value)))
         }
         _ => Err(Reject::new(RejectCode::UnknownField)),
@@ -140,7 +155,11 @@ pub fn set(node: &mut Value, segs: &[String], value: Value) -> Result<Option<Val
 /// Remove the key at `segs` (an object key only). Returns the old value.
 pub fn unset(node: &mut Value, segs: &[String]) -> Result<Option<Value>, Reject> {
     let (last, parent_segs) = segs.split_last().ok_or_else(bad)?;
-    let parent = if parent_segs.is_empty() { Some(&mut *node) } else { walk(node, parent_segs) };
+    let parent = if parent_segs.is_empty() {
+        Some(&mut *node)
+    } else {
+        walk(node, parent_segs)
+    };
     match parent {
         Some(Value::Object(m)) => Ok(m.remove(last)),
         _ => Err(Reject::new(RejectCode::UnknownField)),

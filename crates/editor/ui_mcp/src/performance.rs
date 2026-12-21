@@ -75,9 +75,7 @@ impl SceneLocks {
             .map(|now| {
                 sites
                     .iter()
-                    .find(|was| {
-                        (was.file, was.line, was.write) == (now.file, now.line, now.write)
-                    })
+                    .find(|was| (was.file, was.line, was.write) == (now.file, now.line, now.write))
                     .map_or_else(|| now.clone(), |was| now.since(was))
             })
             .filter(|site| site.waits > 0 || site.holds > 0)
