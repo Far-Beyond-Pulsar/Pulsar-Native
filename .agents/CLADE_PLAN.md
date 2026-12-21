@@ -2544,10 +2544,11 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
   draws the two-sided alpha-cut leaves; impostor atlases rebake once and stay current across a relaunch; reload
   runs no "Prepare Clade". Open: switching a layer back to Clade leaves the plant undrawn for about 1.6-3 s (the
   classic draw stops at once; the Clade load takes 13-108 ms, so the hole is after it); to fix with the transition
-  work (keep classic until Clade's first frame is resident). Found, not Clade, not fixed: the object `visible` flag
+  work (keep classic until Clade's first frame is resident). Found, not Clade: the object `visible` flag
   does not hide stored foliage (classic or Clade); `editor_open_file` on an open level creates a second editor; two
   racing load tasks bake the same impostor twice (hazel_B); the Helio encoder-finish threads report "stalled" while
-  idle (heartbeat false positive).
+  idle (heartbeat false positive) — fixed in Helio#431 (every finish worker
+  waits for work inside `ctx.wait`, so an idle pool is idle to the host), pending the re-pin.
 - **Material graphs in the virtual-geometry shade (item 1, 2026-12-11; in the tree, gated 2026-12-11).** The Clade
   leaves were lighter and yellower than classic (`vbfix_2s` colour |A-B| 14-22). Cause: `vg-shade` composed each
   material class's template with an empty graph (`shader_source::shade`), so a leaf's material graph, which the
