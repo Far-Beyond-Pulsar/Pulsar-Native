@@ -32,6 +32,7 @@ materials_plugin = { workspace = true }
 plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
+neural_fluids_plugin = { workspace = true }
 neural_fog_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
@@ -91,6 +92,7 @@ editor = [
     "dep:plugin_matter",
     "meshes_plugin/editor",
     "dep:mocap_plugin",
+    "neural_fluids_plugin/editor",
     "neural_fog_plugin/editor",
     "particles_plugin/editor",
     "physics_plugin/editor",

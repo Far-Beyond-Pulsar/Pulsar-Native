@@ -183,3 +183,6 @@
 [submodule "plugins/vendor/neural_fog"]
 	path = plugins/vendor/neural_fog
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFog
+[submodule "plugins/vendor/neural_fluids"]
+	path = plugins/vendor/neural_fluids
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFluids

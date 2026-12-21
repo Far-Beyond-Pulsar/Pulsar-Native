@@ -7319,6 +7319,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-neural-fluids"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-neural-fog-api",
+ "helio-scene-join",
+ "helio-settings",
+ "helio-tasks",
+ "naga",
+ "nf_core",
+ "nf_liquid",
+ "nf_solver",
+ "png",
+ "pollster 0.4.0",
+ "pulsar_reflection",
+ "scenedb_api",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-neural-fog"
 version = "0.1.0"
 dependencies = [
@@ -8953,6 +8979,7 @@ dependencies = [
  "meshes_plugin",
  "mocap_plugin",
  "naga",
+ "neural_fluids_plugin",
  "neural_fog_plugin",
  "openxr",
  "parking_lot 0.12.5",
@@ -10912,16 +10939,6 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8#e36ce16e76716b7494a7388e3ba51505111246b8"
-dependencies = [
- "regex",
- "ropey 1.6.1",
-]
-
-[[package]]
-name = "mockaco-core"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70#e3bb37436ed36b0316cda1b059e4238a676afd70"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -10930,62 +10947,27 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8#e36ce16e76716b7494a7388e3ba51505111246b8"
 dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "similar 3.2.0",
-]
-
-[[package]]
-name = "mockaco-diff"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70#e3bb37436ed36b0316cda1b059e4238a676afd70"
-dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
+ "mockaco-core",
  "similar 3.2.0",
 ]
 
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8#e36ce16e76716b7494a7388e3ba51505111246b8"
 dependencies = [
  "gpui-ce",
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-diff 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-language 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-renderer 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
-]
-
-[[package]]
-name = "mockaco-gpui"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70#e3bb37436ed36b0316cda1b059e4238a676afd70"
-dependencies = [
- "gpui-ce",
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-diff 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-language 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-renderer 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
+ "mockaco-core",
+ "mockaco-diff",
+ "mockaco-language",
+ "mockaco-renderer",
 ]
 
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8#e36ce16e76716b7494a7388e3ba51505111246b8"
 dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "streaming-iterator",
- "tree-sitter",
- "tree-sitter-rust",
-]
-
-[[package]]
-name = "mockaco-language"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70#e3bb37436ed36b0316cda1b059e4238a676afd70"
-dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
+ "mockaco-core",
  "streaming-iterator",
  "tree-sitter",
  "tree-sitter-rust",
@@ -10994,17 +10976,8 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8#e36ce16e76716b7494a7388e3ba51505111246b8"
 dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
-]
-
-[[package]]
-name = "mockaco-renderer"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70#e3bb37436ed36b0316cda1b059e4238a676afd70"
-dependencies = [
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
+ "mockaco-core",
 ]
 
 [[package]]
@@ -11401,11 +11374,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "neural_fluids_component"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "helio-feature-api",
+ "helio-neural-fog-api",
+ "helio-pass-neural-fluids",
+ "helio-scene-join",
+ "helio_component",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_scenedb_derive",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+ "wgpu",
+]
+
+[[package]]
+name = "neural_fluids_editor"
+version = "0.1.0"
+dependencies = [
+ "neural_fluids_component",
+ "ui_level_editor",
+]
+
+[[package]]
+name = "neural_fluids_plugin"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_backend",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
+ "helio-neural-fog-api",
+ "helio-pass-neural-fluids",
+ "helio-scene-join",
+ "neural_fluids_component",
+ "neural_fluids_editor",
+ "physics_plugin",
+ "plugin_editor_api",
+ "pollster 0.4.0",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "ui_level_editor",
+ "wgpu",
+]
+
+[[package]]
 name = "neural_fog_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "engine_fs",
  "engine_state",
  "helio-feature-api",
  "helio-neural-fog-api",
@@ -11461,6 +11492,44 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nf_core"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
+name = "nf_liquid"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "nf_core",
+ "nf_solver",
+ "wgpu",
+]
+
+[[package]]
+name = "nf_neural"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "rayon",
+]
+
+[[package]]
+name = "nf_solver"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "image",
+ "nf_core",
+ "nf_neural",
+ "wgpu",
+]
 
 [[package]]
 name = "nix"
@@ -13707,6 +13776,7 @@ dependencies = [
 name = "plugin_editor_api"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "engine_fs",
  "engine_state",
  "gamma",
@@ -17789,11 +17859,11 @@ dependencies = [
  "futures",
  "gpui-ce",
  "log",
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-diff 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-gpui 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-language 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
- "mockaco-renderer 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e3bb37436ed36b0316cda1b059e4238a676afd70)",
+ "mockaco-core",
+ "mockaco-diff",
+ "mockaco-gpui",
+ "mockaco-language",
+ "mockaco-renderer",
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
@@ -21491,9 +21561,9 @@ dependencies = [
  "image",
  "inventory",
  "keyring",
- "mockaco-core 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-gpui 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-language 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
+ "mockaco-core",
+ "mockaco-gpui",
+ "mockaco-language",
  "parking_lot 0.12.5",
  "pulsar_plugins",
  "reqwest 0.13.4",
@@ -21818,8 +21888,8 @@ dependencies = [
  "engine_fs",
  "gpui-ce",
  "image",
- "mockaco-gpui 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
- "mockaco-language 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=e36ce16e76716b7494a7388e3ba51505111246b8)",
+ "mockaco-gpui",
+ "mockaco-language",
  "parking_lot 0.12.5",
  "similar 3.2.0",
  "smol",

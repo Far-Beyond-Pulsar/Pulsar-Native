@@ -182,6 +182,22 @@ members = [
     "plugins/vendor/neural_fog/component",
     "plugins/vendor/neural_fog/feature",
     "plugins/vendor/neural_fog/editor",
+    "plugins/vendor/neural_fluids",
+    "plugins/vendor/neural_fluids/component",
+    "plugins/vendor/neural_fluids/feature",
+    "plugins/vendor/neural_fluids/editor",
+    # The fluid solver the feature records into the frame: the library crates
+    # of the plugin's standalone `sim/` workspace. Like Nebula above, they sit
+    # under the plugin's member path, so Cargo makes them members (an
+    # `exclude` cannot override that); named here so it is visible. The
+    # feature takes them without their `standalone` feature (no headless
+    # device, learned projection, dumps or blocking readbacks); nf_neural is
+    # the learned projection's network, an optional dependency of nf_solver's
+    # `standalone` only.
+    "plugins/vendor/neural_fluids/sim/nf_core",
+    "plugins/vendor/neural_fluids/sim/nf_solver",
+    "plugins/vendor/neural_fluids/sim/nf_liquid",
+    "plugins/vendor/neural_fluids/sim/nf_neural",
     "plugins/vendor/post",
     "plugins/vendor/post/component",
     "plugins/vendor/post/feature",
@@ -518,6 +534,9 @@ fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
 neural_fog_plugin    = { path = "plugins/vendor/neural_fog" }
 neural_fog_editor    = { path = "plugins/vendor/neural_fog/editor" }
+neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }
+neural_fluids_plugin    = { path = "plugins/vendor/neural_fluids" }
+neural_fluids_editor    = { path = "plugins/vendor/neural_fluids/editor" }
 post_component                     = { path = "plugins/vendor/post/component" }
 post_plugin                        = { path = "plugins/vendor/post" }
 post_editor                        = { path = "plugins/vendor/post/editor" }
@@ -722,6 +741,13 @@ helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 helio-pass-neural-fog = { path = "plugins/vendor/neural_fog/feature" }
 helio-neural-fog-api  = { path = "plugins/vendor/neural_fog/api" }
+# Neural Fluids reads fog's obstacle api across plugins (the obstacle source
+# rows physics derives); its own feature crate is below.
+helio-pass-neural-fluids = { path = "plugins/vendor/neural_fluids/feature" }
+# Its solver: no headless device, no learned projection, no blocking readbacks.
+nf_core   = { path = "plugins/vendor/neural_fluids/sim/nf_core", default-features = false }
+nf_solver = { path = "plugins/vendor/neural_fluids/sim/nf_solver", default-features = false }
+nf_liquid = { path = "plugins/vendor/neural_fluids/sim/nf_liquid", default-features = false }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
@@ -1050,3 +1076,11 @@ reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection
 [patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]
 scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+
+# TEMPORARY: the unpushed editor changes, from the local checkout.
+[patch."https://github.com/Far-Beyond-Pulsar/Mockaco"]
+mockaco-gpui = { path = "D:/GitHub/Mockaco/crates/mockaco-gpui" }
+mockaco-language = { path = "D:/GitHub/Mockaco/crates/mockaco-language" }
+mockaco-core = { path = "D:/GitHub/Mockaco/crates/mockaco-core" }
+mockaco-diff = { path = "D:/GitHub/Mockaco/crates/mockaco-diff" }
+mockaco-renderer = { path = "D:/GitHub/Mockaco/crates/mockaco-renderer" }
