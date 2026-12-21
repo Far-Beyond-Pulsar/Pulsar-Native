@@ -416,6 +416,15 @@ impl TickLoop {
         }
     }
 
+    /// The game time of one tick; `None` in variable-step mode, where a tick
+    /// takes the wall time since the last one.
+    pub(crate) fn fixed_step(&self) -> Option<std::time::Duration> {
+        match self.mode {
+            TickMode::Fixed { dt } => Some(dt),
+            TickMode::Variable { .. } => None,
+        }
+    }
+
     /// Ticks run so far (paused ticks do not count).
     pub fn ticks(&self) -> u64 {
         self.last_time.tick
