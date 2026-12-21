@@ -19050,6 +19050,8 @@ name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "helio_component",
+ "serde_json",
  "sprites_component",
  "ui",
  "ui_level_editor",
