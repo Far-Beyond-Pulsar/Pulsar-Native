@@ -43,14 +43,18 @@ Use PowerShell 7.3 or newer (`pwsh`), Git, `just` and the pinned Rust toolchain.
 `just fmt-check` and `just fmt` use Cargo metadata and the Git index directly.
 They work without Bash, jq or Python.
 
-`just arch` and `just style` try `py -3`, `python` and `python3` for Python 3.11+
-with `tomllib`. If none works, the first run downloads the
+`just arch` and `just style` try `py -3`, `python` and `python3`. The layer
+check needs Python 3.11+ with `tomllib`. The style check accepts Python 3.8+.
+If none works, the first run downloads the
 [Windows embeddable package](https://www.python.org/downloads/release/python-31411/)
 from python.org into `target/tools` (under `CARGO_TARGET_DIR` if set). Each run
 checks the archive's SHA-256 before extracting it to a temporary directory.
 This leaves PATH and installed interpreters alone. To prevent downloads, set
 `$env:CARGO_NET_OFFLINE = 'true'` and use a cached archive or install Python
 with `winget install Python.Python.3.14`.
+
+Run `pwsh -NoProfile -File scripts/test-windows-checks.ps1` for the offline
+smoke test. It formats a temporary workspace and checks error reporting.
 
 ## Submodule merge order
 

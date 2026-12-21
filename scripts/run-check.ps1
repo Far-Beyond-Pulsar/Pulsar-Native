@@ -7,15 +7,20 @@ if (!(Test-Path -LiteralPath $Script -PathType Leaf)) {
     exit 1
 }
 
-# The Store alias and unconfigured pyenv shims can exist without a usable
-# interpreter. Check the standard library needed by the layer gate.
+$style = (Split-Path -Leaf $Script) -eq 'style-check.py'
+if (!$style -and !(Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
+    [Console]::Error.WriteLine('Missing cargo. Install Rust and add cargo to PATH.')
+    exit 1
+}
+# The layer gate uses tomllib. The style check also runs on Python 3.8-3.10.
+$probe = if ($style) { 'import sys; sys.exit(sys.version_info < (3, 8))' } else { 'import tomllib' }
 $commands = Get-Command py, python, python3 -CommandType Application -ErrorAction SilentlyContinue
 foreach ($cmd in $commands) {
     if ($cmd.Extension -notin '.exe', '.bat', '.cmd') { continue }
     if ($cmd.Source -like '*\Microsoft\WindowsApps\python*.exe') { continue }
     $flags = @()
     if ($cmd.Name -eq 'py.exe') { $flags += '-3' }
-    & $cmd.Source @flags -I -c 'import tomllib' *> $null
+    & $cmd.Source @flags -I -c $probe *> $null
     if ($LASTEXITCODE -eq 0) {
         & $cmd.Source @flags -I $Script @args
         exit $LASTEXITCODE

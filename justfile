@@ -12,8 +12,7 @@ project := "pulsar_engine"
 impls := "-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack"
 impl_features := "scenedb_impl/gpu"
 
-# Windows has no `sh`; every recipe here is a plain command line, so PowerShell
-# runs them unchanged and no recipe needs a platform-specific variant.
+# Use PowerShell on Windows. Checks that depend on Unix tools have Windows recipes.
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 # ── Build ────────────────────────────────────────────────────────────────────
