@@ -915,6 +915,10 @@ impl RequestedPipeline {
 mod tests {
     use super::*;
 
+    /// The project pipelines are one list for the process: a test that adds to
+    /// it or clears it has it to itself.
+    static PROJECT_PIPELINES: Mutex<()> = Mutex::new(());
+
     fn dummy_factory() -> PipelineFactory {
         Arc::new(|| {
             Box::new(
@@ -949,6 +953,7 @@ mod tests {
 
     #[test]
     fn project_pipelines_list_and_clear() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
         register_project_pipeline("a/x.rendergraph", "X", "", dummy_factory());
         let listed = list_pipelines();
         assert_eq!(
@@ -965,6 +970,7 @@ mod tests {
 
     #[test]
     fn registering_a_pipeline_again_changes_its_state_so_renderers_rebuild() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
         register_project_pipeline("rev/x.rendergraph", "X", "", dummy_factory());
         let first = pipeline_state(Some("rev/x.rendergraph"));
         register_project_pipeline("rev/x.rendergraph", "X", "", dummy_factory());
