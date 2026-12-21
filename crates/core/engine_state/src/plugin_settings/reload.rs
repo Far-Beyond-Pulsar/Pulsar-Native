@@ -75,9 +75,7 @@ fn reload(root: &Path, owner: &str) -> anyhow::Result<()> {
     } else {
         state.project.insert(owner.to_owned(), layer);
     }
-    let changes = plan_effective(&state, [owner.to_owned()]);
-    drop(state);
-    commit(changes);
+    commit(state, [owner.to_owned()]);
     Ok(())
 }
 
@@ -127,4 +125,30 @@ pub(super) fn test_external_edits(
     save().unwrap();
     reload(&root, owner).unwrap();
     assert_eq!(heard.load(Ordering::Relaxed), count + 3, "no echo on save");
+
+    // Whichever key changes first, an editor callback resets the other
+    // before its disk value can be published. A stale plan would set both.
+    reset(owner, "level");
+    save().unwrap();
+    let handle = global_config().owner_handle(NS, owner).unwrap();
+    let _listener = handle.on_any_change(|event| {
+        let other = if event.key == "level" {
+            "name"
+        } else {
+            "level"
+        };
+        reset(&event.owner_path(), other);
+    });
+    provider
+        .write_file(&path, b"level = 8\nname = 'disk'\n")
+        .unwrap();
+    reload(&root, owner).unwrap();
+    let kept_level = is_overridden(owner, "level");
+    assert_ne!(kept_level, is_overridden(owner, "name"));
+    assert_eq!(level(), if kept_level { 8 } else { 1 });
+    let name = if kept_level { "base" } else { "disk" };
+    assert_eq!(
+        handle.get("name").unwrap(),
+        ConfigValue::String(name.into())
+    );
 }
