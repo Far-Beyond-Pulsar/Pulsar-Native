@@ -9,8 +9,8 @@
 //! the `SetPivots` command's. Nothing here moves any geometry.
 //!
 //! Bounds come from the content geometry kinds register
-//! (`ContentGeometryRegistration`: tight triangle bounds, the same data
-//! picking uses), so any kind with content works and nothing here names one.
+//! (`PickRegistration`: tight triangle bounds, the same data picking uses),
+//! so any kind with content works and nothing here names one.
 
 use engine_backend::scene::hierarchy_transform::{
     descendants_of, world_matrix_of, world_transform_of,

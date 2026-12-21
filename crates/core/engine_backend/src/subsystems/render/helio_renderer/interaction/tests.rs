@@ -1,11 +1,6 @@
 //! Tests for gizmo hit-testing, dragging and picking.
-#![allow(
-    deprecated,
-    reason = "TestBox is the adapter test: a kind still on the old registration"
-)]
 use super::math::projected_ring_angle;
 use super::pick::{PickRegistration, PickShape};
-use super::registrations::ContentGeometryRegistration;
 use super::*;
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
@@ -435,20 +430,24 @@ fn a_drag_writes_beside_a_frame_holding_the_read_lock() {
     assert_eq!(changes[0].entity, entity);
 }
 
-/// A test kind's content: a unit box on objects carrying it.
+/// A test kind's content: a unit box on objects carrying it — a box with no
+/// ray test, picked by the box (what light2d registers, and what the old
+/// registration's kinds did).
 struct TestBox;
 
 inventory::submit! {
-    ContentGeometryRegistration {
+    PickRegistration {
         origin: pulsar_plugins::engine_origin!(),
         name: "test.box",
-        local_bounds: |world, object| {
-            world
-                .get::<TestBox>(object)
-                .map(|_| (Vec3::splat(-0.5), Vec3::splat(0.5)))
+        shape: |world, object| {
+            world.get::<TestBox>(object).map(|_| PickShape::Box {
+                min: Vec3::splat(-0.5),
+                max: Vec3::splat(0.5),
+            })
         },
-        hit: |_, _, _, _| None,
-        triangles: |_, _| {},
+        hit: None,
+        triangles: None,
+        sub_objects: None,
     }
 }
 
