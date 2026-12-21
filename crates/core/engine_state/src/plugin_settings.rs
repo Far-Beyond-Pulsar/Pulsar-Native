@@ -15,12 +15,12 @@
 
 mod reload;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 use engine_fs::{FsProvider as _, LocalFsProvider};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use pulsar_settings::plugin::NS;
 
 use crate::settings::{global_config, ConfigValue, GlobalSettings};
@@ -35,6 +35,8 @@ struct State {
     project_root: Option<PathBuf>,
     /// Owners whose layer changed since the last save.
     dirty: Vec<String>,
+    /// Groups whose effective values still need to reach the database.
+    pending: BTreeSet<String>,
     watches: Vec<engine_fs::watchers::FileWatch>,
 }
 
@@ -177,20 +179,16 @@ fn owners() -> Vec<String> {
     owners
 }
 
-/// A value the database must take to be the effective one.
-struct Change {
-    owner: String,
-    key: String,
-    value: ConfigValue,
-}
-
-/// What the database must change to hold every plugin setting's effective
-/// value: the project's override, else the default. Planned under the lock;
-/// [`commit`] applies it after the lock is released, because applying fires
-/// change listeners, which may call back in here.
-fn plan_effective(state: &State, owners: impl IntoIterator<Item = String>) -> Vec<Change> {
-    let mut changes = Vec::new();
-    for owner in owners {
+/// One writer drains the pending owners. An edit during a listener, including
+/// one from the watcher thread, queues its owner and returns without waiting.
+/// The writer releases its slot while still holding STATE so no edit gets lost.
+fn commit(mut state: MutexGuard<'_, State>, owners: impl IntoIterator<Item = String>) {
+    static WRITER: Mutex<()> = Mutex::new(());
+    state.pending.extend(owners);
+    let Some(_writer) = WRITER.try_lock() else {
+        return;
+    };
+    while let Some(owner) = state.pending.pop_first() {
         let Some(handle) = global_config().owner_handle(NS, &owner) else {
             continue;
         };
@@ -204,28 +202,19 @@ fn plan_effective(state: &State, owners: impl IntoIterator<Item = String>) -> Ve
                 .and_then(|layer| layer.get(&info.key))
                 .cloned()
                 .unwrap_or_else(|| info.default_value.clone());
-            if wanted != info.current_value {
-                changes.push(Change {
-                    owner: owner.clone(),
-                    key: info.key,
-                    value: wanted,
-                });
+            if wanted == info.current_value {
+                continue;
             }
-        }
-    }
-    changes
-}
-
-/// Apply planned changes to the database, firing change listeners (no lock
-/// is held).
-fn commit(changes: Vec<Change>) {
-    for change in changes {
-        let Some(handle) = global_config().owner_handle(NS, &change.owner) else {
-            continue;
-        };
-        if let Err(error) = handle.set(&change.key, change.value) {
-            tracing::warn!("plugin setting `{}.{}`: {error}", change.owner, change.key);
-            let _ = handle.reset_to_default(&change.key);
+            MutexGuard::unlocked(&mut state, || {
+                if let Err(error) = handle.set(&info.key, wanted) {
+                    tracing::warn!("plugin setting `{owner}.{}`: {error}", info.key);
+                    let _ = handle.reset_to_default(&info.key);
+                }
+            });
+            // A newer edit supersedes the remaining values in this snapshot.
+            if state.pending.contains(&owner) {
+                break;
+            }
         }
     }
 }
@@ -261,9 +250,7 @@ pub fn activate(project: Option<&Path>) {
         }
     }
     state.project_root = project_dir;
-    let changes = plan_effective(&state, owners);
-    drop(state);
-    commit(changes);
+    commit(state, owners);
 }
 
 /// Re-register after the plugin set changed (without touching the open
@@ -313,9 +300,7 @@ pub fn set(owner: &str, key: &str, value: ConfigValue) -> anyhow::Result<()> {
     if !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
-    let changes = plan_effective(state, [owner.to_owned()]);
-    drop(guard);
-    commit(changes);
+    commit(guard, [owner.to_owned()]);
     Ok(())
 }
 
@@ -335,9 +320,7 @@ pub fn reset(owner: &str, key: &str) {
     if removed && !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
-    let changes = plan_effective(state, [owner.to_owned()]);
-    drop(guard);
-    commit(changes);
+    commit(guard, [owner.to_owned()]);
 }
 
 fn write_layer(
