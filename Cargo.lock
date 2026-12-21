@@ -21394,6 +21394,7 @@ dependencies = [
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_language",
  "pulsar_mcp",
  "pulsar_plugins",

@@ -127,13 +127,6 @@ impl FileManagerDrawer {
         }
     }
 
-    /// The folder's entries, read here and now. For a caller that cannot wait
-    /// for [`Self::request_folder_listing`]; a view on the UI thread asks that
-    /// instead (the listing queries the project's file index).
-    pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
-        self.folder_reader().read_items_for_folder(f)
-    }
-
     /// What reading a folder needs, owned, so a task can do it.
     pub(crate) fn folder_reader(&self) -> FolderReader {
         FolderReader {

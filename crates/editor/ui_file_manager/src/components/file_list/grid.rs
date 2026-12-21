@@ -359,9 +359,11 @@ pub(super) fn render_grid_item(
                                     m, w, cx,
                                 )
                             } else if let Some(mount) = read_only.clone() {
-                                crate::components::context_menus::read_only_context_menu(mount)(
-                                    m, w, cx,
-                                )
+                                crate::components::context_menus::read_only_context_menu(
+                                    mount,
+                                    ip.clone(),
+                                    cls,
+                                )(m, w, cx)
                             } else {
                                 crate::components::context_menus::item_context_menu(
                                     ip.clone(),

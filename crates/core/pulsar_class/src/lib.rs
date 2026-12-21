@@ -59,7 +59,7 @@ pub use prefab::{
 };
 pub use registry::{
     CLASS_DIR_EXTENSION, CLASS_INDEX_FILE, ClassDefinition, ClassEntry, ClassIndex,
-    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, class_name_of_dir,
+    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, class_name_of_dir, copy_class_dir,
     find_class_dirs, project_root_of_class_dir, strip_class_ext,
 };
 pub use template::{ClassTemplate, template};
