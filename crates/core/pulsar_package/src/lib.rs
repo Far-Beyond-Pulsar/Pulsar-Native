@@ -16,8 +16,10 @@
 //!    `prefab.json`, the module in the binary encoding), levels (class
 //!    GUIDs resolved, editor-only data dropped, asset paths
 //!    content-relative), `Pulsar/scripting.json`, a cooked
-//!    `Pulsar/project.json` (profile, startup level) and every referenced
-//!    asset, with `Pulsar/asset_registry.json`.
+//!    `Pulsar/project.json` (profile, startup level), the project's trait
+//!    index (`.pulsar/trait_index.json`), the input assets the levels and
+//!    classes name, and every referenced asset, with
+//!    `Pulsar/asset_registry.json`.
 //!    No shipped file may name an absolute path or `CARGO_MANIFEST_DIR`.
 //! 3. **Write** the pak set in `<out>/Content/` (`pulsar_content::pak`:
 //!    compressed, encrypted with the project's content key, in containers
