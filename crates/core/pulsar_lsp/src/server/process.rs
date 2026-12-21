@@ -1,6 +1,6 @@
 //! The server's service thread: locate, spawn, handshake and read.
 
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -101,8 +101,13 @@ pub(super) fn run_server(
         // A console window must never flash for a server.
         process.creation_flags(0x0800_0000);
     }
-    let mut child = match process.spawn() {
-        Ok(child) => child,
+    let (stdin, stdout, stderr) = match spawn_for_generation(task, &child_slot, || process.spawn())
+    {
+        Ok(Some(pipes)) => pipes,
+        Ok(None) => {
+            let _ = tx.send(Msg::Exited("was stopped".to_string()));
+            return;
+        }
         Err(error) => {
             let _ = tx.send(Msg::Failed(format!(
                 "could not start {} ({}): {error}",
@@ -112,19 +117,6 @@ pub(super) fn run_server(
             return;
         }
     };
-    let (Some(stdin), Some(stdout), Some(stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        let _ = child.kill();
-        let _ = tx.send(Msg::Failed(
-            "the server's pipes are not available".to_string(),
-        ));
-        return;
-    };
-    if let Ok(mut slot) = child_slot.lock() {
-        *slot = Some(child);
-    }
-
     // The server's stderr is its log: it lands in this task's log.
     let span = task.span();
     let stderr_label = label.clone();
@@ -175,6 +167,38 @@ pub(super) fn run_server(
     };
     tracing::info!("[{label}] {how}");
     let _ = tx.send(Msg::Exited(how));
+}
+
+/// Locating a server and starting it can both outlive a stop request. Never
+/// hold the slot across spawn. Under the same lock as `kill_process` we
+/// either hand off the child or take responsibility for reaping it here.
+fn spawn_for_generation(
+    task: &editor_task_queue::TaskContext,
+    slot: &Mutex<Option<Child>>,
+    spawn: impl FnOnce() -> std::io::Result<Child>,
+) -> std::io::Result<Option<(ChildStdin, ChildStdout, ChildStderr)>> {
+    if task.is_cancelled() {
+        return Ok(None);
+    }
+    let mut child = spawn()?;
+    if let (Some(stdin), Some(stdout), Some(stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    {
+        let mut slot = slot.lock().unwrap_or_else(|poison| poison.into_inner());
+        if !task.is_cancelled() {
+            *slot = Some(child);
+            return Ok(Some((stdin, stdout, stderr)));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    if task.is_cancelled() {
+        Ok(None)
+    } else {
+        Err(std::io::Error::other(
+            "the server's pipes are not available",
+        ))
+    }
 }
 
 /// The conversation with a connected server: the handshake, then reading
@@ -257,4 +281,70 @@ fn initialize_params(spec: &LanguageServerSpec, context: &ServerContext) -> Valu
         "initializationOptions": spec.effective_initialization_options(context),
         "trace": context.settings.trace.as_str(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::AppContext as _;
+
+    #[gpui::test]
+    fn an_old_reader_cannot_take_the_replacement_child(cx: &mut gpui::TestAppContext) {
+        let (language, spec) = pulsar_language::LanguageRegistry::current()
+            .server_for_path(Path::new("/p/doc.tl"))
+            .expect("registered service test language");
+        let diagnostics = cx.new(|_| DiagnosticsStore::new());
+        let root = std::env::temp_dir();
+        let server = cx.new(|_| {
+            LanguageServer::new(
+                language,
+                spec,
+                root.clone(),
+                root,
+                ServerSettings::default(),
+                diagnostics,
+            )
+        });
+        server.update(cx, |server, cx| {
+            server.attach(std::io::empty(), std::io::sink(), cx);
+            let old_slot = server.child.clone();
+            server.stop(StopReason::Requested, cx);
+            server.attach(std::io::empty(), std::io::sink(), cx);
+            assert!(!Arc::ptr_eq(&old_slot, &server.child));
+            server.stop(StopReason::Requested, cx);
+        });
+    }
+
+    #[test]
+    fn a_stop_during_spawn_or_locate_never_publishes_a_child() {
+        let service = editor_task_queue::global().persistent_task(
+            editor_task_queue::TaskDescription::persistent("test launch", "test"),
+            None,
+        );
+        let task = service.context();
+        let slot = Mutex::new(None);
+        // Cancel after the OS returned a process but before it enters the
+        // slot. Use the test binary in list mode so no server is required.
+        let pipes = spawn_for_generation(task, &slot, || {
+            let mut command = Command::new(std::env::current_exe()?);
+            command
+                .arg("--list")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt as _;
+                command.creation_flags(0x0800_0000);
+            }
+            let child = command.spawn()?;
+            task.mark_cancelled();
+            Ok(child)
+        })
+        .unwrap();
+        assert!(pipes.is_none());
+        assert!(slot.lock().unwrap().is_none());
+        let result = spawn_for_generation(task, &slot, || panic!("spawned after stop")).unwrap();
+        assert!(result.is_none());
+    }
 }

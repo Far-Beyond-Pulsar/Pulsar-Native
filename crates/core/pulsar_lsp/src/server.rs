@@ -309,6 +309,9 @@ impl LanguageServer {
             return;
         }
         self.kill_process();
+        // An old reader can still be handling EOF after a restart. Its
+        // cleanup must never take the replacement process from this slot.
+        self.child = Arc::new(Mutex::new(None));
         self.generation += 1;
         self.config_changed = false;
         let files = self.language.config_files;
