@@ -42,6 +42,13 @@ opens a project must load them: unloaded, it runs on schema defaults. When savin
 A setting is registered only when something reads it. Before adding one, add its reader; when
 the reader goes, the setting goes.
 
+For a local project, the file index watcher reloads each registered `plugin` group's TOML
+after an external save, including replacement by rename. The project override wins over the
+default. Removing a key or deleting the file restores defaults for the removed values. An
+unsaved edit in the editor takes precedence for that group. The previous values survive
+malformed TOML or a validation error such as invalid JSON in a language server's
+`initialization_options`. Only changes to effective values notify the group's listeners.
+
 A setting a plugin's runtime reads (physics, audio, input, screen UI, motion capture) is a
 `project` one: `ProjectSettingsRegistration`, with the plugin's own module holding the schema,
 the typed config and its `from_config`. Each such module tests that the schema's defaults are

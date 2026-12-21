@@ -341,7 +341,7 @@ fn normalize_relative_path(path: &str) -> String {
     path.replace('\\', "/").trim_start_matches("./").to_owned()
 }
 
-fn normalize_absolute_path(path: PathBuf) -> PathBuf {
+pub(crate) fn normalize_absolute_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {
         let path = path.to_string_lossy();

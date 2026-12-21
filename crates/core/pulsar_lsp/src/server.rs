@@ -15,6 +15,7 @@
 //! shared [`DiagnosticsStore`].
 
 mod client;
+mod config;
 mod handler;
 mod install;
 mod process;
@@ -67,6 +68,7 @@ enum Transport {
 
 /// What the server's thread tells the entity.
 enum Msg {
+    ConfigChanged,
     /// Something the footer can show while starting ("Installing ...").
     Detail(String),
     Spawned(Arc<Connection>),
@@ -114,6 +116,7 @@ pub struct LanguageServer {
     triggers: Vec<char>,
     /// Identifies the current process: messages of an older one are dropped.
     generation: u64,
+    config_changed: bool,
     started_at: Option<Instant>,
     /// What starting is doing now ("Installing the server...").
     detail: String,
@@ -153,6 +156,7 @@ impl LanguageServer {
             capabilities: Value::Null,
             triggers: Vec::new(),
             generation: 0,
+            config_changed: false,
             started_at: None,
             detail: String::new(),
             last_activity: Instant::now(),
@@ -186,6 +190,10 @@ impl LanguageServer {
 
     pub fn settings(&self) -> &ServerSettings {
         &self.settings
+    }
+
+    pub(super) fn config_changed(&self) -> bool {
+        self.config_changed
     }
 
     pub fn status(&self) -> &ServerStatus {
@@ -302,6 +310,8 @@ impl LanguageServer {
         }
         self.kill_process();
         self.generation += 1;
+        self.config_changed = false;
+        let files = self.language.config_files;
         let generation = self.generation;
         self.started_at = Some(Instant::now());
         self.detail.clear();
@@ -325,7 +335,7 @@ impl LanguageServer {
         .heartbeat(Duration::from_secs(30));
         let thread_tx = tx.clone();
         let spawned = editor_task_queue::spawn_service(description, move |task| {
-            run_server(spec, context, child_slot, thread_tx, task, transport);
+            run_server(spec, files, context, child_slot, thread_tx, task, transport);
         });
         match spawned {
             Ok(handle) => self.service = Some(handle),
@@ -389,6 +399,7 @@ impl LanguageServer {
         }
         let now = Instant::now();
         match message {
+            Msg::ConfigChanged => self.config_changed = true,
             Msg::Detail(text) => {
                 self.detail = text.clone();
                 let events = self.session.starting_detail(&text);
@@ -510,6 +521,7 @@ impl LanguageServer {
     /// Stop the process. Its documents and diagnostics go with it.
     pub fn stop(&mut self, reason: StopReason, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.config_changed = false;
         self.kill_process();
         self._pump = None;
         let events = self.session.stopped(reason);
@@ -526,7 +538,8 @@ impl LanguageServer {
     /// Adopt new settings. Returns whether the process needs a restart for
     /// them to take effect (the caller decides when).
     pub fn apply_settings(&mut self, settings: ServerSettings) -> bool {
-        let restart = self.settings.needs_restart(&settings);
+        let restart =
+            std::mem::take(&mut self.config_changed) || self.settings.needs_restart(&settings);
         if let Some(connection) = &self.connection {
             connection.set_trace(settings.trace);
             if settings.trace != self.settings.trace {

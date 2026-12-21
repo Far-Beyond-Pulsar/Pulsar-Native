@@ -13,6 +13,8 @@
 //! Headless tools (`pulsar package`, CI) read the layer without the editor
 //! through [`read_project_layer`].
 
+mod reload;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +24,7 @@ use parking_lot::Mutex;
 use pulsar_settings::plugin::NS;
 
 use crate::settings::{global_config, ConfigValue, GlobalSettings};
+use reload::typed_layer;
 
 type Layer = BTreeMap<String, BTreeMap<String, ConfigValue>>;
 
@@ -32,13 +35,11 @@ struct State {
     project_root: Option<PathBuf>,
     /// Owners whose layer changed since the last save.
     dirty: Vec<String>,
+    watches: Vec<engine_fs::watchers::FileWatch>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State {
-    project: BTreeMap::new(),
-    project_root: None,
-    dirty: Vec::new(),
-});
+static STATE: std::sync::LazyLock<Mutex<State>> =
+    std::sync::LazyLock::new(|| Mutex::new(State::default()));
 
 fn layer_file(root: &Path, owner: &str) -> PathBuf {
     let mut path = root.join(NS);
@@ -58,13 +59,17 @@ fn read_table(root: &Path, owner: &str) -> anyhow::Result<toml::Table> {
     let provider = LocalFsProvider::with_root(root.to_path_buf())
         .with_context(|| format!("cannot access {}", root.display()))?;
     let path = layer_file(root, owner);
-    match provider.exists(&path) {
-        Ok(true) => {}
-        _ => return Ok(toml::Table::new()),
-    }
-    let bytes = provider
-        .read_file(&path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
+    let bytes = match provider.read_file(&path) {
+        Ok(bytes) => bytes,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(toml::Table::new());
+        }
+        Err(error) => return Err(error.context(format!("failed to read {}", path.display()))),
+    };
     let text =
         String::from_utf8(bytes).with_context(|| format!("{} is not UTF-8", path.display()))?;
     toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))
@@ -90,32 +95,6 @@ pub fn read_project_layer(project_root: &Path, owner: &str) -> anyhow::Result<to
         }
     }
     Ok(table)
-}
-
-fn typed_layer(root: &Path, owner: &str) -> BTreeMap<String, ConfigValue> {
-    let table = match read_table(root, owner) {
-        Ok(table) => table,
-        Err(error) => {
-            tracing::error!("plugin settings `{owner}`: {error:#}");
-            return BTreeMap::new();
-        }
-    };
-    let Some(settings) = global_config().list_settings(NS, owner) else {
-        return BTreeMap::new();
-    };
-    let mut layer = BTreeMap::new();
-    for (key, raw) in table {
-        let Some(info) = settings.iter().find(|info| info.key == key) else {
-            continue;
-        };
-        if info.read_only {
-            continue;
-        }
-        if let Some(value) = crate::settings::toml_to_config_value(&raw, &info.default_value) {
-            layer.insert(key, value);
-        }
-    }
-    layer
 }
 
 /// Move the saved values of groups a plugin took over from another owner path
@@ -209,9 +188,9 @@ struct Change {
 /// value: the project's override, else the default. Planned under the lock;
 /// [`commit`] applies it after the lock is released, because applying fires
 /// change listeners, which may call back in here.
-fn plan_effective(state: &State) -> Vec<Change> {
+fn plan_effective(state: &State, owners: impl IntoIterator<Item = String>) -> Vec<Change> {
     let mut changes = Vec::new();
-    for owner in owners() {
+    for owner in owners {
         let Some(handle) = global_config().owner_handle(NS, &owner) else {
             continue;
         };
@@ -271,8 +250,10 @@ pub fn activate(project: Option<&Path>) {
     let mut state = STATE.lock();
     state.project.clear();
     state.dirty.clear();
+    state.watches.clear();
     if let Some(root) = &project_dir {
         for owner in &owners {
+            state.watches.push(reload::watch(root, owner));
             let layer = typed_layer(root, owner);
             if !layer.is_empty() {
                 state.project.insert(owner.clone(), layer);
@@ -280,7 +261,7 @@ pub fn activate(project: Option<&Path>) {
         }
     }
     state.project_root = project_dir;
-    let changes = plan_effective(&state);
+    let changes = plan_effective(&state, owners);
     drop(state);
     commit(changes);
 }
@@ -332,7 +313,7 @@ pub fn set(owner: &str, key: &str, value: ConfigValue) -> anyhow::Result<()> {
     if !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
-    let changes = plan_effective(state);
+    let changes = plan_effective(state, [owner.to_owned()]);
     drop(guard);
     commit(changes);
     Ok(())
@@ -354,7 +335,7 @@ pub fn reset(owner: &str, key: &str) {
     if removed && !state.dirty.iter().any(|d| d == owner) {
         state.dirty.push(owner.to_string());
     }
-    let changes = plan_effective(state);
+    let changes = plan_effective(state, [owner.to_owned()]);
     drop(guard);
     commit(changes);
 }
@@ -407,6 +388,7 @@ pub fn save() -> anyhow::Result<()> {
     for owner in dirty {
         if let Err(error) = write_layer(&root, &owner, state.project.get(&owner)) {
             errors.push(format!("{owner}: {error:#}"));
+            state.dirty.push(owner);
         }
     }
     if errors.is_empty() {
@@ -522,6 +504,7 @@ mod tests {
         assert_eq!(headless["name"].as_str(), Some("team"));
         let layer = typed_layer(&project_dir.join(".pulsar"), owner);
         assert_eq!(layer["name"], ConfigValue::String("team".into()));
+        reload::test_external_edits(&project_dir, owner, &heard);
 
         let _ = std::fs::remove_dir_all(project_dir);
     }
