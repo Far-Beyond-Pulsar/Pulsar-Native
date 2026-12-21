@@ -8,11 +8,15 @@
 //! changes which markers count), within a tick of a change to the project's
 //! files (`engine_fs::events`: a class folder created, a module written), and
 //! every half minute for anything the events miss, under their own source.
+//! The same scan discovers installable language servers for the footer.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{Context, Entity};
+use editor_task_queue::{TaskDescription, TaskDuration};
+use gpui::{Context, Entity, WeakEntity};
+use pulsar_lsp::LanguageServers;
+use ui_common::in_task::InTask as _;
 use ui_problems::{Diagnostic, DiagnosticSeverity, ProblemsDrawer};
 
 /// The drawer's source name for these diagnostics.
@@ -26,6 +30,7 @@ const RESCAN_TICKS: u32 = 15;
 /// lifetime. A window with no project has none.
 pub(crate) fn watch<T: 'static>(
     drawer: Entity<ProblemsDrawer>,
+    servers: &Entity<LanguageServers>,
     project: Option<PathBuf>,
     cx: &mut Context<T>,
 ) {
@@ -33,6 +38,7 @@ pub(crate) fn watch<T: 'static>(
         return;
     };
     let drawer = drawer.downgrade();
+    let servers = servers.downgrade();
     let mut files = engine_fs::events::subscribe();
     cx.spawn(async move |_, cx| {
         let mut generation = None;
@@ -43,26 +49,54 @@ pub(crate) fn watch<T: 'static>(
             if generation != Some(now) || changed || ticks >= RESCAN_TICKS {
                 generation = Some(now);
                 ticks = 0;
-                let root = project.clone();
-                let problems = cx
-                    .background_executor()
-                    .spawn(async move { pulsar_class::class_problems(&root) })
-                    .await;
-                let diagnostics: Vec<Diagnostic> = problems.iter().map(diagnostic).collect();
-                if drawer
-                    .update(cx, |drawer, cx| {
-                        drawer.set_source_diagnostics(SOURCE, diagnostics, cx)
-                    })
-                    .is_err()
-                {
+                let Ok(task) = servers.update(cx, |servers, cx| {
+                    scan(project.clone(), drawer.clone(), servers, cx)
+                }) else {
                     break;
-                }
+                };
+                task.await;
             }
             cx.background_executor().timer(TICK).await;
             ticks += 1;
         }
     })
     .detach();
+}
+
+fn scan(
+    project: PathBuf,
+    drawer: WeakEntity<ProblemsDrawer>,
+    servers: &LanguageServers,
+    cx: &mut Context<LanguageServers>,
+) -> gpui::Task<()> {
+    let mut discovery = servers.class_server_scan(cx);
+    cx.in_task(
+        TaskDescription::new(
+            "Check project classes",
+            "language-check",
+            TaskDuration::Short,
+        ),
+        move |task| {
+            task.set_phase("Finding classes");
+            let dirs = pulsar_class::find_class_dirs(&project);
+            task.set_phase("Checking class languages and servers");
+            let problems = pulsar_class::language::visit_class_languages(&dirs, |language, dir| {
+                if let Some(scan) = &mut discovery {
+                    scan.observe(language, dir);
+                }
+            });
+            (problems, discovery)
+        },
+        move |servers, (problems, discovery), cx| {
+            let diagnostics = problems.iter().map(diagnostic).collect();
+            let _ = drawer.update(cx, |drawer, cx| {
+                drawer.set_source_diagnostics(SOURCE, diagnostics, cx)
+            });
+            if let Some(scan) = discovery {
+                servers.apply_class_scan(scan, cx);
+            }
+        },
+    )
 }
 
 /// Whether any project file changed since the last tick (build and VCS folders

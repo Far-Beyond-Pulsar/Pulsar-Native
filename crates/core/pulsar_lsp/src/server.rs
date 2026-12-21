@@ -278,6 +278,28 @@ impl LanguageServer {
 
     // ---- lifecycle --------------------------------------------------------
 
+    /// A discovery probe can report a missing executable before the first
+    /// open. That first file still gets a real launch attempt, including the
+    /// plugin's full diagnostics. A stopped or failed process is not retried.
+    pub(crate) fn awaiting_first_start(&self) -> bool {
+        self.generation == 0
+    }
+
+    /// Drop a pending offer when its probe no longer applies. The next scan
+    /// will check the new path if the server is still enabled.
+    pub(crate) fn stale_discovery(&self, settings: &ServerSettings) -> bool {
+        self.awaiting_first_start() && (!settings.enabled || settings.path != self.settings.path)
+    }
+
+    /// Set the initial status for the footer's Added event. A probe is not
+    /// a failed start, so it should not emit an error toast.
+    pub(crate) fn mark_unavailable(&mut self) {
+        self.session.missing(format!(
+            "{} or its runtime was not found.",
+            self.spec.display_name
+        ));
+    }
+
     /// Start the process (a no-op while one is running).
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.start_with(Transport::Process, cx);
