@@ -19,7 +19,10 @@ pub struct InterpConfig {
 
 impl Default for InterpConfig {
     fn default() -> Self {
-        InterpConfig { delay_us: 35_000, hold_us: 120_000 }
+        InterpConfig {
+            delay_us: 35_000,
+            hold_us: 120_000,
+        }
     }
 }
 
@@ -39,7 +42,12 @@ pub struct Interp<K: StateKey> {
 
 impl<K: StateKey> Interp<K> {
     pub fn new(schema: Arc<Schema>, cfg: InterpConfig) -> Self {
-        Interp { schema, cfg, tracks: HashMap::new(), scratch: Vec::new() }
+        Interp {
+            schema,
+            cfg,
+            tracks: HashMap::new(),
+            scratch: Vec::new(),
+        }
     }
 
     pub fn active(&self) -> usize {
@@ -52,7 +60,10 @@ impl<K: StateKey> Interp<K> {
 
     /// Add a sample taken at `t_us` (the receiver's local timeline).
     pub fn push(&mut self, key: &K, t_us: u64, lanes: &[f64]) {
-        let tr = self.tracks.entry(key.clone()).or_insert_with(|| Track { samples: VecDeque::new(), shown: None });
+        let tr = self.tracks.entry(key.clone()).or_insert_with(|| Track {
+            samples: VecDeque::new(),
+            shown: None,
+        });
         if let Some((t, _)) = tr.samples.back() {
             if *t > t_us {
                 return; // out of order

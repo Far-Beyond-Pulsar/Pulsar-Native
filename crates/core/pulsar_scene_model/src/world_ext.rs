@@ -135,7 +135,11 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
         }
         None => Ok(loop {
             let namespace = world.extension::<IdNamespace>();
-            let prefix = namespace.0.read().map(|ns| ns.1.clone()).unwrap_or_default();
+            let prefix = namespace
+                .0
+                .read()
+                .map(|ns| ns.1.clone())
+                .unwrap_or_default();
             let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;

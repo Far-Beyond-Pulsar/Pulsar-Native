@@ -17,27 +17,70 @@ const MAX_COMPONENT: usize = 255;
 
 /// Folders never synced, besides [`UNINDEXED_DIRS`].
 const IGNORED_DIRS: &[&str] = &[
-    ".vs", ".idea", ".vscode", ".ssh", ".aws", ".gnupg", ".azure", ".kube", ".docker", "__pycache__",
+    ".vs",
+    ".idea",
+    ".vscode",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".azure",
+    ".kube",
+    ".docker",
+    "__pycache__",
 ];
 
 /// What of `.pulsar/` belongs to the project rather than to one machine.
 const SHARED_PULSAR: &[&str] = &[
-    "project", "plugin", "asset_ids.json", "import_db.json", "import_options.json",
-    "build_configurations.toml", "texture_groups.json",
+    "project",
+    "plugin",
+    "asset_ids.json",
+    "import_db.json",
+    "import_options.json",
+    "build_configurations.toml",
+    "texture_groups.json",
 ];
 
 /// Names that hold credentials (compared lower case).
 fn is_secret(name: &str) -> bool {
     const EXACT: &[&str] = &[
-        "credentials", "credentials.json", ".netrc", "_netrc", ".npmrc", ".pypirc", ".git-credentials",
-        "settings.local.json", "content.key", "secrets", ".htpasswd",
+        "credentials",
+        "credentials.json",
+        ".netrc",
+        "_netrc",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+        "settings.local.json",
+        "content.key",
+        "secrets",
+        ".htpasswd",
     ];
-    const SUFFIX: &[&str] = &[".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".ppk", ".mobileprovision", ".env"];
-    const PREFIX: &[&str] = &["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "secrets.", "service-account", "client_secret"];
+    const SUFFIX: &[&str] = &[
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".jks",
+        ".keystore",
+        ".ppk",
+        ".mobileprovision",
+        ".env",
+    ];
+    const PREFIX: &[&str] = &[
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "secrets.",
+        "service-account",
+        "client_secret",
+    ];
     if name.starts_with(".env.") {
         return !matches!(name, ".env.example" | ".env.sample" | ".env.template");
     }
-    EXACT.contains(&name) || SUFFIX.iter().any(|s| name.ends_with(s)) || PREFIX.iter().any(|p| name.starts_with(p))
+    EXACT.contains(&name)
+        || SUFFIX.iter().any(|s| name.ends_with(s))
+        || PREFIX.iter().any(|p| name.starts_with(p))
 }
 
 fn is_junk(name: &str) -> bool {
@@ -61,16 +104,29 @@ pub fn check_path(path: &str) -> Result<(), &'static str> {
         if component == "." || component == ".." {
             return Err("not a plain path");
         }
-        if component.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        if component
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        {
             return Err("a character no path may hold");
         }
         if component.ends_with('.') || component.ends_with(' ') {
             return Err("ends in a dot or space");
         }
-        let stem = component.split('.').next().unwrap_or(component).trim_end().to_ascii_uppercase();
-        let numbered =
-            |p: &str| stem.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
-        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+        let stem = component
+            .split('.')
+            .next()
+            .unwrap_or(component)
+            .trim_end()
+            .to_ascii_uppercase();
+        let numbered = |p: &str| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        };
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || numbered("COM")
+            || numbered("LPT")
+        {
             return Err("a device name");
         }
         // `GIT~1` names `.git` on NTFS: refuse the short-name form.
@@ -107,7 +163,9 @@ impl Rules {
         }
         let matcher = Arc::new(builder.build().unwrap_or_else(|_| Gitignore::empty()));
         self.layers.retain(|(at, _)| at != folder);
-        let at = self.layers.partition_point(|(f, _)| f.len() <= folder.len());
+        let at = self
+            .layers
+            .partition_point(|(f, _)| f.len() <= folder.len());
         self.layers.insert(at, (folder.to_owned(), matcher));
     }
 
@@ -119,14 +177,18 @@ impl Rules {
     /// Git's rule: a folder ignored takes all below it, and among the files
     /// that speak of a path the deepest wins.
     fn gitignored(&self, path: &str, is_dir: bool) -> bool {
-        let ends = path.match_indices('/').map(|(i, _)| (i, true)).chain([(path.len(), is_dir)]);
+        let ends = path
+            .match_indices('/')
+            .map(|(i, _)| (i, true))
+            .chain([(path.len(), is_dir)]);
         for (end, folder) in ends {
             let part = &path[..end];
             for (at, matcher) in self.layers.iter().rev() {
                 let below = if at.is_empty() {
                     Some(part)
                 } else {
-                    part.strip_prefix(at.as_str()).and_then(|r| r.strip_prefix('/'))
+                    part.strip_prefix(at.as_str())
+                        .and_then(|r| r.strip_prefix('/'))
                 };
                 let Some(below) = below else { continue };
                 let verdict = matcher.matched(Path::new(below), folder);
@@ -149,7 +211,10 @@ impl Rules {
         while let Some(part) = parts.next() {
             let name = part.to_ascii_lowercase();
             let folder = parts.peek().is_some() || is_dir;
-            if folder && (UNINDEXED_DIRS.contains(&name.as_str()) || IGNORED_DIRS.contains(&name.as_str())) {
+            if folder
+                && (UNINDEXED_DIRS.contains(&name.as_str())
+                    || IGNORED_DIRS.contains(&name.as_str()))
+            {
                 return true;
             }
             if is_secret(&name) || (!folder && is_junk(&name)) {
@@ -182,12 +247,29 @@ mod tests {
     #[test]
     fn hostile_paths_are_refused() {
         for path in [
-            "", "/etc/passwd", "C:/x", "a/../b", "..", "a//b", "a\\b", "f.txt:ads", "nul", "a/COM1.txt",
-            "GIT~1/hooks/pre-commit", "a./b", "a /b", "x\0y",
+            "",
+            "/etc/passwd",
+            "C:/x",
+            "a/../b",
+            "..",
+            "a//b",
+            "a\\b",
+            "f.txt:ads",
+            "nul",
+            "a/COM1.txt",
+            "GIT~1/hooks/pre-commit",
+            "a./b",
+            "a /b",
+            "x\0y",
         ] {
             assert!(check_path(path).is_err(), "{path:?}");
         }
-        for path in ["src/lib.rs", "assets/a b.mesh", "file~old.txt", "company/nullable.rs"] {
+        for path in [
+            "src/lib.rs",
+            "assets/a b.mesh",
+            "file~old.txt",
+            "company/nullable.rs",
+        ] {
             assert!(check_path(path).is_ok(), "{path:?}");
         }
     }
@@ -196,10 +278,23 @@ mod tests {
     fn nested_gitignore_files_add_and_take_back() {
         let mut rules = Rules::new("*.log\nout/\n");
         rules.set("a/b", "!keep.log\n/local.txt\ncache/\n");
-        for path in ["x.log", "a/b/x.log", "a/b/local.txt", "a/b/c/cache/f", "out/f", "a/b/out/keep.log"] {
+        for path in [
+            "x.log",
+            "a/b/x.log",
+            "a/b/local.txt",
+            "a/b/c/cache/f",
+            "out/f",
+            "a/b/out/keep.log",
+        ] {
             assert!(!rules.allows(path), "{path}");
         }
-        for path in ["a/b/keep.log", "local.txt", "a/b/c/local.txt", "a/cache/f", "a/bc/f"] {
+        for path in [
+            "a/b/keep.log",
+            "local.txt",
+            "a/b/c/local.txt",
+            "a/cache/f",
+            "a/bc/f",
+        ] {
             assert!(rules.allows(path), "{path}");
         }
         rules.keep_root_only();
@@ -210,13 +305,33 @@ mod tests {
     fn secrets_and_build_output_never_travel() {
         let rules = Rules::new("private/\n*.secretdata\n");
         for path in [
-            ".env", "a/.env.local", "prod.env", "keys/server.pem", "id_rsa", ".git/config", ".GIT/config",
-            "target/debug/x", ".pulsar/cache/x", ".pulsar/content.key", ".pulsar/multiplayer_settings.toml",
-            ".pulsar/trash/x", "private/notes", "a.secretdata", ".ssh/known_hosts", "plugins/Pulsar/a", "x.tmp",
+            ".env",
+            "a/.env.local",
+            "prod.env",
+            "keys/server.pem",
+            "id_rsa",
+            ".git/config",
+            ".GIT/config",
+            "target/debug/x",
+            ".pulsar/cache/x",
+            ".pulsar/content.key",
+            ".pulsar/multiplayer_settings.toml",
+            ".pulsar/trash/x",
+            "private/notes",
+            "a.secretdata",
+            ".ssh/known_hosts",
+            "plugins/Pulsar/a",
+            "x.tmp",
         ] {
             assert!(!rules.allows(path), "{path:?}");
         }
-        for path in ["src/main.rs", ".env.example", ".pulsar/asset_ids.json", ".pulsar/project/a.toml", ".gitignore"] {
+        for path in [
+            "src/main.rs",
+            ".env.example",
+            ".pulsar/asset_ids.json",
+            ".pulsar/project/a.toml",
+            ".gitignore",
+        ] {
             assert!(rules.allows(path), "{path:?}");
         }
     }

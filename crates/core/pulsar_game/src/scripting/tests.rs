@@ -1957,9 +1957,7 @@ mod roles {
         // level flow reads the process's content; this test installs its own
         // (and puts the previous one back) instead of racing the other tests.
         let content_before = pulsar_content::current();
-        pulsar_content::set_current(Some(pulsar_content::ContentRoot::project(
-            project.path(),
-        )));
+        pulsar_content::set_current(Some(pulsar_content::ContentRoot::project(project.path())));
         // Non-blocking (the default): the level is read on a worker.
         game.request_level("test.level");
         let started = std::time::Instant::now();

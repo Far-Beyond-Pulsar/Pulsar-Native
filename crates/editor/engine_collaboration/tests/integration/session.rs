@@ -1,15 +1,24 @@
 //! Several users editing one scene through the authority.
 
+use crate::common::*;
 use collab::testkit::{Rng, Sim};
 use collab::*;
-use crate::common::*;
 use engine_collaboration::{mint_id, path, Edit, SceneBackend};
 use serde_json::{json, Value};
 
 fn world(sim: &mut Sim) {
     // Each user creates something of their own.
     let a = mint_id(pid(sim, 0), 1);
-    edit(sim, 0, vec![create(&a, None, vec![comp("c0", "Mesh", json!({"path": "a"}))])]).unwrap();
+    edit(
+        sim,
+        0,
+        vec![create(
+            &a,
+            None,
+            vec![comp("c0", "Mesh", json!({"path": "a"}))],
+        )],
+    )
+    .unwrap();
     settle(sim);
 }
 
@@ -34,12 +43,21 @@ fn edits_to_different_fields_of_one_object_both_land() {
     let id = mint_id(pid(&sim, 0), 1);
     // The same instant: one renames, the other moves it.
     edit(&mut sim, 0, vec![set(&id, "name", json!("renamed"))]).unwrap();
-    edit(&mut sim, 1, vec![set(&id, "transform/position", json!([4.0, 5.0, 6.0]))]).unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![set(&id, "transform/position", json!([4.0, 5.0, 6.0]))],
+    )
+    .unwrap();
     settle(&mut sim);
     for i in 0..2 {
         let n = read(&sim, i, &id).unwrap();
         assert_eq!(n["name"], json!("renamed"), "client {i}");
-        assert_eq!(n["transform"]["position"], json!([4.0, 5.0, 6.0]), "client {i}");
+        assert_eq!(
+            n["transform"]["position"],
+            json!([4.0, 5.0, 6.0]),
+            "client {i}"
+        );
     }
     assert_converged(&sim);
 }
@@ -48,7 +66,19 @@ fn edits_to_different_fields_of_one_object_both_land() {
 fn edits_to_different_components_of_one_object_both_land() {
     let mut sim = session(2, 3, calm());
     let a = mint_id(pid(&sim, 0), 1);
-    edit(&mut sim, 0, vec![create(&a, None, vec![comp("c1", "A", json!({"v": 0})), comp("c2", "B", json!({"v": 0}))])]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![create(
+            &a,
+            None,
+            vec![
+                comp("c1", "A", json!({"v": 0})),
+                comp("c2", "B", json!({"v": 0})),
+            ],
+        )],
+    )
+    .unwrap();
     settle(&mut sim);
     edit(&mut sim, 0, vec![set(&a, "components/c1/data/v", json!(1))]).unwrap();
     edit(&mut sim, 1, vec![set(&a, "components/c2/data/v", json!(2))]).unwrap();
@@ -65,7 +95,12 @@ fn the_same_field_edited_at_once_ends_on_one_value() {
     world(&mut sim);
     let id = mint_id(pid(&sim, 0), 1);
     for i in 0..3 {
-        edit(&mut sim, i, vec![set(&id, "name", json!(format!("from {i}")))]).unwrap();
+        edit(
+            &mut sim,
+            i,
+            vec![set(&id, "name", json!(format!("from {i}")))],
+        )
+        .unwrap();
     }
     settle(&mut sim);
     let name = read(&sim, 0, &id).unwrap()["name"].clone();
@@ -93,16 +128,40 @@ fn an_edit_to_an_object_someone_just_deleted_is_rolled_back_and_everyone_agrees(
 fn two_reparents_that_would_make_a_cycle_leave_a_tree() {
     let mut sim = session(2, 6, calm());
     let (x, y) = (mint_id(pid(&sim, 0), 1), mint_id(pid(&sim, 0), 2));
-    edit(&mut sim, 0, vec![create(&x, None, vec![]), create(&y, None, vec![])]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![create(&x, None, vec![]), create(&y, None, vec![])],
+    )
+    .unwrap();
     settle(&mut sim);
-    edit(&mut sim, 0, vec![Edit::Reparent { id: x.clone(), parent: Some(y.clone()) }]).unwrap();
-    edit(&mut sim, 1, vec![Edit::Reparent { id: y.clone(), parent: Some(x.clone()) }]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![Edit::Reparent {
+            id: x.clone(),
+            parent: Some(y.clone()),
+        }],
+    )
+    .unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![Edit::Reparent {
+            id: y.clone(),
+            parent: Some(x.clone()),
+        }],
+    )
+    .unwrap();
     settle(&mut sim);
     assert_converged(&sim);
     let (nx, ny) = (host_read(&sim, &x).unwrap(), host_read(&sim, &y).unwrap());
     let cyc = nx["parent"] == json!(y) && ny["parent"] == json!(x);
     assert!(!cyc, "a cycle");
-    assert!(nx["parent"] == json!(y) || ny["parent"] == json!(x), "one reparent wins");
+    assert!(
+        nx["parent"] == json!(y) || ny["parent"] == json!(x),
+        "one reparent wins"
+    );
 }
 
 #[test]
@@ -110,12 +169,21 @@ fn components_added_at_once_are_both_kept() {
     let mut sim = session(2, 7, calm());
     world(&mut sim);
     let id = mint_id(pid(&sim, 0), 1);
-    let add = |iid: &str| Edit::AddComponent { id: id.clone(), after: None, component: comp(iid, "Light", json!({})).to_string() };
+    let add = |iid: &str| Edit::AddComponent {
+        id: id.clone(),
+        after: None,
+        component: comp(iid, "Light", json!({})).to_string(),
+    };
     edit(&mut sim, 0, vec![add("k0")]).unwrap();
     edit(&mut sim, 1, vec![add("k1")]).unwrap();
     settle(&mut sim);
     let n = host_read(&sim, &id).unwrap();
-    let ids: Vec<&str> = n["components"].as_array().unwrap().iter().map(|c| path::instance_id(c).unwrap()).collect();
+    let ids: Vec<&str> = n["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| path::instance_id(c).unwrap())
+        .collect();
     assert_eq!(ids.len(), 3, "{ids:?}");
     assert_converged(&sim);
 }
@@ -126,7 +194,16 @@ fn a_late_joiner_receives_the_whole_scene() {
     for i in 0..2 {
         for k in 0..5 {
             let id = mint_id(pid(&sim, i), k);
-            edit(&mut sim, i, vec![create(&id, None, vec![comp(&format!("c{i}{k}"), "M", json!({"k": k}))])]).unwrap();
+            edit(
+                &mut sim,
+                i,
+                vec![create(
+                    &id,
+                    None,
+                    vec![comp(&format!("c{i}{k}"), "M", json!({"k": k}))],
+                )],
+            )
+            .unwrap();
         }
     }
     settle(&mut sim);
@@ -148,7 +225,10 @@ fn a_viewer_cannot_change_the_scene_and_is_told_before_anything_is_sent() {
     sim.connect(i);
     settle(&mut sim);
     let r = edit(&mut sim, i, vec![create("u1-1", None, vec![])]);
-    assert!(matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::Unauthorized), "{r:?}");
+    assert!(
+        matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::Unauthorized),
+        "{r:?}"
+    );
     assert_eq!(sim.host.doc::<Doc>(&doc_id()).unwrap().backend().len(), 0);
 }
 
@@ -158,7 +238,10 @@ fn a_local_only_path_is_refused_before_it_leaves() {
     world(&mut sim);
     let id = mint_id(pid(&sim, 0), 1);
     let r = edit(&mut sim, 0, vec![set(&id, "props/__editor/pin", json!(1))]);
-    assert!(matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::NotReplicated), "{r:?}");
+    assert!(
+        matches!(r, Err(LocalError::Rejected(r)) if r.code == RejectCode::NotReplicated),
+        "{r:?}"
+    );
 }
 
 #[test]
@@ -171,9 +254,16 @@ fn a_hostile_op_from_a_client_is_refused_and_changes_nothing() {
         set(&id, "id", json!("other")),
         set(&id, "parent", json!("x")),
         set(&id, "components/c0/data/__instance_id", json!("x")),
-        Edit::Set { id: id.clone(), path: "name".into(), value: "{broken".into() },
+        Edit::Set {
+            id: id.clone(),
+            path: "name".into(),
+            value: "{broken".into(),
+        },
         Edit::Remove { id: "u9-9".into() },
-        Edit::Create { id: id.clone(), node: node(&id, None, vec![]).to_string() },
+        Edit::Create {
+            id: id.clone(),
+            node: node(&id, None, vec![]).to_string(),
+        },
     ] {
         let _ = edit(&mut sim, 1, vec![e]);
         settle(&mut sim);
@@ -188,16 +278,39 @@ fn undo_takes_back_only_my_own_edit_and_redo_restores_it() {
     world(&mut sim);
     let id = mint_id(pid(&sim, 0), 1);
     edit(&mut sim, 0, vec![set(&id, "name", json!("mine"))]).unwrap();
-    edit(&mut sim, 1, vec![set(&id, "transform/scale", json!([2.0, 2.0, 2.0]))]).unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![set(&id, "transform/scale", json!([2.0, 2.0, 2.0]))],
+    )
+    .unwrap();
     settle(&mut sim);
     let now = sim.now;
-    assert_eq!(sim.clients[0].client.doc_mut::<Doc>(&doc_id()).unwrap().undo(now), Ok(true));
+    assert_eq!(
+        sim.clients[0]
+            .client
+            .doc_mut::<Doc>(&doc_id())
+            .unwrap()
+            .undo(now),
+        Ok(true)
+    );
     settle(&mut sim);
     let n = host_read(&sim, &id).unwrap();
     assert_eq!(n["name"], json!(id), "the name is back");
-    assert_eq!(n["transform"]["scale"], json!([2.0, 2.0, 2.0]), "the other user's edit stays");
+    assert_eq!(
+        n["transform"]["scale"],
+        json!([2.0, 2.0, 2.0]),
+        "the other user's edit stays"
+    );
     let now = sim.now;
-    assert_eq!(sim.clients[0].client.doc_mut::<Doc>(&doc_id()).unwrap().redo(now), Ok(true));
+    assert_eq!(
+        sim.clients[0]
+            .client
+            .doc_mut::<Doc>(&doc_id())
+            .unwrap()
+            .redo(now),
+        Ok(true)
+    );
     settle(&mut sim);
     assert_eq!(host_read(&sim, &id).unwrap()["name"], json!("mine"));
     assert_converged(&sim);
@@ -210,13 +323,21 @@ fn a_drag_is_sent_as_far_fewer_ops_than_frames() {
     let id = mint_id(pid(&sim, 0), 1);
     let before = sim.host.metrics().accepted;
     for k in 0..60 {
-        edit(&mut sim, 0, vec![set(&id, "transform/position", json!([k as f64, 0.0, 0.0]))]).unwrap();
+        edit(
+            &mut sim,
+            0,
+            vec![set(&id, "transform/position", json!([k as f64, 0.0, 0.0]))],
+        )
+        .unwrap();
         sim.run(8); // 60 frames of ~8 ms
     }
     settle(&mut sim);
     let sent = sim.host.metrics().accepted - before;
     assert!(sent < 40, "sent {sent} ops for 60 frames");
-    assert_eq!(read(&sim, 1, &id).unwrap()["transform"]["position"], json!([59.0, 0.0, 0.0]));
+    assert_eq!(
+        read(&sim, 1, &id).unwrap()["transform"]["position"],
+        json!([59.0, 0.0, 0.0])
+    );
 }
 
 // ---- soak --------------------------------------------------------------------
@@ -232,34 +353,72 @@ fn random_edit(sim: &mut Sim, i: usize, rng: &mut Rng, counter: &mut u64) {
     let edits = if ids.is_empty() || rng.chance(0.15) {
         *counter += 1;
         let id = mint_id(me, *counter);
-        let parent = if !ids.is_empty() && rng.chance(0.5) { Some(pick(rng)) } else { None };
-        vec![create(&id, parent.as_deref(), vec![comp(&format!("{id}-c"), "M", json!({"v": 0}))])]
+        let parent = if !ids.is_empty() && rng.chance(0.5) {
+            Some(pick(rng))
+        } else {
+            None
+        };
+        vec![create(
+            &id,
+            parent.as_deref(),
+            vec![comp(&format!("{id}-c"), "M", json!({"v": 0}))],
+        )]
     } else {
         let id = pick(rng);
         match rng.below(14) {
             0 => vec![set(&id, "name", json!(format!("n{}", rng.below(9))))],
-            1 => vec![set(&id, "transform/position", json!([rng.below(9) as f64, 0.0, 0.0]))],
+            1 => vec![set(
+                &id,
+                "transform/position",
+                json!([rng.below(9) as f64, 0.0, 0.0]),
+            )],
             2 => vec![set(&id, "visible", json!(rng.chance(0.5)))],
-            3 => vec![Edit::Reparent { id, parent: if rng.chance(0.3) { None } else { Some(pick(rng)) } }],
+            3 => vec![Edit::Reparent {
+                id,
+                parent: if rng.chance(0.3) {
+                    None
+                } else {
+                    Some(pick(rng))
+                },
+            }],
             4 => vec![Edit::Remove { id }],
             5 => {
                 *counter += 1;
-                vec![Edit::AddComponent { id, after: None, component: comp(&format!("k{me}-{counter}"), "L", json!({})).to_string() }]
+                vec![Edit::AddComponent {
+                    id,
+                    after: None,
+                    component: comp(&format!("k{me}-{counter}"), "L", json!({})).to_string(),
+                }]
             }
-            6 => vec![Edit::RemoveComponent { id: id.clone(), instance: format!("{id}-c") }],
-            7 => vec![set(&id, &format!("components/{id}-c/data/v"), json!(rng.below(9)))],
+            6 => vec![Edit::RemoveComponent {
+                id: id.clone(),
+                instance: format!("{id}-c"),
+            }],
+            7 => vec![set(
+                &id,
+                &format!("components/{id}-c/data/v"),
+                json!(rng.below(9)),
+            )],
             8 => vec![set(&id, "props/k", json!(rng.below(5)))],
             9..=11 => {
                 // Sibling order: first, or after another of its siblings.
                 let sibs = replica(sim, i).doc().backend().siblings(&id);
-                let after = if rng.chance(0.3) { None } else { Some(sibs[rng.below(sibs.len() as u64) as usize].clone()) };
+                let after = if rng.chance(0.3) {
+                    None
+                } else {
+                    Some(sibs[rng.below(sibs.len() as u64) as usize].clone())
+                };
                 vec![Edit::MoveSibling { id, after }]
             }
             _ => {
                 // Undo or redo my own last step (concurrent with everyone else's edits).
                 let now = sim.now;
                 let r = sim.clients[i].client.doc_mut::<Doc>(&doc_id()).unwrap();
-                let _ = if rng.chance(0.7) { r.undo(now) } else { r.redo(now) };
+                let _ = if rng.chance(0.7) {
+                    r.undo(now)
+                } else {
+                    r.redo(now)
+                };
                 return;
             }
         }
@@ -271,13 +430,17 @@ fn check_tree(sim: &Sim) {
     let d = sim.host.doc::<Doc>(&doc_id()).unwrap().backend();
     let ids = d.ids();
     for id in &ids {
-        let mut cur = d.read(id).and_then(|n| n["parent"].as_str().map(str::to_string));
+        let mut cur = d
+            .read(id)
+            .and_then(|n| n["parent"].as_str().map(str::to_string));
         let mut steps = 0;
         while let Some(p) = cur {
             assert!(d.read(&p).is_some(), "{id} has a missing parent {p}");
             steps += 1;
             assert!(steps <= ids.len(), "a cycle through {id}");
-            cur = d.read(&p).and_then(|n| n["parent"].as_str().map(str::to_string));
+            cur = d
+                .read(&p)
+                .and_then(|n| n["parent"].as_str().map(str::to_string));
         }
     }
 }
@@ -318,10 +481,18 @@ fn soak(seed: u64, cfg: collab::testkit::NetCfg) {
             assert_eq!(hi, ri, "seed {seed}: client {i} has other objects");
             for id in &hi {
                 assert_eq!(h.read(id), r.read(id), "seed {seed}: client {i} node {id}");
-                assert_eq!(h.siblings(id), r.siblings(id), "seed {seed}: client {i} sibling order of {id}");
+                assert_eq!(
+                    h.siblings(id),
+                    r.siblings(id),
+                    "seed {seed}: client {i} sibling order of {id}"
+                );
             }
         }
-        assert_eq!(replica(&sim, i).doc().digest(), want, "seed {seed}: client {i} diverged");
+        assert_eq!(
+            replica(&sim, i).doc().digest(),
+            want,
+            "seed {seed}: client {i} diverged"
+        );
     }
 }
 
@@ -353,7 +524,12 @@ fn values_survive_the_wire_exactly() {
     let mut sim = session(2, 14, calm());
     let id = mint_id(pid(&sim, 0), 1);
     let data = json!({"f": 0.1f64 + 0.2f64, "big": 9007199254740993u64, "neg": -1.5e-12, "s": "é✓\u{0}", "n": null, "a": [1, [2, {"x": []}]]});
-    edit(&mut sim, 0, vec![create(&id, None, vec![comp("c", "M", data.clone())])]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![create(&id, None, vec![comp("c", "M", data.clone())])],
+    )
+    .unwrap();
     settle(&mut sim);
     let mut c = Client::new("late", vec![], Limits::default());
     c.add_doc(doc_id(), new_doc());
@@ -394,8 +570,24 @@ fn concurrent_moves_and_creates_leave_every_replica_in_one_order() {
     let mut sim = session(3, 21, calm());
     let p = folder(&mut sim);
     let k = |n: usize| format!("{p}-{n}");
-    edit(&mut sim, 0, vec![Edit::MoveSibling { id: k(3), after: None }]).unwrap();
-    edit(&mut sim, 1, vec![Edit::MoveSibling { id: k(0), after: Some(k(2)) }]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![Edit::MoveSibling {
+            id: k(3),
+            after: None,
+        }],
+    )
+    .unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![Edit::MoveSibling {
+            id: k(0),
+            after: Some(k(2)),
+        }],
+    )
+    .unwrap();
     let mine = mint_id(pid(&sim, 2), 1);
     edit(&mut sim, 2, vec![create(&mine, Some(&p), vec![])]).unwrap();
     settle(&mut sim);
@@ -412,11 +604,34 @@ fn my_undo_of_a_move_puts_it_back_and_leaves_their_move() {
     let mut sim = session(2, 22, calm());
     let p = folder(&mut sim);
     let k = |n: usize| format!("{p}-{n}");
-    edit(&mut sim, 0, vec![Edit::MoveSibling { id: k(3), after: None }]).unwrap();
-    edit(&mut sim, 1, vec![Edit::MoveSibling { id: k(0), after: Some(k(1)) }]).unwrap();
+    edit(
+        &mut sim,
+        0,
+        vec![Edit::MoveSibling {
+            id: k(3),
+            after: None,
+        }],
+    )
+    .unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![Edit::MoveSibling {
+            id: k(0),
+            after: Some(k(1)),
+        }],
+    )
+    .unwrap();
     settle(&mut sim);
     let now = sim.now;
-    assert_eq!(sim.clients[0].client.doc_mut::<Doc>(&doc_id()).unwrap().undo(now), Ok(true));
+    assert_eq!(
+        sim.clients[0]
+            .client
+            .doc_mut::<Doc>(&doc_id())
+            .unwrap()
+            .undo(now),
+        Ok(true)
+    );
     settle(&mut sim);
     assert_converged(&sim);
     let order = order_under(&sim, None, &p);
@@ -431,7 +646,15 @@ fn a_move_after_a_sibling_that_just_left_is_rolled_back_everywhere() {
     let p = folder(&mut sim);
     let k = |n: usize| format!("{p}-{n}");
     edit(&mut sim, 0, vec![Edit::Remove { id: k(1) }]).unwrap();
-    edit(&mut sim, 1, vec![Edit::MoveSibling { id: k(3), after: Some(k(1)) }]).unwrap();
+    edit(
+        &mut sim,
+        1,
+        vec![Edit::MoveSibling {
+            id: k(3),
+            after: Some(k(1)),
+        }],
+    )
+    .unwrap();
     settle(&mut sim);
     assert_converged(&sim);
     assert_eq!(order_under(&sim, Some(1), &p), order_under(&sim, None, &p));

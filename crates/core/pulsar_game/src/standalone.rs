@@ -35,7 +35,7 @@ use std::time::Duration;
 use pulsar_content::ContentRoot;
 /// The generated `main` installs the project's content key, which opens its
 /// packed content, before [`run`] finds it.
-pub use pulsar_content::{ContentKey, install_content_key};
+pub use pulsar_content::{install_content_key, ContentKey};
 use pulsar_core::TickMode;
 use serde::Serialize;
 
@@ -66,7 +66,8 @@ pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 /// tools and CI to find.
 pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
-pub const USAGE: &str = "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
+pub const USAGE: &str =
+    "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
     \n              [--listen [PORT] | --connect HOST:PORT] [--password TEXT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\

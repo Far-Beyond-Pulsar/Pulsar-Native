@@ -614,10 +614,11 @@ mod tests {
             true,
             &[("A: One", &["a"]), ("A: Two", &["b"]), ("B: Only", &["c"])],
         );
-        for (section, (group, name)) in meshes
-            .sections
-            .iter_mut()
-            .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
+        for (section, (group, name)) in
+            meshes
+                .sections
+                .iter_mut()
+                .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
         {
             section.group = Some(group.into());
             section.name = name.into();
@@ -633,7 +634,12 @@ mod tests {
         let row = |depth: usize, label: &str| (depth, label.to_string());
         assert_eq!(
             shape(&[PLUGINS_FOLDER, "meshes"]),
-            [row(0, "Plugins"), row(1, "meshes"), row(2, "A"), row(2, "B: Only")]
+            [
+                row(0, "Plugins"),
+                row(1, "meshes"),
+                row(2, "A"),
+                row(2, "B: Only")
+            ]
         );
         assert_eq!(
             shape(&[PLUGINS_FOLDER, "meshes", "meshes/A"]),

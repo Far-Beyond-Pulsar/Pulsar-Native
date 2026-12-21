@@ -92,8 +92,8 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
-    SpawnObject, StableId, Transform, TransformValue, Visibility,
+    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
+    SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -240,7 +240,10 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// by them. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world.get::<pulsar_scene_model::Transform>(entity)?.load().position;
+    let position = world
+        .get::<pulsar_scene_model::Transform>(entity)?
+        .load()
+        .position;
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();

@@ -21,11 +21,16 @@ fn arguments(text: &str) -> Value {
 }
 
 fn root() -> Result<PathBuf, String> {
-    engine_state::get_project_path().map(PathBuf::from).ok_or_else(|| "no project is open".to_string())
+    engine_state::get_project_path()
+        .map(PathBuf::from)
+        .ok_or_else(|| "no project is open".to_string())
 }
 
 fn config(args: &Value, via: Via) -> Result<Config, String> {
-    let name = args["name"].as_str().map(str::to_string).unwrap_or_else(prefs::display_name);
+    let name = args["name"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(prefs::display_name);
     let color = prefs::color(&name);
     let mode = match args["mode"].as_str() {
         None => None,
@@ -65,8 +70,12 @@ pub(crate) fn report(session: Option<&Arc<Session>>) -> Value {
     });
     if let Some(plan) = store.plan() {
         let preview = Preview::of(&plan);
-        let conflicts: Vec<&str> =
-            plan.steps.iter().filter(|s| matches!(s.action, Action::Conflict(_))).map(|s| s.path.as_str()).collect();
+        let conflicts: Vec<&str> = plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::Conflict(_)))
+            .map(|s| s.path.as_str())
+            .collect();
         out["plan"] = json!({
             "replaced": preview.replaced,
             "removed": preview.removed,
@@ -98,7 +107,9 @@ pub(crate) fn report(session: Option<&Arc<Session>>) -> Value {
 fn answer(session: &Arc<Session>) -> ToolResult {
     let status = session.status();
     if status.link == LinkState::Failed {
-        let why = status.error.unwrap_or_else(|| "the session failed".to_string());
+        let why = status
+            .error
+            .unwrap_or_else(|| "the session failed".to_string());
         crate::leave();
         return ToolResult::error(why);
     }
@@ -119,8 +130,17 @@ fn session_status(_: &str) -> ToolResult {
 fn session_host(text: &str) -> ToolResult {
     let args = arguments(text);
     let port = args["port"].as_u64().unwrap_or(7777);
-    let Ok(port) = u16::try_from(port) else { return ToolResult::error("port must be 0 to 65535") };
-    let started = config(&args, Via::Direct { port, address: String::new() }).and_then(crate::host);
+    let Ok(port) = u16::try_from(port) else {
+        return ToolResult::error("port must be 0 to 65535");
+    };
+    let started = config(
+        &args,
+        Via::Direct {
+            port,
+            address: String::new(),
+        },
+    )
+    .and_then(crate::host);
     match started {
         Ok(session) => {
             settle(&session, || session.status().sync_open);

@@ -32,9 +32,14 @@ fn a_participant_writes_nothing_until_synced_and_then_every_write_is_reported() 
         vfs::provider().write_file(&file, b"x"),
     ];
     for (at, result) in refused.into_iter().enumerate() {
-        assert!(is_edit_locked(&result.expect_err(&format!("write {at} passed"))), "{at}");
+        assert!(
+            is_edit_locked(&result.expect_err(&format!("write {at} passed"))),
+            "{at}"
+        );
     }
-    let database = engine_fs::sync::external_write(&file, || -> anyhow::Result<()> { panic!("ran while locked") });
+    let database = engine_fs::sync::external_write(&file, || -> anyhow::Result<()> {
+        panic!("ran while locked")
+    });
     assert!(is_edit_locked(&database.unwrap_err()));
     assert_eq!(vfs::read_file(&file).unwrap(), b"before");
     assert!(store().take_writes().is_empty());
@@ -55,9 +60,15 @@ fn a_participant_writes_nothing_until_synced_and_then_every_write_is_reported() 
     assert!(!root.join("streamed").exists(), "nobody sees half a save");
     stream.write_all(b"parts").unwrap();
     stream.finish().unwrap();
-    assert_eq!(vfs::read_file(&root.join("streamed")).unwrap(), b"in two parts");
+    assert_eq!(
+        vfs::read_file(&root.join("streamed")).unwrap(),
+        b"in two parts"
+    );
     vfs::rename(&root.join("streamed"), &root.join("renamed")).unwrap();
-    assert_eq!(store().take_writes(), ["src/a.txt", "streamed", "streamed", "renamed"]);
+    assert_eq!(
+        store().take_writes(),
+        ["src/a.txt", "streamed", "streamed", "renamed"]
+    );
     // A writer outside the filesystem layer asks and reports the same way.
     engine_fs::sync::external_write(&file, || Ok(())).unwrap();
     assert_eq!(store().take_writes(), ["src/a.txt"]);

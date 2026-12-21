@@ -245,7 +245,9 @@ fn object_remote_selected_dispatch(
     // SAFETY: reached only through `RemoteSelected`'s own `ComponentId`, whose
     // data pointer is a `RemoteSelected`.
     let remote = unsafe { &*(data as *const RemoteSelected) };
-    let row_value = ObjectRemoteSelected { color: 0x8000_0000 | (remote.color & 0x00FF_FFFF) };
+    let row_value = ObjectRemoteSelected {
+        color: 0x8000_0000 | (remote.color & 0x00FF_FFFF),
+    };
     pulsar_scenedb::gpu::write_derived_row(mirror, row, &row_value, is_new_insert);
 }
 

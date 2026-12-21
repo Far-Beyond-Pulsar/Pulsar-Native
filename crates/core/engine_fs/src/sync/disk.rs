@@ -41,7 +41,11 @@ impl ProjectDisk {
     pub fn new(root: &Path, now_ms: u64) -> Self {
         let trash = root.join(".pulsar/trash/sync");
         disk_budget::enforce(&trash, &TRASH_BUDGET);
-        Self { root: root.to_path_buf(), fs: LocalFsProvider::new(), trash: trash.join(now_ms.to_string()) }
+        Self {
+            root: root.to_path_buf(),
+            fs: LocalFsProvider::new(),
+            trash: trash.join(now_ms.to_string()),
+        }
     }
 
     /// Hold the trash to [`TRASH_BUDGET`].
@@ -76,7 +80,9 @@ impl ProjectDisk {
         for component in path.split('/') {
             full.push(component);
             match self.fs.lstat(&full) {
-                Some(stat) if stat.is_link => bail!("refusing path {path:?}: it passes through a link"),
+                Some(stat) if stat.is_link => {
+                    bail!("refusing path {path:?}: it passes through a link")
+                }
                 Some(_) => {}
                 None => break,
             }
@@ -87,7 +93,10 @@ impl ProjectDisk {
     /// Whether `full` is a plain folder with nothing in it.
     pub fn is_empty_folder(&self, full: &Path) -> bool {
         self.fs.lstat(full).is_some_and(|s| s.is_dir && !s.is_link)
-            && self.fs.scan_dir(full).is_ok_and(|children| children.is_empty())
+            && self
+                .fs
+                .scan_dir(full)
+                .is_ok_and(|children| children.is_empty())
     }
 
     /// The stat of the file at `path`; `None` when there is no plain file.
@@ -95,7 +104,12 @@ impl ProjectDisk {
         let full = self.safe(path).ok()?;
         if marked_folder(path).is_some() {
             let empty = self.is_empty_folder(full.parent()?);
-            return empty.then_some(DiskStat { is_dir: false, is_link: false, size: 0, modified_ns: 0 });
+            return empty.then_some(DiskStat {
+                is_dir: false,
+                is_link: false,
+                size: 0,
+                modified_ns: 0,
+            });
         }
         self.fs.lstat(&full).filter(|s| !s.is_dir && !s.is_link)
     }
@@ -134,8 +148,12 @@ impl ProjectDisk {
             self.fs.lstat(&full).map(|_| (n, full))
         })?;
         let real = self.fs.true_path(&full)?;
-        let mut names: Vec<String> =
-            real.components().rev().take(there).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<String> = real
+            .components()
+            .rev()
+            .take(there)
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
         names.reverse();
         if names.iter().zip(&parts).all(|(a, b)| a == b) {
             return None;
@@ -147,7 +165,10 @@ impl ProjectDisk {
     /// Refuse `path` when what is found there is spelled differently. `known`:
     /// the session already holds a file at exactly `path`.
     pub fn check_case(&self, path: &str, known: bool) -> Result<()> {
-        anyhow::ensure!(known || self.spelled_otherwise(path).is_none(), "differs only by case from a file here");
+        anyhow::ensure!(
+            known || self.spelled_otherwise(path).is_none(),
+            "differs only by case from a file here"
+        );
         Ok(())
     }
 
@@ -166,7 +187,10 @@ impl ProjectDisk {
                 crate::providers::FsProvider::create_dir_all(&self.fs, folder)?;
                 events::emit_remote(folder.to_path_buf(), FsChangeKind::Created);
             }
-            anyhow::ensure!(self.fs.lstat(folder).is_some_and(|s| s.is_dir), "{path}: not a folder here");
+            anyhow::ensure!(
+                self.fs.lstat(folder).is_some_and(|s| s.is_dir),
+                "{path}: not a folder here"
+            );
             return self.fs.remove_quietly(staged);
         }
         let existed = self.fs.lstat(&target).is_some_and(|s| !s.is_dir);
@@ -174,7 +198,11 @@ impl ProjectDisk {
             self.fs.keep_copy(&target, &self.trash_slot(path))?;
         }
         self.fs.move_over(staged, &target)?;
-        let kind = if existed { FsChangeKind::Modified } else { FsChangeKind::Created };
+        let kind = if existed {
+            FsChangeKind::Modified
+        } else {
+            FsChangeKind::Created
+        };
         events::emit_remote(target, kind);
         Ok(())
     }
@@ -202,13 +230,17 @@ impl ProjectDisk {
         let target = self.safe(path)?;
         if marked_folder(path).is_some() {
             // Only a folder that is still empty goes.
-            let Some(folder) = target.parent().filter(|f| self.is_empty_folder(f)) else { return Ok(()) };
+            let Some(folder) = target.parent().filter(|f| self.is_empty_folder(f)) else {
+                return Ok(());
+            };
             self.drop_emptied(Some(folder));
             events::emit_remote(folder.to_path_buf(), FsChangeKind::Deleted);
             return Ok(());
         }
         // Nothing under exactly this name (another spelling is another file).
-        if !self.fs.lstat(&target).is_some_and(|s| !s.is_dir) || self.check_case(path, false).is_err() {
+        if !self.fs.lstat(&target).is_some_and(|s| !s.is_dir)
+            || self.check_case(path, false).is_err()
+        {
             return Ok(());
         }
         let slot = self.trash_slot(path);

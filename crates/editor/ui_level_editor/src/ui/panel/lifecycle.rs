@@ -1,6 +1,6 @@
-use engine_backend::scene::lock::SceneLockExt as _;
 use super::handlers::step_history;
 use super::*;
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
 
 /// How long the loader holds the scene's write lock before it lets readers in.

@@ -42,7 +42,9 @@ pub struct InterestMap<K: StateKey> {
 
 impl<K: StateKey> Default for InterestMap<K> {
     fn default() -> Self {
-        InterestMap { ents: HashMap::new() }
+        InterestMap {
+            ents: HashMap::new(),
+        }
     }
 }
 
@@ -60,7 +62,14 @@ impl<K: StateKey> InterestMap<K> {
         match self.ents.get_mut(key) {
             Some(e) => e.pos = pos,
             None => {
-                self.ents.insert(key.clone(), Ent { pos, priority: 1.0, owner: None });
+                self.ents.insert(
+                    key.clone(),
+                    Ent {
+                        pos,
+                        priority: 1.0,
+                        owner: None,
+                    },
+                );
             }
         }
     }
@@ -91,7 +100,10 @@ pub struct RelevanceSet<K: StateKey> {
 
 impl<K: StateKey> Default for RelevanceSet<K> {
     fn default() -> Self {
-        RelevanceSet { always: HashSet::new(), never: HashSet::new() }
+        RelevanceSet {
+            always: HashSet::new(),
+            never: HashSet::new(),
+        }
     }
 }
 
@@ -113,7 +125,14 @@ pub struct Viewer {
 
 impl Default for Viewer {
     fn default() -> Self {
-        Viewer { pos: [0.0; 3], enter_radius: 100.0, exit_radius: 115.0, max_entities: 4096, falloff: 30.0, owner_boost: 8.0 }
+        Viewer {
+            pos: [0.0; 3],
+            enter_radius: 100.0,
+            exit_radius: 115.0,
+            max_entities: 4096,
+            falloff: 30.0,
+            owner_boost: 8.0,
+        }
     }
 }
 
@@ -139,7 +158,14 @@ pub struct PeerInterest<K: StateKey> {
 
 impl<K: StateKey> PeerInterest<K> {
     pub fn new(peer: PeerId, viewer: Viewer) -> Self {
-        PeerInterest { peer, viewer, set: RelevanceSet::default(), state: HashMap::new(), changes: Vec::new(), dropped_changes: 0 }
+        PeerInterest {
+            peer,
+            viewer,
+            set: RelevanceSet::default(),
+            state: HashMap::new(),
+            changes: Vec::new(),
+            dropped_changes: 0,
+        }
     }
 
     pub fn relevant(&self, key: &K) -> bool {
@@ -169,14 +195,23 @@ impl<K: StateKey> PeerInterest<K> {
             self.changes.remove(0);
             self.dropped_changes += 1;
         }
-        self.changes.push(Change { key: key.clone(), entered });
+        self.changes.push(Change {
+            key: key.clone(),
+            entered,
+        });
     }
 
     /// Whether an entity at `pos` is a candidate for this peer, judged against
     /// the *previous* state (read only, so many threads may call it for
     /// different entities at once). `Some((distance^2, weight, always))` if it
     /// is relevant by the rules except the `max_entities` cap.
-    pub fn decide(&self, key: &K, pos: Pos, priority: f32, owner: Option<PeerId>) -> Option<Candidate> {
+    pub fn decide(
+        &self,
+        key: &K,
+        pos: Pos,
+        priority: f32,
+        owner: Option<PeerId>,
+    ) -> Option<Candidate> {
         let v = &self.viewer;
         if self.set.never.contains(key) {
             return None;
@@ -184,13 +219,21 @@ impl<K: StateKey> PeerInterest<K> {
         let owned = owner == Some(self.peer);
         let always = owned || self.set.always.contains(key);
         let d2 = dist2(pos, v.pos);
-        let r = if self.state.contains_key(key) { v.exit_radius.max(v.enter_radius) } else { v.enter_radius };
+        let r = if self.state.contains_key(key) {
+            v.exit_radius.max(v.enter_radius)
+        } else {
+            v.enter_radius
+        };
         if !always && d2 > r * r {
             return None;
         }
         let boost = if owned { v.owner_boost } else { 1.0 };
         let w = (priority * boost / (1.0 + d2 / (v.falloff * v.falloff).max(1e-6))).max(1e-3);
-        Some(Candidate { d2, weight: w, always })
+        Some(Candidate {
+            d2,
+            weight: w,
+            always,
+        })
     }
 
     /// Replace the relevant set with `cands` (applying the nearest-first cap)
@@ -217,12 +260,18 @@ impl<K: StateKey> PeerInterest<K> {
         let mut out = Vec::new();
         for k in next.keys() {
             if !self.state.contains_key(k) {
-                out.push(Change { key: k.clone(), entered: true });
+                out.push(Change {
+                    key: k.clone(),
+                    entered: true,
+                });
             }
         }
         for k in self.state.keys() {
             if !next.contains_key(k) {
-                out.push(Change { key: k.clone(), entered: false });
+                out.push(Change {
+                    key: k.clone(),
+                    entered: false,
+                });
             }
         }
         self.state = next;
@@ -234,7 +283,14 @@ impl<K: StateKey> PeerInterest<K> {
 
     /// Re-evaluate every entity of `map` (one thread). Returns the changes.
     pub fn update(&mut self, map: &InterestMap<K>) -> Vec<Change<K>> {
-        let cands: Vec<(K, Candidate)> = map.ents.iter().filter_map(|(k, e)| self.decide(k, e.pos, e.priority, e.owner).map(|c| (k.clone(), c))).collect();
+        let cands: Vec<(K, Candidate)> = map
+            .ents
+            .iter()
+            .filter_map(|(k, e)| {
+                self.decide(k, e.pos, e.priority, e.owner)
+                    .map(|c| (k.clone(), c))
+            })
+            .collect();
         self.commit(cands)
     }
 }

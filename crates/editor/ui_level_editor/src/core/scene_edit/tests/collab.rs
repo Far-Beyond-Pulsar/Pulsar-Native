@@ -90,14 +90,41 @@ fn pair(populate: impl FnOnce(&mut pulsar_scenedb::World)) -> Pair {
     host_scene.with_world_mut(populate);
     let guest_scene = live();
     let (a, b): (Q, Q) = Default::default();
-    let host = LevelCollab::host(host_scene.clone(), "maps/a.level", "tok", Box::new(MemHost { to_host: a.clone(), from_host: b.clone(), fresh: true }));
-    let guest = LevelCollab::join(guest_scene.clone(), "maps/a.level", "guest", "tok", Box::new(MemClient { to_host: a, from_host: b }));
-    let mut p = Pair { host_scene, guest_scene, host, guest };
+    let host = LevelCollab::host(
+        host_scene.clone(),
+        "maps/a.level",
+        "tok",
+        Box::new(MemHost {
+            to_host: a.clone(),
+            from_host: b.clone(),
+            fresh: true,
+        }),
+    );
+    let guest = LevelCollab::join(
+        guest_scene.clone(),
+        "maps/a.level",
+        "guest",
+        "tok",
+        Box::new(MemClient {
+            to_host: a,
+            from_host: b,
+        }),
+    );
+    let mut p = Pair {
+        host_scene,
+        guest_scene,
+        host,
+        guest,
+    };
     if verbose {
         for round in 0..6 {
             p.host.pump();
             p.guest.pump();
-            eprintln!("round {round}: {}\n          {}", p.host.debug_state(), p.guest.debug_state());
+            eprintln!(
+                "round {round}: {}\n          {}",
+                p.host.debug_state(),
+                p.guest.debug_state()
+            );
         }
     }
     p.settle();
@@ -146,7 +173,11 @@ impl Pair {
         assert_eq!(a, b, "the same objects");
         for id in &a {
             use engine_collaboration::SceneBackend;
-            assert_eq!(self.host_scene.read(id), self.guest_scene.read(id), "object {id}");
+            assert_eq!(
+                self.host_scene.read(id),
+                self.guest_scene.read(id),
+                "object {id}"
+            );
         }
     }
 }
@@ -162,11 +193,19 @@ fn a_guest_joins_and_receives_the_level_with_its_components() {
     let p = pair(|w| {
         let root = objects::add_object(w, object("root", None), None);
         id = objects::add_object(w, object("lamp", Some(&root)), Some(root.clone()));
-        components::add_component(w, &id, "LightComponent".into(), serde_json::to_value(LightComponent::default()).unwrap());
+        components::add_component(
+            w,
+            &id,
+            "LightComponent".into(),
+            serde_json::to_value(LightComponent::default()).unwrap(),
+        );
     });
     assert!(p.guest.is_live());
     assert_eq!(node(&p.guest_scene, &id)["name"], json!("lamp"));
-    assert_eq!(node(&p.guest_scene, &id)["components"][0]["class_name"], json!("LightComponent"));
+    assert_eq!(
+        node(&p.guest_scene, &id)["components"][0]["class_name"],
+        json!("LightComponent")
+    );
     p.assert_same();
 }
 
@@ -187,7 +226,10 @@ fn edits_flow_both_ways_and_the_worlds_agree() {
         objects::set_transform(w, &i, Some([4.0, 5.0, 6.0]), None, None);
     });
     p.settle();
-    assert_eq!(node(&p.guest_scene, &id)["transform"]["position"], json!([4.0, 5.0, 6.0]));
+    assert_eq!(
+        node(&p.guest_scene, &id)["transform"]["position"],
+        json!([4.0, 5.0, 6.0])
+    );
     p.assert_same();
 }
 
@@ -197,21 +239,37 @@ fn a_component_edit_writes_in_place_and_keeps_the_instance_entity() {
     let mut p = pair(|w| {
         id = objects::add_object(w, object("lamp", None), None);
         assert!(!id.is_empty(), "the object was not added");
-        components::add_component(w, &id, "LightComponent".into(), serde_json::to_value(LightComponent::default()).unwrap());
+        components::add_component(
+            w,
+            &id,
+            "LightComponent".into(),
+            serde_json::to_value(LightComponent::default()).unwrap(),
+        );
     });
-    let host_instance = p.host_scene.with_world(|w| components::instance_at(w, &id, 0).unwrap());
+    let host_instance = p
+        .host_scene
+        .with_world(|w| components::instance_at(w, &id, 0).unwrap());
     let i = id.clone();
     p.guest_edit(&[&id], |w| {
         let inst = components::instance_at(w, &i, 0).unwrap();
-        w.get_mut::<LightComponent>(inst).unwrap().intensity.intensity = 777.0;
+        w.get_mut::<LightComponent>(inst)
+            .unwrap()
+            .intensity
+            .intensity = 777.0;
     });
     p.settle();
     let (now_instance, intensity) = p.host_scene.with_world(|w| {
         let inst = components::instance_at(w, &id, 0).unwrap();
-        (inst, w.get::<LightComponent>(inst).unwrap().intensity.intensity)
+        (
+            inst,
+            w.get::<LightComponent>(inst).unwrap().intensity.intensity,
+        )
     });
     assert_eq!(intensity, 777.0);
-    assert_eq!(now_instance, host_instance, "the host's component kept its entity");
+    assert_eq!(
+        now_instance, host_instance,
+        "the host's component kept its entity"
+    );
     p.assert_same();
 }
 
@@ -227,12 +285,21 @@ fn deleting_a_subtree_replicates_and_my_undo_brings_it_back() {
         objects::remove_object(w, &r);
     });
     p.settle();
-    assert!(p.host_scene.with_world(|w| w.entity_for(&root).is_none() && w.entity_for(&kid).is_none()));
+    assert!(p
+        .host_scene
+        .with_world(|w| w.entity_for(&root).is_none() && w.entity_for(&kid).is_none()));
     assert!(p.guest.can_undo());
     assert_eq!(p.guest.undo().unwrap(), true);
     p.settle();
-    assert!(p.host_scene.with_world(|w| w.entity_for(&root).is_some() && w.entity_for(&kid).is_some()), "back on the host");
-    assert!(p.guest_scene.with_world(|w| w.entity_for(&kid).is_some()), "and on the guest");
+    assert!(
+        p.host_scene
+            .with_world(|w| w.entity_for(&root).is_some() && w.entity_for(&kid).is_some()),
+        "back on the host"
+    );
+    assert!(
+        p.guest_scene.with_world(|w| w.entity_for(&kid).is_some()),
+        "and on the guest"
+    );
     p.assert_same();
 }
 
@@ -256,7 +323,11 @@ fn undo_only_takes_back_my_edit_and_leaves_theirs_on_the_same_object() {
     p.settle();
     let n = node(&p.host_scene, &id);
     assert_eq!(n["name"], json!("cube"), "the guest's rename is undone");
-    assert_eq!(n["transform"]["scale"], json!([2.0, 2.0, 2.0]), "the host's scale stays");
+    assert_eq!(
+        n["transform"]["scale"],
+        json!([2.0, 2.0, 2.0]),
+        "the host's scale stays"
+    );
     p.assert_same();
 }
 
@@ -316,7 +387,9 @@ fn an_object_a_guest_creates_gets_an_id_in_its_own_namespace() {
     });
     // The new id is only known after the add: record it now.
     let before = Default::default();
-    let after = p.guest_scene.with_world(|w| capture_ids(w, &[made.clone()]));
+    let after = p
+        .guest_scene
+        .with_world(|w| capture_ids(w, &[made.clone()]));
     p.guest.record(&before, &after).expect("recorded");
     p.settle();
     assert!(made.starts_with(&format!("u{who}-")), "{made}");
@@ -334,7 +407,13 @@ fn tcp_carries_a_session() {
     let mut host = LevelCollab::host(host_scene.clone(), "maps/a.level", "secret", Box::new(wire));
     let guest_scene = live();
     let cw = crate::core::collab::connect_tcp(&addr, std::time::Duration::from_secs(2)).unwrap();
-    let mut guest = LevelCollab::join(guest_scene.clone(), "maps/a.level", "g", "secret", Box::new(cw));
+    let mut guest = LevelCollab::join(
+        guest_scene.clone(),
+        "maps/a.level",
+        "g",
+        "secret",
+        Box::new(cw),
+    );
     for _ in 0..400 {
         host.pump();
         guest.pump();
@@ -348,7 +427,13 @@ fn tcp_carries_a_session() {
     // A wrong token never joins.
     let cw = crate::core::collab::connect_tcp(&addr, std::time::Duration::from_secs(2)).unwrap();
     let stranger_scene = live();
-    let mut stranger = LevelCollab::join(stranger_scene.clone(), "maps/a.level", "x", "wrong", Box::new(cw));
+    let mut stranger = LevelCollab::join(
+        stranger_scene.clone(),
+        "maps/a.level",
+        "x",
+        "wrong",
+        Box::new(cw),
+    );
     for _ in 0..100 {
         host.pump();
         stranger.pump();
@@ -375,7 +460,11 @@ fn an_edit_nobody_recorded_is_found_from_the_journals_and_shared() {
         std::thread::sleep(std::time::Duration::from_millis(20));
         p.settle();
     }
-    assert_eq!(node(&p.guest_scene, &id)["name"], json!("sneaky"), "the guest caught up");
+    assert_eq!(
+        node(&p.guest_scene, &id)["name"],
+        json!("sneaky"),
+        "the guest caught up"
+    );
     p.assert_same();
 }
 
@@ -393,7 +482,11 @@ fn a_recorded_edit_is_not_detected_a_second_time() {
         std::thread::sleep(std::time::Duration::from_millis(20));
         p.settle();
     }
-    assert_eq!(p.host.net_stats().detected_edits, 0, "the edit was recorded: the watcher has nothing to add");
+    assert_eq!(
+        p.host.net_stats().detected_edits,
+        0,
+        "the edit was recorded: the watcher has nothing to add"
+    );
     assert_eq!(node(&p.guest_scene, &id)["name"], json!("known"));
 }
 
@@ -411,7 +504,11 @@ fn everyone_sees_everyone_elses_selection() {
     let host_sees = p.host.selected_by(&id);
     let guest_sees = p.guest.selected_by(&id);
     assert_eq!(host_sees.len(), 1, "the host sees the guest: {host_sees:?}");
-    assert_eq!(guest_sees.len(), 1, "the guest sees the host: {guest_sees:?}");
+    assert_eq!(
+        guest_sees.len(),
+        1,
+        "the guest sees the host: {guest_sees:?}"
+    );
     assert_ne!(host_sees[0].1, guest_sees[0].1, "different colors");
     p.guest.set_selection(&[]);
     std::thread::sleep(std::time::Duration::from_millis(400));
@@ -443,9 +540,16 @@ fn a_guests_direct_edit_reaches_the_host_and_adds_no_undo_step() {
         objects::set_name(w, &i, "typed in a panel".into());
     });
     run_for(&mut p, 400);
-    assert_eq!(node(&p.host_scene, &id)["name"], json!("typed in a panel"), "the host got the guest's direct edit");
+    assert_eq!(
+        node(&p.host_scene, &id)["name"],
+        json!("typed in a panel"),
+        "the host got the guest's direct edit"
+    );
     p.assert_same();
-    assert!(!p.guest.can_undo(), "a write nobody described is shared, but it is not a step");
+    assert!(
+        !p.guest.can_undo(),
+        "a write nobody described is shared, but it is not a step"
+    );
     assert!(p.guest.net_stats().detected_edits >= 1);
 }
 
@@ -472,15 +576,23 @@ fn an_object_created_or_removed_directly_is_found_too() {
         keep = objects::add_object(w, object("keep", None), None);
     });
     let mut made = String::new();
-    p.guest_scene.with_world_mut(|w| made = objects::add_object(w, object("made in a tool", None), None));
+    p.guest_scene
+        .with_world_mut(|w| made = objects::add_object(w, object("made in a tool", None), None));
     run_for(&mut p, 500);
-    assert_eq!(node(&p.host_scene, &made)["name"], json!("made in a tool"), "a created object reaches the host");
+    assert_eq!(
+        node(&p.host_scene, &made)["name"],
+        json!("made in a tool"),
+        "a created object reaches the host"
+    );
     let m = made.clone();
     p.host_scene.with_world_mut(|w| {
         objects::remove_object(w, &m);
     });
     run_for(&mut p, 500);
-    assert!(p.guest_scene.with_world(|w| w.entity_for(&made).is_none()), "a removed object leaves the guest");
+    assert!(
+        p.guest_scene.with_world(|w| w.entity_for(&made).is_none()),
+        "a removed object leaves the guest"
+    );
     assert!(p.guest_scene.with_world(|w| w.entity_for(&keep).is_some()));
     p.assert_same();
 }
@@ -500,7 +612,11 @@ fn a_guests_transform_edit_reaches_the_host_over_time() {
         std::thread::sleep(std::time::Duration::from_millis(20));
         p.settle();
     }
-    assert_eq!(node(&p.host_scene, &id)["transform"]["position"], json!([1.0, 0.0, 0.0]), "the host got the guest's move");
+    assert_eq!(
+        node(&p.host_scene, &id)["transform"]["position"],
+        json!([1.0, 0.0, 0.0]),
+        "the host got the guest's move"
+    );
     p.assert_same();
 }
 
@@ -519,7 +635,11 @@ fn a_drag_streams_while_it_moves_and_ends_as_one_undo_step() {
             objects::set_transform(w, &i, Some([x, 0.0, 0.0]), None, None);
         });
         run_for(&mut p, 500);
-        assert_eq!(node(&hs, &id)["transform"]["position"], json!([x, 0.0, 0.0]), "the host watches the drag");
+        assert_eq!(
+            node(&hs, &id)["transform"]["position"],
+            json!([x, 0.0, 0.0]),
+            "the host watches the drag"
+        );
     }
     assert!(!p.guest.can_undo(), "the frames are not steps");
     // The drop: one recorded edit from where the drag began to where it ended.
@@ -541,7 +661,11 @@ fn a_drag_streams_while_it_moves_and_ends_as_one_undo_step() {
     assert!(p.guest.can_undo());
     assert!(p.guest.undo().unwrap());
     run_for(&mut p, 500);
-    assert_eq!(node(&hs, &id)["transform"]["position"], json!(start), "one undo takes the whole drag back");
+    assert_eq!(
+        node(&hs, &id)["transform"]["position"],
+        json!(start),
+        "one undo takes the whole drag back"
+    );
     assert!(!p.guest.can_undo(), "and it was one step");
 }
 
@@ -581,7 +705,11 @@ fn cameras_and_text_carets_are_seen_by_the_others_in_the_senders_color() {
 const SPEED_PER_MS: f64 = 0.01;
 
 fn read_x(s: &LiveScene, id: &str) -> f64 {
-    s.with_world(|w| objects::get_object(w, id).map(|o| o.transform.position[0]).unwrap_or(f64::NAN))
+    s.with_world(|w| {
+        objects::get_object(w, id)
+            .map(|o| o.transform.position[0])
+            .unwrap_or(f64::NAN)
+    })
 }
 
 fn write_x(s: &LiveScene, id: &str, x: f64) {
@@ -604,7 +732,11 @@ struct Drag {
 
 /// Move `id` on the sender for `ms` and watch it on the receiver.
 fn drag(p: &mut Pair, host_sends: bool, id: &str, t0: u64, ms: u64, pump_every: u64) -> Drag {
-    let (ss, rs) = if host_sends { (p.host_scene.clone(), p.guest_scene.clone()) } else { (p.guest_scene.clone(), p.host_scene.clone()) };
+    let (ss, rs) = if host_sends {
+        (p.host_scene.clone(), p.guest_scene.clone())
+    } else {
+        (p.guest_scene.clone(), p.host_scene.clone())
+    };
     let start_x = read_x(&ss, id);
     let mut frames = Vec::new();
     let mut t = t0;
@@ -623,7 +755,11 @@ fn drag(p: &mut Pair, host_sends: bool, id: &str, t0: u64, ms: u64, pump_every: 
         }
         t += 2;
     }
-    Drag { frames, t0, moving_until: t0 + ms }
+    Drag {
+        frames,
+        t0,
+        moving_until: t0 + ms,
+    }
 }
 
 #[derive(Debug)]
@@ -639,10 +775,21 @@ struct Look {
 impl Look {
     /// The receiver's pose each frame while the sender was moving, after it had time to start.
     fn of(d: &Drag, start_x: f64) -> Look {
-        let first_move_ms = d.frames.iter().find(|f| f.2 > start_x + 1e-9).map_or(u64::MAX, |f| f.0 - d.t0);
-        let window: Vec<&(u64, f64, f64)> = d.frames.iter().filter(|f| f.0 >= d.t0 + 300 && f.0 <= d.moving_until).collect();
+        let first_move_ms = d
+            .frames
+            .iter()
+            .find(|f| f.2 > start_x + 1e-9)
+            .map_or(u64::MAX, |f| f.0 - d.t0);
+        let window: Vec<&(u64, f64, f64)> = d
+            .frames
+            .iter()
+            .filter(|f| f.0 >= d.t0 + 300 && f.0 <= d.moving_until)
+            .collect();
         let steps: Vec<f64> = window.windows(2).map(|w| w[1].2 - w[0].2).collect();
-        let lags: Vec<f64> = window.iter().map(|f| f.0 as f64 - (d.t0 as f64 + (f.2 - start_x) / SPEED_PER_MS)).collect();
+        let lags: Vec<f64> = window
+            .iter()
+            .map(|f| f.0 as f64 - (d.t0 as f64 + (f.2 - start_x) / SPEED_PER_MS))
+            .collect();
         Look {
             first_move_ms,
             mean_lag_ms: lags.iter().sum::<f64>() / lags.len().max(1) as f64,
@@ -676,18 +823,43 @@ fn a_streamed_drag_reaches_the_other_editor_in_a_bounded_time_and_moves_smoothly
     let (mut p, id) = dragging_pair();
     let d = drag(&mut p, true, &id, 6_000, 1_000, 8);
     let look = Look::of(&d, 0.0);
-    eprintln!("streamed, host -> guest, 8 ms step: {look:?}  max/mean {:.2}", look.ratio());
-    assert!(look.first_move_ms <= 160, "the first movement shows within 160 ms, took {}", look.first_move_ms);
+    eprintln!(
+        "streamed, host -> guest, 8 ms step: {look:?}  max/mean {:.2}",
+        look.ratio()
+    );
+    assert!(
+        look.first_move_ms <= 160,
+        "the first movement shows within 160 ms, took {}",
+        look.first_move_ms
+    );
     assert!(look.monotone, "the object never goes backwards");
     assert_eq!(look.stalls, 0, "it moves on every frame");
-    assert!(look.ratio() < 1.6, "no step bigger than 1.6x the mean: {}", look.ratio());
-    assert!(look.mean_lag_ms < 110.0, "the lag stays under 110 ms: {}", look.mean_lag_ms);
+    assert!(
+        look.ratio() < 1.6,
+        "no step bigger than 1.6x the mean: {}",
+        look.ratio()
+    );
+    assert!(
+        look.mean_lag_ms < 110.0,
+        "the lag stays under 110 ms: {}",
+        look.mean_lag_ms
+    );
     assert_eq!(p.guest.moving(), 0, "and it settled");
-    assert_eq!(read_x(&p.guest_scene, &id), read_x(&p.host_scene, &id), "on the exact value");
+    assert_eq!(
+        read_x(&p.guest_scene, &id),
+        read_x(&p.host_scene, &id),
+        "on the exact value"
+    );
     // The cost: a pose frame each 16 ms at most, and the structural path carried one commit.
     let stats = p.host.net_stats();
-    assert!(stats.pose_frames_out <= 1_000 / 16 + 16, "pose frames sent: {stats:?}");
-    assert!(stats.detected_edits <= 2, "the drag is not one op per frame: {stats:?}");
+    assert!(
+        stats.pose_frames_out <= 1_000 / 16 + 16,
+        "pose frames sent: {stats:?}"
+    );
+    assert!(
+        stats.detected_edits <= 2,
+        "the drag is not one op per frame: {stats:?}"
+    );
 }
 
 #[test]
@@ -695,7 +867,10 @@ fn a_streamed_drag_by_the_guest_is_just_as_smooth_on_the_host() {
     let (mut p, id) = dragging_pair();
     let d = drag(&mut p, false, &id, 6_000, 1_000, 8);
     let look = Look::of(&d, 0.0);
-    eprintln!("streamed, guest -> host, 8 ms step: {look:?}  max/mean {:.2}", look.ratio());
+    eprintln!(
+        "streamed, guest -> host, 8 ms step: {look:?}  max/mean {:.2}",
+        look.ratio()
+    );
     assert!(look.first_move_ms <= 160, "took {}", look.first_move_ms);
     assert!(look.monotone);
     assert_eq!(look.stalls, 0);
@@ -732,7 +907,11 @@ fn the_world_ends_on_the_exact_value_and_the_release_is_one_undo_step() {
         p.host.pump();
         p.guest.pump();
     }
-    assert_eq!(read_x(&p.guest_scene, &id), start, "and the other editor is back too");
+    assert_eq!(
+        read_x(&p.guest_scene, &id),
+        start,
+        "and the other editor is back too"
+    );
     p.assert_same();
 }
 
@@ -753,7 +932,11 @@ fn a_local_edit_of_an_object_that_is_being_eased_in_wins() {
         }
         t += 2;
     }
-    assert_eq!(p.guest.moving(), 1, "the guest is still showing the last stretch");
+    assert_eq!(
+        p.guest.moving(),
+        1,
+        "the guest is still showing the last stretch"
+    );
     // ... and the guest, who is still looking at it move, sets it somewhere else.
     at(&mut p, t);
     let i = id.clone();
@@ -781,7 +964,11 @@ fn a_selection_of_fifty_objects_streams_as_poses_and_commits_as_one_op() {
     let mut ids: Vec<String> = Vec::new();
     let mut p = pair(|w| {
         for n in 0..50 {
-            ids.push(objects::add_object(w, object(&format!("cube {n}"), None), None));
+            ids.push(objects::add_object(
+                w,
+                object(&format!("cube {n}"), None),
+                None,
+            ));
         }
     });
     let (hs, gs) = (p.host_scene.clone(), p.guest_scene.clone());
@@ -809,9 +996,18 @@ fn a_selection_of_fifty_objects_streams_as_poses_and_commits_as_one_op() {
     }
     let stats = p.host.net_stats();
     eprintln!("50 objects, 125 steps/s: {stats:?}, {per_tick:.3} ms per step (both editors, writes included)");
-    assert!(stats.pose_frames_out <= 1_000 / 16 + 24, "pose frames are paced, not one per step: {stats:?}");
-    assert!(stats.pose_bytes_out / stats.pose_frames_out.max(1) <= 1_180, "each frame fits the datagram budget: {stats:?}");
-    assert!(stats.detected_edits <= 2, "the selection that came to rest is one op (50 edits): {stats:?}");
+    assert!(
+        stats.pose_frames_out <= 1_000 / 16 + 24,
+        "pose frames are paced, not one per step: {stats:?}"
+    );
+    assert!(
+        stats.pose_bytes_out / stats.pose_frames_out.max(1) <= 1_180,
+        "each frame fits the datagram budget: {stats:?}"
+    );
+    assert!(
+        stats.detected_edits <= 2,
+        "the selection that came to rest is one op (50 edits): {stats:?}"
+    );
     for id in &ids {
         assert_eq!(read_x(&gs, id), read_x(&hs, id));
     }
@@ -822,7 +1018,10 @@ fn a_selection_of_fifty_objects_streams_as_poses_and_commits_as_one_op() {
 fn order(s: &LiveScene, parent: Option<&str>) -> Vec<String> {
     s.with_world(|w| match parent {
         Some(p) => objects::get_children(w, p),
-        None => objects::get_root_objects(w).into_iter().map(|o| o.id).collect(),
+        None => objects::get_root_objects(w)
+            .into_iter()
+            .map(|o| o.id)
+            .collect(),
     })
 }
 
@@ -839,7 +1038,11 @@ fn a_recorded_swap_of_siblings_reaches_the_other_editor_and_my_undo_restores_it(
     let (mut kids, mut folder) = (Vec::new(), String::new());
     let mut p = pair(|w| folder = folder_of_three(w, &mut kids));
     let want = order(&p.host_scene, Some(&folder));
-    assert_eq!(order(&p.guest_scene, Some(&folder)), want, "the guest joined with the host's order");
+    assert_eq!(
+        order(&p.guest_scene, Some(&folder)),
+        want,
+        "the guest joined with the host's order"
+    );
     let (a, b) = (kids[0].clone(), kids[1].clone());
     let (x, y) = (a.clone(), b.clone());
     p.guest_edit(&[&a, &b], |w| {
@@ -848,11 +1051,19 @@ fn a_recorded_swap_of_siblings_reaches_the_other_editor_and_my_undo_restores_it(
     p.settle();
     let swapped = vec![kids[1].clone(), kids[0].clone(), kids[2].clone()];
     assert_eq!(order(&p.guest_scene, Some(&folder)), swapped);
-    assert_eq!(order(&p.host_scene, Some(&folder)), swapped, "the host got the guest's order");
+    assert_eq!(
+        order(&p.host_scene, Some(&folder)),
+        swapped,
+        "the host got the guest's order"
+    );
     assert!(p.guest.can_undo(), "a recorded swap is an undo step");
     assert_eq!(p.guest.undo(), Ok(true));
     p.settle();
-    assert_eq!(order(&p.host_scene, Some(&folder)), want, "undo put it back on the host");
+    assert_eq!(
+        order(&p.host_scene, Some(&folder)),
+        want,
+        "undo put it back on the host"
+    );
     assert_eq!(order(&p.guest_scene, Some(&folder)), want);
     p.assert_same();
 }
@@ -862,16 +1073,26 @@ fn a_swap_nobody_recorded_is_found_and_shared_from_either_side() {
     let (mut kids, mut folder) = (Vec::new(), String::new());
     let mut p = pair(|w| folder = folder_of_three(w, &mut kids));
     let k = kids[2].clone();
-    p.guest_scene.with_world_mut(|w| objects::move_object_up(w, &k));
+    p.guest_scene
+        .with_world_mut(|w| objects::move_object_up(w, &k));
     run_for(&mut p, 500);
     let want = vec![kids[0].clone(), kids[2].clone(), kids[1].clone()];
     assert_eq!(order(&p.guest_scene, Some(&folder)), want);
-    assert_eq!(order(&p.host_scene, Some(&folder)), want, "the guest's direct move reached the host");
+    assert_eq!(
+        order(&p.host_scene, Some(&folder)),
+        want,
+        "the guest's direct move reached the host"
+    );
     let k = kids[0].clone();
-    p.host_scene.with_world_mut(|w| objects::move_object_down(w, &k));
+    p.host_scene
+        .with_world_mut(|w| objects::move_object_down(w, &k));
     run_for(&mut p, 500);
     let want = vec![kids[2].clone(), kids[0].clone(), kids[1].clone()];
-    assert_eq!(order(&p.guest_scene, Some(&folder)), want, "the host's direct move reached the guest");
+    assert_eq!(
+        order(&p.guest_scene, Some(&folder)),
+        want,
+        "the host's direct move reached the guest"
+    );
     assert_eq!(order(&p.host_scene, Some(&folder)), want);
     p.assert_same();
 }
@@ -891,9 +1112,17 @@ fn a_guests_direct_edit_is_not_overwritten_by_a_digest_that_arrives_first() {
         p.host.pump();
         p.guest.pump();
     }
-    assert_eq!(node(&p.guest_scene, &id)["name"], json!("typed"), "the digest did not resync the edit away");
+    assert_eq!(
+        node(&p.guest_scene, &id)["name"],
+        json!("typed"),
+        "the digest did not resync the edit away"
+    );
     run_for(&mut p, 500);
-    assert_eq!(node(&p.host_scene, &id)["name"], json!("typed"), "and it reached the host");
+    assert_eq!(
+        node(&p.host_scene, &id)["name"],
+        json!("typed"),
+        "and it reached the host"
+    );
     p.assert_same();
 }
 
@@ -911,11 +1140,18 @@ fn a_value_too_large_for_the_wire_is_reported_not_silently_lost() {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(600);
     while std::time::Instant::now() < end {
         p.host.pump();
-        told |= p.guest.pump().error.is_some_and(|e| e.contains("too large"));
+        told |= p
+            .guest
+            .pump()
+            .error
+            .is_some_and(|e| e.contains("too large"));
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     assert!(told, "the guest is told the edit was too large to share");
-    assert!(node(&p.host_scene, &id)["props"].get("blob").is_none(), "the host never got it");
+    assert!(
+        node(&p.host_scene, &id)["props"].get("blob").is_none(),
+        "the host never got it"
+    );
 }
 
 #[test]
@@ -927,15 +1163,35 @@ fn a_component_data_change_on_a_long_array_travels_as_its_elements() {
     changed[10] = -1;
     let tags = crate::core::collab::tags();
     let mut first = Vec::new();
-    engine_collaboration::diff::data_edits("o", "components/c/data", cache.get("o", "c"), &json!({"h": long}), &tags, &mut first);
+    engine_collaboration::diff::data_edits(
+        "o",
+        "components/c/data",
+        cache.get("o", "c"),
+        &json!({"h": long}),
+        &tags,
+        &mut first,
+    );
     assert_eq!(first.len(), 1, "no baseline: one edit per top-level key");
     cache.put("o", "c", json!({"h": long}));
     let mut second = Vec::new();
-    engine_collaboration::diff::data_edits("o", "components/c/data", cache.get("o", "c"), &json!({"h": changed}), &tags, &mut second);
+    engine_collaboration::diff::data_edits(
+        "o",
+        "components/c/data",
+        cache.get("o", "c"),
+        &json!({"h": changed}),
+        &tags,
+        &mut second,
+    );
     assert_eq!(second.len(), 1);
-    assert!(matches!(&second[0], engine_collaboration::Edit::Set { path, value, .. } if path == "components/c/data/h/10" && value == "-1"), "{second:?}");
+    assert!(
+        matches!(&second[0], engine_collaboration::Edit::Set { path, value, .. } if path == "components/c/data/h/10" && value == "-1"),
+        "{second:?}"
+    );
     cache.forget_object("o");
-    assert!(cache.get("o", "c").is_none(), "a remote write drops the baseline");
+    assert!(
+        cache.get("o", "c").is_none(),
+        "a remote write drops the baseline"
+    );
 }
 
 // ---- LiveScene::read cost (item 19): numbers, printed ------------------------------------
@@ -954,7 +1210,12 @@ fn live_scene_read_and_write_cost_under_a_25_hz_drag() {
             }
             id = objects::add_object(w, object("target", None), None);
             for _ in 0..comps {
-                components::add_component(w, &id, "LightComponent".into(), serde_json::to_value(LightComponent::default()).unwrap());
+                components::add_component(
+                    w,
+                    &id,
+                    "LightComponent".into(),
+                    serde_json::to_value(LightComponent::default()).unwrap(),
+                );
             }
         });
         let mut s = scene.clone();
@@ -1015,7 +1276,10 @@ fn a_remote_move_journals_the_transform_and_nothing_else() {
             w.read_changes(cursor, &mut out);
             assert!(out.is_empty(), "nothing else was written");
         }
-        assert_eq!(objects::get_object_transform(w, &id).unwrap().position, [2.0; 3]);
+        assert_eq!(
+            objects::get_object_transform(w, &id).unwrap().position,
+            [2.0; 3]
+        );
     });
 }
 
@@ -1038,7 +1302,9 @@ fn a_remote_write_is_compared_while_a_frame_holds_the_read_lock() {
     writer.join().unwrap();
     drop(frame);
 
-    scene.with_world_mut(|w| write_planned(w, &id, &moved, plan)).expect("written");
+    scene
+        .with_world_mut(|w| write_planned(w, &id, &moved, plan))
+        .expect("written");
     assert_eq!(node_position(&scene, &id), json!([2.0, 2.0, 2.0]));
 }
 
@@ -1049,8 +1315,14 @@ fn a_plan_overtaken_by_another_write_is_compared_again() {
     let plan = scene.plan_write(&id, &moved).expect("planned");
     // A local rename in between: the plan (transform only) no longer holds.
     scene.with_world_mut(|w| objects::set_name(w, &id, "renamed".into()));
-    scene.with_world_mut(|w| write_planned(w, &id, &moved, plan)).expect("written");
-    assert_eq!(node(&scene, &id), moved, "the whole node is what was written");
+    scene
+        .with_world_mut(|w| write_planned(w, &id, &moved, plan))
+        .expect("written");
+    assert_eq!(
+        node(&scene, &id),
+        moved,
+        "the whole node is what was written"
+    );
 }
 
 #[test]
@@ -1074,12 +1346,19 @@ fn a_writer_and_a_frame_reader_see_whole_transforms() {
     let mut last = 0.0;
     while !writer.is_finished() {
         let frame = shared.read();
-        let p = objects::get_object_transform(&frame.world, &id).unwrap().position;
-        assert!(p[0] == p[1] && p[1] == p[2] && p[0] >= last, "{p:?} after {last}");
+        let p = objects::get_object_transform(&frame.world, &id)
+            .unwrap()
+            .position;
+        assert!(
+            p[0] == p[1] && p[1] == p[2] && p[0] >= last,
+            "{p:?} after {last}"
+        );
         last = p[0];
     }
     writer.join().unwrap();
-    let p = objects::get_object_transform(&shared.read().world, &id).unwrap().position;
+    let p = objects::get_object_transform(&shared.read().world, &id)
+        .unwrap()
+        .position;
     assert_eq!(p, [200.0; 3]);
 }
 

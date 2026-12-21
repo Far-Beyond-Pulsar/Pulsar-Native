@@ -31,15 +31,23 @@ impl CaretSource for SessionCarets {
             return Vec::new();
         }
         profiling::profile_scope!("collab::carets::carets");
-        let Some((session, object)) = self.session() else { return Vec::new() };
-        let Some(session) = session.try_lock() else { return Vec::new() };
+        let Some((session, object)) = self.session() else {
+            return Vec::new();
+        };
+        let Some(session) = session.try_lock() else {
+            return Vec::new();
+        };
         session.carets_in(&object, field)
     }
 
     fn set_local(&self, field: &str, caret: Option<usize>) {
         profiling::profile_scope!("collab::carets::set_local");
-        let Some((session, object)) = self.session() else { return };
-        let Some(mut session) = session.try_lock() else { return };
+        let Some((session, object)) = self.session() else {
+            return;
+        };
+        let Some(mut session) = session.try_lock() else {
+            return;
+        };
         session.set_caret(caret.map(|at| (object.as_str(), field, at)));
     }
 }

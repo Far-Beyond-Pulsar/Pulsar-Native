@@ -14,7 +14,9 @@ impl AgentChatPanel {
 
     pub(super) fn afk_requires_tool_model(&self) -> bool {
         self.mode == super::afk::ChatMode::Afk
-            && self.active_model().is_some_and(|model| !model.supports_tools)
+            && self
+                .active_model()
+                .is_some_and(|model| !model.supports_tools)
     }
 
     pub(super) fn active_model(&self) -> Option<&ModelDefinition> {

@@ -236,7 +236,11 @@ fn a_character_capsule_rests_on_a_static_collider() {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
+    world
+        .get_mut::<Transform>(ground)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -255,7 +259,11 @@ fn a_character_capsule_rests_on_a_static_collider() {
     .unwrap();
 
     let (owner, _instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 3.0, 0.0];
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 3.0, 0.0];
 
     let mut state = ComponentRuntimeState::default();
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -477,7 +485,10 @@ fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
         .unwrap()
         .use_controller_rotation_pitch = true;
     tick(&mut world, &hub, &mut state, 1);
-    assert_eq!(world.get::<Transform>(owner).unwrap().load().rotation[0], 25.0);
+    assert_eq!(
+        world.get::<Transform>(owner).unwrap().load().rotation[0],
+        25.0
+    );
 }
 
 /// Walk for `seconds` of wall time on a floor, ticking at 60 Hz, turning the view by `turn`
@@ -490,7 +501,11 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     let ground = world
         .spawn_object(SpawnObject::new("Ground").with_id("ground"))
         .unwrap();
-    world.get_mut::<Transform>(ground).unwrap().get_mut().position = [0.0, -0.5, 0.0];
+    world
+        .get_mut::<Transform>(ground)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, -0.5, 0.0];
     pulsar_world_registry::place_component(
         &mut world,
         ground,
@@ -508,7 +523,11 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
     )
     .unwrap();
     let (owner, instance) = character(&mut world);
-    world.get_mut::<Transform>(owner).unwrap().get_mut().position = [0.0, 1.5, 0.0];
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 1.5, 0.0];
     {
         let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
         c.move_input = [0.0, 1.0];

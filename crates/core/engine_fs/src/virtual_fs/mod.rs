@@ -239,12 +239,17 @@ pub fn open_write(path: &Path) -> Result<FsWriter> {
 fn open_staged_write(layer: Arc<MountedFs>, path: &Path) -> Result<FsWriter> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     crate::sync::gate::check(path)?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let staging = path.with_file_name(format!(".{name}.{}.{number}.tmp", std::process::id()));
     let Some(stream) = layer.base().open_write_stream(&staging)? else {
         let path = path.to_path_buf();
-        return Ok(FsWriter::buffered(move |bytes| layer.write_file(&path, &bytes)));
+        return Ok(FsWriter::buffered(move |bytes| {
+            layer.write_file(&path, &bytes)
+        }));
     };
     let path = path.to_path_buf();
     Ok(FsWriter::staged(stream, move || {

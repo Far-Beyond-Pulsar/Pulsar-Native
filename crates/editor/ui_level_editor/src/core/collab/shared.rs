@@ -25,7 +25,11 @@ pub const CMD_BOUND: usize = 1024;
 pub const OVERFLOW_BOUND: usize = 65_536;
 
 pub enum Cmd {
-    Record { before: Capture, after: Capture, undoable: bool },
+    Record {
+        before: Capture,
+        after: Capture,
+        undoable: bool,
+    },
     Undo,
     Redo,
     /// The colour we show ourselves in changed.
@@ -63,7 +67,15 @@ pub struct OutBox {
 
 impl OutBox {
     pub fn is_empty(&self) -> bool {
-        !(self.structural || self.moves || self.selections || self.carets || self.views || self.resynced || !self.rejected.is_empty() || self.connected.is_some() || self.error.is_some())
+        !(self.structural
+            || self.moves
+            || self.selections
+            || self.carets
+            || self.views
+            || self.resynced
+            || !self.rejected.is_empty()
+            || self.connected.is_some()
+            || self.error.is_some())
     }
 }
 

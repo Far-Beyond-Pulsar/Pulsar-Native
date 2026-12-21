@@ -395,8 +395,7 @@ impl Render for MultiplayerPanel {
                     .icon(IconName::Restart)
                     .tooltip("Back to Standalone with the default settings")
                     .on_click(|_, _, _| {
-                        playback()
-                            .update(|s| s.multiplayer = MultiplayerSettings::default())
+                        playback().update(|s| s.multiplayer = MultiplayerSettings::default())
                     }),
             );
 
@@ -438,7 +437,12 @@ impl Render for MultiplayerPanel {
                     .child(mode_tile(dedicated))
                     .child(mode_tile(client)),
             )
-            .child(div().text_xs().text_color(p.muted).child(mode_blurb(m.mode)));
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(mode_blurb(m.mode)),
+            );
 
         // Players and windows. Hidden in Standalone; the count only applies to servers.
         let mut session = v_flex();
@@ -511,7 +515,12 @@ impl Render for MultiplayerPanel {
         // Server tick rate.
         let tick_items: Vec<(SharedString, bool)> = TICK_RATES
             .iter()
-            .map(|hz| (SharedString::from(format!("{hz} Hz")), m.tick_rate_hz == *hz))
+            .map(|hz| {
+                (
+                    SharedString::from(format!("{hz} Hz")),
+                    m.tick_rate_hz == *hz,
+                )
+            })
             .collect();
         let tick = segmented("net-tick", p, tick_items, move |i, _, _| {
             edit(|m| m.tick_rate_hz = TICK_RATES[i]);

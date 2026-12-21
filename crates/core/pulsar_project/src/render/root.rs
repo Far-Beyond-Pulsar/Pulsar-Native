@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{MANIFEST_HEADER, engine_dependencies};
+use super::{engine_dependencies, MANIFEST_HEADER};
 use crate::model::ProjectModel;
 use crate::paths;
 use crate::sdk::SdkIndex;

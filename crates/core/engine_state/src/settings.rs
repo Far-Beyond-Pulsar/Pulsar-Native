@@ -211,9 +211,10 @@ impl DevicePolicy {
                 .ok()
                 .and_then(|value| value.as_bool().ok())
                 .unwrap_or(keys::HARDWARE_RAY_QUERIES_DEFAULT),
-            static_blas_build: StaticBlasBuild::parse(&text(keys::STATIC_BLAS_BUILD).unwrap_or_else(
-                || keys::STATIC_BLAS_BUILD_DEFAULT.to_owned(),
-            )),
+            static_blas_build: StaticBlasBuild::parse(
+                &text(keys::STATIC_BLAS_BUILD)
+                    .unwrap_or_else(|| keys::STATIC_BLAS_BUILD_DEFAULT.to_owned()),
+            ),
             backend: BackendPreference::parse(
                 &text(keys::BACKEND_PREFERENCE)
                     .unwrap_or_else(|| keys::BACKEND_PREFERENCE_DEFAULT.to_owned()),
@@ -1243,7 +1244,10 @@ unknown_extension = "keep me"
 
         let owner = format!("tests/device_policy_{}", std::process::id());
         let before = DevicePolicy::from_config(global_config(), NS_PROJECT, &owner);
-        assert!(before.hardware_ray_queries, "ray tracing is the default tier");
+        assert!(
+            before.hardware_ray_queries,
+            "ray tracing is the default tier"
+        );
         assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
         assert_eq!(before.backend, BackendPreference::Auto);
         assert_eq!(before.gpu, GpuPreference::HighPerformance);

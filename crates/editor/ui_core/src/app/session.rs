@@ -128,9 +128,14 @@ impl Driver {
             self.session = current;
             self.review_opened = false;
             self.wanted_color = None;
-            self.changes = self.session.as_ref().map(|_| engine_fs::events::subscribe());
+            self.changes = self
+                .session
+                .as_ref()
+                .map(|_| engine_fs::events::subscribe());
         }
-        let Some(session) = self.session.clone() else { return };
+        let Some(session) = self.session.clone() else {
+            return;
+        };
         profiling::profile_scope!("session::tick");
         let status = session.status();
         let joined = match status.link {
@@ -153,7 +158,11 @@ impl Driver {
             // A colour chosen in the settings goes to the host, which may
             // answer with another: the others have that one.
             let wanted = project_session::prefs::color(&project_session::prefs::display_name());
-            if self.wanted_color.replace(wanted).is_some_and(|before| before != wanted) {
+            if self
+                .wanted_color
+                .replace(wanted)
+                .is_some_and(|before| before != wanted)
+            {
                 session.set_color(wanted);
             }
             if let Some(me) = status.people.iter().find(|p| p.id == status.me) {
@@ -184,7 +193,13 @@ impl Driver {
         let Some(me) = status.people.iter().find(|p| p.id == status.me) else {
             return;
         };
-        let node = Node::new(me.id, me.name.clone(), me.color, session.is_host(), documents());
+        let node = Node::new(
+            me.id,
+            me.name.clone(),
+            me.color,
+            session.is_host(),
+            documents(),
+        );
         let wire = session.clone();
         let shared = Shared::start(
             node,
@@ -245,11 +260,14 @@ impl Driver {
             let Some((_, path)) = document.as_str().split_once(':') else {
                 continue;
             };
-            files.entry(path.to_string()).or_default().extend(peers.iter().map(|p| FileEditor {
-                participant: p.id,
-                name: p.name.to_string(),
-                color: p.color,
-            }));
+            files
+                .entry(path.to_string())
+                .or_default()
+                .extend(peers.iter().map(|p| FileEditor {
+                    participant: p.id,
+                    name: p.name.to_string(),
+                    color: p.color,
+                }));
         }
         let store = session.store();
         for gone in self.badged.iter().filter(|path| !files.contains_key(*path)) {
@@ -269,7 +287,9 @@ impl Driver {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Some(changes) = self.changes.as_mut() else { return };
+        let Some(changes) = self.changes.as_mut() else {
+            return;
+        };
         let mut changed: BTreeSet<PathBuf> = BTreeSet::new();
         loop {
             match changes.try_recv() {
@@ -283,7 +303,11 @@ impl Driver {
         // An editor that shares its document field by field has the change
         // already, and keeps what is not saved yet.
         if let Some(shared) = Shared::get(cx) {
-            changed.retain(|path| !shared.document_for(path).is_some_and(|d| shared.is_live_model(&d)));
+            changed.retain(|path| {
+                !shared
+                    .document_for(path)
+                    .is_some_and(|d| shared.is_live_model(&d))
+            });
         }
         if changed.is_empty() {
             return;
@@ -313,12 +337,16 @@ impl Driver {
                 continue;
             };
             // A folder asset (a Blueprint class) changes with any file in it.
-            let hit = changed
-                .iter()
-                .any(|c| c == &file || c.strip_prefix(&file).is_some_and(|rest| rest.starts_with('/')));
-            let follows = live
-                .iter()
-                .any(|l| l == &file || l.strip_prefix(&file).is_some_and(|rest| rest.starts_with('/')));
+            let hit = changed.iter().any(|c| {
+                c == &file
+                    || c.strip_prefix(&file)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            });
+            let follows = live.iter().any(|l| {
+                l == &file
+                    || l.strip_prefix(&file)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            });
             if !hit || follows || SELF_UPDATING.contains(&tab.panel.panel_name(cx)) {
                 continue;
             }

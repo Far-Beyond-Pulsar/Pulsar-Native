@@ -12,26 +12,55 @@ pub const MAX_JSON_LEN: usize = 256 * 1024;
 pub enum Edit {
     /// A new object: its whole node (fields and components). Children are
     /// separate creates after it in the same op.
-    Create { id: String, node: String },
+    Create {
+        id: String,
+        node: String,
+    },
     /// Remove an object and every descendant.
-    Remove { id: String },
+    Remove {
+        id: String,
+    },
     /// Set the value at `path`. `value` is JSON.
-    Set { id: String, path: String, value: String },
+    Set {
+        id: String,
+        path: String,
+        value: String,
+    },
     /// Remove the key at `path`.
-    Unset { id: String, path: String },
+    Unset {
+        id: String,
+        path: String,
+    },
     /// Move an object under another (or to the root), refusing a cycle.
-    Reparent { id: String, parent: Option<String> },
+    Reparent {
+        id: String,
+        parent: Option<String>,
+    },
     /// Attach a component instance (its JSON carries `data.__instance_id`),
     /// after the instance named `after`, or first when `None`.
-    AddComponent { id: String, after: Option<String>, component: String },
-    RemoveComponent { id: String, instance: String },
+    AddComponent {
+        id: String,
+        after: Option<String>,
+        component: String,
+    },
+    RemoveComponent {
+        id: String,
+        instance: String,
+    },
     /// Reorder: place `instance` after `after`, or first when `None`.
-    MoveComponent { id: String, instance: String, after: Option<String> },
+    MoveComponent {
+        id: String,
+        instance: String,
+        after: Option<String>,
+    },
     /// Sibling order: place the object right after the sibling `after` (same
     /// parent), or first among its siblings when `None`. Relative on purpose:
     /// concurrent moves compose in the authority's order, and a create
     /// appends, so replicas agree without sharing sibling ordinals.
-    MoveSibling { id: String, after: Option<String> },
+    MoveSibling {
+        id: String,
+        after: Option<String>,
+    },
 }
 
 /// One user action: edits applied together or not at all.
@@ -48,8 +77,16 @@ fn put_opt(w: &mut Writer, v: &Option<String>) {
     }
 }
 
-fn get_opt(r: &mut Reader<'_>, max: usize, what: &'static str) -> Result<Option<String>, DecodeError> {
-    Ok(if r.bool()? { Some(r.string(max, what)?) } else { None })
+fn get_opt(
+    r: &mut Reader<'_>,
+    max: usize,
+    what: &'static str,
+) -> Result<Option<String>, DecodeError> {
+    Ok(if r.bool()? {
+        Some(r.string(max, what)?)
+    } else {
+        None
+    })
 }
 
 impl Wire for Edit {
@@ -80,7 +117,11 @@ impl Wire for Edit {
                 w.str(id);
                 put_opt(w, parent);
             }
-            Edit::AddComponent { id, after, component } => {
+            Edit::AddComponent {
+                id,
+                after,
+                component,
+            } => {
                 w.u8(5);
                 w.str(id);
                 put_opt(w, after);
@@ -91,7 +132,11 @@ impl Wire for Edit {
                 w.str(id);
                 w.str(instance);
             }
-            Edit::MoveComponent { id, instance, after } => {
+            Edit::MoveComponent {
+                id,
+                instance,
+                after,
+            } => {
                 w.u8(7);
                 w.str(id);
                 w.str(instance);
@@ -109,24 +154,48 @@ impl Wire for Edit {
         let id = |r: &mut Reader<'_>| r.string(MAX_ID_LEN, "object id");
         let tag = r.u8()?;
         Ok(match tag {
-            0 => Edit::Create { id: id(r)?, node: r.string(MAX_JSON_LEN, "node")? },
+            0 => Edit::Create {
+                id: id(r)?,
+                node: r.string(MAX_JSON_LEN, "node")?,
+            },
             1 => Edit::Remove { id: id(r)? },
-            2 => Edit::Set { id: id(r)?, path: r.string(crate::path::MAX_PATH_LEN, "path")?, value: r.string(MAX_JSON_LEN, "value")? },
-            3 => Edit::Unset { id: id(r)?, path: r.string(crate::path::MAX_PATH_LEN, "path")? },
-            4 => Edit::Reparent { id: id(r)?, parent: get_opt(r, MAX_ID_LEN, "object id")? },
+            2 => Edit::Set {
+                id: id(r)?,
+                path: r.string(crate::path::MAX_PATH_LEN, "path")?,
+                value: r.string(MAX_JSON_LEN, "value")?,
+            },
+            3 => Edit::Unset {
+                id: id(r)?,
+                path: r.string(crate::path::MAX_PATH_LEN, "path")?,
+            },
+            4 => Edit::Reparent {
+                id: id(r)?,
+                parent: get_opt(r, MAX_ID_LEN, "object id")?,
+            },
             5 => Edit::AddComponent {
                 id: id(r)?,
                 after: get_opt(r, MAX_ID_LEN, "instance id")?,
                 component: r.string(MAX_JSON_LEN, "component")?,
             },
-            6 => Edit::RemoveComponent { id: id(r)?, instance: r.string(MAX_ID_LEN, "instance id")? },
+            6 => Edit::RemoveComponent {
+                id: id(r)?,
+                instance: r.string(MAX_ID_LEN, "instance id")?,
+            },
             7 => Edit::MoveComponent {
                 id: id(r)?,
                 instance: r.string(MAX_ID_LEN, "instance id")?,
                 after: get_opt(r, MAX_ID_LEN, "instance id")?,
             },
-            8 => Edit::MoveSibling { id: id(r)?, after: get_opt(r, MAX_ID_LEN, "object id")? },
-            _ => return Err(DecodeError::BadTag { what: "scene edit", tag }),
+            8 => Edit::MoveSibling {
+                id: id(r)?,
+                after: get_opt(r, MAX_ID_LEN, "object id")?,
+            },
+            _ => {
+                return Err(DecodeError::BadTag {
+                    what: "scene edit",
+                    tag,
+                })
+            }
         })
     }
 }
@@ -174,7 +243,10 @@ impl SceneOp {
                     out.push(a.clone());
                 }
             }
-            if let Edit::Reparent { parent: Some(p), .. } = e {
+            if let Edit::Reparent {
+                parent: Some(p), ..
+            } = e
+            {
                 if !out.contains(p) {
                     out.push(p.clone());
                 }

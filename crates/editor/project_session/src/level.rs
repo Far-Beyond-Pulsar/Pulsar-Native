@@ -35,12 +35,23 @@ pub struct LevelPort {
 
 impl LevelPort {
     pub(crate) fn new(channel: u16, generation: u32, commands: Sender<Cmd>) -> Arc<Self> {
-        Arc::new(Self { channel, generation, mailbox: Mutex::default(), commands })
+        Arc::new(Self {
+            channel,
+            generation,
+            mailbox: Mutex::default(),
+            commands,
+        })
     }
 
     /// Send to participant `to` (a member sends to the authority).
     pub fn send(&self, to: u32, lane: Lane, bytes: &[u8]) {
-        let cmd = Cmd::LevelSend { channel: self.channel, generation: self.generation, to, lane, bytes: bytes.to_vec() };
+        let cmd = Cmd::LevelSend {
+            channel: self.channel,
+            generation: self.generation,
+            to,
+            lane,
+            bytes: bytes.to_vec(),
+        };
         let _ = self.commands.send(cmd);
     }
 
@@ -129,7 +140,12 @@ impl Table {
             None => {
                 self.next_channel = self.next_channel.wrapping_add(1);
                 let channel = self.next_channel;
-                self.levels.entry(path.to_string()).or_insert(Entry { channel, generation: 1, authority: who, members: BTreeSet::new() })
+                self.levels.entry(path.to_string()).or_insert(Entry {
+                    channel,
+                    generation: 1,
+                    authority: who,
+                    members: BTreeSet::new(),
+                })
             }
         };
         entry.members.insert(who)
@@ -137,7 +153,9 @@ impl Table {
 
     /// `who` closed `path`. True when others still hold it and need telling.
     pub fn close(&mut self, path: &str, who: u32) -> bool {
-        let Some(entry) = self.levels.get_mut(path) else { return false };
+        let Some(entry) = self.levels.get_mut(path) else {
+            return false;
+        };
         if !entry.members.remove(&who) {
             return false;
         }
@@ -154,7 +172,11 @@ impl Table {
 
     /// The levels `who` holds.
     pub fn held_by(&self, who: u32) -> Vec<String> {
-        self.levels.iter().filter(|(_, e)| e.members.contains(&who)).map(|(p, _)| p.clone()).collect()
+        self.levels
+            .iter()
+            .filter(|(_, e)| e.members.contains(&who))
+            .map(|(p, _)| p.clone())
+            .collect()
     }
 
     pub fn by_channel(&self, channel: u16) -> Option<&Entry> {

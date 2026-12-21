@@ -268,13 +268,11 @@ impl NavSidebar {
                 // Button applies its own icon size. Large gives a 24 px icon
                 // and a 44 px hit target inside the activity bar.
                 .large()
-                .icon(
-                    Icon::new(icon).text_color(if active {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    }),
-                )
+                .icon(Icon::new(icon).text_color(if active {
+                    theme.primary
+                } else {
+                    theme.muted_foreground
+                }))
                 .rounded(px(4.))
                 .tooltip(tooltip);
             if active {
@@ -283,38 +281,42 @@ impl NavSidebar {
             btn
         };
 
-        let files = button("nav-activity-files", IconName::Page, "Files", section.is_files())
-            .on_click(cx.listener(|sidebar, _, _, cx| {
-                sidebar.select_section(SidebarSection::Files, cx)
-            }));
-        let extensions =
-            button(
-                "nav-activity-extensions",
-                IconName::Puzzle,
-                "Extensions",
-                section == SidebarSection::Extensions,
-            )
-            .on_click(cx.listener(|sidebar, _, _, cx| {
-                sidebar.select_section(SidebarSection::Extensions, cx)
-            }));
+        let files = button(
+            "nav-activity-files",
+            IconName::Page,
+            "Files",
+            section.is_files(),
+        )
+        .on_click(
+            cx.listener(|sidebar, _, _, cx| sidebar.select_section(SidebarSection::Files, cx)),
+        );
+        let extensions = button(
+            "nav-activity-extensions",
+            IconName::Puzzle,
+            "Extensions",
+            section == SidebarSection::Extensions,
+        )
+        .on_click(
+            cx.listener(|sidebar, _, _, cx| sidebar.select_section(SidebarSection::Extensions, cx)),
+        );
         let agents = button(
             "nav-activity-agents",
             IconName::Bot,
             "Agent Chat",
             section == SidebarSection::Agents,
         )
-        .on_click(cx.listener(|sidebar, _, _, cx| {
-            sidebar.select_section(SidebarSection::Agents, cx)
-        }));
+        .on_click(
+            cx.listener(|sidebar, _, _, cx| sidebar.select_section(SidebarSection::Agents, cx)),
+        );
         let tasks = button(
             "nav-activity-tasks",
             IconName::TaskList,
             "Tasks",
             section == SidebarSection::Tasks,
         )
-        .on_click(cx.listener(|sidebar, _, _, cx| {
-            sidebar.select_section(SidebarSection::Tasks, cx)
-        }));
+        .on_click(
+            cx.listener(|sidebar, _, _, cx| sidebar.select_section(SidebarSection::Tasks, cx)),
+        );
 
         v_flex()
             .id("nav-activity-bar")
@@ -358,7 +360,10 @@ impl NavSidebar {
                     let center_tabs = app.read(cx).state.center_tabs.clone();
                     cx.new(|cx| {
                         crate::app::agent_chat_panel::AgentChatPanel::new(
-                            dock_area, center_tabs, window, cx,
+                            dock_area,
+                            center_tabs,
+                            window,
+                            cx,
                         )
                     })
                 });
@@ -613,16 +618,19 @@ impl NavSidebar {
             .w(px(5.))
             .h_full()
             .cursor_ew_resize()
-            .when(self.width_drag.is_some(), |el| el.bg(theme.primary.opacity(0.6)))
+            .when(self.width_drag.is_some(), |el| {
+                el.bg(theme.primary.opacity(0.6))
+            })
             .when(self.width_drag.is_none(), |el| {
                 el.hover(|el| el.bg(theme.primary.opacity(0.4)))
             })
-            .on_mouse_down(MouseButton::Left, cx.listener(
-                move |sidebar, event: &MouseDownEvent, _, cx| {
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     sidebar.start_width_drag(event.position.x, cx);
-                },
-            ))
+                }),
+            )
             .on_drag(super::DragResizeDrawer, |drag, _, _, cx| {
                 cx.stop_propagation();
                 cx.new(|_| drag.clone())

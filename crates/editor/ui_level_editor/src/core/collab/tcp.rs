@@ -7,7 +7,10 @@ use pulsar_net::stream;
 
 use super::{ClientWire, HostWire};
 
-pub use pulsar_net::stream::{connect, connect_secure, listen, listen_secure, ClientOpts, Roster, TcpClient as TcpClientWire, TcpHost as TcpHostWire};
+pub use pulsar_net::stream::{
+    connect, connect_secure, listen, listen_secure, ClientOpts, Roster, TcpClient as TcpClientWire,
+    TcpHost as TcpHostWire,
+};
 
 fn net_lane(lane: Lane) -> stream::Lane {
     if lane == Lane::Reliable {

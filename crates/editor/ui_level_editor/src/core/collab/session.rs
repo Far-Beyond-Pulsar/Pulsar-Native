@@ -27,7 +27,9 @@ const LEVEL_TOKEN: &str = "project-session";
 type Stamp = (u64, Option<SystemTime>);
 
 fn stamp(path: &Path) -> Option<Stamp> {
-    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+    std::fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
 }
 
 /// What the editor keeps for the shared level.
@@ -62,7 +64,10 @@ impl SharedLevel {
 /// The level as the session names it: project relative, forward slashes.
 pub fn level_key(root: &Path, level: &Path) -> Option<String> {
     let relative = level.strip_prefix(root).ok()?;
-    let parts: Vec<_> = relative.components().map(|c| c.as_os_str().to_string_lossy()).collect();
+    let parts: Vec<_> = relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect();
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
@@ -96,9 +101,15 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
     if state.scene.collab.is_none() && shared.running.is_some() {
         shared.release();
     }
-    let wanted = session.as_ref().zip(path.as_ref()).and_then(|(s, p)| level_key(s.root(), p));
+    let wanted = session
+        .as_ref()
+        .zip(path.as_ref())
+        .and_then(|(s, p)| level_key(s.root(), p));
     let held = shared.lease.as_ref().is_some_and(|lease| {
-        Some(lease.path()) == wanted.as_deref() && session.as_ref().is_some_and(|s| Arc::ptr_eq(s, lease.session()))
+        Some(lease.path()) == wanted.as_deref()
+            && session
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(s, lease.session()))
     });
     if !held {
         if shared.release() {
@@ -112,7 +123,11 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
 
     // Nothing is shared until the copy is synced, or while the game runs.
     let may_share = session.as_ref().is_some_and(|s| s.may_edit()) && state.scene.is_edit_mode();
-    let role = shared.lease.as_ref().filter(|_| may_share).and_then(LevelLease::role);
+    let role = shared
+        .lease
+        .as_ref()
+        .filter(|_| may_share)
+        .and_then(LevelLease::role);
     let color = role.as_ref().map(|r| r.color);
     if shared.running != role.as_ref().map(|r| r.generation) {
         if shared.running.take().is_some() {
@@ -122,7 +137,10 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
         if let Some(role) = role.filter(|r| shared.failed != Some(r.generation)) {
             let holder = role.authority == role.me;
             let on_disk = path.as_deref().and_then(stamp);
-            let stale = shared.loaded.as_ref().is_some_and(|(_, loaded)| *loaded != on_disk);
+            let stale = shared
+                .loaded
+                .as_ref()
+                .is_some_and(|(_, loaded)| *loaded != on_disk);
             if state.editor_loading.snapshot().is_some() {
                 // A load is running; share what it produces.
             } else if holder && stale && !state.scene.has_unsaved_changes {
@@ -131,7 +149,11 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
                     out.reload = Some(path.clone());
                 }
             } else {
-                let level = shared.lease.as_ref().map(|l| l.path().to_string()).unwrap_or_default();
+                let level = shared
+                    .lease
+                    .as_ref()
+                    .map(|l| l.path().to_string())
+                    .unwrap_or_default();
                 match start(state, &level, &role) {
                     Ok(()) => {
                         shared.running = Some(role.generation);
@@ -162,8 +184,17 @@ fn start(state: &mut LevelEditorState, level: &str, role: &LevelRole) -> Result<
         let wire = PortHost::new(role.port.clone());
         LevelCollab::host(state.scene.live_scene(), level, LEVEL_TOKEN, Box::new(wire))
     } else {
-        let wire = PortClient { port: role.port.clone(), authority: role.authority };
-        LevelCollab::join(state.scene.live_scene(), level, &role.name, LEVEL_TOKEN, Box::new(wire))
+        let wire = PortClient {
+            port: role.port.clone(),
+            authority: role.authority,
+        };
+        LevelCollab::join(
+            state.scene.live_scene(),
+            level,
+            &role.name,
+            LEVEL_TOKEN,
+            Box::new(wire),
+        )
     };
     session.set_color(role.color);
     session.set_name(&role.name);
@@ -201,7 +232,12 @@ struct PortHost {
 
 impl PortHost {
     fn new(port: Arc<LevelPort>) -> Self {
-        Self { port, queues: HashMap::new(), fresh: Vec::new(), gone: Vec::new() }
+        Self {
+            port,
+            queues: HashMap::new(),
+            fresh: Vec::new(),
+            gone: Vec::new(),
+        }
     }
 
     fn pull(&mut self) {
@@ -217,7 +253,8 @@ impl PortHost {
             self.queues.entry(from).or_default().push(bytes);
         }
         if self.port.is_closed() {
-            self.gone.extend(self.queues.drain().map(|(who, _)| ConnId::from(who)));
+            self.gone
+                .extend(self.queues.drain().map(|(who, _)| ConnId::from(who)));
         }
     }
 }
@@ -230,7 +267,10 @@ impl HostWire for PortHost {
 
     fn recv(&mut self, conn: ConnId, out: &mut Vec<Vec<u8>>) {
         self.pull();
-        if let Some(queue) = u32::try_from(conn).ok().and_then(|who| self.queues.get_mut(&who)) {
+        if let Some(queue) = u32::try_from(conn)
+            .ok()
+            .and_then(|who| self.queues.get_mut(&who))
+        {
             out.append(queue);
         }
     }

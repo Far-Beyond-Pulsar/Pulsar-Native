@@ -79,7 +79,10 @@ impl State {
         let mut r = Reader(body);
         ensure!(r.u32()? == MAGIC, "not a sync state");
         let complete = r.u8()? != 0;
-        let mut state = Self { complete, ..Self::default() };
+        let mut state = Self {
+            complete,
+            ..Self::default()
+        };
         for _ in 0..r.u32()? {
             state.agreed.insert(r.str()?, r.record()?);
         }
@@ -118,7 +121,8 @@ impl State {
         }
         let sum = Sha256::digest(&w.0);
         w.0.extend_from_slice(&sum);
-        disk.fs.write_file_atomically(&state_path(disk, project), &w.0)
+        disk.fs
+            .write_file_atomically(&state_path(disk, project), &w.0)
     }
 }
 
@@ -138,7 +142,9 @@ pub fn keep_blob(disk: &ProjectDisk, path: &str, hash: &Hash) {
     if !disk.file_stat(path).is_some_and(|s| s.size <= BLOB_LIMIT) {
         return;
     }
-    let Ok(bytes) = disk.read_at(path, 0, BLOB_LIMIT as usize) else { return };
+    let Ok(bytes) = disk.read_at(path, 0, BLOB_LIMIT as usize) else {
+        return;
+    };
     // Not flushed: a torn copy fails its hash when read, which only costs the
     // merge.
     if Sha256::digest(&bytes).as_slice() == hash {
@@ -155,12 +161,18 @@ pub fn blob(disk: &ProjectDisk, hash: &Hash) -> Option<Vec<u8>> {
 
 /// [`keep_blob`] for many files, in parallel.
 pub fn keep_blobs(disk: &ProjectDisk, files: &[(String, Hash)]) {
-    files.par_iter().for_each(|(path, hash)| keep_blob(disk, path, hash));
+    files
+        .par_iter()
+        .for_each(|(path, hash)| keep_blob(disk, path, hash));
 }
 
 pub fn trim_blobs(disk: &ProjectDisk) {
     // Hashes spread evenly, so each folder takes its share of the limit.
-    let share = Budget { max_bytes: BLOBS.max_bytes / 16, max_entries: BLOBS.max_entries / 16, ..BLOBS };
+    let share = Budget {
+        max_bytes: BLOBS.max_bytes / 16,
+        max_entries: BLOBS.max_entries / 16,
+        ..BLOBS
+    };
     for folder in "0123456789abcdef".chars() {
         disk_budget::enforce(&disk.data("sync/blobs").join(folder.to_string()), &share);
     }

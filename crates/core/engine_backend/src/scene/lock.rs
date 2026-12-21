@@ -344,11 +344,7 @@ fn wait<G>(address: usize, access: Access, site: Site, block: impl FnOnce() -> G
         stats.wait += waited;
         stats.longest_wait = stats.longest_wait.max(waited);
         if let Some((kind, holder)) = blocker {
-            stats.blocked_by = Some(format!(
-                "{kind} {}:{}",
-                short(holder.file()),
-                holder.line()
-            ));
+            stats.blocked_by = Some(format!("{kind} {}:{}", short(holder.file()), holder.line()));
         }
     });
     guard
@@ -603,8 +599,7 @@ mod tests {
 
     #[test]
     fn a_blocked_reader_is_counted_and_names_the_writer() {
-        let scene: super::super::SharedScene =
-            Arc::new(RwLock::new(crate::scene::new_scene()));
+        let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
         let before = totals();
         let writer = scene.write_traced();
         let writer_line = line!() - 1;

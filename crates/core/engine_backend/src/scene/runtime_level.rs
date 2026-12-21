@@ -1094,7 +1094,12 @@ mod tests {
             let single = whole.world.entity_for(id).unwrap();
             assert_eq!(
                 world.get::<Transform>(stepped).unwrap().load().position,
-                whole.world.get::<Transform>(single).unwrap().load().position
+                whole
+                    .world
+                    .get::<Transform>(single)
+                    .unwrap()
+                    .load()
+                    .position
             );
         }
         let cube = world.entity_for("cube").unwrap();

@@ -517,7 +517,11 @@ async fn reconnect(
         let connected = client
             .write()
             .await
-            .connect(session_id.to_string(), password.to_string(), identity.clone())
+            .connect(
+                session_id.to_string(),
+                password.to_string(),
+                identity.clone(),
+            )
             .await;
         let Ok(mut events) = connected else { continue };
         let Some(ServerMessage::Joined {
@@ -530,7 +534,12 @@ async fn reconnect(
             continue;
         };
         this.update(cx, |this, cx| {
-            this.rejoined(peer_id, participants, participant_profiles.unwrap_or_default(), cx)
+            this.rejoined(
+                peer_id,
+                participants,
+                participant_profiles.unwrap_or_default(),
+                cx,
+            )
         })
         .map_err(|e| e.to_string())?;
         return Ok(events);
