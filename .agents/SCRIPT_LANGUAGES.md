@@ -23,7 +23,7 @@ authors). One `const` in the plugin's root crate, added with `p.add(LANGUAGE)`:
 | `file_extensions`, `language_ids` | extensions without the dot; the LSP `languageId` per extension when it is not `id` |
 | `highlight_id` | a grammar id of the UI highlighter's table (a foundation table the language names, never owns) |
 | `class_markers` | files whose presence makes a directory a class of this language (`class.ts`, `graph_save.json`); empty: the language has no classes |
-| `config_files` | project files that change the server's configuration (`tsconfig.json`); they gate an eager server start |
+| `config_files` | project files such as `tsconfig.json` that gate eager startup and trigger a reload when changed under a live server's root |
 | `compiler` | `Option<fn() -> Arc<dyn ScriptLanguage>>`; `None`: editor-only language |
 | `server` | `Option<&'static LanguageServerSpec>`; `None`: highlighting only |
 
@@ -101,6 +101,14 @@ The standard settings group is **derived** from every `Language` with a server
 (`pulsar_settings::plugin::SettingsGroups`, owner path `<plugin id>/<server id>`): `enabled`,
 `path`, `args`, `initialization_options`, `trace`, `start`, `idle_stop_minutes`. The plugin adds
 nothing for those.
+
+For local projects the file index watcher observes each running server's `config_files` at
+its root. The server records the contents after `prepare_workspace`, so a generated file
+or a save with unchanged contents does not trigger a restart. The service combines root
+changes with plugin settings notifications on its two-second tick. A root change restarts
+that instance. A change to the chosen server's executable, arguments or initialization
+options restarts its running instances. Trace changes apply live. A stopped sibling stays
+stopped when another root changes.
 
 **Another server for a language** is a `ServerAlternative { origin, name, label, description,
 spec }`, added from the plugin's `build` beside its `Language`; any server may have any number.
