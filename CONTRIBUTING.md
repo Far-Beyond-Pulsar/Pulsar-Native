@@ -30,10 +30,27 @@ system packages (written for Ubuntu 24.04).
 | `just clippy` | clippy over the workspace with `-D warnings` |
 | `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt` |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
-| `just fmt` | format Pulsar-Native's own crates (`scripts/fmt-check.sh --fix`) |
+| `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
+| `just fmt` | apply the same formatting changes |
+| `just style` | check the style baseline (`--report` for totals) |
 
 Run `just --list` for the rest. CI also runs `scripts/fmt-check.sh` (rustfmt)
 and `todo_check` (TODOs need an issue reference).
+
+### Windows checks
+
+Use PowerShell 7.3 or newer (`pwsh`), Git, `just` and the pinned Rust toolchain.
+`just fmt-check` and `just fmt` use Cargo metadata and the Git index directly.
+They work without Bash, jq or Python.
+
+`just arch` and `just style` try `py -3`, `python` and `python3` for Python 3.11+
+with `tomllib`. If none works, the first run downloads the
+[Windows embeddable package](https://www.python.org/downloads/release/python-31411/)
+from python.org into `target/tools` (under `CARGO_TARGET_DIR` if set). Each run
+checks the archive's SHA-256 before extracting it to a temporary directory.
+This leaves PATH and installed interpreters alone. To prevent downloads, set
+`$env:CARGO_NET_OFFLINE = 'true'` and use a cached archive or install Python
+with `winget install Python.Python.3.14`.
 
 ## Submodule merge order
 

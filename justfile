@@ -184,18 +184,42 @@ clippy:
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
 # tool and name no kind beyond architecture/kind-names.txt. Helio's checker, run
 # from the submodule; `--update` records fixed violations.
+[unix]
 arch *args:
-    python crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
+    python3 crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
+
+[windows]
+arch *args:
+    ./scripts/run-check.ps1 crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}; exit $LASTEXITCODE
 
 # Style ratchet (architecture/STYLE.md, architecture/style-baseline.json): function
 # and file length, process comments, println, unwrap, Result<_, String>. Counts
 # may only fall; `--update` lowers the baseline, `--report` prints the totals.
+[unix]
 style *args:
-    python scripts/style-check.py {{args}}
+    python3 scripts/style-check.py {{args}}
+
+[windows]
+style *args:
+    ./scripts/run-check.ps1 scripts/style-check.py {{args}}; exit $LASTEXITCODE
 
 # Pulsar-Native's own crates; submodules format in their own repos (#1375).
+[unix]
 fmt:
     scripts/fmt-check.sh --fix
+
+[windows]
+fmt:
+    ./scripts/fmt-check.ps1 -Fix; exit $LASTEXITCODE
+
+# Fail on a formatting difference without modifying files.
+[unix]
+fmt-check:
+    scripts/fmt-check.sh
+
+[windows]
+fmt-check:
+    ./scripts/fmt-check.ps1; exit $LASTEXITCODE
 
 # Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
 # Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
