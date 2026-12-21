@@ -37,7 +37,7 @@ pub use build::BuildDomain;
 pub use editor::EditorDomain;
 pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
-pub use play::{PieControl, PieStartRequest, PlayDomain, MAX_PIE_PROBLEMS};
+pub use play::{GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, MAX_PIE_PROBLEMS};
 pub use scene::{SceneDomain, SceneEdit};
 
 use parking_lot::Mutex;

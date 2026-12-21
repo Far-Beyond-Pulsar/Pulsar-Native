@@ -13,7 +13,7 @@
 //! **Not painted.** Behind another tab or in a minimized window the panel gets
 //! no paint. A timer then drives the game instead (`drive_unpainted`), on the
 //! same thread and without drawing, so game time and Stop don't wait for the
-//! tab to come back.
+//! tab to come back. Only a screenshot request makes it draw (`screenshot`).
 //!
 //! **Events panel.** The "Events" chip opens an overlay listing the
 //! game's recently flushed events (frame, flush point, name, channel,
@@ -23,6 +23,7 @@
 
 mod drive;
 mod running;
+mod screenshot;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -65,6 +66,8 @@ pub struct GameViewport {
     idle_watch: Option<Task<()>>,
     /// When a paint last drove the game.
     last_painted: Instant,
+    /// For screenshots of a game nobody sees.
+    unseen: screenshot::UnseenFrames,
     /// Drives the game while nothing paints the tab.
     _unpainted_driver: Task<()>,
 }
@@ -103,6 +106,7 @@ impl GameViewport {
             events_polled: Instant::now(),
             idle_watch: None,
             last_painted: Instant::now(),
+            unseen: Default::default(),
             _unpainted_driver: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(UNPAINTED_POLL).await;
                 if this.update(cx, |this, _| this.drive_unpainted()).is_err() {

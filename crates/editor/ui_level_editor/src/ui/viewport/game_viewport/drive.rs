@@ -14,8 +14,9 @@ use crate::state::PieStartRequest;
 impl GameViewport {
     /// Drive the game while the tab is not painted (another tab in front, the
     /// window minimized): requests are honoured and the simulation advances,
-    /// nothing is drawn. Runs on the UI thread, as painting does, which is the
-    /// one thread a game may be called from.
+    /// nothing is drawn unless a screenshot is asked for. Runs on the UI
+    /// thread, as painting does, which is the one thread a game may be called
+    /// from.
     ///
     /// A lost GPU device waits for the next paint, which has the window that
     /// makes the new surface.
@@ -41,7 +42,8 @@ impl GameViewport {
     }
 
     /// Load a pending game, honour a stop request, tick the active game and
-    /// blit it into `view` (`None`: nothing shows it, so it draws nothing).
+    /// blit it into `view` (`None`: nothing shows it, so it draws nothing but
+    /// the frame of a requested screenshot).
     pub(super) fn drive(
         &mut self,
         surface: &WgpuSurfaceHandle,
@@ -58,7 +60,15 @@ impl GameViewport {
         if let Some(req) = pending {
             self.load_game(surface, req, w, h);
         }
-        self.tick_game(w, h, view.is_some());
+        let screenshot = {
+            let state = self.shared_state.read();
+            state.play.pie.pending_screenshot.is_some()
+        };
+        let (size, ready) = self.unseen.plan(view.is_some(), (w, h), screenshot);
+        self.tick_game(size.0, size.1, view.is_some() || screenshot);
+        if screenshot && ready {
+            self.serve_screenshot(surface);
+        }
         if let Some(view) = view {
             self.blit_game(surface, view);
         }

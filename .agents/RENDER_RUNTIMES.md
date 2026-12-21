@@ -169,7 +169,9 @@ often the host calls does not set the game's speed: `PieSession::tick_due` runs 
 fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
 call, at most 250 ms made up after a stall, no catching up when a step takes longer
 than the time it simulates), then draws once. An unpainted game does not draw: the host
-sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`.
+sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`. The exception is
+one tick for a requested screenshot (`viewport_screenshot` with `camera` `play`,
+`game_viewport/screenshot.rs`).
 
 ## Who uses it
 
