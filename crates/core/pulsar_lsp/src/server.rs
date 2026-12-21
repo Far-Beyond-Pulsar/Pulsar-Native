@@ -549,6 +549,10 @@ impl LanguageServer {
         self.config_changed = false;
         self.kill_process();
         self._pump = None;
+        // The installer can still finish on its worker. Its result must not
+        // relaunch a server that has been stopped or disabled.
+        self._install_pump = None;
+        self.installing = false;
         let events = self.session.stopped(reason);
         self.emit_all(events, cx);
     }

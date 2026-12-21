@@ -228,6 +228,7 @@ pub fn activate(project: Option<&Path>) {
     pulsar_settings::plugin::sync(global_config());
     crate::settings::GlobalSettings::new().sync_plugin_settings();
     let project_dir = project.map(project_root_of);
+    let watched = project.map(reload::watch_root);
     if let Some(root) = &project_dir {
         apply_moves(
             root,
@@ -240,9 +241,9 @@ pub fn activate(project: Option<&Path>) {
     state.project.clear();
     state.dirty.clear();
     state.watches.clear();
-    if let Some(root) = &project_dir {
+    if let (Some(root), Some(watched)) = (&project_dir, &watched) {
         for owner in &owners {
-            state.watches.push(reload::watch(root, owner));
+            state.watches.push(reload::watch(root, watched, owner));
             let layer = typed_layer(root, owner);
             if !layer.is_empty() {
                 state.project.insert(owner.clone(), layer);
@@ -420,6 +421,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn watches_the_index_root_before_the_settings_directory_exists() {
+        let project = temp("alias");
+        let subdir = project.join("subdir");
+        std::fs::create_dir(&subdir).unwrap();
+        let indexed = engine_fs::virtual_fs::canonicalize(&project).unwrap();
+        assert_eq!(
+            reload::watch_root(&subdir.join("..")),
+            indexed.join(".pulsar")
+        );
+        assert!(!project.join(".pulsar").exists());
+        std::fs::remove_dir_all(project).unwrap();
     }
 
     /// The tests share the process-wide database and layer, so they run as

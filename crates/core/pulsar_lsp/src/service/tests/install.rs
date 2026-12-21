@@ -106,8 +106,16 @@ fn a_class_offers_install_before_open_and_still_starts_on_first_file(
         again.observe(&INSTALLABLE_LANGUAGE, &dir);
         service.apply_class_scan(again, cx);
         let server = service.existing_server_for(&file, cx).unwrap();
+        // Simulate a probe made with a path that changed before the first open.
+        server.update(cx, |server, _| {
+            server.apply_settings(ServerSettings {
+                path: Some(project.join("old-path")),
+                ..Default::default()
+            })
+        });
         let opened = service.server_for(&file, cx).unwrap();
         assert_eq!(opened.entity_id(), server.entity_id());
+        assert!(opened.read(cx).settings().path.is_none());
         server
     });
     wait_until(cx, "the first file's launch attempt", |cx| {
@@ -248,5 +256,17 @@ fn a_missing_server_offers_its_install_and_runs_it_only_when_asked(cx: &mut gpui
         |cx| matches!(status(cx), ServerStatus::Missing(m) if m == "The installable server is not installed."),
     );
     assert_eq!(INSTALLS.load(Ordering::SeqCst), 2);
+    // Disable before the successful result can reach the UI thread.
+    server.update(cx, |server, cx| {
+        server.install(cx);
+        assert!(server.is_installing());
+        server.stop(StopReason::Disabled, cx);
+        assert!(!server.is_installing());
+    });
+    wait_until(cx, "the cancelled install worker", |_| {
+        INSTALLS.load(Ordering::SeqCst) == 3
+    });
+    cx.run_until_parked();
+    assert_eq!(status(cx), ServerStatus::Stopped);
     let _ = std::fs::remove_dir_all(&project);
 }

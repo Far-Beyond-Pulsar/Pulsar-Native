@@ -1,18 +1,13 @@
-//! `LanguageServers`: the service editors and the shell use.
+//! The editor shares one [`LanguageServer`] per (server, root) and a
+//! [`DiagnosticsStore`]. The registry maps each extension to a language.
+//! `configured` selects its default server or the user's alternative,
+//! and the server's root strategy locates the workspace.
 //!
-//! It owns every [`LanguageServer`], one per `(server, root)`, and the shared
-//! [`DiagnosticsStore`]. A file is routed to its server by `server_for`: the
-//! language the registry (`pulsar_language::LanguageRegistry`) says owns the
-//! file's extension, that language's server spec, the root its `RootStrategy`
-//! picks. The class scan advertises managed servers before their first use.
-//! Which spec that is, the language's own or the
-//! alternative chosen in its settings (`pulsar_language::ServerAlternative`),
-//! is decided by `configured`; choosing another replaces the running server.
-//! Eager servers start if the project has a matching config file. Every
-//! other starts on its first file, unless its `start` setting says
-//! otherwise. A server stops when it is switched off in its settings, when its
-//! plugin is disabled (its language leaves the registry), when the project
-//! changes, or when it has had no open file for its idle period.
+//! The class scan advertises managed installs before the first open.
+//! Eager servers start for projects with matching configuration. Others
+//! start on first use unless configured otherwise. A server stops on
+//! disable, project change or idle timeout. Changing the selected server
+//! replaces the previous instance.
 
 mod checks;
 mod discovery;
@@ -190,7 +185,15 @@ impl LanguageServers {
             root: root.clone(),
         };
         if let Some(existing) = self.server(&id, cx) {
-            return existing;
+            if !existing.read(cx).awaiting_first_start() {
+                return existing;
+            }
+            // The first open can beat the settings tick after an external edit.
+            if std::ptr::eq(existing.read(cx).spec(), spec) {
+                existing.update(cx, |server, _| server.apply_settings(settings));
+                return existing;
+            }
+            self.remove(&existing, StopReason::Requested, cx);
         }
         let project_root = self.project_root.clone().unwrap_or_else(|| root.clone());
         let diagnostics = self.diagnostics.clone();

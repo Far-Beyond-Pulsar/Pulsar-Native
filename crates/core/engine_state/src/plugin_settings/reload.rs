@@ -5,10 +5,17 @@ use engine_fs::watchers::{watch_file, FileWatch};
 
 type Overrides = BTreeMap<String, ConfigValue>;
 
-pub(super) fn watch(root: &Path, owner: &str) -> FileWatch {
+// The index watches the canonical project directory. The settings directory
+// and file can both be absent when a project is opened for the first time.
+pub(super) fn watch_root(project: &Path) -> PathBuf {
+    let path = engine_fs::virtual_fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    project_root_of(&path)
+}
+
+pub(super) fn watch(root: &Path, watched: &Path, owner: &str) -> FileWatch {
     let root = root.to_owned();
     let owner = owner.to_owned();
-    watch_file(layer_file(&root, &owner), move || {
+    watch_file(layer_file(watched, &owner), move || {
         if let Err(error) = reload(&root, &owner) {
             tracing::warn!("keeping previous plugin settings for {owner}: {error:#}");
         }
