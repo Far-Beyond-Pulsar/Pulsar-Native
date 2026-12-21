@@ -372,25 +372,7 @@ impl NavSidebar {
                     .child(gpui::AnyView::from(view.clone()))
                     .into_any_element()
             }
-            SidebarSection::Tasks => {
-                if self.tasks_view.is_none() {
-                    let Some(factory) = cx.try_global::<crate::TasksPanelFactory>().copied() else {
-                        return ui::empty::Empty::new()
-                            .size_full()
-                            .child(
-                                div()
-                                    .debug_selector(|| "nav-tasks-unavailable".into())
-                                    .child("Tasks are unavailable in this editor."),
-                            )
-                            .into_any_element();
-                    };
-                    self.tasks_view = Some((factory.0)(window, cx));
-                }
-                div()
-                    .size_full()
-                    .children(self.tasks_view.clone())
-                    .into_any_element()
-            }
+            SidebarSection::Tasks => crate::tasks_panel::render(&mut self.tasks_view, window, cx),
             SidebarSection::Files => div().into_any_element(),
         }
     }
