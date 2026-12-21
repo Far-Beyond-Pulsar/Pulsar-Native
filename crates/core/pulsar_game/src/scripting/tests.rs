@@ -2364,4 +2364,45 @@ mod roles {
         driver.run_frame(&mut world, 0.0);
         assert_eq!(names(&log), ["pad:possess"]);
     }
+
+    /// A pawn whose class has no compiled script is never possessed; the
+    /// report says possession waits on it, once, instead of waiting in
+    /// silence (#2392).
+    #[test]
+    fn possession_of_a_scriptless_class_says_why_it_waits() {
+        let project = role_project();
+        // A class with a Blueprint that declares the character trait but no
+        // compiled module: nothing runs for it.
+        write_class(project.path(), "Bare", "Bare-guid", None, None);
+        std::fs::write(
+            project.path().join("src/classes/Bare/graph_save.json"),
+            json!({
+                "format_version": 1, "main_graph": {}, "variables": [],
+                "blueprint_metadata": { "implemented_trait_ids": [PLAYER_CHARACTER_TRAIT_ID] },
+            })
+            .to_string(),
+        )
+        .unwrap();
+        pulsar_traits::TraitIndex::rebuild(project.path()).unwrap();
+
+        let (mut driver, log) = driver_over(project.path());
+        driver.set_world_roles(WorldRoles::resolve(
+            &selection(&[(PLAYER_CHARACTER_ROLE, "Bare")]),
+            None,
+        ));
+        let mut world = World::new();
+        let mut failures = driver.run_frame(&mut world, 0.0).failures;
+        failures.extend(driver.run_frame(&mut world, 0.0).failures);
+        assert!(names(&log).is_empty(), "no possession: {:?}", names(&log));
+        let waits: Vec<_> = failures
+            .iter()
+            .filter(|f| f.contains("no running script"))
+            .collect();
+        assert_eq!(waits.len(), 1, "the wait is reported once: {failures:?}");
+        assert!(
+            waits[0].contains("Bare"),
+            "the message names the class: {}",
+            waits[0]
+        );
+    }
 }
