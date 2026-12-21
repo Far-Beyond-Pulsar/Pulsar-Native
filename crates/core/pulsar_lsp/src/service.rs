@@ -25,12 +25,10 @@ use crate::diagnostics::{DiagnosticsStore, ServerId};
 use crate::server::LanguageServer;
 use crate::session::{ServerEvent, ServerStatus, StopReason};
 
-/// How often the service looks at settings changes, the plugin set and idle
-/// servers.
+/// Poll interval for settings, plugins and idle servers.
 const TICK: Duration = Duration::from_secs(2);
 
-/// What the service tells its subscribers: servers coming and going, and
-/// every server's own events tagged with its id.
+/// Server additions, removals and events tagged with the server id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LanguageServersEvent {
     Added(ServerId),
@@ -118,9 +116,7 @@ impl LanguageServers {
             .cloned()
     }
 
-    /// The language and server spec that handle `path`: what the language
-    /// registry says owns its extension, when that language has a server, as
-    /// its settings choose it.
+    /// The language and configured server for `path`, if any.
     pub fn server_spec_for(
         &self,
         path: &Path,
@@ -200,10 +196,16 @@ impl LanguageServers {
         let server = cx.new(|_| {
             LanguageServer::new(language, spec, root, project_root, settings, diagnostics)
         });
-        let tag = id.clone();
-        let subscription = cx.subscribe(&server, move |_this, _server, event: &ServerEvent, cx| {
+        let subscription = cx.subscribe(&server, |_, server, event: &ServerEvent, cx| {
+            // A restart queues both stop events before subscribers run. Keep
+            // Stopped(reason) so editors reopen each buffer exactly once.
+            if matches!(event, ServerEvent::StatusChanged(ServerStatus::Stopped))
+                && server.read(cx).is_running()
+            {
+                return;
+            }
             cx.emit(LanguageServersEvent::Server {
-                id: tag.clone(),
+                id: server.read(cx).id().clone(),
                 event: event.clone(),
             });
         });
@@ -707,4 +709,5 @@ mod tests {
     }
 
     mod install;
+    mod restart;
 }
