@@ -446,6 +446,8 @@ frames with no database read, and a budget or ceiling change moving the detail w
 `rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
 editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
 `SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.
+A camera lens that drives the field of view overrides it (`.agents/LENS.md`): the viewport's performance overlay shows the
+field of view drawn and what set it (`FOV 45.0° (project)`, `FOV 27.0° (lens)`), from `RendererDetails::field_of_view`.
 
 **UI** (`editor.ui`): `compositor_thread` (off by default, needs a restart, Windows only) runs the
 framework's compositor thread. `engine/src/compositor.rs` reads it before the GPUI application

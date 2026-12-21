@@ -32,8 +32,8 @@ pub use fly_camera::FlyCamera;
 pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
-    EditorLines, EditorLinesRegistration, RenderFeatureRegistration, ViewFieldOfViewRegistration,
-    ViewOverscanRegistration,
+    DrawnFieldOfView, EditorLines, EditorLinesRegistration, RenderFeatureRegistration,
+    ViewFieldOfViewRegistration, ViewOverscanRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

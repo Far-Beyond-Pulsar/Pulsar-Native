@@ -183,6 +183,7 @@ impl HelioRenderer {
         // The view's optics (a lens) may set the field of view the frame
         // drew with; picking and the gizmo project with that one.
         self.drawn_fov_y = prepared.fov_y.unwrap_or(viewport_fov_y);
+        self.drawn_field_of_view = prepared.field_of_view;
         prepared
     }
 
