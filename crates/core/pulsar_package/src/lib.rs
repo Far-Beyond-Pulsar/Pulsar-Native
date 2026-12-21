@@ -111,6 +111,8 @@ pub enum PackageError {
     Write(String),
     #[error("building the game failed: {0}")]
     Build(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// What [`package`] produced.
@@ -186,7 +188,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         optimization: options.optimization,
         ..Default::default()
     };
-    let content = cook_content(&project, options, &mut report)?;
+    let content = cook_content(&project, options, &mut report, &|| false)?;
 
     // 3. Write.
     let content_dir = options.out.join(CONTENT_DIR_NAME);
@@ -246,7 +248,7 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while packing.
+/// while assets are prepared and cooked, and while packing.
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
@@ -260,7 +262,7 @@ pub fn pack_content(
     options.profile = profile;
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
-    let content = cook_content(&project, &options, &mut report)?;
+    let content = cook_content(&project, &options, &mut report, cancelled)?;
     for warning in &report.warnings {
         tracing::warn!(target: "pack", "{warning}");
     }

@@ -68,7 +68,8 @@ no task. **Not measured: the user's forest through this path, and the editor's f
   their instances need.
 - Jobs run one at a time, virtual geometry builds included (they used to run side by side on the task pool).
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
-- Packaging waits for a job without watching its cancel button.
+- Cancelling a build ends packaging's wait (`Ticket::wait_unless`), not the job it waited for: that job may be shared
+  with the editor, so it runs on as its own task, which the Tasks window can cancel. Its result is kept.
 - Checking that a stored impostor is current loads the mesh and hashes its textures (0.3 s for the test mesh).
 - A game still compiles `helio-vg-build` (for `is_current_cook`) and the baker's code, which nothing there calls.
 - A plugin built as its own DLL has its own copy of the preparation queue.
