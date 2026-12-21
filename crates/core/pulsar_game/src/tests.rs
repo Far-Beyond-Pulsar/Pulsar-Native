@@ -296,6 +296,11 @@ mod generated_setup_script_section {
 
     #[test]
     fn generated_setup_compiles_and_enables_scripting() {
+        // Installing the content is process-global: hold the shared lock so
+        // no other test reads a root it did not install (or vice versa).
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // The launcher (or Play-in-Editor) installs the content first; the
         // generated setup names no path.
         let project = tempfile::tempdir().unwrap();

@@ -1927,6 +1927,76 @@ mod roles {
         assert_eq!(marked(&empty), 0);
     }
 
+    /// A windowed game loads its startup level without blocking: the first
+    /// script phases run while the level is prepared on a worker. The level's
+    /// roles must start once it commits, not once with an empty set before it.
+    #[test]
+    fn a_non_blocking_startup_level_starts_its_roles_once_it_commits() {
+        // The content root is process-global: hold the shared lock so no
+        // other test installs a root between this test's request and the
+        // level worker's read.
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let project = role_project();
+        let level = level(project.path(), &[]);
+        // World Settings selects the role implementers, as the editor saves it.
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&level).unwrap()).unwrap();
+        json["world_settings"] = json!({
+            "game_mode_blueprint": "src/classes/Mode/graph_save.json",
+            "game_state_blueprint": "src/classes/State/graph_save.json",
+            "player_controller_blueprint": "src/classes/Pad/graph_save.json",
+            "player_character_blueprint": "src/classes/Hero/graph_save.json",
+        });
+        std::fs::write(&level, json.to_string()).unwrap();
+
+        let mut game = TickLoop::new(TickMode::default(), 0);
+        let log = install_log(&mut game.enable_scripting(project.path()).lock().unwrap());
+        // A windowed game installs its content before the first tick, and the
+        // level flow reads the process's content; this test installs its own
+        // (and puts the previous one back) instead of racing the other tests.
+        let content_before = pulsar_content::current();
+        pulsar_content::set_current(Some(pulsar_content::ContentRoot::project(
+            project.path(),
+        )));
+        // Non-blocking (the default): the level is read on a worker.
+        game.request_level("test.level");
+        let started = std::time::Instant::now();
+        while game.current_level().is_none() {
+            if started.elapsed().as_secs() >= 30 {
+                let events = game.control().take_level_events();
+                pulsar_content::set_current(content_before);
+                panic!("the level never loaded: {events:?}");
+            }
+            game.tick_once();
+            if game.current_level().is_none() {
+                assert!(
+                    names(&log).is_empty(),
+                    "no role ran before the level committed: {:?}",
+                    names(&log)
+                );
+                assert!(role_entities(&game).is_empty());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // The level committed, and its roles started in that tick's script phase.
+        assert_eq!(
+            names(&log),
+            ["mode:start", "state:init", "mode:joined", "state:added"],
+            "the level's roles started once it was in the world"
+        );
+        game.tick_once();
+        assert_eq!(
+            names(&log)[4..],
+            ["hero:spawned", "pad:possess", "hero:possessed"],
+            "the character spawns and possession follows"
+        );
+        assert_eq!(role_entities(&game).len(), 4);
+        assert_eq!(marked(&game), 4);
+        pulsar_content::set_current(content_before);
+    }
+
     /// The controller is an entity, so a `Self`-scoped handler hears events
     /// published on its own channel, which an unbound instance never could.
     #[test]
