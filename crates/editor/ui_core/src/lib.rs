@@ -44,6 +44,20 @@ pub use ui_common::file_utils;
 // Re-export actions from ui crate
 pub use ui::OpenSettings;
 
+/// The host supplies the Tasks view so the editor shell can embed it without
+/// depending on the log viewer tool. Each sidebar caches its own instance.
+#[derive(Clone, Copy)]
+struct TasksPanelFactory(fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView);
+
+impl gpui::Global for TasksPanelFactory {}
+
+pub fn register_tasks_panel(
+    factory: fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView,
+    cx: &mut gpui::App,
+) {
+    cx.set_global(TasksPanelFactory(factory));
+}
+
 /// Initialize ui_core: populate the [`WindowRegistry`] and wire GPUI menu actions to it.
 ///
 /// Must be called once from the `gpui_app.run` callback (alongside `ui::init`).

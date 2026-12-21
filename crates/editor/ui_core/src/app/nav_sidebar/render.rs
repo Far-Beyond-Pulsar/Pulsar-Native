@@ -373,12 +373,22 @@ impl NavSidebar {
                     .into_any_element()
             }
             SidebarSection::Tasks => {
-                let view = self.tasks_view.get_or_insert_with(|| {
-                    cx.new(|cx| ui_log_viewer::TaskQueuePanel::new_embedded(window, cx))
-                });
+                if self.tasks_view.is_none() {
+                    let Some(factory) = cx.try_global::<crate::TasksPanelFactory>().copied() else {
+                        return ui::empty::Empty::new()
+                            .size_full()
+                            .child(
+                                div()
+                                    .debug_selector(|| "nav-tasks-unavailable".into())
+                                    .child("Tasks are unavailable in this editor."),
+                            )
+                            .into_any_element();
+                    };
+                    self.tasks_view = Some((factory.0)(window, cx));
+                }
                 div()
                     .size_full()
-                    .child(gpui::AnyView::from(view.clone()))
+                    .children(self.tasks_view.clone())
                     .into_any_element()
             }
             SidebarSection::Files => div().into_any_element(),

@@ -117,6 +117,14 @@ pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
     );
 
     let t = std::time::Instant::now();
+    ui_core::register_tasks_panel(
+        |window, cx| {
+            use gpui::AppContext as _;
+            cx.new(|cx| ui_log_viewer::TaskQueuePanel::new_embedded(window, cx))
+                .into()
+        },
+        cx,
+    );
     ui_core::init(cx);
     tracing::info!("[GPUI startup] ui_core::init {}ms", t.elapsed().as_millis());
 

@@ -165,7 +165,7 @@ pub struct NavSidebar {
     /// The Agents pane's view (the agent chat panel), made on first open.
     agents_view: Option<Entity<crate::app::agent_chat_panel::AgentChatPanel>>,
     /// The Tasks pane's view, made the first time its section opens.
-    tasks_view: Option<Entity<ui_log_viewer::TaskQueuePanel>>,
+    tasks_view: Option<gpui::AnyView>,
     /// The editors pane's rows, set each time the drawer is drawn.
     editor_list: std::rc::Rc<render::EditorList>,
     previews: HashMap<TabKey, Arc<gpui::RenderImage>>,
