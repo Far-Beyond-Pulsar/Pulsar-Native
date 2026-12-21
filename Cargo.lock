@@ -8863,6 +8863,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
+ "pulsar_traits",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
