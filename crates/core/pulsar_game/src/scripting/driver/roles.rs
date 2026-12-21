@@ -682,6 +682,16 @@ impl ScriptDriver {
             if !world.is_alive(character) {
                 tracing::warn!("The player character was not spawned; possession skipped");
                 self.pending_possession = None;
+            } else if let Some(tracked) = self.tracked.get(&character) {
+                // Alive and known, but nothing runs for it: the class has no
+                // compiled script, or its module failed to load (logged where
+                // it failed). Say possession waits on that, once, instead of
+                // waiting in silence.
+                let message = format!(
+                    "The player character's class '{}' has no running script; possession waits for it",
+                    tracked.class_name
+                );
+                self.note_once(report, message);
             }
             return;
         }
