@@ -290,9 +290,14 @@ fn generate(root: &Path) -> Result<String> {
     // Membership per platform comes from `cargo metadata --filter-platform`, which lists no crate a platform does
     // not build; `cargo tree` over-reports those (a Windows-only crate reached through an optional dependency), and
     // pinning one would compile it where it cannot build.
+    //
+    // The libraries themselves are not pinned, except the one with a feature that decides what is inside it: the
+    // pins turn `pulsar_reflection/prims-gpui` on, and a `reflection_dylib` without its `gpui` then holds a second
+    // copy of the UI framework (which does not link on macOS) instead of taking it from the UI libraries.
     let skip: Vec<&str> = libraries
         .iter()
         .map(String::as_str)
+        .filter(|library| *library != "reflection_dylib")
         .chain(["sdk_roots", "pulsar_workspace_hack"])
         .collect();
     let mut union_args: Vec<String> = vec!["--workspace".into()];

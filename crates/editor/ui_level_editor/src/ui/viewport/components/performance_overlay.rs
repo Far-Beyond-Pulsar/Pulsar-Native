@@ -6,7 +6,7 @@
 //! | Section                                 | Refresh |
 //! |-----------------------------------------|---------|
 //! | Headline (UI FPS, Render FPS, Frame Time) | 10 Hz |
-//! | Rendering (draws, vertices, CPU, GPU, memory) | 10 Hz |
+//! | Rendering (draws, vertices, CPU, GPU, memory, FOV) | 10 Hz |
 //! | Input (latency)                           | 10 Hz |
 //! | Charts (FPS, frame time, latency)         | 5 Hz  |
 //!
@@ -218,12 +218,12 @@ impl Render for HeadlineStats {
     }
 }
 
-// ── Rendering: draw calls, vertices, render CPU, GPU time, GPU memory (10 Hz)────────────────────
+// ── Rendering: draw calls, vertices, render CPU, GPU time, GPU memory, field of view (10 Hz)────────────────────
 
 struct RenderingStats {
     stats: SharedStats,
     cursor: Cursor,
-    shown: [String; 5],
+    shown: [String; 6],
     /// GPU pass stepping is on (badged on the card).
     pass_stepping: bool,
     _tick: Option<UiTick>,
@@ -265,6 +265,7 @@ impl RenderingStats {
                 value(Metric::RenderCpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMemoryMb, |v| format!("{v:.0}MB")),
+                field_of_view_text(stats.field_of_view),
             ];
             (text, stats.pass_stepping)
         };
@@ -325,6 +326,14 @@ impl Render for RenderingStats {
             .child(stat_line(
                 "GPU Memory",
                 self.shown[4].clone(),
+                theme.foreground,
+                theme,
+            ))
+            // The vertical field of view and what set it: a plugin's optics
+            // override the project setting.
+            .child(stat_line(
+                "FOV",
+                self.shown[5].clone(),
                 theme.foreground,
                 theme,
             ))

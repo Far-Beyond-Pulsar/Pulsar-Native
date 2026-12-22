@@ -350,6 +350,10 @@ plugin offers (`pipelines::FallbackPipeline`; `pulsar.default_pipelines` offers
 cooks it when the project has a game instance or starts with no level. A loaded level that names no
 pipeline still shows the "No render pipeline assigned" screen.
 
+### Saving and loading a game
+
+The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.md`.
+
 ### Script nodes (every Blueprint; `scripting/game_natives.rs`, palette category Game)
 
 | Node | Native | Pins |

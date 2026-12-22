@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use libloading::Library;
 use pulsar_events::gamma::ffi::{ForeignBus, RawBus};
+use pulsar_library_image::{MissingSymbols, Provided};
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAbiVersion, FnAssetUpdated, FnControl, FnEventBus,
     FnEventsSnapshot, FnInit, FnInput, FnResize, FnShutdown, FnTakeProblems, FnTick,
@@ -71,6 +72,94 @@ pub(super) fn load_path_for(dylib_path: &Path) -> Result<(PathBuf, Option<TempCo
     } else {
         Ok((dylib_path.to_path_buf(), None))
     }
+}
+
+/// Why the game library `dylib_path` did not load: the operating system's words, and the
+/// libraries or symbols it imports that this editor does not have.
+pub(super) fn explain_load_error(dylib_path: &Path, error: &libloading::Error) -> String {
+    // The OS error itself ("procedure not found", 127) is the source on Windows.
+    let os_message = match std::error::Error::source(error) {
+        Some(source) => format!("{error}: {source}"),
+        None => error.to_string(),
+    };
+    // Where the loader looks for a library a DLL imports: the editor's own
+    // folder, the system's, then PATH. Not the game library's folder: what is
+    // loaded is a copy in the temp directory (`load_path_for`), and the build's
+    // own shared libraries beside the original would hide the mismatch.
+    let editor = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let system = std::env::var_os("SystemRoot").map(|root| Path::new(&root).join("System32"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let (absent, stale) = missing_imports(
+        dylib_path,
+        editor.as_deref(),
+        system.as_deref(),
+        std::env::split_paths(&path),
+    );
+    load_error_text(&os_message, &absent, &stale)
+}
+
+/// What the game library at `dylib_path` imports that the loader does not find
+/// (`pulsar_library_image::diagnose`).
+// std::fs allowed: build artifacts and shared libraries on the real disk, not project files
+#[allow(clippy::disallowed_methods)]
+fn missing_imports(
+    dylib_path: &Path,
+    editor: Option<&Path>,
+    system: Option<&Path>,
+    path: impl Iterator<Item = PathBuf>,
+) -> (Vec<String>, Vec<MissingSymbols>) {
+    let Ok(game) = std::fs::read(dylib_path) else {
+        return Default::default();
+    };
+    let path: Vec<PathBuf> = path.collect();
+    pulsar_library_image::diagnose(&game, |name| {
+        let read = |file: PathBuf| std::fs::read(file).map_or(Provided::Unread, Provided::File);
+        let in_dir = |dir: &Path| Some(dir.join(name)).filter(|file| file.is_file());
+        if let Some(file) = editor.and_then(in_dir) {
+            return read(file);
+        }
+        // API sets are names the loader resolves itself, with no file.
+        let lower = name.to_ascii_lowercase();
+        let api_set = lower.starts_with("api-ms-win-") || lower.starts_with("ext-ms-");
+        if api_set || system.and_then(in_dir).is_some() {
+            return Provided::System;
+        }
+        path.iter()
+            .find_map(|dir| in_dir(dir))
+            .map_or(Provided::Absent, read)
+    })
+}
+
+fn load_error_text(os_message: &str, absent: &[String], stale: &[MissingSymbols]) -> String {
+    let mut out = format!("Failed to load game library: {os_message}.");
+    for library in stale {
+        let crates = match library.crates.as_slice() {
+            [] => String::new(),
+            [one] => format!(" of the crate {one}"),
+            many => format!(" of the crates {}", many.join(", ")),
+        };
+        out.push_str(&format!(
+            " It imports {} symbol(s){crates} that this editor's {} does not export (the first: {}).",
+            library.total, library.library, library.first[0],
+        ));
+    }
+    if !absent.is_empty() {
+        out.push_str(&format!(
+            " It imports {}, which is not beside the editor.",
+            absent.join(", ")
+        ));
+    }
+    if !absent.is_empty() || !stale.is_empty() {
+        out.push_str(
+            " The game and this editor were built against different builds of the engine's shared \
+             libraries: rebuild the game. Symbol names depend on the cargo workspace a crate is built in, not only \
+             on its source, so a game built in a workspace of its own does not match an editor \
+             built in the engine's: build both in the same workspace.",
+        );
+    }
+    out
 }
 
 /// Connects the game library to this process, before any of its code runs.
@@ -224,4 +313,71 @@ pub(super) unsafe fn export_session_bus(event_bus: Option<FnEventBus>) -> Option
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pulsar_library_image::testing::fake_pe;
+
+    const APPLY: &str = "_RNvCsdAnkyP8NXwL_17pulsar_reflection27apply_scene_props_for_class";
+
+    #[test]
+    fn a_game_built_against_other_engine_libraries_is_told_which_crate_differs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (editor, game) = (dir.path().join("editor"), dir.path().join("game"));
+        std::fs::create_dir_all(&editor).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        // The game's own build of the library has the symbol; the editor's does not.
+        std::fs::write(
+            game.join("reflection_dylib.dll"),
+            fake_pe(&["kept", APPLY], &[]),
+        )
+        .unwrap();
+        std::fs::write(editor.join("reflection_dylib.dll"), fake_pe(&["kept"], &[])).unwrap();
+        let library = game.join("my_game.dll");
+        std::fs::write(
+            &library,
+            fake_pe(
+                &[],
+                &[
+                    ("reflection_dylib.dll", &["kept", APPLY]),
+                    ("gone_dylib.dll", &["x"]),
+                    ("api-ms-win-core-synch-l1-2-0.dll", &["WakeByAddressAll"]),
+                ],
+            ),
+        )
+        .unwrap();
+
+        let (absent, stale) = missing_imports(&library, Some(&editor), None, std::iter::empty());
+        assert_eq!(absent, ["gone_dylib.dll"]);
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].crates, ["pulsar_reflection"]);
+
+        let text = load_error_text("LoadLibraryExW failed", &absent, &stale);
+        for part in [
+            "Failed to load game library: LoadLibraryExW failed.",
+            "1 symbol(s) of the crate pulsar_reflection",
+            "this editor's reflection_dylib.dll does not export",
+            "gone_dylib.dll, which is not beside the editor",
+            "build both in the same workspace",
+        ] {
+            assert!(text.contains(part), "{part:?} in {text}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_no_library_keeps_the_plain_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("my_game.dll");
+        std::fs::write(&file, b"not a library").unwrap();
+        // The operating system's own refusal, through the real call.
+        let error = unsafe { Library::new(&file) }.err().expect("not loadable");
+        let text = explain_load_error(&file, &error);
+        assert!(text.starts_with("Failed to load game library: "), "{text}");
+        assert!(
+            !text.contains("build both"),
+            "nothing was diagnosed: {text}"
+        );
+    }
 }

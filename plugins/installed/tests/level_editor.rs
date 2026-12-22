@@ -348,18 +348,18 @@ fn old_levels_default_to_an_empty_foliage_palette() {
     assert!(domain(&state).foliage_sets.sets.is_empty());
 }
 
-/// A level save keeps the viewport renderer's chunks of the voxel
-/// terrain's edits with the terrain's journal (the voxel plugin's save
-/// hook, asked while the renderer keeps drawing), and loading the level
-/// gets them back.
+/// A level save writes the voxel terrain's edits into the file beside the
+/// level (the voxel plugin's save hook, run while the viewport renderer
+/// keeps drawing), the level names it, and loading the level gets the edits
+/// back from it.
 #[test]
-fn a_level_save_keeps_the_renderers_voxel_chunks() {
+fn a_level_save_files_the_voxel_edits_beside_it() {
     use engine_backend::scene::SceneWorldExt as _;
     use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
     use installed_plugins::voxel_plugin::voxel_component::data::{
         VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
     };
-    use installed_plugins::voxel_plugin::voxel_component::world as voxel_world;
+    use installed_plugins::voxel_plugin::voxel_component::{edit_files, world as voxel_world};
     use ui_level_editor::scene_edit::{ObjectType, SceneObjectData, Transform};
     const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -486,8 +486,7 @@ fn a_level_save_keeps_the_renderers_voxel_chunks() {
     }
 
     // Saved on another thread while the viewport keeps drawing.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dug.level");
+    let path = project.path().join("dug.level");
     let saving = {
         let (state, path) = (state.clone(), path.clone());
         std::thread::spawn(move || extend::save_level_now(&state, &path))
@@ -503,22 +502,23 @@ fn a_level_save_keeps_the_renderers_voxel_chunks() {
         .unwrap()
         .edits
         .clone();
-    let kept = saved
-        .kept_chunks()
-        .expect("the save kept the renderer's chunks");
-    eprintln!("SAVE_KEPT {} KiB of chunks", kept.bytes.len() / 1024);
+    assert_eq!(saved.unfiled(), 0, "the save filed every edit");
+    let filed = saved.filed().expect("the save filed the edits");
+    assert!(filed.file.starts_with("dug."), "{}", filed.file);
+    assert!(project.path().join(&filed.file).is_file());
 
     let mut loaded = engine_backend::scene::new_scene();
     engine_backend::scene::RuntimeLevel::load_into(&path, &mut loaded.world).unwrap();
-    let journals: Vec<_> = loaded
+    let mut journals: Vec<_> = loaded
         .world
         .query::<&VoxelTerrainComponent>()
         .into_iter()
         .map(|(_, terrain)| terrain.edits.clone())
         .collect();
     assert_eq!(journals.len(), 1);
+    assert_eq!(journals[0].unread(), saved.len(), "the level lists no edit");
+    edit_files::read(&mut journals[0]).unwrap();
     assert_eq!(journals[0], saved);
-    assert_eq!(journals[0].kept_chunks(), Some(kept));
 }
 
 /// The assistant's spline tools are the splines plugin's

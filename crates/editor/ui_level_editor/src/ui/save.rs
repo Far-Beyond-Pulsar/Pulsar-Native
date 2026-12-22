@@ -14,9 +14,9 @@
 //! 3. write the snapshot ([`level_io::write_level`]), no lock at all.
 //!
 //! A level save first runs the plugins' save hooks
-//! ([`crate::extend::SaveHook`]: the voxel worlds fold old edits into their
-//! journals and keep the renderer's chunks of the edits with them), off the
-//! scene lock but for the moment each is put in, and writes the plugins'
+//! ([`crate::extend::SaveHook`]: the voxel worlds write their new edits into
+//! the files beside the level), off the scene lock but for the moment each is
+//! recorded, and writes the plugins'
 //! editor data ([`crate::extend::EditorData`]).
 //!
 //! The unsaved-changes flag is cleared when the snapshot is taken, so an edit
@@ -221,7 +221,7 @@ fn save_blocking(
         )
     };
     if kind == SaveKind::Level {
-        crate::extend::run_save_hooks(&scene);
+        crate::extend::run_save_hooks(&scene, path);
     }
     let snapshot = {
         let scene = scene.read_traced();

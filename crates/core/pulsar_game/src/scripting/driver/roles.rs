@@ -78,7 +78,7 @@ pub(super) struct Possessed {
 /// session over the same world can tell it from one the pawn's class placed
 /// itself.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct PossessionAttachment;
+pub(crate) struct PossessionAttachment;
 
 /// The id of the one local player the session starts.
 pub(super) const LOCAL_PLAYER: i64 = crate::view_target::LOCAL_PLAYER;

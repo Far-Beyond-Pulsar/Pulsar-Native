@@ -117,6 +117,10 @@ pub struct RendererDetails {
     /// GPU pass stepping is on (`gpu_pass_stepping`): every pass waits for
     /// the GPU, so the frame time is far above what its passes add up to.
     pub pass_stepping: bool,
+    /// The field of view the newest frame drew with and what set it: the
+    /// project setting, or a plugin's optics that override it. `None` for an
+    /// orthographic view.
+    pub field_of_view: Option<crate::subsystems::render::DrawnFieldOfView>,
 }
 
 /// The renderer's statistics, for diagnostics overlays.
@@ -367,6 +371,10 @@ impl GpuRenderer {
                 .helio_renderer
                 .as_ref()
                 .is_some_and(|renderer| renderer.pass_stepping()),
+            field_of_view: self
+                .helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.drawn_field_of_view()),
         };
         let health = self
             .helio_renderer

@@ -1,3 +1,4 @@
+mod level_streaming;
 mod renderer_mailbox_scene_boundary;
 mod script_ref_survival;
 mod texture_resize;

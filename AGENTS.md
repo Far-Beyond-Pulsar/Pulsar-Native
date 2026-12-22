@@ -23,6 +23,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/COMPONENT_EVENT_SOURCES_PLAN.md` | The component event sources plan: asset kinds (and reflected properties) declare the Blueprint events a component offers, generic for any plugin; parametric event families, the `On Input Action` node, cache/invalidation and performance budgets, migration of animation and input, phases P0-P6, unverified list |
 | `.agents/MATERIAL_IMPORT.md` | Materials from imported models: a graph's texture list (no texture limit) and the row's role textures, how a graph covers (cut-out, blend), what glTF and other formats import, what is not imported |
 | `.agents/LEVEL_LOADING.md` | Level loading audit: the prepare (worker) / apply (frame thread) split, which paths block, what remains. Read before adding any level, sublevel or asset load |
+| `.agents/LEVEL_STREAMING_PLAN.md` | Streaming ordinary objects by distance (phase 1 built, opt in per level): which objects may leave the world (`ClassSpec::streams`), cells, what play changed, what does not stream yet, measurements |
 | `.agents/FILESYSTEM.md` | `engine_fs::virtual_fs` — local, remote, P2P providers |
 | `.agents/TRAITS.md` | Trait system: ids, `TraitDb`/index, engine role traits, conformance, trait event nodes, plugin API, level roles at runtime |
 | `.agents/SETTINGS.md` | Settings: the editor, project and plugin namespaces and who may register each, the Project Settings and Editor Settings windows (three-level tree, measured pages, search), appearance applied live, reading a setting |
@@ -77,6 +78,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/QUIET_LAUNCH.md` | Quiet launch for scripted runs: `PULSAR_BACKGROUND_WINDOWS` and `PULSAR_OFFSCREEN_WINDOWS` open every window without activating or raising it (#2355), plus the companion flags (`--skip-compatibility-notice`, `PULSAR_MCP`) |
 | `.agents/GAMEPLAY.md` | Build & Run as built (regenerate, pack, build, run, findings, game output as a task log), how a level's gameplay roles become actors and what their scripts hear, the default player character (capsule, camera rig, look, move), what was broken and what is known to be missing |
 | `.agents/NPCS_PLAN.md` | The NPC plugin (`pulsar.npcs`), plan and as built (section 11, with what is not built): behavior trees on the graph canvas, task graphs inside a behavior, navmesh, senses, components, the `.behavior`, `.navtypes` and `.navmesh` files, the editors (mockup `mockups/npcs.html`), what the engine lacks (navmesh builder, ray query, several scripts per object), phases P0-P7, decisions to confirm |
+| `.agents/SAVE_GAMES.md` | Saved games as built: the Save Game nodes and events, what is saved and the one rule that decides it, the save as a patch of the level file, the slot files, cost, what is not saved |
 | `.agents/PLATFORM_PLUGINS_PLAN.md` | Where each target platform plugin stands (nothing verified end to end yet) and the plans for Android, Windows, Linux, macOS, iOS, Meta Quest and Web |
 | `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
 | `.agents/ANIMATION.md` | Animation assets (`.animseq` v5, `.blendspace`, `.montage`, `.animgraph` on Graphy, `.animretarget`, `.ikrig`, `.ikretarget`, `.posedb`): schema/ownership table, migrations, node catalogue, mesh-owned skeleton authority, dependency index and validators, runtime, notify/Montage event delivery, root motion, physics bone ownership, hot reload |
@@ -111,6 +113,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `.agents/LAYOUT.md`); gitignored |
 | `.pulsar/import_options.json` | Legacy import options; linked entries migrate into `.pulsar/import_db.json`, while convert-in-place entries remain a fallback |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
+| `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `.agents/SAVE_GAMES.md`); a packaged game keeps its saves in the player's data folder |
 
 ## Workspace
 

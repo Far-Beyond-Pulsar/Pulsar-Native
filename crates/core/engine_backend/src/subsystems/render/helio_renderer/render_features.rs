@@ -241,8 +241,32 @@ pulsar_plugins::registration!(ViewFieldOfViewRegistration);
 /// (`None`: none does, the view keeps its own). The camera's optics have one
 /// owner; were two to answer, the first registered wins.
 pub fn view_field_of_view(world: &pulsar_scenedb::World, view_id: u32, aspect: f32) -> Option<f32> {
-    pulsar_plugins::registered::<ViewFieldOfViewRegistration>()
-        .find_map(|registration| (registration.field_of_view)(world, view_id, aspect))
+    view_optics_field_of_view(world, view_id, aspect).map(|optics| optics.radians)
+}
+
+/// [`view_field_of_view`] with the registration that gave it.
+pub fn view_optics_field_of_view(
+    world: &pulsar_scenedb::World,
+    view_id: u32,
+    aspect: f32,
+) -> Option<DrawnFieldOfView> {
+    pulsar_plugins::registered::<ViewFieldOfViewRegistration>().find_map(|registration| {
+        let radians = (registration.field_of_view)(world, view_id, aspect)?;
+        Some(DrawnFieldOfView {
+            radians,
+            set_by: Some(registration.name),
+        })
+    })
+}
+
+/// The vertical field of view a perspective frame drew with, and what set it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnFieldOfView {
+    pub radians: f32,
+    /// The [`ViewFieldOfViewRegistration::name`] that set it; `None`: the
+    /// view's own (an editor viewport's is the project setting
+    /// `rendering.camera_fov_y_degrees`).
+    pub set_by: Option<&'static str>,
 }
 
 /// A set of world-space lines an editor viewport draws for a plugin's kind

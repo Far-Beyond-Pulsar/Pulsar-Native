@@ -102,7 +102,7 @@ impl ScriptDriver {
         report: &mut DriverReport,
     ) -> CommandScope {
         self.reload_changed_native_libraries();
-        let scope = CommandScope::begin();
+        let mut scope = CommandScope::begin();
         if let Some(events) = &self.events {
             events.bridge().set_time(self.runtime.time());
         }
@@ -110,6 +110,7 @@ impl ScriptDriver {
             profiling::profile_scope!("Script::reconcile");
             self.reconcile_into(world, report);
         }
+        self.restore_variables(world);
         if !report.started.is_empty() {
             tracing::info!(
                 instances = report.started.len(),
@@ -139,6 +140,7 @@ impl ScriptDriver {
             }
         }
         self.notify_level_loaded(world, report);
+        self.finish_restore(world, &mut scope);
         if let Some(events) = self.events.as_mut() {
             for failure in events.reconcile_component_subscriptions(&self.runtime, world) {
                 tracing::warn!("{failure}");

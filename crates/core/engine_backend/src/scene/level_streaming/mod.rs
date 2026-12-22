@@ -1,0 +1,94 @@
+//! Which ordinary objects of a level are in the world, by distance.
+//!
+//! A level that opts in ([`StreamingSettings`]) is split by the worker that
+//! prepares it ([`plan`]): what must always be there stays in the level, the rest
+//! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
+//! near the viewer and takes the others out, a few milliseconds a tick.
+//!
+//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
+//! The design and what does not stream yet: `.agents/LEVEL_STREAMING_PLAN.md`.
+
+use std::any::Any;
+
+mod plan;
+mod run;
+
+pub use plan::{StreamedCells, StreamingSettings};
+pub use run::LevelStreaming;
+
+/// How far a component matters around its object, in the object's own units (a
+/// mesh's bounding radius, a light's range). `None`: this one has no known
+/// reach, so its object stays in the world.
+pub type Reach = fn(&dyn Any) -> Option<f32>;
+
+/// A class whose objects may leave the world while they are far away
+/// ([`super::ClassSpec::streams`]).
+pub struct StreamingClassRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    pub reach: Reach,
+}
+
+impl pulsar_plugins::Contribution for StreamingClassRegistration {
+    const CATEGORY: &'static str = "level.streaming_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(StreamingClassRegistration);
+
+/// A box in world space, its sides along the axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Box3 {
+    pub(crate) min: [f64; 3],
+    pub(crate) max: [f64; 3],
+}
+
+impl Box3 {
+    pub(crate) const EMPTY: Self = Self {
+        min: [f64::INFINITY; 3],
+        max: [f64::NEG_INFINITY; 3],
+    };
+
+    pub(crate) fn sphere(centre: [f64; 3], radius: f64) -> Self {
+        Self {
+            min: centre.map(|c| c - radius),
+            max: centre.map(|c| c + radius),
+        }
+    }
+
+    pub(crate) fn with(self, other: Self) -> Self {
+        let axis = [0, 1, 2];
+        Self {
+            min: axis.map(|a| self.min[a].min(other.min[a])),
+            max: axis.map(|a| self.max[a].max(other.max[a])),
+        }
+    }
+
+    pub(crate) fn centre(&self) -> [f64; 3] {
+        [0, 1, 2].map(|a| (self.min[a] + self.max[a]) * 0.5)
+    }
+
+    pub(crate) fn diagonal(&self) -> f64 {
+        length([0, 1, 2].map(|a| self.max[a] - self.min[a]))
+    }
+
+    /// 0 inside.
+    pub(crate) fn distance_to(&self, point: [f64; 3]) -> f64 {
+        length([0, 1, 2].map(|a| {
+            (self.min[a] - point[a])
+                .max(point[a] - self.max[a])
+                .max(0.0)
+        }))
+    }
+}
+
+pub(crate) fn length(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}

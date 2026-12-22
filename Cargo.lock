@@ -4171,6 +4171,7 @@ dependencies = [
  "crossbeam-channel",
  "dashmap",
  "editor_task_queue",
+ "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
@@ -4200,6 +4201,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_language",
+ "pulsar_library_image",
  "pulsar_pie_abi",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -6891,12 +6893,17 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "helio",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
- "helio-mesh-api",
+ "helio-gi-api",
+ "helio-light-api",
+ "helio-mats",
  "helio-scene-join",
  "helio-settings",
+ "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "scenedb_api",
  "wgpu",
@@ -13218,6 +13225,7 @@ dependencies = [
  "helio-presets",
  "image",
  "log",
+ "particles_component",
  "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -13233,10 +13241,14 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
  "helio-feature-api",
  "helio-pass-corona",
  "helio-scene-join",
  "helio_component",
+ "profiling_api",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -13245,7 +13257,26 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
+]
+
+[[package]]
+name = "particles_editor"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "gpui-ce",
+ "helio-pass-corona",
+ "particles_component",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_reflection",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -13254,6 +13285,7 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "glam 0.33.5",
  "helio",
@@ -13262,13 +13294,19 @@ dependencies = [
  "helio-pass-corona",
  "helio-presets",
  "helio-scene-join",
+ "helio_component",
+ "image",
  "particles_component",
+ "particles_editor",
  "plugin_editor_api",
+ "plugin_manager",
  "pollster 0.4.0",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
+ "tempfile",
+ "ui_types_common",
  "wgpu",
 ]
 
@@ -13979,6 +14017,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_install_layout",
  "pulsar_language",
+ "pulsar_library_image",
  "pulsar_lsp",
  "pulsar_plugins",
  "pulsar_script_vm",
@@ -14985,6 +15024,8 @@ dependencies = [
 name = "pulsar_game"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "directories 6.0.0",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -15028,11 +15069,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.20",
  "tracing",
  "tracing-subscriber",
+ "twox-hash",
  "uuid 1.25.0",
  "wgpu",
  "winit",
+ "zstd",
 ]
 
 [[package]]
@@ -15072,6 +15116,13 @@ dependencies = [
  "serde_json",
  "tracing",
  "ureq 3.4.0",
+]
+
+[[package]]
+name = "pulsar_library_image"
+version = "0.1.0"
+dependencies = [
+ "rustc-demangle",
 ]
 
 [[package]]
@@ -16100,6 +16151,7 @@ dependencies = [
  "reborrow",
  "ref-cast",
  "ref-cast-impl",
+ "reflection_dylib",
  "regex",
  "regex-automata",
  "regex-syntax",
@@ -22603,6 +22655,8 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "helio",
  "helio-feature-api",
@@ -22627,6 +22681,7 @@ name = "voxel_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
  "glam 0.33.5",
  "gpui-ce",
  "helio-pass-voxel-planet",
@@ -22652,6 +22707,7 @@ dependencies = [
  "bytemuck",
  "default_pipelines_plugin",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "fog_component",
  "fog_plugin",

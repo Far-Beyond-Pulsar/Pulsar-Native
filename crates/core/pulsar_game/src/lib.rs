@@ -50,6 +50,7 @@ pub mod windowed_app;
 
 // Play In Editor — host-driven embedding
 pub mod embed;
+mod host_pacing;
 
 // A generated game on Android: what its `android_main` calls.
 #[cfg(target_os = "android")]
@@ -65,6 +66,9 @@ pub mod tick;
 
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
+
+// Saved games: what play changed in a level, on disk, and back.
+pub mod save;
 
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
