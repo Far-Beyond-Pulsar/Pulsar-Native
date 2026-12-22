@@ -8,6 +8,3 @@
 # stale once its pin has landed upstream. Add lines only with an upstream PR
 # (or a note why there is none), never to wave a new PR through.
 
-plugins/vendor/fluids 90eef8fc9b8d73d396766e21f5db2c54b5c99a81 Plugin_Fluids#2 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/physics_plugin fa1e15c2a1870851a6d969890579bbadba39d605 Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/voxel ac92ba8e87fb8ca9b7991ddc06fa60d36d108197 Plugin_Voxel#26 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
