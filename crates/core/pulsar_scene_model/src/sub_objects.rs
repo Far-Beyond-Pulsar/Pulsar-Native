@@ -26,6 +26,21 @@ impl HandleSet {
         }
     }
 
+    /// The set of every `(start, len)` in `ranges`, in any order, overlapping or not.
+    pub fn from_ranges(mut ranges: Vec<(u64, u64)>) -> Self {
+        ranges.retain(|&(_, len)| len > 0);
+        ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+        for (start, len) in ranges {
+            let end = start.saturating_add(len);
+            match merged.last_mut() {
+                Some((s, l)) if start <= s.saturating_add(*l) => *l = (*l).max(end - *s),
+                _ => merged.push((start, len)),
+            }
+        }
+        Self { ranges: merged }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.ranges.is_empty()
     }
@@ -106,6 +121,8 @@ impl HandleSet {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstanceSelection {
     pub set: HandleSet,
+    /// A box select held more sub-objects than its limit: `set` is not all of them.
+    pub truncated: bool,
 }
 
 /// Marks an entity that exists for the editor only: never saved, not listed in the hierarchy or the
@@ -134,6 +151,12 @@ mod tests {
         set.remove(InstanceHandle(29));
         assert_eq!(set.ranges(), &[(1, 28)]);
         assert_eq!(set.iter().count() as u64, set.len());
+    }
+
+    #[test]
+    fn unsorted_overlapping_ranges_are_merged() {
+        let set = HandleSet::from_ranges(vec![(10, 5), (0, 2), (12, 10), (2, 1), (40, 0)]);
+        assert_eq!(set.ranges(), &[(0, 3), (10, 12)]);
     }
 
     #[test]

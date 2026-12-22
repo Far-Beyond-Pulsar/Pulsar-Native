@@ -11,10 +11,12 @@ pub mod host_parts;
 mod interaction;
 pub mod pad_control;
 pub use interaction::{
-    commit_instance_edit, content_triangles, describe_sub_object, despawn_instance_proxies,
-    spawn_instance_proxy, sub_object_summary, EditError, InstanceEdit, InstanceInfo, InstanceProxy,
-    PickHit, PickRegistration, PickShape, SceneInteraction, SubObjectFns, SubObjectSummary,
-    ViewIconImageRegistration, ViewIconRegistration,
+    clear_instance_selection, commit_instance_edit, content_triangles, describe_sub_object,
+    despawn_instance_proxies, proxy_move, spawn_instance_proxy, sub_object_summary,
+    sync_instance_proxy, EditError, InstanceEdit, InstanceInfo, InstanceProxy, PickHit,
+    PickRegistration, PickShape, SceneInteraction, SelectionVolume, SubObjectFns, SubObjectSummary,
+    ViewIconImageRegistration, ViewIconRegistration, VolumeHits, VolumeRelation,
+    MAX_BOX_SUB_OBJECTS,
 };
 pub mod pipelines;
 pub mod project_settings;

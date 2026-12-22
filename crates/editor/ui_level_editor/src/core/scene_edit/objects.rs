@@ -315,14 +315,24 @@ pub fn get_children(world: &World, id: &str) -> Vec<ObjectId> {
 /// threads, not an error.
 pub fn select_object(world: &mut World, id: Option<&str>) {
     let entity = id.and_then(|id| world.entity_for(id));
-    world.select(entity);
+    set_selection(world, &entity.into_iter().collect::<Vec<_>>());
 }
 
 /// Select exactly `ids`, in pick order (the last is the primary). Unknown ids
 /// are skipped; an empty list deselects.
 pub fn select_objects(world: &mut World, ids: &[ObjectId]) {
     let entities: Vec<Entity> = ids.iter().filter_map(|id| world.entity_for(id)).collect();
-    world.select_all(&entities);
+    set_selection(world, &entities);
+}
+
+/// Selects `entities`. A selection that changes drops the sub-objects selected inside the last
+/// one; reselecting what is selected keeps them (the panels do that after a viewport click).
+fn set_selection(world: &mut World, entities: &[Entity]) {
+    let changed = world.selection() != entities;
+    world.select_all(entities);
+    if changed {
+        engine_backend::subsystems::render::helio_renderer::clear_instance_selection(world);
+    }
 }
 
 /// Every selected object's id, in pick order (the primary last).
