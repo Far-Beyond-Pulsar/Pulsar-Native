@@ -11,12 +11,13 @@ use installed_plugins::{physics_plugin, voxel_plugin};
 use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::{ComponentRuntimeState, attach_value, tick_live_components};
+use pulsar_solids::{sources, ColumnArea, SolidColumns};
+use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState};
 use voxel_plugin::voxel_component::{
-    VoxelSurface, VoxelTerrainComponent, VoxelTerrainLayersComponent,
     data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape},
-    runtime::{VoxelTerrainRuntime, wait_for_voxel_worlds},
+    runtime::{wait_for_voxel_worlds, VoxelTerrainRuntime},
     world::append_edits,
+    VoxelSurface, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 
 struct Level {
@@ -34,7 +35,7 @@ impl Level {
         let ground = world.spawn();
         let mut component = VoxelTerrainComponent::plane(512.0);
         component.surface = surface;
-        edits.for_each(|edit| component.edits.push(edit));
+        edits.for_each(|edit| component.edits.push(0, edit));
         let terrain = attach_value(&mut world, ground, component).unwrap();
         attach_value(&mut world, ground, VoxelTerrainLayersComponent::flat(2.0)).unwrap();
         let mut level = Self {
@@ -162,6 +163,52 @@ fn bodies_and_characters_stand_on_voxel_ground_until_it_is_dug() {
             "{surface:?}: the box is at {fell}"
         );
     }
+}
+
+/// The ground under a body is a collider too, and what simulates on solid
+/// ground (water) hears of it from the terrain alone.
+#[test]
+fn ground_under_a_body_is_told_of_once() {
+    let mut level = Level::new(VoxelSurface::Blocks, std::iter::empty());
+    level.cube(DVec3::new(0.0, 3.0, 0.0));
+    level.play(1.0);
+    // Physics tells of its fixed colliders again after a new one.
+    let slab = level.object(DVec3::new(3.0, 5.0, 0.0));
+    let collider = ColliderComponent {
+        half_extents: [0.5; 3],
+        ..ColliderComponent::default()
+    };
+    attach_value(&mut level.world, slab, collider).unwrap();
+    level.play(0.5);
+
+    // One column under the box, one under the slab.
+    let area = ColumnArea {
+        min: [-1.5, -1.5],
+        cell: 3.0,
+        size: [2, 1],
+    };
+    let mut tops: Vec<(&str, Vec<f64>)> = sources(&level.world)
+        .into_iter()
+        .map(|(name, placed)| {
+            let mut columns = SolidColumns::default();
+            assert!(placed.source.columns(&area, &mut columns), "{name}");
+            let mut tops = Vec::new();
+            columns.open(area.len(), |open| {
+                tops.push(open.last().map_or(f64::NEG_INFINITY, |span| span[0]));
+            });
+            (name, tops)
+        })
+        .collect();
+    tops.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let [(_, bodies), (_, terrain)] = &tops[..] else {
+        panic!("a terrain and the colliders: {tops:?}");
+    };
+    assert_eq!(bodies[0], f64::NEG_INFINITY, "{tops:?}");
+    assert!((bodies[1] - 5.5).abs() < 1e-3, "{tops:?}");
+    assert!(
+        terrain.iter().all(|top| (top - 2.0).abs() < 0.11),
+        "{tops:?}"
+    );
 }
 
 /// The plan's measure: ground with 100,000 edits holds what falls on it.
