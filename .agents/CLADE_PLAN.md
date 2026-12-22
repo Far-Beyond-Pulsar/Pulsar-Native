@@ -1438,9 +1438,15 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 
 - Crate `plant_species_gen` (`plugins/vendor/plant_species/gen`, plugin layer, pure CPU, deterministic; depends
   only on `helio-clade-format`). It is the generator crate of the plugin section 6 plans (`pulsar.plant_species`,
-  editor only). Not built yet: the plugin's descriptor, root crate and editor crate (command and preset panel), and
-  its own repository (`Plugin_PlantSpecies`): the directory has no `pulsar-plugin.toml`, so plugin discovery
-  (`installed_set.rs`, `plugin_builder`) ignores it; it is a workspace member for its tests.
+  editor only). The plugin's descriptor, root crate and editor crate are built (see the next bullet).
+- Editor plugin (`plant_species_plugin`, editor only; requires `pulsar.meshes.api`): an editor tool and the command
+  "Generate Plant Species" open the species panel (`plant_species_editor`): the five presets and variants A to C,
+  height, crown radius, crown base, trunk radius and leaf area index as reflected properties (held to a range
+  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`. Generating, drawing
+  and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
+  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory, and it
+  needs a `.mesh` beside the source, which a generated plant does not have. "Open in Clade editor" opens the saved
+  file.
 - Growth: whorled (conifers: stem with whorls, branch angle, droop, upturned tips, hanging branchlets) and
   colonised (broadleaves and shrubs: space colonisation over the crown envelope with a nearest-node grid, gravity
   and light weights, pipe-model radii scaled to the preset's trunk radius; a shrub grows from several stems).
