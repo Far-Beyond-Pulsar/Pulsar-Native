@@ -80,6 +80,11 @@ The editor no longer writes it. A layer beside a source is still read by the coo
 at most 16 MiB, holding placement edits by key (the prototype's content hash and the transform on a 0.1 mm / 1e-4
 grid), per-plant overrides and material overrides. An edit whose placement is gone is logged, never dropped silently.
 
+The layer is part of the cook's key, and the composed plant stores that key and the `section` overrides, so a changed
+layer composes the plant again and a packaged game draws the sections without the layer. A material override's
+`alpha_cutoff` and `two_sided` are stored in the `.clade` but change nothing drawn: a composed plant draws with the
+mesh section's material (the cook warns in its task log).
+
 ## Not here any more
 
 | Went | Still possible |
