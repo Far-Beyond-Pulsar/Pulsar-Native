@@ -435,6 +435,15 @@ impl ObjectTypeFieldsSection {
                 let Some(class) = pulsar_world_registry::value_engine_class(&card.0, value) else {
                     return;
                 };
+                if let Some(check) = pulsar_world_registry::component_warning_check(&card.0) {
+                    let note = property_renderer::card_note(&card.0, check(class.as_any()));
+                    if self
+                        .inspector
+                        .set_card_note(&format!("{}#{}", card.0, card.1), note)
+                    {
+                        cx.notify();
+                    }
+                }
                 let values: Vec<Box<dyn Any>> = entry
                     .properties
                     .iter()

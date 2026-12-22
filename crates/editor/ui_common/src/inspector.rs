@@ -367,6 +367,18 @@ impl<V: Render + 'static> Inspector<V> {
         true
     }
 
+    /// Set the warning line under card `card_key`'s title; returns whether it
+    /// changed.
+    pub fn set_card_note(&mut self, card_key: &str, note: Option<String>) -> bool {
+        match self.cards.iter_mut().find(|c| c.key == card_key) {
+            Some(card) if card.note != note => {
+                card.note = note;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn card(&self, ix: usize) -> Option<&CardDesc> {
         self.cards.get(ix)
     }
