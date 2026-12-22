@@ -160,6 +160,17 @@ enum Item {
     Job(Job),
 }
 
+/// Where a job asked for by key stands ([`job_state`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobState {
+    /// Waiting for a preparation thread.
+    Queued,
+    /// Running, with the progress its task last reported (0 to 1).
+    Running { progress: Option<f32> },
+    /// It failed, and is not run again until [`crate::retry_failed`].
+    Failed(String),
+}
+
 /// A job a thread is running.
 struct Running {
     answer: Arc<Answer>,
@@ -282,6 +293,13 @@ pub fn request(job: Job) -> Ticket {
     QUEUE.request(job)
 }
 
+/// Where the job of `key` stands: `None` when none is queued or running and none
+/// failed (it succeeded, was cancelled or was never asked for). A job a check
+/// has declared and not yet started is not seen. Cheap: a view may poll it.
+pub fn job_state(key: &str) -> Option<JobState> {
+    QUEUE.job_state(key)
+}
+
 pub(crate) fn request_check(subject: String, asks: Vec<Ask>) -> Ticket {
     QUEUE.request_check(subject, asks)
 }
@@ -306,6 +324,21 @@ impl Queue {
     /// Whether a job may start beside another.
     fn room_for_a_second(&self) -> bool {
         (self.limit)() >= 2 && (self.free)().is_some_and(|free| free >= SECOND_JOB_FREE_MEMORY)
+    }
+
+    fn job_state(&self, key: &str) -> Option<JobState> {
+        let state = self.state.lock();
+        if let Some(error) = state.failed.get(key) {
+            return Some(JobState::Failed(error.clone()));
+        }
+        if let Some(running) = state.running.get(key) {
+            let task = running.task;
+            drop(state);
+            return Some(JobState::Running {
+                progress: task.and_then(|task| editor_task_queue::global().progress(task)),
+            });
+        }
+        state.pending_answer(key).map(|_| JobState::Queued)
     }
 
     fn request(&'static self, job: Job) -> Ticket {
@@ -706,6 +739,8 @@ mod tests {
         assert_eq!(second.wait(), Err("no".into()));
         assert_eq!(request(job(ran.clone(), None)).wait(), Err("no".into()));
         assert_eq!(runs.try_iter().count(), 1);
+        // Only this test retries, so the failure is still there to read.
+        assert_eq!(job_state("fails"), Some(JobState::Failed("no".into())));
 
         retry_failed();
         assert_eq!(request(job(ran, None)).wait(), Err("no".into()));
@@ -905,6 +940,32 @@ mod tests {
             (first.wait(), second.wait(), third.wait()),
             (Ok(()), Ok(()), Ok(()))
         );
+    }
+
+    #[test]
+    fn a_job_says_where_it_stands() {
+        let queue = queue(1, Arc::new(AtomicU64::new(PLENTY)));
+        assert_eq!(queue.job_state("state-never"), None);
+        let (go, gate) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        let first = queue.request(Job::new("state-first", "First", move |task| {
+            task.report_progress(0.25, "");
+            let _ = started.send(());
+            let _ = gate.recv();
+            Ok(())
+        }));
+        let second = queue.request(Job::new("state-second", "Second", |_| Ok(())));
+        running.recv().unwrap();
+        assert_eq!(
+            queue.job_state("state-first"),
+            Some(JobState::Running {
+                progress: Some(0.25)
+            })
+        );
+        assert_eq!(queue.job_state("state-second"), Some(JobState::Queued));
+        drop(go);
+        assert_eq!((first.wait(), second.wait()), (Ok(()), Ok(())));
+        assert_eq!(queue.job_state("state-first"), None);
     }
 
     #[test]

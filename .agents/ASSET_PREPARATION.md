@@ -15,6 +15,9 @@ links no preparer.
 | `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result |
 | `editor_task_queue::blocking_scope` | Each job is its own task (category `asset.preparation`) with phases, progress and log |
 
+`job_state(key)` says where a job stands (queued, running with the progress its task reported, failed with why), for
+a view that asked for it: cheap enough to poll.
+
 A failed job is not run again under the same key until `retry_failed` (packaging calls it), so a host cannot repeat a
 failing job every frame. Keys include what the result depends on.
 
