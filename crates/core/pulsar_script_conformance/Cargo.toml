@@ -18,10 +18,6 @@ serde_json = { workspace = true }
 pulsar_script_vm = { workspace = true }
 pulsar_script_codegen = { workspace = true }
 serde_json = { workspace = true }
-# The script VM links the reflection library into the build script, and `pulsar_workspace_hack` turns reflection's UI
-# code on for that copy too: with `gpui` the library takes the UI framework from its own libraries. Without it the
-# library held a second copy of the framework, which does not link on macOS.
-reflection_dylib = { workspace = true, features = ["gpui"] }
 
 [lints]
 workspace = true
