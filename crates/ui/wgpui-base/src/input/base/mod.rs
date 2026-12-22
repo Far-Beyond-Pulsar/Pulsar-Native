@@ -234,7 +234,7 @@ impl RenderOnce for InputBase {
         let style = self.resolved_style();
         self.base
             .when_some(self.role.resolve(|| Role::TextBox), |this, role| {
-                this.role(role)
+                gpui::StatefulInteractiveElement::role(this, role)
             })
             .children(self.children)
             .refine_style(&style)

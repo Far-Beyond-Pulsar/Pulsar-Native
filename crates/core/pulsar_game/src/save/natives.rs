@@ -84,6 +84,41 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("save::forget_level")
+                .doc(
+                    "Forget how the player left a level: it starts over the next time it loads. \
+                     The current level can be named too: it plays on, and is not remembered.",
+                )
+                .attr("category", "Save Game")
+                .attr("display_name", "Forget Level")
+                .attr("pin_type.level", "LevelPath")
+                .params(["level"])
+                .build(|level: String| {
+                    request("save::forget_level", HostRequest::ForgetLevel(level))
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::forget_levels")
+                .doc(
+                    "Forget how the player left every level, the current one too: each starts \
+                     over the next time it loads. A New Game does this before its Load Level. \
+                     The saves in the slots stay.",
+                )
+                .attr("category", "Save Game")
+                .attr("display_name", "Forget All Levels")
+                .build(|| request("save::forget_levels", HostRequest::ForgetLevels))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("save::exists")
                 .doc("Whether a slot holds a save.")
                 .side_effect_free()

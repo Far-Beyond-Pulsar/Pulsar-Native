@@ -1,12 +1,13 @@
 //! Picking in the viewport: the object under a ray, the objects inside a
 //! screen box, and the surface point a placement follows.
 use super::math::{ray_aabb, ray_plane_intersection, rotation_matrix};
-use super::pick::{local_bounds, local_hits, nearest_sub_object};
+use super::pick::{local_bounds, local_hits, nearest_sub_object, sub_objects_of};
 use super::registrations::view_icon;
+use super::volume::{SelectionVolume, VolumeHits};
 use super::{SceneInteraction, View};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::{SceneWorldExt, StableId, TransformValue, Visibility};
-use glam::{DVec3, Vec2, Vec3};
+use glam::{DVec3, Mat3, Vec2, Vec3, Vec4};
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
 
@@ -66,6 +67,52 @@ impl SceneInteraction {
         picked.sort_by(|left, right| left.0.cmp(&right.0));
         picked.into_iter().map(|(_, entity)| entity).collect()
     }
+    /// The sub-objects of `object` inside the screen rectangle between `a` and `b` (normalized
+    /// viewport coordinates, either corner first), at most `limit`; `None` when the object holds
+    /// none that a box can take. The kind answers from its own structure.
+    pub fn box_pick_sub_objects(
+        &self,
+        world: &World,
+        a: Vec2,
+        b: Vec2,
+        object: Entity,
+        limit: usize,
+    ) -> Option<VolumeHits> {
+        let pick_volume = sub_objects_of(world, object)?.pick_volume?;
+        let transform = world_transform_of(world, object)?;
+        let volume = self.selection_volume(a, b, transform);
+        Some(pick_volume(world, object, &volume, limit))
+    }
+
+    /// The screen rectangle's four sides and the eye's plane, in the local space of `transform`.
+    fn selection_volume(&self, a: Vec2, b: Vec2, transform: TransformValue) -> SelectionVolume {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let (left, right) = (2.0 * lo.x - 1.0, 2.0 * hi.x - 1.0);
+        let (bottom, top) = (1.0 - 2.0 * hi.y, 1.0 - 2.0 * lo.y);
+        let row = |i| self.view.matrix.row(i);
+        // A local point in the view's coordinates: `offset + linear * p`.
+        let linear =
+            rotation_matrix(transform) * Mat3::from_diagonal(Vec3::from_array(transform.scale));
+        let offset = self.view.relative(transform.position);
+        let planes = [
+            row(0) - row(3) * left,
+            row(3) * right - row(0),
+            row(1) - row(3) * bottom,
+            row(3) * top - row(1),
+            row(3) - Vec4::new(0.0, 0.0, 0.0, 0.001),
+        ]
+        .map(|plane: Vec4| {
+            let normal = plane.truncate();
+            (linear.transpose() * normal).extend(normal.dot(offset) + plane.w)
+        });
+        let eye = if linear.determinant().abs() > 1e-12 {
+            linear.inverse() * (self.view.position - offset)
+        } else {
+            Vec3::ZERO
+        };
+        SelectionVolume::new(planes.to_vec(), eye)
+    }
+
     /// The object a ray from `origin` (world) along `direction` hits first.
     pub fn pick(&self, world: &World, origin: DVec3, direction: Vec3) -> Option<String> {
         let direction = direction.normalize_or_zero();

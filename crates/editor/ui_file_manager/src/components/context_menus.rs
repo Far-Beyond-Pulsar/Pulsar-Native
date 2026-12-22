@@ -391,6 +391,7 @@ pub fn item_context_menu(
             .separator();
 
         menu = import_items(menu, &path_for_submenu, import.as_ref());
+        menu = crate::utils::export::export_items(menu, &path_for_submenu);
 
         menu = menu
             .menu_with_icon(

@@ -353,14 +353,15 @@ pub fn debug_memory_usage() {
 
 /// Log an informational message with a timestamp.
 ///
-/// This node prints an info-level message to the console, prefixed with the current Unix timestamp.
+/// This node logs at the `INFO` level through `tracing` (so the engine's
+/// default `info` filter shows it), prefixed with the current Unix timestamp.
 /// Useful for diagnostics, debugging, and tracking application events.
 ///
 /// # Inputs
 /// - `message`: The message to log (string)
 ///
 /// # Outputs
-/// - None. The message is printed to the console.
+/// - None. The message is written to the log.
 ///
 /// # Example
 /// If `message` is "Initialization complete", the output will be:
@@ -372,7 +373,7 @@ pub fn debug_memory_usage() {
 /// The timestamp is the number of seconds since the Unix epoch.
 /// Use this node for general-purpose logging and tracing.
 /// # Log Info
-/// Logs an informational message with timestamp.
+/// Logs an informational message at `INFO` level with timestamp.
 #[blueprint(type: NodeTypes::fn_, category: "Debug", color: "#7ED321")]
 pub fn log_info(message: String) {
     let message = sanitize_string(message);
@@ -380,7 +381,7 @@ pub fn log_info(message: String) {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    tracing::debug!("[INFO {}] {}", now, message);
+    tracing::info!("[INFO {}] {}", now, message);
 }
 
 /// Log a warning message with a timestamp.
@@ -589,4 +590,62 @@ pub fn benchmark_function(name: String) -> u64 {
     let ms = duration.as_millis() as u64;
     tracing::debug!("[BENCHMARK] '{}' took {} ms", name, ms);
     ms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tracing::span;
+    use tracing::subscriber::Subscriber;
+    use tracing::{Event, Metadata};
+
+    /// Records every event's level on the thread's current subscriber.
+    struct Levels(Arc<Mutex<Vec<tracing::Level>>>);
+
+    impl Subscriber for Levels {
+        fn enabled(&self, _metadata: &Metadata<'_>) -> bool {
+            true
+        }
+
+        fn new_span(&self, _span: &span::Attributes<'_>) -> span::Id {
+            span::Id::from_u64(1)
+        }
+
+        fn record(&self, _span: &span::Id, _values: &span::Record<'_>) {}
+
+        fn record_follows_from(&self, _span: &span::Id, _follows: &span::Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            self.0.lock().unwrap().push(*event.metadata().level());
+        }
+
+        fn enter(&self, _span: &span::Id) {}
+
+        fn exit(&self, _span: &span::Id) {}
+    }
+
+    fn levels_of(run: impl FnOnce()) -> Vec<tracing::Level> {
+        let levels = Arc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Levels(levels.clone()), run);
+        let recorded = levels.lock().unwrap().clone();
+        recorded
+    }
+
+    /// A graph's `log_info` line must survive the engine's default `info`
+    /// filter, so it is logged at `INFO`, not `DEBUG`.
+    #[test]
+    fn log_info_logs_at_info_so_the_default_filter_shows_it() {
+        let levels = levels_of(|| log_info("graph reached here".into()));
+        assert_eq!(levels, vec![tracing::Level::INFO]);
+    }
+
+    #[test]
+    fn log_warn_and_log_error_keep_their_levels() {
+        let levels = levels_of(|| {
+            log_warn("careful".into());
+            log_error("broken".into());
+        });
+        assert_eq!(levels, vec![tracing::Level::WARN, tracing::Level::ERROR]);
+    }
 }

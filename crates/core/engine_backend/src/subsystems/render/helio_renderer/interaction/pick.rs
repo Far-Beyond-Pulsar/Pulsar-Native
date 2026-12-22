@@ -6,6 +6,7 @@
 //! refines the shape, and optionally its triangles. The readers here name no
 //! kind. (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
 use super::proxy::{EditError, InstanceEdit};
+use super::volume::{SelectionVolume, VolumeHits};
 use glam::Vec3;
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -114,7 +115,15 @@ pub struct SubObjectFns {
     pub resolve: fn(world: &World, object: Entity, handle: InstanceHandle) -> Option<InstanceInfo>,
     /// How many sub-objects the object holds.
     pub count: fn(world: &World, object: Entity) -> u64,
-    /// Applies an edit of sub-objects and returns the edit that undoes it. Absent: the kind does not edit them (yet).
+    /// The sub-objects inside a volume in the object's local space (a box select), at most
+    /// `limit`, nearest first when the limit cuts. From the kind's own spatial structure, never
+    /// a pass over every sub-object. Absent: a box select does not take them.
+    pub pick_volume: Option<
+        fn(world: &World, object: Entity, volume: &SelectionVolume, limit: usize) -> VolumeHits,
+    >,
+    /// Applies an edit of sub-objects and returns the edit that undoes it, whose `set` names the
+    /// sub-objects as they are after this edit (handles may move). Absent: the kind does not edit
+    /// them (yet), and no selection proxy stands for them.
     pub apply: Option<
         fn(
             world: &mut World,
@@ -140,6 +149,13 @@ pub fn sub_object_summary(world: &World, object: Entity) -> Option<SubObjectSumm
             total,
         })
     })
+}
+
+/// The sub-object functions of the kind that holds sub-objects in `object`.
+pub(super) fn sub_objects_of(world: &World, object: Entity) -> Option<&'static SubObjectFns> {
+    pulsar_plugins::registered::<PickRegistration>()
+        .filter_map(|registration| registration.sub_objects)
+        .find(|fns| (fns.count)(world, object) > 0)
 }
 
 /// The sub-object of `object` the local ray hits first (every kind with sub-objects answers).

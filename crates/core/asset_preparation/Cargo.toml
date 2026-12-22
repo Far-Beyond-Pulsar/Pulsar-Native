@@ -13,6 +13,11 @@ editor_task_queue = { workspace = true }
 pulsar_plugins = { workspace = true }
 inventory = { workspace = true }
 parking_lot = { workspace = true }
+# The setting for how many jobs run at once, and free memory, which bounds it.
+engine_state = { workspace = true }
+pulsar_settings = { workspace = true }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+serde_json = { workspace = true }
 tracing = { workspace = true }
 
 [lints]

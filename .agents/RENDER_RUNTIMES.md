@@ -186,6 +186,8 @@ A level editor tab has one "Level viewport", so there are as many as there are l
 one tab (the project's default level), and opening another level adds a tab. Opening a level that has a tab activates
 it, also while it still loads (`SceneDomain::tab_file` names the level from the request on; `current_scene` only once
 it is loaded). "Render graph preview" comes with a render graph's editor tab, not with a level.
+A layout restore gives the startup level's live editor to the saved tab that names its level (`may_claim`), also
+when another level tab is saved ahead of it; the other level tabs sleep, with no runtime, until shown.
 
 Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` are
 standalone tools (examples) that own their device as any host does; the editor's
@@ -227,10 +229,19 @@ every tab and then sets the active index directly: before the reconcile the last
 switched to or from, never heard it was hidden, and a level viewport believes it is shown until told otherwise
 (`HelioViewport::editor_tab_active` starts true), so it drew at the unfocused rate behind another tab.
 
-One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the scheduler) of a
-runtime that is not being used (`Runtime::is_interactive`: shown, window focused, last frame interactive) stands
-aside while another runtime is being used, and draws anyway once a second (`pacing::yields_to_interactive`): a
-70 ms forest frame under wind no longer delays a 4 ms preview that is being dragged.
+One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the
+scheduler) of a viewport that is not being used (`Runtime::is_interactive`: shown, window focused, last frame
+interactive) stands aside while another runtime is being used (`pacing::heavy_turn`): a 70 ms forest frame under
+wind no longer delays a 4 ms preview that is being dragged. Once it has stood aside for
+`BACKGROUND_STARVE_LIMIT` (1 s) it is overdue: a pass draws at most one overdue frame, the longest waiting, after
+every other frame of the pass (`pacing::Overdue`). So with `n` heavy background viewports each draws within 1 s
+plus `n` passes, and between two frames of the interactive one there is at most one of theirs. Captures
+(`OnDemand`, `Always`), a headset's mirror and Play (a driven runtime) never stand aside, and with nothing in use
+nothing does. A renderer its owner holds at the moment of drawing keeps its turn.
+
+The trade-off of the 1 s floor: a heavy background view updates about once a second while another is in use, and
+each such update holds the interactive one up for that one frame (a visible hitch of the heavy frame's length,
+once a second for each heavy view). A longer limit hitches less and looks more frozen.
 
 For measuring GPU time at the display's pace without touching the shared setting, start the editor with
 `PULSAR_VIEWPORT_AMBIENT_FPS=0` (any rate; read once at startup, this process only, never persisted;
@@ -270,5 +281,11 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     ended (`helio::Renderer::advance_pipeline`). A superseded build does start again (`supersede_build`).
   - If it comes back, the `helio::pipeline` log lines tell: `built in N ms` (slow), `its configuration changed`
     over and over (superseded each time), or neither (never ran or never ended).
-  - Test: `a_graph_setting_applies_to_a_viewport_at_rest` (`plugins/installed/tests/render_acceptance.rs`).
+  - One source of superseded rebuilds is fixed: under "Automatic" TSR a capture tile chose the preset from its own
+    size (`temporal_quality`, content that wants temporal resolve), so each capture asked for a rebuild and the
+    viewport's next frame asked for one back. A capture now keeps the preset in use
+    (`frame_temporal_quality`). Whether the 2026-12-10 forest run hit this is not known.
+  - Tests: `a_graph_setting_applies_to_a_viewport_at_rest` (the renderer) and
+    `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),
+    both in `plugins/installed/tests/render_acceptance.rs`.
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
