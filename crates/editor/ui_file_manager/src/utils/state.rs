@@ -543,10 +543,8 @@ mod tests {
         let names = cx.update(|cx| {
             drawer.unwrap().update(cx, |drawer, _| {
                 drawer.selected_folder = Some(root.clone());
-                drawer.directory_cache = Some((
-                    root.clone(),
-                    drawer.folder_reader().read_items_for_folder(&root),
-                ));
+                let items = drawer.folder_reader().read_items_for_folder(&root);
+                drawer.directory_cache = Some((root.clone(), items));
                 [false, true].map(|shown| {
                     drawer.show_hidden_files = shown;
                     let items = drawer.get_filtered_items();
