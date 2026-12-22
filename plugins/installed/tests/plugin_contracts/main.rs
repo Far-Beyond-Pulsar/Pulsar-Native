@@ -2,6 +2,7 @@ mod api_statics;
 mod blueprint_event_assets;
 mod component_event_sources;
 mod editor_markers;
+mod event_budgets;
 mod installed_set;
 mod linked_editors;
 mod regenerate_player_character_graph;

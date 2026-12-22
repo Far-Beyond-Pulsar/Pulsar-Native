@@ -511,12 +511,31 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
   options besides the files (`pulsar_class::modules::source_hash_with`), so a renamed or
   retyped action makes the module stale on every compile path, and a project compile reads the
   class's family nodes against today's mapping. Tests: `plugin_contracts::blueprint_event_assets`.
+- **Budgets as a ratchet** (#2015): `plugins/installed/tests/plugin_contracts/event_budgets.txt`,
+  measured and held by `event_budgets.rs` (cache cold and warm over 1 and 100 actions and a
+  50-component prefab, a palette rebuild, a project compile). Sources asked are exact; times are
+  ceilings of an optimized build, with 20 times as much for an unoptimized one.
+
+  Measured (2026-12-22, unoptimized test build, 4 cores of a cloud container; no optimized
+  numbers yet, so the ceilings above are the plan's or a guess to tighten):
+
+  | What | Sources asked | Time |
+  |---|---|---|
+  | cold, 1 action | 1 | 30 to 37 ms |
+  | cold, 100 actions | 1 | 27 to 32 ms |
+  | cold, 50 components | 50 | 1.64 to 1.67 s |
+  | hit, 1 action | 0 | 3.9 µs |
+  | hit, 100 actions | 0 | 4.2 µs |
+  | hit, 50 components | 0 | 195 µs |
+  | palette rebuild, hit | | 8.6 ms |
+  | compile the project, hit | | 232 ms |
 
 ### Not built
 
-- **Baseline measurements and a benchmark harness.** Only the loose guard in
-  `a_cache_hit_is_cheap`. No numbers for palette rebuild or compile were taken, so the
-  section 5 budgets are still targets.
+- **The cold read of a mapping still walks the project.** `input_plugin::event_source::declare`
+  scans every input file of the project (`Library::scan`), not the mapping and its action
+  files, so a cold read costs the same for 1 and 100 actions and a prefab with 50 different
+  mappings pays it 50 times (see "Measured" above).
 - **The orphaned-node UI.** A family node keeps its pins, wires and snapshot when its action
   goes away (`family_commands` returns nothing for parameters that do not resolve), and the
   parameter panel shows why; the Blueprint problems list and the compile error do not yet
