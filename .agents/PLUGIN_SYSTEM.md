@@ -590,6 +590,38 @@ from the descriptors) plus `render_bps`. It is opt-in; the default build is the 
   longer separately attributable in memory (see "One library per plugin"), and the editor relinks
   whenever any plugin changes. The nightly keeps testing the libraries.
 
+## A project's own plugins (`extensions/`)
+
+A project adds to the engine without changing it: a plugin folder in the project,
+`<project>/extensions/<folder>/`, with `pulsar-plugin.toml` and the root crate's
+`Cargo.toml` beside it, written like an engine plugin ("The root crate" above).
+`pulsar_project::local_plugins` owns discovery and consent. The folder is not
+`plugins/`, which in every project is the virtual folder of plugin-provided files.
+
+- **Consent.** A plugin is native code: building it runs its build script and the
+  game runs it with the user's rights. `TrustStore` (app data,
+  `project_plugin_trust.json`, by canonical project folder, nothing inside the
+  project counts) says which projects the user allowed. Until then the generated
+  game does not name the plugins, so Cargo never reads them. Allowed once per
+  project folder: later changes to the plugins are not asked about again.
+  Allow or stop in the Extensions window; `pulsar package` refuses to build
+  without it, or takes `--allow-project-plugins`.
+- **Game.** `sync` adds each usable, enabled one to the game crate as a path
+  dependency (`use root as _;`), so Play, Build & Run and packaging link it, in
+  the project's own target directory. `Pulsar.toml` `[plugins]` turns one off,
+  and `requires` pulls in engine providers. Take engine crates with
+  `{ workspace = true }`.
+- **Broken.** A bad descriptor or manifest, an engine plugin's id or crate name,
+  an engine dependency the SDK does not give games, a `[workspace]` or inherited
+  package field: the plugin is left out with a problem (build log, Problems panel,
+  Extensions window) and the project opens and builds without it. A compile error
+  in one fails the game build, as one in `src/` does.
+- **Editor.** The editor lists them and does not load them: a library built in the
+  project's workspace hashes the shared libraries differently from the editor's
+  (`GAME_CODE_AND_BUILD_PLAN.md` section 7.1). So their editor tools
+  (`editor_only` is refused), inspectors and settings are not available, and
+  `src/` code gets no `crate::plugins` re-export of them.
+
 ## Dynamic editor plugins
 
 Plugins built as native Rust `cdylib` DLLs are loaded at startup and **never unloaded**.

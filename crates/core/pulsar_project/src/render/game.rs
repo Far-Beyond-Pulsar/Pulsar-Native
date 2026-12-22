@@ -169,6 +169,17 @@ fn manifest(model: &ProjectModel, root: &RootManifest) -> Result<String, SyncErr
             doc.entry(name, &workspace(name, &[])?);
         }
     }
+    if !model.local_plugins.is_empty() {
+        doc.comment("The project's own plugins (extensions/).");
+        for plugin in &model.local_plugins {
+            let mut spec = toml::Table::new();
+            spec.insert(
+                "path".into(),
+                paths::relative(paths::GAME_DIR, &plugin.dir).into(),
+            );
+            doc.entry(&plugin.package, &toml::Value::Table(spec));
+        }
+    }
     if model.code.is_some() {
         doc.comment("The project's code (src/).");
         let mut spec = toml::Table::new();
@@ -403,6 +414,12 @@ fn plugins_rs(model: &ProjectModel) -> String {
     }
     for root in &model.plugin_roots {
         out.push_str(&format!("use {} as _;\n", rust_ident(root)));
+    }
+    if !model.local_plugins.is_empty() {
+        out.push_str("\n// The project's own plugins (extensions/).\n");
+    }
+    for plugin in &model.local_plugins {
+        out.push_str(&format!("use {} as _;\n", rust_ident(&plugin.package)));
     }
     if model.code.is_some() {
         out.push_str(&format!(
