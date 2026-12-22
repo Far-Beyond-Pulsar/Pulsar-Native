@@ -175,7 +175,8 @@ pub fn set_project_path(path: String) {
 }
 
 /// The project whose saved settings [`open_project`] has read.
-static OPENED_PROJECT: parking_lot::Mutex<Option<std::path::PathBuf>> = parking_lot::Mutex::new(None);
+static OPENED_PROJECT: parking_lot::Mutex<Option<std::path::PathBuf>> =
+    parking_lot::Mutex::new(None);
 
 /// [`set_project_path`], then read the project's saved settings and build
 /// configurations. Every file the editor needs from the project before its

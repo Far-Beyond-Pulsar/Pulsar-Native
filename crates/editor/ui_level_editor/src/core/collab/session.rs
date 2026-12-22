@@ -176,8 +176,7 @@ pub fn drive(state: &mut LevelEditorState, session: Option<Arc<Session>>) -> Dri
             if role.authority == role.me && !state.scene.has_unsaved_changes {
                 if !matches!(&shared.on_disk, Some((generation, _)) if *generation == role.generation)
                 {
-                    shared.on_disk =
-                        Some((role.generation, PendingStamp::ask(path.as_deref())));
+                    shared.on_disk = Some((role.generation, PendingStamp::ask(path.as_deref())));
                 }
                 let on_disk = shared.on_disk.as_ref().and_then(|(_, asked)| asked.get());
                 let loaded = shared.loaded.as_ref().map(|(_, loaded)| loaded.get());

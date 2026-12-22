@@ -251,9 +251,7 @@ impl LayoutStore {
             Some(file) => format::keys_of(file),
             None => format::slot_keys(&layout_path(root)),
         };
-        keys.iter()
-            .filter_map(|key| key.parse().ok())
-            .collect()
+        keys.iter().filter_map(|key| key.parse().ok()).collect()
     }
 }
 

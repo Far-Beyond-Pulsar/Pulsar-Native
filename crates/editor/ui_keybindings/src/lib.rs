@@ -8,9 +8,7 @@ mod screen;
 pub mod utils;
 
 pub use screen::KeybindingsWindow;
-pub use utils::store::{
-    ProjectKeybindings, apply_project_keybindings, read_project_keybindings,
-};
+pub use utils::store::{ProjectKeybindings, apply_project_keybindings, read_project_keybindings};
 
 #[cfg(test)]
 mod tests;
