@@ -154,6 +154,15 @@ map, focus field and flare are computed for, so the image and the optics agree.
    picking, the gizmo, ground placement (`GpuRenderer::editor_fov_y`) and tool modes
    (`CameraFrame::fov`, which the spline tool now projects with) use it.
 
+What says the lens is in control: the viewport stats show the field of view and
+what set it, Project Settings notes under "Viewport Field of View" the object
+that overrides it, and a lens with a focal length under 8 mm shows a warning on
+its component card. Core and editor learn this only through
+`ViewFieldOfViewRegistration` (`source`, `overrides`) and
+`ComponentWarningRegistration`; the renderer publishes the override to
+`pulsar_settings::overrides` with its other details (about 4 a second, only
+reading the scene when optics set the view).
+
 Not wired: play-in-editor (`pulsar_game/src/embed.rs`) and the standalone game
 (`pulsar_game/src/windowed_app.rs`) render through the same `prepare_frame`, so
 their frames get the lens's field of view, but `pulsar_game`'s own camera state

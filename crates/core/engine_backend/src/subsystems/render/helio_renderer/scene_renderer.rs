@@ -610,6 +610,19 @@ impl SceneRenderer {
             .to_radians()
     }
 
+    /// The setting the plugins' optics replace in the view of the last
+    /// frame, which drew with `drawn` (see `view_field_of_view_override`).
+    pub fn field_of_view_override(
+        &self,
+        drawn: super::DrawnFieldOfView,
+    ) -> Option<pulsar_settings::overrides::SettingOverride> {
+        // The view's own field of view overrides nothing: no scene read.
+        drawn.set_by?;
+        let view_id = self.camera.as_ref()?.view_id;
+        let store = self.scene.read_traced();
+        super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
+    }
+
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {
