@@ -9202,6 +9202,7 @@ dependencies = [
  "particles_plugin",
  "physics2d_plugin",
  "physics_plugin",
+ "plant_species_plugin",
  "platform_android_plugin",
  "platform_ios_plugin",
  "platform_linux_plugin",
@@ -13898,11 +13899,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plant_species_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "helio-clade-build",
+ "helio-clade-format",
+ "image",
+ "plant_species_gen",
+ "plugin_editor_api",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+]
+
+[[package]]
 name = "plant_species_gen"
 version = "0.1.0"
 dependencies = [
  "helio-clade-build",
  "helio-clade-format",
+]
+
+[[package]]
+name = "plant_species_plugin"
+version = "0.1.0"
+dependencies = [
+ "plant_species_editor",
+ "plugin_editor_api",
+ "pulsar_plugins",
+ "ui",
+ "ui_shell",
 ]
 
 [[package]]
