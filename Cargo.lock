@@ -17921,6 +17921,7 @@ name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
