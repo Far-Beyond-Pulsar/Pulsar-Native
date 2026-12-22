@@ -22,6 +22,16 @@ Plan: `docs/animation-system-implementation-plan.md`; audit:
 | D9 | The direct `animation` ref (and `looping`) on the component is **compatibility for one release**: it decodes into the internal single-sequence player (a compiled one-node graph inside the same `AnimInstance`, no `.animgraph` file) and is written back under the same keys. `animation_graph` is the authored source. There is one runtime, not two. |
 | D11 | Small generated fixtures are committed (`skeletal_assets/tests/fixtures`). |
 
+## Packaged games
+
+Components and assets link by id, and the ids live in the files. The cook
+(`pulsar_package/src/asset_ids.rs`) resolves them from the project file index,
+`.pulsar/asset_ids.json` and every plugin's `pulsar_content::AssetIdReader`
+(this plugin registers one per extension, `skm_editor/src/asset_ids.rs`), ships
+the files and what they name, and writes a `.pulsar/asset_ids.json` for the
+shipped files, which the game's file index restores. A kind added here needs a
+reader, or a cook of an unindexed project cannot find it.
+
 ## Asset table
 
 All files are JSON except `.skmesh` (binary: `PSKM` magic, version, JSON header,

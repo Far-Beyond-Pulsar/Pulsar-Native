@@ -17,6 +17,7 @@ mod asset_dep_tests;
 #[cfg(test)]
 mod tests;
 
+pub use asset_ids::{asset_id_manifest, ASSET_ID_MANIFEST};
 pub use registry::{
     move_open_project_file_indexes, open_project_file_index, project_file_index_for_path,
     update_open_project_file_indexes,
@@ -28,7 +29,6 @@ use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 
 use crate::providers::ManifestEntry;
-use asset_ids::ASSET_ID_MANIFEST;
 
 const SCHEMA_VERSION: i64 = 4;
 

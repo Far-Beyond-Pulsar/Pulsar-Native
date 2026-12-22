@@ -31,6 +31,7 @@
 //! The packaged game finds `Content/` next to its executable
 //! (`pulsar_content::ContentRoot::discover`).
 
+mod asset_ids;
 pub mod compile;
 mod content;
 pub mod cook;
