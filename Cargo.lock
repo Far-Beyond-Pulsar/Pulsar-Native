@@ -22563,6 +22563,7 @@ dependencies = [
  "bytemuck",
  "default_pipelines_plugin",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "fog_component",
  "fog_plugin",
