@@ -322,3 +322,23 @@ through `helio_frame_api::canvas` (Helio; it names no kind):
 - **New lights** added in the editor start with `source_radius` 0.25 (`NewComponentRegistration`); the class
   default stays 0, so existing levels are unchanged.
 - **Not run**: none of this was compiled or rendered when written.
+
+## 9. First render (Plugin_Light2D#4, Plugin_Sprites#10)
+
+Read for what would stop a frame; written but not compiled or run when this was written.
+
+- **The frame's origin.** The frame camera is relative to the frame's origin, which moves in 1024-unit cells with
+  the eye, and the 2D passes frame the world by it. The sprite, light and occluder placements wrote absolute
+  positions, so past the first cell the 2D world left the view. They now place with `placed_position` and are
+  `from_owner` (placed again when the origin moves). What needs the absolute position adds the origin back: a
+  sprite's parallax follow (`SpriteCamera.parallax.yz`), the cull's bounds for it (`CullUniforms.origin`) and the
+  grid's lines and axes.
+- **Routing.** The world layer's pass now says it writes the target (`writes_target`); without it the routing check
+  logged that the 2D pipeline never writes its output.
+- **Tests**: `plugins/installed/tests/render_2d.rs` (headless GPU, the whole editor path, at the origin and far
+  from it: placement, sorting, flips, light, shadow, unlit); `helio-pass-sprite-batch` `shaders` and
+  `scene_rows` tests for the 2D WGSL no test validated.
+- **Open**: `Sprite2DComponent` is 64 by 64 units by default ("1 unit is 1 pixel at zoom 1"), while the front view
+  and a `.level2d`'s played view start about 8 to 10 units high on each side, so a new sprite covers the screen.
+  The sprite passes read `material_textures`, which only the materials plugin supplies, and that requirement is
+  optional.
