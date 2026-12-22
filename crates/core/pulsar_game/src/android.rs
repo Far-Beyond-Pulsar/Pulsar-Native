@@ -289,6 +289,12 @@ impl ApplicationHandler<WindowCommand> for Startup {
         }
     }
 
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some((app, _)) = &mut self.app {
+            app.memory_warning(event_loop);
+        }
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WindowCommand) {
         if let Some((app, _)) = &mut self.app {
             app.user_event(event_loop, event);

@@ -42,10 +42,14 @@ Done when: all pass. Estimate: under a day.
    space twice on the device, and a build packs the whole project whatever the startup level uses.
 2. Confirm in the Build Dashboard: the "Running the game" line, the game's lines, Stop, a quit from a
    script, a forced panic, a native crash, unplugging the cable.
-3. Leave and return to the app: surface recreation, simulation pause.
-4. Touch input. Decision needed first: first finger as the pointer (menus work, drag looks), on-screen
-   sticks, or raw touch events for the input plugin to bind.
-5. Audio pauses in the background (an app lifecycle event the audio plugin hears).
+3. Leave and return to the app: surface recreation (retried if it fails), simulation pause and the
+   low-memory callback (asset budgets halve, unused payloads drop) are written; run them on a device.
+   The memory budgets follow the phone (`.agents/MEMORY.md`, `shared_memory_budget_percent`).
+4. Touch: the first finger is the pointer (`pulsar_game::touch`): menus and buttons work, a drag
+   looks, a press is the primary button. There is no way to walk yet: on-screen sticks, or raw touch
+   events for the input plugin to bind.
+5. Audio pauses in the background: the audio service holds every voice 500 ms after the ticks stop;
+   check on a device.
 6. Release readiness: release keystore setting, `.aab` for store upload. (Icon and target SDK settings
    are written; the target stays 30 unless the project says otherwise.)
 

@@ -36,6 +36,8 @@ struct GameWindow {
     /// `None` while the app is in the background and the system has taken the
     /// window's native surface away (Android, iOS).
     surface: Option<wgpu::Surface<'static>>,
+    /// The last try to make the surface again failed (logged once).
+    surface_failed: bool,
     surface_config: wgpu::SurfaceConfiguration,
     device: Arc<wgpu::Device>,
     /// wgpu 30 moved `SurfaceTexture::present()` to `Queue::present()`.
@@ -238,6 +240,7 @@ impl GameWindow {
             handle,
             window,
             surface: Some(surface),
+            surface_failed: false,
             surface_config,
             device,
             queue,
@@ -284,7 +287,8 @@ impl GameWindow {
     }
 
     /// Make a surface again after [`release_surface`](Self::release_surface), on
-    /// the window's new native one. The renderer and its device stay.
+    /// the window's new native one. The renderer and its device stay. A failure
+    /// is tried again after [`BLOCKED_FRAME`].
     fn restore_surface(&mut self, instance: &wgpu::Instance) {
         if self.surface.is_some() {
             return;
@@ -292,13 +296,17 @@ impl GameWindow {
         let surface = match instance.create_surface(self.window.clone()) {
             Ok(surface) => surface,
             Err(error) => {
-                tracing::error!(
-                    window = self.handle.id(),
-                    "Could not make the window's surface again: {error}"
-                );
+                if !std::mem::replace(&mut self.surface_failed, true) {
+                    tracing::error!(
+                        window = self.handle.id(),
+                        "Could not make the window's surface again, retrying: {error}"
+                    );
+                }
+                self.next_redraw = Instant::now() + BLOCKED_FRAME;
                 return;
             }
         };
+        self.surface_failed = false;
         // The window may come back another size (the device was turned).
         let size = self.window.inner_size();
         let (width, height) = (size.width.max(1), size.height.max(1));
@@ -1141,6 +1149,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         tracing::info!("In the background");
     }
 
+    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
+        profiling::profile_scope!("Game::memory_warning");
+        engine_backend::scene::respond_to_low_memory(&mut self.scene_store.write_traced().world);
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WindowCommand) {
         match event {
             WindowCommand::Open { handle, desc } => {
@@ -1518,7 +1531,12 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     gw.freecam.coordinate_space = Some(space);
                 }
             }
-            if now >= gw.next_redraw {
+            // A surface that could not be made on the way back to the
+            // foreground: a redraw would only spin without it.
+            if gw.surface.is_none() && now >= gw.next_redraw {
+                gw.restore_surface(&self.gpu.instance);
+            }
+            if now >= gw.next_redraw && gw.surface.is_some() {
                 gw.window.request_redraw();
             } else {
                 wake = Some(wake.map_or(gw.next_redraw, |w| w.min(gw.next_redraw)));
