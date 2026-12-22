@@ -19,6 +19,8 @@ mod protocol;
 mod remote;
 mod server;
 mod shown;
+#[cfg(test)]
+mod tests;
 
 pub use bot::{Bot, Seen};
 

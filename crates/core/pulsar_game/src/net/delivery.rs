@@ -23,6 +23,9 @@ const POLL: Duration = Duration::from_millis(1);
 const FLUSH_US: u64 = 20_000;
 /// Destroyed objects of the level a late joiner is told about.
 const MAX_DESTROYED: usize = 4096;
+/// Objects and segments one message says left: it has to fit
+/// [`MAX_MESSAGE`], and a player who jumps away leaves thousands behind.
+pub(super) const MAX_LEFT: usize = 4096;
 /// Bytes the transport adds to a state datagram: IP and UDP headers, the
 /// session, its counter and the seal.
 const OVERHEAD: usize = 28 + pulsar_net::udp::MAX_DATAGRAM - pulsar_net::game::MAX_STATE;
@@ -301,11 +304,13 @@ impl Delivery {
             let viewer = &player.viewer;
             let spawns = viewer.entered().iter().filter_map(|n| self.spawns.get(n));
             messages.extend(together(spawns.map(Vec::as_slice)).map(|bytes| (id, bytes)));
-            if !viewer.left().is_empty() || !viewer.dropped().is_empty() {
+            let most = viewer.left().len().max(viewer.dropped().len());
+            for from in (0..most).step_by(MAX_LEFT) {
+                let part = |all: &[u32]| all.iter().skip(from).take(MAX_LEFT).copied().collect();
                 let left = ServerMessage::Left {
                     tick,
-                    objects: viewer.left().to_vec(),
-                    segments: viewer.dropped().to_vec(),
+                    objects: part(viewer.left()),
+                    segments: part(viewer.dropped()),
                 };
                 messages.push((id, encode(&left)));
             }

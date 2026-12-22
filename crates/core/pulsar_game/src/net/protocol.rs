@@ -153,6 +153,17 @@ mod tests {
     }
 
     #[test]
+    fn the_longest_message_can_be_sent() {
+        let most = vec![u32::MAX; super::super::delivery::MAX_LEFT];
+        let left = ServerMessage::Left {
+            tick: u32::MAX,
+            objects: most.clone(),
+            segments: most,
+        };
+        assert!(encode(&left).len() <= pulsar_net::reliable::MAX_MESSAGE);
+    }
+
+    #[test]
     fn a_report_arrives_as_it_was() {
         let report = Report {
             ack: Ack {

@@ -107,7 +107,9 @@ impl Server {
     }
 
     /// Read what moved, appeared and went since the last send, and publish it.
-    fn capture(&mut self, world: &World) {
+    fn capture(&mut self, game: &TickLoop) {
+        let store = game.scene_store.read_traced();
+        let world = &store.world;
         let (mut made, mut gone) = (Vec::new(), Vec::new());
         let mut seen = 0;
         for (entity, _) in world.query::<&Replicated>() {
@@ -149,8 +151,13 @@ impl Server {
                     self.publisher.remove(place);
                 }
                 let placed = self.placed.as_ref();
-                if !world.is_alive(entity) && placed.is_some_and(|p| p.contains(&object.stable_id))
-                {
+                let destroyed = !world.is_alive(entity)
+                    && placed.is_some_and(|placed| placed.contains(&object.stable_id))
+                    // Absent, but only because the server's own view is elsewhere.
+                    && !game
+                        .level_streaming()
+                        .is_some_and(|level| level.is_streamed_out(&object.stable_id));
+                if destroyed {
                     self.order(Order::Destroyed {
                         stable_id: object.stable_id,
                     });
@@ -200,7 +207,7 @@ impl Server {
         self.next_send_us = now.max(self.next_send_us + self.settings.send_interval_us);
         self.tick += 1;
         self.follow_level(game);
-        self.capture(&game.scene_store.read_traced().world);
+        self.capture(game);
         self.capture = start.elapsed();
     }
 
