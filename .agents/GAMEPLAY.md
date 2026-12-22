@@ -366,7 +366,11 @@ The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.m
 | Quit Game | `game::quit` | |
 | Get Game Instance | `game::instance` | result: the game instance's entity (null without one) |
 
-All but Get Game Instance are queued like `world::spawn` and applied by the tick loop after the script phase.
+The rest of the game loop (Get Game Mode / Game State / Player Controller / Player Character,
+Respawn Player, Set Spawn Point, End Match, Restart Level, and the `HealthChanged`, `Died` and
+`MatchEnded` events) is `GAMEPLAY_FRAMEWORK_PLAN.md`.
+
+All of the table's nodes but Get Game Instance are queued like `world::spawn` and applied by the tick loop after the script phase.
 Blueprint pin editors honour any native's `pin_type.<pin>` attribute (the name of a reflected type
 with a property editor).
 

@@ -40,6 +40,8 @@ pulsar_world_registry = { workspace = true }
 # Multiplayer (src/net).
 pulsar_net = { path = "../pulsar_net" }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
+bincode = { workspace = true }
+rayon = "1"
 pulsar_scene_model = { workspace = true }
 
 # Script object model (#654): ActorRef/ComponentRef identity types behind the

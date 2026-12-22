@@ -595,6 +595,10 @@ impl TickLoop {
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),
                 HostRequest::ForgetLevels => self.forget_levels(),
+                HostRequest::RestartLevel => match self.levels.current_level().map(str::to_owned) {
+                    Some(level) => self.request_level(level),
+                    None => tracing::warn!("game::restart_level: no level is loaded"),
+                },
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();

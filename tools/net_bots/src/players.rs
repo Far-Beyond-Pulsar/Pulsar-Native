@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::children::{commands, say};
-use crate::scenario::{percentile, Every, Random, Scenario, Walker, MARGIN, RADIUS};
+use crate::scenario::{percentile, Every, Random, Scenario, Walker, CELL, MARGIN, RADIUS};
 use crate::{Result, JOIN_DEADLINE};
 
 /// A game polls its connection once a frame.
@@ -200,9 +200,7 @@ impl Group {
             if !standing {
                 player.walker.walk(FRAME.as_secs_f64(), side);
             }
-            player
-                .bot
-                .look_from(player.walker.position.map(|v| v as f32));
+            player.bot.look_from(player.walker.position);
             player.bot.tick(now_us);
             let waited = player.asked.elapsed();
             match (player.bot.joined(), player.joined) {
@@ -360,18 +358,20 @@ impl Group {
     }
 }
 
-fn distance(a: [f64; 3], b: [f32; 3]) -> f64 {
-    let squares = (0..3).map(|i| (a[i] - f64::from(b[i])).powi(2));
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let squares = (0..3).map(|i| (a[i] - b[i]).powi(2));
     squares.sum::<f64>().sqrt()
 }
 
-/// Add to `result` what `bot` has wrong. A metre around each radius is not
-/// judged: there the server's own rounding decides.
+/// Add to `result` what `bot` has wrong. A metre around the radius is not
+/// judged: there rounding decides. A player gets whole cells, so it may have
+/// what is a cell's diagonal past the margin.
 fn compare(bot: &Bot, truth: &HashMap<&str, [f64; 3]>, result: &mut Compared) {
-    let (true, Some(view)) = (bot.joined(), bot.reported_view()) else {
+    if !bot.joined() {
         result.absent += 1;
         return;
-    };
+    }
+    let view = bot.view();
     let mine: HashMap<&str, [f64; 3]> = bot.objects().map(|s| (s.id, s.position)).collect();
     for (id, at) in truth {
         match mine.get(id) {
@@ -391,7 +391,7 @@ fn compare(bot: &Bot, truth: &HashMap<&str, [f64; 3]>, result: &mut Compared) {
     let gone = |id: &str| {
         truth
             .get(id)
-            .is_none_or(|at| distance(*at, view) > RADIUS + MARGIN + 1.0)
+            .is_none_or(|at| distance(*at, view) > RADIUS + MARGIN + CELL * 2.0)
     };
     result.extra += mine.keys().filter(|id| gone(id)).count();
 }

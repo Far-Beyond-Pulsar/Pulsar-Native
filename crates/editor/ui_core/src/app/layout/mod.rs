@@ -253,13 +253,29 @@ impl PulsarApp {
             let this = this.clone();
             move |window, cx| {
                 let bounds = window.window_bounds();
-                _ = this.update(cx, |app, cx| {
+                this.update(cx, |app, cx| {
+                    if !app.may_close(window, cx) {
+                        return false;
+                    }
                     app.note_window_bounds(bounds);
                     app.flush_layout_for_close(cx);
-                });
-                true
+                    true
+                })
+                .unwrap_or(true)
             }
         });
+        // The title-bar close button asks the same question.
+        ui_common::close_hooks::on_close_guard(
+            window,
+            {
+                let this = this.clone();
+                move |window, cx| {
+                    this.update(cx, |app, cx| app.may_close(window, cx))
+                        .unwrap_or(true)
+                }
+            },
+            cx,
+        );
         // The title-bar close button removes the window without a close request,
         // so it runs this hook instead.
         ui_common::close_hooks::on_before_close(
