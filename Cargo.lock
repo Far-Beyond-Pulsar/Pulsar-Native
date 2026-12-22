@@ -781,6 +781,7 @@ name = "asset_viewer_plugin"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "asset_export",
  "asset_import",
  "bytemuck",
  "editor_task_queue",
@@ -806,6 +807,7 @@ dependencies = [
  "rust-i18n-support",
  "serde",
  "serde_json",
+ "smol",
  "solid-fbx",
  "solid-rs",
  "tempfile",

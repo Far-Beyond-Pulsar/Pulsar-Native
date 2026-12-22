@@ -192,7 +192,7 @@ pub fn export_to(
         return Err("an export cannot replace the asset it is made from".to_string());
     }
     let refuse_existing = || {
-        if overwrite == Overwrite::Refuse && virtual_fs::exists(destination).unwrap_or(true) {
+        if overwrite == Overwrite::Refuse && !existing([destination]).is_empty() {
             return Err(format!("{} already exists", destination.display()));
         }
         Ok(())
@@ -205,11 +205,57 @@ pub fn export_to(
         },
         progress,
     )?;
-    refuse_existing()?;
     progress(0.9, "Writing");
-    virtual_fs::write_file_atomically(destination, &exported.bytes)
-        .map_err(|error| format!("could not write {}: {error:#}", destination.display()))?;
+    write_files(&[(destination.to_path_buf(), exported.bytes)], overwrite)
+        .map_err(|error| error.to_string())?;
     Ok(exported.lost)
+}
+
+/// Why [`write_files`] wrote nothing, or stopped.
+#[derive(Debug, PartialEq, Eq)]
+pub enum WriteError {
+    /// These destinations exist and the caller has no say-so to replace them.
+    /// Nothing was written.
+    Exists(Vec<PathBuf>),
+    Failed(String),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Exists(paths) => {
+                let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                write!(f, "{} already exists", names.join(", "))
+            }
+            Self::Failed(error) => f.write_str(error),
+        }
+    }
+}
+
+/// Which of `paths` are taken (or cannot be told).
+fn existing<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .filter(|path| virtual_fs::exists(path).unwrap_or(true))
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Write each file so that it appears complete or not at all. With
+/// [`Overwrite::Refuse`], one taken destination means none is written.
+pub fn write_files(files: &[(PathBuf, Vec<u8>)], overwrite: Overwrite) -> Result<(), WriteError> {
+    if overwrite == Overwrite::Refuse {
+        let taken = existing(files.iter().map(|(path, _)| path.as_path()));
+        if !taken.is_empty() {
+            return Err(WriteError::Exists(taken));
+        }
+    }
+    for (path, bytes) in files {
+        virtual_fs::write_file_atomically(path, bytes).map_err(|error| {
+            WriteError::Failed(format!("could not write {}: {error:#}", path.display()))
+        })?;
+    }
+    Ok(())
 }
 
 /// Run [`export_to`] with the exporter `exporter_id` as an editor task, and
@@ -317,6 +363,25 @@ mod tests {
         assert!(run(Overwrite::Replace).is_err());
         assert_eq!(std::fs::read(&out).unwrap(), b"new");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_set_of_files_is_not_started_when_one_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let (free, taken) = (dir.path().join("a_r.png"), dir.path().join("a_g.png"));
+        std::fs::write(&taken, b"old").unwrap();
+        let files = [
+            (free.clone(), b"r".to_vec()),
+            (taken.clone(), b"g".to_vec()),
+        ];
+        assert_eq!(
+            write_files(&files, Overwrite::Refuse),
+            Err(WriteError::Exists(vec![taken.clone()]))
+        );
+        assert!(!free.exists());
+        assert_eq!(std::fs::read(&taken).unwrap(), b"old");
+        write_files(&files, Overwrite::Replace).unwrap();
+        assert_eq!(std::fs::read(&taken).unwrap(), b"g");
     }
 
     #[test]
