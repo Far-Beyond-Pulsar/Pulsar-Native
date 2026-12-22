@@ -273,6 +273,32 @@ mod tests {
     }
 
     #[test]
+    fn the_viewport_field_of_view_changes_live() {
+        assert_eq!(
+            helio_settings::RENDERER
+                .defaults()
+                .number("camera_fov_y_degrees"),
+            45.0
+        );
+        let config = ConfigManager::new();
+        let rendering = config
+            .register(
+                "project",
+                "rendering",
+                NamespaceSchema::new("Rendering", "test")
+                    .setting("camera_fov_y_degrees", SchemaEntry::new("FOV", 45.0)),
+            )
+            .unwrap();
+        let mut cache = ProjectGraphSettingsCache::with_config(config, vec![]);
+        let first = cache.load();
+        rendering.set("camera_fov_y_degrees", 60.0).unwrap();
+        let changed = cache.load();
+        assert_eq!(changed.renderer.number("camera_fov_y_degrees"), 60.0);
+        // Read each frame: no renderer rebuild.
+        assert!(first.same_graph(&changed));
+    }
+
+    #[test]
     fn a_declared_owners_change_rebuilds_the_renderer() {
         let config = ConfigManager::new();
         let sampler = config

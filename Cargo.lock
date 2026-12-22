@@ -8538,6 +8538,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-reference",
  "pollster 0.4.0",
+ "profiling_api",
  "wgpu",
 ]
 
