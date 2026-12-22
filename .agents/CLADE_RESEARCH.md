@@ -410,16 +410,38 @@ Yes. Every load-bearing piece of the published approach to dense real-geometry f
 | Software raster of pixel-sized triangles into a visibility buffer, shaded once a pixel (T7, T8) | built |
 | Pruning by rank with the area kept (T4) | built |
 | Merging instances before simplifying, for coarse levels (T10) | built in revisions 7 and 8: a branch is one mesh down to 15 to 48 triangles, then the plant is |
-| An aggregate (voxel or volume) for leaves below a pixel (T1, T3) | missing |
+| An aggregate (voxel or volume) for leaves below a pixel (T1, T3) | tried on the CPU, looks worse: section 8 |
 
 - **What the merge changed.** Separate pieces could not get cheaper than their count. beech_B at 150 m went from 408 k
   triangles to 125 k, aspen_B from 54 k to 6.9 k.
-- **What is still behind.** Near a tree the triangles are smaller than a pixel: beech_B at 10 m draws 2.6 M. That is where
-  an aggregate would pay, and only there: past the switch size the impostors take over. It changes how leaves
-  look at that size, so it is the owner's decision and is not started.
+- **What is still behind.** Near a tree the triangles are smaller than a pixel: beech_B at 10 m draws 2.3 M. That is where
+  an aggregate would pay, and only there: past the switch size the impostors take over. Section 8 is what it looks like.
 - **Levels change without a dissolve.** The errors are measured on the picture, which keeps the change under half a pixel;
   a dissolve is worth adding only if a change is seen.
 - **Not worth doing:** occlusion culling of crowns (1 to 3% measured), flat cards.
+
+## 8. Voxel levels judged by their look (2026-12-21)
+
+The question was whether cells that hold coverage look better than the triangle levels of today at the same number of
+drawn pieces. They do not. Everything is CPU only, on the meshes plugin's local branch `clade-voxel-stage`
+(`plant/build/src/voxel*`, `tests/voxel_levels.rs`); nothing of it is on main and there is no setting for it.
+
+Each cell is drawn or not by its coverage, redrawn at random each frame and averaged over eight frames as the upscaler
+would. Compared with the full plant, by `fidelity`'s cover (1 is identical):
+
+| | Triangle levels | Cells |
+|---|---|---|
+| Branches of beech, hazel, aspen at 10 to 60 m | 0.66 to 0.92 | 0.47 to 0.63 |
+| Whole beech and hazel at 40 and 100 m | 0.91 to 0.92 | 0.82 to 0.88 |
+
+- Averaged, cells are blurred: about half the contrast at one pixel. One frame alone is speckled.
+- Their colour error is 1.2 to 2.7 times the triangles' on branches, and whole trees walk 29 to 65% more pixels.
+- Choosing cells or triangles part by part ends at nearly all cells for branches, so it changes nothing there.
+- Why: at equal piece count a cell is two to three pixels wide, and a merged leaf of that size still has a leaf's edge and
+  slant. Cells smaller than a pixel would need several times today's pieces.
+- Against the test: aspen's cells cover 1.7 to 1.8 times too much, which counts against them. Hazel's area is right and it
+  loses as clearly.
+- Not measured: GPU cost, motion, shadows.
 
 ## Report (helio-architecture)
 

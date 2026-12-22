@@ -218,26 +218,14 @@ impl ManualToolPanel {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let center_tabs = self.center_tabs.clone();
+        let dock = self.dock_area.clone();
         let project_path = engine_state::get_project_path().map(PathBuf::from);
         let update_result = cx.update_window(self.parent_window_handle, |_root, window, cx| {
-            let pm_lock = plugin_manager::global()
-                .ok_or_else(|| "Global plugin manager not available".to_string())?;
-            let mut pm = pm_lock.write();
-
-            pm.set_project_root(project_path);
-            super::refresh_plugin_editor_settings(&mut pm);
-            let panel = pm
-                .create_editor_for_file(&path, window, cx)
-                .map_err(|err| err.to_string())?;
-
-            center_tabs.update(cx, |tabs, cx| {
-                tabs.add_panel(panel, window, cx);
-            });
-            Ok::<(), String>(())
+            super::mcp_tools::show_file_in(&center_tabs, &dock, &path, project_path, window, cx)
         });
 
         match update_result {
-            Ok(Ok(())) => {
+            Ok(Ok(_)) => {
                 self.refresh_open_editor_snapshot(cx);
                 Ok(())
             }

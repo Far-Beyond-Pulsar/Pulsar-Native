@@ -3946,6 +3946,81 @@ fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
     }
 }
 
+/// A changed graph setting reaches a viewport at rest that builds in the
+/// background, with nothing but the setting to wake it: the graph rebuilds
+/// behind the one that draws, so the view never goes back to the status
+/// screen, and the frames the renderer draws by itself install the new one.
+#[test]
+fn a_graph_setting_applies_to_a_viewport_at_rest() {
+    use engine_backend::services::render_runtimes::FrameKind;
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = harness.renderer(&state);
+    renderer.set_pipeline_build(PipelineBuildMode::Background);
+    let view = harness.texture.create_view(&Default::default());
+    // Only the frame: no camera, gizmo or debug view change to wake it.
+    let frame = |renderer: &mut HelioRenderer| {
+        renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let ready = |renderer: &HelioRenderer| {
+        renderer
+            .health()
+            .is_some_and(|(status, _)| status.is_ready())
+    };
+    let limit = std::time::Duration::from_secs(600);
+
+    let start = std::time::Instant::now();
+    while !ready(&renderer) || renderer.frame_kind() != FrameKind::Idle {
+        assert!(
+            start.elapsed() < limit,
+            "the viewport never came to rest: {:?}",
+            renderer.health()
+        );
+        frame(&mut renderer);
+    }
+
+    let before = renderer.graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    let start = std::time::Instant::now();
+    while renderer.graph_revision() == before {
+        assert!(
+            start.elapsed() < limit,
+            "the graph built from the new setting was never installed"
+        );
+        frame(&mut renderer);
+        assert!(
+            ready(&renderer),
+            "a changed setting took the picture away: {:?}",
+            renderer.health()
+        );
+    }
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
+}
+
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the
 /// cube is symmetric about its pivot, so mirroring it in X must leave the
 /// frame's depth and the viewport's normals view as they were. A pass that
