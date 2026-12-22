@@ -177,3 +177,23 @@ fn an_open_level_is_shared_by_itself_and_switching_levels_keeps_working() {
     host.session.stop_and_wait();
     guest.session.stop_and_wait();
 }
+
+#[test]
+fn driving_the_session_does_not_read_the_disk_on_the_ui_thread() {
+    std::thread::spawn(|| {
+        let _ui = editor_task_queue::register_current_thread(editor_task_queue::ThreadSpec::new(
+            "drive-ui",
+            editor_task_queue::ThreadRole::Main,
+        ));
+        let mut state = LevelEditorState::new();
+        state
+            .scene
+            .set_current_scene(Some("levels/a.level".into()), false);
+        drive(&mut state, None);
+        assert!(editor_task_queue::blocking_snapshots()
+            .iter()
+            .all(|site| !site.location.file().ends_with("session.rs")));
+    })
+    .join()
+    .unwrap();
+}

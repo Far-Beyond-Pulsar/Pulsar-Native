@@ -55,17 +55,58 @@ pub fn offer_import(
     by_ext: std::collections::BTreeMap<String, Vec<PathBuf>>,
     cx: &mut App,
 ) {
-    for (ext, sources) in by_ext {
+    // Companions look through the folders around each source.
+    let (tx, rx) = smol::channel::bounded(1);
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Look for import extras",
+            "import",
+            editor_task_queue::TaskDuration::Short,
+        ),
+        move |_| {
+            let found: Vec<_> = by_ext
+                .into_iter()
+                .map(|(ext, sources)| {
+                    let companions = companions_for(&ext, &sources);
+                    (ext, sources, companions)
+                })
+                .collect();
+            let _ = tx.send_blocking(found);
+            Ok::<(), String>(())
+        },
+    );
+    cx.spawn(async move |cx| {
+        // A closed channel means the task failed; its log says why.
+        if let Ok(found) = rx.recv().await {
+            cx.update(|cx| configure_imports(project_root, found, cx));
+        }
+    })
+    .detach();
+}
+
+type Companions = Vec<(asset_import::CompanionOffer, bool)>;
+
+/// The companions offered for `sources` of the format `ext`, each with its
+/// default. Reads the disk.
+fn companions_for(ext: &str, sources: &[PathBuf]) -> Companions {
+    asset_import::importer_for(ext)
+        .map(|i| asset_import::offers_for(i.id(), sources))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|offer| {
+            let enabled = offer.offer.default_enabled;
+            (offer, enabled)
+        })
+        .collect()
+}
+
+fn configure_imports(
+    project_root: PathBuf,
+    found: Vec<(String, Vec<PathBuf>, Companions)>,
+    cx: &mut App,
+) {
+    for (ext, sources, companions) in found {
         let importer = asset_import::importer_for(&ext);
-        let companions: Vec<_> = importer
-            .map(|i| asset_import::offers_for(i.id(), &sources))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|offer| {
-                let enabled = offer.offer.default_enabled;
-                (offer, enabled)
-            })
-            .collect();
         let Some(schema) = importer.and_then(|i| i.options_schema(&ext)) else {
             asset_import::submit_import_with_companions(
                 project_root.clone(),

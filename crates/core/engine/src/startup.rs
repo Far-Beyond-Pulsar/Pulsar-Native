@@ -153,24 +153,47 @@ pub(crate) fn open_startup_project(
         open_via_loading_screen(path, hardware_profile, skip_notice, cx);
         return;
     }
-    match project_path {
-        Some(path) if engine_fs::virtual_fs::is_dir(&path) => {
-            tracing::info!("Opening project from --project-path: {}", path.display());
-            open_via_loading_screen(path, hardware_profile, skip_notice, cx);
+    let Some(path) = project_path else {
+        tracing::warn!("No project specified. Pass one with --project-path <PROJECT_PATH> or launch via Pulsar Hub.");
+        cx.quit();
+        return;
+    };
+    // Asking whether the folder is there reads the disk (slow on a network
+    // drive): not on the UI thread.
+    let looked = cx.background_executor().spawn({
+        let path = path.clone();
+        async move {
+            let description = editor_task_queue::TaskDescription::foreground(
+                "Find the project folder",
+                "project",
+            );
+            editor_task_queue::scope(description, |_| {
+                Ok::<_, String>((
+                    engine_fs::virtual_fs::is_dir(&path),
+                    engine_fs::virtual_fs::exists(&path).unwrap_or(false),
+                ))
+            })
         }
-        Some(path) => {
-            if engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
-                tracing::error!("Project path is not a directory: {}", path.display());
-            } else {
-                tracing::error!("Project path does not exist: {}", path.display());
+    });
+    let hardware_profile = hardware_profile.clone();
+    cx.spawn(async move |cx| {
+        let found = looked.await;
+        cx.update(|cx| match found {
+            Ok((true, _)) => {
+                tracing::info!("Opening project from --project-path: {}", path.display());
+                open_via_loading_screen(path, &hardware_profile, skip_notice, cx);
             }
-            cx.quit();
-        }
-        None => {
-            tracing::warn!("No project specified. Pass one with --project-path <PROJECT_PATH> or launch via Pulsar Hub.");
-            cx.quit();
-        }
-    }
+            Ok((false, true)) => {
+                tracing::error!("Project path is not a directory: {}", path.display());
+                cx.quit();
+            }
+            _ => {
+                tracing::error!("Project path does not exist: {}", path.display());
+                cx.quit();
+            }
+        });
+    })
+    .detach();
 }
 
 // Open a project through the loading-screen splash, then transition to the editor.
