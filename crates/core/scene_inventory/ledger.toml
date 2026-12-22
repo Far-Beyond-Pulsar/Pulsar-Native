@@ -1015,7 +1015,7 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/pulsar_game/src/save/track.rs"
-count = 6
+count = 7
 owner = "core::pulsar_game::save::track (ChangeTracker)"
 disposition = "keep: one set of cursors per running level, over the object columns and every registered component class, read once a tick, so a saved game knows what changed since the level loaded without looking at every object; an overflow marks the whole class, and the encoder drops what is the same as the level"
 target_contract = "Phase 5; 04-state-notifications.md"

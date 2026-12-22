@@ -24,7 +24,8 @@
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
-//! (`tick::saves`).
+//! (`tick::saves`). So is a level the player left earlier in the session,
+//! from memory (`tick::saves::left`).
 //!
 //! A level that streams (`engine_backend::scene::level_streaming`) hydrates what
 //! always stays and then the cells around where it starts; from then on each
@@ -58,6 +59,7 @@ use super::TickLoop;
 use crate::game_control::LevelEvent;
 use crate::save::format::SaveData;
 use crate::save::restore::{patch_level, Restore};
+use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 
 mod stages;
@@ -81,17 +83,32 @@ enum Request {
     SavedGame(String),
 }
 
-/// A save, read and ready to be put onto its level.
-struct SavedGame {
-    info: SlotInfo,
-    save: Arc<SaveData>,
+/// How a level was when it was last played, ready to be put onto it.
+pub(super) struct SavedLevel {
+    /// The saved game it comes from; `None`: the player left it earlier.
+    pub(super) game: Option<SlotInfo>,
+    pub(super) save: Arc<SaveData>,
+    /// The sublevels it speaks of.
+    sublevels: Vec<Sublevel>,
+}
+
+impl SavedLevel {
+    fn new(game: Option<SlotInfo>, save: Arc<SaveData>) -> Self {
+        Self {
+            game,
+            save,
+            sublevels: Vec::new(),
+        }
+    }
 }
 
 /// What the prepare worker hands back.
 struct Prepared {
     /// Content-relative.
     level: String,
-    saved: Option<SavedGame>,
+    saved: Option<SavedLevel>,
+    /// The other levels of the saved game.
+    left: Vec<SaveData>,
     prepared: PreparedLevelFile,
     cells: Option<StreamedCells>,
     roles: pulsar_traits::WorldRoles,
@@ -111,7 +128,7 @@ enum Stage {
         incoming: Incoming,
         hydration: Box<LevelHydration>,
     },
-    /// The saved game's values are being written onto the whole level.
+    /// The saved values are being written onto the whole level.
     Restoring {
         incoming: Incoming,
         restore: Restore,
@@ -126,8 +143,7 @@ struct Incoming {
     level: String,
     roles: pulsar_traits::WorldRoles,
     editor_camera: Option<EditorCamera>,
-    /// The saved game it is loaded from.
-    saved: Option<SavedGame>,
+    saved: Option<SavedLevel>,
 }
 
 /// The level requests of one tick loop; see the module doc.
@@ -175,7 +191,7 @@ impl LevelFlow {
 }
 
 /// Whether two content-relative level paths name the same level.
-fn same_level(a: &str, b: &str) -> bool {
+pub(super) fn same_level(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.eq_ignore_ascii_case(b)
     } else {
@@ -231,23 +247,27 @@ pub(super) fn read_level(
     Ok((path, prepared))
 }
 
-/// The slow, file-reading half of a switch. Runs on a worker.
+/// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
+/// player left the requested level.
 fn prepare(
     content: &ContentRoot,
     request: &Request,
+    left: Option<Arc<SaveData>>,
     sources: &[(String, PathBuf)],
     saves: Option<SaveStore>,
     streams: bool,
 ) -> Result<Prepared, String> {
     profiling::profile_scope!("level-prepare");
     let root = content.root().to_path_buf();
-    let (level, saved) = match request {
-        Request::Level(level) => (level.clone(), None),
+    let mut others = Vec::new();
+    let (level, mut saved) = match request {
+        Request::Level(level) => (level.clone(), left.map(|save| SavedLevel::new(None, save))),
         Request::SavedGame(slot) => {
             let store = saves.ok_or("the game has no place for saves")?;
-            let (info, save) = store.read(slot).map_err(|e| e.to_string())?;
-            let save = Arc::new(save);
-            (save.level.clone(), Some(SavedGame { info, save }))
+            let (info, mut save) = store.read(slot).map_err(|e| e.to_string())?;
+            others = std::mem::take(&mut save.left);
+            let saved = SavedLevel::new(Some(info), Arc::new(save));
+            (saved.save.level.clone(), Some(saved))
         }
     };
     let level = level_name(content.root(), &level)?;
@@ -256,7 +276,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     let (path, mut prepared) = read_level(content, &level, source)?;
-    if let Some(saved) = &saved {
+    if let Some(saved) = &mut saved {
+        saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
         patch_level(&mut prepared, &saved.save);
     }
     prepared.validate().map_err(|e| e.to_string())?;
@@ -273,6 +294,7 @@ fn prepare(
     Ok(Prepared {
         level,
         saved,
+        left: others,
         prepared,
         cells,
         roles,
@@ -364,6 +386,7 @@ impl TickLoop {
     pub fn adopt_open_level(&mut self, level: &str) {
         self.levels.current = Some(level.to_owned());
         self.levels.active = true;
+        self.pace_sublevels(!self.paused);
         if let Some(driver) = &self.scripts {
             driver
                 .lock()
@@ -505,140 +528,4 @@ impl TickLoop {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use engine_backend::scene::level_streaming::StreamingClassRegistration;
-    use engine_class_derive::{engine_class, register_world_component};
-
-    #[test]
-    fn level_names_are_relative_to_the_content() {
-        let root = Path::new("C:/Games/My Game");
-        for given in [
-            "scene/a.level",
-            "./scene/a.level",
-            "scene\\a.level",
-            "C:\\Games\\My Game\\scene\\a.level",
-        ] {
-            assert_eq!(
-                level_name(root, given).as_deref(),
-                Ok("scene/a.level"),
-                "{given}"
-            );
-        }
-        assert!(level_name(root, "").is_err());
-        assert!(level_name(root, "../other/a.level").is_err());
-        assert!(level_name(root, "D:/elsewhere/a.level").is_err());
-    }
-
-    /// Streams, `radius` around its object.
-    #[engine_class(
-        category = "Test",
-        default,
-        clone,
-        debug,
-        serialize,
-        deserialize,
-        no_register
-    )]
-    pub struct LevelFlowStreamed {
-        #[property]
-        pub radius: f32,
-    }
-
-    #[register_world_component]
-    impl LevelFlowStreamed {}
-
-    pulsar_plugins::inventory::submit! {
-        StreamingClassRegistration {
-            origin: "engine:level_flow_test",
-            class_name: "LevelFlowStreamed",
-            reach: |value| Some(value.downcast_ref::<LevelFlowStreamed>()?.radius),
-        }
-    }
-
-    fn in_world(game: &TickLoop, id: &str) -> bool {
-        let store = game.scene_store.read();
-        engine_backend::scene::script_ref_bridge::entity_with_stable_id(&store.world, id).is_some()
-    }
-
-    /// A requested level streams around the camera while the game ticks, and
-    /// the next level takes over whole.
-    #[test]
-    fn a_requested_level_streams_around_the_viewer() {
-        let _content = crate::CONTENT_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let project = tempfile::tempdir().unwrap();
-        let level = |name: &str, streams: bool| {
-            let objects: Vec<_> = (0..100)
-                .map(|n| {
-                    serde_json::json!({
-                        "id": format!("{name}{n}"), "name": "Block", "object_type": "Empty",
-                        "transform": {
-                            "position": [f64::from(n) * 10.0, 0.0, 0.0],
-                            "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
-                        },
-                        "visible": true, "locked": false, "props": {},
-                        "component_instances":
-                            [{"class_name": "LevelFlowStreamed", "data": {"radius": 1.0}}],
-                    })
-                })
-                .collect();
-            let json = serde_json::json!({
-                "version": "2.3", "objects": objects, "components": {}, "metadata": {},
-                "world_settings": {
-                    "level_streaming": streams,
-                    "streaming_cell_size": 10.0,
-                    "streaming_load_range": 100.0
-                },
-            });
-            std::fs::write(
-                project.path().join(format!("{name}.level")),
-                json.to_string(),
-            )
-            .unwrap();
-        };
-        level("a", true);
-        level("b", false);
-
-        let before = pulsar_content::current();
-        pulsar_content::set_current(Some(ContentRoot::project(project.path())));
-        let mut game = TickLoop::new(crate::TickMode::default(), 0);
-        game.set_blocking_level_loads(true);
-        game.request_level("a.level");
-        game.tick_once();
-        let loaded = game.current_level().map(str::to_owned);
-        let start = (in_world(&game, "a0"), in_world(&game, "a90"));
-        let out = game.level_streaming().map(|streaming| {
-            (
-                streaming.is_streamed_out("a0"),
-                streaming.is_streamed_out("a90"),
-            )
-        });
-
-        engine_backend::scene::set_asset_focus(&game.scene_store, [900.0, 0.0, 0.0]);
-        game.tick_once();
-        let there = (in_world(&game, "a0"), in_world(&game, "a90"));
-
-        game.request_level("b.level");
-        game.tick_once();
-        let next = (
-            in_world(&game, "a90"),
-            in_world(&game, "b0"),
-            in_world(&game, "b90"),
-            game.level_streaming().is_some(),
-        );
-        // Nothing of the first level comes back.
-        engine_backend::scene::set_asset_focus(&game.scene_store, [0.0; 3]);
-        game.tick_once();
-        let ghost = in_world(&game, "a0");
-        pulsar_content::set_current(before);
-
-        assert_eq!(loaded.as_deref(), Some("a.level"));
-        assert_eq!(start, (true, false), "around the start");
-        assert_eq!(out, Some((false, true)), "absent because its cell is out");
-        assert_eq!(there, (false, true), "around the camera");
-        assert_eq!(next, (false, true, true, false), "the next level is whole");
-        assert!(!ghost);
-    }
-}
+mod tests;
