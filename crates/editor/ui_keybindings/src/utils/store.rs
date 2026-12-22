@@ -105,7 +105,15 @@ impl ProjectKeybindings {
         for warning in &store.warnings {
             tracing::warn!("keybindings: {warning}");
         }
-        tracing::info!(overrides = store.overrides.len(), "keybindings: applied");
+        tracing::info!(
+            overrides = store.overrides.len(),
+            "keybindings: applied {}",
+            store
+                .project
+                .as_deref()
+                .map(|root| file::keybindings_path(root).display().to_string())
+                .unwrap_or_default()
+        );
         cx.set_global(store);
     }
 }
