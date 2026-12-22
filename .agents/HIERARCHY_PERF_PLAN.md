@@ -1,8 +1,8 @@
-Status: in progress (as of 2026-11-20) - waves 0-2 landed, waves 3-5 not started
+Status: in progress (as of 2026-12-22) - waves 0-3 landed, waves 4-5 not started
 
 # Hierarchy (Outliner) Performance Plan
 
-Status: waves 0, 1 and 2 landed (2026-11-16); waves 3-5 are not started.
+Status: waves 0, 1 and 2 landed (2026-11-16), wave 3 on 2026-12-22; waves 4-5 are not started.
 
 ## The problem
 
@@ -123,7 +123,7 @@ Done when: a selection click shows no `hierarchy: ECS snapshot` span at all.
 - Still open: other consumers keyed on `world_revision()` (properties,
   world settings) still wake on every write.
 
-## Wave 3: real indexes in the scene model (fixes about 228 call sites at once)
+## Wave 3 (landed): real indexes in the scene model (fixes about 228 call sites at once)
 
 In `pulsar_scene_model` (or SceneDB, if it should be generic):
 - **Id index:** maintain `HashMap<StableId, Entity>` where a `StableId` is
@@ -145,6 +145,17 @@ In `pulsar_scene_model` (or SceneDB, if it should be generic):
 Done when: `entity_for` and `children_of` no longer scan, and
 `subtree_ids`, `get_all_objects`, the `classes.rs` helpers, `history.rs`,
 `reconcile.rs` and the others get faster without changes of their own.
+
+**As built (wave 3).** In `pulsar_scene_model`, both indexes follow SceneDB's change journals instead of being maintained by
+the write paths, so a direct write of `Parent` or `StableId`, an undo, a restore or a replicated write cannot bypass them.
+- `id_index` (landed earlier) and `child_index` share `journal_follower::JournalFollower`. A `Children` component was not
+  used: it would be a second copy of `Parent` that every writer has to keep in step.
+- `children_of` reads one ordered set. New: `SceneWorldExt::descendants_of(root)`, depth first, replaces the free
+  function in `hierarchy_transform`, the hand-written walks (`subtree_ids`, `collect_subtree`, `sort_in_level_order`,
+  `game_instance_objects`, `apply_destroy`) and wave 0's `child_map`.
+- `despawn_tree` reads the tree once.
+- The consistency check is `child_index::tests::agrees_with_a_scan_after_any_edit`: random edits, compared with a scan.
+- Timings are in `LEVEL_LOADING.md`, "Large levels".
 
 ## Wave 4: a persistent, incrementally patched outliner model
 
