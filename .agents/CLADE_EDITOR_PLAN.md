@@ -26,6 +26,13 @@ owner turned down as "UI for the sake of UI". What went with them is listed unde
 - **Viewport**: two real renders, the original mesh and the Clade, with one camera. Drag turns the tree, the arrows
   turn it an eighth, the wheel comes closer; the right and middle buttons fly and pan as in the level editor; F
   frames it. Difference is a picture (`Picture::Difference`) of the nearest of eight sides.
+- **Wipe**: the original left of a draggable divider (3% to 97% of the width), the Clade right of it, one camera. Each
+  half draws only the strip it is seen in: its surface is that side of the view rounded up to an eighth, flush with
+  its own edge, and the renderer draws that window of the whole picture (`HelioEditorMailbox::set_view_window`,
+  `ViewWindow`: `Camera::with_pixel_crop` on the live view). At the opening divider the two cost one view. A divider
+  moving inside its strip changes nothing in either renderer; a step past it resizes that half, whose temporal
+  history starts over. A held divider only grows strips; letting go shrinks them. Screen-space effects and the sun's
+  cascades are fitted to each strip, not to the whole view, so they can differ slightly near the divider.
 - **Distance strip**: what the Clade draws from 10, 25, 60 and 150 m against the original. Picking one makes the
   Clade draw as it does from there while the camera stays close.
 - **Atlas**: the whole tree at every distance, every block at every detail level, every piece. One virtual list.

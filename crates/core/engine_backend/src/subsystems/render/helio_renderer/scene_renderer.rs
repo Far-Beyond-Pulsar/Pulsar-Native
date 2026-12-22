@@ -124,6 +124,28 @@ pub struct FrameCrop {
     pub tile_size: [u32; 2],
 }
 
+/// A live view whose target is only a window of a wider one: as tall as the view, flush with its left or right edge,
+/// with `full_width` pixels across the whole. The frame is the matching part of the wide picture
+/// ([`helio::Camera::with_pixel_crop`]), so a host that shows two renderers side by side of a divider draws each
+/// only where it is seen. For display views: picking and gizmos project with the target's own size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewWindow {
+    pub full_width: u32,
+    pub right: bool,
+}
+
+impl ViewWindow {
+    /// The crop a target of this size is: all of it when it is as wide as the view.
+    pub fn crop(self, width: u32, height: u32) -> FrameCrop {
+        let full = self.full_width.max(width);
+        FrameCrop {
+            full_size: [full, height],
+            origin: [if self.right { full - width } else { 0 }, 0],
+            tile_size: [width, height],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum FrameProjection {
     /// `fov_y` radians vertically. `near` and `far` are the camera's own clip
@@ -203,6 +225,8 @@ pub struct SceneRenderer {
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
+    /// The frame's [`FrameView::crop`] is a window of a live view ([`ViewWindow`]), not a capture tile.
+    live_window: bool,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -372,6 +396,7 @@ impl SceneRenderer {
             spaces,
             read: None,
             last_errors: Vec::new(),
+            live_window: false,
             camera: None,
             asset_view: None,
             ground: GroundQueries::default(),
@@ -708,6 +733,11 @@ impl SceneRenderer {
         // "Automatic"), the render scale while TSR is off (the renderer
         // decides which applies) and the pass-by-pass diagnostic. Each
         // setter acts only on a change.
+        // A window of a live view is that view: its preset is the whole's. A crop that is not one is a capture tile.
+        let (preset_size, capture) = match view.crop {
+            Some(crop) if self.live_window => (crop.full_size, false),
+            crop => (size, crop.is_some()),
+        };
         let project_settings = self.project_settings.load();
         let settings = &project_settings.renderer;
         {
@@ -715,7 +745,7 @@ impl SceneRenderer {
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
             if let Some(preference) =
-                frame_temporal_quality(published.temporal, size, view.crop.is_some())
+                frame_temporal_quality(published.temporal, preset_size, capture)
             {
                 self.renderer
                     .set_tsr_quality(super::project_settings::tsr_quality(settings, preference));
@@ -957,6 +987,11 @@ impl SceneRenderer {
         self.publish_gpu_frames();
     }
 
+    /// Whether the frames' [`FrameView::crop`] is a window of a live view ([`ViewWindow`]).
+    pub fn set_live_window(&mut self, window: bool) {
+        self.live_window = window;
+    }
+
     /// Name the view this renderer draws (`Viewport 2`, `Left eye`), so its
     /// GPU passes get a lane of their own in profiler recordings.
     pub fn set_profiler_view(&mut self, view: impl Into<String>) {
@@ -1143,6 +1178,79 @@ fn frame_temporal_quality(
     capture: bool,
 ) -> Option<Option<helio::TsrQuality>> {
     (!capture).then(|| temporal_quality(content_wants_it, size))
+}
+
+#[cfg(test)]
+mod view_window_tests {
+    use super::*;
+    use glam::Vec4;
+
+    /// Where a world point lands in a frame of `size` pixels.
+    fn pixel(camera: &Camera, point: Vec3, size: [u32; 2]) -> [f32; 2] {
+        let clip = camera.view_proj_in(DVec3::ZERO) * Vec4::new(point.x, point.y, point.z, 1.0);
+        [
+            (clip.x / clip.w * 0.5 + 0.5) * size[0] as f32,
+            (0.5 - clip.y / clip.w * 0.5) * size[1] as f32,
+        ]
+    }
+
+    #[test]
+    fn a_window_at_either_edge_shows_the_same_picture_as_the_whole_view() {
+        let whole = [1600, 900];
+        let camera = Camera::perspective_look_to(
+            DVec3::ZERO,
+            Vec3::NEG_Z,
+            Vec3::Y,
+            0.8,
+            1600.0 / 900.0,
+            0.1,
+            1000.0,
+        );
+        for (width, right) in [
+            (600, false),
+            (600, true),
+            (1000, true),
+            (1600, false),
+            (1600, true),
+        ] {
+            let crop = ViewWindow {
+                full_width: whole[0],
+                right,
+            }
+            .crop(width, whole[1]);
+            assert_eq!(crop.full_size, whole);
+            let window =
+                camera
+                    .clone()
+                    .with_pixel_crop(crop.full_size, crop.origin, crop.tile_size);
+            for point in [
+                Vec3::new(-3.0, 2.0, -9.0),
+                Vec3::new(0.0, 0.0, -5.0),
+                Vec3::new(4.0, -1.0, -12.0),
+            ] {
+                let full = pixel(&camera, point, whole);
+                let part = pixel(&window, point, [width, whole[1]]);
+                assert!(
+                    (part[0] + crop.origin[0] as f32 - full[0]).abs() < 0.01
+                        && (part[1] - full[1]).abs() < 0.01,
+                    "{width} {right}: {part:?} in the window, {full:?} in the view"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_target_wider_than_the_view_is_the_view() {
+        let crop = ViewWindow {
+            full_width: 500,
+            right: true,
+        }
+        .crop(600, 400);
+        assert_eq!(
+            (crop.full_size, crop.origin, crop.tile_size),
+            ([600, 400], [0, 0], [600, 400])
+        );
+    }
 }
 
 #[cfg(test)]
