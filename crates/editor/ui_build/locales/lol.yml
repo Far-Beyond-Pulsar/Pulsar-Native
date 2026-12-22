@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Use dis config 4 teh Build buttun"
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Copeh"
 Build.Configurator.Delete: "Deleet"
-Build.Configurator.ConfirmDelete: "Clik again 2 deleet"
 
 # General section
 Build.General.Title: "Generul"

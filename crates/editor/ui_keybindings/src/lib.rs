@@ -2,6 +2,8 @@
 //!
 //! See `.agents/KEYBINDINGS.md`.
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 mod components;
 mod handlers;
 mod screen;
