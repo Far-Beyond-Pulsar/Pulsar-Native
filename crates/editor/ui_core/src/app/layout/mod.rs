@@ -145,7 +145,7 @@ pub(crate) use resolve::{lazy_builder, lazy_probe};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, Context, Window, WindowBounds};
-use ui::dock::{live_popouts, popout_events, DockEvent, PopoutEvent};
+use ui::dock::{DockEvent, PopoutEvent, live_popouts, popout_events};
 
 use super::PulsarApp;
 use format::SavedWindowLayout;
@@ -305,27 +305,29 @@ impl PulsarApp {
     /// Every minute, put idle tabs to sleep (see `ui::dock::lazy_panel` for the
     /// rules: 10 minutes undisplayed, never one of the last 3 used).
     fn start_tab_sleep_sweeper(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_secs(60))
-                .await;
-            let alive = this
-                .update(cx, |app, cx| {
-                    let panels: Vec<_> = app
-                        .state
-                        .dock_area
-                        .read(cx)
-                        .tab_panels(cx)
-                        .into_iter()
-                        .flat_map(|(_, tabs)| tabs.read(cx).all_panels())
-                        .collect();
-                    if ui::dock::sweep_idle(&panels, cx) > 0 {
-                        cx.notify();
-                    }
-                })
-                .is_ok();
-            if !alive {
-                break;
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+                let alive = this
+                    .update(cx, |app, cx| {
+                        let panels: Vec<_> = app
+                            .state
+                            .dock_area
+                            .read(cx)
+                            .tab_panels(cx)
+                            .into_iter()
+                            .flat_map(|(_, tabs)| tabs.read(cx).all_panels())
+                            .collect();
+                        if ui::dock::sweep_idle(&panels, cx) > 0 {
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
             }
         })
         .detach();
@@ -737,9 +739,8 @@ impl PulsarApp {
         );
         // Resolve against a read-only snapshot; nothing live changes.
         let snapshot = resolve::LiveSnapshot::capture(&dock_area, &anchor, cx);
-        let resolved = resolve::resolve_layout(
-            &layout, &snapshot, &root, &probed, &dock_area, window, cx,
-        );
+        let resolved =
+            resolve::resolve_layout(&layout, &snapshot, &root, &probed, &dock_area, window, cx);
         // Whatever is still unbuildable is shelved again (and so saved again).
         self.state.layout_dormant = resolved.dormant.clone();
         self.state.layout_ghosts = resolved.ghost_popouts.clone();
