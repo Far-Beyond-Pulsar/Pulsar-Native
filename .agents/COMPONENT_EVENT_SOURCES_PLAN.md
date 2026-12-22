@@ -503,6 +503,15 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
   (`EventDescriptor::dynamic_in`) so the compiler treats it as asset-owned; the component raises
   it itself by that name. Tests: `value_dependent::*`.
 
+- **Dependencies of a compiled Blueprint** (#2017). A source names the assets its events come
+  from (`SourceCx::depend_on_asset`; a source that names none depends on the asset it was asked
+  about), `AssetEvents.assets` carries them, and a Blueprint compile records them as edges of
+  the class (`blueprint_editor_plugin`, `asset_events::record_dependencies`, kind
+  `blueprint_class`). The module's source hash covers the declared events and the families'
+  options besides the files (`pulsar_class::modules::source_hash_with`), so a renamed or
+  retyped action makes the module stale on every compile path, and a project compile reads the
+  class's family nodes against today's mapping. Tests: `plugin_contracts::blueprint_event_assets`.
+
 ### Not built
 
 - **Baseline measurements and a benchmark harness.** Only the loose guard in
@@ -512,8 +521,9 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
   goes away (`family_commands` returns nothing for parameters that do not resolve), and the
   parameter panel shows why; the Blueprint problems list and the compile error do not yet
   name the missing action (the compile says the event is not declared).
-- **Asset dependency edges** (`replace_asset_deps`): a Blueprint using a family is not marked
-  stale when an action is renamed.
+- **Marking dependants stale on an asset edit.** The edges are recorded (above), so "Used By"
+  answers, but nothing recompiles a class when an action is saved: the next compile or Play
+  finds it stale.
 - **The `just arch` gate was not run** (no Python in this shell). Checked by hand: no kernel
   file names a kind word in an identifier or string; comments were reworded to be safe.
 - **Not run in the editor:** the palette, the node, the chips and pin reshaping are covered by
