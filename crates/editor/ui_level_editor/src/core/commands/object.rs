@@ -102,7 +102,11 @@ pub(super) fn apply(
 }
 
 /// The sibling `id` would swap with moving one place up or down, if there is one.
-pub(crate) fn sibling_neighbor(world: &pulsar_scenedb::World, id: &str, up: bool) -> Option<String> {
+pub(crate) fn sibling_neighbor(
+    world: &pulsar_scenedb::World,
+    id: &str,
+    up: bool,
+) -> Option<String> {
     let siblings = crate::scene_edit::collab::siblings_of(world, id);
     let at = siblings.iter().position(|s| s == id)?;
     let to = if up { at.checked_sub(1)? } else { at + 1 };
@@ -110,7 +114,8 @@ pub(crate) fn sibling_neighbor(world: &pulsar_scenedb::World, id: &str, up: bool
 }
 
 fn swap_siblings(state: &mut LevelEditorState, id: &str, other: &str) -> CommandResult {
-    if !crate::scene_edit::objects::reorder_object_siblings(&mut state.scene.world_mut(), id, other) {
+    if !crate::scene_edit::objects::reorder_object_siblings(&mut state.scene.world_mut(), id, other)
+    {
         return CommandResult::noop("The objects are not siblings");
     }
     state.scene.bump_revision(true);

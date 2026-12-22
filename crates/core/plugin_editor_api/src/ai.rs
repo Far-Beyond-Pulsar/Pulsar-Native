@@ -157,7 +157,7 @@ fn resolve_for_compare(path: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// `\\?\C:\x` → `C:\x`, `\\?\UNC\server\share` → `\\server\share`.
-fn strip_verbatim(path: std::path::PathBuf) -> std::path::PathBuf {
+pub fn strip_verbatim(path: std::path::PathBuf) -> std::path::PathBuf {
     match path.to_str() {
         Some(s) if s.starts_with(r"\\?\UNC\") => format!(r"\\{}", &s[8..]).into(),
         Some(s) if s.starts_with(r"\\?\") => s[4..].into(),

@@ -22,7 +22,7 @@ use crate::error::SyncError;
 use crate::model::ProjectModel;
 use crate::paths;
 use crate::render;
-use crate::sdk::{EngineSdk, MirrorRecord, MirrorReport, mirror};
+use crate::sdk::{mirror, EngineSdk, MirrorRecord, MirrorReport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SyncOptions {

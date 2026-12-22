@@ -10,7 +10,10 @@
 //! picture softens instead of memory running out.
 //!
 //! The bias follows the total *native* size of the resident textures (what
-//! they would take in full) against `streaming.texture_vram_budget_mb`. A
+//! they would take in full) against `streaming.texture_vram_budget_mb`. It is
+//! balanced when a texture is published, when a streaming setting changes, and,
+//! while levels are being dropped, when the total moved because textures were
+//! released or a scene closed (`rebalance_after_release`). A
 //! texture is uploaded at the bias current when it is bound. A texture bound
 //! before the bias changed does not wait for its next bind: the bias has a
 //! *generation* that counts its changes, and the textures bound to a scene
@@ -19,8 +22,10 @@
 //! upload a bind uses, so the frame's upload budgets hold and the frame thread
 //! never waits for a cook.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+use pulsar_scenedb::gpu::shared_textures;
 use pulsar_settings::project::streaming::{StreamingPolicy, defaults, ranges};
 
 /// The most levels the budget drops when the project sets no other limit
@@ -137,23 +142,85 @@ pub fn next_bias(current: u32, native_bytes: u64, budget_bytes: u64, rule: Budge
         .max(needed)
 }
 
+/// The total native size the bias was last balanced for. Held while the bias is
+/// balanced, so a publish on another thread cannot leave the bias of one total
+/// beside the record of another.
+static BALANCED_FOR: Mutex<u64> = Mutex::new(0);
+
 /// Set the detail bias for `native_bytes` of resident textures.
 pub(crate) fn rebalance(native_bytes: u64) -> u32 {
-    let policy = crate::texture_policy::current();
+    rebalance_with(&crate::texture_policy::current(), native_bytes)
+}
+
+fn rebalance_with(policy: &StreamingPolicy, native_bytes: u64) -> u32 {
+    let mut balanced_for = BALANCED_FOR.lock().unwrap_or_else(|p| p.into_inner());
     let bias = next_bias(
         detail_bias(),
         native_bytes,
-        policy_budget_bytes(&policy),
-        BudgetRule::of(&policy),
+        policy_budget_bytes(policy),
+        BudgetRule::of(policy),
     );
     set_detail_bias(bias);
+    *balanced_for = native_bytes;
     bias
+}
+
+/// The native size of the textures some living scene shows. SceneDB's totals
+/// count what a dropped scene held until the next bind sweeps its table, so it
+/// is swept here first.
+pub(crate) fn live_native_bytes() -> u64 {
+    if let Ok(mut table) = shared_textures::table() {
+        table.prune();
+    }
+    shared_textures::totals().native_bytes
+}
+
+/// How often [`rebalance_after_release`] reads the totals, in ms: detail that
+/// comes back a quarter of a second after a level closed is not late, and the
+/// sum over every shared texture is not made each frame.
+const RELEASE_CHECK_MS: u64 = 250;
+
+/// Bring the detail back when textures were released (their assets went out of
+/// use, or their scene closed): neither publishes a texture, so nothing else
+/// balances the bias then. Called every frame with a monotonic `now_ms`.
+///
+/// Free (one atomic load) while no level is dropped, since a release can only
+/// bring detail back. Otherwise the totals are read every [`RELEASE_CHECK_MS`],
+/// and the bias is balanced only when they are not what it was balanced for.
+pub(crate) fn rebalance_after_release(now_ms: u64) {
+    static NEXT_CHECK_MS: AtomicU64 = AtomicU64::new(0);
+    if detail_bias() == 0 || now_ms < NEXT_CHECK_MS.load(Ordering::Relaxed) {
+        return;
+    }
+    NEXT_CHECK_MS.store(now_ms + RELEASE_CHECK_MS, Ordering::Relaxed);
+    follow_total(&crate::texture_policy::current(), live_native_bytes);
+}
+
+/// Balance the bias for the total `native_bytes` reads, unless it is balanced
+/// for it already. Read again after each change: a texture published in between
+/// has a newer total, which must not be overwritten by the older one.
+fn follow_total(policy: &StreamingPolicy, mut native_bytes: impl FnMut() -> u64) {
+    loop {
+        let native = native_bytes();
+        if *BALANCED_FOR.lock().unwrap_or_else(|p| p.into_inner()) == native {
+            return;
+        }
+        rebalance_with(policy, native);
+    }
+}
+
+/// Take the textures there are now as what the bias is balanced for, so a bias a
+/// test sets by hand stays until the total changes.
+#[cfg(test)]
+pub(crate) fn note_balanced() {
+    let native = live_native_bytes();
+    *BALANCED_FOR.lock().unwrap_or_else(|p| p.into_inner()) = native;
 }
 
 /// The bias is process-wide: a test that sets it or reads what it changes holds
 /// this, so another test's bias does not change what it sees.
 #[cfg(test)]
-pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 mod tests {
@@ -279,6 +346,44 @@ mod tests {
             0,
             "a lowered ceiling brings detail back"
         );
+    }
+
+    #[test]
+    fn a_total_that_fell_brings_the_detail_back_and_one_that_did_not_changes_nothing() {
+        let _exclusive = exclusive();
+        let policy = StreamingPolicy {
+            texture_vram_budget_mb: 100,
+            ..StreamingPolicy::default()
+        };
+        set_detail_bias(0);
+        assert_eq!(rebalance_with(&policy, 401 * MB), 2);
+
+        // A bias set by hand stays while the total is what it was.
+        set_detail_bias(3);
+        follow_total(&policy, || 401 * MB);
+        assert_eq!(detail_bias(), 3);
+
+        // Released step by step: the dead band holds a level until there is room.
+        follow_total(&policy, || 90 * MB);
+        assert_eq!(detail_bias(), 1);
+        follow_total(&policy, || 80 * MB);
+        assert_eq!(detail_bias(), 0);
+    }
+
+    #[test]
+    fn a_texture_published_while_the_total_is_followed_is_not_overwritten() {
+        let _exclusive = exclusive();
+        let policy = StreamingPolicy {
+            texture_vram_budget_mb: 100,
+            ..StreamingPolicy::default()
+        };
+        set_detail_bias(0);
+        rebalance_with(&policy, 401 * MB);
+        // The first read is from before the publish, the later ones after it.
+        let mut reads = [80 * MB].into_iter();
+        follow_total(&policy, || reads.next().unwrap_or(402 * MB));
+        assert_eq!(detail_bias(), 2);
+        set_detail_bias(0);
     }
 
     #[test]

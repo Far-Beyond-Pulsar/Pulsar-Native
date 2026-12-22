@@ -109,6 +109,7 @@ pub mod values;
 // Linked so the math value types and natives are in every host that builds
 // the script registry; nothing references them by name.
 use pulsar_script_math as _;
+pub mod script_functions;
 mod script_natives;
 
 // The unified reflection dispatcher and its property accessors --
@@ -130,9 +131,8 @@ pub use instances::{
     attach_unresolved, attach_value, component_metadata_records, component_records,
     duplicate_instance, duplicate_instances, instance_engine_class, instance_metadata_record,
     instance_record, place_component, replace_records, restore_instances, set_instance_value,
-    write_record_value,
-    snapshot_instance, snapshot_instances, AttachError, ComponentPayload, InstanceSnapshot,
-    InstanceValue,
+    snapshot_instance, snapshot_instances, write_record_value, AttachError, ComponentPayload,
+    InstanceSnapshot, InstanceValue,
 };
 pub use marshal::{any_to_json, json_to_any};
 pub use values::{
@@ -150,6 +150,7 @@ pub use change_watch::ComponentWatch;
 pub use object_feed::{ObjectDelta, ObjectFeed, ObjectUpdate};
 pub use scene_payloads::{scene_payloads, scene_settling, ScenePayloadRegistration, ScenePayloads};
 pub use scene_subsystems::{install_scene_subsystems, SceneSubsystemRegistration};
+pub use script_functions::ScriptFunctionsRegistration;
 pub use systems::{System, SystemContext, SystemRegistration};
 
 pub use classes::{

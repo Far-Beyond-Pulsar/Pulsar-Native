@@ -6,12 +6,12 @@ use super::conn::{Conn, Link, Stage, UdpCfg};
 use super::*;
 use crate::secure;
 use crate::udp;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::time::Instant;
 use parking_lot::Mutex;
+use std::io::{Read, Write};
 use std::net::Shutdown;
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::Arc;
+use std::time::Instant;
 
 const TOKEN: &str = "correct-horse-battery-staple-token";
 
@@ -67,11 +67,23 @@ fn rig(secret: &str, udp: bool, opts: ClientOpts) -> Rig {
 fn rig_with(roster: &Roster, secret: &str, udp: bool, opts: ClientOpts) -> Rig {
     let (host, addr) = host_with(roster, udp);
     let client = connect_secure(&addr, Duration::from_secs(2), secret, opts).unwrap();
-    Rig { host, client, ids: Vec::new(), host_rx: Vec::new(), client_rx: Vec::new(), host_closed: Vec::new() }
+    Rig {
+        host,
+        client,
+        ids: Vec::new(),
+        host_rx: Vec::new(),
+        client_rx: Vec::new(),
+        host_closed: Vec::new(),
+    }
 }
 
 fn ready(r: &mut Rig) {
-    r.until("secure channel", |r| r.client.is_secure() && r.ids.first().is_some_and(|id| r.host.identity(*id).is_some()));
+    r.until("secure channel", |r| {
+        r.client.is_secure()
+            && r.ids
+                .first()
+                .is_some_and(|id| r.host.identity(*id).is_some())
+    });
 }
 
 #[test]
@@ -82,7 +94,9 @@ fn secure_connection_carries_frames_both_ways() {
     assert_eq!(r.host.identity(id), Some(0));
     r.client.send(Lane::Reliable, b"from-client");
     r.host.send(id, Lane::Reliable, b"from-host");
-    r.until("both frames", |r| !r.host_rx.is_empty() && !r.client_rx.is_empty());
+    r.until("both frames", |r| {
+        !r.host_rx.is_empty() && !r.client_rx.is_empty()
+    });
     assert_eq!(r.host_rx, vec![b"from-client".to_vec()]);
     assert_eq!(r.client_rx, vec![b"from-host".to_vec()]);
 }
@@ -94,7 +108,11 @@ fn frames_queued_before_the_handshake_finishes_arrive_in_order() {
         r.client.send(Lane::Reliable, &[i; 50]);
     }
     r.until("20 frames", |r| r.host_rx.len() == 20);
-    assert!(r.host_rx.iter().enumerate().all(|(i, f)| f == &vec![i as u8; 50]));
+    assert!(r
+        .host_rx
+        .iter()
+        .enumerate()
+        .all(|(i, f)| f == &vec![i as u8; 50]));
 }
 
 #[test]
@@ -154,8 +172,12 @@ fn proxy(upstream: String, meddle: Meddle) -> Proxy {
     let s2c = Arc::new(Mutex::new(Vec::new()));
     let (a, b) = (c2s.clone(), s2c.clone());
     std::thread::spawn(move || {
-        let Ok((client, _)) = listener.accept() else { return };
-        let Ok(server) = TcpStream::connect(&upstream) else { return };
+        let Ok((client, _)) = listener.accept() else {
+            return;
+        };
+        let Ok(server) = TcpStream::connect(&upstream) else {
+            return;
+        };
         let (mut c_r, mut c_w) = (client.try_clone().unwrap(), client);
         let (mut s_r, mut s_w) = (server.try_clone().unwrap(), server);
         std::thread::spawn(move || {
@@ -206,8 +228,27 @@ fn through_proxy(meddle: Meddle) -> (Rig, Proxy) {
     let roster = Roster::new(Some(TOKEN));
     let (host, upstream) = host_with(&roster, false);
     let p = proxy(upstream, meddle);
-    let client = connect_secure(&p.addr, Duration::from_secs(2), TOKEN, ClientOpts { udp: false, ..Default::default() }).unwrap();
-    (Rig { host, client, ids: Vec::new(), host_rx: Vec::new(), client_rx: Vec::new(), host_closed: Vec::new() }, p)
+    let client = connect_secure(
+        &p.addr,
+        Duration::from_secs(2),
+        TOKEN,
+        ClientOpts {
+            udp: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    (
+        Rig {
+            host,
+            client,
+            ids: Vec::new(),
+            host_rx: Vec::new(),
+            client_rx: Vec::new(),
+            host_closed: Vec::new(),
+        },
+        p,
+    )
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -221,12 +262,17 @@ fn nothing_secret_or_readable_crosses_the_wire() {
     r.client.send(Lane::Reliable, marker);
     ready(&mut r);
     r.host.send(r.ids[0], Lane::Reliable, marker);
-    r.until("frames", |r| !r.host_rx.is_empty() && !r.client_rx.is_empty());
+    r.until("frames", |r| {
+        !r.host_rx.is_empty() && !r.client_rx.is_empty()
+    });
     assert_eq!(r.host_rx[0], marker);
     for stream in [&p.c2s, &p.s2c] {
         let s = stream.lock();
         assert!(!contains(&s, TOKEN.as_bytes()), "the token is on the wire");
-        assert!(!contains(&s, &marker[..12]), "payload is readable on the wire");
+        assert!(
+            !contains(&s, &marker[..12]),
+            "payload is readable on the wire"
+        );
     }
 }
 
@@ -240,7 +286,13 @@ fn a_flipped_byte_in_a_record_closes_the_connection_and_delivers_nothing_forged(
     }
     r.until("host drops the peer", |r| !r.host_closed.is_empty());
     assert!(r.host_rx.len() < 10);
-    assert!(r.host_rx.iter().enumerate().all(|(i, f)| f == &vec![i as u8; 100]), "only authentic frames got through");
+    assert!(
+        r.host_rx
+            .iter()
+            .enumerate()
+            .all(|(i, f)| f == &vec![i as u8; 100]),
+        "only authentic frames got through"
+    );
 }
 
 #[test]
@@ -252,7 +304,13 @@ fn replayed_bytes_close_the_connection() {
     }
     r.until("host drops the peer", |r| !r.host_closed.is_empty());
     assert!(r.host_rx.len() <= 10);
-    assert!(r.host_rx.iter().enumerate().all(|(i, f)| f == &vec![i as u8; 100]), "no frame was delivered twice or forged");
+    assert!(
+        r.host_rx
+            .iter()
+            .enumerate()
+            .all(|(i, f)| f == &vec![i as u8; 100]),
+        "no frame was delivered twice or forged"
+    );
 }
 
 #[test]
@@ -260,7 +318,9 @@ fn a_flipped_byte_in_the_handshake_fails_it() {
     for at in [3usize, 20, 61, 62 + 10] {
         let (mut r, _p) = through_proxy(Meddle::FlipByteAt(at));
         r.client.send(Lane::Reliable, b"x");
-        r.until("closed", |r| !r.client.is_open() || !r.host_closed.is_empty());
+        r.until("closed", |r| {
+            !r.client.is_open() || !r.host_closed.is_empty()
+        });
         r.settle(30);
         assert!(r.host_rx.is_empty(), "flip at {at}");
         assert!(!r.client.is_secure() || !r.client.is_open());
@@ -281,10 +341,12 @@ fn garbage_truncated_and_oversized_input_closes_the_connection_without_harm() {
     let mut inputs: Vec<Vec<u8>> = vec![
         vec![],
         vec![0xff; 4096],
-        vec![0xff, 0xff, 0, 0],            // declares 65535 handshake bytes
+        vec![0xff, 0xff, 0, 0],              // declares 65535 handshake bytes
         vec![0, 62, b'P', b'C', b'S', b'1'], // truncated hello, then silence
         b"GET / HTTP/1.1\r\n\r\n".to_vec(),
-        (0..2000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect(),
+        (0..2000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+            .collect(),
     ];
     let mut hello = vec![0u8, 60];
     hello.extend_from_slice(b"PCS1");
@@ -310,7 +372,16 @@ fn garbage_truncated_and_oversized_input_closes_the_connection_without_harm() {
     assert!(out.is_empty(), "no frame came out of junk");
     // The host still works for an honest client afterwards.
     drop(streams);
-    let mut client = connect_secure(&addr, Duration::from_secs(2), TOKEN, ClientOpts { udp: false, ..Default::default() }).unwrap();
+    let mut client = connect_secure(
+        &addr,
+        Duration::from_secs(2),
+        TOKEN,
+        ClientOpts {
+            udp: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let mut crx = Vec::new();
     let end = Instant::now() + Duration::from_secs(4);
     while Instant::now() < end && !client.is_secure() {
@@ -355,14 +426,24 @@ fn input_flood_is_bounded_per_connection() {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let mut conn = Conn::base(stream, Link::Hs(Stage::ServerAwaitHello), UdpCfg::Off, Duration::from_secs(5)).unwrap();
+    let mut conn = Conn::base(
+        stream,
+        Link::Hs(Stage::ServerAwaitHello),
+        UdpCfg::Off,
+        Duration::from_secs(5),
+    )
+    .unwrap();
     let mut rng = udp::tests::Rng(77);
     let mut out = Vec::new();
     for _ in 0..2000 {
         let n = (rng.next() % 300) as usize;
         let junk: Vec<u8> = (0..n).map(|_| rng.next() as u8).collect();
         conn.ingest(&junk, Some(&roster), &mut out);
-        assert!(conn.inbox.len() <= 2 + secure::HS_MAX + 300, "handshake buffer grew to {}", conn.inbox.len());
+        assert!(
+            conn.inbox.len() <= 2 + secure::HS_MAX + 300,
+            "handshake buffer grew to {}",
+            conn.inbox.len()
+        );
         if !conn.open {
             break;
         }
@@ -378,7 +459,10 @@ fn a_credential_names_one_participant_and_revoking_it_closes_that_connection_onl
     let alice = roster.issue("alice").unwrap();
     let bob = roster.issue("bob").unwrap();
     let (mut host, addr) = host_with(&roster, false);
-    let opts = || ClientOpts { udp: false, ..Default::default() };
+    let opts = || ClientOpts {
+        udp: false,
+        ..Default::default()
+    };
     let mut ca = connect_secure(&addr, Duration::from_secs(2), &alice, opts()).unwrap();
     let mut cb = connect_secure(&addr, Duration::from_secs(2), &bob, opts()).unwrap();
     let (mut ids, mut rx, mut crx) = (Vec::new(), Vec::new(), Vec::new());
@@ -393,7 +477,10 @@ fn a_credential_names_one_participant_and_revoking_it_closes_that_connection_onl
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(ca.is_secure() && cb.is_secure());
-    let names: Vec<Option<String>> = ids.iter().map(|id| host.identity(*id).and_then(|i| roster.name_of(i))).collect();
+    let names: Vec<Option<String>> = ids
+        .iter()
+        .map(|id| host.identity(*id).and_then(|i| roster.name_of(i)))
+        .collect();
     assert!(names.contains(&Some("alice".into())) && names.contains(&Some("bob".into())));
     let alice_id = Secret::parse(&alice).id;
     assert!(roster.revoke(alice_id));
@@ -457,21 +544,35 @@ fn lossy_frames_take_udp_when_it_is_reachable() {
         r.client.send(Lane::Lossy, &[i; 80]);
         r.host.send(id, Lane::Lossy, &[i; 60]);
     }
-    r.until("frames both ways", |r| r.host_rx.len() >= 25 && r.client_rx.len() >= 25);
+    r.until("frames both ways", |r| {
+        r.host_rx.len() >= 25 && r.client_rx.len() >= 25
+    });
     let after = r.client.udp_stats().unwrap();
-    assert_eq!(after.fell_back, before.fell_back, "nothing needed the TCP fallback");
+    assert_eq!(
+        after.fell_back, before.fell_back,
+        "nothing needed the TCP fallback"
+    );
     assert!(after.sent >= before.sent + 30);
     assert!(r.host.udp_stats(id).unwrap().received >= 25);
     // A frame too big for a datagram still arrives, over TCP.
     let big = vec![9u8; udp::MAX_PAYLOAD + 100];
     r.client.send(Lane::Lossy, &big);
-    r.until("big lossy frame", |r| r.host_rx.iter().any(|f| f.len() == big.len()));
+    r.until("big lossy frame", |r| {
+        r.host_rx.iter().any(|f| f.len() == big.len())
+    });
     assert!(r.client.udp_stats().unwrap().fell_back > before.fell_back);
 }
 
 #[test]
 fn lossy_frames_fall_back_to_tcp_when_the_host_has_no_udp() {
-    let mut r = rig(TOKEN, false, ClientOpts { probe_timeout: Duration::from_millis(300), ..Default::default() });
+    let mut r = rig(
+        TOKEN,
+        false,
+        ClientOpts {
+            probe_timeout: Duration::from_millis(300),
+            ..Default::default()
+        },
+    );
     ready(&mut r);
     r.settle(500);
     assert!(!r.client.udp_up(), "no one answered the probes");
@@ -479,7 +580,11 @@ fn lossy_frames_fall_back_to_tcp_when_the_host_has_no_udp() {
         r.client.send(Lane::Lossy, &[i; 80]);
     }
     r.until("all 30 over tcp", |r| r.host_rx.len() == 30);
-    assert!(r.host_rx.iter().enumerate().all(|(i, f)| f == &vec![i as u8; 80]));
+    assert!(r
+        .host_rx
+        .iter()
+        .enumerate()
+        .all(|(i, f)| f == &vec![i as u8; 80]));
     assert!(r.client.udp_stats().unwrap().fell_back >= 30);
 }
 
@@ -487,14 +592,20 @@ fn lossy_frames_fall_back_to_tcp_when_the_host_has_no_udp() {
 fn a_blackholed_udp_path_falls_back_and_the_session_keeps_working() {
     let (cut_io, _peer, cut) = udp::tests::shim_pair(0, 0, 0);
     *cut.lock() = true;
-    let opts = ClientOpts { probe_timeout: Duration::from_millis(300), udp_io: Some(Box::new(cut_io)), ..Default::default() };
+    let opts = ClientOpts {
+        probe_timeout: Duration::from_millis(300),
+        udp_io: Some(Box::new(cut_io)),
+        ..Default::default()
+    };
     let mut r = rig(TOKEN, true, opts);
     ready(&mut r);
     r.settle(500);
     assert!(!r.client.udp_up());
     r.client.send(Lane::Lossy, b"pose");
     r.host.send(r.ids[0], Lane::Lossy, b"pose-back");
-    r.until("both over tcp", |r| r.host_rx.contains(&b"pose".to_vec()) && r.client_rx.contains(&b"pose-back".to_vec()));
+    r.until("both over tcp", |r| {
+        r.host_rx.contains(&b"pose".to_vec()) && r.client_rx.contains(&b"pose-back".to_vec())
+    });
 }
 
 #[test]

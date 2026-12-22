@@ -4,15 +4,8 @@
 //! A kind registers a [`PickRegistration`]: its object's pick shape (a box, a
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
-//! kind. The old [`ContentGeometryRegistration`] is read through an adapter
-//! for one release, so plugins outside this repository keep working.
-//! (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
-#![allow(
-    deprecated,
-    reason = "reads the old registration through the adapter, kept one release"
-)]
+//! kind. (`.agents/INSTANCE_PICKING_PLAN.md`, sections A and B.)
 use super::proxy::{EditError, InstanceEdit};
-use super::registrations::ContentGeometryRegistration;
 use glam::Vec3;
 use pulsar_scene_model::InstanceHandle;
 use pulsar_scenedb::{Entity, World};
@@ -191,22 +184,16 @@ impl pulsar_plugins::Contribution for PickRegistration {
 
 pulsar_plugins::registration!(PickRegistration);
 
-/// The union of every kind's local box around `object` (native shapes and legacy registrations).
+/// The union of every kind's local box around `object`.
 pub(super) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
-    let native = pulsar_plugins::registered::<PickRegistration>()
-        .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()));
-    #[allow(
-        deprecated,
-        reason = "the adapter for the old registration, kept one release"
-    )]
-    let legacy = pulsar_plugins::registered::<ContentGeometryRegistration>()
-        .filter_map(|registration| (registration.local_bounds)(world, object));
-    native.chain(legacy).fold(None, |union, (min, max)| {
-        Some(match union {
-            Some((lo, hi)) => (lo.min(min), hi.max(max)),
-            None => (min, max),
+    pulsar_plugins::registered::<PickRegistration>()
+        .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()))
+        .fold(None, |union, (min, max)| {
+            Some(match union {
+                Some((lo, hi)) => (lo.min(min), hi.max(max)),
+                None => (min, max),
+            })
         })
-    })
 }
 
 /// Every kind's answer for the local ray against `object`, one per kind that has content to test
@@ -230,15 +217,6 @@ pub(super) fn local_hits(
             answer(result);
         }
     }
-    #[allow(
-        deprecated,
-        reason = "the adapter for the old registration, kept one release"
-    )]
-    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
-        if let Some(result) = (registration.hit)(world, object, origin, direction) {
-            answer(result);
-        }
-    }
 }
 
 /// Every content triangle in `world` (every kind's), in its object's local space, until `visit` returns `false`.
@@ -252,16 +230,6 @@ pub fn content_triangles(world: &World, visit: &mut dyn FnMut(Entity, [Vec3; 3])
         if let Some(triangles) = registration.triangles {
             triangles(world, &mut forward);
         }
-        if !going.get() {
-            return;
-        }
-    }
-    #[allow(
-        deprecated,
-        reason = "the adapter for the old registration, kept one release"
-    )]
-    for registration in pulsar_plugins::registered::<ContentGeometryRegistration>() {
-        (registration.triangles)(world, &mut forward);
         if !going.get() {
             return;
         }

@@ -149,6 +149,8 @@ pub struct PreparedFrame {
     /// set (`ViewFieldOfViewRegistration`). What picking and screen-space
     /// tools project with. `None` for an orthographic or XR eye frame.
     pub fov_y: Option<f32>,
+    /// [`Self::fov_y`] with what set it.
+    pub field_of_view: Option<super::DrawnFieldOfView>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -171,6 +173,8 @@ fn configure_plugins(
 pub struct SceneRenderer {
     pub renderer: Renderer,
     project_settings: super::project_settings::ProjectGraphSettingsCache,
+    /// Whether a changed setting still waits for this renderer's rebuild.
+    rebuilding: pulsar_settings::project::rendering::Rebuilding,
     scene: SharedScene,
     queue: Arc<wgpu::Queue>,
     /// The rigid-frame table last handed to the renderer (slot 0 is the
@@ -276,8 +280,11 @@ impl SceneRenderer {
         let config = configure_plugins(config, &mut host_parts);
 
         let clock_device = Arc::clone(&device);
-        let scene_db =
-            crate::scene::ensure_gpu_mirror(&mut scene.write_traced(), device.clone(), queue.clone());
+        let scene_db = crate::scene::ensure_gpu_mirror(
+            &mut scene.write_traced(),
+            device.clone(),
+            queue.clone(),
+        );
         let spaces = SpaceSync::default();
         let mut builder = helio::RendererBuilder::new(config, scene_db.clone())
             .with_editor_mode(options.editor_mode)
@@ -326,6 +333,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
+            rebuilding: Default::default(),
             scene: scene.clone(),
             queue,
             spaces,
@@ -665,6 +673,10 @@ impl SceneRenderer {
                 moving_history_frames: settings.number("upscale_moving_history_frames") as f32,
                 filter_sigma: settings.number("upscale_filter_width") as f32,
             });
+            // The first build of a pipeline shows its own status instead.
+            let drawing = self.renderer.pipeline_status().is_ready();
+            self.rebuilding
+                .set(drawing && self.renderer.pipeline_change_pending());
         }
 
         // Every frame is camera-relative: its world origin follows the eye
@@ -723,24 +735,28 @@ impl SceneRenderer {
         // A perspective view whose optics set its field of view (a lens: the
         // field of view of its focal length on its sensor) renders that one,
         // as a physical camera would (`ViewFieldOfViewRegistration`).
-        let fov_y = match view.projection {
+        let field_of_view = match view.projection {
             FrameProjection::Perspective { fov_y, .. } => {
-                let optics_fov_y = {
+                let optics = {
                     profiling::profile_scope!("helio_view_field_of_view");
-                    super::render_features::view_field_of_view(
+                    super::render_features::view_optics_field_of_view(
                         &self.scene.read_traced().world,
                         camera.view_id,
                         view.aspect,
                     )
                 };
-                if let Some(optics_fov_y) = optics_fov_y {
+                if let Some(optics) = optics {
                     camera.proj =
-                        helio_core::depth::perspective(optics_fov_y, view.aspect, camera.near);
+                        helio_core::depth::perspective(optics.radians, view.aspect, camera.near);
                 }
-                Some(optics_fov_y.unwrap_or(fov_y))
+                Some(optics.unwrap_or(super::DrawnFieldOfView {
+                    radians: fov_y,
+                    set_by: None,
+                }))
             }
             FrameProjection::Orthographic { .. } | FrameProjection::Eye { .. } => None,
         };
+        let fov_y = field_of_view.map(|drawn| drawn.radians);
         // A view that maps past the frame (a fisheye or barrel-distorted
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
@@ -803,6 +819,7 @@ impl SceneRenderer {
         PreparedFrame {
             camera,
             fov_y,
+            field_of_view,
             new_errors,
         }
     }

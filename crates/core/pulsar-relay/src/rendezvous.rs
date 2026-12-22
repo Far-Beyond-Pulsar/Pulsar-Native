@@ -418,10 +418,8 @@ impl RendezvousCoordinator {
         // Get list of current participants AFTER adding new peer (so they're included)
         let listed = session.list_peers_host_first();
         let participants: Vec<String> = listed.iter().map(|p| p.peer_id.clone()).collect();
-        let participant_profiles: Vec<PeerProfile> = listed
-            .iter()
-            .filter_map(|p| p.profile.clone())
-            .collect();
+        let participant_profiles: Vec<PeerProfile> =
+            listed.iter().filter_map(|p| p.profile.clone()).collect();
 
         info!(session = %sid, "Sending Joined with {} participants: {:?}", participants.len(), participants);
 
@@ -656,7 +654,9 @@ impl RendezvousCoordinator {
                 }
             }
         } else {
-            let host = session.get_peer(&session.host_id).context("Host not found")?;
+            let host = session
+                .get_peer(&session.host_id)
+                .context("Host not found")?;
             Self::deliver(&host, msg).await;
         }
         METRICS
@@ -966,8 +966,11 @@ mod collab_frame_tests {
 
     fn room() -> Room {
         let config = Config::default();
-        let coordinator = RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
-        coordinator.create_session("s".into(), "host".into()).unwrap();
+        let coordinator =
+            RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
+        coordinator
+            .create_session("s".into(), "host".into())
+            .unwrap();
         let session = coordinator.sessions.get("s").unwrap().clone();
         let mut rx = Vec::new();
         for id in ["host", "a", "b"] {
@@ -978,15 +981,25 @@ mod collab_frame_tests {
         let b = rx.pop().unwrap();
         let a = rx.pop().unwrap();
         let host = rx.pop().unwrap();
-        Room { coordinator, host, a, b }
+        Room {
+            coordinator,
+            host,
+            a,
+            b,
+        }
     }
 
     #[tokio::test]
     async fn a_guests_frame_goes_to_the_host_only() {
         let mut r = room();
-        r.coordinator.relay_collab_frame("s", "a", None, 0, "AAAA".into()).await.unwrap();
+        r.coordinator
+            .relay_collab_frame("s", "a", None, 0, "AAAA".into())
+            .await
+            .unwrap();
         match r.host.try_recv() {
-            Ok(ServerMessage::CollabFrame { from_peer_id, data, .. }) => {
+            Ok(ServerMessage::CollabFrame {
+                from_peer_id, data, ..
+            }) => {
                 assert_eq!(from_peer_id, "a");
                 assert_eq!(data, "AAAA");
             }
@@ -999,18 +1012,33 @@ mod collab_frame_tests {
     #[tokio::test]
     async fn a_guest_cannot_address_another_guest() {
         let mut r = room();
-        r.coordinator.relay_collab_frame("s", "a", Some("b".into()), 0, "x".into()).await.unwrap();
-        assert!(r.b.try_recv().is_err(), "the guest's target is ignored: the host is the authority");
+        r.coordinator
+            .relay_collab_frame("s", "a", Some("b".into()), 0, "x".into())
+            .await
+            .unwrap();
+        assert!(
+            r.b.try_recv().is_err(),
+            "the guest's target is ignored: the host is the authority"
+        );
         assert!(r.host.try_recv().is_ok());
     }
 
     #[tokio::test]
     async fn the_host_answers_one_guest_or_tells_everyone() {
         let mut r = room();
-        r.coordinator.relay_collab_frame("s", "host", Some("a".into()), 1, "x".into()).await.unwrap();
-        assert!(matches!(r.a.try_recv(), Ok(ServerMessage::CollabFrame { lane: 1, .. })));
+        r.coordinator
+            .relay_collab_frame("s", "host", Some("a".into()), 1, "x".into())
+            .await
+            .unwrap();
+        assert!(matches!(
+            r.a.try_recv(),
+            Ok(ServerMessage::CollabFrame { lane: 1, .. })
+        ));
         assert!(r.b.try_recv().is_err());
-        r.coordinator.relay_collab_frame("s", "host", None, 0, String::new()).await.unwrap();
+        r.coordinator
+            .relay_collab_frame("s", "host", None, 0, String::new())
+            .await
+            .unwrap();
         assert!(r.a.try_recv().is_ok() && r.b.try_recv().is_ok());
         assert!(r.host.try_recv().is_err());
     }
@@ -1019,8 +1047,11 @@ mod collab_frame_tests {
     fn the_host_is_always_listed_first() {
         // Clients take the first participant to be the host; the map's own order is arbitrary.
         let config = Config::default();
-        let coordinator = RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
-        coordinator.create_session("s".into(), "m-host".into()).unwrap();
+        let coordinator =
+            RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
+        coordinator
+            .create_session("s".into(), "m-host".into())
+            .unwrap();
         let session = coordinator.sessions.get("s").unwrap().clone();
         for id in ["z", "a", "m-host", "b", "c", "y", "d", "x"] {
             let (tx, _rx) = mpsc::channel(1);
@@ -1035,6 +1066,10 @@ mod collab_frame_tests {
     async fn an_oversized_frame_is_refused() {
         let r = room();
         let big = "A".repeat(RendezvousCoordinator::MAX_COLLAB_FRAME + 1);
-        assert!(r.coordinator.relay_collab_frame("s", "a", None, 0, big).await.is_err());
+        assert!(r
+            .coordinator
+            .relay_collab_frame("s", "a", None, 0, big)
+            .await
+            .is_err());
     }
 }

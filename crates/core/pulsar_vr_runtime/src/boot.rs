@@ -235,7 +235,11 @@ fn make(features: wgpu::Features) -> anyhow::Result<(Booted, wgpu::Adapter)> {
         // The device the editor draws with: this machine's device settings
         // (a build's device comes from its project, which a game reads before
         // it makes one).
-        engine_device_descriptor(adapter, &host, &engine_state::settings::DevicePolicy::editor())
+        engine_device_descriptor(
+            adapter,
+            &host,
+            &engine_state::settings::DevicePolicy::editor(),
+        )
     };
     let (adapter, device, queue) = helio_xr::create_wgpu_device_for(
         &xr.instance,

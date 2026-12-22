@@ -120,7 +120,10 @@ impl Secret {
                 }
             }
         }
-        Secret { id: 0, bytes: text.as_bytes().to_vec() }
+        Secret {
+            id: 0,
+            bytes: text.as_bytes().to_vec(),
+        }
     }
 }
 
@@ -136,7 +139,10 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || s.len() > 128 || !s.is_ascii() {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
 }
 
 struct Entry {
@@ -159,7 +165,10 @@ pub struct Roster(Arc<Mutex<RosterInner>>);
 impl Roster {
     /// A roster that admits the shared `token` (if any).
     pub fn new(token: Option<&str>) -> Roster {
-        Roster(Arc::new(Mutex::new(RosterInner { shared: token.map(|t| t.as_bytes().to_vec()), entries: HashMap::new() })))
+        Roster(Arc::new(Mutex::new(RosterInner {
+            shared: token.map(|t| t.as_bytes().to_vec()),
+            entries: HashMap::new(),
+        })))
     }
 
     /// Issue a credential for `name`. Returns the join string to hand to that
@@ -182,7 +191,14 @@ impl Roster {
             }
         }
         let name: String = name.chars().take(64).collect();
-        inner.entries.insert(id, Entry { name, secret, revoked: false });
+        inner.entries.insert(
+            id,
+            Entry {
+                name,
+                secret,
+                revoked: false,
+            },
+        );
         Ok(format!("pc1.{id:016x}.{}", hex(&secret)))
     }
 
@@ -217,7 +233,13 @@ impl Roster {
 
     /// `(id, name, revoked)` of every issued credential.
     pub fn list(&self) -> Vec<(u64, String, bool)> {
-        let mut v: Vec<_> = self.0.lock().entries.iter().map(|(id, e)| (*id, e.name.clone(), e.revoked)).collect();
+        let mut v: Vec<_> = self
+            .0
+            .lock()
+            .entries
+            .iter()
+            .map(|(id, e)| (*id, e.name.clone(), e.revoked))
+            .collect();
         v.sort();
         v
     }
@@ -242,7 +264,11 @@ impl Roster {
         if id == 0 {
             inner.shared.clone()
         } else {
-            inner.entries.get(&id).filter(|e| !e.revoked).map(|e| e.secret.to_vec())
+            inner
+                .entries
+                .get(&id)
+                .filter(|e| !e.revoked)
+                .map(|e| e.secret.to_vec())
         }
     }
 }
@@ -258,9 +284,15 @@ impl ring::hkdf::KeyType for Len {
     }
 }
 
-fn expand<const N: usize>(prk: &ring::hkdf::Prk, label: &str, th: &[u8]) -> Result<[u8; N], SecureError> {
+fn expand<const N: usize>(
+    prk: &ring::hkdf::Prk,
+    label: &str,
+    th: &[u8],
+) -> Result<[u8; N], SecureError> {
     let info = [b"pulsar-collab/v1 ".as_slice(), label.as_bytes(), th];
-    let okm = prk.expand(&info, Len(N)).map_err(|_| SecureError::Malformed)?;
+    let okm = prk
+        .expand(&info, Len(N))
+        .map_err(|_| SecureError::Malformed)?;
     let mut out = [0u8; N];
     okm.fill(&mut out).map_err(|_| SecureError::Malformed)?;
     Ok(out)
@@ -333,8 +365,20 @@ pub struct UdpKeys {
 }
 
 fn finish(s: &Schedule, client: bool, identity: u64) -> Established {
-    let (send, recv, usend, urecv) = if client { (s.c2s, s.s2c, s.udp_c2s, s.udp_s2c) } else { (s.s2c, s.c2s, s.udp_s2c, s.udp_c2s) };
-    Established { session: Session::new(&send, &recv), identity, udp: UdpKeys { send: usend, recv: urecv, sid: s.sid } }
+    let (send, recv, usend, urecv) = if client {
+        (s.c2s, s.s2c, s.udp_c2s, s.udp_s2c)
+    } else {
+        (s.s2c, s.c2s, s.udp_s2c, s.udp_c2s)
+    };
+    Established {
+        session: Session::new(&send, &recv),
+        identity,
+        udp: UdpKeys {
+            send: usend,
+            recv: urecv,
+            sid: s.sid,
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +408,16 @@ impl ClientHandshake {
         m.extend_from_slice(&secret.id.to_be_bytes());
         m.extend_from_slice(public.as_ref());
         m.extend_from_slice(&nonce);
-        Ok((ClientHandshake { eph: Some(eph), msg1: m.clone(), secret, sched: None, proof: Vec::new() }, m))
+        Ok((
+            ClientHandshake {
+                eph: Some(eph),
+                msg1: m.clone(),
+                secret,
+                sched: None,
+                proof: Vec::new(),
+            },
+            m,
+        ))
     }
 
     /// Message 2 in, message 3 (the client's proof) out.
@@ -376,7 +429,9 @@ impl ClientHandshake {
         let peer = UnparsedPublicKey::new(&X25519, &msg2[..32]);
         let dh = agree_ephemeral(eph, &peer, |k| k.to_vec()).map_err(|_| SecureError::Malformed)?;
         let s = schedule(&self.secret.bytes, &dh, &self.msg1, msg2)?;
-        let proof = hmac::sign(&s.mac_c, &client_proof_msg(&s.th)).as_ref().to_vec();
+        let proof = hmac::sign(&s.mac_c, &client_proof_msg(&s.th))
+            .as_ref()
+            .to_vec();
         self.proof = proof.clone();
         self.sched = Some(s);
         Ok(proof)
@@ -388,7 +443,8 @@ impl ClientHandshake {
         if msg4.len() != PROOF {
             return Err(SecureError::Malformed);
         }
-        hmac::verify(&s.mac_s, &server_proof_msg(&s.th, &self.proof), msg4).map_err(|_| SecureError::BadProof)?;
+        hmac::verify(&s.mac_s, &server_proof_msg(&s.th, &self.proof), msg4)
+            .map_err(|_| SecureError::BadProof)?;
         Ok(finish(&s, true, self.secret.id))
     }
 }
@@ -401,7 +457,10 @@ pub struct ServerHandshake {
 
 impl ServerHandshake {
     /// Message 1 in; message 2 out. Fails for an unknown or revoked id.
-    pub fn on_client_hello(msg1: &[u8], roster: &Roster) -> Result<(ServerHandshake, Vec<u8>), SecureError> {
+    pub fn on_client_hello(
+        msg1: &[u8],
+        roster: &Roster,
+    ) -> Result<(ServerHandshake, Vec<u8>), SecureError> {
         if msg1.len() != MSG1 || &msg1[..4] != MAGIC {
             return Err(SecureError::Malformed);
         }
@@ -418,21 +477,34 @@ impl ServerHandshake {
         let peer = UnparsedPublicKey::new(&X25519, &msg1[12..44]);
         let dh = agree_ephemeral(eph, &peer, |k| k.to_vec()).map_err(|_| SecureError::Malformed)?;
         let sched = schedule(&secret, &dh, msg1, &msg2)?;
-        Ok((ServerHandshake { sched, identity: id }, msg2))
+        Ok((
+            ServerHandshake {
+                sched,
+                identity: id,
+            },
+            msg2,
+        ))
     }
 
     /// Message 3 in; message 4 and the session out.
-    pub fn on_client_proof(self, msg3: &[u8], roster: &Roster) -> Result<(Vec<u8>, Established), SecureError> {
+    pub fn on_client_proof(
+        self,
+        msg3: &[u8],
+        roster: &Roster,
+    ) -> Result<(Vec<u8>, Established), SecureError> {
         if msg3.len() != PROOF {
             return Err(SecureError::Malformed);
         }
         let s = self.sched;
-        hmac::verify(&s.mac_c, &client_proof_msg(&s.th), msg3).map_err(|_| SecureError::BadProof)?;
+        hmac::verify(&s.mac_c, &client_proof_msg(&s.th), msg3)
+            .map_err(|_| SecureError::BadProof)?;
         // Revoked while the handshake ran.
         if !roster.admits(self.identity) {
             return Err(SecureError::Unknown);
         }
-        let proof = hmac::sign(&s.mac_s, &server_proof_msg(&s.th, msg3)).as_ref().to_vec();
+        let proof = hmac::sign(&s.mac_s, &server_proof_msg(&s.th, msg3))
+            .as_ref()
+            .to_vec();
         Ok((proof, finish(&s, false, self.identity)))
     }
 }
@@ -476,7 +548,10 @@ struct Dir {
 impl Dir {
     fn new(key: &[u8; 32]) -> Dir {
         // A 32-byte key is always valid for ChaCha20-Poly1305.
-        Dir { key: LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).expect("32-byte key")), counter: 0 }
+        Dir {
+            key: LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).expect("32-byte key")),
+            counter: 0,
+        }
     }
     fn nonce(&mut self) -> Result<Nonce, SecureError> {
         if self.counter == u64::MAX {
@@ -498,11 +573,20 @@ pub struct Session {
 
 impl Session {
     fn new(send: &[u8; 32], recv: &[u8; 32]) -> Session {
-        Session { send: Dir::new(send), recv: Dir::new(recv), inbox: Vec::new() }
+        Session {
+            send: Dir::new(send),
+            recv: Dir::new(recv),
+            inbox: Vec::new(),
+        }
     }
 
     /// Append one sealed record carrying `lane` and `payload` to `out`.
-    pub fn seal(&mut self, lane: u8, payload: &[u8], out: &mut VecDeque<u8>) -> Result<(), SecureError> {
+    pub fn seal(
+        &mut self,
+        lane: u8,
+        payload: &[u8],
+        out: &mut VecDeque<u8>,
+    ) -> Result<(), SecureError> {
         if payload.len() > MAX_PLAIN {
             return Err(SecureError::TooLarge);
         }
@@ -512,7 +596,10 @@ impl Session {
         buf.push(lane);
         buf.extend_from_slice(payload);
         let nonce = self.send.nonce()?;
-        self.send.key.seal_in_place_append_tag(nonce, Aad::from(header), &mut buf).map_err(|_| SecureError::BadRecord)?;
+        self.send
+            .key
+            .seal_in_place_append_tag(nonce, Aad::from(header), &mut buf)
+            .map_err(|_| SecureError::BadRecord)?;
         out.extend(header);
         out.extend(buf);
         Ok(())
@@ -543,7 +630,11 @@ impl Session {
                 Ok(n) => n,
                 Err(e) => break Err(e),
             };
-            match self.recv.key.open_in_place(nonce, Aad::from(header), &mut ct) {
+            match self
+                .recv
+                .key
+                .open_in_place(nonce, Aad::from(header), &mut ct)
+            {
                 Ok(plain) => {
                     let lane = plain[0];
                     out.push((lane, plain[1..].to_vec()));

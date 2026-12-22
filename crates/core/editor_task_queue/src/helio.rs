@@ -123,6 +123,119 @@ impl helio_tasks::TaskHost for EditorTaskHost {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    /// A service that waits for work on purpose — like Helio's encoder-finish
+    /// pool, which blocks in `ctx.wait(|| rx.recv())` between frames — must
+    /// not be reported stalled while it is idle (Pulsar-Native#2309).
+    #[test]
+    fn an_idle_service_waiting_for_work_is_not_stalled() {
+        let host = EditorTaskHost;
+        let (jobs, inbox) = mpsc::channel::<u32>();
+        let service = helio_tasks::TaskHost::spawn_service(
+            &host,
+            helio_tasks::ServiceSpec::new("Helio idle finisher", "helio-idle-finisher")
+                .owner("tests")
+                .role(helio_tasks::Role::Compute)
+                .pool("helio-encoder-finish")
+                .heartbeat(Duration::from_millis(300)),
+            Box::new(move |ctx| while let Ok(_job) = ctx.wait(|| inbox.recv()) {}),
+        )
+        .unwrap();
+        // Far longer than the heartbeat: the loop waits for work the whole time.
+        std::thread::sleep(Duration::from_millis(1_000));
+        let snapshot = global()
+            .snapshots()
+            .into_iter()
+            .find(|task| task.title == "Helio idle finisher")
+            .expect("the service is listed");
+        assert!(snapshot.idle, "the loop waits for work on purpose");
+        assert_eq!(
+            snapshot.stall, None,
+            "idle with no work reported stalled: {:?}",
+            snapshot.stall
+        );
+        drop(jobs);
+        service.join().unwrap();
+    }
+
+    /// A pool whose workers all wait for work inside `wait` — the shape
+    /// Helio's encoder-finish pool keeps (Pulsar-Native#2309): every worker
+    /// of the pool waits at the same time, so an idle pool is idle to the
+    /// host and no worker is reported stalled. (A worker blocked anywhere
+    /// else — a mutex a sibling holds, say — is outside any wait and would
+    /// be reported stalled while the pool has no work.)
+    #[test]
+    fn a_pool_of_waiting_workers_is_not_stalled_while_idle() {
+        let host = EditorTaskHost;
+        // One queue every worker waits on: a condvar releases its mutex, so
+        // all four wait at the same time, as the pool's workers do.
+        let queue: Arc<(Mutex<Vec<Option<u32>>>, Condvar)> =
+            Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+        let mut services = Vec::new();
+        for i in 0..4 {
+            let queue = Arc::clone(&queue);
+            let service = helio_tasks::TaskHost::spawn_service(
+                &host,
+                helio_tasks::ServiceSpec::new(
+                    format!("Helio pool waiter {i}"),
+                    format!("helio-pool-waiter-{i}"),
+                )
+                .owner("tests")
+                .role(helio_tasks::Role::Compute)
+                .pool("helio-encoder-finish")
+                .heartbeat(Duration::from_millis(300)),
+                Box::new(move |ctx| loop {
+                    let job = ctx.wait(|| {
+                        let (lock, cond) = &*queue;
+                        let mut items = lock.lock().unwrap();
+                        while items.is_empty() {
+                            items = cond.wait(items).unwrap();
+                        }
+                        items.remove(0)
+                    });
+                    // `None` is the pool being gone: every worker ends with it.
+                    if job.is_none() {
+                        break;
+                    }
+                }),
+            )
+            .unwrap();
+            services.push(service);
+        }
+        // Far longer than the heartbeat: the pool has no work the whole time.
+        std::thread::sleep(Duration::from_millis(1_000));
+        let snapshots: Vec<_> = global()
+            .snapshots()
+            .into_iter()
+            .filter(|task| task.title.starts_with("Helio pool waiter"))
+            .collect();
+        assert_eq!(snapshots.len(), 4, "every worker of the pool is listed");
+        let stalled: Vec<_> = snapshots
+            .iter()
+            .filter(|task| task.stall.is_some())
+            .map(|task| (task.title.clone(), task.stall.clone().unwrap().message))
+            .collect();
+        assert!(
+            stalled.is_empty(),
+            "idle pool workers reported stalled: {stalled:?}"
+        );
+        for task in &snapshots {
+            assert!(task.idle, "{} waits for work on purpose", task.title);
+        }
+        // End the pool: every worker takes a `None` and ends.
+        let (lock, cond) = &*queue;
+        let mut items = lock.lock().unwrap();
+        for _ in 0..4 {
+            items.push(None);
+        }
+        drop(items);
+        cond.notify_all();
+        for service in services {
+            service.join().unwrap();
+        }
+    }
 
     #[test]
     fn helio_services_and_jobs_are_tasks() {

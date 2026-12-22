@@ -17,7 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, SharedCell, SharedPlain, SharedWorld, World};
+use pulsar_scenedb::{
+    ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, SharedCell,
+    SharedPlain, SharedWorld, World,
+};
 use pulsar_state_sync::shared::*;
 use pulsar_state_sync::*;
 
@@ -36,7 +39,11 @@ unsafe impl SharedPlain for Pos3 {}
 struct Id(u64);
 
 fn schema() -> Arc<Schema> {
-    Schema::new(vec![Lane::linear(1.0 / 1024.0), Lane::linear(1.0 / 1024.0), Lane::linear(1.0 / 1024.0)])
+    Schema::new(vec![
+        Lane::linear(1.0 / 1024.0),
+        Lane::linear(1.0 / 1024.0),
+        Lane::linear(1.0 / 1024.0),
+    ])
 }
 
 fn world_of(n: usize) -> (SharedWorld, Vec<Entity>) {
@@ -45,7 +52,14 @@ fn world_of(n: usize) -> (SharedWorld, Vec<Entity>) {
         .map(|i| {
             let e = w.spawn();
             w.insert(e, Id(e.0));
-            w.insert(e, SharedCell::new(Pos3 { x: i as f32 * 0.5, y: 0.0, z: (i % 97) as f32 }));
+            w.insert(
+                e,
+                SharedCell::new(Pos3 {
+                    x: i as f32 * 0.5,
+                    y: 0.0,
+                    z: (i % 97) as f32,
+                }),
+            );
             e
         })
         .collect();
@@ -65,8 +79,16 @@ struct WorldSource {
 
 impl WorldSource {
     fn new(world: Arc<SharedWorld>, all: Vec<Entity>) -> Self {
-        let cursor = world.shared().open_change_cursor_coalesced::<SharedCell<Pos3>>();
-        WorldSource { world, cursor, changes: Vec::new(), all, reads: 0 }
+        let cursor = world
+            .shared()
+            .open_change_cursor_coalesced::<SharedCell<Pos3>>();
+        WorldSource {
+            world,
+            cursor,
+            changes: Vec::new(),
+            all,
+            reads: 0,
+        }
     }
 }
 
@@ -105,7 +127,19 @@ struct WorldStore(Arc<SharedWorld>);
 
 impl StateStore<u64> for WorldStore {
     fn apply(&self, batch: &SnapshotBuf<u64>) -> usize {
-        let items: Vec<(Entity, Pos3)> = batch.iter().map(|(k, _, l)| (Entity::from_bits(*k), Pos3 { x: l[0] as f32, y: l[1] as f32, z: l[2] as f32 })).collect();
+        let items: Vec<(Entity, Pos3)> = batch
+            .iter()
+            .map(|(k, _, l)| {
+                (
+                    Entity::from_bits(*k),
+                    Pos3 {
+                        x: l[0] as f32,
+                        y: l[1] as f32,
+                        z: l[2] as f32,
+                    },
+                )
+            })
+            .collect();
         self.0.write_many::<SharedCell<Pos3>>(&items)
     }
 }
@@ -156,7 +190,20 @@ fn capture_reads_each_changed_entity_once_however_often_it_was_written() {
     buf.clear();
     // Three rounds of writes to every entity between two captures.
     for round in 0..3 {
-        let items: Vec<(Entity, Pos3)> = es.iter().enumerate().map(|(i, e)| (*e, Pos3 { x: i as f32 + round as f32, y: 1.0, z: 2.0 })).collect();
+        let items: Vec<(Entity, Pos3)> = es
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                (
+                    *e,
+                    Pos3 {
+                        x: i as f32 + round as f32,
+                        y: 1.0,
+                        z: 2.0,
+                    },
+                )
+            })
+            .collect();
         assert_eq!(sw.write_many::<SharedCell<Pos3>>(&items), 0);
     }
     assert_eq!(src.poll(2, &mut buf), Poll::Complete);
@@ -171,7 +218,9 @@ fn capture_reads_each_changed_entity_once_however_often_it_was_written() {
     assert!(buf.is_empty(), "nothing changed, nothing captured");
     // A cursor that lost its place (here: one from another world) gives a full snapshot.
     let (other, _) = world_of(1);
-    src.cursor = other.shared().open_change_cursor_coalesced::<SharedCell<Pos3>>();
+    src.cursor = other
+        .shared()
+        .open_change_cursor_coalesced::<SharedCell<Pos3>>();
     assert_eq!(src.poll(4, &mut buf), Poll::Full);
     assert_eq!(buf.len(), n);
 }
@@ -192,7 +241,11 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
     let mut truth: Vec<[f64; 3]> = Vec::new();
     let mut batches: Vec<SnapshotBuf<u64>> = Vec::new();
     for c in 0..clients {
-        let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema.clone(), Reliability::Reliable)]);
+        let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+            "pos",
+            schema.clone(),
+            Reliability::Reliable,
+        )]);
         cfg.rate_bytes_per_s = 100_000_000;
         cfg.burst_bytes = 10_000_000;
         cfg.mtu = 1200;
@@ -207,7 +260,13 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
         let mut buf = SnapshotBuf::<u64>::new(3);
         let mut out = Vec::new();
         while tx.build(1_000, &mut out) {
-            rx.receive(&out, 1_000, |_, k, _, t, v| buf.push(*k, t, v), |_, _, _| {}).unwrap();
+            rx.receive(
+                &out,
+                1_000,
+                |_, k, _, t, v| buf.push(*k, t, v),
+                |_, _, _| {},
+            )
+            .unwrap();
         }
         assert_eq!(buf.len(), per);
         batches.push(buf);
@@ -239,7 +298,11 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
     for (i, e) in es.iter().enumerate() {
         let want = quantised(&schema, &truth[i]);
         let p = sw.shared().read::<SharedCell<Pos3>>(*e).unwrap();
-        assert_eq!([p.x, p.y, p.z], [want[0] as f32, want[1] as f32, want[2] as f32], "entity {i}");
+        assert_eq!(
+            [p.x, p.y, p.z],
+            [want[0] as f32, want[1] as f32, want[2] as f32],
+            "entity {i}"
+        );
     }
     // The same applies on one thread with one world lock held for the batch, for the comparison.
     let t1 = Instant::now();
@@ -249,7 +312,11 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
             for (k, _, l) in b.iter() {
                 let e = Entity::from_bits(*k);
                 if let Some(mut p) = g.get_mut::<SharedCell<Pos3>>(e) {
-                    p.set(Pos3 { x: l[0] as f32, y: l[1] as f32, z: l[2] as f32 });
+                    p.set(Pos3 {
+                        x: l[0] as f32,
+                        y: l[1] as f32,
+                        z: l[2] as f32,
+                    });
                 }
             }
         }
@@ -268,7 +335,10 @@ fn many_receivers_apply_into_one_world_with_shared_writes_while_a_renderer_takes
 }
 
 fn quantised(s: &Schema, v: &[f64]) -> Vec<f64> {
-    v.iter().enumerate().map(|(i, x)| s.dequantise(i, s.quantise(i, *x))).collect()
+    v.iter()
+        .enumerate()
+        .map(|(i, x)| s.dequantise(i, s.quantise(i, *x)))
+        .collect()
 }
 
 #[test]
@@ -283,9 +353,16 @@ fn interest_evaluated_inside_par_for_each_matches_the_single_threaded_result() {
     let mk = |_: usize| {
         let mut sessions = Vec::new();
         for p in 0..peers {
-            let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema(), Reliability::Reliable)]);
+            let mut cfg =
+                SessionConfig::new(vec![GroupSpec::new("pos", schema(), Reliability::Reliable)]);
             cfg.peer = p as u32;
-            cfg.viewer = Some(Viewer { pos: [p as f32 * 2000.0, 0.0, 50.0], enter_radius: 300.0, exit_radius: 330.0, max_entities: 500, ..Viewer::default() });
+            cfg.viewer = Some(Viewer {
+                pos: [p as f32 * 2000.0, 0.0, 50.0],
+                enter_radius: 300.0,
+                exit_radius: 330.0,
+                max_entities: 500,
+                ..Viewer::default()
+            });
             sessions.push(Session::<u64>::new(cfg));
         }
         sessions
@@ -322,12 +399,21 @@ fn interest_evaluated_inside_par_for_each_matches_the_single_threaded_result() {
         // Same relevant sets, except where the nearest-500 cap ties (equal distance picks differently).
         let (ra, rb) = (a[p].interest().unwrap(), b[p].interest().unwrap());
         assert_eq!(ra.relevant_count(), rb.relevant_count());
-        let diff = es.iter().filter(|e| ra.relevant(&e.0) != rb.relevant(&e.0)).count();
-        assert!(diff <= 40, "peer {p}: {diff} entities differ (cap ties only)");
+        let diff = es
+            .iter()
+            .filter(|e| ra.relevant(&e.0) != rb.relevant(&e.0))
+            .count();
+        assert!(
+            diff <= 40,
+            "peer {p}: {diff} entities differ (cap ties only)"
+        );
     }
     // A second pass with nothing moved changes nothing.
     let again = par_update_interest(&mut src, &mut b, 8);
-    assert!(again.iter().all(|c| c.is_empty()), "no movement, no changes");
+    assert!(
+        again.iter().all(|c| c.is_empty()),
+        "no movement, no changes"
+    );
     eprintln!("SCENEDB interest, {n} entities x {peers} peers: single thread {:.1} ms; par_for_each + parallel commit {:.1} ms", single.as_secs_f64() * 1e3, par.as_secs_f64() * 1e3);
 }
 
@@ -401,7 +487,11 @@ fn capture_and_fan_out_to_many_peers_in_parallel() {
     let mk = || {
         (0..peers)
             .map(|p| {
-                let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema(), Reliability::Reliable)]);
+                let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+                    "pos",
+                    schema(),
+                    Reliability::Reliable,
+                )]);
                 cfg.peer = p as u32;
                 Session::<u64>::new(cfg)
             })
@@ -414,7 +504,14 @@ fn capture_and_fan_out_to_many_peers_in_parallel() {
     let mut moved: Vec<(Entity, Pos3)> = Vec::new();
     for e in &es {
         if rng.unit() < 0.25 {
-            moved.push((*e, Pos3 { x: rng.unit() as f32 * 100.0, y: 1.0, z: 2.0 }));
+            moved.push((
+                *e,
+                Pos3 {
+                    x: rng.unit() as f32 * 100.0,
+                    y: 1.0,
+                    z: 2.0,
+                },
+            ));
         }
     }
     std::thread::scope(|s| {

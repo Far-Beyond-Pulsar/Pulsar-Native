@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use crate::common::{Engine, cargo, project, read, tree, write, write_module};
+use crate::common::{cargo, project, read, tree, write, write_module, Engine};
 use pulsar_project::sdk::SdkKind;
-use pulsar_project::{EngineSdk, SyncError, SyncOptions, SyncReport, sync_with};
+use pulsar_project::{sync_with, EngineSdk, SyncError, SyncOptions, SyncReport};
 
 /// Every string in `value` that is an absolute path on any platform.
 fn absolute_paths(value: &toml::Value) -> Vec<String> {
@@ -77,11 +77,8 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
             "{name} has absolute paths: {absolute:?}"
         );
     }
-    assert!(
-        root.contains(
-            "members = [\".pulsar/build/game\", \".pulsar/build/play\", \"scripts/fall\"]"
-        )
-    );
+    assert!(root
+        .contains("members = [\".pulsar/build/game\", \".pulsar/build/play\", \"scripts/fall\"]"));
     let play = read(&f.project.join(".pulsar/build/play/Cargo.toml"));
     assert!(play.contains("name = \"star_fall_pie\""), "{play}");
     assert!(
@@ -380,13 +377,11 @@ fn a_class_compiled_to_rust_is_generated_and_removed_with_its_setting() {
         "{\"compile_target\": \"vm\"}",
     );
     let report = sync(&f.project, &f.engine);
-    assert!(
-        report
-            .files
-            .deleted
-            .iter()
-            .any(|d| d.ends_with("classes/door.rs"))
-    );
+    assert!(report
+        .files
+        .deleted
+        .iter()
+        .any(|d| d.ends_with("classes/door.rs")));
     assert!(!game.join("src/classes").exists());
     assert!(!read(&game.join("Cargo.toml")).contains("engine_class_derive"));
 }
@@ -468,7 +463,10 @@ fn the_sources_in_src_are_built_as_a_crate_of_the_game() {
         "{lib}"
     );
     assert!(
-        lib.contains("pub mod plugins {\n    pub use lights_component::*;\n}"),
+        lib.contains(
+            "pub mod plugins {\n    pub use lights_component::*;\n    \
+             pub use weight_plugin::*;\n}"
+        ),
         "{lib}"
     );
     let code = read(&f.project.join(".pulsar/build/code/Cargo.toml"));
@@ -518,9 +516,7 @@ fn a_project_of_the_previous_builder_is_migrated() {
         old
     );
     assert!(!f.project.join("src/lib.rs").exists());
-    assert!(
-        read(&f.project.join("scripts/fall/Cargo.toml"))
-            .contains("pulsar_game = { workspace = true }")
-    );
+    assert!(read(&f.project.join("scripts/fall/Cargo.toml"))
+        .contains("pulsar_game = { workspace = true }"));
     assert!(report.problems.is_empty(), "{:?}", report.problems);
 }

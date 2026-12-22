@@ -71,7 +71,14 @@ pub struct GroupSpec {
 
 impl GroupSpec {
     pub fn new(name: &'static str, schema: Arc<Schema>, reliability: Reliability) -> Self {
-        GroupSpec { name, schema, reliability, resend_us: 60_000, weight: 1.0, min_share: 0.0 }
+        GroupSpec {
+            name,
+            schema,
+            reliability,
+            resend_us: 60_000,
+            weight: 1.0,
+            min_share: 0.0,
+        }
     }
 }
 
@@ -93,7 +100,16 @@ pub struct SessionConfig {
 
 impl SessionConfig {
     pub fn new(groups: Vec<GroupSpec>) -> Self {
-        SessionConfig { groups, fields: false, mtu: 1200, rate_bytes_per_s: 128 * 1024, burst_bytes: 4096, peer: 0, viewer: None, input_resend_us: 50_000 }
+        SessionConfig {
+            groups,
+            fields: false,
+            mtu: 1200,
+            rate_bytes_per_s: 128 * 1024,
+            burst_bytes: 4096,
+            peer: 0,
+            viewer: None,
+            input_resend_us: 50_000,
+        }
     }
 }
 
@@ -159,12 +175,19 @@ pub struct Session<K: StateKey> {
 
 impl<K: StateKey> Session<K> {
     pub fn new(cfg: SessionConfig) -> Self {
-        assert!(!cfg.groups.is_empty() && cfg.groups.len() <= MAX_GROUPS, "1..=8 groups");
+        assert!(
+            !cfg.groups.is_empty() && cfg.groups.len() <= MAX_GROUPS,
+            "1..=8 groups"
+        );
         let mut groups = Vec::new();
         for g in &cfg.groups {
             let mut e = Endpoint::new(g.schema.clone());
             e.tx.resend_us = g.resend_us;
-            if let Reliability::Lossy { max_sends, refresh_us } = g.reliability {
+            if let Reliability::Lossy {
+                max_sends,
+                refresh_us,
+            } = g.reliability
+            {
                 e.tx.max_sends = max_sends.max(1);
                 e.tx.refresh_us = refresh_us;
             }
@@ -172,7 +195,12 @@ impl<K: StateKey> Session<K> {
         }
         let interest = cfg.viewer.map(|v| PeerInterest::new(cfg.peer, v));
         Session {
-            bucket: Bucket { rate: cfg.rate_bytes_per_s as f64, burst: cfg.burst_bytes as f64, tokens: cfg.burst_bytes as f64, last: 0 },
+            bucket: Bucket {
+                rate: cfg.rate_bytes_per_s as f64,
+                burst: cfg.burst_bytes as f64,
+                tokens: cfg.burst_bytes as f64,
+                last: 0,
+            },
             fields_tx: cfg.fields.then(FieldSender::new),
             fields_rx: FieldReceiver::new(),
             fields_ack_owed: false,
@@ -275,7 +303,9 @@ impl<K: StateKey> Session<K> {
     /// Re-evaluate interest against `map`; parked and resumed entities follow.
     /// Returns the entered/left changes (tell the peer about leavers).
     pub fn update_interest(&mut self, map: &InterestMap<K>) -> Vec<Change<K>> {
-        let Some(i) = self.interest.as_mut() else { return Vec::new() };
+        let Some(i) = self.interest.as_mut() else {
+            return Vec::new();
+        };
         let changes = i.update(map);
         self.apply_changes(&changes);
         changes
@@ -351,7 +381,8 @@ impl<K: StateKey> Session<K> {
             || self.groups.iter().any(|g| g.due(now_us))
             || self.fields_ack_owed
             || self.fields_tx.as_ref().is_some_and(|f| f.has_due(now_us))
-            || (!self.inputs_out.is_empty() && (self.inputs_dirty || now_us >= self.inputs_sent_at + self.cfg.input_resend_us))
+            || (!self.inputs_out.is_empty()
+                && (self.inputs_dirty || now_us >= self.inputs_sent_at + self.cfg.input_resend_us))
     }
 
     /// The next datagram within the peer's budget, or `false`.
@@ -366,7 +397,8 @@ impl<K: StateKey> Session<K> {
             return false;
         }
         // Inputs go first, at most a quarter of the datagram, newest kept.
-        let send_inputs = !self.inputs_out.is_empty() && (self.inputs_dirty || now_us >= self.inputs_sent_at + self.cfg.input_resend_us);
+        let send_inputs = !self.inputs_out.is_empty()
+            && (self.inputs_dirty || now_us >= self.inputs_sent_at + self.cfg.input_resend_us);
         let mut inputs: Vec<&(u32, Vec<u8>)> = Vec::new();
         let mut input_bytes = 0usize;
         if send_inputs {
@@ -390,15 +422,24 @@ impl<K: StateKey> Session<K> {
         let interest = self.interest.as_ref();
         for gix in 0..ng {
             let is_fields = gix == self.groups.len();
-            let (spec_weight, min_share) = if is_fields { (1.0, 0.0) } else { (self.cfg.groups[gix].weight, self.cfg.groups[gix].min_share) };
-            let later: f32 = (gix + 1..self.cfg.groups.len()).map(|j| self.cfg.groups[j].min_share).sum();
+            let (spec_weight, min_share) = if is_fields {
+                (1.0, 0.0)
+            } else {
+                (self.cfg.groups[gix].weight, self.cfg.groups[gix].min_share)
+            };
+            let later: f32 = (gix + 1..self.cfg.groups.len())
+                .map(|j| self.cfg.groups[j].min_share)
+                .sum();
             let reserve = (later * cap as f32) as usize;
             let _ = min_share;
             let limit = remaining.saturating_sub(reserve + 4);
             if limit < 16 {
                 continue;
             }
-            let mut sel = PeerSel { interest, weight: spec_weight };
+            let mut sel = PeerSel {
+                interest,
+                weight: spec_weight,
+            };
             let buf = &mut self.bufs[gix];
             let sent = if is_fields {
                 let f = self.fields_tx.as_mut().expect("fields group");
@@ -434,7 +475,12 @@ impl<K: StateKey> Session<K> {
             put_varint(out, self.bufs[*gix].len() as u64);
             out.extend_from_slice(&self.bufs[*gix]);
         }
-        debug_assert!(out.len() <= cap, "datagram {} over its budget {}", out.len(), cap);
+        debug_assert!(
+            out.len() <= cap,
+            "datagram {} over its budget {}",
+            out.len(),
+            cap
+        );
         if send_inputs {
             self.inputs_dirty = false;
             self.inputs_sent_at = now_us;
@@ -506,7 +552,11 @@ impl<K: StateKey> Session<K> {
         if ack > self.peer_input_ack {
             self.peer_input_ack = ack;
         }
-        while self.inputs_out.front().is_some_and(|(t, _)| *t <= self.peer_input_ack) {
+        while self
+            .inputs_out
+            .front()
+            .is_some_and(|(t, _)| *t <= self.peer_input_ack)
+        {
             self.inputs_out.pop_front();
         }
         for (t, b) in ins {
@@ -517,7 +567,9 @@ impl<K: StateKey> Session<K> {
         }
         for (id, f) in frames {
             if id == FIELDS_ID {
-                let Some(tx) = self.fields_tx.as_mut() else { continue };
+                let Some(tx) = self.fields_tx.as_mut() else {
+                    continue;
+                };
                 match self.fields_rx.receive(f, &mut *on_field) {
                     Ok((fresh, a, b, n)) => {
                         tx.on_ack(a, b);
@@ -529,7 +581,9 @@ impl<K: StateKey> Session<K> {
                 }
             } else if let Some(g) = self.groups.get_mut(id as usize) {
                 let gix = id as usize;
-                if g.receive_ticked(f, now_us, |k, t, tick, v| on_state(gix, k, t, tick, v)).is_err() {
+                if g.receive_ticked(f, now_us, |k, t, tick, v| on_state(gix, k, t, tick, v))
+                    .is_err()
+                {
                     self.stats.malformed += 1;
                 }
             }
@@ -548,8 +602,13 @@ fn _h(_: Header) {}
 
 impl<K: StateKey> Session<K> {
     /// The peer's interest, replaced after a parallel evaluation.
-    pub fn commit_interest(&mut self, cands: Vec<(K, crate::interest::Candidate)>) -> Vec<Change<K>> {
-        let Some(i) = self.interest.as_mut() else { return Vec::new() };
+    pub fn commit_interest(
+        &mut self,
+        cands: Vec<(K, crate::interest::Candidate)>,
+    ) -> Vec<Change<K>> {
+        let Some(i) = self.interest.as_mut() else {
+            return Vec::new();
+        };
         let changes = i.commit(cands);
         self.apply_changes(&changes);
         changes

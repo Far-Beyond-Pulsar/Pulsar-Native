@@ -12,7 +12,7 @@ use gpui::{App, Window};
 use rust_i18n::t;
 use std::path::Path;
 use std::sync::Arc;
-use ui::{ContextModal as _, notification::Notification};
+use ui::{notification::Notification, ContextModal as _};
 
 use crate::scene_edit::LevelEditorCameraState;
 use crate::state::{LevelEditorState, PieStartRequest};
@@ -213,7 +213,8 @@ pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) 
 }
 
 /// How long a Stop waits for the viewport to shut the game down before the
-/// editor world is restored anyway (the Game tab is not being drawn).
+/// editor world is restored anyway (the Game tab is neither drawn nor driven
+/// by its timer: its GPU device was lost while it was hidden).
 pub(crate) const STOP_RESTORE_FALLBACK: std::time::Duration = std::time::Duration::from_millis(750);
 
 /// Finish a Stop: restore the editor world if the game is gone (called by

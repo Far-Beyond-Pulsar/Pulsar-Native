@@ -9,12 +9,10 @@
 //! the `SetPivots` command's. Nothing here moves any geometry.
 //!
 //! Bounds come from the content geometry kinds register
-//! (`ContentGeometryRegistration`: tight triangle bounds, the same data
-//! picking uses), so any kind with content works and nothing here names one.
+//! (`PickRegistration`: tight triangle bounds, the same data picking uses),
+//! so any kind with content works and nothing here names one.
 
-use engine_backend::scene::hierarchy_transform::{
-    descendants_of, world_matrix_of, world_transform_of,
-};
+use engine_backend::scene::hierarchy_transform::{world_matrix_of, world_transform_of};
 use engine_backend::scene::pivots::offset_for_point;
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::helio_renderer::content_triangles;
@@ -97,7 +95,7 @@ fn world_bounds(world: &World, entities: &[Entity]) -> Vec<Option<Bounds>> {
     let mut owners: HashMap<Entity, Vec<usize>> = HashMap::new();
     for (index, &entity) in entities.iter().enumerate() {
         owners.entry(entity).or_default().push(index);
-        for below in descendants_of(world, entity) {
+        for below in world.descendants_of(Some(entity)) {
             owners.entry(below).or_default().push(index);
         }
     }
@@ -130,7 +128,7 @@ fn world_bounds(world: &World, entities: &[Entity]) -> Vec<Option<Bounds>> {
         }
         // No content: the positions of the object and what is beneath it.
         let mut positions = std::iter::once(entity)
-            .chain(descendants_of(world, entity))
+            .chain(world.descendants_of(Some(entity)))
             .filter_map(|e| world_transform_of(world, e))
             .map(|t| DVec3::from_array(t.position));
         if let Some(first) = positions.next() {

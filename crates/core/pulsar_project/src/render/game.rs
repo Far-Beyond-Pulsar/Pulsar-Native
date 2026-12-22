@@ -11,7 +11,7 @@ use super::{
     CLASS_DEPENDENCIES, CODE_DEPENDENCIES, GAME_DEPENDENCIES, MANIFEST_HEADER, PLAY_DEPENDENCIES,
 };
 use crate::error::SyncError;
-use crate::model::{CODE_PACKAGE, GameCode, ProjectModel};
+use crate::model::{GameCode, ProjectModel, CODE_PACKAGE};
 use crate::paths;
 use crate::toml_out::Doc;
 

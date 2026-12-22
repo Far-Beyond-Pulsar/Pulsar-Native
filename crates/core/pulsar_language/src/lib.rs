@@ -37,7 +37,7 @@ pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,
     NativeRegistry, ScriptLanguage,
 };
-pub use settings::{ServerSettings, StartSetting, TraceLevel, server_settings_schema};
+pub use settings::{server_settings_schema, ServerSettings, StartSetting, TraceLevel};
 pub use spec::{
     CommandContext, CommandResult, InstallContext, LanguageServerSpec, LocateContext, LocateError,
     ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,

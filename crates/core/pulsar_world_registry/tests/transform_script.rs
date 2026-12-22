@@ -123,7 +123,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().load().position, [5.0, 6.0, 7.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [5.0, 6.0, 7.0]
+    );
 
     run(
         &call_with_vec3("translate", vec3_const(1.0, 1.0, 1.0)),
@@ -131,7 +134,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().load().position, [6.0, 7.0, 8.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [6.0, 7.0, 8.0]
+    );
 
     run(
         &call_with_vec3("set_rotation_degrees", vec3_const(0.0, 90.0, 0.0)),
@@ -150,7 +156,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().load().scale, [2.0, 2.0, 2.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().scale,
+        [2.0, 2.0, 2.0]
+    );
 }
 
 #[test]
@@ -180,7 +189,10 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
         if name == "Transform::set_position" && message.contains("pinned")),
         "{err}"
     );
-    assert_eq!(world.get::<Transform>(e).unwrap().load().position, [1.0, 2.0, 3.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [1.0, 2.0, 3.0]
+    );
 
     // Every setter is gated, not just set_position.
     for method in ["translate", "set_rotation_degrees", "set_scale"] {
@@ -206,7 +218,10 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
     // Removing the pin lets it move again.
     world.remove::<Pinned>(e);
     run(&program, &mut world, e).unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().load().position, [5.0, 5.0, 5.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [5.0, 5.0, 5.0]
+    );
 }
 
 #[test]
@@ -295,7 +310,10 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
         let mut moved = world.get::<Transform>(shared).unwrap().load();
         moved.position = [5.0, 6.0, 7.0];
         moved.scale = [2.0, 2.0, 2.0];
-        world.shared_view().write::<Transform>(shared, moved).unwrap();
+        world
+            .shared_view()
+            .write::<Transform>(shared, moved)
+            .unwrap();
     }
 
     run(
@@ -348,7 +366,11 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
         .collect();
     let row = |e: Entity| words[e.index() as usize * 12..e.index() as usize * 12 + 12].to_vec();
     assert_eq!(row(scripted), row(typed));
-    assert_eq!(row(shared), row(typed), "a shared write reaches the same row");
+    assert_eq!(
+        row(shared),
+        row(typed),
+        "a shared write reaches the same row"
+    );
     assert_eq!(
         row(scripted),
         [5.0, 6.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0]

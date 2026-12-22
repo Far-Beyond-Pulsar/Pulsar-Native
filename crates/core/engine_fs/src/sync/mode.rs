@@ -27,19 +27,30 @@ fn file(root: &Path, name: &str) -> PathBuf {
 }
 
 fn read_byte(root: &Path, name: &str) -> Option<u8> {
-    LocalFsProvider::new().read_file(&file(root, name)).ok()?.first().copied()
+    LocalFsProvider::new()
+        .read_file(&file(root, name))
+        .ok()?
+        .first()
+        .copied()
 }
 
 /// The mode chosen for this copy; `None` before anyone chose. A join then
 /// changes nothing and waits, its plan showing what
 /// [`SyncMode::AuthorityLaw`] would do ([`Preview`]).
 pub fn mode(root: &Path) -> Option<SyncMode> {
-    read_byte(root, "mode").map(|b| if b == 1 { SyncMode::Merge } else { SyncMode::AuthorityLaw })
+    read_byte(root, "mode").map(|b| {
+        if b == 1 {
+            SyncMode::Merge
+        } else {
+            SyncMode::AuthorityLaw
+        }
+    })
 }
 
 /// Choose the mode; it applies from the next connection.
 pub fn set_mode(root: &Path, mode: SyncMode) -> Result<()> {
-    LocalFsProvider::new().write_file_atomically(&file(root, "mode"), &[u8::from(mode == SyncMode::Merge)])
+    LocalFsProvider::new()
+        .write_file_atomically(&file(root, "mode"), &[u8::from(mode == SyncMode::Merge)])
 }
 
 /// Whether `root` is a participant's copy of a multi-user project, which may

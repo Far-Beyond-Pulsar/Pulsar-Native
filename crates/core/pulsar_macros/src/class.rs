@@ -10,7 +10,7 @@
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::punctuated::Punctuated;
-use syn::{Expr, Fields, ItemStruct, Lit, LitStr, Meta, Path, Token, parse_quote};
+use syn::{parse_quote, Expr, Fields, ItemStruct, Lit, LitStr, Meta, Path, Token};
 
 #[derive(Default)]
 struct Args {
@@ -35,9 +35,8 @@ fn parse_args(metas: Punctuated<Meta, Token![,]>) -> syn::Result<Args> {
     for meta in metas {
         match &meta {
             Meta::List(list) if list.path.is_ident("requires") => {
-                args.requires.extend(
-                    list.parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)?,
-                );
+                args.requires
+                    .extend(list.parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)?);
             }
             Meta::NameValue(pair) if pair.path.is_ident("renamed_from") => {
                 args.renamed_from = Some(string(&pair.value)?);

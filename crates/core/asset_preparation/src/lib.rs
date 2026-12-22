@@ -68,6 +68,11 @@ pub struct AssetPreparer {
     /// preparer does not know, or whose results are already current. The
     /// task is the preparation thread's, for phases, logs and cancellation.
     pub jobs: Jobs,
+    /// The extensions (without the dot, lower-case) of the files this preparer
+    /// writes beside an asset that are of no use on their own: a file browser
+    /// leaves them out ([`derived_files`]). A result a person opens or places
+    /// is not one of them.
+    pub derived: &'static [&'static str],
 }
 
 impl pulsar_plugins::Contribution for AssetPreparer {
@@ -87,6 +92,29 @@ impl pulsar_plugins::Contribution for AssetPreparer {
 }
 
 pulsar_plugins::registration!(AssetPreparer);
+
+/// What the enabled preparers write beside assets ([`AssetPreparer::derived`]).
+/// Read once for a listing, then asked about each of its files.
+pub struct DerivedFiles(Vec<&'static str>);
+
+/// See [`DerivedFiles`].
+pub fn derived_files() -> DerivedFiles {
+    DerivedFiles(
+        pulsar_plugins::registered::<AssetPreparer>()
+            .into_iter()
+            .flat_map(|preparer| preparer.derived)
+            .copied()
+            .collect(),
+    )
+}
+
+impl DerivedFiles {
+    /// Whether the file called `name` is made from an asset beside it.
+    pub fn contains(&self, name: &str) -> bool {
+        name.rsplit_once('.')
+            .is_some_and(|(_, extension)| self.0.iter().any(|d| extension.eq_ignore_ascii_case(d)))
+    }
+}
 
 /// Prepare `asset` in the background: ask every enabled preparer what it needs
 /// and make it.

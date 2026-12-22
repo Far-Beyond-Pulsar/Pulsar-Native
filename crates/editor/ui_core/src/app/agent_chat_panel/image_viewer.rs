@@ -8,7 +8,7 @@
 
 use super::*;
 use gpui::{
-    point, px, App, Context, Entity, Global, MouseDownEvent, MouseButton, MouseMoveEvent,
+    point, px, App, Context, Entity, Global, MouseButton, MouseDownEvent, MouseMoveEvent,
     ObjectFit, Pixels, Render, ScrollDelta, ScrollWheelEvent, StyledImage as _, UpdateGlobal,
 };
 use ui::{InteractiveElementExt as _, TitleBar, TITLE_BAR_HEIGHT};
@@ -39,9 +39,13 @@ pub(super) fn open_image_viewer(image: Arc<Image>, name: String, cx: &mut App) {
     let request = window_manager::WindowRequest::Custom {
         type_name: VIEWER_WINDOW_TYPE,
     };
-    let focused = WindowManager::update_global(cx, |wm, cx| wm.focus_window_by_request(&request, cx));
+    let focused =
+        WindowManager::update_global(cx, |wm, cx| wm.focus_window_by_request(&request, cx));
     if focused {
-        if let Some(viewer) = cx.try_global::<ViewerHolder>().and_then(|holder| holder.0.clone()) {
+        if let Some(viewer) = cx
+            .try_global::<ViewerHolder>()
+            .and_then(|holder| holder.0.clone())
+        {
             viewer.update(cx, |viewer, cx| viewer.show(image, name, cx));
         }
         return;
@@ -160,9 +164,12 @@ impl Render for ChatImageViewer {
             .bg(theme.background)
             // Drag to pan. Panning follows the held button rather than a flag
             // so a mouse-up outside the element cannot strand it in drag mode.
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, _| {
-                this.last_mouse = Some(ev.position);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                    this.last_mouse = Some(ev.position);
+                }),
+            )
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 if ev.pressed_button != Some(MouseButton::Left) {
                     this.last_mouse = None;
@@ -174,9 +181,12 @@ impl Render for ChatImageViewer {
                     cx.notify();
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
-                this.last_mouse = None;
-            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.last_mouse = None;
+                }),
+            )
             // Double-click resets to fit-to-window.
             .on_double_click(cx.listener(|this, _, _, cx| this.reset_view(cx)))
             // Scroll wheel zooms around the container center.

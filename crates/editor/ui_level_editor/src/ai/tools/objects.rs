@@ -583,12 +583,25 @@ pub fn level_editor_reorder_object(
     require_object(&state, &id)?;
     // One undoable command (and, in a shared session, a replicated sibling move).
     let other = match direction.as_str() {
-        "up" | "down" => crate::core::commands::object::sibling_neighbor(&state.scene.world(), &id, direction == "up"),
+        "up" | "down" => crate::core::commands::object::sibling_neighbor(
+            &state.scene.world(),
+            &id,
+            direction == "up",
+        ),
         "swap" => Some(target_id.ok_or_else(|| anyhow!("`swap` needs `target_id`"))?),
         other => bail!("Unknown direction '{other}'. Use up, down or swap."),
     };
     let changed = match other {
-        Some(other) => execute_command(&mut state, SceneCommand::SwapSiblings { id: id.clone(), other }).changed,
+        Some(other) => {
+            execute_command(
+                &mut state,
+                SceneCommand::SwapSiblings {
+                    id: id.clone(),
+                    other,
+                },
+            )
+            .changed
+        }
         None => false,
     };
     let world = state.scene.world();

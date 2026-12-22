@@ -48,10 +48,11 @@ pub use materials_plugin;
 pub use meshes_plugin;
 #[cfg(feature = "editor")]
 pub use mocap_plugin;
+pub use neural_fluids_plugin;
 pub use neural_fog_plugin;
 pub use particles_plugin;
-pub use physics_plugin;
 pub use physics2d_plugin;
+pub use physics_plugin;
 #[cfg(feature = "editor")]
 pub use platform_android_plugin;
 #[cfg(feature = "editor")]

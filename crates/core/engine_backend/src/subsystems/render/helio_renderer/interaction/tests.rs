@@ -1,11 +1,6 @@
 //! Tests for gizmo hit-testing, dragging and picking.
-#![allow(
-    deprecated,
-    reason = "TestBox is the adapter test: a kind still on the old registration"
-)]
 use super::math::projected_ring_angle;
 use super::pick::{PickRegistration, PickShape};
-use super::registrations::ContentGeometryRegistration;
 use super::*;
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
@@ -98,7 +93,10 @@ fn press_captures_without_hover_and_drag_continues_off_handle() {
     interaction.cancel_drag();
     let final_transform = world.get::<Transform>(entity).unwrap().load();
     interaction.update_drag(&world, DVec3::ZERO, start.normalize());
-    assert_eq!(world.get::<Transform>(entity).unwrap().load(), final_transform);
+    assert_eq!(
+        world.get::<Transform>(entity).unwrap().load(),
+        final_transform
+    );
 }
 
 #[test]
@@ -111,7 +109,10 @@ fn dragging_a_folder_moves_what_is_inside_it_without_rewriting_it() {
         .unwrap();
     spawn_cube(&mut world, "outside", -10.0);
     let outside = world.entity_for("outside").unwrap();
-    assert_eq!(world.get::<Transform>(inside).unwrap().load().position, [0.0; 3]);
+    assert_eq!(
+        world.get::<Transform>(inside).unwrap().load().position,
+        [0.0; 3]
+    );
 
     let pivot = Vec3::new(0.0, 0.0, -10.0);
     let length = interaction.view.length(pivot).unwrap();
@@ -132,14 +133,21 @@ fn dragging_a_folder_moves_what_is_inside_it_without_rewriting_it() {
         (world_x - moved).abs() < 1e-4,
         "contents follow: {world_x} vs {moved}"
     );
-    assert_eq!(world.get::<Transform>(outside).unwrap().load().position[0], 0.0);
+    assert_eq!(
+        world.get::<Transform>(outside).unwrap().load().position[0],
+        0.0
+    );
 }
 
 #[test]
 fn dragging_a_child_moves_it_in_the_world_and_stores_it_relative() {
     let (mut world, mut interaction, folder) = setup(GizmoType::Translate);
     // The folder stands 4 to the right of where the child will be dragged.
-    world.get_mut::<Transform>(folder).unwrap().get_mut().position = [4.0, 0.0, -10.0];
+    world
+        .get_mut::<Transform>(folder)
+        .unwrap()
+        .get_mut()
+        .position = [4.0, 0.0, -10.0];
     spawn_cube(&mut world, "child", -10.0);
     let child = world.entity_for("child").unwrap();
     crate::scene::hierarchy_transform::reparent_keeping_world(&mut world, child, Some(folder))
@@ -431,33 +439,45 @@ fn a_drag_writes_beside_a_frame_holding_the_read_lock() {
     );
     let mut changes = Vec::new();
     let _ = frame.read_changes(&mut cursor, &mut changes);
-    assert_eq!(changes.len(), 1, "a watcher sees the shared write: {changes:?}");
+    assert_eq!(
+        changes.len(),
+        1,
+        "a watcher sees the shared write: {changes:?}"
+    );
     assert_eq!(changes[0].entity, entity);
 }
 
-/// A test kind's content: a unit box on objects carrying it.
+/// A test kind's content: a unit box on objects carrying it — a box with no
+/// ray test, picked by the box (what light2d registers, and what the old
+/// registration's kinds did).
 struct TestBox;
 
 inventory::submit! {
-    ContentGeometryRegistration {
+    PickRegistration {
         origin: pulsar_plugins::engine_origin!(),
         name: "test.box",
-        local_bounds: |world, object| {
-            world
-                .get::<TestBox>(object)
-                .map(|_| (Vec3::splat(-0.5), Vec3::splat(0.5)))
+        shape: |world, object| {
+            world.get::<TestBox>(object).map(|_| PickShape::Box {
+                min: Vec3::splat(-0.5),
+                max: Vec3::splat(0.5),
+            })
         },
-        hit: |_, _, _, _| None,
-        triangles: |_, _| {},
+        hit: None,
+        triangles: None,
+        sub_objects: None,
     }
 }
 
 fn spawn_cube(world: &mut World, id: &str, z: f64) {
     let object = world
-        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(TransformValue {
-            position: [0.0, 0.0, z],
-            ..Default::default()
-        }))
+        .spawn_object(
+            SpawnObject::new(id)
+                .with_id(id)
+                .with_transform(TransformValue {
+                    position: [0.0, 0.0, z],
+                    ..Default::default()
+                }),
+        )
         .unwrap();
     world.insert(object, TestBox);
 }
@@ -723,10 +743,14 @@ fn spawn_marked<T: pulsar_scenedb::Component>(
     marker: T,
 ) -> Entity {
     let object = world
-        .spawn_object(SpawnObject::new(id).with_id(id).with_transform(TransformValue {
-            position: [0.0, 0.0, z],
-            ..Default::default()
-        }))
+        .spawn_object(
+            SpawnObject::new(id)
+                .with_id(id)
+                .with_transform(TransformValue {
+                    position: [0.0, 0.0, z],
+                    ..Default::default()
+                }),
+        )
         .unwrap();
     world.insert(object, marker);
     object

@@ -168,9 +168,10 @@ encoders are acquired: an editor that stops drawing keeps its pool until it draw
 - The driver's own pool of 32 MiB push-buffer blocks keeps the peak of a burst (2.69 GB stayed after the
   trim in the A/B editor); only avoiding bursts helps. Driver heap objects not tied to encoders (hundreds
   of MB to a few GB after heavy loads) have no identified owner.
-- Running several editors: every editor with the MCP server on writes the one shared
-  `<app data>/mcp/endpoint.json` and deletes it when its server stops (a window close does not always
-  get there), so a second editor hides the first one's token. A per-process endpoint file would fix it.
+- Running several editors: each editor with the MCP server on writes its own
+  `<app data>/mcp/endpoint-<pid>.json` (naming its project) and deletes it when its server stops
+  (a window close does not always get there, leaving a stale file a client can ignore by pid).
+  A second editor no longer hides the first one's token (#2359).
 - `viewport_screenshot` cannot find a forest viewport when the same level is open in two tabs (one
   restored from the layout, one opened again); it reports "no viewport that has drawn a frame".
 

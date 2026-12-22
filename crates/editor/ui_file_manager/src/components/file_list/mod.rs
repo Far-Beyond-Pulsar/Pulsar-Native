@@ -453,6 +453,9 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, _: &DuplicateItem, _w, cx| {
                 crate::handlers::handle_duplicate_item(this, cx)
             }))
+            .on_action(cx.listener(|this, a: &CopyClassToProject, _w, cx| {
+                crate::handlers::handle_copy_class_to_project(this, a, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &crate::utils::actions::Copy, _w, cx| {
                     crate::handlers::handle_copy(this, cx)

@@ -8,8 +8,8 @@ use std::time::Instant;
 use glam::{DVec2, DVec3};
 use gpui::App;
 use pulsar_settings::editor::vr::{Preferences, Watch};
-use pulsar_vr::dock::{self, PREVIEW_BOX, fit};
-use pulsar_vr::{Anchor, Dock, Hand, Panel, PanelId, Panels, Pose, view};
+use pulsar_vr::dock::{self, fit, PREVIEW_BOX};
+use pulsar_vr::{view, Anchor, Dock, Hand, Panel, PanelId, Panels, Pose};
 
 use crate::panels::{self, PanelKind, PanelSurface, Placement};
 

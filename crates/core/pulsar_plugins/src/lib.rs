@@ -287,19 +287,19 @@ mod builder;
 mod handled;
 pub mod library;
 pub mod shared;
-pub use builder::{PluginBuilder, add_foreign, builds, built, import_library};
+pub use builder::{add_foreign, builds, built, import_library, PluginBuilder};
 pub use handled::Handled;
 
 mod icon;
-pub use icon::{IconFormat, PluginIcon, icon_of};
+pub use icon::{icon_of, IconFormat, PluginIcon};
 mod contracts;
 pub use contracts::{AbsentOptional, ContractKind, Problem, ProvidedContract, RequiredContract};
 
 #[doc(hidden)]
 pub mod contribution;
 pub use contribution::{
-    Contribution, ContributionSource, Summary, active_contributions, active_summaries,
-    all_summaries, contributions, linked_contributions,
+    active_contributions, active_summaries, all_summaries, contributions, linked_contributions,
+    Contribution, ContributionSource, Summary,
 };
 
 /// A registration a plugin's root crate can submit (`inventory`): it names

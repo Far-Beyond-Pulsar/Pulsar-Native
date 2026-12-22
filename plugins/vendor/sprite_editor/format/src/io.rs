@@ -476,8 +476,14 @@ mod tests {
         let old = serde_json::to_vec(&file).unwrap();
         let (a, b) = (from_bytes(&old).unwrap(), from_bytes(&old).unwrap());
         assert_eq!(a, b);
-        assert_eq!(a.layers.iter().map(|l| l.id).collect::<Vec<_>>(), vec![1, 2]);
-        assert_eq!(a.frames.iter().map(|f| f.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(
+            a.layers.iter().map(|l| l.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            a.frames.iter().map(|f| f.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         assert_eq!(a.tags[0].id, 1);
     }
 }

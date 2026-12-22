@@ -9,7 +9,7 @@
 
 use super::request_prep::{PreparedRequest, RequestInputs};
 use super::stream_event::StreamEvent;
-use super::stream_worker::{WorkerContext, run_agent_loop, send_finished_once};
+use super::stream_worker::{run_agent_loop, send_finished_once, WorkerContext};
 use super::*;
 use agent_chat_core::{ChatMessage, ChatRole};
 use editor_task_queue::{TaskDescription, TaskDuration};
@@ -134,7 +134,10 @@ impl AgentChatPanel {
         }
         self.chat_being_opened = None;
         self.cancel_next_steps(cx);
-        let images = self.image_drafts.remove(&self.current_chat_id).unwrap_or_default();
+        let images = self
+            .image_drafts
+            .remove(&self.current_chat_id)
+            .unwrap_or_default();
         let user_message_index = self.messages.len();
         self.messages.push(ChatMessage {
             role: ChatRole::User,
@@ -181,7 +184,12 @@ impl AgentChatPanel {
     /// Show a "no such command" note as an assistant bubble without launching a
     /// request: the user asked for something specific and deserves to hear it does
     /// not exist, but the model should never see (or persist) the noise.
-    fn report_missing_command(&mut self, name: &str, expected: &std::path::Path, cx: &mut Context<Self>) {
+    fn report_missing_command(
+        &mut self,
+        name: &str,
+        expected: &std::path::Path,
+        cx: &mut Context<Self>,
+    ) {
         let note = format!(
             "`/{name}` is not a command in this project. Expected it at `{}` — add a Markdown \
              file there to create it.",
@@ -207,7 +215,10 @@ impl AgentChatPanel {
 
     pub(super) fn send_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.apply_saved_model(cx);
-        if self.is_request_in_flight || self.saved_chat_model_status().is_some() || self.afk_requires_tool_model() {
+        if self.is_request_in_flight
+            || self.saved_chat_model_status().is_some()
+            || self.afk_requires_tool_model()
+        {
             return;
         }
 
@@ -247,11 +258,12 @@ impl AgentChatPanel {
             cx.notify();
             return;
         }
-        self.active_mode = if self.is_processing_subagent_event && self.mode == super::afk::ChatMode::Afk {
-            super::afk::ChatMode::Agent
-        } else {
-            self.mode
-        };
+        self.active_mode =
+            if self.is_processing_subagent_event && self.mode == super::afk::ChatMode::Afk {
+                super::afk::ChatMode::Agent
+            } else {
+                self.mode
+            };
         self.cancel_next_steps(cx);
         let message_ix = self.begin_streaming_bubble();
 
@@ -318,7 +330,11 @@ impl AgentChatPanel {
                 }
                 let mut inputs = inputs;
                 if let Some((index, message)) = expand_message.and_then(|index| {
-                    inputs.messages.iter_mut().rev().find(|message| message.role == ChatRole::User)
+                    inputs
+                        .messages
+                        .iter_mut()
+                        .rev()
+                        .find(|message| message.role == ChatRole::User)
                         .map(|message| (index, message))
                 }) {
                     if message
@@ -335,12 +351,13 @@ impl AgentChatPanel {
                         });
                     }
                 }
-                inputs
-                    .messages
-                    .retain(|message| !message.content.trim().is_empty() || !message.images.is_empty());
+                inputs.messages.retain(|message| {
+                    !message.content.trim().is_empty() || !message.images.is_empty()
+                });
                 // Keep request size bounded across turns, starting with the user's newest images.
                 let mut remaining = agent_chat_core::ChatImage::MAX_PER_MESSAGE
-                    * agent_chat_core::ChatImage::MAX_BYTES.div_ceil(3) * 4;
+                    * agent_chat_core::ChatImage::MAX_BYTES.div_ceil(3)
+                    * 4;
                 for message in inputs.messages.iter_mut().rev() {
                     let had_images = !message.images.is_empty();
                     message.images.retain(|image| {
@@ -474,11 +491,12 @@ impl AgentChatPanel {
                                     completion_sent.store(true, Ordering::SeqCst);
                                     rx.close();
                                     StreamEvent::Finished(Err(
-                                        "Request timed out after 10 minutes.".into()
+                                        "Request timed out after 10 minutes.".into(),
                                     ))
                                 },
                             ),
-                        ).await;
+                        )
+                        .await;
                         if matches!(
                             &first,
                             StreamEvent::Chunk(_) | StreamEvent::ThinkingChunk(_)
@@ -534,24 +552,22 @@ impl AgentChatPanel {
 
     /// Refresh live timers in card headers every 500 ms while in-flight.
     fn spawn_in_flight_tick(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                Timer::after(Duration::from_millis(500)).await;
-                let still_active = cx
-                    .update(|cx| {
-                        this.update(cx, |panel, cx| {
-                            if panel.is_request_in_flight {
-                                cx.notify();
-                                true
-                            } else {
-                                false
-                            }
-                        })
+        cx.spawn(async move |this, cx| loop {
+            Timer::after(Duration::from_millis(500)).await;
+            let still_active = cx
+                .update(|cx| {
+                    this.update(cx, |panel, cx| {
+                        if panel.is_request_in_flight {
+                            cx.notify();
+                            true
+                        } else {
+                            false
+                        }
                     })
-                    .unwrap_or(false);
-                if !still_active {
-                    break;
-                }
+                })
+                .unwrap_or(false);
+            if !still_active {
+                break;
             }
         })
         .detach();
@@ -561,7 +577,10 @@ impl AgentChatPanel {
     /// message history (which ends with the last user message after truncation).
     pub(super) fn regenerate_response(&mut self, cx: &mut Context<Self>) {
         self.apply_saved_model(cx);
-        if self.is_request_in_flight || self.saved_chat_model_status().is_some() || self.afk_requires_tool_model() {
+        if self.is_request_in_flight
+            || self.saved_chat_model_status().is_some()
+            || self.afk_requires_tool_model()
+        {
             return;
         }
         let provider_id = self.active_provider().map(|p| p.id).unwrap_or("unknown");
@@ -625,13 +644,18 @@ impl AgentChatPanel {
         self.cancel_next_steps(cx);
         self.chat_being_opened = None;
         self.remember_chat_draft(cx);
-        let images = self.messages.get(message_index).map(|message| message.images.clone()).unwrap_or_default();
+        let images = self
+            .messages
+            .get(message_index)
+            .map(|message| message.images.clone())
+            .unwrap_or_default();
         self.display_items.truncate(display_ix);
         self.messages.truncate(message_index);
         self.reply_info.retain(|index, _| *index < message_index);
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
         if !images.is_empty() {
-            self.image_drafts.insert(self.current_chat_id.clone(), images);
+            self.image_drafts
+                .insert(self.current_chat_id.clone(), images);
         }
         self.current_chat_created_at = Self::now_epoch_secs();
         self.display_item_heights.clear();

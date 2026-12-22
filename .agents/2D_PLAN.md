@@ -75,7 +75,7 @@ placement, `enabled` bypass, probed pins, disabled plugin means absent).
 
 ### 3.3 The 2D default pipeline
 
-- Helio gets a **2D preset** (`Preset::Sprites2D`: frame setup, clear background, the 2D world
+- Helio gets a **2D preset** (`Preset::Canvas2D`: frame setup, clear background, the 2D world
   draw slot, lighting slot, post/tonemap, present). It names slots and phases only, no kind.
   This is the one edit to Helio, and it follows the helio-architecture skill (zero central type
   knowledge).
@@ -125,7 +125,7 @@ provider does), pointing at the level editor with the kind id.
 |---|---|---|
 | P0 | Audit the open items marked unverified: viewport camera seam, `level_io` header handling, 2D physics, how `RenderFeatureRegistration` picks a pipeline. Fix this document. | Doc updated, decisions D1-D5 answered. |
 | P1 | The `.level2d` file type in `builtin_editors.rs` and its load/save through the existing `level_io` (round-trip and golden tests; `.level` behaviour unchanged). The 2D sprite component and `Camera2D` classes and rows in the sprites plugin. | `cargo test -p pulsar_scene -p sprites_component`; existing level tests unchanged. |
-| P2 | Nodes: 2D world draw with camera, simulate and light nodes with scene-row contracts. Helio `Sprites2D` preset. `Sprites2D.rendergraph` shipped. | `graph_node` tests; `just render-regress` cases for a 2D scene (add to `regression/cases.toml`); no change to the 3D references. |
+| P2 | Nodes: 2D world draw with camera, simulate and light nodes with scene-row contracts. Helio `Canvas2D` preset. `Sprites2D.rendergraph` shipped. | `graph_node` tests; `just render-regress` cases for a 2D scene (add to `regression/cases.toml`); no change to the 3D references. |
 | P3 | Level kind extension point in `ui_level_editor`; `level2d` file type and provider; 2D viewport and camera. | Opens, edits, undoes, saves, reloads a `.level2d`; `just arch` clean. |
 | P4 | 2D editing tools: grid/snap, layers panel, drag-and-drop placement, sprite animator hookup. | Hand check in the editor (the user runs it). |
 | P5 | Runtime: load `.level2d` in a game and PIE; Build & Run; packaging snapshot. | A packaged 2D game runs. |
@@ -176,7 +176,7 @@ those).
 |---|---|
 | Viewport camera seam | The level editor already has orthographic axis views (`ViewKind::Front`: looks along -Z, +X right, Y up, mouse pans) driven by `LevelEditorState.editor.camera_mode`. A 2D level opens in `CameraMode::Front`. No new camera. |
 | How a pipeline is chosen | A level stores `world_settings.render_pipeline` (+ `pipeline_version`); `pipelines::pipeline_state` resolves the id. There is no engine default. |
-| 2D-only frame | A frame is the nodes a preset places at slots and phases; a preset need not run the lit phases. New `Preset::Sprites2D` runs frame, prepare, canvas, display, output. **Unverified at runtime**: that the frame setup builds without G-buffer consumers. |
+| 2D-only frame | A frame is the nodes a preset places at slots and phases; a preset need not run the lit phases. New `Preset::Canvas2D` runs frame, prepare, canvas, display, output. **Unverified at runtime**: that the frame setup builds without G-buffer consumers. |
 | `rapier2d` | Not a workspace dependency (`rapier3d 0.35` is). `cargo info` finds `rapier2d 0.36.1` on crates.io. |
 | Kind-names gate | The gate's words are the plugins' kind words (`sprite`, `sprites`, `physics`, ...). Nothing in the kernel names `level2d` as a kind: the extension comes from a registration. **`just arch` was not run** (no python on PATH). |
 | `level_io` header | `world_settings` is typed (`WorldSettingsData`) and round-tripped; 2D settings beyond the pipeline are not stored yet. |
@@ -186,7 +186,7 @@ those).
 - **Helio**: `GpuCameraUniforms::orthographic_xy_rect` (`helio-core/src/camera.rs`: the world
   rectangle an orthographic camera shows, from the inverse view-projection); `Slot::Canvas`
   (`helio-frame-api`: a 2D world drawn straight into the image; only presets that run it include
-  it); `Preset::Sprites2D` (`helio-presets`; not in `Preset::ALL`).
+  it); `Preset::Canvas2D` (`helio-presets`; not in `Preset::ALL`).
 - **`helio-pass-sprite-batch` / `-cull`**: `SpriteLayer` (`rows`, `world`, `clear`) and
   `with_layer`; the cull pass's `with_rows` and `follow_frame_view`. The overlay is unchanged.
   The row's padding became `pivot_offset` (a 2D placement reads it).
@@ -222,10 +222,10 @@ those).
 | I-1 | No 2D editor grid, snap or layers panel. The 3D ground grid is invisible in the front view. Needs an editor-only canvas overlay (Display slot) or debug lines. | open |
 | I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in `world_settings` and a way to reach the pass (frame setting), not a global. | open |
 | I-3 | No texture feedback node for the 2D world: textures for 2D sprites are not demand-streamed. | open |
-| I-4 | The camera mode picker still offers the 3D views in a 2D level. | open |
-| I-5 | Save As defaults to `untitled.level` in a 2D level. | open |
+| I-4 | The camera mode picker still offers the 3D views in a 2D level. | fixed (#2311): the kind names the camera modes its picker offers (`LevelKindRegistration::camera_modes`); the 2D kind offers the front view only |
+| I-5 | Save As defaults to `untitled.level` in a 2D level. | fixed (#2311): `extend::save_as_default_name` defaults to the kind's extension (`untitled.level2d`) |
 | I-6 | The 2D game camera is the existing orthographic `CameraComponent` (`orthographic_size` is half the visible height in world units). Not run. | unverified |
-| I-7 | A 2D level has no starter objects (no camera). | open |
+| I-7 | A 2D level has no starter objects (no camera). | fixed (#2311): the kind names the objects a new file starts with (`LevelKindRegistration::default_objects`); the 2D kind starts with an orthographic camera |
 | I-8 | Radiance cascades lighting and 2D physics plugins: see section 8. | see 8 |
 
 ## 8. P6: physics and lighting
@@ -263,7 +263,7 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
   only while an emitter row is live, so **a level with no light stays unlit**, not darkened. The old constructor path is unchanged
   (the dig demo and `gpu_light_leak` use it).
 - **Node**: `helio.pass.light2d_world` ("Canvas: 2D Lighting", `Slot::Canvas` order 50): cascades then a multiply composite.
-- Tests that pass: row ABI and zeroing (4), registration (2), the node is in `Preset::Sprites2D` and in no 3D preset, and the
+- Tests that pass: row ABI and zeroing (4), registration (2), the node is in `Preset::Canvas2D` and in no 3D preset, and the
   scene shader and the four others validate in naga. **Not run**: the placement shaders (they need the join prelude, so only a GPU
   run validates them), `gpu_light_leak` (this machine cannot load `profiling_impl.dll` for the test), `scene_inventory` (debug
   link limit LNK1189), so the ledger rows for the new classes and schemas are **not written**; the pass row moved to

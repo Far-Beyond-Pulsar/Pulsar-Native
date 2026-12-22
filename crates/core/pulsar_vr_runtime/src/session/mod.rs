@@ -11,19 +11,19 @@ mod turns;
 use timing::{Part, Timing};
 use turns::Turns;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, bail};
+use anyhow::{bail, Context as _};
 use editor_task_queue::{ServiceDescription, TaskContext, ThreadRole};
 use engine_backend::services::gpu_renderer::GpuRenderer;
 use engine_backend::services::render_runtimes::{DrivenRuntime, RuntimeDescription, UpdateMode};
 use glam::DVec3;
 use helio_xr::{SessionEvent, XrInput, XrSession, XrSwapchain};
 use parking_lot::Mutex;
-use pulsar_vr::Pose;
 use pulsar_vr::controls::Bindings;
+use pulsar_vr::Pose;
 
 use crate::boot::{self, Booted};
 use crate::rig::Rig;

@@ -342,7 +342,8 @@ packaging prepare and a game prepares nothing:
     `virtual_geometry_host::jobs`.
   - `jobs` returns one `Job` for a `.mesh` whose import settings have `clade` on and whose `.clade` is missing
     or stale.
-  - Job key: `clade:<mesh content hash>:<materials hash>:<cook options hash>:<COOK_REVISION>`.
+  - Job key: `clade:<source hash>:<COOK_REVISION>:<options hash>:<VG COOK_REVISION>` (section 3.8, "What the
+    cook's cache key holds").
 - **Cook stages:** crate `helio-clade-build`, the successor of `vg/build/src/parts.rs` (moved, not copied).
   Each stage is a task phase with progress, and checks for cancellation.
   1. **Load** the mesh and its material slots (as `impostor_owned.rs` loads a source).
@@ -381,7 +382,7 @@ packaging prepare and a game prepares nothing:
      - Per part instance: 12 rays from the part centre over the sphere (the impostor bake's
        `bake_visibility_rays` count) against the whole plant's geometry. Store `skyVis` (8 bits).
      - Per prototype vertex: AO over the prototype alone (6 rays, `bake_ao_rays`'s count).
-     - At draw time `ao = vertex_ao x mix(0.7, 1, skyVis)`, the impostor bake's formula ("Fourth parity pass"
+     - At draw time `ao = vertex_ao x mix(0.3, 1, skyVis)`, the impostor bake's formula ("Fourth parity pass"
        item 2). The near plant then darkens inside its crown as its impostor does, which closes limit 2.1 (8).
      - The CPU path traces through the cook's BVH; the GPU bake queue the impostor bake uses (`bake_trace.wgsl`)
        is the alternative if CPU time is over budget (decide by measurement at M1).
@@ -589,7 +590,7 @@ differs:
 | Term | Clade (near) | Impostor | Point |
 |---|---|---|---|
 | Albedo, roughness, transmission | material graph per part (leaf, bark) | baked from the same graph | atlas mean |
-| Occlusion | vertex AO x `mix(0.7, 1, skyVis)` per part (3.2 step 7) | baked AO x sky visibility | atlas mean |
+| Occlusion | `mix(0.3, 1, skyVis)` per placement ("Crown sky occlusion") | baked AO x sky visibility | atlas mean |
 | Normal | leaf normal, blended toward the crown normal by distance (below) | baked per-texel normal | crown mean |
 | Transmission lobe | leaf cosine near; broad crown lobe on the coarsest geometry levels | broad crown lobe (`SURFACE_FLAG_BROAD_TRANSMISSION`) | broad |
 | Per-plant tint | `treeTint` from the record's variant (the impostor's, `INSTANCE_FLAG_TINT_SEED`) | same | own brightness (ledger: to switch) |
@@ -626,6 +627,23 @@ measures it across the band.
   - `crates/core/engine_fs/src/disk_budget/locations.rs`: the `cache` entry's `LimitedByOwner` text gains
     "clade/: trimmed by the meshes' clade store after a cook".
   - The gate `disk_budget_gate.rs` must pass with no allow-list change.
+
+**What the cook's cache key holds** (as built, `meshes_component::clade_prepare`). A plant is current, and nothing
+is cooked, when both of its files are:
+
+| Input | `<name>.clade` | `<name>.cladevg` (the composed form) | Changes when |
+|---|---|---|---|
+| Source hash: FNV-1a 64 of the `.plantsrc` file's bytes | yes | yes | the source is written with other bytes |
+| `helio_clade_build::cook::COOK_REVISION` | yes | yes | a build whose Clade cook changed |
+| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | no: it is written after the `.clade` of the same job | a placement edit, a material override or a tuning override of the plant |
+| `helio_vg_build::COOK_REVISION` | no | yes | a build whose virtual geometry cook changed |
+| File format version (`cooked::VERSION`, `clade_vg::VERSION`) | yes | yes | a build with a new format |
+
+No project setting is in it: `clade.toml`, `rendering.toml`, `impostors.toml` and the other settings files choose
+levels and draw, they do not cook. Two projects with the same `.plantsrc` share the cook by carrying the two files
+beside it (`plugins/vendor/meshes/tests/clade_prepare.rs` changes every project setting and compares the bytes). A
+project that holds a `.clade` but no current `.cladevg` still gets a job: it reads the stored `.clade` and only builds
+the composed form.
 
 **Memory:**
 
@@ -2544,10 +2562,11 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
   draws the two-sided alpha-cut leaves; impostor atlases rebake once and stay current across a relaunch; reload
   runs no "Prepare Clade". Open: switching a layer back to Clade leaves the plant undrawn for about 1.6-3 s (the
   classic draw stops at once; the Clade load takes 13-108 ms, so the hole is after it); to fix with the transition
-  work (keep classic until Clade's first frame is resident). Found, not Clade, not fixed: the object `visible` flag
+  work (keep classic until Clade's first frame is resident). Found, not Clade: the object `visible` flag
   does not hide stored foliage (classic or Clade); `editor_open_file` on an open level creates a second editor; two
   racing load tasks bake the same impostor twice (hazel_B); the Helio encoder-finish threads report "stalled" while
-  idle (heartbeat false positive).
+  idle (heartbeat false positive) — fixed in Helio#431 (every finish worker
+  waits for work inside `ctx.wait`, so an idle pool is idle to the host), pending the re-pin.
 - **Material graphs in the virtual-geometry shade (item 1, 2026-12-11; in the tree, gated 2026-12-11).** The Clade
   leaves were lighter and yellower than classic (`vbfix_2s` colour |A-B| 14-22). Cause: `vg-shade` composed each
   material class's template with an empty graph (`shader_source::shade`), so a leaf's material graph, which the
@@ -2965,3 +2984,20 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
 - Not built: Plant Overdraw (id 120), `clade.cull`/`VGC_FLAG_PLANT_ONLY`.
+
+### Crown sky occlusion (2026-12-21, written, not yet built or run)
+
+A near plant darkens inside its crown as its impostor does. One rule, `helio_mesh_api::crown_sky_light`
+(`//!use mesh_crown_sky`): the sky's light is scaled by `mix(CROWN_SKY_FLOOR, 1, visibility)`, the floor (0.3)
+being what the leaves around a point scatter to it. The impostor's bake uses the same function.
+
+- **Cook** (`meshes_component::clade_sky`, in `clade_vg_cook`): 64 points a placement, spread by area, trace 32 rays each
+  over the sphere through the whole plant (the bake's weights, reach and BVH). A linear function of position is fitted
+  to each placement's points and to the plant's (for the proxy), a point weighing by how much of it is seen from outside,
+  as an atlas's texels do. Cut-out leaves count as whole triangles (the cook reads no textures).
+- **File:** `.cladevg` version 5: one word a placement (occlusion at the sphere's centre, unorm8, and its gradient over the
+  radius, 3 x snorm8, mesh space), 4 floats for the proxy. 0 is open.
+- **Rows:** `OwnedPlacement::sky` (was padding), `OwnedComposedRow::proxy_sky` (row 36 to 52 bytes). `stored_vg.wgsl` writes the
+  occlusion as a plane of the asset's space, four half floats in the fourth words of `normal_mat`'s first two columns.
+- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao`. Not covered: a type that is not composed,
+  and the classic near drawer.

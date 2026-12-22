@@ -63,6 +63,8 @@ pulsar_findings::publish("My source", vec![
 | Plugins | `ui_core/src/app/findings/project.rs` | The project's plugin resolution problems and the plugin catalog's problems |
 | Editor tasks | `ui_core/src/app/findings/editor.rs` | Stalled tasks, recent failed tasks, UI freezes and slow UI work |
 | Virtual geometry | `meshes_component::virtual_geometry_host`: a mesh whose virtual geometry could not be built (Performance) |
+| Mesh and foliage settings | `meshes_component::settings_findings`, `foliage_component::settings_findings` | Settings that contradict each other (Project): Mesh Impostors off with a hand-over chosen, Clade or Full Trees Up Close off while a foliage layer asks for it, a thinning or occlusion setting that reaches nothing. Published when the settings change |
+| Clade | `meshes_component::clade_store` (`report_derivation`) | A mesh whose derived Clade was refused (Project, Error): the plant source derived from the mesh could not be made, or its cook did not match the mesh at the fidelity gate's cameras. The detail carries the gate's numbers and the stage that lost the picture. Nothing is stored in its place; listed until that mesh derives, and said again in a later session from the stamp beside the derived source |
 | A plugin's own check | `pulsar_findings::FindingSource { origin, id, label, collect }` from its root `build` | Whatever the plugin knows. The editor runs `collect` on a worker about once a second while the plugin is enabled |
 
 A render pass that wants to report something only needs a `WARNING:` line in

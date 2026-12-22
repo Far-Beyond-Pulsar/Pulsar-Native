@@ -3,11 +3,11 @@ use agent_chat_core::{ChatMessage, ChatRole, ProviderConfig, ProviderCrate};
 use gpui::*;
 use std::{collections::HashMap, sync::Arc};
 use ui::{
-    VirtualListScrollHandle,
     dock::{DockArea, TabPanel},
     dropdown::{SearchableList, SearchableListEvent},
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
+    VirtualListScrollHandle,
 };
 
 use super::panel::AgentChatPanel;

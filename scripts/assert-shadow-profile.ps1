@@ -23,7 +23,15 @@ param(
     [double]$GpuFrameP95Ms = 12.0
 )
 
-$endpoint = Get-Content "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp\endpoint.json" -Raw | ConvertFrom-Json
+# One endpoint file per editor process (`endpoint-<pid>.json`, naming its
+# project); this script talks to the newest one, what the single shared
+# `endpoint.json` used to be.
+$mcp = "$env:APPDATA\Pulsar\Pulsar_Engine\data\mcp"
+$endpoint = Get-ChildItem $mcp -Filter 'endpoint-*.json' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1 |
+    ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
+if (-not $endpoint) { Write-Error "no MCP endpoint file in $mcp; start the editor with the MCP server on"; exit 1 }
 function Call-Tool([string]$Name, [hashtable]$Arguments) {
     $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $Name; arguments = $Arguments } } | ConvertTo-Json -Depth 20 -Compress
     $reply = Invoke-RestMethod $endpoint.url -Method Post -Headers @{ Authorization = "Bearer $($endpoint.token)" } -ContentType 'application/json' -Body $body

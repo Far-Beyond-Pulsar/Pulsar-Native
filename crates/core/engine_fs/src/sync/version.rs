@@ -21,7 +21,10 @@ pub enum Order {
 
 impl VersionVector {
     pub fn compare(&self, other: &Self) -> Order {
-        let above = |a: &Self, b: &Self| a.0.iter().any(|(id, n)| *n > b.0.get(id).copied().unwrap_or(0));
+        let above = |a: &Self, b: &Self| {
+            a.0.iter()
+                .any(|(id, n)| *n > b.0.get(id).copied().unwrap_or(0))
+        };
         match (above(self, other), above(other, self)) {
             (false, false) => Order::Equal,
             (false, true) => Order::Before,

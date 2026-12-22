@@ -23,6 +23,8 @@ pub mod classes;
 // What a level may hold only one of (one sky), checked by editors
 // before an edit and repaired on load.
 pub mod level_rules;
+// Which objects of a level are in the world, by distance.
+pub mod level_streaming;
 
 // World/Entity-backed scene store -- the live
 // authoritative store. See `world_store`'s own doc for the full picture.
@@ -45,8 +47,8 @@ pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, EventCache,
-    SourceCx,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    EventCache, SourceCx,
 };
 pub use component_events::{
     CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
@@ -92,8 +94,8 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex,
-    SpawnObject, StableId, Transform, TransformValue, Visibility,
+    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
+    SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -200,19 +202,36 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
     }
 }
 
+/// How far the viewer moves, in metres, before a scene with no asset work is
+/// told: a streaming level ([`level_streaming`]) follows it then too.
+const VIEWER_NOTICE: f64 = 1.0;
+
+/// Whether the scene needs to hear that the viewer is at `eye`: always while
+/// asset work waits for it, else once it moved [`VIEWER_NOTICE`]. A viewer that
+/// stands still in a settled scene never takes the write lock.
+fn viewer_is_news(scene: &SharedScene, eye: [f64; 3]) -> bool {
+    let store = scene.read_traced();
+    let was = store.world.asset_focus();
+    store.world.asset_work_pending()
+        || [0, 1, 2]
+            .iter()
+            .any(|&axis| (eye[axis] - was[axis]).abs() > VIEWER_NOTICE)
+}
+
 /// Tell the scene where the viewer is, so loads start nearest first
-/// (`new_scene` installs the ranking). Free when no asset work is pending.
+/// (`new_scene` installs the ranking) and a streaming level follows it. Free
+/// while nothing waits for assets and the viewer stands still.
 pub fn set_asset_focus(scene: &SharedScene, eye: [f64; 3]) {
-    if scene.read_traced().world.asset_work_pending() {
+    if viewer_is_news(scene, eye) {
         scene.write_traced().world.set_asset_focus(eye);
     }
 }
 
 /// Tell the scene where the viewer is and which way it looks, so loads and
 /// texture uploads start with what is in view, nearest first ([`asset_priority`]).
-/// Free when no asset work is pending.
+/// Free as [`set_asset_focus`] is.
 pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
-    if scene.read_traced().world.asset_work_pending() {
+    if viewer_is_news(scene, view.eye) {
         scene.write_traced().world.set_asset_viewer(view);
     }
 }
@@ -240,7 +259,10 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
 /// by them. Parent-relative transforms rank by their local position, which is
 /// the nearest guess before a world transform exists.
 fn asset_priority(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> Option<f32> {
-    let position = world.get::<pulsar_scene_model::Transform>(entity)?.load().position;
+    let position = world
+        .get::<pulsar_scene_model::Transform>(entity)?
+        .load()
+        .position;
     let focus = world.asset_focus();
     let delta = [0, 1, 2].map(|axis| position[axis] - focus[axis]);
     let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();

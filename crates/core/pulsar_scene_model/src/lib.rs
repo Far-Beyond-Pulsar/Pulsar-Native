@@ -10,11 +10,13 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub mod attachments;
+mod child_index;
 pub mod components;
 pub mod frames;
 pub mod hierarchy_transform;
 mod id_index;
 pub mod instance;
+pub mod journal_follower;
 pub mod level_instances;
 pub mod motion;
 pub mod partitions;
@@ -33,8 +35,9 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent, RemoteSelected, RenderProps, Selected,
-    SiblingIndex, StableId, Transform, TransformRow, TransformValue, Visibility,
+    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent,
+    RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
+    TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
 pub use instance::{ComponentInstance, EditorObjectId};

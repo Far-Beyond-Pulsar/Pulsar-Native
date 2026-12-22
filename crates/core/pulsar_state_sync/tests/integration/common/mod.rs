@@ -34,7 +34,18 @@ pub struct Link {
 
 impl Link {
     pub fn new(seed: u64, loss: f64, dup: f64, latency: u64, jitter: u64) -> Self {
-        Link { q: BinaryHeap::new(), rng: Rng(seed | 1), loss, dup, latency, jitter, n: 0, sent_bytes: 0, sent: 0, log: Vec::new() }
+        Link {
+            q: BinaryHeap::new(),
+            rng: Rng(seed | 1),
+            loss,
+            dup,
+            latency,
+            jitter,
+            n: 0,
+            sent_bytes: 0,
+            sent: 0,
+            log: Vec::new(),
+        }
     }
     pub fn send(&mut self, now: u64, bytes: &[u8]) {
         self.sent_bytes += bytes.len() as u64;

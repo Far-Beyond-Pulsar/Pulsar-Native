@@ -2,8 +2,8 @@
 //! editor instantiates like any class, and the placed object runs the Rust
 //! behaviour.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use pulsar_class::{ClassInstance, ClassRegistry};
 use pulsar_core::TickMode;
@@ -44,12 +44,10 @@ impl Class for Counter {
 fn an_exported_class_is_placed_and_runs_its_behaviour() {
     // A packaged game has no class folder: the code is the class.
     let empty = tempfile::tempdir().unwrap();
-    assert!(
-        ClassRegistry::scan(empty.path())
-            .entries()
-            .iter()
-            .any(|entry| entry.name == "Counter" && entry.load_definition().is_ok())
-    );
+    assert!(ClassRegistry::scan(empty.path())
+        .entries()
+        .iter()
+        .any(|entry| entry.name == "Counter" && entry.load_definition().is_ok()));
 
     let project = tempfile::tempdir().unwrap();
     pulsar_game::class::export(project.path()).unwrap();

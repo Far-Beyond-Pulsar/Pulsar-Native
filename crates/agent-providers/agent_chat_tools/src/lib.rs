@@ -24,14 +24,14 @@ mod task_manifest;
 mod tool_context;
 mod workspace_paths;
 
+pub use chat_files::ChatFiles;
 pub use git_tools::commit_preview as git_commit_preview;
+pub use mcp_bridge::refresh_catalog_tools;
+pub use plugin_tools::*;
 pub use policy::{
     add_allow_rule, always_asks, decide_for, effective_tool, is_read_only, risk_for,
     PermissionRules, PolicyDecision, ToolRisk,
 };
-pub use chat_files::ChatFiles;
-pub use mcp_bridge::refresh_catalog_tools;
-pub use plugin_tools::*;
 pub use subagent_tools::*;
 pub use subagents::*;
 pub use task_manifest::*;

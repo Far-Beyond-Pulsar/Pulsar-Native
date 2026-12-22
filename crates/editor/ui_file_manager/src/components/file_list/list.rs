@@ -517,7 +517,9 @@ pub(super) fn render_list_item(
             if ghost {
                 crate::components::context_menus::deleted_item_context_menu(&irc)(m, w, cx)
             } else if let Some(mount) = read_only.clone() {
-                crate::components::context_menus::read_only_context_menu(mount)(m, w, cx)
+                crate::components::context_menus::read_only_context_menu(mount, ip.clone(), cls)(
+                    m, w, cx,
+                )
             } else {
                 crate::components::context_menus::item_context_menu(
                     ip.clone(),

@@ -25,8 +25,10 @@ root `[patch]` tables don't redirect to the in-tree copy.
   ```
   No manifest may name Pulsar-Native as a git source (`just check-pulsar-native-git-deps`).
 - `cargo tree -i <crate> -e normal` shows which package pulls in each copy.
-- For `pulsar_scenedb` ("expected `World`, found `World`"), every `rev =` must be the same sha in the
-  root `Cargo.toml` (workspace entries and `[patch]`) and `crates/renderer/helio/Cargo.toml`
+- For `pulsar_scenedb` ("expected `World`, found `World`"), the workspace uses the submodule
+  `crates/external/scenedb` by path. Check that the root `[patch]` for the SceneDB git source is in
+  place, and that the revs in `crates/renderer/helio/Cargo.toml` and
+  `crates/renderer/helio/crates/helio_dylib/Cargo.toml` equal the submodule's commit
   (`/bump-deps`, "Bumping SceneDB").
 
 ---

@@ -3,8 +3,9 @@
 //! Nothing here owns scene data. Identity lookup, hierarchy and selection are all
 //! derived from the components in [`crate::components`], so there is no second
 //! source of truth to keep in step with the world (and nothing to rebuild when a
-//! world is swapped, undone or reloaded). Id lookup goes through an index that
-//! follows the world's own change journal (`id_index`).
+//! world is swapped, undone or reloaded). Id and child lookups go through
+//! indexes that follow the world's own change journals (`id_index`,
+//! `child_index`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -135,7 +136,11 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
         }
         None => Ok(loop {
             let namespace = world.extension::<IdNamespace>();
-            let prefix = namespace.0.read().map(|ns| ns.1.clone()).unwrap_or_default();
+            let prefix = namespace
+                .0
+                .read()
+                .map(|ns| ns.1.clone())
+                .unwrap_or_default();
             let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;
@@ -154,6 +159,10 @@ pub trait SceneWorldExt {
     fn parent_of(&self, entity: Entity) -> Option<Entity>;
     /// Ordered children of `parent`, or the root objects for `None`.
     fn children_of(&self, parent: Option<Entity>) -> Vec<Entity>;
+    /// Every object beneath `root`, or every object for `None`, depth first:
+    /// a parent before its children, siblings in order. `root` itself is not
+    /// listed.
+    fn descendants_of(&self, root: Option<Entity>) -> Vec<Entity>;
     fn reparent(&mut self, entity: Entity, new_parent: Option<Entity>) -> Result<(), SceneError>;
     fn reorder_sibling(&mut self, entity: Entity, target: Entity) -> bool;
     fn move_sibling_up(&mut self, entity: Entity) -> bool;
@@ -201,20 +210,11 @@ impl SceneWorldExt for World {
     }
 
     fn children_of(&self, parent: Option<Entity>) -> Vec<Entity> {
-        let mut children: Vec<(SiblingIndex, Entity)> = self
-            .query::<&StableId>()
-            .map(|(entity, _)| entity)
-            .filter(|entity| self.parent_of(*entity) == parent)
-            .map(|entity| {
-                let order = self
-                    .get::<SiblingIndex>(entity)
-                    .copied()
-                    .unwrap_or_default();
-                (order, entity)
-            })
-            .collect();
-        children.sort_by_key(|(order, entity)| (*order, entity.bits()));
-        children.into_iter().map(|(_, entity)| entity).collect()
+        crate::child_index::children_of(self, parent)
+    }
+
+    fn descendants_of(&self, root: Option<Entity>) -> Vec<Entity> {
+        crate::child_index::descendants_of(self, root)
     }
 
     fn reparent(&mut self, entity: Entity, new_parent: Option<Entity>) -> Result<(), SceneError> {
@@ -321,11 +321,12 @@ impl SceneWorldExt for World {
     }
 
     fn despawn_tree(&mut self, entity: Entity) {
-        for child in self.children_of(Some(entity)) {
-            self.despawn_tree(child);
+        // The tree is read once, then taken apart from its leaves up.
+        let below = self.descendants_of(Some(entity));
+        for object in below.into_iter().rev().chain([entity]) {
+            crate::attachments::detach_all(self, object);
+            self.despawn(object);
         }
-        crate::attachments::detach_all(self, entity);
-        self.despawn(entity);
     }
 
     fn select(&mut self, entity: Option<Entity>) {

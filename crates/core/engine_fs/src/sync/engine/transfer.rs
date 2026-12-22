@@ -10,8 +10,8 @@ use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 
 use super::Replica;
-use crate::sync::chunk::{self, Chunk, MAX_CHUNK, MIN_CHUNK};
 use crate::providers::local::BlockFile;
+use crate::sync::chunk::{self, Chunk, MAX_CHUNK, MIN_CHUNK};
 use crate::sync::disk::ProjectDisk;
 use crate::sync::routing::PeerId;
 use crate::sync::state::hex;
@@ -78,7 +78,11 @@ impl Transfers {
     /// The version of `path` being brought into the project.
     pub fn record(&self, path: &str) -> Option<&Record> {
         let landed = || self.landed.iter().find(|(p, _)| p == path).map(|(_, f)| f);
-        self.fetches.get(path).or_else(landed).filter(|f| f.purpose != Purpose::Preview).map(|f| &f.record)
+        self.fetches
+            .get(path)
+            .or_else(landed)
+            .filter(|f| f.purpose != Purpose::Preview)
+            .map(|f| &f.record)
     }
 
     /// Where `path` waits: asked for first, then small files.
@@ -110,7 +114,12 @@ impl Transfers {
     }
 
     pub fn forget_peer(&mut self, peer: PeerId) {
-        let gone: Vec<String> = self.fetches.iter().filter(|(_, f)| f.peer == peer).map(|(p, _)| p.clone()).collect();
+        let gone: Vec<String> = self
+            .fetches
+            .iter()
+            .filter(|(_, f)| f.peer == peer)
+            .map(|(p, _)| p.clone())
+            .collect();
         for path in gone {
             self.take(&path);
         }
@@ -118,7 +127,11 @@ impl Transfers {
     }
 
     pub fn prioritize(&mut self, path: String) {
-        let waiting = self.fetches.get(&path).map(|f| f.record.size).filter(|_| !self.active.contains(&path));
+        let waiting = self
+            .fetches
+            .get(&path)
+            .map(|f| f.record.size)
+            .filter(|_| !self.active.contains(&path));
         if let Some(size) = waiting {
             self.queued.remove(&self.key(&path, size));
         }
@@ -127,7 +140,6 @@ impl Transfers {
             self.queued.insert(self.key(&path, size));
         }
     }
-
 }
 
 fn partial_path(disk: &ProjectDisk, path: &str, hash: &Hash) -> PathBuf {
@@ -136,12 +148,16 @@ fn partial_path(disk: &ProjectDisk, path: &str, hash: &Hash) -> PathBuf {
     key.update(hash);
     let name = hex(&key.finalize().into());
     // Spread over folders: renames out of one crowded folder wait on each other.
-    disk.data("cache/sync/partial").join(&name[..2]).join(format!("{name}.part"))
+    disk.data("cache/sync/partial")
+        .join(&name[..2])
+        .join(format!("{name}.part"))
 }
 
 /// Partial files nothing resumed for a week.
 pub(super) fn drop_stale_partials(disk: &ProjectDisk) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let mut folders = vec![disk.data("cache/sync/partial")];
     while let Some(folder) = folders.pop() {
         for (name, stat) in disk.fs.scan_dir(&folder).unwrap_or_default() {
@@ -168,14 +184,24 @@ fn file_hash(disk: &ProjectDisk, path: &std::path::Path) -> Option<Hash> {
 
 impl Replica {
     /// Get the content of `record` and then act on it.
-    pub(super) fn fetch(&mut self, peer: PeerId, path: String, record: Record, purpose: Purpose, inline: Option<Vec<u8>>) {
+    pub(super) fn fetch(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        purpose: Purpose,
+        inline: Option<Vec<u8>>,
+    ) {
         let Some(hash) = record.hash else {
             return self.fetched(peer, path, record, purpose, None);
         };
         let staged = partial_path(&self.disk, &path, &hash);
         // Content that is already here is written with the rest of its batch.
         let body = inline.or_else(|| (record.size == 0).then(Vec::new));
-        if body.as_ref().is_some_and(|b| b.is_empty() && super::sha256(b) != hash) {
+        if body
+            .as_ref()
+            .is_some_and(|b| b.is_empty() && super::sha256(b) != hash)
+        {
             return self.fail(&path, "the content does not match its hash");
         }
         let fetch = Fetch {
@@ -201,7 +227,14 @@ impl Replica {
         }
     }
 
-    fn fetched(&mut self, peer: PeerId, path: String, record: Record, purpose: Purpose, staged: Option<PathBuf>) {
+    fn fetched(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        purpose: Purpose,
+        staged: Option<PathBuf>,
+    ) {
         match purpose {
             Purpose::Live => self.arrived(peer, path, record, staged, false),
             Purpose::Take => self.arrived(peer, path, record, staged, true),
@@ -218,29 +251,55 @@ impl Replica {
     /// The chunk list is complete: take what is already here from the partial
     /// file and the old copy, and queue the rest.
     fn prepare(&mut self, path: &str) {
-        let Some(mut fetch) = self.transfer.fetches.remove(path) else { return };
+        let Some(mut fetch) = self.transfer.fetches.remove(path) else {
+            return;
+        };
         let mut have = vec![false; fetch.chunks.len()];
         // What an interrupted transfer left.
         if self.disk.fs.lstat(&fetch.staged).is_some() {
             for (at, c) in fetch.chunks.iter().enumerate() {
-                let bytes = self.disk.fs.read_at(&fetch.staged, c.offset, c.len as usize);
-                have[at] = bytes.is_ok_and(|b| b.len() == c.len as usize && super::sha256(&b) == c.hash);
+                let bytes = self
+                    .disk
+                    .fs
+                    .read_at(&fetch.staged, c.offset, c.len as usize);
+                have[at] =
+                    bytes.is_ok_and(|b| b.len() == c.len as usize && super::sha256(&b) == c.hash);
             }
         }
         // Unchanged chunks of the version here.
         if fetch.chunks.len() > 1 && self.disk.file_stat(path).is_some() {
-            let old = self.disk.fs_open(path).and_then(|mut f| chunk::chunks(&mut f));
-            let old: HashMap<Hash, Chunk> = old.unwrap_or_default().into_iter().map(|c| (c.hash, c)).collect();
+            let old = self
+                .disk
+                .fs_open(path)
+                .and_then(|mut f| chunk::chunks(&mut f));
+            let old: HashMap<Hash, Chunk> = old
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| (c.hash, c))
+                .collect();
             for (at, c) in fetch.chunks.iter().enumerate() {
-                let Some(source) = old.get(&c.hash).filter(|s| !have[at] && s.len == c.len) else { continue };
+                let Some(source) = old.get(&c.hash).filter(|s| !have[at] && s.len == c.len) else {
+                    continue;
+                };
                 if let Ok(bytes) = self.disk.read_at(path, source.offset, source.len as usize) {
-                    have[at] = super::sha256(&bytes) == c.hash && self.disk.fs.write_at(&fetch.staged, c.offset, &bytes).is_ok();
+                    have[at] = super::sha256(&bytes) == c.hash
+                        && self
+                            .disk
+                            .fs
+                            .write_at(&fetch.staged, c.offset, &bytes)
+                            .is_ok();
                 }
             }
         }
         fetch.missing = (0..have.len()).filter(|at| !have[*at]).collect();
         fetch.left = fetch.missing.len();
-        fetch.done = fetch.chunks.iter().zip(&have).filter(|(_, h)| **h).map(|(c, _)| u64::from(c.len)).sum();
+        fetch.done = fetch
+            .chunks
+            .iter()
+            .zip(&have)
+            .filter(|(_, h)| **h)
+            .map(|(c, _)| u64::from(c.len))
+            .sum();
         let left = fetch.left;
         self.transfer.fetches.insert(path.to_owned(), fetch);
         if left == 0 {
@@ -249,7 +308,9 @@ impl Replica {
     }
 
     fn complete(&mut self, path: &str) {
-        let Some(mut fetch) = self.transfer.take(path) else { return };
+        let Some(mut fetch) = self.transfer.take(path) else {
+            return;
+        };
         fetch.out = None;
         self.transfer.first.remove(path);
         self.transfer.landed.push((path.to_owned(), fetch));
@@ -268,7 +329,11 @@ impl Replica {
         let written: Vec<bool> = landed
             .par_iter()
             // Replaced whole, so a longer leftover cannot survive.
-            .map(|(_, f)| f.body.as_ref().is_none_or(|body| disk.fs.write_new(&f.staged, body).is_ok()))
+            .map(|(_, f)| {
+                f.body
+                    .as_ref()
+                    .is_none_or(|body| disk.fs.write_new(&f.staged, body).is_ok())
+            })
             .collect();
         let verified: Vec<bool> = landed
             .par_iter()
@@ -288,10 +353,19 @@ impl Replica {
         let mut joined = Vec::new();
         let mut live = Vec::new();
         for ((path, fetch), verified) in landed.into_iter().zip(verified) {
-            let Fetch { peer, record, purpose, staged, .. } = fetch;
+            let Fetch {
+                peer,
+                record,
+                purpose,
+                staged,
+                ..
+            } = fetch;
             if !verified {
                 let _ = self.disk.fs.remove_quietly(&staged);
-                self.fail(&path, "could not be written or does not match its hash; asking again");
+                self.fail(
+                    &path,
+                    "could not be written or does not match its hash; asking again",
+                );
                 self.fetch(peer, path, record, purpose, None);
             } else if purpose == Purpose::Join {
                 joined.push((path, record, staged));
@@ -315,20 +389,34 @@ impl Replica {
 
         let now = self.now_ms;
         let retry = self.options.retry_ms;
-        let late = |at: u64, attempts: u32| now >= at + (retry << attempts.saturating_sub(1).min(4));
+        let late =
+            |at: u64, attempts: u32| now >= at + (retry << attempts.saturating_sub(1).min(4));
         let active = &self.transfer.active;
-        let mut order: Vec<(bool, u64, String)> =
-            active.iter().filter_map(|p| Some(self.transfer.key(p, self.transfer.fetches.get(p)?.record.size))).collect();
+        let mut order: Vec<(bool, u64, String)> = active
+            .iter()
+            .filter_map(|p| {
+                Some(
+                    self.transfer
+                        .key(p, self.transfer.fetches.get(p)?.record.size),
+                )
+            })
+            .collect();
         order.sort();
         let large = order.iter().filter(|(_, size, _)| !is_small(*size));
-        let mut in_flight: usize =
-            large.filter_map(|(_, _, p)| self.transfer.fetches.get(p)).map(|f| f.asked.len()).sum();
+        let mut in_flight: usize = large
+            .filter_map(|(_, _, p)| self.transfer.fetches.get(p))
+            .map(|f| f.asked.len())
+            .sum();
         let mut messages = Vec::new();
         // Small files to ask for, gathered per peer.
         let mut batches: HashMap<PeerId, (Vec<(String, Hash)>, usize)> = HashMap::new();
         for (_, size, path) in order {
-            let Some(fetch) = self.transfer.fetches.get_mut(&path) else { continue };
-            let Some(hash) = fetch.record.hash else { continue };
+            let Some(fetch) = self.transfer.fetches.get_mut(&path) else {
+                continue;
+            };
+            let Some(hash) = fetch.record.hash else {
+                continue;
+            };
             if is_small(size) {
                 let ask = match fetch.asked.get(&0) {
                     Some(&(at, attempts)) => late(at, attempts).then_some(attempts + 1),
@@ -342,7 +430,12 @@ impl Replica {
                 batch.push((path, hash));
                 if batch.len() == MAX_BATCH || *bytes >= BATCH_FILL {
                     *bytes = 0;
-                    messages.push((fetch.peer, Message::GetFiles { files: std::mem::take(batch) }));
+                    messages.push((
+                        fetch.peer,
+                        Message::GetFiles {
+                            files: std::mem::take(batch),
+                        },
+                    ));
                 }
                 continue;
             }
@@ -351,11 +444,23 @@ impl Replica {
                     let attempts = fetch.list_asked.map_or(1, |(_, n)| n + 1);
                     fetch.list_asked = Some((now, attempts));
                     let first = fetch.chunks.len() as u32;
-                    messages.push((fetch.peer, Message::ListRequest { path: path.clone(), hash, first }));
+                    messages.push((
+                        fetch.peer,
+                        Message::ListRequest {
+                            path: path.clone(),
+                            hash,
+                            first,
+                        },
+                    ));
                 }
                 continue;
             }
-            let get = |c: &Chunk| Message::Get { path: path.clone(), hash, offset: c.offset, len: c.len };
+            let get = |c: &Chunk| Message::Get {
+                path: path.clone(),
+                hash,
+                offset: c.offset,
+                len: c.len,
+            };
             for (at, asked) in fetch.asked.iter_mut() {
                 if late(asked.0, asked.1) {
                     *asked = (now, asked.1 + 1);
@@ -363,7 +468,9 @@ impl Replica {
                 }
             }
             while in_flight < self.options.window {
-                let Some(at) = fetch.missing.pop_front() else { break };
+                let Some(at) = fetch.missing.pop_front() else {
+                    break;
+                };
                 fetch.asked.insert(at, (now, 1));
                 in_flight += 1;
                 messages.push((fetch.peer, get(&fetch.chunks[at])));
@@ -384,7 +491,12 @@ impl Replica {
     /// are bounded by their number and size, which also bounds the memory.
     fn start_transfers(&mut self) {
         let (mut files, mut bytes, mut large) = (0usize, 0u64, 0usize);
-        for f in self.transfer.active.iter().filter_map(|p| self.transfer.fetches.get(p)) {
+        for f in self
+            .transfer
+            .active
+            .iter()
+            .filter_map(|p| self.transfer.fetches.get(p))
+        {
             if is_small(f.record.size) {
                 (files, bytes) = (files + 1, bytes + f.record.size);
             } else {
@@ -404,11 +516,17 @@ impl Replica {
             let path = path.clone();
             self.transfer.queued.pop_first();
             self.transfer.active.insert(path.clone());
-            let Some(fetch) = self.transfer.fetches.get_mut(&path) else { continue };
+            let Some(fetch) = self.transfer.fetches.get_mut(&path) else {
+                continue;
+            };
             if is_small(size) {
                 (files, bytes) = (files + 1, bytes + size);
                 let hash = fetch.record.hash.unwrap_or_default();
-                fetch.chunks = vec![Chunk { offset: 0, len: size as u32, hash }];
+                fetch.chunks = vec![Chunk {
+                    offset: 0,
+                    len: size as u32,
+                    hash,
+                }];
                 (fetch.total, fetch.left) = (1, 1);
                 fetch.missing = VecDeque::from([0]);
             } else {
@@ -417,17 +535,36 @@ impl Replica {
         }
     }
 
-    pub(super) fn chunk_list(&mut self, peer: PeerId, path: &str, hash: Hash, first: u32, total: u32, chunks: Vec<(u32, Hash)>) {
-        let Some(fetch) = self.transfer.fetches.get_mut(path) else { return };
-        if fetch.peer != peer || fetch.record.hash != Some(hash) || first as usize != fetch.chunks.len() {
+    pub(super) fn chunk_list(
+        &mut self,
+        peer: PeerId,
+        path: &str,
+        hash: Hash,
+        first: u32,
+        total: u32,
+        chunks: Vec<(u32, Hash)>,
+    ) {
+        let Some(fetch) = self.transfer.fetches.get_mut(path) else {
+            return;
+        };
+        if fetch.peer != peer
+            || fetch.record.hash != Some(hash)
+            || first as usize != fetch.chunks.len()
+        {
             return;
         }
         let size = fetch.record.size;
         // Every chunk but the last is at least the smallest one.
-        if chunks.is_empty() || u64::from(total) > size / MIN_CHUNK as u64 + 1 || (total != 0 && fetch.total > total as usize) {
+        if chunks.is_empty()
+            || u64::from(total) > size / MIN_CHUNK as u64 + 1
+            || (total != 0 && fetch.total > total as usize)
+        {
             return;
         }
-        let mut offset = fetch.chunks.last().map_or(0, |c| c.offset + u64::from(c.len));
+        let mut offset = fetch
+            .chunks
+            .last()
+            .map_or(0, |c| c.offset + u64::from(c.len));
         for (len, hash) in chunks {
             if len == 0 || len as usize > MAX_CHUNK || offset + u64::from(len) > size {
                 fetch.chunks.clear();
@@ -448,12 +585,23 @@ impl Replica {
         }
     }
 
-    pub(super) fn block(&mut self, peer: PeerId, path: &str, hash: Hash, offset: u64, bytes: Vec<u8>) {
-        let Some(fetch) = self.transfer.fetches.get_mut(path) else { return };
+    pub(super) fn block(
+        &mut self,
+        peer: PeerId,
+        path: &str,
+        hash: Hash,
+        offset: u64,
+        bytes: Vec<u8>,
+    ) {
+        let Some(fetch) = self.transfer.fetches.get_mut(path) else {
+            return;
+        };
         if fetch.peer != peer || fetch.record.hash != Some(hash) {
             return;
         }
-        let Ok(at) = fetch.chunks.binary_search_by_key(&offset, |c| c.offset) else { return };
+        let Ok(at) = fetch.chunks.binary_search_by_key(&offset, |c| c.offset) else {
+            return;
+        };
         if !fetch.asked.contains_key(&at) {
             return;
         }
@@ -476,9 +624,14 @@ impl Replica {
         fetch.asked.remove(&at);
         fetch.left -= 1;
         fetch.done += u64::from(c.len);
-        let (done, total, left, purpose) = (fetch.done, fetch.record.size, fetch.left, fetch.purpose);
+        let (done, total, left, purpose) =
+            (fetch.done, fetch.record.size, fetch.left, fetch.purpose);
         if left > 0 && !matches!(purpose, Purpose::Merge | Purpose::Preview) {
-            let status = FileState::Syncing { direction: Direction::Download, done, total };
+            let status = FileState::Syncing {
+                direction: Direction::Download,
+                done,
+                total,
+            };
             self.set_status(path, status);
         }
         if purpose == Purpose::Join {
@@ -491,7 +644,11 @@ impl Replica {
 
     pub(super) fn gone(&mut self, path: &str, hash: Hash) {
         // A newer version is announced by whoever no longer has this one.
-        if self.transfer.record(path).is_some_and(|r| r.hash == Some(hash)) {
+        if self
+            .transfer
+            .record(path)
+            .is_some_and(|r| r.hash == Some(hash))
+        {
             self.transfer.cancel(path);
         }
     }
@@ -500,22 +657,48 @@ impl Replica {
     /// holds. A peer asking is also proof it has the announcement.
     fn serving(&mut self, peer: PeerId, path: &str, hash: Hash) -> bool {
         if !self.rules.allows(path) {
-            self.send(peer, Message::Gone { path: path.to_owned(), hash });
+            self.send(
+                peer,
+                Message::Gone {
+                    path: path.to_owned(),
+                    hash,
+                },
+            );
             return false;
         }
-        if let Some(sent) = self.links.get_mut(&peer).and_then(|l| l.outbox.get_mut(path)) {
+        if let Some(sent) = self
+            .links
+            .get_mut(&peer)
+            .and_then(|l| l.outbox.get_mut(path))
+        {
             sent.at = Some(self.now_ms);
         }
-        if self.cache.current(&self.disk, path).is_some_and(|f| f.hash == hash) {
+        if self
+            .cache
+            .current(&self.disk, path)
+            .is_some_and(|f| f.hash == hash)
+        {
             return true;
         }
-        self.send(peer, Message::Gone { path: path.to_owned(), hash });
+        self.send(
+            peer,
+            Message::Gone {
+                path: path.to_owned(),
+                hash,
+            },
+        );
         if self.editing() {
             self.refresh(path);
         }
         if self.current(path).is_some() {
             if let Some(link) = self.links.get_mut(&peer) {
-                link.outbox.insert(path.to_owned(), super::Sent { at: None, attempts: 0 });
+                link.outbox.insert(
+                    path.to_owned(),
+                    super::Sent {
+                        at: None,
+                        attempts: 0,
+                    },
+                );
             }
         }
         false
@@ -528,7 +711,13 @@ impl Replica {
         let list = match self.transfer.lists.iter().find(|(h, _)| *h == hash) {
             Some((_, list)) => list.clone(),
             None => {
-                let Ok(list) = self.disk.fs_open(&path).and_then(|mut f| chunk::chunks(&mut f)) else { return };
+                let Ok(list) = self
+                    .disk
+                    .fs_open(&path)
+                    .and_then(|mut f| chunk::chunks(&mut f))
+                else {
+                    return;
+                };
                 let list = Arc::new(list);
                 if self.transfer.lists.len() == CACHED_LISTS {
                     self.transfer.lists.pop_front();
@@ -537,8 +726,22 @@ impl Replica {
                 list
             }
         };
-        let chunks = list.iter().skip(first as usize).take(MAX_CHUNKS_PER_MESSAGE).map(|c| (c.len, c.hash)).collect();
-        self.send(peer, Message::ChunkList { path, hash, first, total: list.len() as u32, chunks });
+        let chunks = list
+            .iter()
+            .skip(first as usize)
+            .take(MAX_CHUNKS_PER_MESSAGE)
+            .map(|c| (c.len, c.hash))
+            .collect();
+        self.send(
+            peer,
+            Message::ChunkList {
+                path,
+                hash,
+                first,
+                total: list.len() as u32,
+                chunks,
+            },
+        );
     }
 
     /// Send many small files, read at once, in as few messages as they fit.
@@ -548,7 +751,10 @@ impl Replica {
         let read: Vec<Option<Vec<u8>>> = files
             .par_iter()
             .map(|(path, hash)| {
-                let bytes = rules.allows(path).then(|| disk.read_at(path, 0, MAX_BLOCK + 1).ok()).flatten()?;
+                let bytes = rules
+                    .allows(path)
+                    .then(|| disk.read_at(path, 0, MAX_BLOCK + 1).ok())
+                    .flatten()?;
                 (super::sha256(&bytes) == *hash).then_some(bytes)
             })
             .collect();
@@ -560,14 +766,23 @@ impl Replica {
                 continue;
             };
             // A peer asking is proof it has the announcement.
-            if let Some(sent) = self.links.get_mut(&peer).and_then(|l| l.outbox.get_mut(&path)) {
+            if let Some(sent) = self
+                .links
+                .get_mut(&peer)
+                .and_then(|l| l.outbox.get_mut(&path))
+            {
                 sent.at = Some(self.now_ms);
             }
             size += path.len() + bytes.len() + 40;
             batch.push((path, hash, bytes));
             if size >= BATCH_FILL {
                 size = 0;
-                self.send(peer, Message::Files { files: std::mem::take(&mut batch) });
+                self.send(
+                    peer,
+                    Message::Files {
+                        files: std::mem::take(&mut batch),
+                    },
+                );
             }
         }
         if !batch.is_empty() {
@@ -575,11 +790,28 @@ impl Replica {
         }
     }
 
-    pub(super) fn serve_block(&mut self, peer: PeerId, path: String, hash: Hash, offset: u64, len: u32) {
+    pub(super) fn serve_block(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        hash: Hash,
+        offset: u64,
+        len: u32,
+    ) {
         if len as usize > MAX_BLOCK || !self.serving(peer, &path, hash) {
             return;
         }
-        let Ok(bytes) = self.disk.read_at(&path, offset, len as usize) else { return };
-        self.send(peer, Message::Data { path, hash, offset, bytes });
+        let Ok(bytes) = self.disk.read_at(&path, offset, len as usize) else {
+            return;
+        };
+        self.send(
+            peer,
+            Message::Data {
+                path,
+                hash,
+                offset,
+                bytes,
+            },
+        );
     }
 }

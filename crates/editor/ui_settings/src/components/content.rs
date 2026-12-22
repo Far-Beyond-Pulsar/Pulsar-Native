@@ -70,6 +70,7 @@ impl SettingsScreen {
             ContentRow::Setting(section, setting) => {
                 self.render_setting(section, setting, window, cx)
             }
+            ContentRow::ShowAdvanced(settings) => self.render_show_advanced(settings, cx),
         };
         // Center the column, capped at MAX_WIDTH.
         h_flex()
@@ -80,13 +81,17 @@ impl SettingsScreen {
     }
 
     fn render_page_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let ai_page = self.current_page().is_some_and(|(_, page)| page.id == "editor:ai");
+        let ai_page = self
+            .current_page()
+            .is_some_and(|(_, page)| page.id == "editor:ai");
         if ai_page && self.ai_connections.is_none() {
             if let Some(factory) = cx.try_global::<crate::AiConnectionsFactory>().copied() {
                 self.ai_connections = Some((factory.0)(window, cx));
             }
         }
-        let temp_files = self.current_page().is_some_and(|(_, page)| page.id == "project:temp-files");
+        let temp_files = self
+            .current_page()
+            .is_some_and(|(_, page)| page.id == "project:temp-files");
         let temp_files = temp_files.then(|| self.render_temp_files(cx));
         let theme = cx.theme();
         let Some((_, page)) = self.current_page() else {
@@ -136,6 +141,32 @@ impl SettingsScreen {
             .into_any_element()
     }
 
+    /// What stands for the page's advanced sections until they are opened.
+    fn render_show_advanced(&self, settings: usize, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .pt_6()
+            .pb_6()
+            .gap_3()
+            .items_center()
+            .child(
+                Button::new("show-advanced")
+                    .label("Show Advanced Settings")
+                    .outline()
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        crate::handlers::open_advanced(this);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{settings} settings most projects never need")),
+            )
+            .into_any_element()
+    }
+
     fn render_setting(
         &mut self,
         section: usize,
@@ -160,6 +191,8 @@ impl SettingsScreen {
             .unwrap_or_else(|| info.key.clone())
             .into();
         let changed = crate::handlers::is_changed(self, &id);
+        let given = crate::utils::store::given_by(&id);
+        let unit = pulsar_settings::project::unit_of(&info.tags).map(|unit| format!("In {unit}."));
         let prompt_editor = id.namespace == pulsar_settings::editor::NS
             && id.owner == pulsar_settings::editor::ai::OWNER
             && id.key == pulsar_settings::editor::ai::SYSTEM_PROMPT;
@@ -196,6 +229,15 @@ impl SettingsScreen {
                                 .child(info.description.clone()),
                         )
                     })
+                    .children([
+                        unit,
+                        given.map(|(choice, option)| {
+                            format!("Set by {choice}: {option}. Changing it here turns {choice} to Custom.")
+                        }),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .map(|note| div().text_xs().text_color(theme.muted_foreground).child(note)))
                     .when(restart, |this| {
                         this.child(
                             div()

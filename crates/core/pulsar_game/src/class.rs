@@ -36,7 +36,7 @@ use pulsar_component_lifecycle::ActorCx;
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
-pub use pulsar_class::code::{CodeClass, classes, export};
+pub use pulsar_class::code::{classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 

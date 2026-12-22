@@ -243,7 +243,11 @@ impl PacingPolicy {
         };
         let defaults = Self::default();
         let reduce_unfocused = config
-            .get(engine_state::settings::NS_EDITOR, "viewport", "reduce_unfocused")
+            .get(
+                engine_state::settings::NS_EDITOR,
+                "viewport",
+                "reduce_unfocused",
+            )
             .ok()
             .and_then(|value| value.as_bool().ok())
             .unwrap_or(defaults.reduce_unfocused);

@@ -170,8 +170,8 @@ mod tests {
     use engine_backend::scene::{Transform, TransformValue};
     use pulsar_core::TickMode;
     use pulsar_scenedb::World;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
 
     /// Counts ticks in a shared cell so tests can observe which behavior
     /// drives after the swap.

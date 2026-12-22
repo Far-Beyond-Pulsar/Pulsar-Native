@@ -102,7 +102,8 @@ impl DocumentationWindow {
             this.sync_session(window, cx)
         })
         .detach();
-        cx.on_release(|this, cx| this.manual_docs.unshare(cx)).detach();
+        cx.on_release(|this, cx| this.manual_docs.unshare(cx))
+            .detach();
         let mut events = engine_fs::subscribe();
         let disk_events = cx.spawn_in(window, async move |this, cx| {
             loop {

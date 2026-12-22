@@ -57,6 +57,17 @@ pub struct DuplicateItem {
     pub item_path: String,
 }
 
+/// Copy a read-only class folder — a plugin's `<Name>.class`, served from its
+/// mount — into the project's classes directory as a new, editable class. The
+/// copy gets a fresh class id; the plugin's original is untouched. Empty
+/// `item_path`: the selection.
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct CopyClassToProject {
+    #[serde(default)]
+    pub item_path: String,
+}
+
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager, no_json)]
 pub struct CommitRename;

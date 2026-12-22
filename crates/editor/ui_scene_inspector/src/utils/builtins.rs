@@ -71,8 +71,18 @@ pub fn decode(value: &dyn Any) -> Option<(FieldSet, Vec<Region>)> {
                 field("scale", "[f32; 3]", json!(transform.scale)),
             ]),
             vec![
-                region("position", "[f64; 3]", offset_of!(TransformValue, position), 24),
-                region("rotation", "[f32; 3]", offset_of!(TransformValue, rotation), 12),
+                region(
+                    "position",
+                    "[f64; 3]",
+                    offset_of!(TransformValue, position),
+                    24,
+                ),
+                region(
+                    "rotation",
+                    "[f32; 3]",
+                    offset_of!(TransformValue, rotation),
+                    12,
+                ),
                 region("scale", "[f32; 3]", offset_of!(TransformValue, scale), 12),
                 // The cell's write sequence, after the value.
                 region("sequence", "u64", size_of::<TransformValue>(), 8),

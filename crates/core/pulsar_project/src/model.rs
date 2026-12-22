@@ -11,6 +11,7 @@ use std::path::Path;
 
 use engine_fs::virtual_fs;
 use pulsar_language::{Language, LanguageRegistry, NativeLanguage, NativeSources};
+use pulsar_plugins::{ContractKind, PluginDescriptor};
 
 use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
@@ -105,7 +106,7 @@ impl ProjectModel {
             .map(str::to_owned)
             .collect();
         plugin_roots.sort();
-        let component_crates = component_crates(index, &plugin_roots);
+        let component_crates = component_crates(index, &installed, &plugin_roots);
 
         let scripts = scripts_crates(project_root, index, &mut problems)?;
 
@@ -248,14 +249,28 @@ fn is_absolute_anywhere(path: &str) -> bool {
         || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
-/// The component crate of each plugin that has one: the package in its root
-/// crate's `component/` folder, if the engine's workspace provides it.
-fn component_crates(index: &SdkIndex, plugin_roots: &[String]) -> Vec<String> {
+/// The crate with each plugin's components, if the engine's workspace
+/// provides it: the package in its root crate's `component/` folder, or the
+/// root itself when it has no such folder and provides classes (physics,
+/// input).
+fn component_crates(
+    index: &SdkIndex,
+    installed: &[PluginDescriptor],
+    plugin_roots: &[String],
+) -> Vec<String> {
+    let has_classes = |root: &str| {
+        installed.iter().any(|plugin| {
+            let mut provided = plugin.provides.iter();
+            plugin.root == root && provided.any(|it| it.kind == ContractKind::Class)
+        })
+    };
     plugin_roots
         .iter()
         .filter_map(|root| {
-            let dir = format!("{}/component", index.package_by_name(root)?.dir);
-            index.packages.iter().find(|package| package.dir == dir)
+            let package = index.package_by_name(root)?;
+            let dir = format!("{}/component", package.dir);
+            let own = index.packages.iter().find(|package| package.dir == dir);
+            own.or_else(|| has_classes(root).then_some(package))
         })
         .map(|package| package.name.clone())
         .filter(|name| index.workspace.dependencies.contains_key(name))

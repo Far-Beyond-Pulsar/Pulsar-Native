@@ -1,5 +1,5 @@
-use super::*;
 use super::super::secure::tests_support::keys_pair;
+use super::*;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -44,7 +44,17 @@ pub(crate) struct Shim {
 pub(crate) fn shim_pair(drop: u64, dup: u64, swap: u64) -> (Shim, Shim, Arc<Mutex<bool>>) {
     let (q1, q2): (Q, Q) = (Default::default(), Default::default());
     let cut = Arc::new(Mutex::new(false));
-    let mk = |out: Q, inq: Q, from: &str, seed| Shim { out, inq, from: addr(from), rng: Rng(seed), drop, dup, swap, cut: cut.clone(), held: None };
+    let mk = |out: Q, inq: Q, from: &str, seed| Shim {
+        out,
+        inq,
+        from: addr(from),
+        rng: Rng(seed),
+        drop,
+        dup,
+        swap,
+        cut: cut.clone(),
+        held: None,
+    };
     (mk(q1.clone(), q2.clone(), A, 11), mk(q2, q1, B, 29), cut)
 }
 
@@ -76,7 +86,14 @@ impl Datagrams for Shim {
                 let n = d.len().min(buf.len());
                 buf[..n].copy_from_slice(&d[..n]);
                 // The peer's address, as the receiver sees it.
-                Ok((n, if self.from == addr(A) { addr(B) } else { addr(A) }))
+                Ok((
+                    n,
+                    if self.from == addr(A) {
+                        addr(B)
+                    } else {
+                        addr(A)
+                    },
+                ))
             }
             None => Err(io::ErrorKind::WouldBlock.into()),
         }
@@ -105,12 +122,26 @@ impl HostEnd {
     }
 }
 
-fn setup(drop: u64, dup: u64, swap: u64, probe: Duration) -> (ClientUdp, HostEnd, Arc<Mutex<bool>>, Instant) {
+fn setup(
+    drop: u64,
+    dup: u64,
+    swap: u64,
+    probe: Duration,
+) -> (ClientUdp, HostEnd, Arc<Mutex<bool>>, Instant) {
     let (ck, sk) = keys_pair();
     let (c, s, cut) = shim_pair(drop, dup, swap);
     let now = Instant::now();
     // The client's destination is the host's address (B); the host sees the client as A.
-    (ClientUdp::new(Box::new(c), addr(B), &ck, now, probe), HostEnd { io: s, lane: UdpLane::new(&sk), got: Vec::new() }, cut, now)
+    (
+        ClientUdp::new(Box::new(c), addr(B), &ck, now, probe),
+        HostEnd {
+            io: s,
+            lane: UdpLane::new(&sk),
+            got: Vec::new(),
+        },
+        cut,
+        now,
+    )
 }
 
 #[test]
@@ -121,7 +152,10 @@ fn probe_is_answered_and_data_flows_both_ways() {
     h.poll(t0);
     assert!(!c.is_up(t0));
     c.poll(t0 + Duration::from_millis(5), &mut inbox);
-    assert!(c.is_up(t0 + Duration::from_millis(5)), "the ack brings the lane up");
+    assert!(
+        c.is_up(t0 + Duration::from_millis(5)),
+        "the ack brings the lane up"
+    );
     assert!(c.send(b"pose-1", t0 + Duration::from_millis(6)));
     h.poll(t0 + Duration::from_millis(7));
     assert_eq!(h.got, vec![b"pose-1".to_vec()]);
@@ -140,7 +174,10 @@ fn datagrams_are_mtu_safe_and_oversize_falls_back() {
     h.poll(t0);
     c.poll(t0, &mut inbox);
     assert!(c.send(&vec![7u8; MAX_PAYLOAD], t0));
-    assert!(!c.send(&vec![7u8; MAX_PAYLOAD + 1], t0), "one byte over: TCP lane");
+    assert!(
+        !c.send(&vec![7u8; MAX_PAYLOAD + 1], t0),
+        "one byte over: TCP lane"
+    );
     assert_eq!(c.lane.stats.fell_back, 1);
     let dg = h.io.inq.lock().back().cloned().unwrap();
     assert!(dg.len() <= MAX_DATAGRAM);
@@ -169,10 +206,24 @@ fn loss_reorder_and_duplicates_deliver_each_frame_at_most_once_and_in_order() {
         }
     }
     h.poll(t);
-    let seen: Vec<u32> = h.got.iter().map(|d| u32::from_be_bytes(d[..4].try_into().unwrap())).collect();
-    assert!(!seen.is_empty() && seen.len() < sent as usize, "some were lost: {}", seen.len());
-    assert!(seen.windows(2).all(|w| w[0] < w[1]), "strictly increasing: nothing late, nothing twice");
-    assert!(h.lane.stats.late > 0, "reordered and duplicated datagrams were dropped as late");
+    let seen: Vec<u32> = h
+        .got
+        .iter()
+        .map(|d| u32::from_be_bytes(d[..4].try_into().unwrap()))
+        .collect();
+    assert!(
+        !seen.is_empty() && seen.len() < sent as usize,
+        "some were lost: {}",
+        seen.len()
+    );
+    assert!(
+        seen.windows(2).all(|w| w[0] < w[1]),
+        "strictly increasing: nothing late, nothing twice"
+    );
+    assert!(
+        h.lane.stats.late > 0,
+        "reordered and duplicated datagrams were dropped as late"
+    );
 }
 
 #[test]
@@ -233,20 +284,33 @@ fn tamper_replay_late_wrong_key_and_foreign_session_are_refused() {
         d[i] ^= 0x40;
         assert!(e.open(&d, addr(A), now).is_err(), "edit at {i} accepted");
     }
-    assert_eq!(s.open(&dg, addr(A), now), Ok(Opened::Data(b"hello".to_vec())));
+    assert_eq!(
+        s.open(&dg, addr(A), now),
+        Ok(Opened::Data(b"hello".to_vec()))
+    );
     assert_eq!(s.open(&dg, addr(A), now), Err(Refused::Late), "replay");
     let d2 = c.seal_data(b"two").unwrap();
     let d3 = c.seal_data(b"three").unwrap();
     assert!(s.open(&d3, addr(A), now).is_ok());
-    assert_eq!(s.open(&d2, addr(A), now), Err(Refused::Late), "older than one accepted");
+    assert_eq!(
+        s.open(&d2, addr(A), now),
+        Err(Refused::Late),
+        "older than one accepted"
+    );
     // Sealed under the receiver's own send key is not accepted (direction separation).
     let mut s2 = UdpLane::new(&sk);
     let mine = s2.seal_data(b"reflect").unwrap();
-    assert!(UdpLane::new(&sk).open(&mine, addr(A), now).is_err(), "a reflected datagram");
+    assert!(
+        UdpLane::new(&sk).open(&mine, addr(A), now).is_err(),
+        "a reflected datagram"
+    );
     // Another session's.
     let (ck2, _) = keys_pair();
     let other = UdpLane::new(&ck2).seal_data(b"x").unwrap();
-    assert_eq!(UdpLane::new(&sk).open(&other, addr(A), now), Err(Refused::Shape));
+    assert_eq!(
+        UdpLane::new(&sk).open(&other, addr(A), now),
+        Err(Refused::Shape)
+    );
     // A refused datagram does not move the peer address or the clock.
     let mut fresh = UdpLane::new(&sk);
     let mut bad = c.seal_data(b"z").unwrap();
@@ -262,9 +326,11 @@ fn a_nat_rebinding_is_followed_by_the_host() {
     let mut c = UdpLane::new(&ck);
     let mut s = UdpLane::new(&sk);
     let now = Instant::now();
-    s.open(&c.seal_probe().unwrap(), addr("1.1.1.1:1"), now).unwrap();
+    s.open(&c.seal_probe().unwrap(), addr("1.1.1.1:1"), now)
+        .unwrap();
     assert_eq!(s.peer, Some(addr("1.1.1.1:1")));
-    s.open(&c.seal_probe().unwrap(), addr("2.2.2.2:2"), now).unwrap();
+    s.open(&c.seal_probe().unwrap(), addr("2.2.2.2:2"), now)
+        .unwrap();
     assert_eq!(s.peer, Some(addr("2.2.2.2:2")));
 }
 

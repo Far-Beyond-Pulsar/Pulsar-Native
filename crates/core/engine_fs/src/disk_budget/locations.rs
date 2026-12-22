@@ -70,8 +70,8 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         Policy::LimitedByOwner(
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
              streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
-             impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: the Clade editor's \
-             preview, three files rewritten in place; sync/: the sync hash cache (rewritten in place) and partial \
+             impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: trimmed by the \
+             Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
              transfers (removed when unused for a week); stale *.tmp files: the sweep",
         ),
     ),

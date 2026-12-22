@@ -7,7 +7,10 @@
 //! ([`build_live_state_message`], [`insert_compaction_summary`],
 //! [`insert_system_message`]) are unit tested without any UI.
 
-use super::{afk::{self, ChatMode}, *};
+use super::{
+    afk::{self, ChatMode},
+    *,
+};
 use agent_chat_core::{ChatRequest, ToolDefinition};
 use serde_json::Value;
 
@@ -310,7 +313,6 @@ mod tests {
     fn live_state_is_none_when_nothing_is_active() {
         assert_eq!(build_live_state_message(&[], &[]), None);
     }
-
 
     #[test]
     fn live_state_lists_tasks_and_subagents() {

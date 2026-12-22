@@ -1,8 +1,8 @@
 //! The core against a simulated network: a deterministic clock and a link
 //! that loses, duplicates, delays and reorders. No threads, no sockets.
 
-use std::collections::{BTreeMap, BinaryHeap};
 use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use pulsar_state_sync::{Endpoint, Interp, InterpConfig, Schema, StateKey, StateReceiver};
 
@@ -33,7 +33,16 @@ struct Link {
 
 impl Link {
     fn new(seed: u64, loss: f64, dup: f64, latency: u64, jitter: u64) -> Self {
-        Link { q: BinaryHeap::new(), rng: Rng(seed | 1), loss, dup, latency, jitter, n: 0, sent_bytes: 0 }
+        Link {
+            q: BinaryHeap::new(),
+            rng: Rng(seed | 1),
+            loss,
+            dup,
+            latency,
+            jitter,
+            n: 0,
+            sent_bytes: 0,
+        }
     }
     fn send(&mut self, now: u64, bytes: &[u8]) {
         self.sent_bytes += bytes.len() as u64;
@@ -76,7 +85,14 @@ struct World {
 impl World {
     fn new(seed: u64, loss: f64, dup: f64, latency: u64, jitter: u64) -> Self {
         let s = Schema::transform();
-        World { a: Endpoint::new(s.clone()), b: Endpoint::new(s), ab: Link::new(seed, loss, dup, latency, jitter), ba: Link::new(seed ^ 0x9e37, loss, dup, latency, jitter), now: 0, got: BTreeMap::new() }
+        World {
+            a: Endpoint::new(s.clone()),
+            b: Endpoint::new(s),
+            ab: Link::new(seed, loss, dup, latency, jitter),
+            ba: Link::new(seed ^ 0x9e37, loss, dup, latency, jitter),
+            now: 0,
+            got: BTreeMap::new(),
+        }
     }
 
     /// Advance one `dt` microseconds: deliver, then both sides build.
@@ -105,7 +121,10 @@ impl World {
 }
 
 fn quantised(s: &Schema, v: &[f64]) -> Vec<f64> {
-    v.iter().enumerate().map(|(i, x)| s.dequantise(i, s.quantise(i, *x))).collect()
+    v.iter()
+        .enumerate()
+        .map(|(i, x)| s.dequantise(i, s.quantise(i, *x)))
+        .collect()
 }
 
 #[test]
@@ -116,7 +135,9 @@ fn converges_under_loss_duplication_and_reordering() {
         let schema = Schema::transform();
         let mut rng = Rng(seed * 7919 + 1);
         let n = 300u64;
-        let mut truth: Vec<Vec<f64>> = (0..n).map(|i| vec![i as f64, 0.0, 0.0, 10.0, 20.0, 30.0, 1.0, 1.0, 1.0]).collect();
+        let mut truth: Vec<Vec<f64>> = (0..n)
+            .map(|i| vec![i as f64, 0.0, 0.0, 10.0, 20.0, 30.0, 1.0, 1.0, 1.0])
+            .collect();
         // Five seconds of motion at 60 Hz, then two seconds of quiet.
         for frame in 0..(7 * 60) {
             if frame < 5 * 60 {
@@ -137,7 +158,10 @@ fn converges_under_loss_duplication_and_reordering() {
         assert_eq!(w.a.tx.pending(), 0, "seed {seed}: everything acknowledged");
         for (i, v) in truth.iter().enumerate() {
             let want = quantised(&schema, v);
-            let got = w.got.get(&(i as u64)).unwrap_or_else(|| panic!("seed {seed}: entity {i} never arrived"));
+            let got = w
+                .got
+                .get(&(i as u64))
+                .unwrap_or_else(|| panic!("seed {seed}: entity {i} never arrived"));
             assert_eq!(*got, want, "seed {seed}: entity {i}");
         }
     }
@@ -146,7 +170,8 @@ fn converges_under_loss_duplication_and_reordering() {
 #[test]
 fn an_idle_entity_costs_nothing_and_a_quiet_link_is_silent() {
     let mut w = World::new(3, 0.0, 0.0, 1_000, 0);
-    w.a.tx.set(&1, &[1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    w.a.tx
+        .set(&1, &[1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     for _ in 0..50 {
         w.step(16_666, 1200);
     }
@@ -154,7 +179,11 @@ fn an_idle_entity_costs_nothing_and_a_quiet_link_is_silent() {
     for _ in 0..600 {
         w.step(16_666, 1200);
     }
-    assert_eq!(w.ab.sent_bytes + w.ba.sent_bytes, sent, "nothing is sent once acknowledged");
+    assert_eq!(
+        w.ab.sent_bytes + w.ba.sent_bytes,
+        sent,
+        "nothing is sent once acknowledged"
+    );
 }
 
 #[test]
@@ -162,7 +191,9 @@ fn bandwidth_per_moving_entity_count_at_60hz() {
     for (moving, loss) in [(100u64, 0.0), (1000, 0.0), (1000, 0.1)] {
         let mut w = World::new(11, loss, 0.0, 10_000, 0);
         let mut rng = Rng(5);
-        let mut truth: Vec<Vec<f64>> = (0..moving).map(|i| vec![i as f64, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).collect();
+        let mut truth: Vec<Vec<f64>> = (0..moving)
+            .map(|i| vec![i as f64, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+            .collect();
         // Warm up (definitions and first states are the dear part), then measure two seconds.
         let mut measured = 0u64;
         for frame in 0..(60 * 4) {
@@ -197,7 +228,11 @@ fn bandwidth_per_moving_entity_count_at_60hz() {
             }
         }
         let per_s = measured / 2;
-        eprintln!("BANDWIDTH moving={moving} loss={loss}: {} bytes/s up, {:.1} bytes/entity/frame", per_s, per_s as f64 / (moving as f64 * 60.0));
+        eprintln!(
+            "BANDWIDTH moving={moving} loss={loss}: {} bytes/s up, {:.1} bytes/entity/frame",
+            per_s,
+            per_s as f64 / (moving as f64 * 60.0)
+        );
     }
 }
 
@@ -205,17 +240,28 @@ fn bandwidth_per_moving_entity_count_at_60hz() {
 fn a_frame_is_cut_to_the_datagram_budget_and_the_rest_goes_next() {
     let mut w = World::new(2, 0.0, 0.0, 0, 0);
     for i in 0..500u64 {
-        w.a.tx.set(&i, &[i as f64 * 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 1.0, 1.0]);
+        w.a.tx.set(
+            &i,
+            &[i as f64 * 1.5, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 1.0, 1.0],
+        );
     }
     let mut out = Vec::new();
     let mut frames = 0;
     while w.a.tx.has_due(0) && frames < 100 {
         assert!(w.a.build(0, 400, &mut out, |_| true));
-        assert!(out.len() < 480, "a frame of {} bytes is over the budget", out.len());
+        assert!(
+            out.len() < 480,
+            "a frame of {} bytes is over the budget",
+            out.len()
+        );
         frames += 1;
     }
     // Never acknowledged, yet every entity went out once: each frame moved on.
-    assert!(frames > 1 && w.a.tx.stats().entries == 500, "{frames} frames, {} entries", w.a.tx.stats().entries);
+    assert!(
+        frames > 1 && w.a.tx.stats().entries == 500,
+        "{frames} frames, {} entries",
+        w.a.tx.stats().entries
+    );
 }
 
 #[test]
@@ -283,16 +329,23 @@ fn string_keys_are_defined_once_and_then_cost_an_index() {
     let s = Schema::transform();
     let mut ep = Endpoint::<String>::new(s.clone());
     let mut peer = Endpoint::<String>::new(s);
-    ep.tx.set(&"a-long-object-identifier-0001".to_string(), &[1.0; 9]);
+    ep.tx
+        .set(&"a-long-object-identifier-0001".to_string(), &[1.0; 9]);
     let mut out = Vec::new();
     assert!(ep.build(0, 1200, &mut out, |_| true));
     let first = out.len();
     peer.receive(&out, 1, |_, _, _| {}).unwrap();
     assert!(peer.build(2, 1200, &mut out, |_| true), "the ack goes back");
     ep.receive(&out, 3, |_, _, _| {}).unwrap();
-    ep.tx.set(&"a-long-object-identifier-0001".to_string(), &[1.5; 9]);
+    ep.tx
+        .set(&"a-long-object-identifier-0001".to_string(), &[1.5; 9]);
     assert!(ep.build(4, 1200, &mut out, |_| true));
-    assert!(out.len() < first, "second frame {} < first {}", out.len(), first);
+    assert!(
+        out.len() < first,
+        "second frame {} < first {}",
+        out.len(),
+        first
+    );
 }
 
 #[test]
@@ -334,19 +387,31 @@ fn interpolation_is_smooth_through_jitter_and_settles_exactly() {
         assert!(w[1].1 >= w[0].1 - 1e-9, "never goes backwards");
         worst_step = worst_step.max((w[1].1 - w[0].1) / ((w[1].0 - w[0].0) as f64 / 1e6));
     }
-    assert!(worst_step < 6.0 * 1.5, "speed stays near 6 u/s, worst {worst_step}");
+    assert!(
+        worst_step < 6.0 * 1.5,
+        "speed stays near 6 u/s, worst {worst_step}"
+    );
     assert_eq!(it.active(), 0);
 }
 
 #[test]
 fn an_angle_lane_takes_the_short_way_round() {
     let s = Schema::transform();
-    let mut it = Interp::<u64>::new(s, InterpConfig { delay_us: 0, hold_us: 1_000_000 });
+    let mut it = Interp::<u64>::new(
+        s,
+        InterpConfig {
+            delay_us: 0,
+            hold_us: 1_000_000,
+        },
+    );
     it.push(&1, 0, &[0.0, 0.0, 0.0, 350.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     it.push(&1, 100_000, &[0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     let mut at = 0.0;
     it.evaluate(50_000, |_, v, _| at = v[3]);
-    assert!((at - 360.0).abs() < 1e-6 || at.abs() < 1e-6, "halfway between 350 and 10 is 0/360, got {at}");
+    assert!(
+        (at - 360.0).abs() < 1e-6 || at.abs() < 1e-6,
+        "halfway between 350 and 10 is 0/360, got {at}"
+    );
 }
 
 #[allow(dead_code)]
