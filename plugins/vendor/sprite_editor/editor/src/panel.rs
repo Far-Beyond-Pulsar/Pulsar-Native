@@ -16,6 +16,7 @@ use plugin_editor_api::{
     undo::lock, DocumentId, EditorMenu, EditorMenuStrip, History, Redo, SharedHistory, Undo,
     UndoEntry, UndoService,
 };
+use rust_i18n::t;
 use sprite_format::{
     document::{Document, HistoryEvent, Tool},
     raster::Pt,
@@ -77,7 +78,7 @@ struct Marker(String);
 
 impl UndoEntry for Marker {
     fn label(&self) -> String {
-        self.0.clone()
+        crate::labels::history(&self.0)
     }
 }
 
@@ -177,16 +178,70 @@ impl SpriteEditor {
             input
         };
         let inputs = Inputs {
-            layer_name: make(window, cx, Field::LayerName, "Layer name", &mut subs),
+            layer_name: make(
+                window,
+                cx,
+                Field::LayerName,
+                &t!("Sprite.Placeholder.LayerName").to_string(),
+                &mut subs,
+            ),
             frame_ms: make(window, cx, Field::FrameMs, "ms", &mut subs),
-            tag_name: make(window, cx, Field::TagName, "Tag name", &mut subs),
-            slice_name: make(window, cx, Field::SliceName, "Slice name", &mut subs),
-            canvas_w: make(window, cx, Field::CanvasW, "Width", &mut subs),
-            canvas_h: make(window, cx, Field::CanvasH, "Height", &mut subs),
-            scale_w: make(window, cx, Field::ScaleW, "Width", &mut subs),
-            scale_h: make(window, cx, Field::ScaleH, "Height", &mut subs),
-            grid_w: make(window, cx, Field::GridW, "Grid W", &mut subs),
-            grid_h: make(window, cx, Field::GridH, "Grid H", &mut subs),
+            tag_name: make(
+                window,
+                cx,
+                Field::TagName,
+                &t!("Sprite.Placeholder.TagName").to_string(),
+                &mut subs,
+            ),
+            slice_name: make(
+                window,
+                cx,
+                Field::SliceName,
+                &t!("Sprite.Placeholder.SliceName").to_string(),
+                &mut subs,
+            ),
+            canvas_w: make(
+                window,
+                cx,
+                Field::CanvasW,
+                &t!("Sprite.Field.Width").to_string(),
+                &mut subs,
+            ),
+            canvas_h: make(
+                window,
+                cx,
+                Field::CanvasH,
+                &t!("Sprite.Field.Height").to_string(),
+                &mut subs,
+            ),
+            scale_w: make(
+                window,
+                cx,
+                Field::ScaleW,
+                &t!("Sprite.Field.Width").to_string(),
+                &mut subs,
+            ),
+            scale_h: make(
+                window,
+                cx,
+                Field::ScaleH,
+                &t!("Sprite.Field.Height").to_string(),
+                &mut subs,
+            ),
+            grid_w: make(
+                window,
+                cx,
+                Field::GridW,
+                &t!("Sprite.Placeholder.GridW").to_string(),
+                &mut subs,
+            ),
+            grid_h: make(
+                window,
+                cx,
+                Field::GridH,
+                &t!("Sprite.Placeholder.GridH").to_string(),
+                &mut subs,
+            ),
         };
 
         let fg_picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color(doc.fg)));
@@ -294,7 +349,12 @@ impl SpriteEditor {
             Ok(files) => {
                 for (path, data) in files {
                     if let Err(e) = engine_fs::virtual_fs::write_file_atomically(&path, &data) {
-                        self.doc.status = format!("Could not write {}: {e}", path.display());
+                        self.doc.status = t!(
+                            "Sprite.Status.CouldNotWrite",
+                            path = path.display(),
+                            error = e
+                        )
+                        .to_string();
                         self.after(cx);
                         return;
                     }
@@ -315,13 +375,17 @@ impl SpriteEditor {
                     match engine_fs::virtual_fs::write_file_atomically(&path, &data) {
                         Ok(()) => n += 1,
                         Err(e) => {
-                            self.doc.status = format!("Could not write {}: {e}", path.display())
+                            self.doc.status = t!(
+                                "Sprite.Status.CouldNotWrite",
+                                path = path.display(),
+                                error = e
+                            )
+                            .to_string()
                         }
                     }
                 }
                 if n == 3 {
-                    self.doc.status =
-                        "Exported .png, .gif and .atlas.json beside the sprite".into();
+                    self.doc.status = t!("Sprite.Status.Exported").to_string().into();
                 }
             }
             Err(e) => self.doc.status = e,
@@ -350,13 +414,15 @@ impl SpriteEditor {
                 sprite_format::io::import_image(&b)
             }
         } else {
-            self.doc.status = format!(
-                "Put an image beside the sprite named {}",
-                path.with_extension("import.png")
+            self.doc.status = t!(
+                "Sprite.Status.PutImage",
+                name = path
+                    .with_extension("import.png")
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default()
-            );
+            )
+            .to_string();
             self.after(cx);
             return;
         };
@@ -832,7 +898,7 @@ impl Panel for SpriteEditor {
             .as_ref()
             .and_then(|p| p.file_stem())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Sprite".into());
+            .unwrap_or_else(|| t!("Sprite.Panel.Sprite").to_string());
         format!("{}{}", name, if self.doc.is_dirty() { " *" } else { "" }).into_any_element()
     }
 }
@@ -858,81 +924,110 @@ impl Render for SpriteEditor {
         let theme = cx.theme().clone();
         self.bind_carets(window, cx);
 
-        let edit_menu = EditorMenu::new("Edit")
-            .undo_redo("Undo", "Redo", Some(self.host.clone() as _))
+        let edit_menu = EditorMenu::new(t!("Sprite.Menu.Edit").to_string())
+            .undo_redo(
+                t!("Sprite.Menu.Undo").to_string(),
+                t!("Sprite.Menu.Redo").to_string(),
+                Some(self.host.clone() as _),
+            )
             .separator()
-            .action("Cut", CutPixels)
-            .action("Copy", CopyPixels)
-            .action("Paste", PastePixels)
-            .action("Delete", DeletePixels)
+            .action(t!("Sprite.Menu.CutPixels").to_string(), CutPixels)
+            .action(t!("Sprite.Menu.CopyPixels").to_string(), CopyPixels)
+            .action(t!("Sprite.History.Paste").to_string(), PastePixels)
+            .action(t!("Sprite.History.Delete").to_string(), DeletePixels)
             .separator()
-            .action("Select all", SelectAll)
-            .action("Deselect", Deselect)
-            .action("Invert selection", InvertSelection)
-            .action("Grow selection", GrowSelection)
-            .action("Shrink selection", ShrinkSelection)
-            .action("Fill selection", FillSelection);
-        let file_menu = EditorMenu::new("File")
-            .action("Save", Save)
+            .action(t!("Sprite.Menu.SelectAll").to_string(), SelectAll)
+            .action(t!("Sprite.Menu.Deselect").to_string(), Deselect)
+            .action(
+                t!("Sprite.Menu.InvertSelection").to_string(),
+                InvertSelection,
+            )
+            .action(t!("Sprite.Menu.GrowSelection").to_string(), GrowSelection)
+            .action(
+                t!("Sprite.Menu.ShrinkSelection").to_string(),
+                ShrinkSelection,
+            )
+            .action(
+                t!("Sprite.History.FillSelection").to_string(),
+                FillSelection,
+            );
+        let file_menu = EditorMenu::new(t!("Sprite.Menu.File").to_string())
+            .action(t!("Sprite.Menu.Save").to_string(), Save)
             .separator()
-            .action("Export png, gif and atlas", ExportAll)
-            .action("Import <name>.import.png/gif", ImportBeside);
-        let sprite_menu = EditorMenu::new("Sprite")
-            .action("Trim to content", TrimCanvas)
-            .action("Crop to selection", CropToSelection)
+            .action(t!("Sprite.Menu.ExportAll").to_string(), ExportAll)
+            .action(t!("Sprite.Menu.ImportBeside").to_string(), ImportBeside);
+        let sprite_menu = EditorMenu::new(t!("Sprite.Panel.Sprite").to_string())
+            .action(t!("Sprite.Menu.TrimCanvas").to_string(), TrimCanvas)
+            .action(
+                t!("Sprite.Menu.CropToSelection").to_string(),
+                CropToSelection,
+            )
             .separator()
-            .action("Rotate 90 clockwise", RotateCw)
-            .action("Rotate 90 counter-clockwise", RotateCcw)
-            .action("Flip horizontal (all frames)", FlipCanvasH)
-            .action("Flip vertical (all frames)", FlipCanvasV)
+            .action(t!("Sprite.Menu.RotateCw").to_string(), RotateCw)
+            .action(t!("Sprite.Menu.RotateCcw").to_string(), RotateCcw)
+            .action(t!("Sprite.Menu.FlipCanvasH").to_string(), FlipCanvasH)
+            .action(t!("Sprite.Menu.FlipCanvasV").to_string(), FlipCanvasV)
             .separator()
-            .action("Fit to window", FitView);
-        let layer_menu = EditorMenu::new("Layer")
-            .action("New layer", NewLayer)
-            .action("Duplicate layer", DuplicateLayer)
-            .action("Delete layer", DeleteLayer)
-            .action("Merge down", MergeDown)
+            .action(t!("Sprite.Menu.FitView").to_string(), FitView);
+        let layer_menu = EditorMenu::new(t!("Sprite.Menu.Layer").to_string())
+            .action(t!("Sprite.History.NewLayer").to_string(), NewLayer)
+            .action(
+                t!("Sprite.History.DuplicateLayer").to_string(),
+                DuplicateLayer,
+            )
+            .action(t!("Sprite.History.DeleteLayer").to_string(), DeleteLayer)
+            .action(t!("Sprite.History.MergeDown").to_string(), MergeDown)
             .separator()
-            .action("Invert colors", InvertColors)
-            .action("Grayscale", Grayscale)
-            .action("Outline", OutlineLayer);
-        let frame_menu = EditorMenu::new("Frame")
-            .action("New frame", NewFrame)
-            .action("Duplicate frame", DuplicateFrame)
-            .action("Delete frame", DeleteFrame)
-            .action("Reverse all frames", ReverseFrames)
+            .action(t!("Sprite.Menu.InvertColors").to_string(), InvertColors)
+            .action(t!("Sprite.Menu.Grayscale").to_string(), Grayscale)
+            .action(t!("Sprite.History.Outline").to_string(), OutlineLayer);
+        let frame_menu = EditorMenu::new(t!("Sprite.Menu.Frame").to_string())
+            .action(t!("Sprite.History.NewFrame").to_string(), NewFrame)
+            .action(
+                t!("Sprite.History.DuplicateFrame").to_string(),
+                DuplicateFrame,
+            )
+            .action(t!("Sprite.History.DeleteFrame").to_string(), DeleteFrame)
+            .action(t!("Sprite.Menu.ReverseFrames").to_string(), ReverseFrames)
             .separator()
-            .action("Play / pause", TogglePlay);
+            .action(t!("Sprite.Menu.TogglePlay").to_string(), TogglePlay);
 
-        let view_menu = EditorMenu::new("View")
-            .action("Show Tools", ShowTools)
-            .action("Show Canvas", ShowCanvas)
-            .action("Show Timeline", ShowTimeline)
-            .action("Show Tool options", ShowTool)
-            .action("Show Color", ShowColor)
-            .action("Show Layers", ShowLayers)
-            .action("Show Tags", ShowTags)
-            .action("Show Slices", ShowSlices)
-            .action("Show Sprite", ShowSprite)
-            .action("Show Preview", ShowPreview)
+        let view_menu = EditorMenu::new(t!("Sprite.Menu.View").to_string())
+            .action(t!("Sprite.Menu.ShowTools").to_string(), ShowTools)
+            .action(t!("Sprite.Menu.ShowCanvas").to_string(), ShowCanvas)
+            .action(t!("Sprite.Menu.ShowTimeline").to_string(), ShowTimeline)
+            .action(t!("Sprite.Menu.ShowTool").to_string(), ShowTool)
+            .action(t!("Sprite.Menu.ShowColor").to_string(), ShowColor)
+            .action(t!("Sprite.Menu.ShowLayers").to_string(), ShowLayers)
+            .action(t!("Sprite.Menu.ShowTags").to_string(), ShowTags)
+            .action(t!("Sprite.Menu.ShowSlices").to_string(), ShowSlices)
+            .action(t!("Sprite.Menu.ShowSprite").to_string(), ShowSprite)
+            .action(t!("Sprite.Menu.ShowPreview").to_string(), ShowPreview)
             .separator()
-            .action("Reset layout", ResetLayout)
+            .action(t!("Sprite.Menu.ResetLayout").to_string(), ResetLayout)
             .separator()
-            .action("Fit to window", FitView);
+            .action(t!("Sprite.Menu.FitView").to_string(), FitView);
 
         let doc = &self.doc;
         let status = format!(
-            "{}x{}   zoom {}%   {}{}{}",
+            "{}x{}   {}   {}{}{}",
             doc.sprite.width,
             doc.sprite.height,
-            (self.view.zoom * 100.0 / Self::device_scale(window)).round(),
+            t!(
+                "Sprite.Status.Zoom",
+                percent = (self.view.zoom * 100.0 / Self::device_scale(window)).round()
+            )
+            .to_string(),
             self.hover
                 .map(|p| format!("x {} y {}   ", p.0, p.1))
                 .unwrap_or_default(),
             doc.selection
                 .as_ref()
                 .and_then(|m| m.bounds())
-                .map(|b| format!("selection {}x{}   ", b[2], b[3]))
+                .map(|b| format!(
+                    "{}   ",
+                    t!("Sprite.Status.Selection", width = b[2], height = b[3]).to_string()
+                ))
                 .unwrap_or_default(),
             doc.status,
         );
@@ -960,7 +1055,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "save",
                 IconName::FloppyDisk,
-                "Save (Ctrl+S)",
+                &t!("Sprite.Button.SaveShortcut").to_string(),
                 false,
                 cx,
                 |this, _, cx| this.save(cx),
@@ -968,7 +1063,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "undo",
                 IconName::Undo,
-                "Undo",
+                &t!("Sprite.Menu.Undo").to_string(),
                 false,
                 cx,
                 |this, w, cx| this.undo(w, cx),
@@ -976,7 +1071,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "redo",
                 IconName::Redo,
-                "Redo",
+                &t!("Sprite.Menu.Redo").to_string(),
                 false,
                 cx,
                 |this, w, cx| this.redo(w, cx),
@@ -1155,7 +1250,7 @@ impl SpriteEditor {
                 icon_button(
                     format!("tool-{t:?}"),
                     tool_icon(t),
-                    t.label(),
+                    &crate::labels::tool(t),
                     self.doc.tool == t,
                     cx,
                     move |this, _, cx| this.act(cx, |d| d.tool = t),
@@ -1186,7 +1281,7 @@ impl SpriteEditor {
                     .child(icon_button(
                         "swap-colors",
                         IconName::Undo,
-                        "Swap colors (X)",
+                        &t!("Sprite.Button.SwapColors").to_string(),
                         false,
                         cx,
                         |this, w, cx| this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
@@ -1217,21 +1312,39 @@ impl SpriteEditor {
             .border_color(theme.border)
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(chip("grid", "Pixel grid", pixel, cx, |this, _, cx| {
-                this.opts.pixel_grid = !this.opts.pixel_grid;
-                cx.notify();
-            }))
-            .child(chip("ugrid", "Grid", grid, cx, |this, _, cx| {
-                this.opts.user_grid = !this.opts.user_grid;
-                cx.notify();
-            }))
-            .child(chip("tile", "Tile", tile, cx, |this, _, cx| {
-                this.opts.tile_preview = !this.opts.tile_preview;
-                cx.notify();
-            }))
+            .child(chip(
+                "grid",
+                t!("Sprite.View.PixelGrid").to_string(),
+                pixel,
+                cx,
+                |this, _, cx| {
+                    this.opts.pixel_grid = !this.opts.pixel_grid;
+                    cx.notify();
+                },
+            ))
+            .child(chip(
+                "ugrid",
+                t!("Sprite.View.Grid").to_string(),
+                grid,
+                cx,
+                |this, _, cx| {
+                    this.opts.user_grid = !this.opts.user_grid;
+                    cx.notify();
+                },
+            ))
+            .child(chip(
+                "tile",
+                t!("Sprite.View.Tile").to_string(),
+                tile,
+                cx,
+                |this, _, cx| {
+                    this.opts.tile_preview = !this.opts.tile_preview;
+                    cx.notify();
+                },
+            ))
             .child(chip(
                 "onion-canvas",
-                "Onion skin",
+                t!("Sprite.View.OnionSkin").to_string(),
                 onion,
                 cx,
                 |this, _, cx| {
@@ -1255,7 +1368,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "zoom-out",
                 IconName::Minus,
-                "Zoom out (-)",
+                &t!("Sprite.Button.ZoomOut").to_string(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -1271,7 +1384,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "zoom-in",
                 IconName::Plus,
-                "Zoom in (+)",
+                &t!("Sprite.Button.ZoomIn").to_string(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -1280,10 +1393,16 @@ impl SpriteEditor {
                     cx.notify();
                 },
             ))
-            .child(chip("fit", "Fit", false, cx, |this, w, cx| {
-                this.fit(w);
-                cx.notify();
-            }));
+            .child(chip(
+                "fit",
+                t!("Sprite.Button.Fit").to_string(),
+                false,
+                cx,
+                |this, w, cx| {
+                    this.fit(w);
+                    cx.notify();
+                },
+            ));
         div()
             .size_full()
             .relative()

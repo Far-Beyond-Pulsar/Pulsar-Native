@@ -19301,6 +19301,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_install_layout",
+ "rust-i18n",
  "serde_json",
  "sprite_format",
  "tracing",
