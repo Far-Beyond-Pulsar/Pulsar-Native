@@ -1111,6 +1111,49 @@ Trade-offs to confirm (one at a time):
    device opens the level after the first had its texels released. Not seen on
    the one device the editor uses.
 
+## Atlas streaming within the memory budget (#2214, built, not compiled or run here)
+
+As built (`helio-pass-impostor`, `meshes_component::{impostor_host, impostor_residency}`):
+
+- **Levels, not a second format.** An atlas can be held without its finest
+  levels (`AtlasTexels::from_level`): frame, square and mip count shrink
+  together, so no shader changes. The coarse tier (`coarsest_base`, frames of at
+  most 64 texels where the sides divide exactly) always stays.
+- **Demand, measured on the GPU** only while a budget is set
+  (`impostor_demand.wgsl` in the cull pass): per atlas slot, the widest any
+  listed instance is drawn, over the object batch's lists and every offered
+  source's, at most 64 instances a band and slot a frame (rotating), read back
+  without waiting.
+- **Policy** (`impostor_residency::plan`): budget 0 keeps everything whole.
+  With a budget, nothing is made coarser while everything fits; past it, atlases
+  no view drew for `SHRINK_DELAY` (the texture streaming's, 4 s) go first,
+  longest first, then levels finer than sampled (one level of margin), last what
+  is sampled. The coarse tiers stay even past the budget. A finding names each
+  atlas held softer than the view asks.
+- **No pop.** Another resolution is read from the `.impostor` file (the block
+  compressed form where there is one) in a task, one at a time, frees before
+  grows, and goes up in the staged slices while the old textures stay drawn
+  (`ImpostorRuntime::replace`, `swapped`). An atlas is never missing.
+
+Not done: only resolution streams, not map types (all four maps are marched);
+the file is read whole, not by level range; the atlases bind their own textures,
+so this does not go through the SceneDB texture store's demand.
+
+Trade-offs to confirm (one at a time):
+
+1. A budget now softens atlases instead of drawing those meshes as geometry.
+2. Demand sees the views' draw lists, not the shadow casters': an off screen
+   caster's atlas may be coarse under pressure, and its shadow with it.
+3. An atlas never measured (all of its meshes drawing geometry) is coarse under
+   pressure, and soft for a moment after they first switch.
+4. During a swap both textures are on the device, so the budget is passed by up
+   to one atlas until the old one is let go.
+5. A budget costs one compute dispatch a list a frame and a 4 KiB readback.
+
+GPU tests (not run): `feature/impostor/tests/{staged,demand}.rs`. Not verified:
+the frame image and load memory on the forest level (#2211), the swap on a real
+scene, the cost of the demand dispatch.
+
 ### Night 2026-12-06, step 2d: memory and spikes (writer), choices to confirm one at a time
 
 Built behind a setting, default unchanged:
@@ -1449,8 +1492,8 @@ code used before, so nothing changes for a project until a key is set. New keys 
   `bake_occlusion_rays`, `bake_occlusion_range`, `bake_visibility_rays` (the host's `BakeOptions`; other values are folded into the stored identity by
   `baked_with`, the built-in ones leave it as it was so stored atlases stay current; a change gives every atlas up),
   `bake_batches_per_frame` (`ImpostorRuntime::bake_batches`, was the constant 4), `bakes_at_once` (was `AT_ONCE` 2).
-- Memory: `atlas_budget_mb` (the host leaves an atlas past it out of the runtime and publishes a warning finding; lowering it
-  leaves out the largest first; 0 = no limit).
+- Memory: `atlas_budget_mb` (0 = no limit). Since #2214 an atlas past it is held at a lower resolution instead of being
+  left out (see "Atlas streaming within the memory budget").
 
 Tests: `settings::tests` (6), `views` (every backend compiles the cull and drawer with non-default constants),
 `impostor_host::tests` (`the_built_in_bake_keeps_the_stored_identity_and_other_options_change_it`,
