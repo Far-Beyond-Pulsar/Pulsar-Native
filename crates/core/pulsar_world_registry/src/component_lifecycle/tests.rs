@@ -629,3 +629,180 @@ mod session {
         assert_eq!(take(102), ["end_play:present=false:resource=true"]);
     }
 }
+
+/// Which instances are live is followed from the change journals: only what
+/// was written is looked at, and a frame still sees what a scan would.
+mod live_instances {
+    use super::*;
+    use pulsar_component_lifecycle::{ActorRegistration, ActorTable, WorldActor};
+    use pulsar_scene_model::ComponentOwner;
+    use std::sync::atomic::AtomicUsize;
+
+    /// The registry of actors is one per test binary, so each test owns a
+    /// distinct component type.
+    struct Unit<const N: usize> {
+        id: u32,
+        enabled: bool,
+        /// Disable this instance when ticked.
+        stops: Option<Entity>,
+    }
+
+    static LOG: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+    static LOOKED_AT: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+
+    fn note<const N: usize>(world: &World, instance: Entity, what: &str) {
+        let id = world.get::<Unit<N>>(instance).map_or(0, |unit| unit.id);
+        LOG.lock().unwrap().push((N, format!("{what} {id}")));
+    }
+
+    fn take(n: usize) -> Vec<String> {
+        let mut log = LOG.lock().unwrap();
+        let (mine, others) = std::mem::take(&mut *log)
+            .into_iter()
+            .partition(|(m, _)| *m == n);
+        *log = others;
+        let mine: Vec<(usize, String)> = mine;
+        mine.into_iter().map(|(_, what)| what).collect()
+    }
+
+    impl<const N: usize> WorldActor for Unit<N> {
+        fn enabled(&self) -> bool {
+            LOOKED_AT[N].fetch_add(1, Ordering::SeqCst);
+            self.enabled
+        }
+        fn begin_play(world: &mut World, _: &mut ActorCx<'_>, instance: Entity) {
+            note::<N>(world, instance, "begin");
+        }
+        fn tick(world: &mut World, _: &mut ActorCx<'_>, instance: Entity, _: f32) {
+            note::<N>(world, instance, "tick");
+            let stops = world.get::<Unit<N>>(instance).and_then(|unit| unit.stops);
+            if let Some(mut link) = stops.and_then(|other| world.get_mut::<ComponentOwner>(other)) {
+                link.enabled = 0;
+            }
+        }
+        fn end_play(world: &mut World, cx: &mut ActorCx<'_>) {
+            note::<N>(world, cx.instance.unwrap(), "end");
+        }
+    }
+
+    fn register<const N: usize>(ticks: bool) {
+        let table = ActorTable::of_world::<Unit<N>>();
+        crate::runtime::register_actor_for_test(Box::leak(Box::new(ActorRegistration {
+            origin: "test",
+            class_name: Box::leak(format!("Unit{N}").into_boxed_str()),
+            table: ActorTable {
+                construct: None,
+                tick: table.tick.filter(|_| ticks),
+                ..table
+            },
+        })));
+    }
+
+    fn unit<const N: usize>(world: &mut World, id: u32) -> Entity {
+        let owner = world.spawn();
+        world.spawn_bundle((
+            Unit::<N> {
+                id,
+                enabled: true,
+                stops: None,
+            },
+            ComponentOwner::new(owner, true),
+        ))
+    }
+
+    #[test]
+    fn a_frame_without_changes_looks_at_no_instance() {
+        register::<0>(false);
+        let mut world = World::new();
+        let events = EventHub::new();
+        let mut state = ComponentRuntimeState::default();
+        let units: Vec<Entity> = (1..=500).map(|id| unit::<0>(&mut world, id)).collect();
+        let mut frame = |world: &mut World| {
+            LOOKED_AT[0].store(0, Ordering::SeqCst);
+            tick_live_components(world, &events, 0.0, 1, &mut state);
+            LOOKED_AT[0].load(Ordering::SeqCst)
+        };
+        frame(&mut world);
+        assert_eq!(take(0).len(), 500, "each began");
+
+        assert_eq!(frame(&mut world), 0);
+        assert!(take(0).is_empty());
+
+        // The class's own flag, the instance's flag, and a new one.
+        world.get_mut::<Unit<0>>(units[6]).unwrap().enabled = false;
+        world.get_mut::<ComponentOwner>(units[8]).unwrap().enabled = 0;
+        unit::<0>(&mut world, 501);
+        assert!(frame(&mut world) <= 4, "only what was written");
+        assert_eq!(take(0), ["begin 501", "end 7", "end 9"]);
+        assert_eq!(frame(&mut world), 0);
+    }
+
+    #[test]
+    fn an_instance_removed_and_put_back_ends_and_begins_again() {
+        register::<1>(true);
+        let mut world = World::new();
+        let events = EventHub::new();
+        let mut state = ComponentRuntimeState::default();
+        let one = unit::<1>(&mut world, 1);
+        let mut value = Some(Unit::<1> {
+            id: 1,
+            enabled: true,
+            stops: None,
+        });
+        tick_live_components(&mut world, &events, 0.0, 1, &mut state);
+        assert_eq!(take(1), ["begin 1", "tick 1"]);
+
+        world.remove::<Unit<1>>(one);
+        world.insert(one, value.take().unwrap());
+        assert_eq!(
+            process_component_removals_mut(&mut world, &events, &mut state),
+            1
+        );
+        assert_eq!(take(1), ["end 1"]);
+        for expected in [vec!["begin 1", "tick 1"], vec!["tick 1"]] {
+            tick_live_components(&mut world, &events, 0.0, 1, &mut state);
+            assert_eq!(take(1), expected);
+        }
+    }
+
+    #[test]
+    fn an_instance_ended_with_its_owner_begins_again_if_it_stays() {
+        register::<2>(true);
+        let mut world = World::new();
+        let events = EventHub::new();
+        let mut state = ComponentRuntimeState::default();
+        unit::<2>(&mut world, 1);
+        tick_live_components(&mut world, &events, 0.0, 1, &mut state);
+        assert_eq!(state.end_owned(&mut world, &events, &|_| true), 1);
+        assert_eq!(take(2), ["begin 1", "tick 1", "end 1"]);
+        tick_live_components(&mut world, &events, 0.0, 1, &mut state);
+        assert_eq!(take(2), ["begin 1", "tick 1"]);
+    }
+
+    /// An instance another one's `tick` disables is not ticked after it, and
+    /// ends in the same frame; one it disables before its `begin_play` never
+    /// began.
+    #[test]
+    fn an_instance_disabled_during_the_frame_ends_in_it() {
+        register::<3>(true);
+        let mut world = World::new();
+        let events = EventHub::new();
+        let mut state = ComponentRuntimeState::default();
+        let one = unit::<3>(&mut world, 1);
+        let two = unit::<3>(&mut world, 2);
+        world.get_mut::<Unit<3>>(one).unwrap().stops = Some(two);
+        let mut frame = |world: &mut World| {
+            tick_live_components(world, &events, 0.0, 1, &mut state);
+            take(3)
+        };
+        assert_eq!(frame(&mut world), ["begin 1", "tick 1"]);
+
+        world.get_mut::<Unit<3>>(one).unwrap().stops = None;
+        world.get_mut::<ComponentOwner>(two).unwrap().enabled = 1;
+        assert_eq!(frame(&mut world), ["tick 1", "begin 2", "tick 2"]);
+
+        world.get_mut::<Unit<3>>(one).unwrap().stops = Some(two);
+        assert_eq!(frame(&mut world), ["tick 1", "end 2"]);
+        assert_eq!(frame(&mut world), ["tick 1"]);
+    }
+}

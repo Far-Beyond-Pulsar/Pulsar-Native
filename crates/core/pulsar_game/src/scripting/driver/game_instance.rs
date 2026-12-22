@@ -51,18 +51,13 @@ impl ScriptDriver {
     /// The scene objects the session keeps across levels: the game instance's
     /// object and everything under it.
     pub fn game_instance_objects(&self, world: &World) -> HashSet<Entity> {
-        let mut objects = HashSet::new();
-        let mut next: Vec<Entity> = self
-            .game_instance
+        self.game_instance
             .into_iter()
             .filter(|entity| world.is_alive(*entity))
-            .collect();
-        while let Some(object) = next.pop() {
-            if objects.insert(object) {
-                next.extend(world.children_of(Some(object)));
-            }
-        }
-        objects
+            .flat_map(|instance| {
+                std::iter::once(instance).chain(world.descendants_of(Some(instance)))
+            })
+            .collect()
     }
 
     /// Spawn the game instance of `class` (a class folder or asset path, a

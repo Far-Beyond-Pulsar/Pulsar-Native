@@ -13538,6 +13538,8 @@ dependencies = [
 name = "physics_api"
 version = "0.1.0"
 dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
  "serde",
  "serde_json",
  "skeletal_assets",
@@ -13564,9 +13566,11 @@ dependencies = [
  "plugin_manager",
  "profiling_api",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
+ "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
