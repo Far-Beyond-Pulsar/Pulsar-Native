@@ -892,6 +892,9 @@ with distance (and a larger sag allowance for coarse ground meshes). Our pass al
 distance; the self-exclusion is the impostor agent's. The native canopy cover grid (2048^2 splat of crown radii,
 blurred) drives grass and ground masks, not the far sun.
 
+(Later: the direct pass took the sun in r6 and `sun_ray_range` and `sun_volume_shadows` are gone. The cover
+grid is read by `helio_mesh_api::CANOPY_COVER_SNIPPET` in the direct pass; no shadow ray meets the boxes.)
+
 Settings (shadows group): `sun_ray_range` (m, default 2000, 0 = everywhere; replaces the boolean
 `sun_rays_within_shadow_distance`) and `sun_far_cover` (default on). Ray tracing group:
 `canopy_cover_radius` (m, default 4000, 0 = no grid).

@@ -182,7 +182,7 @@ at `x_t` (section 4), `phase_g` Henyey-Greenstein, `atten_i` the light's own fal
 
 Far field, past the shaft provider's reach: the sun's visibility falls back to the canopy cover grid
 dimming (`helio_mesh_api::RAY_CANOPY_COVER`, the same stand-in `sun_far_cover` uses,
-`sun_rays.wgsl` `far_sun`, and `canopy_sky.rs`), and past that to 1 (unshadowed, analytic). That keeps the
+`CANOPY_COVER_SNIPPET`, and `canopy_sky.rs`), and past that to 1 (unshadowed, analytic). That keeps the
 integral bounded without a second visibility structure.
 
 ### Cost model (4090, internal 2760x1220 for a 3440x1440 output; quarter res = 690x305 = 210k pixels)
@@ -240,7 +240,7 @@ gaps**. Providers, behind one WGSL function `ray_fog_sun_visibility(x)`:
 |---|---|---|---|
 | **P-maps: the sun's cascade maps** (`shadow_map_visibility`) | trees present in the faces, both layers read | one or two comparison taps | the path the froxel fog uses; trees were absent when last checked (`FOLIAGE_STORED_PLAN.md:3195`); stored plants now list into the faces for non-surface readers (`stored_shadow.rs:20-30`), unverified |
 | **P-shaft: a dedicated near sun face** | one extra orthographic face (default 2048^2, 64 m window = 3 cm texel, static layer only) fed by the same `ShadowCasterSource` seam, with the traced-caster exclusion lifted for this one face | one tap | not built; costs a redraw of the window's casters when the sun or the window moves (the redraw spreading `static_triangles_per_frame` already bounds), 32 MiB if both layers |
-| **P-rays: hardware ray query** with cut-out alpha tests, reusing `sun_ray_clear` | the frame's acceleration structure; stored foliage and impostor crowns must be in it (unverified) | one query, tens of times a tap | the exact tier; only on devices with ray queries (`SunMode::traces`) |
+| **P-rays: hardware ray query** with cut-out alpha tests, reusing `RayOccluders` (`mesh_ray_through`) | the frame's acceleration structure; stored foliage and impostor crowns must be in it (unverified) | one query, tens of times a tap | the exact tier; only on devices with ray queries |
 | **P-cover: the canopy cover grid** | `RAY_CANOPY_COVER` | a few cell reads | far field only; coarse (a slab with a cover fraction) |
 
 **Recommendation.** Default provider `auto`: P-shaft where it exists, else P-maps near the camera, with
@@ -379,7 +379,7 @@ default; the reasons per caster:
 | Caster | In cascade 0/1 faces by default? | Evidence |
 |---|---|---|
 | Entity meshes drawn as impostors, near meshes (all static meshes with a ready atlas) | **Yes, cascades 0 and 1.** The traced exclusion removes them only from faces `face % 6 >= first_cascade`, and `impostors.traced_shadow_first_cascade` defaults to 2, so cascade 0 (to 16 m) and 1 (to 80 m) keep the meshes' own shadows and cascades 2, 3 do not | `plugins/vendor/meshes/feature/shadow/shaders/caster_cull.wgsl:99-108` (`if face % 6u < traced_sun.cascades.x { return false; }` leaves them in); default 2 at `plugins/vendor/meshes/feature/impostor/src/settings.rs:261-268` and asserted at `:509`; `traced_near` at `.../impostor/src/traced.rs:374` (receivers nearer than split 80 m read the maps alone) |
-| Stored foliage plants (no entity) | **Yes, every sun face**, by default. `stored_sun_shadows` returns `faces: true` when the plants are traced, `stored_traced_in_maps` is on (default) and the primary view's sun is traced (`SunMode::traces`: default `Rays` on a ray-query device) | `plugins/vendor/foliage/feature/place/src/stored_shadow.rs:71-77`, defaults `settings.rs:116-119`, wiring `plugins/vendor/foliage/feature/gbuffer/src/feature.rs:249-264`; the unit test `traced_plants_reach_the_faces_only_where_rays_shadow_the_surfaces` (`stored_shadow.rs:619`) asserts the default pair |
+| Stored foliage plants (no entity) | **Yes, every sun face**, by default. `stored_sun_shadows` returns `faces: true` when the plants are traced, `stored_traced_in_maps` is on (default) and the primary view's sun is traced (default `Rays` on a ray-query device) | `plugins/vendor/foliage/feature/place/src/stored_shadow.rs:71-77`, defaults `settings.rs:116-119`, wiring `plugins/vendor/foliage/feature/gbuffer/src/feature.rs:249-264`; the unit test `traced_plants_reach_the_faces_only_where_rays_shadow_the_surfaces` (`stored_shadow.rs:619`) asserts the default pair |
 | Clade near plants | **No**, nothing casts yet (`CLADE_PLAN.md`, M4 revised), unchanged |  |
 | Wind-moving foliage | not in the static layer (`CLADE_PLAN.md` 3.6), unchanged |  |
 
@@ -403,21 +403,22 @@ fine, as section 0 item 5 estimated.
 ### (b) Are impostor crowns and stored foliage in the acceleration structure the ray-query sun uses?
 
 - **Entity meshes: yes, as their full geometry**, one TLAS instance per mesh whether or not the mesh is drawn
-  as an impostor, with leaves as masked (cut-out) segments the sun ray alpha-tests (up to 16, `SunMode::MAX_CUT_OUTS`,
-  `budget.rs:190`). A virtual-geometry mesh is traced through its error-bounded fallback or proxy. Evidence:
+  as an impostor, with leaves as masked (cut-out) segments the sun ray alpha-tests (up to 16, the meshes'
+  `MAX_CUT_OUTS`). A virtual-geometry mesh is traced through its error-bounded fallback or proxy. Evidence:
   `plugins/vendor/meshes/component/src/ray_scene.rs:13-24`, `plugins/vendor/meshes/host/src/ray_proxies.rs:1-41`,
-  `plugins/vendor/lights/feature/shadows/src/sun_rays.rs:25-29`. Impostor atlases are not in the TLAS and need
+  `plugins/vendor/meshes/api/src/shaders/ray_cut_out.wgsl`. Impostor atlases are not in the TLAS and need
   not be.
 - **Stored foliage plants: no.** `plugins/vendor/foliage` has no reference to the TLAS or the ray scene
   (grep for `TLAS`, `SCENE_RAYS`, `RAY_TRACING` in the plugin is empty), and `ray_scene.rs` projects
   `StaticMeshComponent` entities only. Stored plants shade surfaces through the impostor tracer's term
-  (`offer_traced`), which is a per-pixel march that exists for G-buffer receivers (`sun_rays.rs:1-23`: the
-  ray pass writes `DIRECTIONAL_VISIBILITY`, the occluders' term times the earlier traced term). A mid-air
+  (`offer_traced`), which is a per-pixel march that exists for G-buffer receivers (the
+  direct pass multiplies it into `DIRECTIONAL_VISIBILITY`). A mid-air
   ray query at a fog sample point therefore **misses every stored plant** and sees only entity-mesh trees.
-- `sun_ray_clear(origin, dir, width, seed, far)` (`sun_rays.wgsl:114`) takes an arbitrary origin, so the ray
-  provider can be called at mid-air points; it is not a G-buffer-only function.
+- `helio_mesh_api::RayOccluders` (`mesh_ray_through`) takes an arbitrary ray, so the provider can be called at
+  mid-air points. Built: both fogs shade their shafts with it where the frame has rays (Plugin_Fog,
+  `shaft_rays.wgsl`). Stored plants are still missing from it, as above: no shafts through them.
 - Cost class unchanged from section 2: a tap on the maps is a texture compare; a ray query is a traversal plus
-  up to 16 alpha reads under a canopy (`sun_rays.rs:31-34`).
+  up to 16 alpha reads under a canopy.
 
 ### (c) The image, and why there is none
 
@@ -450,7 +451,7 @@ optional exact tier with its stored-plant gap stated.** The numbers behind it:
    what cascade 0/1 already draw (up to 32 MiB with both layers, a caster redraw whenever its window moves).
 2. Rays alone are **wrong for the forest** as built: stored plants are not in the TLAS, so mid-air visibility
    from rays would show no shafts through stored foliage, only through entity trees. They also cost 10-50x a
-   tap and need ray-query hardware (`SunMode::traces`). Keep rays as the `sun_visibility = rays` setting for
+   tap and need ray-query hardware. Keep rays as the `sun_visibility = rays` setting for
    entity-mesh scenes, labelled with that gap.
 3. Texel: cascade 0 (about 1 cm, 0-16 m) is fine; cascade 1 (about 5 cm at a 2048 tile, 16-80 m) is marginal
    for 5-30 cm gaps. The first thing to try in P1 is the temporal average over the maps; the dedicated face

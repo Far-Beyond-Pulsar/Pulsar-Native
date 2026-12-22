@@ -1342,25 +1342,21 @@ teeth, slightly more false-lit pixels. Ray-traced sun shadows: built, next secti
 Design, numbers and sheets: `night/shadows-virtual.md`. The sun's shadow has two quality routes above the cascade maps; both
 reuse existing seams.
 
-**Ray-traced sun (built).** Setting `shadows.sun_mode` = `rays` (default; maps where the device has no ray queries) | `maps`, `shadows.sun_ray_samples` (1-16, default 4);
-`helio_light_api::SunMode`, `ShadowSettings::{sun_mode, sun_ray_samples}`. `SunRayPass` (`lights/feature/shadows/src/sun_rays.rs`,
-node `sun_rays` in `Slot::LightingInputs`, built only for the primary view of a deferred graph on a device with ray queries and a
-TLAS limit: `SunMode::traces`) traces, per pixel, N rays to equal-area points of the sun's disk against `RenderEnvironment::tlas`
-(rotated by interleaved gradient noise, golden-ratio per frame) and writes the occluders' `DIRECTIONAL_VISIBILITY` (times an earlier
-occluder's term for the same sun). Deferred takes that term as the sun's whole shadow where it holds the sun's direction and reads
-no cascade there (`DeferredGlobals::sun_traced`, from the same `SunMode::traces`). The disk is the maps' (`LightSourceRow`'s penumbra
-tangent), now also published as `DirectionalLight::radiance.w` of `DIRECTIONAL_LIGHTS` (negative: the sun casts no shadow). Ray origin
-offset: a quarter pixel footprint (at least 0.5 mm) along the normal turned to the sun; no depth bias. Thin-sheet transmission rows
-(`RAY_TRANSMISSION`) tint the ray as HLFS does (luma). Cut-outs (`RAY_INSTANCE_MASKED`: leaves, grass, fences) are alpha-tested
-with the meshes' shared `cut_out_shadow` (`helio_mesh_api::RAY_CUT_OUT_SNIPPET`: both sides cast, finest alpha against the cutoff),
-at most `shadows.sun_ray_cut_outs` a ray (0-16, default 16; past them the ray is blocked, 0 = every cut-out solid; the forest pays
-about +0.7 ms at 16 on a 4090). No spatial denoiser: the frame's temporal filter averages. Not covered: alpha-cut geometry that is
-not in the TLAS, other suns than the primary (they keep their maps), stereo.
+**Ray-traced sun (built).** Setting `shadows.sun_mode` (`helio_light_api::SunMode`) = `rays` (default; `maps` where the device has
+no ray queries) | `maps`. Since the lighting rewrite's r6 the sun is the direct pass's: `direct_infinite` (Plugin_Lights,
+`feature/direct`) traces one ray a traced pixel to a point of the sun's disk through the frame's ray streams, denoises the visibility
+and packs it into `DIRECTIONAL_VISIBILITY`, times an earlier occluder's term for the same sun (the impostors'). Deferred takes that
+as the sun's whole shadow. The disk is `GpuLight::shape.y`, one size for the maps, the rays and the shading. With `maps` the kinds
+that draw into the maps are answered from them and the others (voxel terrain) still trace (`Stream::from_shadow_maps`). Cut-outs are
+alpha-tested with the meshes' shared `cut_out_shadow`, at most `MAX_CUT_OUTS` a ray. A shadow ray never meets the far canopy's boxes
+(`RAY_MASK_SURFACES`); past `shadows.sun_far_cover_from` the cover grid dims the sun instead (`CANOPY_COVER_SNIPPET`, in the pack
+stage). The sun ray pass that did this first (`SunRayPass`, with `sun_ray_samples`, `sun_ray_cut_outs`, `sun_ray_range`,
+`sun_volume_shadows`) is deleted: Helio `rendering.md`, "What the review of r1 to r6 found".
 
 **No maps for a traced sun nobody samples (2026-12-07).** The forest drew the sun's cascades (4.7 ms average, 14 ms
 redraw bursts on a 4090, from a recording of the user's editor) while the lighting read none of them. The shadow
-allocator (`shadow_casters.wgsl`) now gives the primary sun no faces while the sun ray pass reports it is tracing
-(`SunTraced`) and no pass declares the frame demand `helio_light_api::SUN_SHADOW_MAPS`. Demanded by: fog with live media,
+allocator (`shadow_casters.wgsl`) now gives the primary sun no faces while the direct pass is in the graph
+(`DirectBuilt`) and no pass declares the frame demand `helio_light_api::SUN_SHADOW_MAPS`. Demanded by: fog with live media,
 transparent layers drawn last frame, tinted shadow casters, a live lens flare, and any view whose sun is not traced (the
 graph now counts its view graphs' demands as its own). Without a ray scene or a ray pass the maps are drawn as before.
 **Rule: a new pass that samples a directional light's maps must declare that demand.** A reader that appears gets the maps
