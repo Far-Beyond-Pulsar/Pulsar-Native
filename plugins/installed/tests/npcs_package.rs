@@ -15,18 +15,29 @@ fn write(path: &Path, text: &str) {
 fn a_packaged_level_has_everything_its_npcs_need() {
     let (project, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let root = project.path();
-    write(&root.join("Pulsar.toml"), "[project]\nname = \"Guards\"\nengine_version = \"nightly\"\n");
-    write(&root.join("Pulsar/project.json"), r#"{ "startup_level": "scene/a.level" }"#);
-    write(&root.join("ai/guard.behavior"), include_str!("../../vendor/npcs/examples/guard.behavior"));
+    write(
+        &root.join("Pulsar.toml"),
+        "[project]\nname = \"Guards\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &root.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level" }"#,
+    );
+    write(
+        &root.join("ai/guard.behavior"),
+        include_str!("../../vendor/npcs/examples/guard.behavior"),
+    );
     let boss = json!({ "version": 1, "root": "a", "nodes": { "a": { "kind": "run_behavior", "settings": { "behavior": "ai/guard.behavior" } } } });
     write(&root.join("ai/boss.behavior"), &boss.to_string());
     write(&root.join("navmeshes/a.navmesh"), "tiles");
     write(&root.join("Navigation.navtypes"), r#"{ "version": 1 }"#);
     let part = |class: &str, data: serde_json::Value| json!([{ "class_name": class, "enabled": true, "data": data }]);
-    let object = |id: &str| json!({
-        "id": id, "name": id, "object_type": "Empty", "parent": null, "visible": true, "locked": false, "props": {},
-        "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] }
-    });
+    let object = |id: &str| {
+        json!({
+            "id": id, "name": id, "object_type": "Empty", "parent": null, "visible": true, "locked": false, "props": {},
+            "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] }
+        })
+    };
     let level = json!({
         "version": "2.2", "metadata": {}, "world_settings": { "pipeline_version": 1 },
         "objects": [object("ground"), object("boss")],
@@ -45,16 +56,26 @@ fn a_packaged_level_has_everything_its_npcs_need() {
     let mut folders = vec![out.path().to_path_buf()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).unwrap().flatten() {
-            if entry.path().is_dir() { folders.push(entry.path()) } else { files.push(entry.path()) }
+            if entry.path().is_dir() {
+                folders.push(entry.path())
+            } else {
+                files.push(entry.path())
+            }
         }
     }
     let shipped = |end: &str| {
-        let found = files.iter().find(|file| file.to_string_lossy().replace('\\', "/").ends_with(end));
+        let found = files
+            .iter()
+            .find(|file| file.to_string_lossy().replace('\\', "/").ends_with(end));
         std::fs::read(found.unwrap_or_else(|| panic!("{end} is not in {files:#?}"))).unwrap()
     };
-    assert!(String::from_utf8(shipped("assets/ai/boss.behavior")).unwrap().contains("assets/ai/guard.behavior"));
+    assert!(String::from_utf8(shipped("assets/ai/boss.behavior"))
+        .unwrap()
+        .contains("assets/ai/guard.behavior"));
     shipped("assets/ai/guard.behavior");
-    let module = pulsar_script_vm::Module::decode(&shipped("assets/ai/guard.behavior.graphs/t1.pvm")).unwrap();
+    let module =
+        pulsar_script_vm::Module::decode(&shipped("assets/ai/guard.behavior.graphs/t1.pvm"))
+            .unwrap();
     assert_eq!(module.name, "npc:assets/ai/guard.behavior:t1");
     assert_eq!(shipped("assets/navmeshes/a.navmesh"), b"tiles");
     shipped("assets/Navigation.navtypes");

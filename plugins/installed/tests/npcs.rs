@@ -15,11 +15,14 @@ use npcs_plugin::npcs_component::{
     senses, NavAgentComponent, NavAreaComponent, NavLinkComponent, NavmeshComponent,
     NoticeableComponent, SensesComponent,
 };
-use physics_api::world::{Blast, Filter, Found, Hit, LayerMask, PhysicsHere, Placed, Push, Ray, Vec3};
+use physics_api::world::{
+    Blast, Filter, Found, Hit, LayerMask, PhysicsHere, Placed, Push, Ray, Vec3,
+};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{
-    attach_value, component_id_for_class, get_component_property, place_component, ComponentEventOutbox, ComponentPayload,
+    attach_value, component_id_for_class, get_component_property, place_component,
+    ComponentEventOutbox, ComponentPayload,
 };
 use serde_json::json;
 
@@ -96,7 +99,10 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
     attach_value(
         &mut world,
         home,
-        NavmeshComponent { size: [40.0, 10.0, 40.0], ..NavmeshComponent::default() },
+        NavmeshComponent {
+            size: [40.0, 10.0, 40.0],
+            ..NavmeshComponent::default()
+        },
     )
     .unwrap();
     settle(&mut builder, &mut world);
@@ -117,7 +123,10 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
     attach_value(
         &mut world,
         door,
-        NavAreaComponent { size: [0.5, 2.0, 4.2], ..NavAreaComponent::default() },
+        NavAreaComponent {
+            size: [0.5, 2.0, 4.2],
+            ..NavAreaComponent::default()
+        },
     )
     .unwrap();
     settle(&mut builder, &mut world);
@@ -128,7 +137,11 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
     attach_value(
         &mut world,
         ladder,
-        NavLinkComponent { from: [-1.5, 0.0, 0.0], to: [1.5, 0.0, 0.0], ..NavLinkComponent::default() },
+        NavLinkComponent {
+            from: [-1.5, 0.0, 0.0],
+            to: [1.5, 0.0, 0.0],
+            ..NavLinkComponent::default()
+        },
     )
     .unwrap();
     settle(&mut builder, &mut world);
@@ -145,7 +158,10 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
     let written = save(&mut world);
     assert_eq!(written.len(), 1, "{written:?}");
     assert!(Path::new(project.path()).join(&written[0]).is_file());
-    assert!(save(&mut world).is_empty(), "an unchanged file is not written again");
+    assert!(
+        save(&mut world).is_empty(),
+        "an unchanged file is not written again"
+    );
     let (_, saved) = world.query::<&NavmeshComponent>().next().unwrap();
     let saved = saved.clone();
     let mut game = self::world();
@@ -165,9 +181,17 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
 }
 
 /// Call a component's method as a Blueprint does, on the component's entity.
-fn call(world: &mut World, instance: Entity, class: &str, method: &str, argument: Box<dyn std::any::Any>) {
+fn call(
+    world: &mut World,
+    instance: Entity,
+    class: &str,
+    method: &str,
+    argument: Box<dyn std::any::Any>,
+) {
     let class = component_id_for_class(class).unwrap();
-    world.call_component_method(instance, class, method, &mut [argument]).unwrap();
+    world
+        .call_component_method(instance, class, method, &mut [argument])
+        .unwrap();
 }
 
 /// What was queued for `on`, by name.
@@ -179,13 +203,21 @@ fn heard(world: &mut World, on: Entity) -> Vec<String> {
 }
 
 fn position(world: &World, object: Entity) -> DVec3 {
-    world.get::<Transform>(object).unwrap().load().position.into()
+    world
+        .get::<Transform>(object)
+        .unwrap()
+        .load()
+        .position
+        .into()
 }
 
 /// Walk until every one of `agents` stands still, and say how long it took.
 fn until_still(world: &mut World, agents: &[Entity], limit: f32) -> f32 {
     let mut seconds = 0.0;
-    while agents.iter().any(|&one| agent::status(world, one) == Status::Moving) {
+    while agents
+        .iter()
+        .any(|&one| agent::status(world, one) == Status::Moving)
+    {
         assert!(seconds < limit, "still walking after {seconds} s");
         follow(world);
         agent::drive(world, 1.0 / 30.0);
@@ -204,7 +236,15 @@ fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
     collider(&mut world, "wall", [0.0, 1.5, -2.0], [0.25, 1.5, 10.0]);
     let home = object(&mut world, "navmesh", [5.0, 0.0, 0.0]);
     let size = [60.0, 10.0, 40.0];
-    attach_value(&mut world, home, NavmeshComponent { size, ..NavmeshComponent::default() }).unwrap();
+    attach_value(
+        &mut world,
+        home,
+        NavmeshComponent {
+            size,
+            ..NavmeshComponent::default()
+        },
+    )
+    .unwrap();
 
     // A cart: its origin is half a metre over the ground, and stays there.
     let cart = object(&mut world, "cart", [-6.0, 0.5, 0.0]);
@@ -223,11 +263,18 @@ fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
     until_still(&mut world, &[on_cart], 60.0);
     assert!(matches!(agent::status(&world, on_cart), Status::Failed(_)));
     assert!(position(&world, cart).x > 10.5);
-    assert_eq!(heard(&mut world, on_cart), ["NavAgentComponent.could_not_reach"]);
+    assert_eq!(
+        heard(&mut world, on_cart),
+        ["NavAgentComponent.could_not_reach"]
+    );
 
     // A link over the gap, and the cart follows something there.
     let bridge = object(&mut world, "bridge", [0.0, 0.0, 0.0]);
-    let link = NavLinkComponent { from: [11.0, 0.0, 0.0], to: [17.0, 0.0, 0.0], ..NavLinkComponent::default() };
+    let link = NavLinkComponent {
+        from: [11.0, 0.0, 0.0],
+        to: [17.0, 0.0, 0.0],
+        ..NavLinkComponent::default()
+    };
     let on_bridge = attach_value(&mut world, bridge, link).unwrap();
     let lead = object(&mut world, "lead", [22.0, 0.0, 2.0]);
     settle(&mut builder, &mut world);
@@ -239,14 +286,26 @@ fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
 
     // A character is asked to walk, not carried.
     let person = object(&mut world, "person", [-6.0, 0.0, 4.0]);
-    place_component(&mut world, person, NewInstance::new("CharacterComponent"), ComponentPayload::Json(json!({}))).unwrap();
+    place_component(
+        &mut world,
+        person,
+        NewInstance::new("CharacterComponent"),
+        ComponentPayload::Json(json!({})),
+    )
+    .unwrap();
     let on_person = attach_value(&mut world, person, NavAgentComponent::default()).unwrap();
-    agent::move_to(&mut world, on_person, Goal::Point(DVec3::new(-6.0, 0.0, 9.0))).unwrap();
+    agent::move_to(
+        &mut world,
+        on_person,
+        Goal::Point(DVec3::new(-6.0, 0.0, 9.0)),
+    )
+    .unwrap();
     for _ in 0..30 {
         follow(&mut world);
         agent::drive(&mut world, 1.0 / 30.0);
     }
-    let asked = get_component_property(&world, person, "CharacterComponent", 0, "world_input").unwrap();
+    let asked =
+        get_component_property(&world, person, "CharacterComponent", 0, "world_input").unwrap();
     assert!(asked[2].as_f64().unwrap() > 0.9, "{asked}");
     assert_eq!(position(&world, person), DVec3::new(-6.0, 0.0, 4.0));
 }
@@ -260,11 +319,23 @@ fn a_crowd_shares_one_goal_and_one_doorway() {
     collider(&mut world, "wall_b", [0.0, 1.5, 10.6], [0.25, 1.5, 9.4]);
     let home = object(&mut world, "navmesh", [0.0, 0.0, 0.0]);
     let size = [40.0, 10.0, 40.0];
-    attach_value(&mut world, home, NavmeshComponent { size, ..NavmeshComponent::default() }).unwrap();
+    attach_value(
+        &mut world,
+        home,
+        NavmeshComponent {
+            size,
+            ..NavmeshComponent::default()
+        },
+    )
+    .unwrap();
     let mut agents = Vec::new();
     for i in 0..50 {
         let side = if i < 25 { -1.0 } else { 1.0 };
-        let at = [side * (5.0 + f64::from(i % 5) * 1.5), 0.0, f64::from(i % 25 / 5) * 1.5 - 3.0];
+        let at = [
+            side * (5.0 + f64::from(i % 5) * 1.5),
+            0.0,
+            f64::from(i % 25 / 5) * 1.5 - 3.0,
+        ];
         let owner = object(&mut world, &format!("one_{i}"), at);
         agents.push(attach_value(&mut world, owner, NavAgentComponent::default()).unwrap());
     }
@@ -276,9 +347,23 @@ fn a_crowd_shares_one_goal_and_one_doorway() {
     }
     let started = Instant::now();
     let took = until_still(&mut world, &agents, 120.0);
-    println!("50 through one door in {took:.1} s, {:.3} ms a frame", started.elapsed().as_secs_f32() * 1000.0 / (took * 30.0));
-    let there = agents.iter().filter(|&&one| agent::status(&world, one) == Status::Arrived).count();
-    assert_eq!(there, 50, "{:?}", agents.iter().map(|&one| agent::status(&world, one)).collect::<Vec<_>>());
+    println!(
+        "50 through one door in {took:.1} s, {:.3} ms a frame",
+        started.elapsed().as_secs_f32() * 1000.0 / (took * 30.0)
+    );
+    let there = agents
+        .iter()
+        .filter(|&&one| agent::status(&world, one) == Status::Arrived)
+        .count();
+    assert_eq!(
+        there,
+        50,
+        "{:?}",
+        agents
+            .iter()
+            .map(|&one| agent::status(&world, one))
+            .collect::<Vec<_>>()
+    );
 }
 
 /// A wall at x = 0, from the ground to 3 m, for z > -5.
@@ -293,9 +378,22 @@ impl physics_api::world::Physics for Wall {
         let way = ray.direction.normalize().as_dvec3();
         let distance = -ray.origin.x / way.x;
         let point = ray.origin + way * distance;
-        let hit = distance > 0.0 && distance <= f64::from(ray.length) && point.z > -5.0 && (0.0..3.0).contains(&point.y);
-        let found = Found { object: None, component: None, layers: LayerMask::ALL, surface: "default" };
-        hit.then_some(Hit { found, point, normal: Vec3::X, distance: distance as f32 })
+        let hit = distance > 0.0
+            && distance <= f64::from(ray.length)
+            && point.z > -5.0
+            && (0.0..3.0).contains(&point.y);
+        let found = Found {
+            object: None,
+            component: None,
+            layers: LayerMask::ALL,
+            surface: "default",
+        };
+        hit.then_some(Hit {
+            found,
+            point,
+            normal: Vec3::X,
+            distance: distance as f32,
+        })
     }
 
     fn raycast_all(&self, ray: &Ray, filter: &Filter) -> Vec<Hit> {
@@ -322,12 +420,28 @@ fn an_npc_sees_hears_and_forgets() {
     world.insert(physics, PhysicsHere(std::sync::Arc::new(Wall)));
     let person = |world: &mut World, name: &str, team: &str, at: [f64; 3]| {
         let owner = object(world, name, at);
-        let on = attach_value(world, owner, NoticeableComponent { team: team.into(), ..NoticeableComponent::default() }).unwrap();
+        let on = attach_value(
+            world,
+            owner,
+            NoticeableComponent {
+                team: team.into(),
+                ..NoticeableComponent::default()
+            },
+        )
+        .unwrap();
         (owner, on)
     };
     // Looks along -Z.
     let (guard, noticed_guard) = person(&mut world, "guard", "guards", [5.0, 0.0, 5.0]);
-    let on_guard = attach_value(&mut world, guard, SensesComponent { forgets_after: 1.0, ..SensesComponent::default() }).unwrap();
+    let on_guard = attach_value(
+        &mut world,
+        guard,
+        SensesComponent {
+            forgets_after: 1.0,
+            ..SensesComponent::default()
+        },
+    )
+    .unwrap();
     let _friend = person(&mut world, "friend", "guards", [5.0, 0.0, 2.0]);
     let (thief, noticed_thief) = person(&mut world, "thief", "thieves", [-5.0, 0.0, 0.0]);
     let run = |world: &mut World, seconds: f32| {
@@ -338,7 +452,11 @@ fn an_npc_sees_hears_and_forgets() {
     let seen = |world: &World| senses::fill(world, guard, "seen", ValueType::Object);
 
     run(&mut world, 0.5);
-    assert_eq!(seen(&world), Value::None, "behind the wall, and a friend is no enemy");
+    assert_eq!(
+        seen(&world),
+        Value::None,
+        "behind the wall, and a friend is no enemy"
+    );
     move_to(&mut world, thief, [5.0, 0.0, 12.0]);
     run(&mut world, 0.5);
     assert_eq!(seen(&world), Value::None, "behind its back");
@@ -350,25 +468,52 @@ fn an_npc_sees_hears_and_forgets() {
     // Gone behind the wall: known for a second, where it was last seen.
     move_to(&mut world, thief, [-5.0, 0.0, 0.0]);
     run(&mut world, 0.5);
-    assert_eq!(senses::fill(&world, guard, "seen", ValueType::Position), Value::Position([4.0, 0.0, -6.0]));
+    assert_eq!(
+        senses::fill(&world, guard, "seen", ValueType::Position),
+        Value::Position([4.0, 0.0, -6.0])
+    );
     run(&mut world, 1.0);
     assert_eq!(seen(&world), Value::None);
     assert_eq!(heard(&mut world, on_guard), ["SensesComponent.lost"]);
 
     // A step nobody could hear from here, then a shot through the wall.
     let noise = |world: &mut World, reach: f32| {
-        call(world, noticed_thief, "NoticeableComponent", "make_noise", Box::new(reach));
+        call(
+            world,
+            noticed_thief,
+            "NoticeableComponent",
+            "make_noise",
+            Box::new(reach),
+        );
     };
     noise(&mut world, 5.0);
     run(&mut world, 0.1);
-    assert_eq!(senses::fill(&world, guard, "heard", ValueType::Position), Value::None);
+    assert_eq!(
+        senses::fill(&world, guard, "heard", ValueType::Position),
+        Value::None
+    );
     noise(&mut world, 100.0);
     run(&mut world, 0.1);
-    assert_eq!(senses::fill(&world, guard, "heard", ValueType::Position), Value::Position([-5.0, 0.0, 0.0]));
+    assert_eq!(
+        senses::fill(&world, guard, "heard", ValueType::Position),
+        Value::Position([-5.0, 0.0, 0.0])
+    );
 
-    call(&mut world, noticed_guard, "NoticeableComponent", "report_damage", Box::new(thief));
-    assert_eq!(senses::fill(&world, guard, "attacker", ValueType::Object), Value::Object(thief.bits()));
+    call(
+        &mut world,
+        noticed_guard,
+        "NoticeableComponent",
+        "report_damage",
+        Box::new(thief),
+    );
+    assert_eq!(
+        senses::fill(&world, guard, "attacker", ValueType::Object),
+        Value::Object(thief.bits())
+    );
     world.despawn(thief);
     run(&mut world, 0.1);
-    assert_eq!(senses::fill(&world, guard, "attacker", ValueType::Object), Value::None);
+    assert_eq!(
+        senses::fill(&world, guard, "attacker", ValueType::Object),
+        Value::None
+    );
 }

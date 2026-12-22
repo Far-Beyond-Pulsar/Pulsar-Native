@@ -34,7 +34,12 @@ fn object(world: &mut World, name: &str, position: [f64; 3]) -> Entity {
 }
 
 fn position(world: &World, object: Entity) -> DVec3 {
-    world.get::<Transform>(object).unwrap().load().position.into()
+    world
+        .get::<Transform>(object)
+        .unwrap()
+        .load()
+        .position
+        .into()
 }
 
 struct Game {
@@ -48,7 +53,11 @@ impl Game {
         follow(&mut self.world);
         let report = self.driver.run_frame(&mut self.world, f64::from(STEP));
         assert!(report.failures.is_empty(), "{:?}", report.failures);
-        assert!(report.script_errors.is_empty(), "{:?}", report.script_errors);
+        assert!(
+            report.script_errors.is_empty(),
+            "{:?}",
+            report.script_errors
+        );
         self.seconds += STEP;
     }
 
@@ -106,10 +115,24 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
     let floor = object(&mut world, "floor", [0.0, -0.5, 0.0]);
     let half = json!({ "half_extents": [20.0, 0.5, 20.0] });
-    place_component(&mut world, floor, NewInstance::new("ColliderComponent"), ComponentPayload::Json(half)).unwrap();
+    place_component(
+        &mut world,
+        floor,
+        NewInstance::new("ColliderComponent"),
+        ComponentPayload::Json(half),
+    )
+    .unwrap();
     let home = object(&mut world, "navmesh", [0.0; 3]);
     let size = [40.0, 10.0, 40.0];
-    attach_value(&mut world, home, NavmeshComponent { size, ..NavmeshComponent::default() }).unwrap();
+    attach_value(
+        &mut world,
+        home,
+        NavmeshComponent {
+            size,
+            ..NavmeshComponent::default()
+        },
+    )
+    .unwrap();
     let mut builder = NavmeshBuilder::default();
     let end = Instant::now() + Duration::from_secs(20);
     while !builder.is_idle() || navigation::of(&world).is_none_or(|n| n.read().is_settling()) {
@@ -120,9 +143,20 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
 
     // The points of a route are its object's own.
     let route = object(&mut world, "route", [0.0, 0.0, 5.0]);
-    let point = |x: f32| RoutePoint { position: [x, 0.0, 0.0], wait: 0.5 };
+    let point = |x: f32| RoutePoint {
+        position: [x, 0.0, 0.0],
+        wait: 0.5,
+    };
     let points = vec![point(-4.0), point(4.0)];
-    attach_value(&mut world, route, PatrolRouteComponent { points, ..PatrolRouteComponent::default() }).unwrap();
+    attach_value(
+        &mut world,
+        route,
+        PatrolRouteComponent {
+            points,
+            ..PatrolRouteComponent::default()
+        },
+    )
+    .unwrap();
     let player = object(&mut world, "player", [0.0, 0.0, -10.0]);
     let guard_1 = object(&mut world, "guard_1", [-6.0, 0.0, 5.0]);
     attach_value(&mut world, guard_1, NavAgentComponent::default()).unwrap();
@@ -133,12 +167,23 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     };
     let mind = attach_value(&mut world, guard_1, controller).unwrap();
 
-    let driver = ScriptDriver::with_parts(new_runtime(), project.path(), Default::default(), Default::default());
-    let mut game = Game { world, driver, seconds: 0.0 };
+    let driver = ScriptDriver::with_parts(
+        new_runtime(),
+        project.path(),
+        Default::default(),
+        Default::default(),
+    );
+    let mut game = Game {
+        world,
+        driver,
+        seconds: 0.0,
+    };
     game.until_read(|brain| brain.runner.is_some());
 
     // Both ends of its route, and back.
-    let near = |x: f64| move |world: &mut World| position(world, guard_1).distance(DVec3::new(x, 0.0, 5.0)) < 0.6;
+    let near = |x: f64| {
+        move |world: &mut World| position(world, guard_1).distance(DVec3::new(x, 0.0, 5.0)) < 0.6
+    };
     game.until("the first point", 10.0, near(-4.0));
     game.until("the second point", 12.0, near(4.0));
     game.until("the first point again", 12.0, near(-4.0));
@@ -146,31 +191,56 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     // Told of the player, from outside: it drops the patrol at once.
     let mut tell = |world: &mut World, method: &str, mut args: Vec<Box<dyn std::any::Any>>| {
         let class = component_id_for_class("AiControllerComponent").unwrap();
-        world.call_component_method(mind, class, method, &mut args).unwrap()
+        world
+            .call_component_method(mind, class, method, &mut args)
+            .unwrap()
     };
-    tell(&mut game.world, "set_object", vec![Box::new("Target".to_owned()), Box::new(player)]);
+    tell(
+        &mut game.world,
+        "set_object",
+        vec![Box::new("Target".to_owned()), Box::new(player)],
+    );
     let before = position(&game.world, guard_1);
     for _ in 0..30 {
         game.frame();
     }
     let ran = position(&game.world, guard_1).distance(before);
     assert!(ran > 3.0, "it runs: {ran} m in a second");
-    game.until("the player", 10.0, |world| world.get::<ComponentEventOutbox>(mind).is_some());
+    game.until("the player", 10.0, |world| {
+        world.get::<ComponentEventOutbox>(mind).is_some()
+    });
     assert!(position(&game.world, guard_1).distance(DVec3::new(0.0, 0.0, -10.0)) < 1.6);
     game.until("the patrol again", 20.0, near(-4.0));
-    let seen = tell(&mut game.world, "get_number", vec![Box::new("Seen".to_owned())]);
-    let seen = seen.and_then(|seen| seen.downcast::<f64>().ok()).map(|seen| *seen);
+    let seen = tell(
+        &mut game.world,
+        "get_number",
+        vec![Box::new("Seen".to_owned())],
+    );
+    let seen = seen
+        .and_then(|seen| seen.downcast::<f64>().ok())
+        .map(|seen| *seen);
     assert_eq!(seen, Some(7.0));
 
     // Saved again while it runs: the new tree, with what it remembers.
     std::fs::write(&file, guard(3.0)).unwrap();
     assert!(file_changed(&mut game.world, &file) > 0);
     game.until_read(|brain| {
-        let within = brain.runner.as_ref().map(|runner| format!("{:?}", runner.tree().cards[2].inputs));
+        let within = brain
+            .runner
+            .as_ref()
+            .map(|runner| format!("{:?}", runner.tree().cards[2].inputs));
         within.is_some_and(|within| within.contains("3.0"))
     });
-    let seen = tell(&mut game.world, "get_number", vec![Box::new("Seen".to_owned())]);
-    assert_eq!(seen.and_then(|seen| seen.downcast::<f64>().ok()).map(|seen| *seen), Some(7.0));
+    let seen = tell(
+        &mut game.world,
+        "get_number",
+        vec![Box::new("Seen".to_owned())],
+    );
+    assert_eq!(
+        seen.and_then(|seen| seen.downcast::<f64>().ok())
+            .map(|seen| *seen),
+        Some(7.0)
+    );
 
     // A file that no longer reads: what runs goes on.
     std::fs::write(&file, "{ not a behavior").unwrap();
