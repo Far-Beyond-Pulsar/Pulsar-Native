@@ -594,7 +594,7 @@ Items marked "for user review" are the ones most likely to be overruled.
 
 - Contract (`engine_backend`, `interaction/pick.rs`): `PickRegistration.sub_objects: Option<&'static SubObjectFns>` with `noun`, `pick_ray`, `resolve`, `count`; `PickHit`, `InstanceInfo`, `sub_object_summary`, `describe_sub_object`; `SceneInteraction::pick_sub_object(world, origin, direction, id)`. `pick_volume` (box select) and `apply` (edits) are not built (P5 and later).
 - Handles and selection (`pulsar_scene_model::sub_objects`): `InstanceHandle(u64)`, `HandleSet` (sorted disjoint ranges), `InstanceSelection { set }` on the object that holds the sub-objects, and the kind-neutral `Transient` marker. Re-exported through `engine_backend::scene`.
-- Foliage provider (`foliage_component::stored_instances`): the cell walk of P0, then each plant of a crossed cell against a capsule derived from its record and its type's radius and height (the type table's envelope; P3 refines). A handle is the plant's index in the file, with the layer's position in the object in its top byte. `helio_foliage_api::placed_instance` is the public seam over the private `unpack`.
+- Foliage provider (`foliage_component::stored_instances`): the cell walk of P0, then each plant of a crossed cell against a capsule derived from its record and its type's radius and height (the type table's envelope; since P3 the mesh's outline). A handle is the plant's index in the file, with the layer's position in the object in its top byte. `helio_foliage_api::placed_instance` is the public seam over the private `unpack`.
 - Click path (`renderer.rs`): a click that picks an object also asks it for the sub-object under the ray and stores it as the object's `InstanceSelection`; selecting any object clears the previous one.
 - Inspector row: the object header shows "N of M plants selected" (`ui_level_editor`, `object_header_section.rs`); it reads the world when it renders, so it follows the next repaint, not a scene revision (not checked in a running editor).
 - Measured (release, unit test, 10,609 cells, 3.99 M plants, 376 a cell): **7.5 us** a click from above (tests the plants of one or two cells), **13.4 us** a long ray across the layer at plant height (stops after the first hit's cell). About 20 ns a plant; a ray that crosses all 103 cells inside the plants' height band and misses every plant would test about 39 k plants, about 0.8 ms (arithmetic from the 20 ns, not measured). The cell-level 0.03 us and 1.23 us of P0 are a different quantity. All inside the 20 to 60 us estimate of section 4 for the common click.
@@ -612,13 +612,17 @@ Open a level that has a stored foliage layer (a `StoredFoliageComponent` on an o
 6. **Other kinds pick as before:** click a mesh (a click on its triangles selects it; a click in empty space inside its bounding box does not), a light or sound icon (its icon quad), a sprite in a 2D level, and box-select a few objects with the rectangle (an object is taken only when its whole projected bounds are inside). Their behaviour must not have changed.
 7. **Cost:** a click in a large layer should feel instant (the measured cost is microseconds; any hitch on click is a finding to report).
 
-What is **not** expected yet: moving, deleting or highlighting a selected plant; box-selecting plants; a plant-sized gizmo; the shapes of the plants follow the type table's radius and height (a crown can be picked a little beside the trunk).
+What is **not** expected yet: moving, deleting or highlighting a selected plant; box-selecting plants; a plant-sized gizmo. A click beside the trunk under the crown should select nothing (P3).
 
 Known limits to report if seen: the header line updates on the next repaint after a click (it reads the world when it draws); a layer with several enabled layer components numbers its handles with the layer's position in the object.
 
-### P3: shapes from meshes (not built)
+### P3: shapes from meshes (done)
 
-The meshes API exposes no per-geometry bounds on the CPU (`owned_geometry_key` is a key, `CanopyVolumeSource` answers canopy volumes), so a `TypeShapeSource` needs a new contract in the meshes API and an implementation in the meshes host that reads a loaded mesh's bounds. Not done; the plant's shape stays the type table's envelope (a capsule from radius and height). To resume: define the contract in `plugins/vendor/meshes/api`, implement it where the mesh asset payload is read, and have `stored_instances::plant_shape` ask it per type, cached per layer.
+- Contract (`helio_mesh_api::MeshOutline`): a mesh as a stack of 8 height bands in its own space, each the box around exactly what the triangles do inside that band, plus the box around all of it. A ray is tested against the whole box, then the bands. It holds no geometry and does not grow with the mesh.
+- Who makes it: the meshes' host (`meshes_component::impostor_owned`) loads the mesh of every `ImpostorWant` on a worker already; the outline is made there, with the load, and written into the want (`ImpostorWant::outline`). It stands for a mesh that gets no impostor too.
+- Who reads it: `foliage_component::stored_instances` reads the wants the layer's entity already holds (`stored_host`), once a pick, one a type. No second registry, no load for picking. The plant's pose is the drawer's (`stored_model`: Rx * Ry * Rz, uniform scale), so a leaned or turned plant is picked where it is drawn; `resolve` gives the proxy the posed box.
+- Until a mesh has loaded (or when it cannot), its plants keep the capsule from the type table's radius and height.
+- Limits: a band is a box, so a click in a notch of the crown inside its band still hits; variants of one type share the type's mesh.
 
 ### P4: the selection proxy and the commit hook (built as plumbing, not wired into the click path)
 
