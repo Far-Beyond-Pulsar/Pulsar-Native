@@ -1,6 +1,9 @@
 Status: in progress (as of 2026-11-22) - approved; T1 and T2 done per its own text, classic geometry release (#2048) and authoritative proxy bounds (#2047) as built, later tasks and the VG rework (VG_DIAGNOSIS.md) open
 
-# Virtual Geometry (cluster DAG + GCBVH + three-tier raster) — architecture plan
+# Virtual Geometry (cluster DAG + GCBVH + raster by triangle size) — architecture plan
+
+> 2026-12-22: Tier 3 (the dense tier: tiled depth peel and ray-query path) was removed; every
+> mention of it below is history. "Tight bounds" at the end says what replaced its purpose.
 
 Status: **APPROVED (with the LOD precedence amendment below). D1–D6 resolved to the recommended options.**
 Replaces `helio-pass-virtual-geometry` (clean slate, nothing is carried over).
@@ -389,3 +392,27 @@ Two causes, measured:
   million triangles at 5 cm of allowed error, and the coarsest cut of an aspen (about
   1,200 triangles) draws as scattered flecks. This is why the budget is exceeded, and
   why distant trees still look sparse when it is met.
+
+## Tight bounds, one raster choice, no dense tier (2026-12-22, #1599)
+
+As built (phase 1 of the review; format 6, cook revision 16):
+
+- **Two jobs, two bounds.** A cluster's record keeps the sphere of the group it was made from: every
+  cluster of a group must be cut at the same distance, so the error is projected at that sphere. It
+  is no longer what is culled. Each page now has a second stream right after its cluster records,
+  `GpuClusterBounds` (28 B a cluster): the box of the cluster's own decoded vertices and its longest
+  edge, both rounded outwards. The group's sphere was 3 to 6 times the cluster's own radius.
+- **Culling.** After the cut, the frustum, both Hi-Z phases, the cone test and the tile estimate all
+  use the box, through one module (`vg_cull_bounds.wgsl`: sphere or oriented box, exact screen
+  rectangle, at most 2x2 pyramid texels). Hierarchy nodes and instances keep their own bounds and go
+  through the same functions. A plant's composed clusters grow the box by what the placed parts can
+  be wider on screen.
+- **Raster choice.** The compute raster is chosen by the longest edge a triangle of the cluster can
+  have on screen (`sw_edge_px`), not by the cluster's width over a guessed edge factor, which at the
+  old bounds sent it nothing. `SW_MAX_EDGE_PX` (128) is the hard limit under the kernel's box cap.
+- **Hi-Z.** The pyramid's last column and row now cover the odd rest of the level below (Helio,
+  `helio-pass-hiz`): a tight rectangle ending on the last pixel read a texel that had never seen it.
+  The virtual geometry pass's own copy of the reduction is gone; it uses Helio's.
+- **Tier 3 is gone** (`helio-pass-vg-dense`, the tile classifier, its proxy ladder, settings, debug
+  views and acceptance test). It was opt-in, never beat the compute raster at any measured density
+  and cost two bins, a pass between raster and shade, and an id space of its own.
