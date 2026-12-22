@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::{SceneWorldExt, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::Entity;
@@ -84,9 +85,12 @@ impl Level {
         }
     }
 
-    /// Seconds of play, each frame's water done before the next.
-    fn play(&mut self, seconds: f64) {
-        for _ in 0..(seconds * 60.0) as usize {
+    /// Frames of 1/60 s until there is water at `point`, and those that bring
+    /// it to the picture. The physics thread keeps its own time, and water
+    /// waits for the ground: a fixed number of frames may see neither.
+    fn play_until_wet(&mut self, point: [f64; 3]) {
+        let mut after = None;
+        for _ in 0..60 * 300 {
             tick_live_components(
                 &mut self.editor.scene.world_mut(),
                 &self.hub,
@@ -95,10 +99,23 @@ impl Level {
                 &mut self.state,
             );
             self.hub.flush(FlushPoint::AfterSystems);
-            if let Some(session) = self.state.scope().resource::<FluidSession>() {
-                session.wait();
-            }
+            let session = self
+                .state
+                .scope()
+                .resource::<FluidSession>()
+                .expect("fluids are in play");
+            session.wait();
+            let wet = session
+                .shared()
+                .with(|simulation| simulation.world().sample(to_sim(point)).is_some())
+                .expect("it runs");
+            after = match after {
+                Some(30) => return,
+                Some(frames) => Some(frames + 1),
+                None => wet.then_some(0),
+            };
         }
+        panic!("no water at {point:?} in five minutes of play");
     }
 }
 
@@ -258,11 +275,11 @@ fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
         )));
 
     let dry = screen.frame(&level, &mut renderer, "dry");
-    level.play(1.0);
+    level.play_until_wet([0.0, 1.0, 0.0]);
     let still = screen.frame(&level, &mut renderer, "still");
     let wall = level.wall;
     level.editor.scene.world_mut().despawn_tree(wall);
-    level.play(1.5);
+    level.play_until_wet([13.0, 0.05, 0.0]);
     let flowing = screen.frame(&level, &mut renderer, "flowing");
 
     let [pond, floor] = [BASIN, FLOOR].map(|part| changed(&dry, &still, part));
