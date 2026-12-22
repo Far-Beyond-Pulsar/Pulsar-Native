@@ -17,7 +17,7 @@ use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::ortho_camera;
 use super::scene_renderer::{
     ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection, FrameView, PreparedFrame,
-    SceneRenderer, SceneRendererOptions,
+    SceneRenderer, SceneRendererOptions, ViewWindow,
 };
 type GizmoMode = GizmoType;
 
@@ -501,6 +501,7 @@ pub struct HelioEditorMailbox {
     static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
+    requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -561,6 +562,14 @@ impl HelioEditorMailbox {
     pub fn queue_camera(&self, camera: EditorCameraState) {
         if let Ok(mut pending) = self.pending_camera_state.lock() {
             *pending = Some(camera);
+        }
+    }
+
+    /// Draw only a window of a view ([`ViewWindow`]) from the next frame, which this wakes; `None` draws the target's
+    /// own view.
+    pub fn set_view_window(&self, window: Option<ViewWindow>) {
+        if let Ok(mut requested) = self.requested_view_window.lock() {
+            *requested = window;
         }
     }
 
@@ -830,6 +839,11 @@ pub struct HelioRenderer {
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
+    /// The window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]), the one drawn now
+    /// and whether it changed since the last frame.
+    requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
+    view_window: Option<ViewWindow>,
+    view_window_changed: bool,
     /// Where the viewport's render pipeline builds ([`PipelineBuildMode`]):
     /// blocking unless the host shows the status screen meanwhile.
     pipeline_build: super::scene_renderer::PipelineBuildMode,
@@ -1089,6 +1103,9 @@ impl HelioRenderer {
             applied_graph_settings: None,
             graph_settings_cache: ProjectGraphSettingsCache::new(),
             requested_pipeline: Default::default(),
+            requested_view_window: Default::default(),
+            view_window: None,
+            view_window_changed: false,
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             construct_pump: None,
             applied_pipeline: None,
@@ -1657,6 +1674,7 @@ impl HelioRenderer {
             static_drag_warning: self.static_drag_warning.clone(),
             edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
+            requested_view_window: self.requested_view_window.clone(),
         }
     }
 
