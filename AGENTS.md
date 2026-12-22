@@ -23,6 +23,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/COMPONENT_EVENT_SOURCES_PLAN.md` | The component event sources plan: asset kinds (and reflected properties) declare the Blueprint events a component offers, generic for any plugin; parametric event families, the `On Input Action` node, cache/invalidation and performance budgets, migration of animation and input, phases P0-P6, unverified list |
 | `.agents/MATERIAL_IMPORT.md` | Materials from imported models: a graph's texture list (no texture limit) and the row's role textures, how a graph covers (cut-out, blend), what glTF and other formats import, what is not imported |
 | `.agents/LEVEL_LOADING.md` | Level loading audit: the prepare (worker) / apply (frame thread) split, which paths block, what remains. Read before adding any level, sublevel or asset load |
+| `.agents/LEVEL_STREAMING_PLAN.md` | Streaming ordinary objects by distance (phase 1 built, opt in per level): which objects may leave the world (`ClassSpec::streams`), cells, what play changed, what does not stream yet, measurements |
 | `.agents/FILESYSTEM.md` | `engine_fs::virtual_fs` — local, remote, P2P providers |
 | `.agents/TRAITS.md` | Trait system: ids, `TraitDb`/index, engine role traits, conformance, trait event nodes, plugin API, level roles at runtime |
 | `.agents/SETTINGS.md` | Settings: the editor, project and plugin namespaces and who may register each, the Project Settings and Editor Settings windows (three-level tree, measured pages, search), appearance applied live, reading a setting |

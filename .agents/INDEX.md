@@ -29,6 +29,7 @@ owner review`. Dates are when the status was last checked.
 | [HELIO_SCENE_API_MIGRATION.md](HELIO_SCENE_API_MIGRATION.md) | as built | historical audit |
 | [HIERARCHY_PERF_PLAN.md](HIERARCHY_PERF_PLAN.md) | in progress | waves 0-2 landed, 3-5 not started |
 | [LANGUAGE_PLUGINS_PLAN.md](LANGUAGE_PLUGINS_PLAN.md) | in progress | P2-P6 built, cleanup pass open |
+| [LEVEL_STREAMING_PLAN.md](LEVEL_STREAMING_PLAN.md) | in progress | phase 1 built (cells in the game loop, meshes and lights declare); colliders, changed objects, multiplayer open |
 | [MULTIUSER_EDITING_PLAN.md](MULTIUSER_EDITING_PLAN.md) | UI repo and level editor session built (section 16 lists the gaps) | multiuser plan and status: state-level `replicate` policy, `DocumentAdapter`, optimistic replica, Loro text, `ui::collab` binding, undo, demo (as built in section 14); revises the spec |
 | [MULTIUSER_EDITING_SPEC.md](MULTIUSER_EDITING_SPEC.md) | proposed | protocol, identity and security detail; partly present in code, not verified; the plan wins where they differ |
 | [PLUGIN_API_REFACTOR_PLAN.md](PLUGIN_API_REFACTOR_PLAN.md) | in progress | phases 1-5 built; binary plugin bundling open |

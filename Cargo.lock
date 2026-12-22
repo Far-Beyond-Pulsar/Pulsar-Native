@@ -4159,6 +4159,7 @@ dependencies = [
  "crossbeam-channel",
  "dashmap",
  "editor_task_queue",
+ "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.5",

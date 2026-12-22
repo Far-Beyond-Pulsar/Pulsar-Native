@@ -518,6 +518,7 @@ impl TickLoop {
         self.run_script_phase(time);
         self.apply_host_requests();
         crate::latency::tick_scripts_done(latency_stamp);
+        self.stream_level();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
