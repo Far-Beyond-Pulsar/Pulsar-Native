@@ -111,16 +111,42 @@ Estimate: 3-5 weeks to a head-tracked game; performance work on top.
 
 ## 7. Web
 
-The engine does not build for `wasm32`. In order:
+The engine does not build for `wasm32` yet, and the platform plugin still refuses the build. The goal
+is a standalone game, not the editor.
 
-1. Link implementations statically: `scenedb_api`, `profiling_api` and the reflection dylib are shared
-   libraries, and the implementations are loaded at run time.
-2. Gate or replace what a browser lacks: SQLite (`engine_fs`, profiling), native texture compression,
-   `tokio`/`smol` processes and blocking, HTTP clients, `linkme`/inventory registration, `Instant`.
-3. Content over HTTP or origin storage instead of the disk.
-4. Threads (web workers, cross-origin isolation) or a single-threaded loop.
-5. Package: `wasm-bindgen`, a page, a local server; launch in a browser and relay the console as the log.
-6. Renderer limits on WebGPU.
+Done (#2272, the dependency graph; `pulsar_game/tests/web_dependencies.rs` keeps it): what a browser
+lacks is a target-specific dependency of the crate that owns it, so native graphs are unchanged.
+
+| Owner | On the web |
+|---|---|
+| `engine_fs` | no SQLite file index (`file_index_web.rs`: no project has one) |
+| `profiling_api` | no `database` module |
+| `engine_backend`, `editor_task_queue`, `engine_fs` | tokio's channels only; no runtime, no `ash` |
+| `pulsar_core` | `TaskPool` runs on the browser's event loop |
+| `engine_state`, `pulsar_auth` | no Discord, no sign-in or credential store (types only) |
+| `pulsar_language` | no managed downloads |
+| `helio_component` | cooks RGBA8 only (no block encoder) |
+| `pulsar_script_vm`, `pulsar_boundary` | no library loading |
+| `pulsar_std` | no Blueprint node registry (`linkme` has no wasm32 support) |
+
+Building needs LLVM (`clang`, `llvm-ar`): `zstd-sys` and `ring` are C.
+
+Check: `cargo check -p pulsar_game --target wasm32-unknown-unknown --keep-going --locked`.
+
+Left, in order:
+
+1. Whatever that check still reports in Rust.
+2. Link implementations statically: `scenedb_api`, `profiling_api` and `reflection_dylib` are `dylib`
+   crates, which `cargo build` refuses for wasm32 (`cargo check` does not), and their implementations
+   are loaded at run time. A crate type cannot differ by target, so this needs a decision. A web
+   program then calls `install` before the first use (and `profiling_impl` drops its `database` table).
+3. Run time: `std::time::Instant` and `SystemTime` panic (`web-time`), threads fail to spawn
+   (task queue services, rayon, watchers), `pollster::block_on` cannot wait for the adapter or device.
+4. Content over HTTP or origin storage instead of the disk.
+5. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
+   has none of `pulsar_std`'s yet.
+6. Package: `wasm-bindgen`, a page, a local server; launch in a browser and relay the console as the log.
+7. Renderer limits on WebGPU.
 
 Estimate: 6-8 weeks to a rendered level, 10-14 to a usable game. Decide whether it is wanted at all.
 

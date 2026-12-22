@@ -14968,10 +14968,12 @@ dependencies = [
 name = "pulsar_core"
 version = "0.1.0"
 dependencies = [
+ "async-task",
  "editor_task_queue",
  "profiling_api",
  "smol",
  "tracing",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -15584,6 +15586,7 @@ name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "getrandom 0.4.3",
  "linkme",
  "pulsar_macros",
  "pulsar_reflection",
