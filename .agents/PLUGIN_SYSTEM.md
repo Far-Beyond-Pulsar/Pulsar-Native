@@ -590,6 +590,33 @@ from the descriptors) plus `render_bps`. It is opt-in; the default build is the 
   longer separately attributable in memory (see "One library per plugin"), and the editor relinks
   whenever any plugin changes. The nightly keeps testing the libraries.
 
+## Translations
+
+A plugin ships its own text. The crate that draws it (the root, or its editor crate) has:
+
+- `locales/<locale>.yml`: flat `Key: text` lines, `%{name}` placeholders, keys dotted PascalCase
+  under the plugin's own group (`Mocap.Recorder.Start`);
+- `rust-i18n.workspace = true` in its `Cargo.toml`;
+- `rust_i18n::i18n!("locales", fallback = "en");` in its `lib.rs`;
+- `rust_i18n::t!("Key")` where the text is drawn. `t!` gives a `Cow<str>`; call it while drawing,
+  so a change of language applies without a restart.
+
+The files are compiled into the crate, so nothing is read from disk or installed beside a library.
+A locale with a region falls back to its language (`fr-CA` to `fr`), and a key a locale does not
+have falls back to English; a plugin need not ship every language of the editor.
+
+The current locale is the Interface Language setting, which `ui_common::appearance` hands to
+`ui::set_locale`. It is one static of `rust-i18n`. A linked plugin is in the executable with it; a
+plugin library sees it because both take `rust-i18n` from the shared libraries, so `dll` includes
+`plugin_editor_api/shared-dylibs`.
+
+Not translated: identifiers (panel names saved in layouts, asset kinds, settings keys, component
+and pin names), file contents, log lines, and text that code or a test compares.
+
+`cargo test -p installed_plugins --test plugin_locales` checks that every key a plugin uses exists
+in `en.yml`, that other locales add no keys and keep the placeholders, and that every `dll` links
+the shared libraries.
+
 ## Dynamic editor plugins
 
 Plugins built as native Rust `cdylib` DLLs are loaded at startup and **never unloaded**.
