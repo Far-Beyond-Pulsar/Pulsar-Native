@@ -4,5 +4,9 @@
 mod components;
 mod screen;
 mod utils;
+mod watch;
+
+pub use components::summary::{SessionSummary, Tone, session_summary};
+pub use watch::watch_session;
 
 pub use screen::{AvatarCache, fetch_avatar_image, render_status_bar_indicator};

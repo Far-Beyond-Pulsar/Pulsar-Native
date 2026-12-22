@@ -394,19 +394,15 @@ pub(super) fn create_plugin_manager(
 }
 
 /// Starts the task that repaints the footer when the multiuser session
-/// changes. Depends on the global `EngineContext` existing (checked when the
-/// task first runs).
+/// changes. Depends on the global `EngineContext` existing.
 pub(super) fn spawn_multiuser_refresh(cx: &mut Context<PulsarApp>) -> Task<()> {
-    cx.spawn(async move |this, cx| {
-        let multiuser = engine_state::EngineContext::global()
-            .expect("EngineContext not initialized")
-            .multiuser
-            .clone();
-        loop {
-            multiuser.changed().await;
-            // Only the footer shows the session.
-            _ = this.update(cx, |app, cx| app.notify_status_bar(cx));
-        }
+    let multiuser = engine_state::EngineContext::global()
+        .expect("EngineContext not initialized")
+        .multiuser
+        .clone();
+    // Only the footer shows the session.
+    ui_multiuser_status::watch_session(multiuser, cx, |app: &mut PulsarApp, cx| {
+        app.notify_status_bar(cx)
     })
 }
 

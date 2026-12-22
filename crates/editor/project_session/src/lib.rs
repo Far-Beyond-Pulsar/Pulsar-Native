@@ -15,6 +15,7 @@ mod link;
 mod net;
 pub mod prefs;
 mod protocol;
+mod publish;
 mod sync;
 mod tools;
 
@@ -31,10 +32,12 @@ pub use collab::Lane;
 pub use engine_fs::sync::SyncMode;
 pub use level::{LevelPort, LevelRole};
 pub use link::{RelayPort, RelaySend};
-pub use protocol::Person;
+pub use protocol::{Identity, Person};
+pub use publish::{RelayInfo, SessionResource};
 
 use level::Held;
 use net::{Cmd, Net, NetArgs};
+use publish::Publisher;
 
 /// Most live-field messages waiting for the UI; past it the oldest go (the
 /// protocol repairs what was missed).
@@ -52,7 +55,7 @@ pub enum LinkState {
     Failed,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub host: bool,
     pub relay: bool,
@@ -80,6 +83,7 @@ pub enum ShareIn {
 
 pub(crate) struct Shared {
     pub status: Mutex<Status>,
+    publisher: Publisher,
     share: Mutex<VecDeque<ShareIn>>,
     pub levels: Mutex<HashMap<String, Held>>,
     generation: AtomicU64,
@@ -92,6 +96,7 @@ impl Shared {
         let (wake_tx, wake_rx) = smol::channel::bounded(1);
         Arc::new(Self {
             status: Mutex::new(status),
+            publisher: Publisher::default(),
             share: Mutex::default(),
             levels: Mutex::default(),
             generation: AtomicU64::new(1),
@@ -102,6 +107,7 @@ impl Shared {
 
     pub fn changed(&self) {
         self.generation.fetch_add(1, Ordering::Release);
+        self.publisher.publish(&self.status);
         let _ = self.wake_tx.try_send(());
     }
 
@@ -139,6 +145,8 @@ pub struct Config {
     pub name: String,
     /// `0x00RRGGBB`.
     pub color: u32,
+    /// The account the others see this person as, if it is shared.
+    pub identity: Identity,
     /// For a participant: the sync mode to use, stored before connecting.
     pub mode: Option<SyncMode>,
     /// The status store (the engine's, except in tests).
@@ -183,6 +191,7 @@ impl Session {
             token,
             name,
             color,
+            identity,
             mode,
             store,
         } = config;
@@ -243,6 +252,7 @@ impl Session {
             host,
             name,
             color,
+            identity: identity.cleaned(),
             key: random(),
             commands: commands.clone(),
             sync: sync_tx.clone(),
@@ -293,6 +303,30 @@ impl Session {
 
     pub fn status(&self) -> Status {
         self.shared.status.lock().clone()
+    }
+
+    /// Keep `target` showing this session, from now until
+    /// [`Self::unpublish`]. It is written when the status changes, on the
+    /// thread that changed it.
+    pub fn publish_to(&self, target: SessionResource) {
+        self.shared.publisher.attach(target, &self.shared.status);
+    }
+
+    /// Stop publishing and clear the target.
+    pub fn unpublish(&self) {
+        self.shared.publisher.detach();
+    }
+
+    /// The relay server this session goes through, for those who show it.
+    pub fn set_relay_info(&self, relay: RelayInfo) {
+        self.shared.publisher.set_relay(relay, &self.shared.status);
+    }
+
+    /// The measured latency to the relay server.
+    pub fn set_latency_ms(&self, latency_ms: Option<u32>) {
+        self.shared
+            .publisher
+            .set_latency(latency_ms, &self.shared.status);
     }
 
     /// Moves with the status, the people and the level table.
@@ -489,10 +523,14 @@ fn install(start: impl FnOnce() -> Result<Arc<Session>, String>) -> Result<Arc<S
         return Err("A session is already running; leave it first".to_string());
     }
     if let Some(failed) = current.take() {
+        failed.unpublish();
         failed.stop();
     }
     let session = start()?;
     *current = Some(session.clone());
+    if let Some(engine) = engine_state::EngineContext::global() {
+        session.publish_to(engine.multiuser.clone());
+    }
     CHANGES.fetch_add(1, Ordering::Release);
     Ok(session)
 }
@@ -511,6 +549,7 @@ pub fn join(config: Config) -> Result<Arc<Session>, String> {
 pub fn leave() -> bool {
     let session = CURRENT.lock().take();
     let Some(session) = session else { return false };
+    session.unpublish();
     session.stop();
     CHANGES.fetch_add(1, Ordering::Release);
     true

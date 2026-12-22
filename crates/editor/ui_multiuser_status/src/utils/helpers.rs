@@ -1,6 +1,6 @@
 use engine_state::{EngineContext, MultiuserParticipant, ResourceHandle};
 use gpui::{App, Hsla};
-use ui::{ActiveTheme, IconName};
+use ui::ActiveTheme;
 
 use super::cache::AvatarCache;
 
@@ -10,17 +10,6 @@ pub fn avatar_cache() -> ResourceHandle<AvatarCache> {
         .expect("EngineContext not initialized")
         .store
         .get_or_init::<AvatarCache>()
-}
-
-pub fn idle_state(cx: &App) -> (IconName, Hsla, String, String, Vec<MultiuserParticipant>) {
-    let label = "Multiuser Off".to_string();
-    (
-        IconName::Circle,
-        cx.theme().muted_foreground,
-        label.clone(),
-        "No session connected".to_string(),
-        Vec::new(),
-    )
 }
 
 pub fn text_color_for_status(color: Hsla, cx: &App) -> Hsla {

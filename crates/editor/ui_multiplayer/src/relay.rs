@@ -11,7 +11,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use futures::StreamExt as _;
 use gpui::*;
-use project_session::{RelayPort, Session, Via};
+use project_session::{RelayInfo, RelayPort, Session, Via};
 use pulsar_studio_client::{
     ClientMessage, MultiuserClient, PeerIdentity, PeerProfile, ServerMessage,
 };
@@ -156,7 +156,6 @@ impl Relay {
         let my_id = self.my_id.clone();
         self.peers = peers;
         self.profiles = profiles;
-        self.sync_engine();
 
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<ClientMessage>();
         self.forward = Some(cx.background_spawn(async move {
@@ -179,7 +178,14 @@ impl Relay {
         self.port = Some(port.clone());
         let password = self.credentials.password.clone();
         match crate::session::start(self.hosting, Via::Relay(port), password) {
-            Ok(session) => self.session = Some(session),
+            Ok(session) => {
+                session.set_relay_info(RelayInfo {
+                    server_url: self.credentials.server.clone(),
+                    session_id: self.credentials.session_id.clone(),
+                    join_token: Some(self.credentials.password.clone()),
+                });
+                self.session = Some(session);
+            }
             Err(error) => {
                 self.disconnect(cx);
                 self.error = Some(error);
@@ -201,7 +207,6 @@ impl Relay {
         self.peers = peers;
         self.profiles = profiles;
         self.error = None;
-        self.sync_engine();
         cx.notify();
     }
 
@@ -214,7 +219,6 @@ impl Relay {
                 if let Some(profile) = profile {
                     session_logic::upsert_profile(&mut self.profiles, profile);
                 }
-                self.sync_engine();
             }
             ServerMessage::PeerLeft { peer_id, .. } => self.peer_left(&peer_id),
             ServerMessage::Kicked { reason, .. } => self.kicked(reason, cx),
@@ -265,7 +269,6 @@ impl Relay {
                 )
                 .with_status(MultiuserStatus::Error(reason)),
             );
-            engine.notify_multiuser_changed();
         }
     }
 
@@ -281,7 +284,6 @@ impl Relay {
                 self.error = Some("The host left the relay session".to_string());
             }
         }
-        self.sync_engine();
     }
 
     /// Remove a participant (the host only).
@@ -375,43 +377,11 @@ impl Relay {
             })
             .detach();
         }
-        if self.phase == Phase::Connected {
-            if let Some(engine) = EngineContext::global() {
-                engine.clear_multiuser();
-                engine.notify_multiuser_changed();
-            }
-        }
         self.phase = Phase::Idle;
         self.me = None;
         self.peers.clear();
         self.profiles.clear();
         self.chat.clear();
-    }
-
-    /// Mirror the relay session into the engine's multiuser context (the
-    /// editor's status indicator reads it).
-    fn sync_engine(&self) {
-        let (Some(engine), Some(me)) = (EngineContext::global(), self.me.clone()) else {
-            return;
-        };
-        let host = self.peers.first().cloned().unwrap_or_else(|| me.clone());
-        let context = MultiuserContext::new_peer_to_peer(
-            self.credentials.server.clone(),
-            self.credentials.session_id.clone(),
-            me,
-            host,
-        )
-        .with_status(MultiuserStatus::Connected { relay_mode: None })
-        .with_participants(self.peers.clone())
-        .with_join_token(self.credentials.password.clone());
-        engine.set_multiuser(context);
-        engine.set_multiuser_participant_profiles(
-            self.profiles
-                .iter()
-                .map(session_logic::participant)
-                .collect(),
-        );
-        engine.notify_multiuser_changed();
     }
 }
 
@@ -479,12 +449,14 @@ async fn run(
             this.update(cx, |this, cx| this.message(message, cx))
                 .map_err(|e| e.to_string())?;
             let latency = client.read().await.latency_ms().await;
-            if let Some(engine) = EngineContext::global() {
-                if latency != shown_latency {
-                    shown_latency = latency;
-                    engine.set_multiuser_latency_ms(latency);
-                    engine.notify_multiuser_changed();
-                }
+            if latency != shown_latency {
+                shown_latency = latency;
+                this.update(cx, |this, _| {
+                    if let Some(session) = &this.session {
+                        session.set_latency_ms(latency);
+                    }
+                })
+                .map_err(|e| e.to_string())?;
             }
         }
         events = reconnect(this, cx, &client, &session_id, &password, &identity).await?;

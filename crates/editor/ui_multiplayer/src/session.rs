@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use project_session::{Config, LinkState, Session, Via};
+use project_session::{Config, Identity, LinkState, Session, Via};
 
 /// The open project's folder, or why a session cannot start.
 pub(crate) fn project_root() -> Result<PathBuf, String> {
@@ -27,12 +27,25 @@ pub(crate) fn ensure_free() -> Result<(), String> {
 pub(crate) fn start(host: bool, via: Via, token: String) -> Result<Arc<Session>, String> {
     let name = project_session::prefs::display_name();
     let color = project_session::prefs::color(&name);
+    // A relay session already shows everyone each other's account; a direct
+    // one shares none.
+    let identity = match via {
+        Via::Relay(_) => engine_state::EngineContext::global()
+            .and_then(|engine| engine.auth_profile())
+            .map(|profile| Identity {
+                login: Some(profile.login),
+                avatar_url: profile.avatar_url,
+            })
+            .unwrap_or_default(),
+        Via::Direct { .. } => Identity::default(),
+    };
     let config = Config {
         root: project_root()?,
         via,
         token,
         name,
         color,
+        identity,
         mode: None,
         store: engine_fs::sync_status::store_handle(),
     };

@@ -23,6 +23,7 @@ fn start(root: &Path, port: Option<u16>) -> Arc<Session> {
         token: "tok".into(),
         name: if port.is_some() { "Bea" } else { "Ann" }.into(),
         color: 0x3E63DD,
+        identity: Default::default(),
         mode: port.map(|_| SyncMode::AuthorityLaw),
         store: Arc::new(SyncStatusStore::default()),
     };

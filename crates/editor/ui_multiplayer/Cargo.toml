@@ -11,6 +11,8 @@ ui_session_sync = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
 ui.workspace = true
+# `watch_session`: how the window follows the session, as the status bars do.
+ui_multiuser_status.workspace = true
 # Named by the `register_window` macro.
 ui_common.workspace = true
 window_manager.workspace = true

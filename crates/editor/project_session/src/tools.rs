@@ -44,6 +44,7 @@ fn config(args: &Value, via: Via) -> Result<Config, String> {
         token: args["token"].as_str().unwrap_or_default().to_string(),
         name,
         color,
+        identity: Default::default(),
         mode,
         store: store_handle(),
     })

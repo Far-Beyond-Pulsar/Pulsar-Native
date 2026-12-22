@@ -22,6 +22,27 @@ pub const CH_LEVEL_LOSSY: u8 = 4;
 /// Longest participant name, bytes.
 pub const MAX_NAME: usize = 64;
 
+/// Longest account name or avatar address, bytes.
+const MAX_IDENTITY: usize = 512;
+
+/// The account a participant shows the others.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Identity {
+    pub login: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+impl Identity {
+    /// Without empty or overlong values.
+    pub(crate) fn cleaned(self) -> Self {
+        let keep = |v: &String| !v.is_empty() && v.len() <= MAX_IDENTITY;
+        Self {
+            login: self.login.filter(keep),
+            avatar_url: self.avatar_url.filter(keep),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub id: u32,
@@ -29,6 +50,10 @@ pub struct Person {
     /// `0x00RRGGBB`.
     pub color: u32,
     pub connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -41,6 +66,10 @@ pub enum Ctrl {
         name: String,
         color: u32,
         key: u64,
+        #[serde(default)]
+        login: Option<String>,
+        #[serde(default)]
+        avatar_url: Option<String>,
     },
     Welcome {
         id: u32,

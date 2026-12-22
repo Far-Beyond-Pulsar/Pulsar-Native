@@ -312,6 +312,11 @@ the engine holds at the preview. Direct connections reconnect by themselves; the
 with backoff and both ends shake hands anew. MCP: `session_status`, `session_host`, `session_join`, `session_leave`,
 `session_sync_mode`, `session_resolve`.
 
+**What the editor shows (#233).** The session writes its status into `EngineContext::multiuser` whenever it changes (`Session::publish_to`, on the
+thread that changed it). Every window's status bar indicator, the Multiplayer window and the developer popover read that one value; views follow it with
+`ui_multiuser_status::watch_session`, not by polling. A relay connection only adds its server, session id and latency (`set_relay_info`, `set_latency_ms`)
+and, for a kicked participant, the reason. Account name and picture travel with each person in a relay session; a direct session shares none.
+
 **Entry points.** The Multiplayer window (`ui_multiplayer`). Joining is all there is to do.
 
 **The shell** (`ui_core::app::session`): starts `ui::collab::Shared`, announces the files of open tabs, writes the File

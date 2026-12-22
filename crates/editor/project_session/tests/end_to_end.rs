@@ -57,6 +57,7 @@ impl End {
             token: TOKEN.into(),
             name: "Ann".into(),
             color: 0x3E63DD,
+            identity: Default::default(),
             mode: None,
             store: store.clone(),
         })
@@ -95,6 +96,7 @@ impl End {
             token: TOKEN.into(),
             name: name.into(),
             color: 0x30A46C,
+            identity: Default::default(),
             mode,
             store: store.clone(),
         })
@@ -306,6 +308,44 @@ fn a_participant_reconnects_to_a_host_that_came_back() {
     host.stop();
 }
 
+/// What the status bars of each end read: the host and the participant show the
+/// same members, without either asking.
+#[test]
+fn both_ends_publish_the_same_members() {
+    let host_dir = project(&[]);
+    let guest_dir = project(&[]);
+    let host = End::host(host_dir.path());
+    let host_view = project_session::SessionResource::new(None);
+    host.session.publish_to(host_view.clone());
+    let guest = End::join(
+        guest_dir.path(),
+        host.port(),
+        Some(SyncMode::AuthorityLaw),
+        "Bob",
+    );
+    let guest_view = project_session::SessionResource::new(None);
+    guest.session.publish_to(guest_view.clone());
+    let members = |view: &project_session::SessionResource| -> Vec<String> {
+        view.get()
+            .map(|context| context.participant_profiles)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.display_name)
+            .collect()
+    };
+    until("both views to list both people", || {
+        members(&host_view) == ["Ann", "Bob"] && members(&guest_view) == ["Ann", "Bob"]
+    });
+
+    guest.stop();
+    until("the host's view to drop the guest", || {
+        members(&host_view) == ["Ann"]
+    });
+    host.session.unpublish();
+    assert!(host_view.get().is_none());
+    host.stop();
+}
+
 #[test]
 fn a_wrong_token_is_refused() {
     let host_dir = project(&[]);
@@ -320,6 +360,7 @@ fn a_wrong_token_is_refused() {
         token: "not it".into(),
         name: "Eve".into(),
         color: 0,
+        identity: Default::default(),
         mode: None,
         store: Arc::new(SyncStatusStore::default()),
     })

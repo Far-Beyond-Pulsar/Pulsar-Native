@@ -22084,6 +22084,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
+ "ui_multiuser_status",
  "ui_session_sync",
  "window_manager",
 ]

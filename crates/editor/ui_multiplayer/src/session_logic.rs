@@ -1,7 +1,5 @@
-//! Pure, GPUI-free helpers: form validation, the relay participant list and
-//! what it mirrors into the engine's multiuser context.
+//! Pure, GPUI-free helpers: form validation and the relay participant list.
 
-use engine_state::MultiuserParticipant;
 use pulsar_studio_client::PeerProfile;
 
 /// The port a direct host listens on when the field is empty.
@@ -83,17 +81,6 @@ pub(crate) fn upsert_profile(profiles: &mut Vec<PeerProfile>, profile: PeerProfi
     }
 }
 
-/// The engine's view of a relay participant.
-pub(crate) fn participant(profile: &PeerProfile) -> MultiuserParticipant {
-    MultiuserParticipant {
-        peer_id: profile.peer_id.clone(),
-        display_name: profile.display_name.clone(),
-        avatar_url: profile.avatar_url.clone(),
-        github_login: profile.github_login.clone(),
-        ping_ms: None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,6 +134,5 @@ mod tests {
         assert_eq!(profiles.len(), 1);
         assert_eq!(peer_label("a", &profiles), "New");
         assert_eq!(peer_label("0123456789", &profiles), "01234567");
-        assert_eq!(participant(&profiles[0]).peer_id, "a");
     }
 }

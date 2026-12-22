@@ -13,5 +13,9 @@ image = { workspace = true, features = ["png", "jpeg"] }
 tracing = { workspace = true }
 smallvec = { workspace = true }
 
+[dev-dependencies]
+# Headless windows for the test of two views of one session.
+gpui-ce = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

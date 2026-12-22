@@ -1,8 +1,6 @@
 //! The window: its form fields, and a view of the project session and the relay
 //! session. Nothing here owns a connection, so closing it ends nothing.
 
-use std::time::Duration;
-
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use ui::input::{InputEvent, InputState};
@@ -28,7 +26,7 @@ pub struct MultiplayerWindow {
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
     /// Repaints when the project session changes, whoever changed it.
-    _watch: Task<()>,
+    _watch: Option<Task<()>>,
 }
 
 fn input(
@@ -41,12 +39,6 @@ fn input(
         state.set_placeholder(placeholder, window, cx);
         state
     })
-}
-
-/// Moves with everything the window shows of the project session.
-fn session_version() -> (u64, u64) {
-    let generation = project_session::current().map_or(0, |s| s.generation());
-    (project_session::changes(), generation)
 }
 
 impl MultiplayerWindow {
@@ -62,24 +54,9 @@ impl MultiplayerWindow {
                 cx.notify();
             }),
         ];
-        let watch = cx.spawn(async move |this, cx| {
-            let mut shown = session_version();
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(300))
-                    .await;
-                let now = session_version();
-                let changed = now != shown;
-                shown = now;
-                let alive = this.update(cx, |_, cx| {
-                    if changed {
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
+        // The same value the editor windows' status bars watch.
+        let watch = engine_state::EngineContext::global().map(|engine| {
+            ui_multiuser_status::watch_session(engine.multiuser.clone(), cx, |_, cx| cx.notify())
         });
         Self {
             port_input: input("7777", window, cx),

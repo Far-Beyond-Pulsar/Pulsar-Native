@@ -11,7 +11,7 @@ use collab::Lane;
 
 use crate::level::{LevelPort, Table};
 use crate::link::{Conn, Event, Transport, HOST};
-use crate::protocol::{self, Ctrl, Person};
+use crate::protocol::{self, Ctrl, Identity, Person};
 use crate::sync::SyncCmd;
 use crate::{LinkState, ShareIn, Shared};
 
@@ -53,6 +53,7 @@ pub(crate) struct Net {
     me: u32,
     name: String,
     color: u32,
+    identity: Identity,
     key: u64,
     commands: Sender<Cmd>,
     sync: Sender<SyncCmd>,
@@ -74,6 +75,7 @@ pub(crate) struct NetArgs {
     pub host: bool,
     pub name: String,
     pub color: u32,
+    pub identity: Identity,
     pub key: u64,
     pub commands: Sender<Cmd>,
     pub sync: Sender<SyncCmd>,
@@ -87,6 +89,7 @@ impl Net {
             host,
             name,
             color,
+            identity,
             key,
             commands,
             sync,
@@ -98,6 +101,7 @@ impl Net {
             me: 0,
             name,
             color,
+            identity,
             key,
             commands,
             sync,
@@ -116,6 +120,8 @@ impl Net {
                 name: net.name.clone(),
                 color: net.color,
                 connected: true,
+                login: net.identity.login.clone(),
+                avatar_url: net.identity.avatar_url.clone(),
             };
             net.shared.update(|s| {
                 s.me = 0;
@@ -324,6 +330,8 @@ impl Net {
                         name: self.name.clone(),
                         color: self.color,
                         key: self.key,
+                        login: self.identity.login.clone(),
+                        avatar_url: self.identity.avatar_url.clone(),
                     };
                     self.send(HOST, Lane::Reliable, &protocol::ctrl(&hello));
                 }
@@ -454,9 +462,14 @@ impl Net {
                         name,
                         color,
                         key,
+                        login,
+                        avatar_url,
                     },
                     None,
-                ) => self.greet(conn, theirs, &name, color, key),
+                ) => {
+                    let identity = Identity { login, avatar_url }.cleaned();
+                    self.greet(conn, theirs, &name, color, key, identity);
+                }
                 (Ctrl::LevelOpen { path }, Some(id)) if protocol::valid_level_path(&path) => {
                     self.table.open(&path, id);
                     self.notify_level(&path);
@@ -502,7 +515,15 @@ impl Net {
         }
     }
 
-    fn greet(&mut self, conn: Conn, theirs: u32, name: &str, color: u32, key: u64) {
+    fn greet(
+        &mut self,
+        conn: Conn,
+        theirs: u32,
+        name: &str,
+        color: u32,
+        key: u64,
+        identity: Identity,
+    ) {
         if theirs != protocol::PROTOCOL {
             let reason = format!(
                 "the host speaks session protocol {}, this editor {theirs}",
@@ -537,6 +558,8 @@ impl Net {
             name,
             color,
             connected: true,
+            login: identity.login,
+            avatar_url: identity.avatar_url,
         });
         let welcome = Ctrl::Welcome {
             id,
