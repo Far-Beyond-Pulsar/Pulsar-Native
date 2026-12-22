@@ -29,6 +29,7 @@
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
+//! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
 //! Physics: nothing publishes `Hit` / `BeginOverlap` / `EndOverlap` today;
@@ -208,6 +209,24 @@ pub struct PossessionChanged {
     pub possessed: bool,
 }
 
+/// The game was saved to `slot`, or could not be: `error` says why, and is
+/// empty when it worked.
+#[pulsar_event(dynamic, name = "GameSaved", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameSaved {
+    pub slot: String,
+    pub error: String,
+}
+
+/// The saved game `slot` is running again, or could not be loaded: `error`
+/// says why (the game being played goes on), and is empty when it worked.
+#[pulsar_event(dynamic, name = "GameLoaded", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameLoaded {
+    pub slot: String,
+    pub error: String,
+}
+
 /// A mouse button went down on something that takes the pointer for itself
 /// (`engine_backend::scene::game_hooks::PointerClaimRegistration`: an
 /// on-screen button), at window pixel `(x, y)`. Published instead of
@@ -262,6 +281,8 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
         d::<PossessionChanged>(C::Gameplay),
+        d::<GameSaved>(C::Lifecycle),
+        d::<GameLoaded>(C::Lifecycle),
     ]
 }
 
@@ -274,8 +295,9 @@ mod tests {
     fn descriptors_use_script_friendly_fields() {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
-        // RoleSpawned, PossessionChanged).
-        assert_eq!(events.len(), 22);
+        // RoleSpawned, PossessionChanged) and the two of saved games
+        // (GameSaved, GameLoaded).
+        assert_eq!(events.len(), 24);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

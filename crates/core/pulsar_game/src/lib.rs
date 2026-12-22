@@ -66,6 +66,9 @@ pub mod tick;
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
 
+// Saved games: what play changed in a level, on disk, and back.
+pub mod save;
+
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
 pub mod game_control;

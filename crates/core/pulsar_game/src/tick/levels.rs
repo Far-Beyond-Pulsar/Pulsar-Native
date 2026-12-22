@@ -21,6 +21,11 @@
 //!    world settings become the session's, and the next script phase starts
 //!    its scripts and roles and tells the game instance (`on_level_loaded`).
 //!
+//! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
+//! patched with the save on the worker, and between hydration and the start
+//! of gameplay the saved values are written onto it, on the same budget
+//! (`tick::saves`).
+//!
 //! A blocking loop ([`TickLoop::set_blocking_level_loads`], the headless
 //! runner and tests) does all of it inside one tick, so a run is the same
 //! whatever the machine.
@@ -34,6 +39,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::{
@@ -45,13 +51,33 @@ use pulsar_scenedb::{Entity, World};
 
 use super::TickLoop;
 use crate::game_control::LevelEvent;
+use crate::save::format::SaveData;
+use crate::save::restore::{patch_level, Restore};
+use crate::save::{SaveStore, SlotInfo};
 
 /// What one tick spends hydrating a level, so the frame keeps drawing and
 /// answering input while it arrives.
 pub const HYDRATION_BUDGET: Duration = Duration::from_millis(4);
 
+/// What was asked for.
+#[derive(Clone, Debug)]
+enum Request {
+    Level(String),
+    /// The game saved in this slot.
+    SavedGame(String),
+}
+
+/// A save, read and ready to be put onto its level.
+struct SavedGame {
+    info: SlotInfo,
+    save: Arc<SaveData>,
+}
+
 /// What the prepare worker hands back.
 struct Prepared {
+    /// Content-relative.
+    level: String,
+    saved: Option<SavedGame>,
     prepared: PreparedLevelFile,
     roles: pulsar_traits::WorldRoles,
     pipeline: Option<String>,
@@ -62,7 +88,7 @@ enum Stage {
     #[default]
     Idle,
     Preparing {
-        level: String,
+        request: Request,
         result: Receiver<Result<Prepared, String>>,
     },
     Hydrating {
@@ -70,6 +96,14 @@ enum Stage {
         hydration: Box<LevelHydration>,
         roles: pulsar_traits::WorldRoles,
         editor_camera: Option<EditorCamera>,
+        saved: Option<SavedGame>,
+    },
+    Restoring {
+        level: String,
+        restore: Restore,
+        roles: pulsar_traits::WorldRoles,
+        editor_camera: Option<EditorCamera>,
+        saved: SavedGame,
     },
 }
 
@@ -77,7 +111,7 @@ enum Stage {
 #[derive(Default)]
 pub(crate) struct LevelFlow {
     /// The latest level asked for and not started yet.
-    requested: Option<String>,
+    requested: Option<Request>,
     stage: Stage,
     /// The level in the world, content-relative.
     current: Option<String>,
@@ -95,6 +129,23 @@ impl LevelFlow {
     /// Whether a level is in the world.
     pub(super) fn has_level(&self) -> bool {
         self.active
+    }
+
+    /// The level in the world, content-relative.
+    pub(super) fn current_level(&self) -> Option<&str> {
+        self.current.as_deref()
+    }
+
+    pub(super) fn is_blocking(&self) -> bool {
+        self.blocking
+    }
+
+    /// The file `level` is read from when it is not its own.
+    pub(super) fn source_of(&self, level: &str) -> Option<PathBuf> {
+        self.sources
+            .iter()
+            .find(|(name, _)| same_level(name, level))
+            .map(|(_, file)| file.clone())
     }
 }
 
@@ -127,10 +178,13 @@ pub(crate) fn level_name(root: &Path, level: &str) -> Result<String, String> {
         .ok_or_else(|| format!("`{level}` is not a path inside the project"))
 }
 
-/// The slow, file-reading half of a switch. Runs on a worker.
-fn prepare(content: &ContentRoot, name: &str, source: Option<PathBuf>) -> Result<Prepared, String> {
-    profiling::profile_scope!("level-prepare");
-    let root = content.root().to_path_buf();
+/// Read the level `name` as a load does, from `source` when it is given.
+/// Returns the file it came from too.
+pub(super) fn read_level(
+    content: &ContentRoot,
+    name: &str,
+    source: Option<PathBuf>,
+) -> Result<(PathBuf, PreparedLevelFile), String> {
     let path = match source {
         Some(path) => path,
         None => {
@@ -147,13 +201,45 @@ fn prepare(content: &ContentRoot, name: &str, source: Option<PathBuf>) -> Result
         profiling::profile_scope!("level-prepare: project file index");
         let _ = engine_fs::open_project_file_index(Path::new(&project));
     }
-    let registry = pulsar_class::ClassRegistry::scan(&root);
+    let registry = pulsar_class::ClassRegistry::scan(content.root());
     let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
+    Ok((path, prepared))
+}
+
+/// The slow, file-reading half of a switch. Runs on a worker.
+fn prepare(
+    content: &ContentRoot,
+    request: &Request,
+    sources: &[(String, PathBuf)],
+    saves: Option<SaveStore>,
+) -> Result<Prepared, String> {
+    profiling::profile_scope!("level-prepare");
+    let root = content.root().to_path_buf();
+    let (level, saved) = match request {
+        Request::Level(level) => (level.clone(), None),
+        Request::SavedGame(slot) => {
+            let store = saves.ok_or("the game has no place for saves")?;
+            let (info, save) = store.read(slot).map_err(|e| e.to_string())?;
+            let save = Arc::new(save);
+            (save.level.clone(), Some(SavedGame { info, save }))
+        }
+    };
+    let level = level_name(content.root(), &level)?;
+    let source = sources
+        .iter()
+        .find(|(name, _)| same_level(name, &level))
+        .map(|(_, file)| file.clone());
+    let (path, mut prepared) = read_level(content, &level, source)?;
+    if let Some(saved) = &saved {
+        patch_level(&mut prepared, &saved.save);
+    }
     prepared.validate().map_err(|e| e.to_string())?;
     let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::standalone::level_pipeline_for(&root, Some(&json));
     Ok(Prepared {
+        level,
+        saved,
         prepared,
         roles,
         pipeline,
@@ -187,13 +273,24 @@ impl TickLoop {
     pub fn request_level(&mut self, level: impl Into<String>) {
         let level = level.into();
         tracing::info!(%level, "Level requested");
-        self.levels.requested = Some(level);
+        self.levels.requested = Some(Request::Level(level));
     }
 
-    /// The level asked for and not started yet, content-relative when it is a
-    /// path of the content.
+    /// Ask for the game saved in `slot`, like a level. See
+    /// [`load_game`](Self::load_game), which checks it first.
+    pub(super) fn request_saved_game(&mut self, slot: String) {
+        tracing::info!(%slot, "Saved game requested");
+        self.levels.requested = Some(Request::SavedGame(slot));
+    }
+
+    /// The level asked for and not started yet (a saved game's level too),
+    /// content-relative when it is a path of the content.
     pub fn requested_level(&self) -> Option<String> {
-        let requested = self.levels.requested.as_deref()?;
+        let requested = match self.levels.requested.as_ref()? {
+            Request::Level(level) => level.clone(),
+            Request::SavedGame(slot) => self.save_store()?.info(slot).ok()?.level,
+        };
+        let requested = requested.as_str();
         let name = self
             .content_for_levels()
             .and_then(|content| level_name(content.root(), requested).ok());
@@ -239,6 +336,7 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .begin_level(level.to_owned());
         }
+        self.follow_changes(None);
     }
 
     /// Load every requested level now, blocking: for a host that has nothing
@@ -263,6 +361,15 @@ impl TickLoop {
         loop {
             match std::mem::take(&mut self.levels.stage) {
                 Stage::Idle => {
+                    // The save asked for may be the one being written.
+                    if matches!(self.levels.requested, Some(Request::SavedGame(_)))
+                        && self.saves.busy()
+                    {
+                        if !self.levels.blocking {
+                            return false;
+                        }
+                        self.poll_save_jobs(true);
+                    }
                     let Some(requested) = self.levels.requested.take() else {
                         return false;
                     };
@@ -272,7 +379,7 @@ impl TickLoop {
                         continue;
                     }
                 }
-                Stage::Preparing { level, result } => {
+                Stage::Preparing { request, result } => {
                     // A newer request replaces this one: its result is dropped.
                     if self.levels.requested.is_some() {
                         continue;
@@ -285,7 +392,7 @@ impl TickLoop {
                     let received = match received {
                         Ok(received) => received,
                         Err(TryRecvError::Empty) => {
-                            self.levels.stage = Stage::Preparing { level, result };
+                            self.levels.stage = Stage::Preparing { request, result };
                             return false;
                         }
                         Err(TryRecvError::Disconnected) => {
@@ -293,8 +400,8 @@ impl TickLoop {
                         }
                     };
                     match received {
-                        Ok(prepared) => self.commit_level(level, prepared),
-                        Err(error) => self.level_failed(level, error),
+                        Ok(prepared) => self.commit_level(prepared),
+                        Err(error) => self.request_failed(request, error),
                     }
                 }
                 Stage::Hydrating {
@@ -302,12 +409,9 @@ impl TickLoop {
                     mut hydration,
                     roles,
                     editor_camera,
+                    saved,
                 } => {
-                    let budget = if self.levels.blocking {
-                        Duration::MAX
-                    } else {
-                        HYDRATION_BUDGET
-                    };
+                    let budget = self.hydration_budget();
                     let stepped = {
                         let mut store = self.scene_store.write_traced();
                         hydration.step(&mut store.world, budget)
@@ -319,34 +423,90 @@ impl TickLoop {
                                 hydration,
                                 roles,
                                 editor_camera,
+                                saved,
                             };
                             if !self.levels.blocking {
                                 return true;
                             }
                         }
-                        Ok(HydrationProgress::Done(extras)) => {
-                            self.finish_level(level, roles, extras.editor_camera);
-                            if !self.levels.blocking {
-                                return false;
+                        Ok(HydrationProgress::Done(extras)) => match saved {
+                            Some(saved) => {
+                                let restore = Restore::begin(
+                                    &mut self.scene_store.write_traced().world,
+                                    Arc::clone(&saved.save),
+                                    false,
+                                );
+                                self.levels.stage = Stage::Restoring {
+                                    level,
+                                    restore,
+                                    roles,
+                                    editor_camera: extras.editor_camera,
+                                    saved,
+                                };
+                                if !self.levels.blocking {
+                                    return true;
+                                }
                             }
-                        }
+                            None => {
+                                self.finish_level(level, roles, extras.editor_camera, None);
+                                if !self.levels.blocking {
+                                    return false;
+                                }
+                            }
+                        },
                         Err(error) => {
                             // The old level is gone already (what validation
                             // cannot see failed): the game runs with what
                             // loaded.
-                            self.level_failed(level.clone(), error.to_string());
-                            self.finish_level(level, roles, editor_camera);
+                            let error = error.to_string();
+                            if let Some(saved) = saved {
+                                self.game_not_loaded(saved.info.slot, error.clone());
+                            }
+                            self.level_failed(level.clone(), error);
+                            self.finish_level(level, roles, editor_camera, None);
                             if !self.levels.blocking {
                                 return false;
                             }
                         }
                     }
                 }
+                Stage::Restoring {
+                    level,
+                    mut restore,
+                    roles,
+                    editor_camera,
+                    saved,
+                } => {
+                    let budget = self.hydration_budget();
+                    let done = restore.step(&mut self.scene_store.write_traced().world, budget);
+                    if done {
+                        self.finish_level(level, roles, editor_camera, Some(saved));
+                    } else {
+                        self.levels.stage = Stage::Restoring {
+                            level,
+                            restore,
+                            roles,
+                            editor_camera,
+                            saved,
+                        };
+                    }
+                    if !self.levels.blocking {
+                        return !done;
+                    }
+                }
             }
         }
     }
 
-    fn content_for_levels(&self) -> Option<ContentRoot> {
+    fn hydration_budget(&self) -> Duration {
+        if self.levels.blocking {
+            Duration::MAX
+        } else {
+            HYDRATION_BUDGET
+        }
+    }
+
+    pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;
             let root = driver
@@ -358,25 +518,35 @@ impl TickLoop {
         })
     }
 
-    fn start_preparing(&mut self, requested: String) {
+    /// The request came to nothing, and the level being played goes on.
+    fn request_failed(&mut self, request: Request, error: String) {
+        match request {
+            Request::Level(level) => self.level_failed(level, error),
+            Request::SavedGame(slot) => {
+                let level = format!("saved game {slot}");
+                self.game_not_loaded(slot, error.clone());
+                self.no_new_level(level, error);
+            }
+        }
+    }
+
+    fn start_preparing(&mut self, mut request: Request) {
         let Some(content) = self.content_for_levels() else {
-            return self.level_failed(requested, "no game content is installed".into());
+            return self.request_failed(request, "no game content is installed".into());
         };
-        let name = match level_name(content.root(), &requested) {
-            Ok(name) => name,
-            Err(error) => return self.level_failed(requested, error),
-        };
-        let source = self
-            .levels
-            .sources
-            .iter()
-            .find(|(level, _)| same_level(level, &name))
-            .map(|(_, file)| file.clone());
+        if let Request::Level(level) = &mut request {
+            match level_name(content.root(), level) {
+                Ok(name) => *level = name,
+                Err(error) => return self.request_failed(request, error),
+            }
+        }
+        let sources = self.levels.sources.clone();
+        let saves = self.save_store();
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
-            let _ = send.send(prepare(&content, &name, source));
+            let _ = send.send(prepare(&content, &request, &sources, saves));
         } else {
-            let worker_name = name.clone();
+            let wanted = request.clone();
             let spawned = editor_task_queue::spawn_thread(
                 editor_task_queue::ThreadSpec::new(
                     "level-prepare",
@@ -384,22 +554,21 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &worker_name, source));
+                    let _ = send.send(prepare(&content, &wanted, &sources, saves));
                 },
             );
             if let Err(error) = spawned {
-                return self.level_failed(name, format!("no thread to load it: {error}"));
+                return self.request_failed(request, format!("no thread to load it: {error}"));
             }
         }
-        self.levels.stage = Stage::Preparing {
-            level: name,
-            result,
-        };
+        self.levels.stage = Stage::Preparing { request, result };
     }
 
-    fn commit_level(&mut self, level: String, prepared: Prepared) {
+    fn commit_level(&mut self, prepared: Prepared) {
         profiling::profile_scope!("TickLoop::commit_level");
         let Prepared {
+            level,
+            saved,
             prepared,
             roles,
             pipeline,
@@ -407,7 +576,13 @@ impl TickLoop {
         let editor_camera = prepared.editor_camera();
         let hydration = match prepared.begin_hydration() {
             Ok(hydration) => hydration,
-            Err(error) => return self.level_failed(level, error.to_string()),
+            Err(error) => {
+                let request = match saved {
+                    Some(saved) => Request::SavedGame(saved.info.slot),
+                    None => Request::Level(level),
+                };
+                return self.request_failed(request, error.to_string());
+            }
         };
         if self.levels.active {
             self.end_level();
@@ -428,6 +603,7 @@ impl TickLoop {
             hydration: Box::new(hydration),
             roles,
             editor_camera,
+            saved,
         };
     }
 
@@ -436,6 +612,7 @@ impl TickLoop {
         level: String,
         roles: pulsar_traits::WorldRoles,
         editor_camera: Option<EditorCamera>,
+        saved: Option<SavedGame>,
     ) {
         {
             let mut store = self.scene_store.write_traced();
@@ -460,11 +637,15 @@ impl TickLoop {
         self.levels.current = Some(level.clone());
         self.levels.active = true;
         if let Some(driver) = &self.scripts {
-            driver
+            let mut driver = driver
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .begin_level(level.clone());
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            driver.begin_level(level.clone());
+            if let Some(saved) = &saved {
+                driver.begin_saved_game(saved.info.slot.clone(), Arc::clone(&saved.save));
+            }
         }
+        self.follow_changes(saved.as_ref().map(|saved| (&saved.info, &*saved.save)));
         tracing::info!(level = %level, "Level loaded");
         self.control.publish_level(LevelEvent::Loaded {
             level,
@@ -482,11 +663,17 @@ impl TickLoop {
                 ..Default::default()
             });
         }
+        self.levels.last_error = Some(message);
+        self.no_new_level(level, error);
+    }
+
+    /// Tell the host that `level` is not coming.
+    fn no_new_level(&mut self, level: String, error: String) {
         // With no level in the world, the game draws its fallback pipeline.
         if !self.levels.active {
             pipelines::set_level_pipeline(crate::standalone::no_level_pipeline());
         }
-        self.levels.last_error = Some(message);
+        self.levels.last_error.get_or_insert_with(|| error.clone());
         self.control
             .publish_level(LevelEvent::Failed { level, error });
     }
@@ -545,6 +732,7 @@ impl TickLoop {
         );
         self.levels.current = None;
         self.levels.active = false;
+        self.forget_changes();
     }
 
     /// Drop a level request that is waiting or being loaded (the session is

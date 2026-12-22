@@ -24,7 +24,7 @@ use crate::game_control::{HostRequest, InputMode};
 pub(super) fn keep_linked() {}
 
 /// Queue `request` on the running driver frame; warn outside one.
-fn request(native: &str, request: HostRequest) {
+pub(crate) fn request(native: &str, request: HostRequest) {
     if !queue(WorldCommand::Host(request)) {
         tracing::warn!("{native} called outside a script driver frame; ignored");
     }

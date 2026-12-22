@@ -241,6 +241,7 @@ impl ScriptDriver {
         self.roles_held = true;
         self.game_began_pending = false;
         self.level_loaded_pending = false;
+        self.saved_game = None;
         self.noted.clear();
         self.level = String::new();
         if let Some(events) = self.events.as_mut() {
