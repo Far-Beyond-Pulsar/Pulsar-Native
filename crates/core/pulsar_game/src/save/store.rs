@@ -1,0 +1,469 @@
+//! The save slots on disk: one `<slot>.save` file each, and the one before it
+//! as `<slot>.save.old`.
+//!
+//! A file is a fixed header, a small JSON [`SlotInfo`] that a load menu reads
+//! without the rest, and the zstd-compressed body:
+//!
+//! ```text
+//! "PULSAVE\0"  8 bytes
+//! version      u32 le   FORMAT_VERSION
+//! info length  u32 le
+//! body length  u64 le   as stored
+//! checksum     u128 le  xxh3 of info + body
+//! info         JSON SlotInfo
+//! body         u64 le length of the JSON, then zstd(JSON SaveData)
+//! ```
+//!
+//! A save is written beside the slot and swapped in whole, after the slot's
+//! file became the `.old` one, so a crash or a full disk at any moment leaves
+//! a save that loads. A file that does not check out is not loaded: the
+//! `.old` one is, with a warning.
+
+use std::path::{Path, PathBuf};
+
+use engine_fs::virtual_fs;
+use pulsar_content::ContentRoot;
+use serde::{Deserialize, Serialize};
+
+use super::format::SaveData;
+
+const MAGIC: &[u8; 8] = b"PULSAVE\0";
+const FORMAT_VERSION: u32 = 1;
+const HEADER: usize = 8 + 4 + 4 + 8 + 16;
+/// Longest slot name, in characters.
+const MAX_SLOT_NAME: usize = 64;
+/// More than any [`SlotInfo`] needs; a longer one is a broken file.
+const MAX_INFO: usize = 64 * 1024;
+/// Largest JSON body read back: a broken length must not take the machine's
+/// memory.
+const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
+
+const EXTENSION: &str = "save";
+const PREVIOUS: &str = "save.old";
+
+/// What a load menu shows of a slot.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SlotInfo {
+    #[serde(skip)]
+    pub slot: String,
+    /// The level it was saved in, content-relative.
+    pub level: String,
+    /// When, in seconds since the Unix epoch.
+    pub saved_at: u64,
+    /// Seconds played, over every session that led to it.
+    pub play_seconds: f64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    #[error("`{0}` is not a slot name (1 to {MAX_SLOT_NAME} letters, digits, spaces, `-` or `_`)")]
+    BadSlot(String),
+    #[error("there is no save in slot `{0}`")]
+    Missing(String),
+    #[error("the save is damaged: {0}")]
+    Damaged(String),
+    #[error("the save was made by a newer version of the game (format {0})")]
+    Newer(u32),
+    #[error("{0}")]
+    Disk(String),
+}
+
+fn disk(error: anyhow::Error) -> SaveError {
+    SaveError::Disk(format!("{error:#}"))
+}
+
+/// The save slots of one game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveStore {
+    dir: PathBuf,
+}
+
+impl SaveStore {
+    pub fn at(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// Where the game whose content is `content` keeps its saves: a packaged
+    /// game in the player's own data folder for it (named by the project's
+    /// `name`), a game run from its project (Play-in-Editor, `cargo run`) in
+    /// the project's `.pulsar/saves`.
+    pub fn of_content(content: &ContentRoot) -> Self {
+        if !content.is_packaged() {
+            return Self::at(content.root().join(".pulsar/saves"));
+        }
+        let name = game_folder(&content.settings().name);
+        let data = directories::ProjectDirs::from("", "", &name)
+            .map(|dirs| dirs.data_dir().to_path_buf())
+            // No home folder: beside the game.
+            .unwrap_or_else(|| content.root().join(".."));
+        Self::at(data.join("saves"))
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn file(&self, slot: &str, extension: &str) -> Result<PathBuf, SaveError> {
+        check_slot(slot)?;
+        Ok(self.dir.join(format!("{slot}.{extension}")))
+    }
+
+    /// Write `data` as `slot`, replacing what it held.
+    pub fn write(&self, info: &SlotInfo, data: &SaveData) -> Result<(), SaveError> {
+        let file = self.file(&info.slot, EXTENSION)?;
+        let previous = self.file(&info.slot, PREVIOUS)?;
+        let bytes = encode(info, data)?;
+        virtual_fs::create_dir_all(&self.dir).map_err(disk)?;
+        // A damaged file must not push out the previous one, which may load.
+        if virtual_fs::is_file(&file) && !matches!(read_file(&file), Err(SaveError::Damaged(_))) {
+            virtual_fs::rename(&file, &previous).map_err(disk)?;
+        }
+        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)
+    }
+
+    /// Read `slot`, or the save before it when its file is damaged or missing.
+    pub fn read(&self, slot: &str) -> Result<(SlotInfo, SaveData), SaveError> {
+        let named = |(mut info, data): (SlotInfo, SaveData)| {
+            info.slot = slot.to_owned();
+            (info, data)
+        };
+        let error = match self.read_one(slot, EXTENSION) {
+            Ok(save) => return Ok(named(save)),
+            // It holds nothing older worth going back to: the player's save
+            // is fine, this game is too old for it.
+            Err(error @ (SaveError::BadSlot(_) | SaveError::Newer(_))) => return Err(error),
+            Err(error) => error,
+        };
+        match self.read_one(slot, PREVIOUS) {
+            Ok(save) => {
+                tracing::warn!(slot, "Loading the previous save of the slot: {error}");
+                Ok(named(save))
+            }
+            Err(_) => Err(error),
+        }
+    }
+
+    /// What `slot` says of itself, or the save before it. Reads only the head
+    /// of the file.
+    pub fn info(&self, slot: &str) -> Result<SlotInfo, SaveError> {
+        let read = |extension| {
+            let file = self.file(slot, extension)?;
+            if !virtual_fs::is_file(&file) {
+                return Err(SaveError::Missing(slot.to_owned()));
+            }
+            read_info(&file)
+        };
+        let mut info = match read(EXTENSION) {
+            Err(error @ (SaveError::Damaged(_) | SaveError::Missing(_))) => {
+                read(PREVIOUS).map_err(|_| error)?
+            }
+            other => other?,
+        };
+        info.slot = slot.to_owned();
+        Ok(info)
+    }
+
+    fn read_one(&self, slot: &str, extension: &str) -> Result<(SlotInfo, SaveData), SaveError> {
+        let file = self.file(slot, extension)?;
+        if !virtual_fs::is_file(&file) {
+            return Err(SaveError::Missing(slot.to_owned()));
+        }
+        read_file(&file)
+    }
+
+    /// Delete `slot` and the save before it. Nothing to delete is no error.
+    pub fn delete(&self, slot: &str) -> Result<(), SaveError> {
+        for extension in [EXTENSION, PREVIOUS] {
+            let file = self.file(slot, extension)?;
+            if virtual_fs::is_file(&file) {
+                virtual_fs::delete_path(&file).map_err(disk)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every slot, the newest first. Reads only the head of each file.
+    pub fn slots(&self) -> Vec<SlotInfo> {
+        if !virtual_fs::is_dir(&self.dir) {
+            return Vec::new();
+        }
+        let entries = match virtual_fs::list_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                tracing::warn!(dir = %self.dir.display(), "Saves not listed: {error:#}");
+                return Vec::new();
+            }
+        };
+        let mut slots: Vec<SlotInfo> = Vec::new();
+        // The current files first: a slot's previous one speaks for it only
+        // when the current one does not.
+        for extension in [EXTENSION, PREVIOUS] {
+            for entry in entries.iter().filter(|entry| !entry.is_dir) {
+                let Some(slot) = entry
+                    .name
+                    .strip_suffix(extension)
+                    .and_then(|rest| rest.strip_suffix('.'))
+                    .filter(|slot| check_slot(slot).is_ok())
+                else {
+                    continue;
+                };
+                if slots.iter().any(|known| known.slot == slot) {
+                    continue;
+                }
+                match read_info(&self.dir.join(&entry.name)) {
+                    Ok(mut info) => {
+                        info.slot = slot.to_owned();
+                        slots.push(info);
+                    }
+                    Err(error) => tracing::warn!(file = %entry.name, "Save not listed: {error}"),
+                }
+            }
+        }
+        slots.sort_by(|a, b| (b.saved_at, &a.slot).cmp(&(a.saved_at, &b.slot)));
+        slots
+    }
+}
+
+/// A slot names a file, so only what every system takes in a file name.
+pub fn check_slot(slot: &str) -> Result<(), SaveError> {
+    let fine = !slot.is_empty()
+        && slot.chars().count() <= MAX_SLOT_NAME
+        && slot.trim() == slot
+        && slot
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        && !is_reserved(slot);
+    fine.then_some(())
+        .ok_or_else(|| SaveError::BadSlot(slot.to_owned()))
+}
+
+/// Names Windows keeps for devices, whatever the extension.
+fn is_reserved(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|device| {
+            name.strip_prefix(device)
+                .is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+/// The folder name of the game `name`.
+fn game_folder(name: &str) -> String {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            c if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') => c,
+            _ => '_',
+        })
+        .collect();
+    if safe.trim_matches(['_', ' ']).is_empty() || is_reserved(&safe) {
+        "Pulsar Game".to_owned()
+    } else {
+        safe
+    }
+}
+
+fn checksum(info: &[u8], body: &[u8]) -> u128 {
+    let mut hasher = twox_hash::XxHash3_128::new();
+    hasher.write(info);
+    hasher.write(body);
+    hasher.finish_128()
+}
+
+fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
+    let codec = |error: String| SaveError::Disk(format!("the save could not be encoded: {error}"));
+    let info = serde_json::to_vec(info).map_err(|e| codec(e.to_string()))?;
+    let raw = serde_json::to_vec(data).map_err(|e| codec(e.to_string()))?;
+    let mut body = (raw.len() as u64).to_le_bytes().to_vec();
+    body.extend(zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?);
+    let mut bytes = Vec::with_capacity(HEADER + info.len() + body.len());
+    bytes.extend_from_slice(MAGIC);
+    bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(info.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(&checksum(&info, &body).to_le_bytes());
+    bytes.extend_from_slice(&info);
+    bytes.extend_from_slice(&body);
+    Ok(bytes)
+}
+
+struct Header {
+    info: usize,
+    body: u64,
+    checksum: u128,
+}
+
+fn header(bytes: &[u8]) -> Result<Header, SaveError> {
+    let short = || SaveError::Damaged("it is cut short".into());
+    let fixed: &[u8; HEADER] = bytes
+        .get(..HEADER)
+        .and_then(|head| head.try_into().ok())
+        .ok_or_else(short)?;
+    if &fixed[..8] != MAGIC {
+        return Err(SaveError::Damaged("it is not a saved game".into()));
+    }
+    let version = u32::from_le_bytes(fixed[8..12].try_into().expect("4 bytes"));
+    if version > FORMAT_VERSION {
+        return Err(SaveError::Newer(version));
+    }
+    let info = u32::from_le_bytes(fixed[12..16].try_into().expect("4 bytes")) as usize;
+    if info > MAX_INFO {
+        return Err(SaveError::Damaged("its description is too long".into()));
+    }
+    Ok(Header {
+        info,
+        body: u64::from_le_bytes(fixed[16..24].try_into().expect("8 bytes")),
+        checksum: u128::from_le_bytes(fixed[24..40].try_into().expect("16 bytes")),
+    })
+}
+
+fn parse_info(bytes: &[u8]) -> Result<SlotInfo, SaveError> {
+    serde_json::from_slice(bytes).map_err(|e| SaveError::Damaged(e.to_string()))
+}
+
+fn read_info(file: &Path) -> Result<SlotInfo, SaveError> {
+    let bytes = virtual_fs::read_file_prefix(file, HEADER + MAX_INFO).map_err(disk)?;
+    let header = header(&bytes)?;
+    let info = bytes
+        .get(HEADER..HEADER + header.info)
+        .ok_or_else(|| SaveError::Damaged("it is cut short".into()))?;
+    parse_info(info)
+}
+
+fn read_file(file: &Path) -> Result<(SlotInfo, SaveData), SaveError> {
+    let bytes = virtual_fs::read_file(file).map_err(disk)?;
+    decode(&bytes)
+}
+
+fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
+    let damaged = |what: String| SaveError::Damaged(what);
+    let header = header(bytes)?;
+    let rest = &bytes[HEADER..];
+    if rest.len() as u64 != header.info as u64 + header.body {
+        return Err(damaged("it is cut short".into()));
+    }
+    let (info, body) = rest.split_at(header.info);
+    if checksum(info, body) != header.checksum {
+        return Err(damaged("its checksum does not match".into()));
+    }
+    let info = parse_info(info)?;
+    let (length, packed) = body
+        .split_first_chunk::<8>()
+        .ok_or_else(|| damaged("it is cut short".into()))?;
+    let length = u64::from_le_bytes(*length);
+    if length > MAX_BODY {
+        return Err(damaged("it is too large".into()));
+    }
+    // Not the streaming decoder: it is generic, so its calls into the C
+    // library would be compiled here, and in a release build that library is
+    // inside a shared one that does not export it.
+    let raw =
+        zstd::bulk::decompress(packed, length as usize).map_err(|e| damaged(e.to_string()))?;
+    let data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    Ok((info, data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(slot: &str, saved_at: u64) -> SlotInfo {
+        SlotInfo {
+            slot: slot.into(),
+            level: "scene/a.level".into(),
+            saved_at,
+            play_seconds: 12.5,
+        }
+    }
+
+    fn data(gone: &str) -> SaveData {
+        SaveData {
+            level: "scene/a.level".into(),
+            destroyed: [gone.to_owned()].into(),
+            ..SaveData::default()
+        }
+    }
+
+    fn store() -> (tempfile::TempDir, SaveStore) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SaveStore::at(dir.path().join("saves"));
+        (dir, store)
+    }
+
+    #[test]
+    fn a_slot_round_trips_and_lists_newest_first() {
+        let (_dir, store) = store();
+        assert!(store.slots().is_empty(), "no folder yet");
+        store.write(&info("first", 10), &data("a")).unwrap();
+        store.write(&info("second", 20), &data("b")).unwrap();
+        assert_eq!(store.read("first").unwrap(), (info("first", 10), data("a")));
+        assert_eq!(store.slots(), vec![info("second", 20), info("first", 10)]);
+        store.delete("second").unwrap();
+        assert_eq!(store.slots(), vec![info("first", 10)]);
+        assert!(matches!(store.read("second"), Err(SaveError::Missing(_))));
+        store.delete("second").unwrap();
+    }
+
+    #[test]
+    fn a_damaged_save_falls_back_to_the_one_before_it_and_never_replaces_it() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let file = store.dir().join("s.save");
+        // Every way of cutting or flipping the file is noticed.
+        let good = std::fs::read(&file).unwrap();
+        for broken in [
+            good[..good.len() - 1].to_vec(),
+            good[..HEADER + 3].to_vec(),
+            Vec::new(),
+            {
+                let mut flipped = good.clone();
+                *flipped.last_mut().unwrap() ^= 1;
+                flipped
+            },
+            {
+                let mut flipped = good.clone();
+                flipped[HEADER + 2] ^= 1;
+                flipped
+            },
+        ] {
+            std::fs::write(&file, broken).unwrap();
+            assert_eq!(store.read("s").unwrap().1, data("one"));
+        }
+        // Saving over the damaged file keeps the one that loads as the
+        // previous one.
+        store.write(&info("s", 3), &data("three")).unwrap();
+        assert_eq!(store.read("s").unwrap().1, data("three"));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(store.read("s").unwrap().1, data("one"));
+        assert_eq!(store.slots(), vec![info("s", 1)]);
+    }
+
+    #[test]
+    fn a_save_from_a_newer_game_is_refused_not_replaced_by_an_older_one() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let file = store.dir().join("s.save");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
+        std::fs::write(&file, bytes).unwrap();
+        assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
+    }
+
+    #[test]
+    fn a_slot_cannot_name_a_file_elsewhere() {
+        for bad in ["", " a", "a/b", "..", "a.b", "C:x", "nul", "com1", "a\\b"] {
+            assert!(check_slot(bad).is_err(), "{bad:?}");
+        }
+        assert!(check_slot(&"x".repeat(65)).is_err());
+        for good in ["quick", "Slot 1", "café", "auto-save_2", "common"] {
+            assert!(check_slot(good).is_ok(), "{good:?}");
+        }
+        assert_eq!(game_folder("My: Game?"), "My_ Game_");
+        assert_eq!(game_folder("..."), "Pulsar Game");
+        assert_eq!(game_folder(""), "Pulsar Game");
+    }
+}
