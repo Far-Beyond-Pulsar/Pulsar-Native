@@ -2310,8 +2310,10 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
   for each prototype, and once all are resident publishes the placements, part rows (header row rewritten each frame:
   the `clade` settings' tuning, frame, temporal) and the plant's materials mapped onto the mesh's sections (foliage onto the
   most leaf-like section: alpha-tested, else two-sided; solid onto the least; sections all alike and as many as the
-  materials: in order. The first 4090 start found beech_B.mesh with no alpha-tested section, so the first rule alone
-  drew the plant as its mesh). The owned row's VG slot is then set (before this, `OwnedGeometryHost` always published
+  materials: in order. Two or more foliage materials, such as heather's leaf and flower, take a section each: the most
+  leaf-like of those no solid material draws with, in order, so flowers keep their colour (Plugin_Meshes#115; it is a
+  mapping made at load, so no cooked file changes). The first 4090 start found beech_B.mesh with no alpha-tested
+  section, so the first rule alone drew the plant as its mesh). The owned row's VG slot is then set (before this, `OwnedGeometryHost` always published
   NOT_READY, so no stored plant was ever listed near for virtual geometry).
 - `StoredVgPass` (`foliage/feature/place`, `stored_vg.wgsl`): `cs_list` queues a near plant whose type has a composed
   row (`OWNED_COMPOSED`) as a job; `cs_compose_args` / `cs_compose` (indirect) write per placement one `INST_COMPOSED`
