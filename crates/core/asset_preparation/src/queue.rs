@@ -1,8 +1,20 @@
 //! The preparation threads and their queue.
 //!
-//! One job runs at a time unless the editor setting allows two, and then the
-//! second starts only while the machine has memory to spare. Two jobs of one
-//! key, or sharing a group ([`Job::exclusive`]), never run together.
+//! **Lanes.** Two threads take work. With the editor setting at one job, the
+//! first takes anything and the second only small work ([`Job::quick`]), and
+//! only while the first is busy with something that is not small and the
+//! machine has memory to spare: a small cook does not wait behind a bake. With
+//! the setting at two, both take anything, the second job again only with
+//! memory to spare. Two jobs of one key, or sharing a group
+//! ([`Job::exclusive`]), never run together.
+//!
+//! **Order.** What a person asked for ([`Ticket::asked`]) first, then what is
+//! expected to cost least ([`Job::input_bytes`]; unknown is the most), then
+//! first come first served. Anything overtaken [`MAX_PASSES`] times goes next,
+//! so nothing waits for ever.
+//!
+//! **One run per key.** A request for a key that is queued, running or declared
+//! by a check shares that answer.
 
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -36,11 +48,17 @@ pub const MAX_JOBS: usize = 2;
 /// of millions of triangles) can take several.
 pub const SECOND_JOB_FREE_MEMORY: u64 = 12 << 30;
 
-/// The threads' titles and names, one per job that may run at once.
+/// The most times later work overtakes an item before it goes next.
+pub const MAX_PASSES: u32 = 8;
+
+/// The threads' titles and names: the main lane, and the second.
 const WORKERS: [(&str, &str); MAX_JOBS] = [
     ("Asset preparation", "asset-preparation"),
     ("Asset preparation 2", "asset-preparation-2"),
 ];
+
+/// The lane that takes only small work while the setting allows one job.
+const SECOND: usize = 1;
 
 /// A job's or a check's answer, and who still wants it.
 #[derive(Default)]
@@ -51,16 +69,25 @@ struct Answer {
     wanted: AtomicUsize,
     /// Given up by all of them.
     cancelled: AtomicBool,
+    /// A person asked for it: it goes before what was not.
+    asked: AtomicBool,
     /// A job's key; empty for a check.
     key: String,
-    /// The job a check is running.
-    job: Mutex<Option<Arc<Answer>>>,
+    /// The jobs a check has declared and not yet seen end.
+    jobs: Mutex<Vec<Arc<Answer>>>,
 }
 
 impl Answer {
     fn give(&self, outcome: Outcome) {
         *self.outcome.lock() = Some(outcome);
         self.ready.notify_all();
+    }
+
+    /// Drop `job` from the jobs this check holds; whether it was still there.
+    fn release(&self, job: &Arc<Answer>) -> bool {
+        let mut jobs = self.jobs.lock();
+        let at = jobs.iter().position(|held| Arc::ptr_eq(held, job));
+        at.map(|at| jobs.swap_remove(at)).is_some()
     }
 }
 
@@ -88,6 +115,16 @@ impl Ticket {
         let answer = Answer::default();
         answer.give(outcome);
         Self::new(queue, Arc::new(answer))
+    }
+
+    /// Say that a person asked for this and waits for it: queued work of it
+    /// goes before work nobody asked for.
+    pub fn asked(self) -> Self {
+        self.answer.asked.store(true, Ordering::SeqCst);
+        for job in self.answer.jobs.lock().iter() {
+            job.asked.store(true, Ordering::SeqCst);
+        }
+        self
     }
 
     /// The result, if the work has ended.
@@ -135,6 +172,8 @@ type Declare = Box<dyn FnOnce(&TaskContext) -> Result<Vec<Job>, String> + Send>;
 pub(crate) struct Ask {
     label: &'static str,
     jobs: Declare,
+    /// Asking loads the asset, so it is not small work.
+    loads: bool,
 }
 
 impl Ask {
@@ -145,19 +184,71 @@ impl Ask {
         Self {
             label,
             jobs: Box::new(jobs),
+            loads: false,
+        }
+    }
+
+    pub(crate) fn loading(mut self, loads: bool) -> Self {
+        self.loads = loads;
+        self
+    }
+}
+
+/// Preparers to ask about an asset or a placed component, then what they
+/// declare to run. It can go back into the queue between two steps.
+struct Check {
+    subject: String,
+    asks: VecDeque<Ask>,
+    /// Declared and not yet run, each with its shared answer.
+    declared: VecDeque<(Job, Arc<Answer>)>,
+    errors: Vec<String>,
+    answer: Arc<Answer>,
+}
+
+impl Check {
+    /// Whether the next step is small work; `None` when there is none.
+    fn next_is_quick(&self) -> Option<bool> {
+        match self.declared.front() {
+            Some((job, _)) => Some(job.quick()),
+            None => self.asks.front().map(|ask| !ask.loads),
         }
     }
 }
 
 enum Item {
-    /// Ask preparers about an asset or a placed component, then run what they
-    /// declare.
-    Check {
-        subject: String,
-        asks: Vec<Ask>,
-        answer: Arc<Answer>,
-    },
+    Check(Check),
     Job(Job),
+}
+
+impl Item {
+    fn quick(&self) -> bool {
+        match self {
+            Item::Check(check) => check.next_is_quick().unwrap_or(true),
+            Item::Job(job) => job.quick(),
+        }
+    }
+
+    /// What it is expected to cost, by the bytes it reads.
+    fn cost(&self) -> u64 {
+        let of = |job: &Job| job.input.unwrap_or(u64::MAX);
+        match self {
+            Item::Check(check) => match check.declared.front() {
+                Some((job, _)) => of(job),
+                None if check.asks.front().is_some_and(|ask| ask.loads) => u64::MAX,
+                // Finding out costs next to nothing.
+                None => 0,
+            },
+            Item::Job(job) => of(job),
+        }
+    }
+}
+
+struct Queued {
+    /// Order of arrival, kept when an item goes back.
+    seq: u64,
+    /// Times later work was taken ahead of this.
+    passed: u32,
+    item: Item,
 }
 
 /// Where a job asked for by key stands ([`job_state`]).
@@ -181,17 +272,20 @@ struct Running {
 
 #[derive(Default)]
 struct State {
-    items: VecDeque<Item>,
-    /// Queued or running jobs, by key.
+    items: VecDeque<Queued>,
+    /// Queued, declared or running jobs, by key.
     pending: HashMap<String, Arc<Answer>>,
     /// Jobs that failed, by key, with why.
     failed: HashMap<String, String>,
     /// The running jobs, by key.
     running: HashMap<String, Running>,
-    /// Threads that hold an item.
-    busy: usize,
+    /// Which lanes hold an item.
+    busy: [bool; MAX_JOBS],
+    /// Which lanes are on work that is not small.
+    long: [bool; MAX_JOBS],
     /// Threads started.
     workers: usize,
+    seq: u64,
 }
 
 impl State {
@@ -212,15 +306,24 @@ impl State {
         answer
     }
 
-    /// Drop `answer` from the pending jobs, if it is still the one there.
-    fn forget(&mut self, answer: &Arc<Answer>) {
-        if self
-            .pending
+    fn is_pending(&self, answer: &Arc<Answer>) -> bool {
+        self.pending
             .get(&answer.key)
             .is_some_and(|pending| Arc::ptr_eq(pending, answer))
-        {
+    }
+
+    /// Drop `answer` from the pending jobs, if it is still the one there.
+    fn forget(&mut self, answer: &Arc<Answer>) {
+        if self.is_pending(answer) {
             self.pending.remove(&answer.key);
         }
+    }
+
+    /// Whether a job of `key` waits in the queue as an item of its own.
+    fn has_job_item(&self, key: &str) -> bool {
+        self.items
+            .iter()
+            .any(|queued| matches!(&queued.item, Item::Job(job) if job.key == key))
     }
 
     /// Whether a running job forbids one of `key` in `groups` beside it.
@@ -242,22 +345,54 @@ impl State {
             },
         );
     }
+
+    fn push_item(&mut self, item: Item) {
+        self.seq += 1;
+        let seq = self.seq;
+        self.items.push_back(Queued {
+            seq,
+            passed: 0,
+            item,
+        });
+    }
+
+    /// Where the item `answer` waits for is, if it has one of its own.
+    fn item_of(&self, answer: &Arc<Answer>) -> Option<usize> {
+        let still_pending = self.is_pending(answer);
+        self.items.iter().position(|queued| match &queued.item {
+            Item::Check(check) => Arc::ptr_eq(&check.answer, answer),
+            Item::Job(job) => still_pending && job.key == answer.key,
+        })
+    }
+
+    /// Whether the item's request was asked for by a person.
+    fn asked(&self, item: &Item) -> bool {
+        let asked = |answer: &Arc<Answer>| answer.asked.load(Ordering::SeqCst);
+        match item {
+            Item::Check(check) => {
+                asked(&check.answer) || check.declared.front().is_some_and(|(_, a)| asked(a))
+            }
+            Item::Job(job) => self.pending.get(&job.key).is_some_and(asked),
+        }
+    }
 }
 
 /// What a check got for a job it declared.
 enum Claim {
     /// This thread runs it.
-    Run(Job, Arc<Answer>),
+    Run(Job),
     /// Another thread is running it.
-    Share(Arc<Answer>),
-    /// It already failed, or the check was given up.
+    Share,
+    /// It already ended.
     Done(Outcome),
+    /// The check was given up; the job is handed back.
+    GivenUp(Job),
 }
 
 /// The queue and what bounds it.
 struct Queue {
     state: Mutex<State>,
-    /// Signalled when an item is queued or a job or an item ends.
+    /// Signalled when an item is queued or taken, or a job or an item ends.
     changed: Condvar,
     /// How many jobs the settings allow at once.
     limit: Box<dyn Fn() -> usize + Send + Sync>,
@@ -294,8 +429,8 @@ pub fn request(job: Job) -> Ticket {
 }
 
 /// Where the job of `key` stands: `None` when none is queued or running and none
-/// failed (it succeeded, was cancelled or was never asked for). A job a check
-/// has declared and not yet started is not seen. Cheap: a view may poll it.
+/// failed (it succeeded, was cancelled or was never asked for). Cheap: a view
+/// may poll it.
 pub fn job_state(key: &str) -> Option<JobState> {
     QUEUE.job_state(key)
 }
@@ -321,9 +456,25 @@ impl Queue {
         }
     }
 
-    /// Whether a job may start beside another.
-    fn room_for_a_second(&self) -> bool {
-        (self.limit)() >= 2 && (self.free)().is_some_and(|free| free >= SECOND_JOB_FREE_MEMORY)
+    fn memory_to_spare(&self) -> bool {
+        (self.free)().is_some_and(|free| free >= SECOND_JOB_FREE_MEMORY)
+    }
+
+    /// Whether `lane` may start work (`quick`: small) while the other lane is
+    /// or is not `other_busy`.
+    fn may_start(&self, state: &State, lane: usize, quick: bool, other_busy: bool) -> bool {
+        let two = (self.limit)() >= 2;
+        if !other_busy {
+            // With one job allowed, the second lane only works beside the first.
+            return two || lane != SECOND;
+        }
+        let beside = two
+            || if lane == SECOND {
+                quick && state.long[0]
+            } else {
+                !state.long[SECOND]
+            };
+        beside && self.memory_to_spare()
     }
 
     fn job_state(&self, key: &str) -> Option<JobState> {
@@ -347,7 +498,13 @@ impl Queue {
             return Ticket::answered(self, Err(error.clone()));
         }
         if let Some(answer) = state.pending_answer(&job.key) {
-            return Ticket::new(self, answer);
+            let ticket = Ticket::new(self, answer);
+            // Only declared by a check so far: queued on its own too, so this
+            // request does not wait for that check's turn. One of them runs it.
+            if !state.running.contains_key(&job.key) && !state.has_job_item(&job.key) {
+                self.push(state, Item::Job(job));
+            }
+            return ticket;
         }
         let ticket = Ticket::new(self, state.new_answer(&job.key));
         self.push(state, Item::Job(job));
@@ -360,23 +517,23 @@ impl Queue {
         }
         let answer = Arc::new(Answer::default());
         let ticket = Ticket::new(self, answer.clone());
-        self.push(
-            self.state.lock(),
-            Item::Check {
-                subject,
-                asks,
-                answer,
-            },
-        );
+        let check = Check {
+            subject,
+            asks: asks.into(),
+            declared: VecDeque::new(),
+            errors: Vec::new(),
+            answer,
+        };
+        self.push(self.state.lock(), Item::Check(check));
         ticket
     }
 
-    /// Queue `item`, starting the threads the setting asks for.
+    /// Queue `item`, starting the threads.
     fn push(&'static self, mut state: parking_lot::MutexGuard<'_, State>, item: Item) {
-        state.items.push_back(item);
-        let wanted = (self.limit)().clamp(1, MAX_JOBS);
-        while state.workers < wanted {
-            let (title, name) = WORKERS[state.workers];
+        state.push_item(item);
+        while state.workers < MAX_JOBS {
+            let lane = state.workers;
+            let (title, name) = WORKERS[lane];
             let service =
                 ServiceDescription::new(title, CATEGORY, name, threads::ThreadRole::Service)
                     .owner("asset_preparation")
@@ -384,18 +541,20 @@ impl Queue {
                     // its own progress.
                     .no_heartbeat();
             if let Err(error) =
-                editor_task_queue::spawn_service(service, move |service| self.serve(service))
+                editor_task_queue::spawn_service(service, move |service| self.serve(service, lane))
             {
                 tracing::error!("asset preparation could not start a thread: {error}");
-                if state.workers == 0 {
-                    let items = std::mem::take(&mut state.items);
-                    for item in items {
-                        let answer = match item {
-                            Item::Check { answer, .. } => Some(answer),
-                            Item::Job(job) => state.pending.remove(&job.key),
+                if lane == 0 {
+                    let why = format!("no preparation thread: {error}");
+                    for queued in std::mem::take(&mut state.items) {
+                        let answers: Vec<Arc<Answer>> = match queued.item {
+                            Item::Check(check) => std::iter::once(check.answer)
+                                .chain(check.declared.into_iter().map(|(_, answer)| answer))
+                                .collect(),
+                            Item::Job(job) => state.pending.remove(&job.key).into_iter().collect(),
                         };
-                        if let Some(answer) = answer {
-                            answer.give(Err(format!("no preparation thread: {error}")));
+                        for answer in answers {
+                            answer.give(Err(why.clone()));
                         }
                     }
                 }
@@ -409,71 +568,126 @@ impl Queue {
 
     /// One request fewer for `answer`; with none left, stop its work.
     fn withdraw(&self, answer: &Arc<Answer>) {
-        let mut state = self.state.lock();
-        if answer.wanted.fetch_sub(1, Ordering::SeqCst) != 1 || answer.outcome.lock().is_some() {
-            return;
-        }
-        answer.cancelled.store(true, Ordering::SeqCst);
-        let still_pending = state
-            .pending
-            .get(&answer.key)
-            .is_some_and(|pending| Arc::ptr_eq(pending, answer));
-        let queued = state.items.iter().position(|item| match item {
-            Item::Check { answer: other, .. } => Arc::ptr_eq(other, answer),
-            Item::Job(job) => still_pending && job.key == answer.key,
-        });
-        if let Some(index) = queued {
-            state.items.remove(index);
-            state.forget(answer);
-            drop(state);
-            answer.give(Err(CANCELLED.into()));
-            return;
-        }
-        let task = state
-            .running
-            .get(&answer.key)
-            .filter(|running| Arc::ptr_eq(&running.answer, answer))
-            .and_then(|running| running.task);
-        drop(state);
+        let mut tasks = Vec::new();
+        self.withdraw_locked(&mut self.state.lock(), answer, &mut tasks);
         self.changed.notify_all();
-        let job = answer.job.lock().take();
-        if let Some(job) = job {
-            self.withdraw(&job);
-        }
-        if let Some(task) = task {
+        for task in tasks {
             editor_task_queue::global().cancel(task);
         }
     }
 
-    /// The first queued item a free thread may take now.
-    fn next(&self, state: &State) -> Option<usize> {
-        if state.busy > 0 && !self.room_for_a_second() {
-            return None;
+    fn withdraw_locked(&self, state: &mut State, answer: &Arc<Answer>, tasks: &mut Vec<TaskId>) {
+        if answer.wanted.fetch_sub(1, Ordering::SeqCst) != 1 || answer.outcome.lock().is_some() {
+            return;
         }
-        state.items.iter().position(|item| match item {
-            Item::Check { .. } => true,
-            Item::Job(job) => !state.conflicts(&job.key, &job.groups),
-        })
+        answer.cancelled.store(true, Ordering::SeqCst);
+        if let Some(queued) = state.item_of(answer).and_then(|at| state.items.remove(at)) {
+            state.forget(answer);
+            answer.give(Err(CANCELLED.into()));
+            if let Item::Check(check) = queued.item {
+                self.release(state, check, tasks);
+            }
+        } else if let Some(running) = state
+            .running
+            .get(&answer.key)
+            .filter(|running| Arc::ptr_eq(&running.answer, answer))
+        {
+            tasks.extend(running.task);
+        } else if !answer.key.is_empty() {
+            // Only declared by a check, which was given up.
+            state.forget(answer);
+            answer.give(Err(CANCELLED.into()));
+        } else {
+            // A check a thread is working on: give up what it holds.
+            let held = std::mem::take(&mut *answer.jobs.lock());
+            for job in held {
+                self.withdraw_locked(state, &job, tasks);
+            }
+        }
     }
 
-    fn serve(&'static self, service: &TaskContext) {
+    /// Give up a check's hold on the jobs it declared and did not run. A job
+    /// someone else still wants is queued on its own.
+    fn release(&self, state: &mut State, mut check: Check, tasks: &mut Vec<TaskId>) {
+        for (job, held) in check.declared.drain(..) {
+            if check.answer.release(&held) {
+                self.withdraw_locked(state, &held, tasks);
+            }
+            if held.outcome.lock().is_none()
+                && state.is_pending(&held)
+                && !state.running.contains_key(&job.key)
+                && !state.has_job_item(&job.key)
+            {
+                state.push_item(Item::Job(job));
+            }
+        }
+    }
+
+    /// The queued item `lane` should take now: an overdue one first, then what
+    /// a person asked for, then the cheapest, then the oldest.
+    fn next(&self, state: &State, lane: usize) -> Option<usize> {
+        let other_busy = state.busy[1 - lane];
+        // Asked once per kind of work, not once per item: it reads memory.
+        let may = [false, true].map(|quick| self.may_start(state, lane, quick, other_busy));
+        state
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, queued)| may[usize::from(queued.item.quick())])
+            .filter(|(_, queued)| match &queued.item {
+                Item::Check(_) => true,
+                Item::Job(job) => !state.conflicts(&job.key, &job.groups),
+            })
+            .min_by_key(|(_, queued)| {
+                if queued.passed >= MAX_PASSES {
+                    (false, false, 0, queued.seq)
+                } else {
+                    let unasked = !state.asked(&queued.item);
+                    (true, unasked, queued.item.cost(), queued.seq)
+                }
+            })
+            .map(|(at, _)| at)
+    }
+
+    /// Take the item at `at` for `lane`.
+    fn take_item(&self, state: &mut State, lane: usize, at: usize) -> Option<Queued> {
+        let queued = state.items.remove(at)?;
+        // Small work on the second lane holds nobody up.
+        if lane != SECOND || (self.limit)() >= 2 {
+            for other in &mut state.items {
+                if other.seq < queued.seq {
+                    other.passed += 1;
+                }
+            }
+        }
+        state.busy[lane] = true;
+        state.long[lane] = !queued.item.quick();
+        if let Item::Job(job) = &queued.item
+            && let Some(answer) = state.pending.get(&job.key).cloned()
+        {
+            state.start(&job.key, &job.groups, answer);
+        }
+        Some(queued)
+    }
+
+    fn serve(&'static self, service: &TaskContext, lane: usize) {
         loop {
-            let item = {
+            let queued = {
                 let mut state = self.state.lock();
                 let mut waiting = false;
                 loop {
-                    if let Some(item) = self.next(&state).and_then(|at| state.items.remove(at)) {
-                        state.busy += 1;
-                        if let Item::Job(job) = &item
-                            && let Some(answer) = state.pending.get(&job.key).cloned()
-                        {
-                            state.start(&job.key, &job.groups, answer);
-                        }
-                        break item;
+                    if let Some(at) = self.next(&state, lane)
+                        && let Some(queued) = self.take_item(&mut state, lane, at)
+                    {
+                        break queued;
                     }
                     if !waiting {
                         waiting = true;
-                        service.set_phase("Waiting for assets to prepare");
+                        service.set_phase(if lane == SECOND && (self.limit)() < 2 {
+                            "Waiting for small jobs beside a long one"
+                        } else {
+                            "Waiting for assets to prepare"
+                        });
                         service.set_idle(true);
                     }
                     if state.items.is_empty() {
@@ -484,7 +698,10 @@ impl Queue {
                     }
                 }
             };
+            // The other lane may now work beside this one.
+            self.changed.notify_all();
             service.set_idle(false);
+            let Queued { seq, passed, item } = queued;
             match item {
                 Item::Job(job) => {
                     let answer = self
@@ -497,126 +714,167 @@ impl Queue {
                         let _ = self.run(service, job, answer);
                     }
                 }
-                Item::Check {
-                    subject,
-                    asks,
-                    answer,
-                } => {
-                    service.set_phase(format!("Checking {subject}"));
-                    let outcome = self.check(service, &subject, asks, &answer);
-                    answer.give(outcome);
+                Item::Check(check) => {
+                    service.set_phase(format!("Checking {}", check.subject));
+                    self.check(service, lane, seq, passed, check);
                 }
             }
-            self.state.lock().busy -= 1;
+            self.state.lock().busy[lane] = false;
             self.changed.notify_all();
         }
     }
 
-    /// Ask each preparer about `subject` and run what it declares, until the
-    /// request is given up.
-    fn check(
+    /// Ask each preparer about the check's subject and run what it declares,
+    /// until the request is given up. The second lane, while it is for small
+    /// work only, puts the check back before a step that is not small.
+    fn check(&self, service: &TaskContext, lane: usize, seq: u64, passed: u32, mut check: Check) {
+        let request = check.answer.clone();
+        let given_up = || request.cancelled.load(Ordering::SeqCst);
+        loop {
+            if given_up() {
+                break;
+            }
+            let Some(quick) = check.next_is_quick() else {
+                break;
+            };
+            {
+                let mut state = self.state.lock();
+                if !quick && lane == SECOND && (self.limit)() < 2 {
+                    state.items.push_back(Queued {
+                        seq,
+                        passed,
+                        item: Item::Check(check),
+                    });
+                    drop(state);
+                    self.changed.notify_all();
+                    return;
+                }
+                state.long[lane] = !quick;
+            }
+            self.changed.notify_all();
+            if let Some((job, held)) = check.declared.pop_front() {
+                match self.take(service, lane, job, &held, &request) {
+                    Ok(outcome) => {
+                        request.release(&held);
+                        check.errors.extend(outcome.err());
+                    }
+                    Err(job) => check.declared.push_front((job, held)),
+                }
+            } else if let Some(Ask { label, jobs, .. }) = check.asks.pop_front() {
+                let declared = catch_unwind(AssertUnwindSafe(|| jobs(service)))
+                    .unwrap_or_else(|_| Err("panicked".into()));
+                match declared {
+                    Ok(jobs) => self.declare(&mut check, jobs),
+                    Err(error) => {
+                        let error = format!("{label}: {error}");
+                        tracing::error!("cannot tell what {} needs: {error}", check.subject);
+                        check.errors.push(error);
+                    }
+                }
+            }
+        }
+        if given_up() {
+            request.give(Err(CANCELLED.into()));
+            let mut tasks = Vec::new();
+            self.release(&mut self.state.lock(), check, &mut tasks);
+            for task in tasks {
+                editor_task_queue::global().cancel(task);
+            }
+        } else if check.errors.is_empty() {
+            request.give(Ok(()));
+        } else {
+            request.give(Err(check.errors.join("; ")));
+        }
+    }
+
+    /// Note what a check declared, so that a request for the same key shares
+    /// it from now on.
+    fn declare(&self, check: &mut Check, jobs: Vec<Job>) {
+        let mut state = self.state.lock();
+        for job in jobs {
+            let failed = state.failed.get(&job.key).cloned();
+            let held = match failed {
+                Some(error) => {
+                    let answer = Answer::default();
+                    answer.give(Err(error));
+                    Arc::new(answer)
+                }
+                None => state
+                    .pending_answer(&job.key)
+                    .unwrap_or_else(|| state.new_answer(&job.key)),
+            };
+            held.wanted.fetch_add(1, Ordering::SeqCst);
+            if check.answer.asked.load(Ordering::SeqCst) {
+                held.asked.store(true, Ordering::SeqCst);
+            }
+            check.answer.jobs.lock().push(held.clone());
+            check.declared.push_back((job, held));
+        }
+    }
+
+    /// Get a declared job done: run it here, or wait for the thread already
+    /// running it. `Err` hands it back when the check was given up first.
+    fn take(
         &self,
         service: &TaskContext,
-        subject: &str,
-        asks: Vec<Ask>,
+        lane: usize,
+        job: Job,
+        held: &Arc<Answer>,
         request: &Arc<Answer>,
-    ) -> Outcome {
-        let given_up = || request.cancelled.load(Ordering::SeqCst);
-        let mut errors = Vec::new();
-        for Ask { label, jobs } in asks {
-            if given_up() {
-                return Err(CANCELLED.into());
-            }
-            let declared = catch_unwind(AssertUnwindSafe(|| jobs(service)))
-                .unwrap_or_else(|_| Err("panicked".into()));
-            match declared {
-                Ok(jobs) => {
-                    for job in jobs {
-                        if given_up() {
-                            return Err(CANCELLED.into());
-                        }
-                        if let Err(error) = self.take(service, job, request) {
-                            errors.push(error);
-                        }
-                    }
-                }
-                Err(error) => {
-                    let error = format!("{label}: {error}");
-                    tracing::error!("cannot tell what {subject} needs: {error}");
-                    errors.push(error);
-                }
-            }
-        }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(errors.join("; "))
-        }
-    }
-
-    /// Get a declared job done for `request`: run it here, or wait for the
-    /// thread already running it.
-    fn take(&self, service: &TaskContext, job: Job, request: &Arc<Answer>) -> Outcome {
-        let outcome = match self.claim(job, request) {
-            Claim::Done(outcome) => outcome,
-            Claim::Run(job, answer) => self.run(service, job, answer),
-            Claim::Share(answer) => {
-                let mut outcome = answer.outcome.lock();
+    ) -> Result<Outcome, Job> {
+        match self.claim(lane, job, held, request) {
+            Claim::Done(outcome) => Ok(outcome),
+            Claim::GivenUp(job) => Err(job),
+            Claim::Run(job) => Ok(self.run(service, job, held.clone())),
+            Claim::Share => {
+                let mut outcome = held.outcome.lock();
                 loop {
                     if let Some(outcome) = outcome.clone() {
-                        break outcome;
+                        break Ok(outcome);
                     }
                     if request.cancelled.load(Ordering::SeqCst) {
-                        break Err(CANCELLED.into());
+                        break Ok(Err(CANCELLED.into()));
                     }
-                    answer.ready.wait_for(&mut outcome, CANCEL_POLL);
+                    held.ready.wait_for(&mut outcome, CANCEL_POLL);
                 }
             }
-        };
-        request.job.lock().take();
-        outcome
+        }
     }
 
-    /// Wait until `job` may run here or is running elsewhere. A queued job of
-    /// the same key is taken over, so its other waiters get this result.
-    fn claim(&self, job: Job, request: &Arc<Answer>) -> Claim {
+    /// Wait until `job` may run here, is running elsewhere or has ended. A
+    /// queued job of the same key is taken over.
+    fn claim(&self, lane: usize, job: Job, held: &Arc<Answer>, request: &Arc<Answer>) -> Claim {
         let mut state = self.state.lock();
         loop {
             if request.cancelled.load(Ordering::SeqCst) {
-                return Claim::Done(Err(CANCELLED.into()));
+                return Claim::GivenUp(job);
+            }
+            if let Some(outcome) = held.outcome.lock().clone() {
+                return Claim::Done(outcome);
             }
             if let Some(error) = state.failed.get(&job.key) {
                 return Claim::Done(Err(error.clone()));
             }
-            // The request wants the job for as long as it is itself wanted.
-            let wants = |answer: &Arc<Answer>| {
-                answer.wanted.fetch_add(1, Ordering::SeqCst);
-                *request.job.lock() = Some(answer.clone());
-            };
             if let Some(running) = state.running.get(&job.key) {
-                // A cancelled one is waited out, and then run again.
-                if !running.answer.cancelled.load(Ordering::SeqCst) {
-                    let answer = running.answer.clone();
-                    wants(&answer);
-                    return Claim::Share(answer);
+                if Arc::ptr_eq(&running.answer, held) {
+                    return Claim::Share;
                 }
+                // A cancelled one is waited out, and then run again.
             } else if !state.conflicts(&job.key, &job.groups)
-                && (state.running.is_empty() || self.room_for_a_second())
+                && self.may_start(&state, lane, job.quick(), !state.running.is_empty())
             {
-                let queued = state
-                    .items
-                    .iter()
-                    .position(|item| matches!(item, Item::Job(other) if other.key == job.key));
-                let job = match queued.and_then(|at| state.items.remove(at)) {
-                    Some(Item::Job(queued)) => queued,
+                let at = state.items.iter().position(
+                    |queued| matches!(&queued.item, Item::Job(other) if other.key == job.key),
+                );
+                let job = match at.and_then(|at| state.items.remove(at)) {
+                    Some(Queued {
+                        item: Item::Job(queued),
+                        ..
+                    }) => queued,
                     _ => job,
                 };
-                let answer = state
-                    .pending_answer(&job.key)
-                    .unwrap_or_else(|| state.new_answer(&job.key));
-                wants(&answer);
-                state.start(&job.key, &job.groups, answer.clone());
-                return Claim::Run(job, answer);
+                state.start(&job.key, &job.groups, held.clone());
+                return Claim::Run(job);
             }
             self.changed.wait_for(&mut state, CANCEL_POLL);
         }
@@ -670,12 +928,19 @@ impl Queue {
         };
         let mut state = self.state.lock();
         state.running.remove(&key);
+        // A copy queued meanwhile shares this answer: it has nothing to do.
+        if state.is_pending(&answer) {
+            state
+                .items
+                .retain(|queued| !matches!(&queued.item, Item::Job(job) if job.key == key));
+        }
         if let (Err(error), false) = (&outcome, stopped) {
             state.failed.insert(key, error.clone());
         }
         state.forget(&answer);
-        drop(state);
+        // Under the lock: nobody sees the job gone without its answer.
         answer.give(outcome.clone());
+        drop(state);
         self.changed.notify_all();
         outcome
     }
@@ -986,5 +1251,194 @@ mod tests {
         one.go.send(()).unwrap();
         assert_eq!((first.wait(), second.wait()), (Ok(()), Ok(())));
         assert!(two.does_not_start());
+    }
+
+    /// A job that notes its name in `order` when it runs.
+    fn notes(name: &'static str, order: &mpsc::Sender<&'static str>) -> Job {
+        let order = order.clone();
+        Job::new(name, name, move |_| {
+            let _ = order.send(name);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn what_was_asked_for_goes_first_then_the_cheapest() {
+        // No memory to spare: one lane only.
+        let queue = queue(1, Arc::new(AtomicU64::new(0)));
+        let (gate, one) = held("order-gate");
+        let gate = queue.request(gate);
+        assert!(one.starts());
+        let (order, ran) = mpsc::channel();
+        let tickets = [
+            queue.request(notes("order-unknown", &order)),
+            queue.request(notes("order-big", &order).input_bytes(100 << 20)),
+            queue.request(notes("order-small", &order).input_bytes(1 << 20)),
+            queue.request(notes("order-asked", &order)).asked(),
+        ];
+        one.go.send(()).unwrap();
+        assert_eq!(gate.wait(), Ok(()));
+        for ticket in tickets {
+            assert_eq!(ticket.wait(), Ok(()));
+        }
+        assert_eq!(
+            ran.try_iter().collect::<Vec<_>>(),
+            ["order-asked", "order-small", "order-big", "order-unknown"]
+        );
+    }
+
+    #[test]
+    fn a_large_job_is_overtaken_only_so_often() {
+        let queue = queue(1, Arc::new(AtomicU64::new(0)));
+        let (gate, one) = held("starve-gate");
+        let gate = queue.request(gate);
+        assert!(one.starts());
+        let (order, ran) = mpsc::channel();
+        let mut tickets = vec![queue.request(notes("starve-large", &order))];
+        for name in [
+            "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11",
+        ] {
+            tickets.push(queue.request(notes(name, &order).input_bytes(1)));
+        }
+        one.go.send(()).unwrap();
+        assert_eq!(gate.wait(), Ok(()));
+        for ticket in tickets {
+            assert_eq!(ticket.wait(), Ok(()));
+        }
+        let at = ran.try_iter().position(|name| name == "starve-large");
+        assert_eq!(at, Some(MAX_PASSES as usize));
+    }
+
+    #[test]
+    fn small_work_runs_beside_a_long_job_and_long_work_waits() {
+        let queue = queue(1, Arc::new(AtomicU64::new(PLENTY)));
+        let (bake, one) = held("lane-bake");
+        let (next_bake, two) = held("lane-next-bake");
+        let bake = queue.request(bake);
+        assert!(one.starts());
+        let next_bake = queue.request(next_bake);
+        let (order, ran) = mpsc::channel();
+        // A small cook found by a check, and one asked for directly.
+        let cook = notes("lane-cook", &order).input_bytes(1 << 20);
+        let checked = queue.request_check(
+            "plant".into(),
+            vec![Ask::new("test", move |_| Ok(vec![cook]))],
+        );
+        assert_eq!(checked.wait(), Ok(()));
+        let direct = queue.request(notes("lane-direct", &order).input_bytes(1));
+        assert_eq!(direct.wait(), Ok(()));
+        assert_eq!(ran.try_iter().count(), 2);
+        assert_eq!(bake.poll(), None);
+        assert!(two.does_not_start());
+        one.go.send(()).unwrap();
+        assert!(two.starts());
+        two.go.send(()).unwrap();
+        assert_eq!((bake.wait(), next_bake.wait()), (Ok(()), Ok(())));
+    }
+
+    #[test]
+    fn small_work_waits_for_memory_and_for_a_check_that_loads() {
+        let free = Arc::new(AtomicU64::new(SECOND_JOB_FREE_MEMORY - 1));
+        let queue = queue(1, free.clone());
+        let (bake, one) = held("lane-memory-bake");
+        let bake = queue.request(bake);
+        assert!(one.starts());
+        let (order, ran) = mpsc::channel();
+        let small = queue.request(notes("lane-memory-small", &order).input_bytes(1));
+        assert!(ran.recv_timeout(Duration::from_millis(300)).is_err());
+        free.store(PLENTY, Ordering::SeqCst);
+        assert_eq!(small.wait(), Ok(()));
+        let _ = ran.try_iter().count();
+        let loads = order.clone();
+        let loading = queue.request_check(
+            "mesh".into(),
+            vec![
+                Ask::new("test", move |_| {
+                    let _ = loads.send("asked a loading preparer");
+                    Ok(Vec::new())
+                })
+                .loading(true),
+            ],
+        );
+        assert!(ran.recv_timeout(Duration::from_millis(300)).is_err());
+        one.go.send(()).unwrap();
+        assert_eq!((bake.wait(), loading.wait()), (Ok(()), Ok(())));
+    }
+
+    #[test]
+    fn a_load_joins_a_job_a_check_has_declared_and_not_started() {
+        let queue = queue(2, Arc::new(AtomicU64::new(PLENTY)));
+        let (first, one) = held("join-first");
+        let first = queue.request(first.exclusive("join-device"));
+        assert!(one.starts());
+        let (order, ran) = mpsc::channel();
+        let bake = || notes("join-bake", &order).exclusive("join-device");
+        let declared = bake();
+        let check = queue.request_check(
+            "mesh".into(),
+            vec![Ask::new("test", move |_| Ok(vec![declared]))],
+        );
+        let load = queue.request(bake());
+        let again = queue.request(bake());
+        one.go.send(()).unwrap();
+        assert_eq!(
+            (first.wait(), check.wait(), load.wait(), again.wait()),
+            (Ok(()), Ok(()), Ok(()), Ok(()))
+        );
+        assert_eq!(ran.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn everyone_waiting_hears_of_a_failed_first_run() {
+        let queue = queue(2, Arc::new(AtomicU64::new(PLENTY)));
+        let (go, gate) = mpsc::channel::<()>();
+        let (ran, runs) = mpsc::channel::<()>();
+        let job = |ran: mpsc::Sender<()>, gate: Option<mpsc::Receiver<()>>| {
+            Job::new("join-fails", "Fail", move |_| {
+                let _ = ran.send(());
+                if let Some(gate) = gate {
+                    let _ = gate.recv();
+                }
+                Err("broken".into())
+            })
+        };
+        let first = queue.request(job(ran.clone(), Some(gate)));
+        runs.recv().unwrap();
+        let second = queue.request(job(ran.clone(), None));
+        let declared = job(ran.clone(), None);
+        let check = queue.request_check(
+            "mesh".into(),
+            vec![Ask::new("test", move |_| Ok(vec![declared]))],
+        );
+        go.send(()).unwrap();
+        assert_eq!(first.wait(), Err("broken".into()));
+        assert_eq!(second.wait(), Err("broken".into()));
+        assert_eq!(check.wait(), Err("broken".into()));
+        assert_eq!(runs.try_iter().count(), 0);
+        // Tried again once failures are cleared.
+        queue.state.lock().failed.clear();
+        assert_eq!(queue.request(job(ran, None)).wait(), Err("broken".into()));
+        assert_eq!(runs.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_job_outlives_the_check_that_declared_it_when_another_wants_it() {
+        let queue = queue(2, Arc::new(AtomicU64::new(PLENTY)));
+        let (first, one) = held("outlive-first");
+        let first = queue.request(first.exclusive("outlive-device"));
+        assert!(one.starts());
+        let (order, ran) = mpsc::channel();
+        let bake = || notes("outlive-bake", &order).exclusive("outlive-device");
+        let declared = bake();
+        let check = queue.request_check(
+            "mesh".into(),
+            vec![Ask::new("test", move |_| Ok(vec![declared]))],
+        );
+        let load = queue.request(bake());
+        check.cancel();
+        assert_eq!(check.wait(), Err(CANCELLED.into()));
+        one.go.send(()).unwrap();
+        assert_eq!((first.wait(), load.wait()), (Ok(()), Ok(())));
+        assert_eq!(ran.try_iter().count(), 1);
     }
 }

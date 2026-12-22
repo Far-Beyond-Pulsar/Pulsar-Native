@@ -501,6 +501,7 @@ mod tests {
             label: "Test",
             jobs: no_jobs,
             placed: None,
+            loads_to_ask: &[],
             derived: &["made"],
         }
     }

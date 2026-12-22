@@ -12,7 +12,8 @@ links no preparer.
 | `AssetPreparer::jobs(task, project, asset)` | A plugin declares what an asset still needs. No jobs: nothing is done, no task appears |
 | `AssetPreparer::derived` | The extensions of the files a preparer writes beside an asset that nobody opens (`.impostor`, `.cladevg`, `.cladereport`). The file drawer lists them only with "Show hidden files" (`asset_preparation::derived_files`); on disk, in the index and in packages nothing changes. The `.clade` is not one: it is the asset |
 | `prepare_asset` / `prepare_all` | Ask every enabled preparer about an asset, and run what they declare |
-| `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result |
+| `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result, whether it is queued, running or declared by a check that has not got to it |
+| `Ticket::asked()` | A person asked and waits: queued work of this request goes first |
 | `editor_task_queue::blocking_scope` | Each job is its own task (category `asset.preparation`) with phases, progress and log |
 
 `job_state(key)` says where a job stands (queued, running with the progress its task reported, failed with why), for
@@ -87,10 +88,26 @@ goes on. A job stopped by cancelling is not kept as failed. Jobs check
 `TaskContext::is_cancelled` between their steps; a virtual geometry cluster
 build, once started, runs to its end.
 
+## Lanes and order (2026-12-22)
+
+Two threads take work (Tasks window, Threads view: "Asset preparation" and "Asset preparation 2").
+
+**Small work** is a job that says it reads less than `QUICK_INPUT` (8 MiB, `Job::input_bytes`), and asking a preparer
+about a file it does not have to load (`AssetPreparer::loads_to_ask`; the meshes load `.mesh` files to answer). With
+the setting at one job, the second thread does only small work, only while the first is on something that is not
+small, and only with `SECOND_JOB_FREE_MEMORY` free. So a small cook no longer waits behind an atlas bake, running or
+queued. Impostor bakes never say what they read, so they are never small; a job that uses the device must not.
+
+**Order:** what a person asked for (`Ticket::asked`: packaging, "cook again" in the Clade editor), then the smallest
+`input_bytes` (a job that says none counts as the largest), then arrival. An item overtaken `MAX_PASSES` (8) times
+goes next, so nothing waits for ever.
+
+A check is given up or put back between two steps; what it declared and someone else also wants stays queued.
+
 ## Two jobs at once
 
-Editor setting **Advanced > Asset Preparation Jobs** (`editor/advanced/asset_preparation_jobs`, 1 or 2, default 1,
-today's behaviour; the issue asks for a conservative cap). With 2, a second thread ("Asset preparation 2") takes an
+Editor setting **Advanced > Asset Preparation Jobs** (`editor/advanced/asset_preparation_jobs`, 1 or 2, default 1;
+at 1 the only second job is small work, above). With 2, the second thread ("Asset preparation 2") takes any
 item while the first is busy, **only while 12 GiB of physical memory are free** (`SECOND_JOB_FREE_MEMORY`; read with
 `sysinfo` as it decides, and unreadable means one). The engine has no memory watchdog of its own: the limit is set
 from the external one used around heavy loads, which steps in under 5 GiB free, plus what one large job can take. A
@@ -109,10 +126,11 @@ allowed, so it can overlap them; assets the walk finds later are asked for one a
 
 ## Open
 
-- With the setting at 1, jobs run one at a time, virtual geometry builds included (they used to run side by side on the
-  task pool).
-- Two jobs at once: no before and after measurement on the six reference species; the queue does not order by size;
-  video memory is not read; each thread that bakes compiles its own material programs.
+- With the setting at 1, jobs that are not small run one at a time, virtual geometry builds included (they used to run
+  side by side on the task pool).
+- A small cook still waits when less than 12 GiB are free. The sizes `QUICK_INPUT` and `MAX_PASSES` are not measured:
+  input bytes only stand in for time.
+- Two jobs at once: no before and after measurement on the six reference species; video memory is not read; each thread that bakes compiles its own material programs.
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
 - Asking a preparer what something needs (loading the mesh to see) is not interrupted by cancelling; it ends, and
   nothing further is run.

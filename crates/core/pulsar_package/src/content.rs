@@ -893,7 +893,9 @@ fn prepare_placed(
     if cancelled() {
         return Err(PackageError::Cancelled);
     }
-    let ask = |component: &Placed| asset_preparation::prepare_placed(project, component.clone());
+    // The person building waits for all of it.
+    let ask =
+        |component: &Placed| asset_preparation::prepare_placed(project, component.clone()).asked();
     let mut requested = Requested::ahead(unique.iter().enumerate().map(|(i, c)| (i, ask(c))));
     for (index, component) in unique.iter().enumerate() {
         if cancelled() {
@@ -929,7 +931,7 @@ fn collect_asset_dependencies(
     let mut requested = Requested::ahead(known.map(|source| {
         (
             source.clone(),
-            asset_preparation::prepare_asset(project, source),
+            asset_preparation::prepare_asset(project, source).asked(),
         )
     }));
     collect_asset_dependencies_with(resolver, assets, |id, source| {
@@ -949,7 +951,7 @@ fn collect_asset_dependencies(
         // it never did, before the cook gathers the files.
         requested
             .take(&source.to_path_buf())
-            .unwrap_or_else(|| asset_preparation::prepare_asset(project, source))
+            .unwrap_or_else(|| asset_preparation::prepare_asset(project, source).asked())
             .wait_unless(cancelled)
             .ok_or(PackageError::Cancelled)?
             .map_err(|error| {
