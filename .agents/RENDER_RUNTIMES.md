@@ -264,10 +264,19 @@ every tab and then sets the active index directly: before the reconcile the last
 switched to or from, never heard it was hidden, and a level viewport believes it is shown until told otherwise
 (`HelioViewport::editor_tab_active` starts true), so it drew at the unfocused rate behind another tab.
 
-One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the scheduler) of a
-runtime that is not being used (`Runtime::is_interactive`: shown, window focused, last frame interactive) stands
-aside while another runtime is being used, and draws anyway once a second (`pacing::yields_to_interactive`): a
-70 ms forest frame under wind no longer delays a 4 ms preview that is being dragged.
+One thread draws every runtime, so a frame longer than `pacing::HEAVY_FRAME` (30 ms, measured by the
+scheduler) of a viewport that is not being used (`Runtime::is_interactive`: shown, window focused, last frame
+interactive) stands aside while another runtime is being used (`pacing::heavy_turn`): a 70 ms forest frame under
+wind no longer delays a 4 ms preview that is being dragged. Once it has stood aside for
+`BACKGROUND_STARVE_LIMIT` (1 s) it is overdue: a pass draws at most one overdue frame, the longest waiting, after
+every other frame of the pass (`pacing::Overdue`). So with `n` heavy background viewports each draws within 1 s
+plus `n` passes, and between two frames of the interactive one there is at most one of theirs. Captures
+(`OnDemand`, `Always`), a headset's mirror and Play (a driven runtime) never stand aside, and with nothing in use
+nothing does. A renderer its owner holds at the moment of drawing keeps its turn.
+
+The trade-off of the 1 s floor: a heavy background view updates about once a second while another is in use, and
+each such update holds the interactive one up for that one frame (a visible hitch of the heavy frame's length,
+once a second for each heavy view). A longer limit hitches less and looks more frozen.
 
 For measuring GPU time at the display's pace without touching the shared setting, start the editor with
 `PULSAR_VIEWPORT_AMBIENT_FPS=0` (any rate; read once at startup, this process only, never persisted;
