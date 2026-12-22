@@ -181,10 +181,8 @@ fn a_ragdoll_on_a_mesh_with_no_animator_falls_and_hands_over() {
         let owner = world
             .spawn_object(SpawnObject::new("Dummy").with_id("dummy"))
             .unwrap();
-        let mut component = SkeletalMeshComponent {
-            mesh: Some(asset.id.to_ref()),
-            ..Default::default()
-        };
+        let mut component = SkeletalMeshComponent::default();
+        component.mesh = Some(asset.id.to_ref());
         component.attach_assets();
         let mesh = pulsar_world_registry::attach_value(world, owner, component).unwrap();
         (owner, mesh)
