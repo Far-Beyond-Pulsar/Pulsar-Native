@@ -4111,6 +4111,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "rusqlite",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tracing",
