@@ -7,13 +7,17 @@
 //! on every client they are relevant to. Level-placed objects are matched by
 //! their stable id. Nothing else replicates yet.
 
+mod bot;
 mod client;
 mod protocol;
+mod remote;
 mod server;
+
+pub use bot::{Bot, Seen};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use pulsar_settings::project::multiplayer as keys;
 use pulsar_state_sync::{GroupSpec, Lane, Reliability, Schema, SessionConfig};
@@ -67,6 +71,39 @@ pub struct NetStatus {
     pub peers: usize,
     /// Objects replicated (server) or mirrored (client).
     pub objects: usize,
+}
+
+/// What the server's network step cost, and what it sent so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServerStats {
+    /// Sends so far: one goes to every player when something is due.
+    pub sends: u32,
+    /// The latest tick's step, part by part.
+    pub times: StepTimes,
+    /// The socket's totals.
+    pub traffic: pulsar_net::game::Traffic,
+}
+
+/// Where the time of one network step of the server went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepTimes {
+    /// Reading datagrams, and taking in players who join.
+    pub receive: Duration,
+    /// Finding what changed in the world and copying it for every player.
+    pub capture: Duration,
+    /// Deciding which objects each player is told about.
+    pub interest: Duration,
+    /// Building, sealing and sending every player's state.
+    pub state: Duration,
+    /// Sending reliable messages, repeats and keepalives.
+    pub reliable: Duration,
+}
+
+impl StepTimes {
+    /// The whole step.
+    pub fn total(&self) -> Duration {
+        self.receive + self.capture + self.interest + self.state + self.reliable
+    }
 }
 
 /// The project's `project.multiplayer` settings.
@@ -145,7 +182,7 @@ pub(crate) fn session_config(position_step: f64) -> SessionConfig {
 
 enum Side {
     Server(server::Server),
-    Client(client::Client),
+    Client(Box<client::Client>),
 }
 
 /// A game's network session; the tick loop pumps it.
@@ -205,7 +242,7 @@ impl TickLoop {
                 .set_authority(false);
         }
         self.net = Some(Box::new(NetSession {
-            side: Side::Client(client::Client::new(connection)),
+            side: Side::Client(Box::new(client::Client::new(connection))),
             started: Instant::now(),
         }));
         tracing::info!(%server, "Joining");
@@ -256,6 +293,14 @@ impl TickLoop {
             role: self.net_role(),
             peers,
             objects,
+        }
+    }
+
+    /// What serving players costs (`None` when this game is not a server).
+    pub fn server_stats(&self) -> Option<ServerStats> {
+        match self.net.as_ref().map(|net| &net.side) {
+            Some(Side::Server(server)) => Some(server.stats()),
+            _ => None,
         }
     }
 
