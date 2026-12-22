@@ -486,12 +486,6 @@ impl SceneRenderer {
         changed
     }
 
-    /// The view payloads published so far, for a host that drops this renderer
-    /// and publishes them to its replacement.
-    pub fn take_view_payloads(&mut self) -> Vec<(&'static str, super::ViewPayload)> {
-        std::mem::take(&mut self.view_payloads)
-    }
-
     /// What the renderer was told to run; [`PipelineState::reason`] says why
     /// none does. Whether the pipeline built is `renderer.pipeline_status()`.
     ///

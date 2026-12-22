@@ -204,14 +204,11 @@ impl PacingPolicy {
 
     /// What to do with a runtime that is (not) shown, given when it was
     /// first seen hidden (`hidden_since` is kept by the caller; cleared once
-    /// shown) and whether its renderer holds GPU resources. `playing`: a game
-    /// claimed the video memory (`play`), so a hidden runtime frees its own
-    /// at once and builds nothing.
+    /// shown) and whether its renderer holds GPU resources.
     pub(super) fn hidden_step(
         &self,
         visible: bool,
         built: bool,
-        playing: bool,
         hidden_since: &mut Option<Instant>,
         now: Instant,
     ) -> HiddenStep {
@@ -219,14 +216,11 @@ impl PacingPolicy {
             *hidden_since = None;
             return HiddenStep::Normal;
         }
-        if !playing && self.hidden_release_secs <= 0.0 {
+        if self.hidden_release_secs <= 0.0 {
             return HiddenStep::Normal;
         }
         if !built {
             return HiddenStep::Skip;
-        }
-        if playing {
-            return HiddenStep::Release;
         }
         let since = *hidden_since.get_or_insert(now);
         let due = since + Duration::from_secs_f32(self.hidden_release_secs);
@@ -441,11 +435,11 @@ mod tests {
         // Default: 0 seconds = never; a hidden tab builds and stays built.
         let off = PacingPolicy::default();
         assert_eq!(
-            off.hidden_step(false, true, false, &mut since, now),
+            off.hidden_step(false, true, &mut since, now),
             HiddenStep::Normal
         );
         assert_eq!(
-            off.hidden_step(false, false, false, &mut since, now),
+            off.hidden_step(false, false, &mut since, now),
             HiddenStep::Normal
         );
         assert_eq!(since, None);
@@ -461,61 +455,34 @@ mod tests {
         let mut since = None;
         let due = t0 + Duration::from_secs(30);
         assert_eq!(
-            policy.hidden_step(false, true, false, &mut since, t0),
+            policy.hidden_step(false, true, &mut since, t0),
             HiddenStep::ReleaseAt(due)
         );
         let later = t0 + Duration::from_secs(10);
         assert_eq!(
-            policy.hidden_step(false, true, false, &mut since, later),
+            policy.hidden_step(false, true, &mut since, later),
             HiddenStep::ReleaseAt(due)
         );
         assert_eq!(
-            policy.hidden_step(false, true, false, &mut since, due),
+            policy.hidden_step(false, true, &mut since, due),
             HiddenStep::Release
         );
         // Freed (or never built): nothing builds while it stays hidden.
         assert_eq!(
-            policy.hidden_step(false, false, false, &mut since, due),
+            policy.hidden_step(false, false, &mut since, due),
             HiddenStep::Skip
         );
         // Shown: the timer resets and the normal path builds it again.
         assert_eq!(
-            policy.hidden_step(true, false, false, &mut since, due),
+            policy.hidden_step(true, false, &mut since, due),
             HiddenStep::Normal
         );
         assert_eq!(since, None);
         // Hidden again: a fresh limit, not the old one.
         let again = due + Duration::from_secs(1);
         assert_eq!(
-            policy.hidden_step(false, true, false, &mut since, again),
+            policy.hidden_step(false, true, &mut since, again),
             HiddenStep::ReleaseAt(again + Duration::from_secs(30))
-        );
-    }
-
-    #[test]
-    fn while_a_game_claims_the_memory_hidden_runtimes_free_at_once_and_shown_ones_draw() {
-        // With the hidden-tab release off (the default).
-        let policy = PacingPolicy::default();
-        let now = Instant::now();
-        let mut since = None;
-        assert_eq!(
-            policy.hidden_step(false, true, true, &mut since, now),
-            HiddenStep::Release
-        );
-        // Freed: nothing builds while the game runs and it stays hidden.
-        assert_eq!(
-            policy.hidden_step(false, false, true, &mut since, now),
-            HiddenStep::Skip
-        );
-        // A viewport visible beside Play keeps drawing.
-        assert_eq!(
-            policy.hidden_step(true, true, true, &mut since, now),
-            HiddenStep::Normal
-        );
-        // Play over: the normal path builds it again, shown or not.
-        assert_eq!(
-            policy.hidden_step(false, false, false, &mut since, now),
-            HiddenStep::Normal
         );
     }
 

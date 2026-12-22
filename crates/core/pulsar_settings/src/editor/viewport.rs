@@ -1,6 +1,4 @@
-use pulsar_config::{
-    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
-};
+use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "viewport";
@@ -119,23 +117,6 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(5.0),
             })
             .validator(Validator::float_range(0.0, 3600.0)),
-        )
-        .setting(
-            "release_during_play",
-            SchemaEntry::new(
-                "Whether Play frees the video memory of hidden viewports, so the game's renderer does not need a second copy of it. When memory is short: only if the game's renderer would not fit (needs the system's video memory budget, read on Windows). Stop then builds the freed viewports again, which takes seconds. A viewport visible beside the game keeps drawing",
-                "when_low",
-            )
-            .label("Free Hidden Viewports In Play")
-            .page("Viewport")
-            .field_type(FieldType::Dropdown {
-                options: vec![
-                    DropdownOption::new("When memory is short", "when_low"),
-                    DropdownOption::new("Always", "always"),
-                    DropdownOption::new("Never", "never"),
-                ],
-            })
-            .validator(Validator::string_one_of(["when_low", "always", "never"])),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }

@@ -141,41 +141,6 @@ content and loaded before the device). `engine_device_descriptor` is the same
 for a host that makes its device another way (OpenXR), and `SETTINGS.md`
 ("In a built game") explains the two mounts.
 
-## Play frees hidden viewports
-
-A game draws the level with a renderer of its own, so Play used to hold two of everything a renderer owns
-(#2349: 3.5 GiB of video memory became 6.8 GiB on an 8 GB card, then out of memory).
-
-| Exists once per | What |
-|---|---|
-| scene, shared | SceneDB's GPU mirror (component rows, mesh and other pools) and its textures: `ensure_gpu_mirror` hands a second renderer on the same device the one that exists, the game library too |
-| renderer | graph targets and pass buffers (G-buffer, shadows, GI, temporal histories), voxel bricks, the scene derivations' rows, the plugins' host parts (virtual geometry pools) |
-
-The host of a game holds a `PlayClaim` (`RenderRuntimes::claim_for_play`, `render_runtimes/play.rs`) from
-just before the game builds its renderer until it has shut down (the Game tab does). While it is held, a
-`WhenVisible` runtime whose output is hidden frees its renderer's GPU resources at once and builds nothing
-(the same path as `hidden_release_seconds`, state Stopped); one that is shown beside the game keeps drawing,
-and a headset's viewport is left alone. Dropping the claim waits for the GPU to reclaim what the game held,
-then the scheduler builds the freed renderers again, hidden or not. The scene, the camera, the tool and the
-view payloads (markers, debug geometry) stay with the `GpuRenderer`.
-
-`editor.viewport.release_during_play`: `when_low` (default) claims only when the OS's budget is known and
-the current use plus one renderer's share (the `Helio` and `Renderer host` owners of the VRAM tracker) is
-above 80 % of it, so a card with room keeps today's instant return from Stop; `always`; `never`. The budget
-is read on Windows only (`vram::query_video_memory`); elsewhere `when_low` keeps every renderer.
-
-- The Game tab covers the viewport a frame after it is added, so the game's first build can overlap the
-  renderer that is about to be freed. Content streams in over the following frames.
-- Showing the viewport tab during Play builds its renderer again (it must draw), with the game's still held.
-- A screenshot of the editor camera during Play builds the renderer, which is freed again after.
-- **A native game library** shares the mirror and textures but is its own image: the plugins' process-wide
-  caches (the virtual geometry runtime, impostor atlases) exist once more there, and, since the library is
-  never unloaded (#2348), whatever they hold on the device stays after Stop. A Blueprint-only game runs in the
-  editor's image and shares them.
-- **Reserved memory after Stop.** The allocator (gpu-allocator, through wgpu) already destroys a block once
-  nothing is in it, keeping one empty block per memory type; wgpu has no call to trim or compact. What stays
-  reserved is blocks with something still in them, so keeping the peak low is what keeps it low.
-
 ## Visible in the Tasks window
 
 Each runtime is a threadless persistent task (`editor_task_queue::PersistentTask`,

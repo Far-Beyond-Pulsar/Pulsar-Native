@@ -343,11 +343,10 @@ impl RenderRuntimes {
         Step::Drew(now + interval)
     }
 
-    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set, or a
-    /// running game claimed the video memory (`play`): it frees its renderer's
-    /// GPU resources (once hidden that long, or at once) and builds nothing
-    /// until it is shown or the claim ends (the scene stays; the renderer is
-    /// built again on the task pool). `None`: the normal path.
+    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set: it
+    /// frees its renderer's GPU resources once hidden that long and builds
+    /// nothing until it is shown (the scene stays; showing it builds the
+    /// renderer again on the task pool). `None`: the normal path.
     fn hidden_step(&self, runtime: &Arc<Runtime>, now: Instant) -> Option<Step> {
         let windowed = runtime
             .description
@@ -378,12 +377,9 @@ impl RenderRuntimes {
             Ok(renderer) => renderer.is_initialized(),
             Err(_) => return None,
         };
-        // A headset's viewport is drawn into the headset, shown or not.
-        let playing = self.is_playing() && !self.is_headset_viewport(&runtime.renderer);
         let step = super::pacing::current().hidden_step(
             visible,
             built,
-            playing,
             &mut runtime
                 .hidden_since
                 .lock()
@@ -400,11 +396,10 @@ impl RenderRuntimes {
             super::pacing::HiddenStep::Release => {
                 if super::memory::free(&runtime.renderer) {
                     runtime.set_state(RuntimeState::Stopped);
-                    runtime.task.context().info(if playing {
-                        "hidden while a game runs: GPU resources freed, built again after"
-                    } else {
-                        "hidden: GPU resources freed, built again when shown"
-                    });
+                    runtime
+                        .task
+                        .context()
+                        .info("hidden: GPU resources freed, built again when shown");
                     runtime.publish_details();
                 }
                 Some(Step::Idle)

@@ -98,14 +98,6 @@ impl RenderRuntimes {
         }
     }
 
-    /// Whether a headset session was entered from `renderer`'s viewport.
-    pub(super) fn is_headset_viewport(&self, renderer: &SharedRenderer) -> bool {
-        self.headset
-            .lock()
-            .as_ref()
-            .is_some_and(|claim| std::ptr::eq(claim.viewport.as_ptr(), Arc::as_ptr(renderer)))
-    }
-
     pub(super) fn headset_share(&self, renderer: &SharedRenderer) -> Share<Picture> {
         self.headset
             .lock()

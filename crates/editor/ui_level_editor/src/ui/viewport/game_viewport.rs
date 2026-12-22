@@ -28,7 +28,6 @@ mod screenshot;
 use std::sync::Arc;
 use std::time::Instant;
 
-use engine_backend::services::render_runtimes::PlayClaim;
 use engine_backend::services::PieBlit;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -43,9 +42,6 @@ pub struct GameViewport {
     focus_handle: FocusHandle,
     surface: Option<WgpuSurfaceHandle>,
     game: Option<running::RunningGame>,
-    /// Held while the game runs when the hidden viewports free their video
-    /// memory for it. After `game`: it drops once the game has.
-    play_claim: Option<PlayClaim>,
     /// What loaded the running game, to load it again on a new GPU device.
     loaded: Option<crate::state::PieStartRequest>,
     pie_blit: Option<PieBlit>,
@@ -98,7 +94,6 @@ impl GameViewport {
             focus_handle: cx.focus_handle(),
             surface: None,
             game: None,
-            play_claim: None,
             loaded: None,
             pie_blit: None,
             last_frame: Instant::now(),
