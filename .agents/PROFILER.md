@@ -380,8 +380,8 @@ one lane per name.
 ## GPU timeouts (driver resets)
 
 Timestamps of a frame that hung never come back, so the profiler cannot name
-the pass. Turn on **Project Settings > Rendering > Advanced > Enable Debug Logging for GPU
-Driver Failures** (`rendering.gpu_pass_stepping`, live, off by default). The
+the pass. Turn on **Project Settings > Rendering > Advanced > GPU Pass Stepping
+(Slow Diagnostic)** (`rendering.gpu_pass_stepping`, live, off by default). The
 graph then submits each pass on its own, in the usual order, and waits for it
 (`helio-core` `graph/stepping.rs`). `engine.log` gets lines starting with
 `GPU pass stepping:`:
