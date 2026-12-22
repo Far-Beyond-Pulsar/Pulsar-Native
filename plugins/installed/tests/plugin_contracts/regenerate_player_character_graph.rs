@@ -1,8 +1,8 @@
 //! Writes the default player character's Blueprint
 //! (`plugins/vendor/gameplay/assets/classes/PlayerCharacter.class/graph_save.json`).
 //!
-//! The graph is laid out in five commented sections (trait, move, jump, sprint,
-//! look); this keeps every node, pin and wire consistent and the layout on a grid.
+//! The graph is laid out in six commented sections (trait, move, jump, sprint,
+//! look, crouch); this keeps every node, pin and wire consistent and the layout on a grid.
 //! Regenerate with:
 //!
 //! ```text
@@ -486,10 +486,46 @@ fn build() -> Value {
     g.wire("lk", "Value", "lk_y", "v");
     g.wire("lk_x", "result", "lk_turn", "x");
     g.wire("lk_y", "result", "lk_turn", "y");
+
+    // ── 6. Crouch: IA_Crouch ─────────────────────────────────────────────────────────
+    on_action(
+        &mut g,
+        "cr",
+        "IA_Crouch",
+        "6c0d3e4a-1b52-4a8f-9d21-0e7f5a3c6b05",
+        ("Pressed", "bool", "bool:value"),
+        (0.0, 4700.0),
+    );
+    // The Character component lowers and raises the controller and the camera, and knows
+    // when there is no room to stand, so holding the key is all the graph says.
+    for (id, at, held) in [
+        ("cr_down", (640.0, 4700.0), true),
+        ("cr_up", (640.0, 4960.0), false),
+    ] {
+        g.node(
+            id,
+            "comp_set_prop::CharacterComponent::crouch",
+            at,
+            json!({ "value": held }),
+            vec![
+                pin_exec("exec"),
+                pin("component_ref", data("CharacterComponent")),
+                pin("value", data("bool")),
+            ],
+            vec![pin_exec("exec_out")],
+        );
+    }
+    for phase in ["Started", "Triggered"] {
+        g.exec("cr", phase, "cr_down");
+    }
+    for phase in ["Completed", "Canceled"] {
+        g.exec("cr", phase, "cr_up");
+    }
+
     // ── Comments: the title, then one box per section ─────────────────────────────────
     g.comment(
         "title",
-        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump and IA_Sprint\nraise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look.",
+        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump, IA_Sprint\nand IA_Crouch raise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look,\nCrouch.",
         (-40.0, -330.0),
         (2900.0, 200.0),
         yellow,
@@ -539,6 +575,14 @@ fn build() -> Value {
             "lk_y",
             "lk_turn",
         ],
+    );
+    g.comment(
+        "sec_crouch",
+        "6. CROUCH  (IA_Crouch: held)\nWhile held the character's crouch property is on: its controller gets its crouch_height, it walks at its\ncrouch_speed (sprint or not) and its camera comes down with it. Released, it stands up where there is room\nand stays low under a ceiling until it is out.",
+        (-40.0, 4540.0),
+        (1380.0, 760.0),
+        green,
+        &["cr", "cr_down", "cr_up"],
     );
 
     json!({
