@@ -154,6 +154,20 @@ impl RunningGame {
         }
     }
 
+    /// Whether a tick also draws; off while nothing shows the game.
+    pub(super) fn set_drawing(&mut self, drawing: bool) {
+        match self {
+            Self::Library(host) => {
+                host.set_drawing(drawing);
+            }
+            Self::Editor(host) => {
+                host.with("a drawing change", |game| {
+                    game.control(control::SET_DRAWING, u64::from(drawing))
+                });
+            }
+        }
+    }
+
     pub(super) fn is_paused(&self) -> Option<bool> {
         match self {
             Self::Library(host) => host.is_paused(),

@@ -161,6 +161,18 @@ host draws nothing. Moving a game's draw onto the scheduler would split its tick
 across threads (UE's game/render thread split, Bevy's pipelined rendering); that
 is a game-loop design of its own, not this service's.
 
+**Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) calls
+the game once per paint. While it gets no paint for 50 ms (another tab in front, the
+window minimized) a timer on the same UI thread calls it about 60 times a second
+(`drive_unpainted`), so every call keeps the one-thread contract of `pie_host.rs`. How
+often the host calls does not set the game's speed: `PieSession::tick_due` runs the
+fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
+call, at most 250 ms made up after a stall, no catching up when a step takes longer
+than the time it simulates), then draws once. An unpainted game does not draw: the host
+sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`. The exception is
+the 90 or so ticks a requested screenshot takes (`viewport_screenshot` with `camera` `play`,
+`game_viewport/screenshot.rs`).
+
 ## Who uses it
 
 | Owner | Runtime |

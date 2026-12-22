@@ -448,6 +448,12 @@ impl PieHost {
         self.control(pulsar_pie_abi::control::QUIT_REQUESTED, 0) == Some(1)
     }
 
+    /// Whether a tick also draws; off while nothing shows the game. `false`
+    /// for games that do not know the command: they always draw.
+    pub fn set_drawing(&self, drawing: bool) -> bool {
+        self.control(pulsar_pie_abi::control::SET_DRAWING, u64::from(drawing)) == Some(1)
+    }
+
     /// Whether the game supports pause / step.
     pub fn has_simulation_control(&self) -> bool {
         self.control.is_some()
