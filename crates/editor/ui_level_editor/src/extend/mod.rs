@@ -133,6 +133,10 @@ pub struct LevelKindRegistration {
     /// The pipeline a level of this kind runs when its file names none: the id
     /// a new file of the kind is written with.
     pub render_pipeline: fn() -> String,
+    /// The level components ([`LevelComponentSection::class_name`]) that only
+    /// make sense in a level of this kind: World Settings offers their
+    /// sections in such a level and in no other.
+    pub level_components: &'static [&'static str],
 }
 
 /// Every registered level kind.
@@ -394,6 +398,31 @@ pub struct LevelComponentSection {
 /// Every registered level component section, in order.
 pub fn level_component_sections() -> Vec<&'static LevelComponentSection> {
     sorted::<LevelComponentSection>(|section| section.order)
+}
+
+/// The level component sections World Settings offers for the level at
+/// `current_scene`: every section, less those another level kind claims
+/// ([`LevelKindRegistration::level_components`]).
+pub fn level_component_sections_for(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<&'static LevelComponentSection> {
+    let current = current_scene
+        .and_then(level_kind_for_path)
+        .map_or(&[][..], |kind| kind.level_components);
+    let claimed: Vec<&str> = level_kinds()
+        .into_iter()
+        .flat_map(|kind| kind.level_components.iter().copied())
+        .collect();
+    level_component_sections()
+        .into_iter()
+        .filter(|section| offered_in(section.class_name, &claimed, current))
+        .collect()
+}
+
+/// Whether a level whose kind claims `current` offers the section of
+/// `class_name`, `claimed` being every class some kind claims.
+fn offered_in(class_name: &str, claimed: &[&str], current: &[&str]) -> bool {
+    !claimed.contains(&class_name) || current.contains(&class_name)
 }
 
 /// Where a level's component lives: the object holding it and the
@@ -722,5 +751,16 @@ mod tests {
             save_as_default_name(Some(std::path::Path::new("scene.level.json"))),
             "untitled.level"
         );
+    }
+
+    /// A section one level kind claims is offered in that kind's levels only;
+    /// an unclaimed one (the sky) in every level.
+    #[test]
+    fn a_claimed_level_section_shows_only_in_its_kind() {
+        let claimed = ["World2DComponent"];
+        assert!(offered_in("AtmosphereComponent", &claimed, &[]));
+        assert!(offered_in("AtmosphereComponent", &claimed, &claimed));
+        assert!(offered_in("World2DComponent", &claimed, &claimed));
+        assert!(!offered_in("World2DComponent", &claimed, &[]));
     }
 }

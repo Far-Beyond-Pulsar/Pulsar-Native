@@ -220,7 +220,7 @@ those).
 | # | Issue | State |
 |---|---|---|
 | I-1 | No 2D editor grid, snap or layers panel. The 3D ground grid is invisible in the front view. Needs an editor-only canvas overlay (Display slot) or debug lines. | open |
-| I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in `world_settings` and a way to reach the pass (frame setting), not a global. | open |
+| I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in the level and a way to reach the pass, not a global. | fixed (Plugin_Sprites#12): `World2DComponent` (background, grid switch), created from World Settings in 2D levels only (`LevelKindRegistration::level_components`). Its derived row is packed by the sprite join into `world2d_rows`, which the grid shader reads to draw the background; without it the image is the same as before. Stored in the level file as a component, not in `world_settings`, so it saves, undoes and applies in games with no extra code. Not run |
 | I-3 | No texture feedback node for the 2D world: textures for 2D sprites are not demand-streamed. | open |
 | I-4 | The camera mode picker still offers the 3D views in a 2D level. | fixed (#2311): the kind names the camera modes its picker offers (`LevelKindRegistration::camera_modes`); the 2D kind offers the front view only |
 | I-5 | Save As defaults to `untitled.level` in a 2D level. | fixed (#2311): `extend::save_as_default_name` defaults to the kind's extension (`untitled.level2d`) |

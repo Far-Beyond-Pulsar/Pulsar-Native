@@ -19399,6 +19399,7 @@ dependencies = [
  "image",
  "parking_lot 0.12.5",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
  "scenedb_api",
