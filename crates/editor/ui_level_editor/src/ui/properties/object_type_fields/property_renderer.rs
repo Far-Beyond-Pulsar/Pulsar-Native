@@ -113,6 +113,36 @@ fn read_card_values_fresh(
     })
 }
 
+/// The warning line of a `class_name` card: that the class is unfinished,
+/// and what its plugin's check says about the value.
+pub(super) fn card_note(class_name: &str, warning: Option<String>) -> Option<String> {
+    let unfinished = pulsar_world_registry::unfinished_component(class_name)
+        .map(|u| format!("Unfinished: {}. Tracked in {}.", u.reason, u.issue));
+    match (unfinished, warning) {
+        (Some(unfinished), Some(warning)) => Some(format!("{unfinished} {warning}")),
+        (unfinished, warning) => unfinished.or(warning),
+    }
+}
+
+/// What the class's plugin says about the value of the live component
+/// instance, if anything.
+fn value_warning(
+    world: &World,
+    object_id: &crate::scene_edit::ObjectId,
+    class_name: &str,
+    index: usize,
+) -> Option<String> {
+    let check = pulsar_world_registry::component_warning_check(class_name)?;
+    crate::scene_edit::components::with_world_component(
+        world,
+        object_id,
+        class_name,
+        index,
+        |instance| check(instance.as_any()),
+    )
+    .flatten()
+}
+
 impl ObjectTypeFieldsSection {
     /// Ensure the metadata cache is populated for `class_name`.
     fn ensure_metadata_cached(&mut self, class_name: &str) -> Option<()> {
@@ -221,8 +251,15 @@ impl ObjectTypeFieldsSection {
                 title: class_name.clone(),
                 props,
                 custom: false,
-                note: pulsar_world_registry::unfinished_component(class_name)
-                    .map(|u| format!("Unfinished: {}. Tracked in {}.", u.reason, u.issue)),
+                note: card_note(
+                    class_name,
+                    value_warning(
+                        &self.scene_db.read_traced().world,
+                        &self.object_id,
+                        class_name,
+                        idx,
+                    ),
+                ),
             });
             self.card_meta.push(CardMeta {
                 class_name: class_name.clone(),
@@ -231,8 +268,58 @@ impl ObjectTypeFieldsSection {
             });
         }
 
+        // Cards with a live status: watch what their value says to watch. Binds
+        // the card to its instance, so a change reaches it while it is closed.
+        let watched: Vec<(String, String, usize)> = self
+            .card_meta
+            .iter()
+            .zip(&cards)
+            .filter(|(meta, _)| {
+                pulsar_world_registry::component_status_watch(&meta.class_name).is_some()
+            })
+            .map(|(meta, card)| (card.key.clone(), meta.class_name.clone(), meta.idx))
+            .collect();
         self.inspector.set_cards(cards);
         self.layout_dirty = false;
+        let gone: Vec<String> = self
+            .status_sources
+            .keys()
+            .filter(|key| !watched.iter().any(|(card, ..)| card == *key))
+            .cloned()
+            .collect();
+        for key in gone {
+            self.set_status_source(&key, None);
+        }
+        for (key, class_name, idx) in watched {
+            let Some(properties) = self
+                .property_metadata_cache
+                .get(&class_name)
+                .map(|entry| Arc::clone(&entry.properties))
+            else {
+                continue;
+            };
+            self.ensure_card_values(&class_name, idx, &properties);
+            let source = self.status_source_of(&class_name, idx);
+            self.set_status_source(&key, source);
+        }
+    }
+
+    /// What the live component instance's status watches, if it has one.
+    fn status_source_of(
+        &self,
+        class_name: &str,
+        index: usize,
+    ) -> Option<pulsar_world_registry::ComponentStatus> {
+        let watch = pulsar_world_registry::component_status_watch(class_name)?;
+        let scene = self.scene_db.read_traced();
+        crate::scene_edit::components::with_world_component(
+            &scene.world,
+            &self.object_id,
+            class_name,
+            index,
+            |instance| watch(instance.as_any()),
+        )
+        .flatten()
     }
 
     /// Make sure `card_key`'s value snapshot is present and current, binding the
@@ -276,7 +363,12 @@ impl ObjectTypeFieldsSection {
         } else {
             read_unresolved_card_values(world, object_id, class_name, idx, properties, default_inst)
         };
+        let note = card_note(class_name, value_warning(world, object_id, class_name, idx));
         drop(scene);
+        self.inspector
+            .set_card_note(&format!("{class_name}#{idx}"), note);
+        let status = self.status_source_of(class_name, idx);
+        self.set_status_source(&format!("{class_name}#{idx}"), status);
         // Array / struct editors skip re-reading unchanged values; this one
         // was just pulled fresh, so they must look again.
         self.property_state

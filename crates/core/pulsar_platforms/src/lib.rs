@@ -34,7 +34,7 @@ mod support;
 pub mod tool;
 
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
-pub use local::ship_here;
+pub use local::{LIBRARY_PATH, build_library_path, ship_here};
 pub use model::{Blocker, ConnectedDevice, DeviceKind, Readiness, THIS_DEVICE_ID};
 pub use publish::{
     PublishBuild, PublishRequest, Publisher, PublisherState, Publishers, Publishing,

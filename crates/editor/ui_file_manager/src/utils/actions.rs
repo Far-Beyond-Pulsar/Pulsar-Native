@@ -147,6 +147,16 @@ pub struct ReimportSource {
     pub item_path: String,
 }
 
+/// Export an asset as a standard file, through the exporter named (its id).
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct ExportAsset {
+    #[serde(default)]
+    pub item_path: String,
+    #[serde(default)]
+    pub exporter: String,
+}
+
 /// Import an importable file that has no link, through the import
 /// configurator (empty: the selection).
 #[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]

@@ -6,8 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use engine_backend::scene::{
-    attachments, level_instances, Name, ObjectType, RenderProps, SceneWorldExt, Transform,
-    Visibility,
+    attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
+    Transform, Visibility,
 };
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
@@ -16,6 +16,7 @@ use pulsar_world_registry::pulsar_scene_model::Transient;
 use pulsar_world_registry::InstanceValue;
 
 use super::format::{ComponentKey, ParentState, Spawned, SpawnedKind, TransformState};
+use super::sublevels::Shown;
 use super::track::ChangeTracker;
 use crate::roles::RoleEntity;
 use crate::scripting::driver::PossessionAttachment;
@@ -34,6 +35,8 @@ pub(crate) struct Capture {
     pub referred: HashMap<Entity, Referred>,
     /// Where the level is seen from ([`super::format::SaveData::viewed_from`]).
     pub viewed_from: Vec<[f64; 3]>,
+    /// The levels shown inside this one.
+    pub sublevels: Shown,
 }
 
 /// An object a script variable refers to.
@@ -75,6 +78,8 @@ pub(crate) struct Savable<'w> {
     world: &'w World,
     /// Objects of the session, not of the level (the game instance's).
     session: HashSet<Entity>,
+    /// The level is being left, and these objects go with the player.
+    players: Option<HashSet<Entity>>,
     /// Whether anything in the world has a rule of its own.
     has_rules: bool,
 }
@@ -84,6 +89,7 @@ impl<'w> Savable<'w> {
         Self {
             world,
             session,
+            players: None,
             has_rules: world
                 .query::<&pulsar_class::SaveGameComponent>()
                 .next()
@@ -91,13 +97,35 @@ impl<'w> Savable<'w> {
         }
     }
 
+    /// The level is being left, and `players` go with the player: it is
+    /// remembered without them.
+    pub(crate) fn leaving(mut self, players: HashSet<Entity>) -> Self {
+        self.players = Some(players);
+        self
+    }
+
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.players.is_some()
+    }
+
+    /// Whether `object` leaves the level alive: the player's, or under the
+    /// game instance.
+    fn is_taken_along(&self, object: Entity) -> bool {
+        self.players
+            .as_ref()
+            .is_some_and(|players| players.contains(&object) || self.is_session(object))
+    }
+
     pub(crate) fn is(&self, object: Entity) -> bool {
         let world = self.world;
         world.is_alive(object)
             && world.stable_id_of(object).is_some()
             && !self.session.contains(&object)
-            // Rebuilt from their source, or not of the level at all.
-            && !level_instances::is_member(world, object)
+            && !self.is_taken_along(object)
+            // Made in play and without a file to come back from, or not of the
+            // level at all.
+            && (!level_instances::is_member(world, object)
+                || sublevel_display::is_from_file(world, object))
             && world.get::<Transient>(object).is_none()
             && world.get::<crate::scripts::ScriptTag>(object).is_none()
             && if self.has_rules {
@@ -129,9 +157,19 @@ pub(crate) fn capture_objects(
     savable: &Savable,
 ) -> Capture {
     profiling::profile_scope!("save::capture_objects");
-    let mut capture = Capture::default();
+    let mut capture = Capture {
+        sublevels: Shown::in_world(world),
+        ..Capture::default()
+    };
+    // A sublevel that went and came again has its objects back.
+    let is_back = |id: &str| {
+        world
+            .entity_for(id)
+            .is_some_and(|now| tracker.level.contains_key(&now))
+    };
     for (entity, id) in &tracker.level {
-        if !world.is_alive(*entity) {
+        // A thing the player took along is not there when they come back.
+        if savable.is_taken_along(*entity) || !(world.is_alive(*entity) || is_back(id)) {
             capture.gone.push(id.clone());
         }
     }

@@ -40,6 +40,14 @@ same) and takes its widgets from there; do not hand-roll a label and control
 row, or the columns stop lining up. `Inspector::wrap_row` draws the hairlines,
 the tint of every second property and the hover.
 
+## Card status lines
+
+A plugin whose component has work going on in the background registers
+`pulsar_world_registry::ComponentStatusRegistration`: from the component's value it returns a closure that reads the
+line to show (`Inspector::set_card_status`, muted, under the card title). The properties section calls it when the card
+is built and on a 250 ms UI tick while any card has one; the closure must not read the world. The mesh impostor's bake
+state is the first (`meshes_component::impostor_status`).
+
 ## Rules
 
 - A property row stays small. Anything that can be big implements `VirtualRows`.

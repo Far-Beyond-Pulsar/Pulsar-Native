@@ -84,6 +84,10 @@ pub use pulsar_component_lifecycle::{
 pub mod asset_path;
 mod classes;
 mod component_events;
+mod component_status;
+pub use component_status::{component_status_watch, ComponentStatus, ComponentStatusRegistration};
+mod component_warnings;
+pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
 pub mod input_mode;

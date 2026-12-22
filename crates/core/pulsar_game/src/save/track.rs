@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use engine_backend::scene::{attachments, StableId, Transform, Visibility};
+use engine_backend::scene::{attachments, sublevel_display, StableId, Transform, Visibility};
 use pulsar_scenedb::{
     ChangeCursor, ChangeRead, Component, ComponentChange, ComponentChangeKind, Entity, World,
 };
@@ -180,10 +180,23 @@ impl ChangeTracker {
                 ),
             }
         }
-        // `appeared` is what the level did not bring.
+        // `appeared` is what the level did not bring, nor a sublevel that came
+        // in on its own (an edit in Play-in-Editor).
         if !self.appeared.is_empty() {
-            let level = &self.level;
-            self.appeared.retain(|entity| !level.contains_key(entity));
+            let level = &mut self.level;
+            self.appeared.retain(|entity| {
+                if level.contains_key(entity) {
+                    return false;
+                }
+                let id = world.get::<StableId>(*entity);
+                match id.filter(|_| sublevel_display::is_from_file(world, *entity)) {
+                    Some(id) => {
+                        level.insert(*entity, id.0.clone());
+                        false
+                    }
+                    None => true,
+                }
+            });
         }
     }
 

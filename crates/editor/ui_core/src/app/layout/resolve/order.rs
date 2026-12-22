@@ -1,6 +1,9 @@
 //! The order in which a saved tab is resolved to a panel, kept apart from GPUI
 //! so it can be tested with fakes.
 
+use std::collections::HashSet;
+use std::path::Path;
+
 use ui::dock::PanelState;
 
 use super::*;
@@ -42,10 +45,30 @@ pub(super) trait LeafSources {
     /// A live panel of the editor that owns `owner_file`: the `nth` panel
     /// named `panel_name` among that owner's (see [`owned`]). Claims it.
     fn owned(&mut self, panel_name: &str, owner_file: &str, nth: usize) -> OwnedStep<Self::Leaf>;
-    /// A live singleton with this `panel_name` that nobody has claimed.
-    fn singleton(&mut self, panel_name: &str) -> Option<Self::Leaf>;
+    /// A live singleton with this `panel_name` that nobody has claimed and
+    /// that the tab showing `file` may take ([`may_claim`]).
+    fn singleton(&mut self, panel_name: &str, file: Option<&str>) -> Option<Self::Leaf>;
     fn restore(&mut self, kind: &str, data: &serde_json::Value) -> RestoreStep<Self::Leaf>;
     fn open_file(&mut self, file: &str) -> FileStep<Self::Leaf>;
+}
+
+/// Whether a saved tab showing `saved` may take a live panel of its name that
+/// shows `live`: not when another saved tab names the live panel's file, which
+/// is then that tab's. Without this, a level tab saved ahead of the startup
+/// level's took the startup level's live editor, and the startup level's tab
+/// built a second editor and viewport (#2322). A file no saved tab names (the
+/// live panel's tab was switched to another file) leaves the panel claimable.
+pub(super) fn may_claim(
+    saved: Option<&str>,
+    live: Option<&Path>,
+    saved_files: &HashSet<String>,
+) -> bool {
+    match (saved, live) {
+        (Some(saved), Some(live)) => {
+            Path::new(saved) == live || !saved_files.iter().any(|file| Path::new(file) == live)
+        }
+        _ => true,
+    }
 }
 
 /// The panel a saved tab stands for, in order:
@@ -78,7 +101,7 @@ pub(super) fn resolve_in_order<S: LeafSources>(
             OwnedStep::Missing => {}
         }
     }
-    if let Some(panel) = sources.singleton(&leaf.panel_name) {
+    if let Some(panel) = sources.singleton(&leaf.panel_name, leaf.file()) {
         return Ok(panel);
     }
 
