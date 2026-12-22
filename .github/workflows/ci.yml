@@ -370,95 +370,25 @@ jobs:
           $directGraphy = @($runtimeGraphy -split "`n" | Where-Object { $_ -match "^graphy" })
           if ($directGraphy.Count -ne 0) { throw "pulsar_game must not depend directly on Graphy`n$($directGraphy -join "`n")" }
 
-      - name: Resolve Pulsar's pinned SceneDB source
-        shell: pwsh
-        run: |
-          $metadata = cargo metadata --locked --format-version 1 | ConvertFrom-Json -AsHashtable
-          $packages = @($metadata["packages"] | Where-Object { $_["name"] -eq "pulsar_scenedb" })
-          if ($packages.Count -ne 1) {
-            throw "Expected exactly one pulsar_scenedb package in locked Cargo metadata; found $($packages.Count)"
-          }
-
-          $manifest = $packages[0]["manifest_path"] -replace "\\", "/"
-          $directory = (Split-Path -Parent $packages[0]["manifest_path"]) -replace "\\", "/"
-          $targetDirectory = (Join-Path $env:GITHUB_WORKSPACE "target") -replace "\\", "/"
-          "SCENEDB_MANIFEST=$manifest" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "SCENEDB_DIR=$directory" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "SCENEDB_TARGET_DIR=$targetDirectory" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
+      # The public API and its runtime library share the engine's pinned dependencies.
+      # Target them from the locked workspace, not from SceneDB's nested manifest.
       - name: SceneDB graphics-free core guard (CONTRACTS C0)
-        shell: bash
-        run: cargo check --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --no-default-features
+        run: cargo check --locked -p scenedb_api -p scenedb_impl --no-default-features
 
-      - name: SceneDB no-Helio edge guard (CONTRACTS C0)
-        shell: bash
-        run: |
-          set -e
-          # Capture first so a cargo-tree failure fails the step (grep on a
-          # pipeline sees empty input and would silently pass — fail-open).
-          tree="$(cargo tree --manifest-path "$SCENEDB_MANIFEST" -p pulsar_scenedb -e normal)"
-          if grep -qi helio <<< "$tree"; then echo "C0 violation: pulsar_scenedb depends on Helio"; exit 1; fi
-          # Feature-blind gap (M3-a final review F1): a gpu-feature-gated Helio
-          # edge would evade the featureless tree above — check it too.
-          tree_gpu="$(cargo tree --manifest-path "$SCENEDB_MANIFEST" -p pulsar_scenedb --features gpu -e normal)"
-          if grep -qi helio <<< "$tree_gpu"; then echo "C0 violation: pulsar_scenedb (--features gpu) depends on Helio"; exit 1; fi
+      - name: SceneDB standalone consumer and dependency guards (C0, M3-a T2)
+        run: python3 scripts/check-scenedb.py
 
-      - name: SceneDB no-GPUI/fork-wgpu edge guard (M3-a T2)
-        shell: bash
-        run: |
-          set -e
-          # `pulsar_reflection`'s `gpui-ce`/`ui` deps (gated behind its own
-          # `prims-gpui` feature, not requested by pulsar_scenedb) pull the
-          # workspace's git-forked wgpu transitively (gpui-ce's lib is named
-          # `gpui`). SceneDB is on upstream wgpu 30 and must never carry
-          # either edge. Tree captured first: fail-closed if cargo tree errors.
-          tree="$(cargo tree --manifest-path "$SCENEDB_MANIFEST" -p pulsar_scenedb --features gpu -e normal)"
-          if grep -iE "gpui|wgpui" <<< "$tree"; then
-            echo "M3-a T2 violation: pulsar_scenedb (--features gpu) depends on gpui/wgpui"
-            exit 1
-          fi
-          if grep -i "wgpu" <<< "$tree" | grep -i "http"; then
-            echo "M3-a T2 violation: pulsar_scenedb (--features gpu) wgpu edge is git-sourced, not registry wgpu 30"
-            exit 1
-          fi
-
-      - name: SceneDB resolves outside the workspace (submodule-build precondition)
-        shell: bash
-        run: |
-          set -e
-          scratch="${RUNNER_TEMP}/scenedb-resolve-check"
-          rm -rf "$scratch"
-          mkdir -p "$scratch/src"
-          touch "$scratch/src/lib.rs"
-          cat > "$scratch/Cargo.toml" <<EOF
-          [package]
-          name = "scenedb-resolve-check"
-          version = "0.1.0"
-          edition = "2021"
-
-          [dependencies]
-          pulsar_scenedb = { path = "${SCENEDB_DIR}", features = ["gpu"] }
-
-          [workspace]
-          EOF
-          cd "$scratch"
-          cargo metadata --format-version 1 > /dev/null
-
-      - name: SceneDB Test 3 byte-layout gate (CONTRACTS C5)
+      - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
         if: ${{ needs.version.outputs.tests == 'true' }}
         shell: bash
-        run: cargo test --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --features gpu --test gpu_layout
+        run: |
+          # The implementation libraries must be built with the test binaries' feature set.
+          selection=(--locked --release -p scenedb_api -p scenedb_impl -p profiling_impl --features scenedb_impl/gpu --lib --test gpu_layout)
+          cargo build "${selection[@]}"
+          cargo test "${selection[@]}" -- --test-threads=1
 
-      - name: SceneDB gpu-gated lib tests (Test 11 et al., no adapter needed)
-        if: ${{ needs.version.outputs.tests == 'true' }}
-        shell: bash
-        run: cargo test --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --features gpu --lib
-
-      # Compile-only: benches are the one gpu-gated target the test matrix
-      # never builds (M3-a T1 review caught an unmigrated bench this way).
-      - name: SceneDB gpu-gated benches compile guard
-        shell: bash
-        run: cargo check --manifest-path "$SCENEDB_MANIFEST" --target-dir "$SCENEDB_TARGET_DIR" -p pulsar_scenedb --features gpu --benches
+      - name: SceneDB GPU benches compile guard
+        run: cargo check --locked -p scenedb_api --features gpu --benches
 
       # A prebuilt binary: compiling nextest from source cost minutes per run.
       - name: Install nextest
