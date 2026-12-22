@@ -635,7 +635,7 @@ is cooked, when both of its files are:
 |---|---|---|---|
 | Source hash: FNV-1a 64 of the `.plantsrc` file's bytes | yes | yes | the source is written with other bytes |
 | `helio_clade_build::cook::COOK_REVISION` | yes | yes | a build whose Clade cook changed |
-| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | no: it is written after the `.clade` of the same job | a placement edit, a material override or a tuning override of the plant |
+| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | yes, in a layer block a plant without a layer does not have | a placement edit, a material override (its `section` too) or a tuning override of the plant |
 | `helio_vg_build::COOK_REVISION` | no | yes | a build whose virtual geometry cook changed |
 | File format version (`cooked::VERSION`, `clade_vg::VERSION`) | yes | yes | a build with a new format |
 
@@ -2971,8 +2971,9 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
 - **Owned-geometry holder kept** (`owned_geometry_host.rs`): a holder nobody wants is released only after
   `RELEASE_GRACE_SYNCS` (16) syncs, so a layer rewrite or rebind that takes the wants off and puts them back no longer
   drops every resident mesh and material (the ~3 s hole). Tests `a_holder_survives_its_owners_letting_go_and_coming_back`,
-  `a_holder_nobody_wants_is_released_after_the_grace_and_only_then`. Section overrides (`.plantedit`) are read when the
-  holder is made and applied at every lay-out (`map_materials_with`); they are not re-read while the holder lives.
+  `a_holder_nobody_wants_is_released_after_the_grace_and_only_then`. Section overrides (`.plantedit`) are stored in the
+  composed plant by the cook and applied at every lay-out (`map_materials_with`), in the editor and in a packaged game;
+  a holder that already loaded its plant does not load it again.
 - **Clade frame report** (`helio_vg_format::report`, `VgCullConfig::report`, `FLAG_REPORT`, `state::REPORT` = 136, 24
   words): written by the cull only while requested (`VgRuntime::set_report_requested`), read back through the cull's
   existing asynchronous state read-back, published to `VgRuntime::clade_report()` for the foliage run. Counted: clusters and
