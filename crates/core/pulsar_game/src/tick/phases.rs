@@ -3,8 +3,8 @@
 //! Each takes the store's lock for its own short stretch and drops it before
 //! returning, per the locking protocol on [`TickLoop`].
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
+use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_core::GameTime;
 use std::sync::Arc;
 

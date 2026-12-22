@@ -160,7 +160,9 @@ pub(super) fn run_agent_loop(
             Ok(response) => {
                 if !response.tool_calls.is_empty() {
                     task.set_phase("Running chat tools");
-                    if let Some(summary) = run_tool_round(&ctx, &mut current_messages, &response, &ctx.request.model) {
+                    if let Some(summary) =
+                        run_tool_round(&ctx, &mut current_messages, &response, &ctx.request.model)
+                    {
                         let _ = ctx.tx.try_send(StreamEvent::Chunk(summary));
                         send_finished_once(&ctx.completion_sent, &ctx.tx, Ok(response));
                         return Ok(());
@@ -168,7 +170,10 @@ pub(super) fn run_agent_loop(
                     task.set_phase("Checking chat context budget");
                     compact_if_over_budget(&ctx, &mut current_messages);
                 } else if afk {
-                    if let Some(text) = response.assistant_message.filter(|text| !text.trim().is_empty()) {
+                    if let Some(text) = response
+                        .assistant_message
+                        .filter(|text| !text.trim().is_empty())
+                    {
                         current_messages.push(text_message(ChatRole::Assistant, text));
                     }
                     retries = retries.saturating_add(1);
@@ -176,8 +181,14 @@ pub(super) fn run_agent_loop(
                     reprompt = true;
                     task.set_phase("Waiting to re-prompt in AFK mode");
                     let cancelled = smol::block_on(smol::future::or(
-                        async { let _ = ctx.cancel_rx.recv().await; true },
-                        async { smol::Timer::after(std::time::Duration::from_millis(1800)).await; false },
+                        async {
+                            let _ = ctx.cancel_rx.recv().await;
+                            true
+                        },
+                        async {
+                            smol::Timer::after(std::time::Duration::from_millis(1800)).await;
+                            false
+                        },
                     ));
                     if cancelled {
                         task.mark_cancelled();
@@ -201,7 +212,13 @@ pub(super) fn run_agent_loop(
 }
 
 fn text_message(role: ChatRole, content: String) -> ChatMessage {
-    ChatMessage { role, content, images: Vec::new(), tool_call_id: None, tool_calls: vec![] }
+    ChatMessage {
+        role,
+        content,
+        images: Vec::new(),
+        tool_call_id: None,
+        tool_calls: vec![],
+    }
 }
 
 /// Stream one provider response, forwarding parsed prose/thinking events to
@@ -246,7 +263,11 @@ fn run_tool_round(
         .try_send(StreamEvent::ToolCallGroup(response.tool_calls.clone()));
 
     // Create tool context for execution
-    let mut tool_context = if response.tool_calls.iter().all(|call| call.name == afk::COMPLETE_TASK) {
+    let mut tool_context = if response
+        .tool_calls
+        .iter()
+        .all(|call| call.name == afk::COMPLETE_TASK)
+    {
         agent_chat_tools::ToolContext::new()
     } else {
         make_agent_tool_context(
@@ -266,12 +287,16 @@ fn run_tool_round(
             project: project.clone(),
             chat: ctx.chat_id.clone(),
             show_image: Arc::new(move |image| {
-                if images_shown.fetch_add(1, Ordering::Relaxed) >= agent_chat_core::ChatImage::MAX_PER_MESSAGE {
+                if images_shown.fetch_add(1, Ordering::Relaxed)
+                    >= agent_chat_core::ChatImage::MAX_PER_MESSAGE
+                {
                     return Err("A reply can contain up to four images.".into());
                 }
-                tx.try_send(StreamEvent::AssistantImage(image)).map_err(|error| error.to_string())
+                tx.try_send(StreamEvent::AssistantImage(image))
+                    .map_err(|error| error.to_string())
             }),
-        }.attach(&mut tool_context);
+        }
+        .attach(&mut tool_context);
     }
 
     let all_results = execute_tool_calls(
@@ -286,7 +311,10 @@ fn run_tool_round(
     for (tool_call_id, tool_name, tool_result) in all_results {
         if ctx.mode == afk::ChatMode::Afk && tool_name == afk::COMPLETE_TASK {
             if let Ok(result) = serde_json::from_str::<serde_json::Value>(&tool_result) {
-                completion = result.get("completed").and_then(|value| value.as_str()).map(str::to_owned);
+                completion = result
+                    .get("completed")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_owned);
             }
         }
         current_messages.push(ChatMessage {
@@ -399,9 +427,15 @@ mod tests {
         struct ScriptedProvider(Mutex<Vec<ChatRequest>>);
 
         impl ChatProvider for ScriptedProvider {
-            fn id(&self) -> &str { "afk-test" }
-            fn display_name(&self) -> &str { "AFK test provider" }
-            fn models(&self) -> anyhow::Result<Vec<ModelDescriptor>> { Ok(vec![]) }
+            fn id(&self) -> &str {
+                "afk-test"
+            }
+            fn display_name(&self) -> &str {
+                "AFK test provider"
+            }
+            fn models(&self) -> anyhow::Result<Vec<ModelDescriptor>> {
+                Ok(vec![])
+            }
             fn chat(&self, request: ChatRequest) -> anyhow::Result<ChatResponse> {
                 let mut requests = self.0.lock().unwrap();
                 requests.push(request);
@@ -409,11 +443,15 @@ mod tests {
                 Ok(ChatResponse {
                     assistant_message: first.then(|| "I have more to do.".into()),
                     streamed_text_chunks: Vec::new(),
-                    tool_calls: if first { vec![] } else { vec![ToolCall {
-                        id: "done".into(),
-                        name: afk::COMPLETE_TASK.into(),
-                        arguments_json: serde_json::json!({"summary": "Work verified.", "verified": true}),
-                    }] },
+                    tool_calls: if first {
+                        vec![]
+                    } else {
+                        vec![ToolCall {
+                            id: "done".into(),
+                            name: afk::COMPLETE_TASK.into(),
+                            arguments_json: serde_json::json!({"summary": "Work verified.", "verified": true}),
+                        }]
+                    },
                     finish_reason: None,
                     raw_response: serde_json::Value::Null,
                 })
@@ -452,7 +490,8 @@ mod tests {
         editor_task_queue::blocking_scope(
             TaskDescription::foreground("Test AFK request", "AI chat"),
             |task| run_agent_loop(ctx, task),
-        ).unwrap();
+        )
+        .unwrap();
 
         let requests = provider.0.lock().unwrap();
         assert_eq!(requests.len(), 2);
@@ -460,8 +499,16 @@ mod tests {
         assert_eq!(reprompt.role, ChatRole::User);
         assert_eq!(reprompt.content, afk::REPROMPT);
         let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        assert!(events.iter().any(|event| matches!(event, StreamEvent::AfkRetry(1))));
-        assert!(events.iter().any(|event| matches!(event, StreamEvent::ToolCallResult { is_error: false, .. })));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, StreamEvent::AfkRetry(1))));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            StreamEvent::ToolCallResult {
+                is_error: false,
+                ..
+            }
+        )));
         assert!(matches!(events.last(), Some(StreamEvent::Finished(Ok(_)))));
     }
 

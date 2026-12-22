@@ -266,7 +266,9 @@ impl Render for SettingsScreen {
             .when(self.has_pending_changes, |this| {
                 this.child(render_save_bar(self.restart_required, cx))
             })
-            .when(self.rebuilding, |this| this.child(save_bar::render_rebuilding(cx)))
+            .when(self.rebuilding, |this| {
+                this.child(save_bar::render_rebuilding(cx))
+            })
             .child(
                 h_flex()
                     .flex_1()

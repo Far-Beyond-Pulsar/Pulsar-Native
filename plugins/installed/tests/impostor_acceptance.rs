@@ -425,7 +425,8 @@ fn against_all(mine: &[Frame], theirs: &[Frame]) -> Comparison {
         covered: [covered / mine.len(), reference_covered / mine.len()],
         coverage_error: only as f32 / reference_covered.max(1) as f32,
         luminance_ratio: ((my_light / covered.max(1) as f64)
-            / (their_light / reference_covered.max(1) as f64).max(1e-6)) as f32,
+            / (their_light / reference_covered.max(1) as f64).max(1e-6))
+            as f32,
         color_error: (error / both.max(1) as f64) as f32,
     }
 }

@@ -84,12 +84,14 @@ mod tick_interp;
 mod wire;
 
 pub use endpoint::Endpoint;
+pub use fields::{FieldReceiver, FieldSender, FieldStats, FIELD_HISTORY, MAX_FIELD_BYTES};
+pub use interest::{
+    Candidate, Change, InterestMap, PeerId, PeerInterest, Pos, RelevanceSet, Viewer,
+};
 pub use interp::{Interp, InterpConfig};
+pub use predict::{PredictConfig, PredictStats, Predictor, Simulation};
 pub use receiver::{Header, ReceiverStats, StateReceiver};
 pub use sender::{Select, SenderStats, StateSender};
-pub use fields::{FieldReceiver, FieldSender, FieldStats, FIELD_HISTORY, MAX_FIELD_BYTES};
-pub use interest::{Candidate, Change, InterestMap, PeerId, PeerInterest, Pos, RelevanceSet, Viewer};
-pub use predict::{PredictConfig, PredictStats, Predictor, Simulation};
 pub use session::{GroupSpec, Reliability, Session, SessionConfig, SessionStats};
 pub use tick_interp::{TickInterp, TickInterpConfig};
 pub use wire::{DecodeError, Reader, StateKey};
@@ -110,7 +112,10 @@ impl Lane {
         Lane { step, wrap: None }
     }
     pub const fn angle_degrees(step: f64) -> Self {
-        Lane { step, wrap: Some(360.0) }
+        Lane {
+            step,
+            wrap: Some(360.0),
+        }
     }
 }
 
@@ -127,8 +132,14 @@ pub const MAX_LANES: usize = 32;
 
 impl Schema {
     pub fn new(lanes: Vec<Lane>) -> Arc<Self> {
-        assert!(!lanes.is_empty() && lanes.len() <= MAX_LANES, "1..=32 lanes");
-        let periods = lanes.iter().map(|l| l.wrap.map_or(0, |w| ((w / l.step).round() as i64).max(1))).collect();
+        assert!(
+            !lanes.is_empty() && lanes.len() <= MAX_LANES,
+            "1..=32 lanes"
+        );
+        let periods = lanes
+            .iter()
+            .map(|l| l.wrap.map_or(0, |w| ((w / l.step).round() as i64).max(1)))
+            .collect();
         Arc::new(Schema { lanes, periods })
     }
 
@@ -160,7 +171,11 @@ impl Schema {
 
     pub fn quantise(&self, lane: usize, v: f64) -> i64 {
         let l = self.lanes[lane];
-        let q = if v.is_finite() { (v / l.step).round() as i64 } else { 0 };
+        let q = if v.is_finite() {
+            (v / l.step).round() as i64
+        } else {
+            0
+        };
         match l.wrap {
             Some(_) => q.rem_euclid(self.periods[lane]),
             None => q,

@@ -861,13 +861,8 @@ impl PulsarApp {
         self.gpu.ensure_device(&probe);
         drop(probe);
         for (handle, window, freecam, focused, editor_mode) in kept {
-            let mut game_window = GameWindow::new(
-                handle,
-                window,
-                &self.gpu,
-                editor_mode,
-                &self.scene_store,
-            );
+            let mut game_window =
+                GameWindow::new(handle, window, &self.gpu, editor_mode, &self.scene_store);
             game_window.freecam = freecam;
             game_window.focused = focused;
             game_window.window.request_redraw();
@@ -1406,7 +1401,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // A menu suspends it too.
         let suspended = self.control.input_mode() == InputMode::Ui
             || (self.possession.is_possessed()
-                && view_target_drives_camera(&self.scene_store.read_traced(), self.view_targets.local()));
+                && view_target_drives_camera(
+                    &self.scene_store.read_traced(),
+                    self.view_targets.local(),
+                ));
         for gw in self.windows.values_mut() {
             gw.freecam.set_suspended(suspended);
             let start = gw.freecam.position();

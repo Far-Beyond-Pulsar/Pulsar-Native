@@ -284,7 +284,8 @@ impl Render for PluginManagerWindow {
                     TitleBar::new().embedded()
                 } else {
                     TitleBar::new()
-                }).child(
+                })
+                .child(
                     h_flex()
                         .w_full()
                         .items_center()

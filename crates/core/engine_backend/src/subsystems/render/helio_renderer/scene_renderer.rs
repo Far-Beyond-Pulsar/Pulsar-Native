@@ -278,8 +278,11 @@ impl SceneRenderer {
         let config = configure_plugins(config, &mut host_parts);
 
         let clock_device = Arc::clone(&device);
-        let scene_db =
-            crate::scene::ensure_gpu_mirror(&mut scene.write_traced(), device.clone(), queue.clone());
+        let scene_db = crate::scene::ensure_gpu_mirror(
+            &mut scene.write_traced(),
+            device.clone(),
+            queue.clone(),
+        );
         let spaces = SpaceSync::default();
         let mut builder = helio::RendererBuilder::new(config, scene_db.clone())
             .with_editor_mode(options.editor_mode)
@@ -670,7 +673,8 @@ impl SceneRenderer {
             });
             // The first build of a pipeline shows its own status instead.
             let drawing = self.renderer.pipeline_status().is_ready();
-            self.rebuilding.set(drawing && self.renderer.pipeline_change_pending());
+            self.rebuilding
+                .set(drawing && self.renderer.pipeline_change_pending());
         }
 
         // Every frame is camera-relative: its world origin follows the eye

@@ -76,7 +76,7 @@ v_flex()       // vertical flexbox   (ui::v_flex helper)
 ### Backgrounds and shadows
 ```rust
 .bg(cx.theme().background)
-.bg(cx.theme().elevated_surface)
+.bg(cx.theme().popover)
 .shadow_md()  .shadow_lg()  .shadow_none()
 ```
 
@@ -95,8 +95,8 @@ v_flex()       // vertical flexbox   (ui::v_flex helper)
 
 ```rust
 cx.theme().background        // window background
-cx.theme().elevated_surface  // panel/card background
-cx.theme().surface           // slightly elevated surface
+cx.theme().popover           // popover background
+cx.theme().group_box         // group box background
 cx.theme().foreground        // primary text color ← use this for UI elements that match text
 cx.theme().muted_foreground  // secondary/hint text
 cx.theme().border            // border, dividers
@@ -196,8 +196,8 @@ if let Some(strong) = weak.upgrade() {
 ### Inside `Context<T>` (entity method):
 ```rust
 cx.spawn(async move |this, cx| {
-    // this: WeakEntity<T>, cx: AsyncApp
-    Timer::after(Duration::from_secs(1)).await;
+    // this: WeakEntity<T>, cx: &mut AsyncApp
+    cx.background_executor().timer(Duration::from_secs(1)).await;
     this.update(cx, |panel, cx| { panel.done = true; cx.notify(); }).ok();
 })
 .detach();

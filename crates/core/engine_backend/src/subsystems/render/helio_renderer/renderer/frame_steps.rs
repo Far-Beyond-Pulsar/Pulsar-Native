@@ -1,7 +1,7 @@
 //! The steps of drawing one frame: scene step, frame preparation, submission.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Resize the Helio renderer in place to the new surface size.
@@ -44,7 +44,10 @@ impl HelioRenderer {
     pub(super) fn publish_idle_frame(&mut self, dt: f32) {
         {
             profiling::profile_scope!("helio_idle_publish_inspector_snapshot");
-            self.scene_store.read_traced().world.publish_inspector_snapshot();
+            self.scene_store
+                .read_traced()
+                .world
+                .publish_inspector_snapshot();
         }
         self.update_frame_metrics(dt);
     }

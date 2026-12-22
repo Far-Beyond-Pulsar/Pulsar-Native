@@ -348,23 +348,26 @@ impl Render for PulsarApp {
             .map(|el| Self::with_menu_actions(el, cx));
         Self::bind_app_actions(root, cx)
             .child(self.state.read_only_banner.clone())
-            .child(
-                self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx), cx),
-            )
+            .child(self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx), cx))
             .when(drawer_docked, |this| {
                 this.child(self.docked_file_drawer(cx))
             })
             .children(vr_drawer)
             .when(
-                ui_common::appearance::enabled(pulsar_settings::editor::appearance::STATUS_BAR, true),
-                |this| this.child(
-                    AnyView::from(self.state.status_bar.clone()).cached(
-                        StyleRefinement::default()
-                            .w_full()
-                            .h(px(super::status_bar::STATUS_BAR_HEIGHT))
-                            .flex_shrink_0(),
-                    ),
+                ui_common::appearance::enabled(
+                    pulsar_settings::editor::appearance::STATUS_BAR,
+                    true,
                 ),
+                |this| {
+                    this.child(
+                        AnyView::from(self.state.status_bar.clone()).cached(
+                            StyleRefinement::default()
+                                .w_full()
+                                .h(px(super::status_bar::STATUS_BAR_HEIGHT))
+                                .flex_shrink_0(),
+                        ),
+                    )
+                },
             )
             .children(command_palette)
             .children(project_switcher)

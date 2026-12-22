@@ -242,7 +242,9 @@ fn humanize(owner: &str) -> String {
 const ADVANCED: &str = "Advanced";
 
 fn is_advanced(info: &SettingInfo) -> bool {
-    info.tags.iter().any(|tag| tag == pulsar_settings::project::TAG_ADVANCED)
+    info.tags
+        .iter()
+        .any(|tag| tag == pulsar_settings::project::TAG_ADVANCED)
 }
 
 /// The sections of the owners `(namespace, owner)`: one per schema page
@@ -562,7 +564,12 @@ pub fn content_rows(page: &Page, advanced: bool) -> (Vec<ContentRow>, Vec<usize>
         rows.extend((0..section.settings.len()).map(|ix| ContentRow::Setting(section_ix, ix)));
     }
     if closed {
-        let hidden = page.sections.iter().filter(|s| s.advanced).map(|s| s.settings.len()).sum();
+        let hidden = page
+            .sections
+            .iter()
+            .filter(|s| s.advanced)
+            .map(|s| s.settings.len())
+            .sum();
         rows.push(ContentRow::ShowAdvanced(hidden));
     }
     (rows, headings)
@@ -660,10 +667,11 @@ mod tests {
             true,
             &[("A: One", &["a"]), ("A: Two", &["b"]), ("B: Only", &["c"])],
         );
-        for (section, (group, name)) in meshes
-            .sections
-            .iter_mut()
-            .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
+        for (section, (group, name)) in
+            meshes
+                .sections
+                .iter_mut()
+                .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
         {
             section.group = Some(group.into());
             section.name = name.into();
@@ -679,7 +687,12 @@ mod tests {
         let row = |depth: usize, label: &str| (depth, label.to_string());
         assert_eq!(
             shape(&[PLUGINS_FOLDER, "meshes"]),
-            [row(0, "Plugins"), row(1, "meshes"), row(2, "A"), row(2, "B: Only")]
+            [
+                row(0, "Plugins"),
+                row(1, "meshes"),
+                row(2, "A"),
+                row(2, "B: Only")
+            ]
         );
         assert_eq!(
             shape(&[PLUGINS_FOLDER, "meshes", "meshes/A"]),
@@ -800,24 +813,51 @@ mod tests {
     fn advanced_settings_wait_at_the_end_of_their_page() {
         pulsar_settings::project::rendering::register(global_config());
         let pages = build_pages(WindowKind::Project);
-        let page = pages.iter().find(|page| page.id == "project:rendering").expect("registered");
-        let first = page.sections.iter().position(|s| s.advanced).expect("an advanced section");
+        let page = pages
+            .iter()
+            .find(|page| page.id == "project:rendering")
+            .expect("registered");
+        let first = page
+            .sections
+            .iter()
+            .position(|s| s.advanced)
+            .expect("an advanced section");
         assert!(first > 0 && page.sections[first..].iter().all(|s| s.advanced));
-        assert!(page.sections[first..].iter().all(|s| s.group.as_deref() == Some(ADVANCED)));
-        assert!(page.sections[..first].iter().flat_map(|s| &s.settings).any(|s| s.key == "tsr_quality"));
+        assert!(page.sections[first..]
+            .iter()
+            .all(|s| s.group.as_deref() == Some(ADVANCED)));
+        assert!(page.sections[..first]
+            .iter()
+            .flat_map(|s| &s.settings)
+            .any(|s| s.key == "tsr_quality"));
 
         let (closed, headings) = content_rows(page, false);
-        let hidden: usize = page.sections[first..].iter().map(|s| s.settings.len()).sum();
+        let hidden: usize = page.sections[first..]
+            .iter()
+            .map(|s| s.settings.len())
+            .sum();
         assert_eq!(closed.last(), Some(&ContentRow::ShowAdvanced(hidden)));
         assert_eq!(headings.len(), page.sections.len());
-        assert_eq!(headings[first], closed.len() - 1, "a jump to a closed section lands on that row");
+        assert_eq!(
+            headings[first],
+            closed.len() - 1,
+            "a jump to a closed section lands on that row"
+        );
         let (open, headings) = content_rows(page, true);
         assert_eq!(open[headings[first]], ContentRow::SectionHeader(first));
-        assert_eq!(open.len(), closed.len() - 1 + hidden + (page.sections.len() - first));
+        assert_eq!(
+            open.len(),
+            closed.len() - 1 + hidden + (page.sections.len() - first)
+        );
 
         // A page that is all advanced has nothing to show first: it is open.
-        let only = Page { sections: page.sections[first..].to_vec(), ..page.clone() };
-        assert!(!content_rows(&only, false).0.contains(&ContentRow::ShowAdvanced(hidden)));
+        let only = Page {
+            sections: page.sections[first..].to_vec(),
+            ..page.clone()
+        };
+        assert!(!content_rows(&only, false)
+            .0
+            .contains(&ContentRow::ShowAdvanced(hidden)));
     }
 
     #[test]

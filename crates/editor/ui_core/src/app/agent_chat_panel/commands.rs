@@ -20,8 +20,10 @@ pub(super) fn available_commands(root: &Path) -> Vec<String> {
         .into_iter()
         .filter_map(|entry| {
             let path = dir.join(entry.name);
-            (path.extension().and_then(|e| e.to_str()) == Some("md"))
-                .then(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))?
+            (path.extension().and_then(|e| e.to_str()) == Some("md")).then(|| {
+                path.file_stem()
+                    .map(|stem| stem.to_string_lossy().to_string())
+            })?
         })
         .collect();
     names.sort();
@@ -107,20 +109,41 @@ mod tests {
 
     #[test]
     fn arguments_are_substituted_and_absent_placeholders_ignored() {
-        assert_eq!(apply_arguments("Fix $ARGUMENTS now", "the login bug"), "Fix the login bug now");
-        assert_eq!(apply_arguments("No placeholder here", "x"), "No placeholder here");
+        assert_eq!(
+            apply_arguments("Fix $ARGUMENTS now", "the login bug"),
+            "Fix the login bug now"
+        );
+        assert_eq!(
+            apply_arguments("No placeholder here", "x"),
+            "No placeholder here"
+        );
         // Multiple occurrences all receive the arguments.
-        assert_eq!(apply_arguments("$ARGUMENTS and $ARGUMENTS", "a b"), "a b and a b");
+        assert_eq!(
+            apply_arguments("$ARGUMENTS and $ARGUMENTS", "a b"),
+            "a b and a b"
+        );
     }
 
     #[test]
     fn only_a_leading_slash_word_is_a_command() {
         // Not a command: no slash, or the slash is not at the start.
-        assert!(matches!(expand_slash_command("plain text"), CommandExpansion::NotACommand));
-        assert!(matches!(expand_slash_command("say /fix later"), CommandExpansion::NotACommand));
+        assert!(matches!(
+            expand_slash_command("plain text"),
+            CommandExpansion::NotACommand
+        ));
+        assert!(matches!(
+            expand_slash_command("say /fix later"),
+            CommandExpansion::NotACommand
+        ));
         // A bare slash or a slash with nothing after it is not a command either.
-        assert!(matches!(expand_slash_command("/"), CommandExpansion::NotACommand));
-        assert!(matches!(expand_slash_command("//x"), CommandExpansion::NotACommand));
+        assert!(matches!(
+            expand_slash_command("/"),
+            CommandExpansion::NotACommand
+        ));
+        assert!(matches!(
+            expand_slash_command("//x"),
+            CommandExpansion::NotACommand
+        ));
     }
 
     #[test]

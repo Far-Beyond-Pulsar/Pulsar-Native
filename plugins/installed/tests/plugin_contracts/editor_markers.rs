@@ -61,5 +61,8 @@ fn the_editor_markers_node_is_editor_only() {
     let node = nodes
         .get(&helio_feature_api::pass_kind("editor_markers"))
         .expect("the feature registers its node");
-    assert!(node.editor_only, "the editor markers node is not editor only");
+    assert!(
+        node.editor_only,
+        "the editor markers node is not editor only"
+    );
 }

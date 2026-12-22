@@ -97,10 +97,19 @@ enum ComponentChange {
 /// [`plan_node`] found it under the read lock. If anything was written to the
 /// world since, it is compared again here, so a plan is never applied to a
 /// world it was not made from.
-pub fn write_planned(world: &mut World, id: &str, node: &Value, plan: NodePlan) -> Result<(), String> {
+pub fn write_planned(
+    world: &mut World,
+    id: &str,
+    node: &Value,
+    plan: NodePlan,
+) -> Result<(), String> {
     // Revision 0: no change tracker (or an untouched world), so nothing to compare.
     let current = plan.revision != 0 && plan.revision == world.revision();
-    let plan = if current { plan } else { plan_node(world, id, node)? };
+    let plan = if current {
+        plan
+    } else {
+        plan_node(world, id, node)?
+    };
     apply_plan(world, id, plan)
 }
 
@@ -139,7 +148,10 @@ pub fn move_planned(
     }
     if !matches!(
         plan.object_change,
-        ObjectChange::Existing { fields: Fields::Transform, .. }
+        ObjectChange::Existing {
+            fields: Fields::Transform,
+            ..
+        }
     ) {
         return Some(Ok(objects::Moved::default()));
     }
@@ -162,15 +174,20 @@ pub fn plan_node(world: &World, id: &str, node: &Value) -> Result<NodePlan, Stri
     profiling::profile_scope!("collab::scene::plan_node");
     let revision = world.revision();
     let mut object_json = node.clone();
-    let components: Vec<ComponentInstance> = match object_json.as_object_mut().and_then(|m| m.remove("components")) {
+    let components: Vec<ComponentInstance> = match object_json
+        .as_object_mut()
+        .and_then(|m| m.remove("components"))
+    {
         Some(c) => serde_json::from_value(c).map_err(|e| format!("components: {e}"))?,
         None => Vec::new(),
     };
     // `children` is filled in on read and required by the type, never stored in a node.
     if let Some(map) = object_json.as_object_mut() {
-        map.entry("children").or_insert_with(|| Value::Array(Vec::new()));
+        map.entry("children")
+            .or_insert_with(|| Value::Array(Vec::new()));
     }
-    let object: SceneObjectData = serde_json::from_value(object_json).map_err(|e| format!("object: {e}"))?;
+    let object: SceneObjectData =
+        serde_json::from_value(object_json).map_err(|e| format!("object: {e}"))?;
     if object.id != id {
         return Err("node id differs from its key".into());
     }
@@ -189,23 +206,39 @@ pub fn plan_node(world: &World, id: &str, node: &Value) -> Result<NodePlan, Stri
                 && live.visible == object.visible
                 && live.locked == object.locked
                 && live.props == object.props;
-            let moved = serde_json::to_value(&live.transform).ok() != serde_json::to_value(&object.transform).ok();
+            let moved = serde_json::to_value(&live.transform).ok()
+                != serde_json::to_value(&object.transform).ok();
             let fields = match (others_same, moved) {
                 (true, false) => Fields::None,
                 (true, true) => Fields::Transform,
                 (false, _) => Fields::Several,
             };
             let reparent = live.parent != object.parent;
-            (ObjectChange::Existing { reparent, fields }, compare_components(world, id, &components))
+            (
+                ObjectChange::Existing { reparent, fields },
+                compare_components(world, id, &components),
+            )
         }
     };
-    Ok(NodePlan { revision, object, object_change, components, component_change })
+    Ok(NodePlan {
+        revision,
+        object,
+        object_change,
+        components,
+        component_change,
+    })
 }
 
 /// Write what `plan` found. The world must be as it was compared.
 fn apply_plan(world: &mut World, id: &str, plan: NodePlan) -> Result<(), String> {
     profiling::profile_scope!("collab::scene::write_node");
-    let NodePlan { object, object_change, components, component_change, .. } = plan;
+    let NodePlan {
+        object,
+        object_change,
+        components,
+        component_change,
+        ..
+    } = plan;
     match object_change {
         ObjectChange::Spawn => {
             objects::spawn_raw(world, &object)?;
@@ -221,7 +254,13 @@ fn apply_plan(world: &mut World, id: &str, plan: NodePlan) -> Result<(), String>
                     let t = object.transform;
                     // Checked first: `false` from `set_transform` also means "no change".
                     objects::validate_transform(&t).map_err(|_| "the object was refused")?;
-                    objects::set_transform(world, id, Some(t.position), Some(t.rotation), Some(t.scale));
+                    objects::set_transform(
+                        world,
+                        id,
+                        Some(t.position),
+                        Some(t.rotation),
+                        Some(t.scale),
+                    );
                 }
                 Fields::Several => {
                     if !objects::update_object(world, object) {
@@ -240,10 +279,13 @@ fn compare_components(world: &World, id: &str, want: &[ComponentInstance]) -> Co
     let key = |c: &ComponentInstance| {
         (
             c.class_name.clone(),
-            c.data.get(pulsar_world_registry::instances::INSTANCE_ID_KEY).cloned(),
+            c.data
+                .get(pulsar_world_registry::instances::INSTANCE_ID_KEY)
+                .cloned(),
         )
     };
-    let same_shape = have.len() == want.len() && have.iter().zip(want).all(|(h, w)| key(h) == key(w));
+    let same_shape =
+        have.len() == want.len() && have.iter().zip(want).all(|(h, w)| key(h) == key(w));
     if !same_shape {
         return ComponentChange::Replace;
     }
@@ -269,7 +311,9 @@ fn sync_components(
     };
     let differs = match change {
         ComponentChange::Replace => {
-            return pulsar_world_registry::replace_records(world, owner, want).map(drop).map_err(|e| e.to_string());
+            return pulsar_world_registry::replace_records(world, owner, want)
+                .map(drop)
+                .map_err(|e| e.to_string());
         }
         ComponentChange::Patch(differs) => differs,
     };
@@ -282,7 +326,8 @@ fn sync_components(
             return Err("component vanished".into());
         };
         if data {
-            pulsar_world_registry::write_record_value(world, instance, w).map_err(|e| e.to_string())?;
+            pulsar_world_registry::write_record_value(world, instance, w)
+                .map_err(|e| e.to_string())?;
         }
         if enabled {
             attach::set_enabled(world, instance, w.enabled);
@@ -297,7 +342,11 @@ impl SceneBackend for LiveScene {
         let world = &scene.world;
         objects::get_all_objects(world)
             .into_iter()
-            .filter(|o| world.entity_for(&o.id).is_some_and(|e| replicable(world, e)))
+            .filter(|o| {
+                world
+                    .entity_for(&o.id)
+                    .is_some_and(|e| replicable(world, e))
+            })
             .map(|o| o.id)
             .collect()
     }
@@ -324,7 +373,10 @@ impl SceneBackend for LiveScene {
                 write_planned(&mut self.scene.write_traced().world, id, node, plan)
             })
             .inspect_err(|reason| {
-                tracing::warn!(object = id, "a collaborative edit could not be written: {reason}");
+                tracing::warn!(
+                    object = id,
+                    "a collaborative edit could not be written: {reason}"
+                );
             })
     }
 
@@ -350,7 +402,10 @@ impl SceneBackend for LiveScene {
 
     fn len(&self) -> usize {
         let scene = self.scene.read_recursive_traced();
-        scene.world.query::<&engine_backend::scene::StableId>().count()
+        scene
+            .world
+            .query::<&engine_backend::scene::StableId>()
+            .count()
     }
 }
 
@@ -362,7 +417,11 @@ impl LiveScene {
 
     /// [`Self::with_world`] that gives up after `wait`, like
     /// [`Self::try_with_world_mut`].
-    pub fn try_with_world<R>(&self, wait: std::time::Duration, f: impl FnOnce(&World) -> R) -> Option<R> {
+    pub fn try_with_world<R>(
+        &self,
+        wait: std::time::Duration,
+        f: impl FnOnce(&World) -> R,
+    ) -> Option<R> {
         let scene = self.scene.try_read_recursive_for(wait)?;
         Some(f(&scene.world))
     }
@@ -375,7 +434,11 @@ impl LiveScene {
     /// [`Self::with_world_mut`] that gives up after `wait` instead of blocking
     /// (the renderer holds the scene every frame): `None` when it could not
     /// get the lock.
-    pub fn try_with_world_mut<R>(&self, wait: std::time::Duration, f: impl FnOnce(&mut World) -> R) -> Option<R> {
+    pub fn try_with_world_mut<R>(
+        &self,
+        wait: std::time::Duration,
+        f: impl FnOnce(&mut World) -> R,
+    ) -> Option<R> {
         let mut scene = self.scene.try_write_for_traced(wait)?;
         Some(f(&mut scene.world))
     }
@@ -391,7 +454,9 @@ impl LiveScene {
 /// The replicable siblings of `id` (same parent, or the roots), in order, `id` included.
 pub fn siblings_of(world: &World, id: &str) -> Vec<String> {
     profiling::profile_scope!("collab::scene::siblings_of");
-    let Some(entity) = world.entity_for(id) else { return Vec::new() };
+    let Some(entity) = world.entity_for(id) else {
+        return Vec::new();
+    };
     world
         .children_of(world.parent_of(entity))
         .into_iter()
@@ -408,12 +473,18 @@ pub fn place_after(world: &mut World, id: &str, after: Option<&str>) -> Result<(
     profiling::profile_scope!("collab::scene::place_after");
     let entity = world.entity_for(id).ok_or("no such object")?;
     let list = world.children_of(world.parent_of(entity));
-    let from = list.iter().position(|e| *e == entity).ok_or("object not in its parent")?;
+    let from = list
+        .iter()
+        .position(|e| *e == entity)
+        .ok_or("object not in its parent")?;
     let to = match after {
         None => 0,
         Some(a) => {
             let target = world.entity_for(a).ok_or("no such sibling")?;
-            let at = list.iter().position(|e| *e == target).ok_or("not a sibling")?;
+            let at = list
+                .iter()
+                .position(|e| *e == target)
+                .ok_or("not a sibling")?;
             if at < from {
                 at + 1
             } else {
@@ -436,7 +507,11 @@ pub fn place_after(world: &mut World, id: &str, after: Option<&str>) -> Result<(
 /// [`node_of`] as a capture needs it: with the sibling it follows, so a
 /// change of order is a difference between two captures. `cache` holds the
 /// sibling lists already read (one scan per parent, not per object).
-pub fn capture_node(world: &World, id: &str, cache: &mut std::collections::HashMap<Option<Entity>, Vec<String>>) -> Option<Value> {
+pub fn capture_node(
+    world: &World,
+    id: &str,
+    cache: &mut std::collections::HashMap<Option<Entity>, Vec<String>>,
+) -> Option<Value> {
     let mut node = node_of(world, id)?;
     let entity = world.entity_for(id)?;
     let parent = world.parent_of(entity);
@@ -449,7 +524,11 @@ pub fn capture_node(world: &World, id: &str, cache: &mut std::collections::HashM
             .collect()
     });
     let at = sibs.iter().position(|s| s == id)?;
-    node.as_object_mut()?.insert(engine_collaboration::adapter::SIBLING_AFTER.into(), at.checked_sub(1).map_or(Value::Null, |p| Value::String(sibs[p].clone())));
+    node.as_object_mut()?.insert(
+        engine_collaboration::adapter::SIBLING_AFTER.into(),
+        at.checked_sub(1)
+            .map_or(Value::Null, |p| Value::String(sibs[p].clone())),
+    );
     Some(node)
 }
 
@@ -459,13 +538,21 @@ pub fn order_hash(world: &World) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for object in objects::get_all_objects(world) {
-        let kids: Vec<&String> = object.children.iter().filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e))).collect();
+        let kids: Vec<&String> = object
+            .children
+            .iter()
+            .filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e)))
+            .collect();
         if kids.len() > 1 {
             object.id.hash(&mut h);
             kids.hash(&mut h);
         }
     }
-    let roots: Vec<String> = objects::get_root_objects(world).into_iter().map(|o| o.id).filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e))).collect();
+    let roots: Vec<String> = objects::get_root_objects(world)
+        .into_iter()
+        .map(|o| o.id)
+        .filter(|c| world.entity_for(c).is_some_and(|e| replicable(world, e)))
+        .collect();
     if roots.len() > 1 {
         roots.hash(&mut h);
     }

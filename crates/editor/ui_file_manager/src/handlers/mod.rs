@@ -257,6 +257,40 @@ pub fn handle_duplicate_item(d: &mut FileManagerDrawer, cx: &mut Context<FileMan
     cx.notify();
 }
 
+/// Copy a read-only class folder into the project as a new, editable class:
+/// the folder's contents come along, but the copy is given a fresh class id
+/// (the class-id rule), leaving the plugin's original untouched.
+pub fn handle_copy_class_to_project(
+    d: &mut FileManagerDrawer,
+    a: &CopyClassToProject,
+    cx: &mut Context<FileManagerDrawer>,
+) {
+    let Some(project_root) = d.project_path.clone() else {
+        tracing::warn!("copy class to project: no project is open");
+        return;
+    };
+    let src = if a.item_path.is_empty() {
+        d.selected_items.iter().next().cloned()
+    } else {
+        Some(PathBuf::from(&a.item_path))
+    };
+    let Some(src) = src else {
+        tracing::warn!("copy class to project: no class is selected");
+        return;
+    };
+    match pulsar_class::copy_class_dir(&src, &project_root) {
+        Ok(dest) => tracing::info!(
+            "Copied the class {} into the project at {}",
+            src.display(),
+            dest.display()
+        ),
+        Err(error) => tracing::error!("copy class to project: {error}"),
+    }
+    d.refresh_folder_tree(cx);
+    d.mark_directory_cache_dirty();
+    cx.notify();
+}
+
 pub fn handle_copy(d: &mut FileManagerDrawer, _cx: &mut Context<FileManagerDrawer>) {
     d.clipboard = Some((d.selected_items.iter().cloned().collect(), false));
 }

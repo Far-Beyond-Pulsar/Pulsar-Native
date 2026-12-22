@@ -27,7 +27,11 @@ pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObject
 
 /// [`entity_to_scene_object_data`] for a caller that already has the children
 /// (finding them searches every object).
-pub(super) fn scene_object_data(world: &World, entity: Entity, children: &[Entity]) -> SceneObjectData {
+pub(super) fn scene_object_data(
+    world: &World,
+    entity: Entity,
+    children: &[Entity],
+) -> SceneObjectData {
     let transform = world
         .get::<WorldTransform>(entity)
         .map(|t| t.load())

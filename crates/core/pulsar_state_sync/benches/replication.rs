@@ -20,7 +20,14 @@ impl Rng {
 }
 
 fn cfg(schema: std::sync::Arc<Schema>, viewer: Option<Viewer>) -> SessionConfig {
-    let mut c = SessionConfig::new(vec![GroupSpec::new("t", schema, Reliability::Lossy { max_sends: 2, refresh_us: 1_000_000 })]);
+    let mut c = SessionConfig::new(vec![GroupSpec::new(
+        "t",
+        schema,
+        Reliability::Lossy {
+            max_sends: 2,
+            refresh_us: 1_000_000,
+        },
+    )]);
     c.rate_bytes_per_s = u64::MAX / 4;
     c.burst_bytes = 1 << 40;
     c.mtu = 1200;
@@ -34,8 +41,12 @@ fn run(label: &str, n: u64, moving_fraction: f64, step: f64, velocity: bool) {
     let mut tx = Session::<u64>::new(cfg(schema.clone(), None));
     let mut rx = Session::<u64>::new(cfg(schema, None));
     let mut rng = Rng(7);
-    let mut pos: Vec<[f64; 9]> = (0..n).map(|i| [i as f64, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).collect();
-    let vel: Vec<[f64; 3]> = (0..n).map(|_| [(rng.unit() - 0.5) * 6.0, 0.0, (rng.unit() - 0.5) * 6.0]).collect();
+    let mut pos: Vec<[f64; 9]> = (0..n)
+        .map(|i| [i as f64, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+        .collect();
+    let vel: Vec<[f64; 3]> = (0..n)
+        .map(|_| [(rng.unit() - 0.5) * 6.0, 0.0, (rng.unit() - 0.5) * 6.0])
+        .collect();
     let (mut out, mut back) = (Vec::new(), Vec::new());
     let (mut bytes, mut snaps, mut ents) = (0u64, 0u64, 0u64);
     let (mut t_set, mut t_build, mut t_recv) = (0u128, 0u128, 0u128);
@@ -70,14 +81,16 @@ fn run(label: &str, n: u64, moving_fraction: f64, step: f64, velocity: bool) {
             }
             t_build += dt;
             let t = Instant::now();
-            rx.receive(&out, now, |_, _, _, _, _| {}, |_, _, _| {}).unwrap();
+            rx.receive(&out, now, |_, _, _, _, _| {}, |_, _, _| {})
+                .unwrap();
             t_recv += t.elapsed().as_nanos();
             if frame >= 60 {
                 bytes += out.len() as u64;
             }
             // The acknowledgement comes straight back.
             while rx.build(now, &mut back) {
-                tx.receive(&back, now, |_, _, _, _, _| {}, |_, _, _| {}).unwrap();
+                tx.receive(&back, now, |_, _, _, _, _| {}, |_, _, _| {})
+                    .unwrap();
             }
         }
         if frame >= 60 {
@@ -103,7 +116,15 @@ fn interest_cost() {
         for i in 0..n {
             map.set_pos(&i, [(i % 1000) as f32, (i / 1000) as f32, 0.0]);
         }
-        let mut pi = PeerInterest::new(0, Viewer { pos: [500.0, 50.0, 0.0], enter_radius: 120.0, exit_radius: 140.0, ..Viewer::default() });
+        let mut pi = PeerInterest::new(
+            0,
+            Viewer {
+                pos: [500.0, 50.0, 0.0],
+                enter_radius: 120.0,
+                exit_radius: 140.0,
+                ..Viewer::default()
+            },
+        );
         pi.update(&map);
         let t = Instant::now();
         let reps = 20;
@@ -112,16 +133,45 @@ fn interest_cost() {
             pi.update(&map);
         }
         let per = t.elapsed().as_secs_f64() / reps as f64;
-        eprintln!("interest update, {n} entities, 1 peer: {:.2} ms ({:.0} ns per entity), {} relevant", per * 1e3, per * 1e9 / n as f64, pi.relevant_count());
+        eprintln!(
+            "interest update, {n} entities, 1 peer: {:.2} ms ({:.0} ns per entity), {} relevant",
+            per * 1e3,
+            per * 1e9 / n as f64,
+            pi.relevant_count()
+        );
     }
 }
 
 fn main() {
     eprintln!("-- bytes and CPU (transform schema: 9 lanes, 60 Hz, instant ack, lossless) --");
-    run("1000 entities, all moving, steady velocity", 1000, 1.0, 0.0, true);
-    run("1000 entities, all moving, random walk 10 cm", 1000, 1.0, 0.2, false);
-    run("1000 entities, 10 % moving, steady velocity", 1000, 0.1, 0.0, true);
-    run("10000 entities, 5 % moving, steady velocity", 10_000, 0.05, 0.0, true);
+    run(
+        "1000 entities, all moving, steady velocity",
+        1000,
+        1.0,
+        0.0,
+        true,
+    );
+    run(
+        "1000 entities, all moving, random walk 10 cm",
+        1000,
+        1.0,
+        0.2,
+        false,
+    );
+    run(
+        "1000 entities, 10 % moving, steady velocity",
+        1000,
+        0.1,
+        0.0,
+        true,
+    );
+    run(
+        "10000 entities, 5 % moving, steady velocity",
+        10_000,
+        0.05,
+        0.0,
+        true,
+    );
     run("1000 entities, none moving (idle)", 1000, 0.0, 0.0, true);
     eprintln!("-- interest --");
     interest_cost();

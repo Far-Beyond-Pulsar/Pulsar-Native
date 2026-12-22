@@ -43,7 +43,8 @@ pub fn given_by(id: &SettingId) -> Option<(&'static str, &'static str)> {
 /// Whether writing the setting can change what others show: it is a choice they
 /// follow, or it follows one itself (which then turns to Custom).
 pub fn moves_others(id: &SettingId) -> bool {
-    id.namespace == NS_PROJECT && (rendering::is_driver(&id.owner, &id.key) || given_by(id).is_some())
+    id.namespace == NS_PROJECT
+        && (rendering::is_driver(&id.owner, &id.key) || given_by(id).is_some())
 }
 
 /// Write `value` (validated by the schema). A choice the setting follows turns
@@ -58,7 +59,8 @@ pub fn write(id: &SettingId, value: ConfigValue) -> Result<(), String> {
             .map_err(|error| format!("{error:#}"));
     }
     if id.namespace == NS_PROJECT {
-        return rendering::set(global_config(), &id.owner, &id.key, value).map_err(|error| error.to_string());
+        return rendering::set(global_config(), &id.owner, &id.key, value)
+            .map_err(|error| error.to_string());
     }
     global_config()
         .owner_handle(&id.namespace, &id.owner)

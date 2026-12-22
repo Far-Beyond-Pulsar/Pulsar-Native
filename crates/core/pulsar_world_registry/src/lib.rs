@@ -130,9 +130,8 @@ pub use instances::{
     attach_unresolved, attach_value, component_metadata_records, component_records,
     duplicate_instance, duplicate_instances, instance_engine_class, instance_metadata_record,
     instance_record, place_component, replace_records, restore_instances, set_instance_value,
-    write_record_value,
-    snapshot_instance, snapshot_instances, AttachError, ComponentPayload, InstanceSnapshot,
-    InstanceValue,
+    snapshot_instance, snapshot_instances, write_record_value, AttachError, ComponentPayload,
+    InstanceSnapshot, InstanceValue,
 };
 pub use marshal::{any_to_json, json_to_any};
 pub use values::{

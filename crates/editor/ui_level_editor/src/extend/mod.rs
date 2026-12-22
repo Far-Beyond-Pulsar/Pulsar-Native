@@ -123,6 +123,13 @@ pub struct LevelKindRegistration {
     pub color: u32,
     /// The view a level of this kind opens in.
     pub camera_mode: fn() -> crate::state::CameraMode,
+    /// The camera modes the viewport's picker offers for a level of this
+    /// kind: a 2D world is edited looking straight at its plane, so it offers
+    /// the front view only, not the 3D views.
+    pub camera_modes: fn() -> &'static [crate::state::CameraMode],
+    /// The objects a new file of this kind starts with (the level file's
+    /// `objects` array): a 2D world starts with a camera, not empty.
+    pub default_objects: fn() -> serde_json::Value,
     /// The pipeline a level of this kind runs when its file names none: the id
     /// a new file of the kind is written with.
     pub render_pipeline: fn() -> String,
@@ -143,6 +150,38 @@ pub fn level_kind_for_path(path: &std::path::Path) -> Option<&'static LevelKindR
             && name.ends_with(kind.extension)
             && name[..name.len() - kind.extension.len()].ends_with('.')
     })
+}
+
+/// The camera modes the viewport's camera picker offers for the level whose
+/// current file is `current_scene`: a registered kind offers only the modes
+/// it names (a 2D world: the front view, not the 3D views); the editor's own
+/// kind (`.level`, `.level.json`, or no file yet) offers every mode.
+pub fn offered_camera_modes(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<crate::state::CameraMode> {
+    use crate::state::CameraMode;
+    let every = [
+        CameraMode::Perspective,
+        CameraMode::Orthographic,
+        CameraMode::Top,
+        CameraMode::Front,
+        CameraMode::Side,
+    ];
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => (kind.camera_modes)().to_vec(),
+        None => every.to_vec(),
+    }
+}
+
+/// The file name the Save As dialog starts with for a level whose current
+/// file is `current_scene`: `untitled.<the kind's extension>` for a
+/// registered kind's file (a 2D level: `untitled.level2d`), `untitled.level`
+/// for the editor's own kind and for no file yet.
+pub fn save_as_default_name(current_scene: Option<&std::path::Path>) -> String {
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => format!("untitled.{}", kind.extension),
+        None => "untitled.level".to_string(),
+    }
 }
 
 /// Whether `name` is a file the level editor opens: a `.level`,
@@ -649,4 +688,39 @@ pub fn level_file_extensions() -> Vec<&'static str> {
         .into_iter()
         .chain(level_kinds().into_iter().map(|kind| kind.extension))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The editor's own kind (no file, `.level`, `.level.json`) is no
+    /// registered kind: the picker offers every camera mode and Save As
+    /// defaults to `untitled.level`. A registered kind's own modes and
+    /// extension are the plugin's; the installed set's tests cover them with
+    /// the sprites plugin linked.
+    #[test]
+    fn the_unregistered_kind_offers_every_mode_and_the_level_default() {
+        let every = offered_camera_modes(None);
+        assert_eq!(every.len(), 5, "every camera mode");
+        assert!(every.contains(&crate::state::CameraMode::Perspective));
+        assert!(every.contains(&crate::state::CameraMode::Front));
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level"))).len(),
+            5
+        );
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level.json"))).len(),
+            5
+        );
+        assert_eq!(save_as_default_name(None), "untitled.level");
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level"))),
+            "untitled.level"
+        );
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level.json"))),
+            "untitled.level"
+        );
+    }
 }

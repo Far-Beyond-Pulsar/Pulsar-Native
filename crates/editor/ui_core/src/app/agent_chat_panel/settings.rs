@@ -1,5 +1,5 @@
 use super::*;
-use engine_state::{ConfigValue, settings::GlobalSettings};
+use engine_state::{settings::GlobalSettings, ConfigValue};
 use pulsar_settings::editor::ai;
 
 fn read(key: &str) -> Option<ConfigValue> {
@@ -83,10 +83,8 @@ pub(super) fn read_project_instructions(root: &std::path::Path, entries: &[Strin
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        let text = super::context::truncate_chars(
-            text.trim(),
-            PROJECT_INSTRUCTIONS_MAX_CHARS_PER_FILE,
-        );
+        let text =
+            super::context::truncate_chars(text.trim(), PROJECT_INSTRUCTIONS_MAX_CHARS_PER_FILE);
         if text.is_empty() {
             continue;
         }
@@ -254,7 +252,9 @@ impl AgentChatPanel {
                 .into_iter()
                 .flatten()
                 .find_map(|editor| {
-                    editor.get("is_active").and_then(|v| v.as_bool())?
+                    editor
+                        .get("is_active")
+                        .and_then(|v| v.as_bool())?
                         .then(|| {
                             editor
                                 .get("file_path")
@@ -355,5 +355,4 @@ mod tests {
         // No range means the whole file.
         assert_eq!(apply_line_range(content, None).unwrap(), content);
     }
-
 }

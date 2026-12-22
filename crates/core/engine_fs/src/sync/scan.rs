@@ -64,15 +64,26 @@ pub fn look(disk: &ProjectDisk, path: &str) -> Result<Option<Seen>> {
         return Ok(None);
     };
     let (hash, size) = hash_content(disk, path)?;
-    Ok(Some(Seen(Cached { size, modified_ns: stat.modified_ns, hashed_ns: now_ns(), hash })))
+    Ok(Some(Seen(Cached {
+        size,
+        modified_ns: stat.modified_ns,
+        hashed_ns: now_ns(),
+        hash,
+    })))
 }
 
 fn now_ns() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
 }
 
 fn described(c: &Cached) -> FileHash {
-    FileHash { hash: c.hash, size: c.size, modified: (c.modified_ns / 1_000_000) as u64 }
+    FileHash {
+        hash: c.hash,
+        size: c.size,
+        modified: (c.modified_ns / 1_000_000) as u64,
+    }
 }
 
 fn hash_content(disk: &ProjectDisk, path: &str) -> Result<(Hash, u64)> {
@@ -101,7 +112,11 @@ fn walk(
     lost: &Mutex<Vec<String>>,
     found: &Found,
 ) -> Vec<(String, DiskStat)> {
-    let full = if folder.is_empty() { disk.root().to_path_buf() } else { disk.absolute(folder) };
+    let full = if folder.is_empty() {
+        disk.root().to_path_buf()
+    } else {
+        disk.absolute(folder)
+    };
     let Ok(children) = disk.fs.scan_dir(&full) else {
         tracing::warn!("sync: could not list {}", full.display());
         lost.lock().push(folder.to_owned());
@@ -109,7 +124,11 @@ fn walk(
     };
     // This folder's own `.gitignore` speaks for what is in and below it.
     let mut own = None;
-    if !folder.is_empty() && children.iter().any(|(n, s)| n == ".gitignore" && !s.is_dir && !s.is_link) {
+    if !folder.is_empty()
+        && children
+            .iter()
+            .any(|(n, s)| n == ".gitignore" && !s.is_dir && !s.is_link)
+    {
         if let Ok(text) = disk.fs.read_file(&full.join(".gitignore")) {
             let text = String::from_utf8_lossy(&text).into_owned();
             let mut with = rules.clone();
@@ -120,11 +139,16 @@ fn walk(
     }
     let rules = own.as_ref().unwrap_or(rules);
     // An empty folder is shared as its marker.
-    let marker = (!folder.is_empty() && children.is_empty()).then(|| format!("{folder}/{EMPTY_FOLDER}"));
+    let marker =
+        (!folder.is_empty() && children.is_empty()).then(|| format!("{folder}/{EMPTY_FOLDER}"));
     let mut files = Vec::new();
     let mut folders = Vec::new();
     for (name, stat) in children {
-        let path = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+        let path = if folder.is_empty() {
+            name
+        } else {
+            format!("{folder}/{name}")
+        };
         if stat.is_link || rules.ignored(&path, stat.is_dir) || check_path(&path).is_err() {
             continue;
         }
@@ -138,7 +162,10 @@ fn walk(
         let stat = disk.file_stat(&path)?;
         rules.allows(&path).then_some((path, stat))
     }));
-    let below: Vec<_> = folders.par_iter().map(|f| walk(disk, rules, f, lost, found)).collect();
+    let below: Vec<_> = folders
+        .par_iter()
+        .map(|f| walk(disk, rules, f, lost, found))
+        .collect();
     files.extend(below.into_iter().flatten());
     files
 }
@@ -146,7 +173,9 @@ fn walk(
 impl HashCache {
     fn fresh(&self, path: &str, stat: &DiskStat) -> Option<&Cached> {
         self.map.get(path).filter(|c| {
-            c.size == stat.size && c.modified_ns == stat.modified_ns && c.modified_ns + RACY_NS <= c.hashed_ns
+            c.size == stat.size
+                && c.modified_ns == stat.modified_ns
+                && c.modified_ns + RACY_NS <= c.hashed_ns
         })
     }
 
@@ -154,7 +183,12 @@ impl HashCache {
     /// counts the bytes that had to be hashed.
     /// Every shared file and what it holds; `rules` learns the nested
     /// `.gitignore` files on the way.
-    pub fn scan(&mut self, disk: &ProjectDisk, rules: &mut Rules, progress: &(dyn Fn(u64, u64) + Sync)) -> Vec<Entry> {
+    pub fn scan(
+        &mut self,
+        disk: &ProjectDisk,
+        rules: &mut Rules,
+        progress: &(dyn Fn(u64, u64) + Sync),
+    ) -> Vec<Entry> {
         let lost = Mutex::new(Vec::new());
         let found = Found::default();
         rules.keep_root_only();
@@ -162,7 +196,10 @@ impl HashCache {
         for (folder, text) in found.into_inner() {
             rules.set(&folder, &text);
         }
-        let misses: Vec<&(String, DiskStat)> = files.iter().filter(|(p, s)| self.fresh(p, s).is_none()).collect();
+        let misses: Vec<&(String, DiskStat)> = files
+            .iter()
+            .filter(|(p, s)| self.fresh(p, s).is_none())
+            .collect();
         let total: u64 = misses.iter().map(|(_, s)| s.size).sum();
         let done = std::sync::atomic::AtomicU64::new(0);
         let hashed_ns = now_ns();
@@ -177,7 +214,15 @@ impl HashCache {
                     .ok()?;
                 let so_far = done.fetch_add(size, std::sync::atomic::Ordering::Relaxed) + size;
                 progress(so_far, total);
-                Some((path.clone(), Cached { size, modified_ns: stat.modified_ns, hashed_ns, hash }))
+                Some((
+                    path.clone(),
+                    Cached {
+                        size,
+                        modified_ns: stat.modified_ns,
+                        hashed_ns,
+                        hash,
+                    },
+                ))
             })
             .collect();
         let mut map: HashMap<String, Cached> = HashMap::with_capacity(files.len());
@@ -185,9 +230,19 @@ impl HashCache {
         self.dirty |= !hashed.is_empty() || self.map.len() != files.len();
         let mut hashed: HashMap<String, Cached> = hashed.into_iter().collect();
         for (path, stat) in files {
-            let Some(cached) = hashed.remove(&path).or_else(|| self.fresh(&path, &stat).copied()) else { continue };
+            let Some(cached) = hashed
+                .remove(&path)
+                .or_else(|| self.fresh(&path, &stat).copied())
+            else {
+                continue;
+            };
             let file = described(&cached);
-            out.push(Entry { path: path.clone(), hash: file.hash, size: file.size, modified: file.modified });
+            out.push(Entry {
+                path: path.clone(),
+                hash: file.hash,
+                size: file.size,
+                modified: file.modified,
+            });
             map.insert(path, cached);
         }
         self.map = map;
@@ -221,7 +276,15 @@ impl HashCache {
     /// Record content that was verified and just put at `path`, without
     /// reading it again.
     pub fn put(&mut self, path: &str, hash: Hash, size: u64, modified_ns: u128) {
-        self.map.insert(path.to_owned(), Cached { size, modified_ns, hashed_ns: now_ns(), hash });
+        self.map.insert(
+            path.to_owned(),
+            Cached {
+                size,
+                modified_ns,
+                hashed_ns: now_ns(),
+                hash,
+            },
+        );
         self.dirty = true;
     }
 
@@ -230,7 +293,9 @@ impl HashCache {
     pub fn current(&mut self, disk: &ProjectDisk, path: &str) -> Option<FileHash> {
         let stat = disk.file_stat(path)?;
         match self.map.get(path) {
-            Some(c) if c.size == stat.size && c.modified_ns == stat.modified_ns => Some(described(c)),
+            Some(c) if c.size == stat.size && c.modified_ns == stat.modified_ns => {
+                Some(described(c))
+            }
             _ => self.rehash(disk, path).ok().flatten(),
         }
     }
@@ -243,10 +308,18 @@ impl HashCache {
         let wide = |r: &mut Reader| -> Result<u128> { Ok(u128::from(r.u64()?)) };
         for _ in 0..n {
             let path = r.str()?;
-            let entry = Cached { size: r.u64()?, modified_ns: wide(&mut r)?, hashed_ns: wide(&mut r)?, hash: r.hash()? };
+            let entry = Cached {
+                size: r.u64()?,
+                modified_ns: wide(&mut r)?,
+                hashed_ns: wide(&mut r)?,
+                hash: r.hash()?,
+            };
             map.insert(path, entry);
         }
-        Ok(Self { map, ..Self::default() })
+        Ok(Self {
+            map,
+            ..Self::default()
+        })
     }
 
     /// The bytes to store, if anything changed since the last call.

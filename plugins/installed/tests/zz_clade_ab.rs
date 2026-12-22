@@ -1194,14 +1194,23 @@ fn clade_ab() {
                 Err(_) => engine_state::settings::ConfigValue::String(value.to_owned()),
             },
         };
-        engine_state::settings::renderer_settings::set(engine_state::settings::global_config(), owner, key, v)
-            .unwrap_or_else(|e| panic!("set {owner}.{key}: {e:?}"));
+        engine_state::settings::renderer_settings::set(
+            engine_state::settings::global_config(),
+            owner,
+            key,
+            v,
+        )
+        .unwrap_or_else(|e| panic!("set {owner}.{key}: {e:?}"));
         println!("override {owner}.{key} = {value}");
     }
     let setting = |owner: &str, key: &str| {
-        engine_state::settings::renderer_settings::in_effect(engine_state::settings::global_config(), owner, key)
-            .map(|v| format!("{v:?}"))
-            .unwrap_or_default()
+        engine_state::settings::renderer_settings::in_effect(
+            engine_state::settings::global_config(),
+            owner,
+            key,
+        )
+        .map(|v| format!("{v:?}"))
+        .unwrap_or_default()
     };
     let settings_line = format!(
         "settings {}{}: rendering.render_scale {}, rendering.tsr_quality {}, impostors.switch_size {}, gi.enabled {}, clade.temporal {}",

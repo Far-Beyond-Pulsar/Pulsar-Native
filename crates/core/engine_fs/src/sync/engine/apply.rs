@@ -16,12 +16,18 @@ use std::path::PathBuf;
 
 use rayon::prelude::*;
 
-use crate::sync_status::SyncNotice;
 use crate::sync_status::FileState;
+use crate::sync_status::SyncNotice;
 
 impl Replica {
     fn ack(&mut self, peer: PeerId, path: &str, version: VersionVector) {
-        self.send(peer, Message::Ack { path: path.to_owned(), version });
+        self.send(
+            peer,
+            Message::Ack {
+                path: path.to_owned(),
+                version,
+            },
+        );
     }
 
     fn order(mine: &Record, theirs: &Record) -> Order {
@@ -31,7 +37,13 @@ impl Replica {
         }
     }
 
-    pub(super) fn announced(&mut self, peer: PeerId, path: String, record: Record, inline: Option<Vec<u8>>) {
+    pub(super) fn announced(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        inline: Option<Vec<u8>>,
+    ) {
         // Never written, whoever asks; stop them asking.
         if !self.rules.allows(&path) {
             return self.ack(peer, &path, record.version);
@@ -68,7 +80,10 @@ impl Replica {
                     self.ack(peer, &path, record.version.clone());
                     self.conflicts.insert(path, (peer, record));
                     self.publish_conflicts();
-                } else if held.hash.is_some() && record.hash.is_some() && self.ancestor(&path, &held, &record).is_some() {
+                } else if held.hash.is_some()
+                    && record.hash.is_some()
+                    && self.ancestor(&path, &held, &record).is_some()
+                {
                     self.fetch(peer, path, record, Purpose::Live, inline);
                 } else {
                     self.cannot_merge(peer, path, held, record);
@@ -109,7 +124,11 @@ impl Replica {
             matches!(v.compare(&a.version), Order::Before | Order::Equal)
                 && matches!(v.compare(&b.version), Order::Before | Order::Equal)
         };
-        let agreed = self.state.agreed.get(path).and_then(|r| r.hash.map(|h| (&r.version, h)));
+        let agreed = self
+            .state
+            .agreed
+            .get(path)
+            .and_then(|r| r.hash.map(|h| (&r.version, h)));
         let mut best: Option<(&VersionVector, Hash)> = agreed.filter(|(v, _)| before(v));
         for (version, hash) in self.history.get(path).into_iter().flatten() {
             if before(version) && best.is_none_or(|(b, _)| version.compare(b) == Order::After) {
@@ -120,7 +139,14 @@ impl Replica {
     }
 
     /// A transfer of a version announced during the session completed.
-    pub(super) fn arrived(&mut self, peer: PeerId, path: String, record: Record, staged: Option<std::path::PathBuf>, take: bool) {
+    pub(super) fn arrived(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        staged: Option<std::path::PathBuf>,
+        take: bool,
+    ) {
         self.refresh(&path);
         self.settle(peer, path, record, staged, take);
     }
@@ -140,9 +166,15 @@ impl Replica {
                 self.settle(peer, path, record, Some(staged), take);
             }
         }
-        let files: Vec<(String, PathBuf)> = new.iter().map(|(_, p, _, s)| (p.clone(), s.clone())).collect();
+        let files: Vec<(String, PathBuf)> = new
+            .iter()
+            .map(|(_, p, _, s)| (p.clone(), s.clone()))
+            .collect();
         let placed = self.place(&files);
-        let blobs: Vec<(String, Hash)> = new.iter().filter_map(|(_, p, r, _)| Some((p.clone(), r.hash?))).collect();
+        let blobs: Vec<(String, Hash)> = new
+            .iter()
+            .filter_map(|(_, p, r, _)| Some((p.clone(), r.hash?)))
+            .collect();
         state::keep_blobs(&self.disk, &blobs);
         for ((peer, path, record, _), placed) in new.into_iter().zip(placed) {
             match placed {
@@ -157,11 +189,17 @@ impl Replica {
     /// modification time.
     pub(super) fn place(&mut self, files: &[(String, PathBuf)]) -> Vec<anyhow::Result<u128>> {
         let disk = &self.disk;
-        let folded: Vec<bool> = files.par_iter().map(|(p, _)| disk.spelled_otherwise(p).is_some()).collect();
+        let folded: Vec<bool> = files
+            .par_iter()
+            .map(|(p, _)| disk.spelled_otherwise(p).is_some())
+            .collect();
         for ((path, _), _) in files.iter().zip(&folded).filter(|(_, folded)| **folded) {
             self.adopt_spelling(path);
         }
-        let known: Vec<bool> = files.iter().map(|(p, _)| self.current(p).is_some_and(|r| r.hash.is_some())).collect();
+        let known: Vec<bool> = files
+            .iter()
+            .map(|(p, _)| self.current(p).is_some_and(|r| r.hash.is_some()))
+            .collect();
         // Names that differ only by case go one after the other, so that the
         // second is seen to collide where the filesystem folds them.
         let mut names = HashSet::new();
@@ -176,7 +214,10 @@ impl Replica {
             // each other, those into different folders do not.
             let mut folders: HashMap<&str, Vec<usize>> = HashMap::new();
             for at in group {
-                folders.entry(files[at].0.rsplit_once('/').map_or("", |p| p.0)).or_default().push(at);
+                folders
+                    .entry(files[at].0.rsplit_once('/').map_or("", |p| p.0))
+                    .or_default()
+                    .push(at);
             }
             let folders: Vec<Vec<usize>> = folders.into_values().collect();
             let done: Vec<(usize, anyhow::Result<u128>)> = folders
@@ -189,7 +230,10 @@ impl Replica {
                                 disk.check_case(path, known[at])?;
                             }
                             disk.install(staged, path)?;
-                            Ok(disk.fs.lstat(&disk.absolute(path)).map_or(0, |s| s.modified_ns))
+                            Ok(disk
+                                .fs
+                                .lstat(&disk.absolute(path))
+                                .map_or(0, |s| s.modified_ns))
                         };
                         (at, place())
                     })
@@ -199,15 +243,26 @@ impl Replica {
                 placed[at] = Some(result);
             }
         }
-        placed.into_iter().map(|p| p.unwrap_or_else(|| Err(anyhow::anyhow!("not placed")))).collect()
+        placed
+            .into_iter()
+            .map(|p| p.unwrap_or_else(|| Err(anyhow::anyhow!("not placed"))))
+            .collect()
     }
 
     /// A folder renamed only by letter case: once nothing the session holds
     /// is left under the old spelling, take the new one.
     fn adopt_spelling(&mut self, path: &str) {
         for _ in 0..64 {
-            let Some(spelled) = self.disk.spelled_otherwise(path) else { return };
-            let Some(at) = path.split('/').zip(spelled.split('/')).position(|(a, b)| a != b) else { return };
+            let Some(spelled) = self.disk.spelled_otherwise(path) else {
+                return;
+            };
+            let Some(at) = path
+                .split('/')
+                .zip(spelled.split('/'))
+                .position(|(a, b)| a != b)
+            else {
+                return;
+            };
             let upto = |p: &str| p.split('/').take(at + 1).collect::<Vec<_>>().join("/");
             let (want, have) = (upto(path), upto(&spelled));
             // A file's own name: its removal under the old one comes first.
@@ -215,9 +270,16 @@ impl Replica {
                 return;
             }
             let prefix = format!("{have}/");
-            let below = self.state.agreed.range(prefix.clone()..).take_while(|(p, _)| p.starts_with(&prefix));
+            let below = self
+                .state
+                .agreed
+                .range(prefix.clone()..)
+                .take_while(|(p, _)| p.starts_with(&prefix));
             let mine = self.pending.iter().filter(|(p, _)| p.starts_with(&prefix));
-            let held = below.map(|(_, r)| r).chain(mine.map(|(_, r)| r)).any(|r| r.hash.is_some())
+            let held = below
+                .map(|(_, r)| r)
+                .chain(mine.map(|(_, r)| r))
+                .any(|r| r.hash.is_some())
                 || self.state.kept.keys().any(|p| p.starts_with(&prefix));
             if held || self.disk.rename_folder(&have, &want).is_err() {
                 return;
@@ -225,9 +287,20 @@ impl Replica {
         }
     }
 
-    fn settle(&mut self, peer: PeerId, path: String, record: Record, staged: Option<PathBuf>, take: bool) {
+    fn settle(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        staged: Option<PathBuf>,
+        take: bool,
+    ) {
         let held = self.current(&path).cloned().unwrap_or_default();
-        let order = if take { Order::After } else { Self::order(&held, &record) };
+        let order = if take {
+            Order::After
+        } else {
+            Self::order(&held, &record)
+        };
         match order {
             Order::Equal | Order::Before => self.ack(peer, &path, held.version),
             _ if held.hash == record.hash => self.same_content(peer, &path, held, record),
@@ -241,7 +314,10 @@ impl Replica {
                         .ok()
                         .filter(|theirs| theirs.len() as u64 <= state::BLOB_LIMIT)
                         .and_then(|theirs| {
-                            let mine = self.disk.read_at(&path, 0, state::BLOB_LIMIT as usize + 1).ok()?;
+                            let mine = self
+                                .disk
+                                .read_at(&path, 0, state::BLOB_LIMIT as usize + 1)
+                                .ok()?;
                             (mine.len() as u64 <= state::BLOB_LIMIT).then_some(())?;
                             merge::merge_text(&base, &mine, &theirs)
                         }),
@@ -279,15 +355,31 @@ impl Replica {
             state::keep_blob(&self.disk, path, hash);
         }
         self.hold(path, record);
-        self.set_status(path, if self.authority { FileState::Authority } else { FileState::Modified });
+        self.set_status(
+            path,
+            if self.authority {
+                FileState::Authority
+            } else {
+                FileState::Modified
+            },
+        );
         self.announce(path, None);
     }
 
-    fn install(&mut self, peer: PeerId, path: String, record: Record, staged: Option<std::path::PathBuf>) {
+    fn install(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        staged: Option<std::path::PathBuf>,
+    ) {
         let written = match &staged {
             Some(staged) => {
                 let file = [(path.clone(), staged.clone())];
-                self.place(&file).pop().unwrap_or_else(|| Err(anyhow::anyhow!("not placed"))).map(Some)
+                self.place(&file)
+                    .pop()
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("not placed")))
+                    .map(Some)
             }
             None => self.disk.delete(&path).map(|()| None),
         };
@@ -301,7 +393,9 @@ impl Replica {
     fn installed(&mut self, peer: PeerId, path: String, record: Record, modified_ns: Option<u128>) {
         match (record.hash, modified_ns) {
             // Verified already: no need to read it again.
-            (Some(hash), Some(modified_ns)) => self.cache.put(&path, hash, record.size, modified_ns),
+            (Some(hash), Some(modified_ns)) => {
+                self.cache.put(&path, hash, record.size, modified_ns)
+            }
             _ => {
                 let _ = self.cache.rehash(&self.disk, &path);
             }
@@ -322,7 +416,13 @@ impl Replica {
         self.drop_announcement(peer, &path);
         // What the authority holds stays; its author is told.
         if self.authority {
-            return self.send(peer, Message::Reject { path, current: held });
+            return self.send(
+                peer,
+                Message::Reject {
+                    path,
+                    current: held,
+                },
+            );
         }
         self.ack(peer, &path, theirs.version.clone());
         self.conflict(peer, path, theirs);
@@ -335,7 +435,8 @@ impl Replica {
             tracing::info!("sync: {path}: replaced by the authority's version");
             self.drop_announcement(peer, &path);
             self.state.kept.remove(&path);
-            self.store.notify(SyncNotice::Overruled { path: path.clone() });
+            self.store
+                .notify(SyncNotice::Overruled { path: path.clone() });
             return self.fetch(peer, path, theirs, Purpose::Take, None);
         }
         self.set_status(&path, FileState::Conflict);
@@ -349,21 +450,34 @@ impl Replica {
     fn conflict_step(&mut self, path: &str, theirs: &Record) -> Step {
         // What is on disk is what the person would keep.
         let offset = self.clock_offset;
-        let mine = self.cache.current(&self.disk, path).map(|f| (f.modified.saturating_add_signed(offset), f.size));
+        let mine = self
+            .cache
+            .current(&self.disk, path)
+            .map(|f| (f.modified.saturating_add_signed(offset), f.size));
         let theirs = theirs.hash.map(|_| (theirs.modified, theirs.size));
         let kind = match (mine, theirs) {
             (_, None) => ConflictKind::DeletedThere,
             (None, _) => ConflictKind::DeletedHere,
             _ => ConflictKind::BothChanged,
         };
-        Step { path: path.to_owned(), action: Action::Conflict(kind), bytes: 0, theirs, mine }
+        Step {
+            path: path.to_owned(),
+            action: Action::Conflict(kind),
+            bytes: 0,
+            theirs,
+            mine,
+        }
     }
 
     pub(super) fn publish_conflicts(&mut self) {
         if self.join.is_some() {
             return;
         }
-        let open: Vec<(String, Record)> = self.conflicts.iter().map(|(p, (_, t))| (p.clone(), t.clone())).collect();
+        let open: Vec<(String, Record)> = self
+            .conflicts
+            .iter()
+            .map(|(p, (_, t))| (p.clone(), t.clone()))
+            .collect();
         let mut steps: Vec<Step> = open.iter().map(|(p, t)| self.conflict_step(p, t)).collect();
         steps.sort_by(|a, b| a.path.cmp(&b.path));
         let plan = (!steps.is_empty()).then_some(SyncPlan { steps });
@@ -371,13 +485,17 @@ impl Replica {
     }
 
     pub(super) fn acked(&mut self, peer: PeerId, path: &str, version: &VersionVector) {
-        let Some(held) = self.current(path) else { return };
+        let Some(held) = self.current(path) else {
+            return;
+        };
         // An acknowledgement of an older version leaves the newer one to send.
         if !matches!(held.version.compare(version), Order::Before | Order::Equal) {
             return;
         }
         let held = held.clone();
-        let Some(link) = self.links.get_mut(&peer) else { return };
+        let Some(link) = self.links.get_mut(&peer) else {
+            return;
+        };
         if link.outbox.remove(path).is_none() {
             return;
         }
@@ -391,7 +509,9 @@ impl Replica {
     }
 
     pub(super) fn rejected(&mut self, peer: PeerId, path: String, current: Record) {
-        let Some(held) = self.current(&path).cloned() else { return };
+        let Some(held) = self.current(&path).cloned() else {
+            return;
+        };
         if held.hash == current.hash {
             self.same_content(peer, &path, held, current);
         } else if Self::order(&held, &current) == Order::Concurrent && self.rules.allows(&path) {
@@ -424,15 +544,24 @@ impl Replica {
             None => self.conflicts.keys().cloned().collect(),
         };
         for path in paths {
-            let Some((peer, theirs)) = self.conflicts.get(&path).cloned() else { continue };
-            let Some(action) = self.conflict_step(&path, &theirs).resolve(choice) else { continue };
+            let Some((peer, theirs)) = self.conflicts.get(&path).cloned() else {
+                continue;
+            };
+            let Some(action) = self.conflict_step(&path, &theirs).resolve(choice) else {
+                continue;
+            };
             self.conflicts.remove(&path);
             match action {
                 Action::Upload | Action::DeleteRemote => {
                     self.state.kept.remove(&path);
                     // Mine, now knowingly after theirs.
-                    let Ok(disk) = self.cache.rehash(&self.disk, &path) else { continue };
-                    let mut version = self.current(&path).map(|r| r.version.clone()).unwrap_or_default();
+                    let Ok(disk) = self.cache.rehash(&self.disk, &path) else {
+                        continue;
+                    };
+                    let mut version = self
+                        .current(&path)
+                        .map(|r| r.version.clone())
+                        .unwrap_or_default();
                     version.join(&theirs.version);
                     version.bump(self.id, self.now_ms);
                     let record = Record {

@@ -26,9 +26,14 @@ pub(crate) fn feed(state: &LevelEditorState, gpu: &GpuRenderer) {
         return;
     };
     let (views, names) = {
-        let Some(session) = collab.try_lock() else { return };
-        let names: std::collections::HashMap<u32, String> =
-            session.people().into_iter().map(|(p, n, _, _)| (p, n)).collect();
+        let Some(session) = collab.try_lock() else {
+            return;
+        };
+        let names: std::collections::HashMap<u32, String> = session
+            .people()
+            .into_iter()
+            .map(|(p, n, _, _)| (p, n))
+            .collect();
         (session.views(), names)
     };
     let display = project_session::prefs::display();
@@ -43,7 +48,10 @@ pub(crate) fn feed(state: &LevelEditorState, gpu: &GpuRenderer) {
             pitch: look[1],
             color,
             label: if display.names {
-                names.get(&pid).cloned().unwrap_or_else(|| format!("Editor {pid}"))
+                names
+                    .get(&pid)
+                    .cloned()
+                    .unwrap_or_else(|| format!("Editor {pid}"))
             } else {
                 String::new()
             },
@@ -71,17 +79,29 @@ fn smoothed_views(views: &[(u32, u32, [f32; 3], [f32; 2])]) -> Vec<(u32, u32, [f
     let Ok(mut guard) = GLIDES.lock() else {
         return views.to_vec();
     };
-    let g = guard.get_or_insert_with(|| Glides { at: now, by_pid: Default::default() });
+    let g = guard.get_or_insert_with(|| Glides {
+        at: now,
+        by_pid: Default::default(),
+    });
     let dt = now.saturating_duration_since(g.at).as_secs_f32().min(0.1);
     g.at = now;
     g.by_pid.retain(|pid, _| views.iter().any(|v| v.0 == *pid));
     views
         .iter()
         .map(|&(pid, color, at, look)| {
-            let target = Pose { at, yaw: look[0], pitch: look[1] };
+            let target = Pose {
+                at,
+                yaw: look[0],
+                pitch: look[1],
+            };
             let glide = g.by_pid.entry(pid).or_insert_with(|| Glide::at(target));
             glide.step(target, dt);
-            (pid, color, glide.pose.at, [glide.pose.yaw, glide.pose.pitch])
+            (
+                pid,
+                color,
+                glide.pose.at,
+                [glide.pose.yaw, glide.pose.pitch],
+            )
         })
         .collect()
 }
@@ -103,7 +123,10 @@ pub(super) struct Glide {
 
 impl Glide {
     pub fn at(pose: Pose) -> Self {
-        Glide { pose, vel: [0.0; 5] }
+        Glide {
+            pose,
+            vel: [0.0; 5],
+        }
     }
 
     /// Advance `dt` seconds toward `target`. Yaw takes the short way round.
@@ -115,8 +138,20 @@ impl Glide {
             return false;
         }
         let yaw_target = self.pose.yaw + wrap_pi(target.yaw - self.pose.yaw);
-        let goal = [target.at[0], target.at[1], target.at[2], yaw_target, target.pitch];
-        let mut cur = [self.pose.at[0], self.pose.at[1], self.pose.at[2], self.pose.yaw, self.pose.pitch];
+        let goal = [
+            target.at[0],
+            target.at[1],
+            target.at[2],
+            yaw_target,
+            target.pitch,
+        ];
+        let mut cur = [
+            self.pose.at[0],
+            self.pose.at[1],
+            self.pose.at[2],
+            self.pose.yaw,
+            self.pose.pitch,
+        ];
         let mut moving = false;
         for i in 0..5 {
             let (p, v) = smooth_damp(cur[i], self.vel[i], goal[i], SMOOTH_TIME, dt);
@@ -131,7 +166,11 @@ impl Glide {
                 moving = true;
             }
         }
-        self.pose = Pose { at: [cur[0], cur[1], cur[2]], yaw: wrap_pi(cur[3]), pitch: cur[4] };
+        self.pose = Pose {
+            at: [cur[0], cur[1], cur[2]],
+            yaw: wrap_pi(cur[3]),
+            pitch: cur[4],
+        };
         if !moving {
             self.pose.yaw = wrap_pi(target.yaw);
         }
@@ -143,13 +182,23 @@ impl Glide {
 pub(super) fn wrap_pi(a: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
     let r = (a + PI).rem_euclid(TAU) - PI;
-    if r <= -PI { PI } else { r }
+    if r <= -PI {
+        PI
+    } else {
+        r
+    }
 }
 
 /// One critically damped spring step (the closed-form approximation used by
 /// most engines): returns the new value and velocity. `smooth_time` is about
 /// the time to reach the target; `dt` may vary frame to frame.
-pub(super) fn smooth_damp(cur: f32, vel: f32, target: f32, smooth_time: f32, dt: f32) -> (f32, f32) {
+pub(super) fn smooth_damp(
+    cur: f32,
+    vel: f32,
+    target: f32,
+    smooth_time: f32,
+    dt: f32,
+) -> (f32, f32) {
     if dt <= 0.0 {
         return (cur, vel);
     }
@@ -169,7 +218,11 @@ mod tests {
     use std::f32::consts::PI;
 
     fn pose(x: f32, yaw: f32) -> Pose {
-        Pose { at: [x, 0.0, 0.0], yaw, pitch: 0.0 }
+        Pose {
+            at: [x, 0.0, 0.0],
+            yaw,
+            pitch: 0.0,
+        }
     }
 
     #[test]
@@ -224,7 +277,11 @@ mod tests {
         // most a few hundredths per frame (5 / 120 = 0.042 at constant speed).
         assert!(biggest < 0.06, "largest per-frame step {biggest}");
         // And it trails the newest sample by about the smoothing time, not more.
-        assert!(sample - g.pose.at[0] < 5.0 * 0.15, "lag {}", sample - g.pose.at[0]);
+        assert!(
+            sample - g.pose.at[0] < 5.0 * 0.15,
+            "lag {}",
+            sample - g.pose.at[0]
+        );
     }
 
     #[test]

@@ -161,7 +161,10 @@ fn with_values<R>(cfg: &ConfigManager, read: impl FnOnce(&HostValues<'_>) -> R) 
 
 /// `group`'s values in effect in `cfg`: the stored ones, and those the choices
 /// they follow give.
-pub fn resolve(cfg: &ConfigManager, group: &'static helio_settings::Group) -> helio_settings::Resolved {
+pub fn resolve(
+    cfg: &ConfigManager,
+    group: &'static helio_settings::Group,
+) -> helio_settings::Resolved {
     with_values(cfg, |values| values.resolve(group))
 }
 
@@ -176,7 +179,11 @@ pub fn in_effect(cfg: &ConfigManager, owner: &str, key: &str) -> Option<ConfigVa
 
 /// The label of the choice that gives `owner.key` its value now, and of the
 /// option chosen (`None`: it has its own value).
-pub fn given_by(cfg: &ConfigManager, owner: &str, key: &str) -> Option<(&'static str, &'static str)> {
+pub fn given_by(
+    cfg: &ConfigManager,
+    owner: &str,
+    key: &str,
+) -> Option<(&'static str, &'static str)> {
     with_values(cfg, |values| {
         let (_, setting) = values.find(owner, key)?;
         values.given(setting)?;
@@ -193,7 +200,10 @@ pub fn given_by(cfg: &ConfigManager, owner: &str, key: &str) -> Option<(&'static
 /// Whether other settings take their value from `owner.key`.
 pub fn is_driver(owner: &str, key: &str) -> bool {
     let groups = groups();
-    let values = HostValues { groups: &groups, stored: &|_, _| None };
+    let values = HostValues {
+        groups: &groups,
+        stored: &|_, _| None,
+    };
     values
         .find(owner, key)
         .is_some_and(|place| !values.followers(place).is_empty())
@@ -202,7 +212,12 @@ pub fn is_driver(owner: &str, key: &str) -> bool {
 /// Stores a value of `owner.key` that takes effect: a choice it follows turns
 /// to Custom, with everything else that followed it kept as it is now. An owner
 /// no group describes is written as it is.
-pub fn set(cfg: &ConfigManager, owner: &str, key: &str, value: ConfigValue) -> Result<(), pulsar_config::ConfigError> {
+pub fn set(
+    cfg: &ConfigManager,
+    owner: &str,
+    key: &str,
+    value: ConfigValue,
+) -> Result<(), pulsar_config::ConfigError> {
     let handle = |owner: &str| {
         cfg.owner_handle(NS, owner)
             .ok_or_else(|| pulsar_config::ConfigError::OwnerNotFound {
@@ -234,13 +249,21 @@ impl Held {
     /// Those of `owner`'s `keys`.
     pub fn of(cfg: &ConfigManager, owner: &str, keys: &[&str]) -> Self {
         with_values(cfg, |values| {
-            let mut places: Vec<Place> = keys.iter().filter_map(|key| values.find(owner, key)).collect();
+            let mut places: Vec<Place> = keys
+                .iter()
+                .filter_map(|key| values.find(owner, key))
+                .collect();
             let mut next = 0;
             while let Some(place) = places.get(next).copied() {
                 next += 1;
-                let Some(driver) = values.driver(place.1) else { continue };
+                let Some(driver) = values.driver(place.1) else {
+                    continue;
+                };
                 for touched in std::iter::once(driver).chain(values.followers(driver)) {
-                    if !places.iter().any(|p| p.0.key == touched.0.key && p.1.key == touched.1.key) {
+                    if !places
+                        .iter()
+                        .any(|p| p.0.key == touched.0.key && p.1.key == touched.1.key)
+                    {
                         places.push(touched);
                     }
                 }
@@ -250,7 +273,11 @@ impl Held {
                     .into_iter()
                     .map(|(group, setting)| {
                         let value = (values.stored)(group.key, setting.key);
-                        (group.key, setting.key, value.unwrap_or_else(|| setting.default.clone()))
+                        (
+                            group.key,
+                            setting.key,
+                            value.unwrap_or_else(|| setting.default.clone()),
+                        )
                     })
                     .collect(),
             )
@@ -299,7 +326,11 @@ pub fn upgrade(
     }
     stored
         .into_iter()
-        .filter(|((owner, key), _)| groups.iter().any(|g| g.key == owner && g.setting(key).is_some()))
+        .filter(|((owner, key), _)| {
+            groups
+                .iter()
+                .any(|g| g.key == owner && g.setting(key).is_some())
+        })
         .map(|(place, value)| (place, config_value(&value)))
         .collect()
 }
@@ -309,7 +340,12 @@ pub fn replaced_keys(owner: &str) -> Vec<&'static str> {
     groups()
         .into_iter()
         .filter(|group| group.key == owner)
-        .flat_map(|group| group.settings.iter().filter_map(|s| s.was.map(|was| was.key)))
+        .flat_map(|group| {
+            group
+                .settings
+                .iter()
+                .filter_map(|s| s.was.map(|was| was.key))
+        })
         .collect()
 }
 
@@ -405,7 +441,10 @@ pub fn register(cfg: &'static ConfigManager) {
         .map(|registration| (registration.group, Some(registration.origin)));
     let engine_groups = helio_settings::GROUPS.iter().map(|group| (*group, None));
     let all = groups();
-    let values = HostValues { groups: &all, stored: &|_, _| None };
+    let values = HostValues {
+        groups: &all,
+        stored: &|_, _| None,
+    };
     for (group, origin) in engine_groups.chain(plugin_groups) {
         let schema = group.settings.iter().fold(
             NamespaceSchema::new(group.title, group.description),
@@ -446,16 +485,34 @@ mod tests {
         let cfg: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
         register(cfg);
         let settings = cfg.list_settings(NS, OWNER).expect("registered");
-        let scale = settings.iter().find(|s| s.key == "render_scale").expect("a setting");
-        assert!(scale.tags.contains(&format!("{}tsr_quality=auto|off", super::super::ENABLED_WHEN_PREFIX)));
-        assert!(scale.tags.iter().any(|t| t == super::super::TAG_TAKES_A_MOMENT));
+        let scale = settings
+            .iter()
+            .find(|s| s.key == "render_scale")
+            .expect("a setting");
+        assert!(scale.tags.contains(&format!(
+            "{}tsr_quality=auto|off",
+            super::super::ENABLED_WHEN_PREFIX
+        )));
+        assert!(scale
+            .tags
+            .iter()
+            .any(|t| t == super::super::TAG_TAKES_A_MOMENT));
         assert!(scale.description.ends_with(TAKES_A_MOMENT));
-        let sharpness = settings.iter().find(|s| s.key == "upscale_filter_width").expect("a setting");
-        assert!(sharpness.tags.iter().any(|t| t == super::super::TAG_ADVANCED));
+        let sharpness = settings
+            .iter()
+            .find(|s| s.key == "upscale_filter_width")
+            .expect("a setting");
+        assert!(sharpness
+            .tags
+            .iter()
+            .any(|t| t == super::super::TAG_ADVANCED));
         assert!(!sharpness.description.ends_with(TAKES_A_MOMENT));
         // A setting that follows nothing is written as it is, and one out of range is refused.
         set(cfg, OWNER, "render_scale", ConfigValue::Float(0.5)).expect("in range");
-        assert_eq!(in_effect(cfg, OWNER, "render_scale"), Some(ConfigValue::Float(0.5)));
+        assert_eq!(
+            in_effect(cfg, OWNER, "render_scale"),
+            Some(ConfigValue::Float(0.5))
+        );
         assert!(set(cfg, OWNER, "render_scale", ConfigValue::Float(9.0)).is_err());
         assert_eq!(given_by(cfg, OWNER, "render_scale"), None);
     }

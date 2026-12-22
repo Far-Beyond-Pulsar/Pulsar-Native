@@ -223,11 +223,13 @@ impl AgentChatPanel {
                                                     )
                                                     // Only while the request is live; a restored
                                                     // row must not claim to be waiting forever.
-                                                    .child(if call.awaiting_approval && actionable {
-                                    "waiting for approval\u{2026}"
-                                } else {
-                                    "running\u{2026}"
-                                }),
+                                                    .child(
+                                                        if call.awaiting_approval && actionable {
+                                                            "waiting for approval\u{2026}"
+                                                        } else {
+                                                            "running\u{2026}"
+                                                        },
+                                                    ),
                                             )
                                         })
                                 })),
@@ -258,7 +260,9 @@ impl AgentChatPanel {
         use super::stream_event::ApprovalDecision;
 
         let (accent, icon, headline) = match decision {
-            Some(ToolApprovalDecision::Approved) => (cx.theme().success, IconName::CircleCheck, "Approved"),
+            Some(ToolApprovalDecision::Approved) => {
+                (cx.theme().success, IconName::CircleCheck, "Approved")
+            }
             Some(ToolApprovalDecision::AlwaysAllowed) => (
                 cx.theme().success,
                 IconName::CircleCheck,
@@ -1010,7 +1014,11 @@ impl AgentChatPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let attachments = self.messages.get(message_index).map(|message| message.images.as_slice()).unwrap_or_default();
+        let attachments = self
+            .messages
+            .get(message_index)
+            .map(|message| message.images.as_slice())
+            .unwrap_or_default();
         let image_only = is_user && content.is_empty() && !attachments.is_empty();
         let content: SharedString = content.into();
         let msg_index = message_index;
@@ -1241,7 +1249,13 @@ impl AgentChatPanel {
                                             .py(px(10.))
                                     })
                                     .when(!image_only, |el| el.child(body))
-                                    .when(is_user, |el| el.children(attachments.iter().map(|image| self.render_chat_image(image, false, cx)))),
+                                    .when(is_user, |el| {
+                                        el.children(
+                                            attachments.iter().map(|image| {
+                                                self.render_chat_image(image, false, cx)
+                                            }),
+                                        )
+                                    }),
                             )
                             .when(!is_streaming, |el| el.child(actions)),
                     ),

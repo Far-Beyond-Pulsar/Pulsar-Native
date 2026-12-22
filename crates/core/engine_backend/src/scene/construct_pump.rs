@@ -22,8 +22,8 @@
 //! rescan: every live instance constructs once, however many components the
 //! restore touched.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::SharedScene;
+use crate::scene::lock::SceneLockExt as _;
 use parking_lot::Mutex;
 use pulsar_events::EventHub;
 use pulsar_scenedb::Entity;

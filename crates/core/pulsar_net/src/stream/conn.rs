@@ -6,7 +6,9 @@ use std::net::{TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
 
 use super::{ClientOpts, Lane, MAX_FRAME};
-use crate::secure::{self, ClientHandshake, Established, Roster, SecureError, ServerHandshake, Session, UdpKeys};
+use crate::secure::{
+    self, ClientHandshake, Established, Roster, SecureError, ServerHandshake, Session, UdpKeys,
+};
 use crate::udp::{ClientUdp, Datagrams, UdpLane};
 
 /// Most unsent bytes kept for a peer that does not read.
@@ -75,7 +77,12 @@ pub(super) struct Conn {
 }
 
 impl Conn {
-    pub(super) fn base(stream: TcpStream, link: Link, cfg: UdpCfg, deadline: Duration) -> io::Result<Self> {
+    pub(super) fn base(
+        stream: TcpStream,
+        link: Link,
+        cfg: UdpCfg,
+        deadline: Duration,
+    ) -> io::Result<Self> {
         stream.set_nonblocking(true)?;
         let _ = stream.set_nodelay(true);
         Ok(Conn {
@@ -111,7 +118,6 @@ impl Conn {
     }
 
     pub(super) fn queue(&mut self, lane: Lane, bytes: &[u8]) {
-        
         if !self.open || bytes.len() > MAX_FRAME {
             return;
         }
@@ -138,7 +144,10 @@ impl Conn {
                     self.open = false;
                     return;
                 }
-                if session.seal(lane_byte(lane), bytes, &mut self.outbox).is_err() {
+                if session
+                    .seal(lane_byte(lane), bytes, &mut self.outbox)
+                    .is_err()
+                {
                     self.open = false;
                     return;
                 }
@@ -158,7 +167,6 @@ impl Conn {
     }
 
     pub(super) fn flush(&mut self) {
-        
         while !self.outbox.is_empty() && self.open {
             let (a, _) = self.outbox.as_slices();
             match self.stream.write(a) {
@@ -175,7 +183,6 @@ impl Conn {
 
     /// Read what is there and split it into frames.
     pub(super) fn read_frames(&mut self, roster: Option<&Roster>, out: &mut Vec<Vec<u8>>) {
-        
         if matches!(self.link, Link::Hs(_)) && Instant::now() > self.deadline {
             self.fail("the handshake timed out".into());
         }
@@ -220,7 +227,9 @@ impl Conn {
     }
 
     fn feed_open(&mut self, data: &[u8], out: &mut Vec<Vec<u8>>) {
-        let Link::Open(session) = &mut self.link else { return };
+        let Link::Open(session) = &mut self.link else {
+            return;
+        };
         let mut records = Vec::new();
         let result = session.feed(data, &mut records);
         for (lane, payload) in records {
@@ -257,7 +266,12 @@ impl Conn {
         }
     }
 
-    fn step(&mut self, stage: Stage, msg: &[u8], roster: Option<&Roster>) -> Result<(), SecureError> {
+    fn step(
+        &mut self,
+        stage: Stage,
+        msg: &[u8],
+        roster: Option<&Roster>,
+    ) -> Result<(), SecureError> {
         match stage {
             Stage::ClientAwaitHello(mut hs) => {
                 let proof = hs.on_server_hello(msg)?;
@@ -304,27 +318,42 @@ impl Conn {
                 if !opts.udp {
                     return;
                 }
-                let Ok(peer) = self.stream.peer_addr() else { return };
+                let Ok(peer) = self.stream.peer_addr() else {
+                    return;
+                };
                 let dest = opts.udp_dest.unwrap_or(peer);
                 let io: Option<Box<dyn Datagrams>> = match opts.udp_io {
                     Some(io) => Some(io),
                     None => {
-                        let bind = if dest.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
-                        UdpSocket::bind(bind).and_then(|s| s.set_nonblocking(true).map(|_| s)).ok().map(|s| Box::new(s) as Box<dyn Datagrams>)
+                        let bind = if dest.is_ipv4() {
+                            "0.0.0.0:0"
+                        } else {
+                            "[::]:0"
+                        };
+                        UdpSocket::bind(bind)
+                            .and_then(|s| s.set_nonblocking(true).map(|_| s))
+                            .ok()
+                            .map(|s| Box::new(s) as Box<dyn Datagrams>)
                     }
                 };
                 if let Some(io) = io {
-                    self.udp = Udp::Client(Box::new(ClientUdp::new(io, dest, keys, Instant::now(), opts.probe_timeout)));
+                    self.udp = Udp::Client(Box::new(ClientUdp::new(
+                        io,
+                        dest,
+                        keys,
+                        Instant::now(),
+                        opts.probe_timeout,
+                    )));
                 }
             }
         }
     }
 
     fn parse_plain(&mut self, out: &mut Vec<Vec<u8>>) {
-        
         let mut at = 0;
         while self.inbox.len() - at >= 5 {
-            let len = u32::from_le_bytes(self.inbox[at..at + 4].try_into().expect("four bytes")) as usize;
+            let len =
+                u32::from_le_bytes(self.inbox[at..at + 4].try_into().expect("four bytes")) as usize;
             if len > MAX_FRAME {
                 self.open = false;
                 self.inbox.clear();
@@ -340,8 +369,15 @@ impl Conn {
     }
 
     /// Send a lossy frame from the host on its datagram socket. False: use TCP.
-    pub(super) fn host_udp_send(&mut self, bytes: &[u8], sock: &mut dyn Datagrams, now: Instant) -> bool {
-        let Udp::Host(lane) = &mut self.udp else { return false };
+    pub(super) fn host_udp_send(
+        &mut self,
+        bytes: &[u8],
+        sock: &mut dyn Datagrams,
+        now: Instant,
+    ) -> bool {
+        let Udp::Host(lane) = &mut self.udp else {
+            return false;
+        };
         if lane.up(now) {
             if let (Some(peer), Some(dg)) = (lane.peer, lane.seal_data(bytes)) {
                 if sock.send_to(&dg, peer).is_ok() {

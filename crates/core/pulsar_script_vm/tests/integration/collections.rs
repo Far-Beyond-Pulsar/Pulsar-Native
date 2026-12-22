@@ -1,7 +1,6 @@
 //! Lists, maps and tuples: operations, value semantics, errors, the
 //! verifier's type rules and conversion to and from Rust types.
 
-
 use std::collections::{BTreeMap, HashMap};
 
 use crate::common::{int, Asm, Harness};

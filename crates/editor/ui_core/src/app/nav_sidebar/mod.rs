@@ -497,10 +497,8 @@ impl NavSidebar {
         if delta == 0. && self.model.drawer_width.is_none() {
             return;
         }
-        let width = (drag.start_width + delta).clamp(
-            render::MIN_DRAWER_WIDTH,
-            render::MAX_DRAWER_WIDTH,
-        );
+        let width =
+            (drag.start_width + delta).clamp(render::MIN_DRAWER_WIDTH, render::MAX_DRAWER_WIDTH);
         if self.model.drawer_width != Some(width) {
             self.model.drawer_width = Some(width);
             cx.notify();

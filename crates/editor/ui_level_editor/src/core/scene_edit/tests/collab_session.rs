@@ -48,7 +48,11 @@ impl Editor {
             }
         }
         let session = start(root.path(), port);
-        Self { state: LevelEditorState::new(), session, root }
+        Self {
+            state: LevelEditorState::new(),
+            session,
+            root,
+        }
     }
 
     fn open(&mut self, level: &str) {
@@ -63,12 +67,19 @@ impl Editor {
     }
 
     fn live(&self) -> bool {
-        self.state.scene.collab.as_ref().is_some_and(|c| c.lock().is_live())
+        self.state
+            .scene
+            .collab
+            .as_ref()
+            .is_some_and(|c| c.lock().is_live())
     }
 
     fn names(&self) -> Vec<String> {
         self.state.scene.live_scene().with_world(|w| {
-            objects::get_all_objects(w).into_iter().map(|o| o.name).collect()
+            objects::get_all_objects(w)
+                .into_iter()
+                .map(|o| o.name)
+                .collect()
         })
     }
 
@@ -125,23 +136,42 @@ fn an_open_level_is_shared_by_itself_and_switching_levels_keeps_working() {
 
     host.open("a.level");
     guest.open("a.level");
-    until("both to share the level", &mut host, &mut guest, |h, g| h.live() && g.live());
+    until("both to share the level", &mut host, &mut guest, |h, g| {
+        h.live() && g.live()
+    });
     host.add("from the host");
-    until("the guest to see it", &mut host, &mut guest, |_, g| g.names().contains(&"from the host".to_string()));
+    until("the guest to see it", &mut host, &mut guest, |_, g| {
+        g.names().contains(&"from the host".to_string())
+    });
     guest.add("from the guest");
-    until("the host to see it", &mut host, &mut guest, |h, _| h.names().contains(&"from the guest".to_string()));
+    until("the host to see it", &mut host, &mut guest, |h, _| {
+        h.names().contains(&"from the guest".to_string())
+    });
 
     // Another level: its own session, without leaving the project session.
     host.open("b.level");
     guest.open("b.level");
-    until("the second level", &mut host, &mut guest, |h, g| h.live() && g.live());
+    until("the second level", &mut host, &mut guest, |h, g| {
+        h.live() && g.live()
+    });
     guest.add("on b");
-    until("the host to see the edit on b", &mut host, &mut guest, |h, _| h.names().contains(&"on b".to_string()));
+    until(
+        "the host to see the edit on b",
+        &mut host,
+        &mut guest,
+        |h, _| h.names().contains(&"on b".to_string()),
+    );
 
     // The holder closes the level: the other takes it over and keeps editing.
     host.state.scene.set_current_scene(None, false);
     until("the guest to take over", &mut host, &mut guest, |h, g| {
-        h.state.scene.collab.is_none() && g.live() && g.state.scene.collab.as_ref().is_some_and(|c| c.lock().is_host())
+        h.state.scene.collab.is_none()
+            && g.live()
+            && g.state
+                .scene
+                .collab
+                .as_ref()
+                .is_some_and(|c| c.lock().is_host())
     });
 
     host.session.stop_and_wait();

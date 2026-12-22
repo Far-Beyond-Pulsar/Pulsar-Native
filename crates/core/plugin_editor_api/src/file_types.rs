@@ -315,10 +315,10 @@ impl FileTypeDefinition {
                         } => {
                             let target = path.join(relative);
                             if let Some(parent) = target.parent() {
-                                engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| fs_error(&e))?;
+                                engine_fs::virtual_fs::create_dir_all(parent)
+                                    .map_err(|e| fs_error(&e))?;
                             }
-                            let text =
-                                content.replace(CREATION_TIMESTAMP_PLACEHOLDER, &created_at);
+                            let text = content.replace(CREATION_TIMESTAMP_PLACEHOLDER, &created_at);
                             engine_fs::virtual_fs::write_file(&target, text.as_bytes())
                                 .map_err(|e| fs_error(&e))?;
                         }

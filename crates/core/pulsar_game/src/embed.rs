@@ -31,7 +31,7 @@ use engine_backend::subsystems::render::{
 };
 use parking_lot::RwLock;
 use pulsar_pie_abi::{
-    EngineContext as PieContext, INIT_ERR, INIT_OK, InputEvent, LOG_ERROR, LOG_INFO, LogFn,
+    EngineContext as PieContext, InputEvent, LogFn, INIT_ERR, INIT_OK, LOG_ERROR, LOG_INFO,
     PIE_ABI_VERSION,
 };
 

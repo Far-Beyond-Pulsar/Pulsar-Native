@@ -652,7 +652,10 @@ impl HelioEditorMailbox {
         shown.0 = markers.to_vec();
         let payload: Option<ViewPayload> =
             (!markers.is_empty()).then(|| Arc::new(shown.clone()) as ViewPayload);
-        self.set_view_payload(helio_frame_api::editor_markers::EDITOR_MARKERS.key(), payload);
+        self.set_view_payload(
+            helio_frame_api::editor_markers::EDITOR_MARKERS.key(),
+            payload,
+        );
     }
 
     /// Choose how this viewport looks at the scene (perspective,

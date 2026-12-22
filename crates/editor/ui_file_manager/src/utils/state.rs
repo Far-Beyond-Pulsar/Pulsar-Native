@@ -144,13 +144,6 @@ impl FileManagerDrawer {
         }
     }
 
-    /// The folder's entries, read here and now. For a caller that cannot wait
-    /// for [`Self::request_folder_listing`]; a view on the UI thread asks that
-    /// instead (the listing queries the project's file index).
-    pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
-        self.folder_reader().read_items_for_folder(f)
-    }
-
     /// What reading a folder needs, owned, so a task can do it.
     pub(crate) fn folder_reader(&self) -> FolderReader {
         FolderReader {
@@ -515,9 +508,14 @@ mod tests {
     fn what_a_preparer_declares_is_hidden_and_folders_are_not() {
         let hidden = HiddenFiles::current();
         assert!(hidden.contains(".git", true) && hidden.contains(".env", false));
-        assert!(hidden.contains("rock.made", false) && hidden.contains("rock.asset.1f.MADE", false));
+        assert!(
+            hidden.contains("rock.made", false) && hidden.contains("rock.asset.1f.MADE", false)
+        );
         assert!(!hidden.contains("rock.asset", false) && !hidden.contains("made", false));
-        assert!(!hidden.contains("rock.made", true), "a folder of that name is the user's");
+        assert!(
+            !hidden.contains("rock.made", true),
+            "a folder of that name is the user's"
+        );
     }
 
     #[gpui::test]
@@ -549,7 +547,11 @@ mod tests {
                 [false, true].map(|shown| {
                     drawer.show_hidden_files = shown;
                     let items = drawer.get_filtered_items();
-                    items.into_iter().map(|i| i.name).filter(|n| n != ".pulsar").collect::<Vec<_>>()
+                    items
+                        .into_iter()
+                        .map(|i| i.name)
+                        .filter(|n| n != ".pulsar")
+                        .collect::<Vec<_>>()
                 })
             })
         });

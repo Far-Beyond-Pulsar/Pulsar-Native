@@ -15,22 +15,37 @@ pub struct TcpClient {
 }
 
 fn resolve(addr: &str) -> io::Result<SocketAddr> {
-    addr.to_socket_addrs()?.next().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no address"))
+    addr.to_socket_addrs()?
+        .next()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no address"))
 }
 
 /// Connect to a host over the old plain framing. Fails after `timeout`.
 pub fn connect(addr: &str, timeout: Duration) -> io::Result<TcpClient> {
     let stream = TcpStream::connect_timeout(&resolve(addr)?, timeout)?;
-    Ok(TcpClient { conn: Conn::plain(stream)? })
+    Ok(TcpClient {
+        conn: Conn::plain(stream)?,
+    })
 }
 
 /// Connect to a secure host. `secret` is the session token or a credential
 /// (`pc1....`) the host issued; it is proved in the handshake, never sent.
 /// A wrong secret shows as the connection closing with [`TcpClient::error`] set.
-pub fn connect_secure(addr: &str, timeout: Duration, secret: &str, opts: ClientOpts) -> io::Result<TcpClient> {
+pub fn connect_secure(
+    addr: &str,
+    timeout: Duration,
+    secret: &str,
+    opts: ClientOpts,
+) -> io::Result<TcpClient> {
     let stream = TcpStream::connect_timeout(&resolve(addr)?, timeout)?;
-    let (hs, msg1) = ClientHandshake::start(Secret::parse(secret)).map_err(|e| io::Error::other(e.to_string()))?;
-    let mut conn = Conn::base(stream, Link::Hs(Stage::ClientAwaitHello(Box::new(hs))), UdpCfg::Client(opts), HANDSHAKE_TIMEOUT)?;
+    let (hs, msg1) = ClientHandshake::start(Secret::parse(secret))
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut conn = Conn::base(
+        stream,
+        Link::Hs(Stage::ClientAwaitHello(Box::new(hs))),
+        UdpCfg::Client(opts),
+        HANDSHAKE_TIMEOUT,
+    )?;
     conn.outbox.extend(secure::hs_frame(&msg1));
     conn.flush();
     Ok(TcpClient { conn })

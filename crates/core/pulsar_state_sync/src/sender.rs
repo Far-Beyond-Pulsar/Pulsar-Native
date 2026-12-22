@@ -11,7 +11,9 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
-use crate::wire::{put_varint, put_zigzag, varint_len, StateKey, ACK_WINDOW, KIND_STATE, MAX_SINCE_BASE};
+use crate::wire::{
+    put_varint, put_zigzag, varint_len, StateKey, ACK_WINDOW, KIND_STATE, MAX_SINCE_BASE,
+};
 use crate::Schema;
 
 struct Slot<K> {
@@ -190,7 +192,9 @@ impl<K: StateKey> StateSender<K> {
                 return;
             }
         };
-        let Some(slot) = self.slots[idx as usize].as_mut() else { return };
+        let Some(slot) = self.slots[idx as usize].as_mut() else {
+            return;
+        };
         if *slot.cur == q[..n] {
             return;
         }
@@ -244,7 +248,10 @@ impl<K: StateKey> StateSender<K> {
     }
 
     pub fn is_parked(&self, key: &K) -> bool {
-        self.index.get(key).and_then(|&i| self.slots[i as usize].as_ref()).is_some_and(|s| s.parked)
+        self.index
+            .get(key)
+            .and_then(|&i| self.slots[i as usize].as_ref())
+            .is_some_and(|s| s.parked)
     }
 
     /// Fold the peer's acknowledgement in: `ack` is the newest frame it got,
@@ -253,7 +260,10 @@ impl<K: StateKey> StateSender<K> {
         if ack == 0 {
             return;
         }
-        let acked = |seq: u32| seq == ack || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0);
+        let acked = |seq: u32| {
+            seq == ack
+                || (seq < ack && ack - seq <= ACK_WINDOW && bits & (1 << (ack - seq - 1)) != 0)
+        };
         let mut i = 0;
         while i < self.inflight.len() {
             let f = &self.inflight[i];
@@ -262,7 +272,10 @@ impl<K: StateKey> StateSender<K> {
                 self.stats.acked_frames += 1;
                 let n = self.schema.len();
                 for (k, &idx) in f.idx.iter().enumerate() {
-                    let Some(slot) = self.slots.get_mut(idx as usize).and_then(Option::as_mut) else { continue };
+                    let Some(slot) = self.slots.get_mut(idx as usize).and_then(Option::as_mut)
+                    else {
+                        continue;
+                    };
                     slot.def_acked = true;
                     let newer = slot.base.as_ref().is_none_or(|(s, _, _)| *s < f.seq);
                     if newer {
@@ -285,13 +298,21 @@ impl<K: StateKey> StateSender<K> {
         if s.fresh {
             return true;
         }
-        let wait = if self.max_sends > 0 && s.sends_since_change >= self.max_sends { self.refresh_us } else { self.resend_us };
+        let wait = if self.max_sends > 0 && s.sends_since_change >= self.max_sends {
+            self.refresh_us
+        } else {
+            self.resend_us
+        };
         ts_us >= s.sent_at + wait
     }
 
     /// Whether any entity is due to be (re)sent at `ts_us`.
     pub fn has_due(&self, ts_us: u64) -> bool {
-        self.pending.iter().any(|&i| self.slots[i as usize].as_ref().is_some_and(|s| self.due(s, ts_us)))
+        self.pending.iter().any(|&i| {
+            self.slots[i as usize]
+                .as_ref()
+                .is_some_and(|s| self.due(s, ts_us))
+        })
     }
 
     /// Build the next frame into `out` (cleared first). `ack`/`ack_bits` are
@@ -301,12 +322,28 @@ impl<K: StateKey> StateSender<K> {
     /// (a datagram or bandwidth budget; if even one entity does not fit,
     /// nothing is sent but a forced acknowledgement); the rest stay pending
     /// and the most starved go first next time. `allow` is the interest hook.
-    pub fn build(&mut self, ts_us: u64, ack: (u32, u32), force: bool, max_bytes: usize, out: &mut Vec<u8>, allow: impl FnMut(&K) -> bool) -> bool {
+    pub fn build(
+        &mut self,
+        ts_us: u64,
+        ack: (u32, u32),
+        force: bool,
+        max_bytes: usize,
+        out: &mut Vec<u8>,
+        allow: impl FnMut(&K) -> bool,
+    ) -> bool {
         self.build_with(ts_us, ack, force, max_bytes, out, &mut AllowFn(allow))
     }
 
     /// [`build`](Self::build) with interest and priority from a [`Select`].
-    pub fn build_with(&mut self, ts_us: u64, ack: (u32, u32), force: bool, max_bytes: usize, out: &mut Vec<u8>, sel: &mut dyn Select<K>) -> bool {
+    pub fn build_with(
+        &mut self,
+        ts_us: u64,
+        ack: (u32, u32),
+        force: bool,
+        max_bytes: usize,
+        out: &mut Vec<u8>,
+        sel: &mut dyn Select<K>,
+    ) -> bool {
         out.clear();
         let n = self.schema.len();
         let next_seq = self.seq.wrapping_add(1).max(1);
@@ -315,12 +352,18 @@ impl<K: StateKey> StateSender<K> {
         let mut cands = std::mem::take(&mut self.cands);
         cands.clear();
         for &idx in &self.pending {
-            let Some(slot) = self.slots[idx as usize].as_ref() else { continue };
+            let Some(slot) = self.slots[idx as usize].as_ref() else {
+                continue;
+            };
             if !self.due(slot, ts_us) || !sel.allow(&slot.key) {
                 continue;
             }
             let w = sel.weight(&slot.key);
-            let w = if w.is_finite() { w.clamp(0.001, 1.0e6) } else { 1.0 };
+            let w = if w.is_finite() {
+                w.clamp(0.001, 1.0e6)
+            } else {
+                1.0
+            };
             cands.push((slot.acc + w, idx));
         }
         // Highest accumulated priority first; the index breaks ties.
@@ -335,21 +378,30 @@ impl<K: StateKey> StateSender<K> {
         let mut sent_vals: Vec<i64> = Vec::new();
         let mut sent_counts: Vec<u32> = Vec::new();
         for &(acc, idx) in &cands {
-            let slot = self.slots[idx as usize].as_mut().expect("candidate slots exist");
+            let slot = self.slots[idx as usize]
+                .as_mut()
+                .expect("candidate slots exist");
             if chosen.len() >= crate::wire::MAX_ENTRIES || misses >= MAX_MISSES {
                 slot.acc = acc;
                 self.stats.deferred += 1;
                 continue;
             }
             let sent_count = slot.sent_count;
-            let use_base = slot.base.as_ref().filter(|(_, _, c)| sent_count - *c < MAX_SINCE_BASE);
+            let use_base = slot
+                .base
+                .as_ref()
+                .filter(|(_, _, c)| sent_count - *c < MAX_SINCE_BASE);
             let (base_seq, base): (u32, Option<&[i64]>) = match use_base {
                 Some((s, b, _)) => (*s, Some(b)),
                 None => (0, None),
             };
             let start = body.len();
             let tick_back = self.tick.wrapping_sub(slot.tick);
-            let age = if base.is_some() { u64::from(next_seq - base_seq) } else { 0 };
+            let age = if base.is_some() {
+                u64::from(next_seq - base_seq)
+            } else {
+                0
+            };
             put_varint(&mut body, (age << 1) | u64::from(tick_back != 0));
             if tick_back != 0 {
                 put_varint(&mut body, u64::from(tick_back));
@@ -436,7 +488,12 @@ impl<K: StateKey> StateSender<K> {
         put_varint(out, chosen.len() as u64);
         out.extend_from_slice(&self.scratch);
         if !chosen.is_empty() {
-            self.inflight.push_back(Inflight { seq: next_seq, idx: sent_idx, vals: sent_vals, counts: sent_counts });
+            self.inflight.push_back(Inflight {
+                seq: next_seq,
+                idx: sent_idx,
+                vals: sent_vals,
+                counts: sent_counts,
+            });
         }
         while self.inflight.len() > MAX_INFLIGHT {
             self.inflight.pop_front();

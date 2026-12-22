@@ -70,7 +70,10 @@ pub fn open_advanced(screen: &mut SettingsScreen) {
         let shown = screen.rows.len();
         layout_rows(screen);
         // The rows before the one that stood for them are the same.
-        screen.content.splice(shown.saturating_sub(1)..shown, screen.rows.len() + 1 - shown.max(1));
+        screen.content.splice(
+            shown.saturating_sub(1)..shown,
+            screen.rows.len() + 1 - shown.max(1),
+        );
     }
 }
 

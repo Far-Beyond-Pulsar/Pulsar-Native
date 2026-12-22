@@ -214,9 +214,10 @@ impl DevicePolicy {
                 .ok()
                 .and_then(|value| value.as_bool().ok())
                 .unwrap_or(keys::HARDWARE_RAY_QUERIES_DEFAULT),
-            static_blas_build: StaticBlasBuild::parse(&text(keys::STATIC_BLAS_BUILD).unwrap_or_else(
-                || keys::STATIC_BLAS_BUILD_DEFAULT.to_owned(),
-            )),
+            static_blas_build: StaticBlasBuild::parse(
+                &text(keys::STATIC_BLAS_BUILD)
+                    .unwrap_or_else(|| keys::STATIC_BLAS_BUILD_DEFAULT.to_owned()),
+            ),
             backend: BackendPreference::parse(
                 &text(keys::BACKEND_PREFERENCE)
                     .unwrap_or_else(|| keys::BACKEND_PREFERENCE_DEFAULT.to_owned()),
@@ -604,7 +605,12 @@ fn untyped_config_value(value: &toml::Value) -> Option<ConfigValue> {
         toml::Value::Float(f) => ConfigValue::Float(*f),
         toml::Value::String(s) => ConfigValue::String(s.clone()),
         toml::Value::Table(_) => {
-            let like = ConfigValue::Color(Color { r: 0, g: 0, b: 0, a: 0 });
+            let like = ConfigValue::Color(Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 0,
+            });
             toml_to_config_value(value, &like)?
         }
         _ => return None,
@@ -670,7 +676,10 @@ impl ProjectSettings {
                     continue;
                 };
                 files.extend(table.iter().filter_map(|(key, value)| {
-                    Some(((owner_path.clone(), key.clone()), untyped_config_value(value)?))
+                    Some((
+                        (owner_path.clone(), key.clone()),
+                        untyped_config_value(value)?,
+                    ))
                 }));
             } else if let Some(handle) = global_config().owner_handle(&ns, &owner_path) {
                 let _ = self.store.load(&handle);
@@ -687,7 +696,9 @@ impl ProjectSettings {
 
     /// What `owner`'s file holds (`None`: there is none, or it does not parse).
     fn read_table(&self, owner: &str) -> Option<toml::Table> {
-        let path = self.store.toml_path(NS_PROJECT, &owner_segs_from_path(owner));
+        let path = self
+            .store
+            .toml_path(NS_PROJECT, &owner_segs_from_path(owner));
         if !engine_fs::virtual_fs::is_file(&path) {
             return None;
         }
@@ -770,7 +781,8 @@ impl ProjectSettings {
         for (owner, key) in pinned {
             let value = global_config().get(NS_PROJECT, owner, key);
             if let (Some(file), Ok(value)) = (owner_files.get_mut(owner), value) {
-                file.changed.insert(key.to_owned(), config_value_to_toml(&value));
+                file.changed
+                    .insert(key.to_owned(), config_value_to_toml(&value));
             }
         }
 
@@ -1310,7 +1322,10 @@ unknown_extension = "keep me"
 
         let owner = format!("tests/device_policy_{}", std::process::id());
         let before = DevicePolicy::from_config(global_config(), NS_PROJECT, &owner);
-        assert!(before.hardware_ray_queries, "ray tracing is the default tier");
+        assert!(
+            before.hardware_ray_queries,
+            "ray tracing is the default tier"
+        );
         assert_eq!(before.static_blas_build, StaticBlasBuild::Auto);
         assert_eq!(before.backend, BackendPreference::Auto);
         assert_eq!(before.gpu, GpuPreference::HighPerformance);
@@ -1418,23 +1433,33 @@ unknown_extension = "keep me"
     fn a_renderer_groups_file_is_brought_up_to_date_as_it_loads() {
         use pulsar_settings::project::rendering;
         rendering::register(global_config());
-        let dir = std::env::temp_dir().join(format!("pulsar_renderer_group_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pulsar_renderer_group_{}", std::process::id()));
         let settings = ProjectSettings::new(&dir).expect("create project settings");
-        let path = settings.store.toml_path(NS_PROJECT, &[rendering::OWNER.to_owned()]);
+        let path = settings
+            .store
+            .toml_path(NS_PROJECT, &[rendering::OWNER.to_owned()]);
         fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
-        fs::write(&path, "render_scale = 4\nencode_workers = 3\nplanar_reflections = true\nmine = \"kept\"\n")
-            .expect("write");
+        fs::write(
+            &path,
+            "render_scale = 4\nencode_workers = 3\nplanar_reflections = true\nmine = \"kept\"\n",
+        )
+        .expect("write");
         settings.load_all();
         let value = |key: &str| rendering::in_effect(global_config(), rendering::OWNER, key);
         assert_eq!(value("render_scale"), Some(ConfigValue::Float(1.0)));
         assert_eq!(value("encode_workers"), Some(ConfigValue::Float(3.0)));
         assert_eq!(value("planar_reflections"), Some(ConfigValue::Bool(true)));
         settings.save_all().expect("save");
-        let table: toml::Table = toml::from_str(&fs::read_to_string(&path).expect("read")).expect("parse");
+        let table: toml::Table =
+            toml::from_str(&fs::read_to_string(&path).expect("read")).expect("parse");
         assert_eq!(table["render_scale"].as_float(), Some(1.0));
         assert_eq!(table["mine"].as_str(), Some("kept"));
         for key in ["render_scale", "encode_workers", "planar_reflections"] {
-            let _ = global_config().owner_handle(NS_PROJECT, rendering::OWNER).expect("handle").reset_to_default(key);
+            let _ = global_config()
+                .owner_handle(NS_PROJECT, rendering::OWNER)
+                .expect("handle")
+                .reset_to_default(key);
         }
         let _ = fs::remove_dir_all(&dir);
     }

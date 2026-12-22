@@ -27,7 +27,10 @@ impl Default for Tags {
 impl Tags {
     /// A table where everything is shared and nothing else is said.
     pub fn all_shared() -> Self {
-        Tags { rules: Vec::new(), default: Policy::SHARED }
+        Tags {
+            rules: Vec::new(),
+            default: Policy::SHARED,
+        }
     }
 
     pub fn rule(mut self, prefix: &str, policy: Policy) -> Self {
@@ -56,7 +59,9 @@ impl Tags {
         let mut best: Option<(usize, Policy)> = None;
         for (prefix, policy) in &self.rules {
             let hit = path == prefix
-                || (path.len() > prefix.len() && path.starts_with(prefix.as_str()) && path.as_bytes()[prefix.len()] == b'/');
+                || (path.len() > prefix.len()
+                    && path.starts_with(prefix.as_str())
+                    && path.as_bytes()[prefix.len()] == b'/');
             if hit && best.is_none_or(|(n, _)| prefix.len() >= n) {
                 best = Some((prefix.len(), *policy));
             }

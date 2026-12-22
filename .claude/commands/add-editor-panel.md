@@ -20,7 +20,7 @@ tab's task automatically; there is nothing to opt into. Full rules:
 Each editor panel is a GPUI `Entity<T>` that implements:
 - `Render` — draws the panel contents
 - `EventEmitter<PanelEvent>` — lets the dock system focus/close it
-- `Panel` trait from `ui::dock` — provides title, icon, default size
+- `Panel` trait from `ui::dock` — provides the panel name, title and tab icon
 
 Panels live in `crates/editor/`. Each panel gets its own crate (e.g. `ui_log_viewer`, `ui_file_manager`).
 
@@ -85,22 +85,20 @@ impl MyPanel {
 
 impl EventEmitter<PanelEvent> for MyPanel {}
 
-impl FocusableView for MyPanel {
+impl Focusable for MyPanel {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
 
 impl Panel for MyPanel {
-    fn panel_name() -> &'static str { "MyPanel" }
-    fn title(&self, _cx: &App) -> AnyElement {
+    fn panel_name(&self) -> &'static str { "MyPanel" }
+    fn title(&self, _window: &Window, _cx: &App) -> AnyElement {
         "My Panel".into_any_element()
     }
-    fn icon(&self, _cx: &App) -> Option<IconName> {
-        Some(IconName::Puzzle)      // pick any IconName variant
+    fn tab_icon(&self, _cx: &App) -> Option<IconName> {
+        Some(IconName::Cube)        // pick any IconName variant
     }
-    fn default_width(&self) -> Option<Pixels> { Some(px(280.)) }
-    fn default_height(&self) -> Option<Pixels> { None }
 }
 
 impl Render for MyPanel {
@@ -130,7 +128,8 @@ use ui_my_panel::MyPanel;
 // In the panel registration block:
 workspace.add_panel(
     cx.new(|cx| MyPanel::new(window, cx)),
-    DockPosition::Right,  // or Left, Bottom
+    DockPlacement::Right,  // or Left, Bottom, Center
+    window,
     cx,
 );
 ```

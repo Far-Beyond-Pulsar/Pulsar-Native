@@ -1,11 +1,11 @@
 //! Live editor appearance and shared source typography.
 
-use engine_state::settings::{ConfigValue, NS_EDITOR, global_config};
-use gpui::{App, FontWeight, Global, px};
+use engine_state::settings::{global_config, ConfigValue, NS_EDITOR};
+use gpui::{px, App, FontWeight, Global};
 use pulsar_settings::editor::{appearance as keys, code_editor};
 use ui::{
-    ColorBlindMode, TabCloseButtons, Theme, ThemeMode, ThemeRegistry, ThemeWindowBackground,
-    UiAppearance, scroll::ScrollbarShow,
+    scroll::ScrollbarShow, ColorBlindMode, TabCloseButtons, Theme, ThemeMode, ThemeRegistry,
+    ThemeWindowBackground, UiAppearance,
 };
 
 fn text(key: &str) -> Option<String> {

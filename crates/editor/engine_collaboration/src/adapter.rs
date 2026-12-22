@@ -1,4 +1,3 @@
-
 //! [`SceneAdapter`]: the scene as a [`DocumentAdapter`].
 
 use std::collections::BTreeSet;
@@ -6,8 +5,8 @@ use std::collections::BTreeSet;
 use collab::codec::fnv64;
 use collab::statedoc::OBJECT_FIELD;
 use collab::{
-    Actor, DecodeError, DocumentAdapter, FieldKey, Mode, ObjectId, Origin, Policy, Reader, Reject, RejectCode, Role, Touch,
-    Writer,
+    Actor, DecodeError, DocumentAdapter, FieldKey, Mode, ObjectId, Origin, Policy, Reader, Reject,
+    RejectCode, Role, Touch, Writer,
 };
 use serde_json::Value;
 
@@ -27,7 +26,11 @@ pub struct SceneLimits {
 
 impl Default for SceneLimits {
     fn default() -> Self {
-        SceneLimits { max_objects: 1_000_000, max_components: 512, max_subtree: 200_000 }
+        SceneLimits {
+            max_objects: 1_000_000,
+            max_components: 512,
+            max_subtree: 200_000,
+        }
     }
 }
 
@@ -70,11 +73,17 @@ fn unknown() -> Reject {
 }
 
 pub fn obj_key(id: &str) -> ObjectId {
-    ObjectId { owner: 0, n: fnv64(id.as_bytes()) }
+    ObjectId {
+        owner: 0,
+        n: fnv64(id.as_bytes()),
+    }
 }
 
 fn field_key(id: &str, path: &str) -> FieldKey {
-    FieldKey { obj: obj_key(id), field: (fnv64(path.as_bytes()) % 0xFFFE) as u16 }
+    FieldKey {
+        obj: obj_key(id),
+        field: (fnv64(path.as_bytes()) % 0xFFFE) as u16,
+    }
 }
 
 fn check_id(id: &str) -> Result<(), Reject> {
@@ -93,7 +102,11 @@ fn parse(s: &str) -> Result<Value, Reject> {
 
 impl<B: SceneBackend> SceneAdapter<B> {
     pub fn new(backend: B, tags: Tags) -> Self {
-        SceneAdapter { backend, tags, limits: SceneLimits::default() }
+        SceneAdapter {
+            backend,
+            tags,
+            limits: SceneLimits::default(),
+        }
     }
 
     pub fn with_limits(mut self, limits: SceneLimits) -> Self {
@@ -119,12 +132,20 @@ impl<B: SceneBackend> SceneAdapter<B> {
     }
 
     fn put(&mut self, id: &str, node: &Value) -> Result<(), Reject> {
-        self.backend.write(id, &stripped(node)).map_err(|_| Reject::new(RejectCode::Internal))
+        self.backend
+            .write(id, &stripped(node))
+            .map_err(|_| Reject::new(RejectCode::Internal))
     }
 
     /// Policy checks every edit of a path makes, for local, authority and (to
     /// a lesser extent) remote origin.
-    fn check_path(&self, segs: &[String], path_str: &str, actor: Actor, origin: Origin) -> Result<(), Reject> {
+    fn check_path(
+        &self,
+        segs: &[String],
+        path_str: &str,
+        actor: Actor,
+        origin: Origin,
+    ) -> Result<(), Reject> {
         if path::protected(segs) {
             return Err(Reject::new(RejectCode::WrongOp));
         }
@@ -144,7 +165,9 @@ impl<B: SceneBackend> SceneAdapter<B> {
     }
 
     fn validate_node(&self, id: &str, node: &mut Value) -> Result<(), Reject> {
-        let Value::Object(m) = node else { return Err(bad()) };
+        let Value::Object(m) = node else {
+            return Err(bad());
+        };
         match m.get("id").and_then(Value::as_str) {
             Some(n) if n == id => {}
             _ => return Err(bad()),
@@ -154,7 +177,10 @@ impl<B: SceneBackend> SceneAdapter<B> {
         if !m.get("components").is_some_and(Value::is_array) {
             m.insert("components".into(), Value::Array(Vec::new()));
         }
-        let comps = m["components"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let comps = m["components"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         if comps.len() > self.limits.max_components {
             return Err(Reject::new(RejectCode::TooLarge));
         }
@@ -193,12 +219,21 @@ impl<B: SceneBackend> SceneAdapter<B> {
             if c == of {
                 return true;
             }
-            cur = self.backend.read(&c).and_then(|n| n.get("parent").and_then(Value::as_str).map(str::to_string));
+            cur = self
+                .backend
+                .read(&c)
+                .and_then(|n| n.get("parent").and_then(Value::as_str).map(str::to_string));
         }
         true
     }
 
-    fn apply_edit(&mut self, edit: &Edit, actor: Actor, origin: Origin, undo: &mut Vec<Step>) -> Result<(), Reject> {
+    fn apply_edit(
+        &mut self,
+        edit: &Edit,
+        actor: Actor,
+        origin: Origin,
+        undo: &mut Vec<Step>,
+    ) -> Result<(), Reject> {
         match edit {
             Edit::Create { id, node } => {
                 check_id(id)?;
@@ -217,7 +252,9 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 let root = self.node(id)?;
                 let root_pred = {
                     let sibs = self.backend.siblings(id);
-                    sibs.iter().position(|s| s == id).map(|p| p.checked_sub(1).map(|q| sibs[q].clone()))
+                    sibs.iter()
+                        .position(|s| s == id)
+                        .map(|p| p.checked_sub(1).map(|q| sibs[q].clone()))
                 };
                 let mut all: Vec<Gone> = vec![(id.clone(), root, root_pred)];
                 let mut i = 0;
@@ -277,22 +314,37 @@ impl<B: SceneBackend> SceneAdapter<B> {
                     // revert (which runs backwards) puts the parent back and then the place.
                     let sibs = self.backend.siblings(id);
                     if let Some(p) = sibs.iter().position(|s| s == id) {
-                        undo.push(Step::Placed(id.clone(), p.checked_sub(1).map(|q| sibs[q].clone())));
+                        undo.push(Step::Placed(
+                            id.clone(),
+                            p.checked_sub(1).map(|q| sibs[q].clone()),
+                        ));
                     }
                 }
                 n["parent"] = parent.clone().map_or(Value::Null, Value::String);
                 self.put(id, &n)?;
                 undo.push(Step::Replaced(id.clone(), old));
             }
-            Edit::AddComponent { id, after, component } => {
+            Edit::AddComponent {
+                id,
+                after,
+                component,
+            } => {
                 let c = parse(component)?;
-                let Some(iid) = instance_id(&c).map(str::to_string) else { return Err(bad()) };
-                if iid.is_empty() || iid.len() > MAX_ID_LEN || !c.get("class_name").is_some_and(Value::is_string) {
+                let Some(iid) = instance_id(&c).map(str::to_string) else {
+                    return Err(bad());
+                };
+                if iid.is_empty()
+                    || iid.len() > MAX_ID_LEN
+                    || !c.get("class_name").is_some_and(Value::is_string)
+                {
                     return Err(bad());
                 }
                 let mut n = self.node(id)?;
                 let old = n.clone();
-                let list = n.get_mut("components").and_then(Value::as_array_mut).ok_or_else(bad)?;
+                let list = n
+                    .get_mut("components")
+                    .and_then(Value::as_array_mut)
+                    .ok_or_else(bad)?;
                 if list.len() >= self.limits.max_components {
                     return Err(Reject::new(RejectCode::TooLarge));
                 }
@@ -301,7 +353,12 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 }
                 let at = match after {
                     None => 0,
-                    Some(a) => list.iter().position(|x| instance_id(x) == Some(a)).ok_or_else(|| Reject::new(RejectCode::UnknownField))? + 1,
+                    Some(a) => {
+                        list.iter()
+                            .position(|x| instance_id(x) == Some(a))
+                            .ok_or_else(|| Reject::new(RejectCode::UnknownField))?
+                            + 1
+                    }
                 };
                 list.insert(at, c);
                 self.put(id, &n)?;
@@ -310,21 +367,42 @@ impl<B: SceneBackend> SceneAdapter<B> {
             Edit::RemoveComponent { id, instance } => {
                 let mut n = self.node(id)?;
                 let old = n.clone();
-                let list = n.get_mut("components").and_then(Value::as_array_mut).ok_or_else(bad)?;
-                let at = list.iter().position(|x| instance_id(x) == Some(instance)).ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
+                let list = n
+                    .get_mut("components")
+                    .and_then(Value::as_array_mut)
+                    .ok_or_else(bad)?;
+                let at = list
+                    .iter()
+                    .position(|x| instance_id(x) == Some(instance))
+                    .ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
                 list.remove(at);
                 self.put(id, &n)?;
                 undo.push(Step::Replaced(id.clone(), old));
             }
-            Edit::MoveComponent { id, instance, after } => {
+            Edit::MoveComponent {
+                id,
+                instance,
+                after,
+            } => {
                 let mut n = self.node(id)?;
                 let old = n.clone();
-                let list = n.get_mut("components").and_then(Value::as_array_mut).ok_or_else(bad)?;
-                let at = list.iter().position(|x| instance_id(x) == Some(instance)).ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
+                let list = n
+                    .get_mut("components")
+                    .and_then(Value::as_array_mut)
+                    .ok_or_else(bad)?;
+                let at = list
+                    .iter()
+                    .position(|x| instance_id(x) == Some(instance))
+                    .ok_or_else(|| Reject::new(RejectCode::UnknownField))?;
                 let c = list.remove(at);
                 let to = match after {
                     None => 0,
-                    Some(a) => list.iter().position(|x| instance_id(x) == Some(a)).ok_or_else(|| Reject::new(RejectCode::UnknownField))? + 1,
+                    Some(a) => {
+                        list.iter()
+                            .position(|x| instance_id(x) == Some(a))
+                            .ok_or_else(|| Reject::new(RejectCode::UnknownField))?
+                            + 1
+                    }
                 };
                 list.insert(to, c);
                 self.put(id, &n)?;
@@ -342,7 +420,9 @@ impl<B: SceneBackend> SceneAdapter<B> {
                     }
                 }
                 if old_after != *after {
-                    self.backend.place(id, after.as_deref()).map_err(|_| Reject::new(RejectCode::Internal))?;
+                    self.backend
+                        .place(id, after.as_deref())
+                        .map_err(|_| Reject::new(RejectCode::Internal))?;
                 }
                 undo.push(Step::Placed(id.clone(), old_after));
             }
@@ -383,7 +463,14 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
         if op.0.is_empty() || op.0.len() > MAX_EDITS {
             return Err(bad());
         }
-        let structural = |id: &str| Touch { key: FieldKey { obj: obj_key(id), field: OBJECT_FIELD }, policy: Policy::SHARED, structural: true };
+        let structural = |id: &str| Touch {
+            key: FieldKey {
+                obj: obj_key(id),
+                field: OBJECT_FIELD,
+            },
+            policy: Policy::SHARED,
+            structural: true,
+        };
         for e in &op.0 {
             match e {
                 Edit::Create { id, .. } => {
@@ -410,14 +497,22 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                     if path::protected(&segs) {
                         return Err(Reject::new(RejectCode::WrongOp));
                     }
-                    out.push(Touch { key: field_key(id, p), policy: self.tags.policy(p), structural: false });
+                    out.push(Touch {
+                        key: field_key(id, p),
+                        policy: self.tags.policy(p),
+                        structural: false,
+                    });
                 }
                 Edit::Remove { id }
                 | Edit::Reparent { id, .. }
                 | Edit::AddComponent { id, .. }
                 | Edit::RemoveComponent { id, .. }
                 | Edit::MoveComponent { id, .. } => out.push(structural(id)),
-                Edit::MoveSibling { id, .. } => out.push(Touch { key: field_key(id, "@order"), policy: self.tags.policy("order"), structural: false }),
+                Edit::MoveSibling { id, .. } => out.push(Touch {
+                    key: field_key(id, "@order"),
+                    policy: self.tags.policy("order"),
+                    structural: false,
+                }),
                 Edit::Create { .. } => {}
             }
         }
@@ -451,7 +546,14 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
 
     fn coalesce(prev: &SceneOp, next: &SceneOp) -> Option<SceneOp> {
         match (prev.0.as_slice(), next.0.as_slice()) {
-            ([Edit::Set { id: a, path: pa, .. }], [Edit::Set { id: b, path: pb, .. }]) if a == b && pa == pb => Some(next.clone()),
+            (
+                [Edit::Set {
+                    id: a, path: pa, ..
+                }],
+                [Edit::Set {
+                    id: b, path: pb, ..
+                }],
+            ) if a == b && pa == pb => Some(next.clone()),
             _ => None,
         }
     }
@@ -469,19 +571,33 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 Step::Created(id) => edits.push(Edit::Remove { id: id.clone() }),
                 Step::Replaced(id, old) => {
                     let now = self.backend.read(id);
-                    edits.extend(crate::diff::node_edits(id, now.as_ref(), Some(old), &self.tags));
+                    edits.extend(crate::diff::node_edits(
+                        id,
+                        now.as_ref(),
+                        Some(old),
+                        &self.tags,
+                    ));
                 }
                 Step::Removed(nodes) => {
                     for (id, n, _) in nodes {
-                        edits.push(Edit::Create { id: id.clone(), node: n.to_string() });
+                        edits.push(Edit::Create {
+                            id: id.clone(),
+                            node: n.to_string(),
+                        });
                     }
                     for (id, _, pred) in nodes {
                         if let Some(p) = pred {
-                            edits.push(Edit::MoveSibling { id: id.clone(), after: p.clone() });
+                            edits.push(Edit::MoveSibling {
+                                id: id.clone(),
+                                after: p.clone(),
+                            });
                         }
                     }
                 }
-                Step::Placed(id, old) => edits.push(Edit::MoveSibling { id: id.clone(), after: old.clone() }),
+                Step::Placed(id, old) => edits.push(Edit::MoveSibling {
+                    id: id.clone(),
+                    after: old.clone(),
+                }),
             }
         }
         (!edits.is_empty() && edits.len() <= MAX_EDITS).then_some(SceneOp(edits))
@@ -506,7 +622,8 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
         for _ in 0..n {
             let id = r.string(MAX_ID_LEN, "object id")?;
             let raw = r.bytes(crate::ops::MAX_JSON_LEN, "node")?;
-            let mut node: Value = serde_json::from_slice(raw).map_err(|_| DecodeError::Invalid("scene node"))?;
+            let mut node: Value =
+                serde_json::from_slice(raw).map_err(|_| DecodeError::Invalid("scene node"))?;
             check_id(&id).map_err(|_| DecodeError::Invalid("object id"))?;
             // Parents come first and every node names itself.
             if let Some(p) = node.get("parent").and_then(Value::as_str) {
@@ -518,12 +635,18 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 return Err(DecodeError::Invalid("duplicate object"));
             }
             // Validate shape without consulting the live scene.
-            let scratch = SceneAdapter { backend: crate::backend::MemScene::new(), tags: Tags::all_shared(), limits: self.limits };
+            let scratch = SceneAdapter {
+                backend: crate::backend::MemScene::new(),
+                tags: Tags::all_shared(),
+                limits: self.limits,
+            };
             let mut probe = node.clone();
             if let Some(m) = probe.as_object_mut() {
                 m.insert("parent".into(), Value::Null);
             }
-            scratch.validate_node(&id, &mut probe).map_err(|_| DecodeError::Invalid("scene node"))?;
+            scratch
+                .validate_node(&id, &mut probe)
+                .map_err(|_| DecodeError::Invalid("scene node"))?;
             if let Value::Object(m) = &mut node {
                 m.remove("children");
             }
@@ -531,7 +654,9 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
         }
         self.backend.clear();
         for (id, node) in &nodes {
-            self.backend.write(id, node).map_err(|_| DecodeError::Invalid("scene write"))?;
+            self.backend
+                .write(id, node)
+                .map_err(|_| DecodeError::Invalid("scene write"))?;
         }
         Ok(())
     }
@@ -562,7 +687,11 @@ impl<B: SceneBackend> SceneAdapter<B> {
     /// This is the local-edit path: the editor applies its command to the live
     /// scene first, and the session only has to learn what it did.
     /// Why a change cannot be shared as one op ([`crate::diff::unsendable`]).
-    pub fn unsendable(&self, before: &std::collections::BTreeMap<String, Value>, after: &std::collections::BTreeMap<String, Value>) -> Option<String> {
+    pub fn unsendable(
+        &self,
+        before: &std::collections::BTreeMap<String, Value>,
+        after: &std::collections::BTreeMap<String, Value>,
+    ) -> Option<String> {
         crate::diff::unsendable(&crate::diff::scene_edits(before, after, &self.tags))
     }
 
@@ -600,11 +729,16 @@ impl<B: SceneBackend> SceneAdapter<B> {
         }
         for e in &edits {
             if let Edit::MoveSibling { id, .. } = e {
-                let old = before.get(id).and_then(|n| n.get(SIBLING_AFTER)).and_then(Value::as_str).map(str::to_string);
+                let old = before
+                    .get(id)
+                    .and_then(|n| n.get(SIBLING_AFTER))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 steps.push(Step::Placed(id.clone(), old));
             }
         }
-        let removed: BTreeSet<&String> = before.keys().filter(|k| !after.contains_key(*k)).collect();
+        let removed: BTreeSet<&String> =
+            before.keys().filter(|k| !after.contains_key(*k)).collect();
         for id in &removed {
             let mut p = before.get(*id).and_then(parent_of);
             let mut covered = false;
@@ -619,9 +753,26 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 continue;
             }
             // The object and everything under it, parents first.
-            let mut subtree: Vec<&String> = removed.iter().copied().filter(|k| is_under(before, k, id)).collect();
+            let mut subtree: Vec<&String> = removed
+                .iter()
+                .copied()
+                .filter(|k| is_under(before, k, id))
+                .collect();
             subtree.sort_by_key(|k| (depth_in(before, k), (*k).clone()));
-            steps.push(Step::Removed(subtree.into_iter().map(|k| (k.clone(), stripped(&before[k]), before[k].get(SIBLING_AFTER).map(|v| v.as_str().map(str::to_string)))).collect()));
+            steps.push(Step::Removed(
+                subtree
+                    .into_iter()
+                    .map(|k| {
+                        (
+                            k.clone(),
+                            stripped(&before[k]),
+                            before[k]
+                                .get(SIBLING_AFTER)
+                                .map(|v| v.as_str().map(str::to_string)),
+                        )
+                    })
+                    .collect(),
+            ));
         }
         Some((SceneOp(edits), SceneUndo(steps)))
     }
@@ -629,13 +780,19 @@ impl<B: SceneBackend> SceneAdapter<B> {
 
 fn depth_in(map: &std::collections::BTreeMap<String, Value>, id: &str) -> usize {
     let mut d = 0;
-    let mut cur = map.get(id).and_then(|n| n.get("parent")).and_then(Value::as_str);
+    let mut cur = map
+        .get(id)
+        .and_then(|n| n.get("parent"))
+        .and_then(Value::as_str);
     while let Some(p) = cur {
         d += 1;
         if d > 10_000 {
             break;
         }
-        cur = map.get(p).and_then(|n| n.get("parent")).and_then(Value::as_str);
+        cur = map
+            .get(p)
+            .and_then(|n| n.get("parent"))
+            .and_then(Value::as_str);
     }
     d
 }
@@ -652,7 +809,10 @@ fn is_under(map: &std::collections::BTreeMap<String, Value>, id: &str, root: &st
         if n > 10_000 {
             return false;
         }
-        cur = map.get(c).and_then(|x| x.get("parent")).and_then(Value::as_str);
+        cur = map
+            .get(c)
+            .and_then(|x| x.get("parent"))
+            .and_then(Value::as_str);
     }
     false
 }

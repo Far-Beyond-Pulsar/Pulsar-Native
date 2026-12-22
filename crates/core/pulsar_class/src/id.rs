@@ -140,6 +140,25 @@ pub fn fallback_class_id(class_name: &str) -> ClassId {
     ClassId(format!("name:{class_name}"))
 }
 
+/// Give `dir` a fresh random class id, replacing any it already carries, and
+/// write it to `class.json`.
+///
+/// The class-id rule for a copied class directory: a copy must not keep the id
+/// of the class it was copied from, so the two never share one. The registry's
+/// duplicate resolution ([`crate::registry::ClassRegistry::from_dirs`]) does
+/// the same when a scan finds two directories with a single id.
+pub fn assign_fresh_class_id(dir: &Path) -> Result<ClassId, String> {
+    let mut meta = ClassMeta::read(dir).unwrap_or_default();
+    meta.class_id = ClassId::new_random();
+    meta.write(dir).map_err(|error| {
+        format!(
+            "could not write {CLASS_META_FILE} in {}: {error}",
+            dir.display()
+        )
+    })?;
+    Ok(meta.class_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

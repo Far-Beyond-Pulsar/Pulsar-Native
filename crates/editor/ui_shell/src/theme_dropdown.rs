@@ -1,16 +1,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Context, DismissEvent, Entity, FocusHandle, Focusable, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled as _, Window, div, point,
-    prelude::FluentBuilder as _, px,
+    div, point, prelude::FluentBuilder as _, px, App, AppContext as _, Context, DismissEvent,
+    Entity, FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled as _, Window,
 };
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, ThemeConfig, ThemeMode, ThemeRegistry, h_flex,
+    h_flex,
     input::{InputEvent, InputState, TextInput},
-    v_flex,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, ThemeConfig, ThemeMode, ThemeRegistry,
 };
 
 // ── ThemePicker ───────────────────────────────────────────────────────────────

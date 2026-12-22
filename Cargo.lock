@@ -19116,6 +19116,8 @@ name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "helio_component",
+ "serde_json",
  "sprites_component",
  "ui",
  "ui_level_editor",
@@ -21461,6 +21463,7 @@ dependencies = [
  "notify 8.2.0",
  "parking_lot 0.12.5",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_language",
  "pulsar_mcp",
  "pulsar_plugins",

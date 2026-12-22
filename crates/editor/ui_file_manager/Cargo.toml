@@ -18,6 +18,8 @@ ui_types_common.workspace = true
 engine_fs = { workspace = true }
 # Class marker files of the enabled languages (folders shown as one file).
 pulsar_language = { workspace = true }
+# Copying a plugin's read-only class into the project as a new, editable class.
+pulsar_class = { workspace = true }
 # Which files the engine generates: the drawer does not show them.
 pulsar_project = { workspace = true }
 

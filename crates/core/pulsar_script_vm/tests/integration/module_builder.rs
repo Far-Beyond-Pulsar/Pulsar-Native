@@ -13,7 +13,6 @@
 //! It is the whole of a front end: a parser, a type rule or two, and calls into
 //! `ModuleBuilder`. What it compiles to is verified by the VM's verifier and run.
 
-
 use crate::common::Harness;
 use pulsar_script_vm::module_builder::{
     BuildError, FunctionBuilder, FunctionHandle, ModuleBuilder,

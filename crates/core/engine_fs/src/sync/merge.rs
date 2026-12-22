@@ -14,13 +14,28 @@ fn hunks<'a>(base: &[&'a str], side: &[&'a str]) -> Vec<Hunk<'a>> {
         .into_iter()
         .filter_map(|op| match op {
             DiffOp::Equal { .. } => None,
-            DiffOp::Delete { old_index, old_len, .. } => {
-                Some(Hunk { from: old_index, to: old_index + old_len, lines: Vec::new() })
-            }
-            DiffOp::Insert { old_index, new_index, new_len } => {
-                Some(Hunk { from: old_index, to: old_index, lines: side[new_index..new_index + new_len].to_vec() })
-            }
-            DiffOp::Replace { old_index, old_len, new_index, new_len } => Some(Hunk {
+            DiffOp::Delete {
+                old_index, old_len, ..
+            } => Some(Hunk {
+                from: old_index,
+                to: old_index + old_len,
+                lines: Vec::new(),
+            }),
+            DiffOp::Insert {
+                old_index,
+                new_index,
+                new_len,
+            } => Some(Hunk {
+                from: old_index,
+                to: old_index,
+                lines: side[new_index..new_index + new_len].to_vec(),
+            }),
+            DiffOp::Replace {
+                old_index,
+                old_len,
+                new_index,
+                new_len,
+            } => Some(Hunk {
                 from: old_index,
                 to: old_index + old_len,
                 lines: side[new_index..new_index + new_len].to_vec(),
@@ -92,18 +107,49 @@ pub fn merge_lines(base: &str, a: &str, b: &str) -> Option<String> {
 /// Whether a file of this name is worth merging by line.
 pub fn is_text_path(path: &str) -> bool {
     const TEXT: &[&str] = &[
-        "rs", "toml", "json", "md", "txt", "wgsl", "glsl", "hlsl", "lua", "py", "js", "ts", "tsx", "jsx", "yaml", "yml",
-        "xml", "html", "css", "ini", "cfg", "csv", "c", "h", "cpp", "hpp", "cs", "sh", "gitignore", "lock",
+        "rs",
+        "toml",
+        "json",
+        "md",
+        "txt",
+        "wgsl",
+        "glsl",
+        "hlsl",
+        "lua",
+        "py",
+        "js",
+        "ts",
+        "tsx",
+        "jsx",
+        "yaml",
+        "yml",
+        "xml",
+        "html",
+        "css",
+        "ini",
+        "cfg",
+        "csv",
+        "c",
+        "h",
+        "cpp",
+        "hpp",
+        "cs",
+        "sh",
+        "gitignore",
+        "lock",
     ];
     let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.').is_some_and(|(_, ext)| TEXT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| TEXT.iter().any(|t| ext.eq_ignore_ascii_case(t)))
 }
 
 /// Merge two versions of a text file; `None` when a person has to choose.
 /// Structured (JSON) files must still parse.
 pub fn merge_text(base: &[u8], a: &[u8], b: &[u8]) -> Option<Vec<u8>> {
     fn text(bytes: &[u8]) -> Option<&str> {
-        std::str::from_utf8(bytes).ok().filter(|s| !s.contains('\0'))
+        std::str::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.contains('\0'))
     }
     let (base, a, b) = (text(base)?, text(a)?, text(b)?);
     let merged = merge_lines(base, a, b)?;
@@ -122,11 +168,23 @@ mod tests {
     fn separate_changes_merge_and_overlapping_ones_do_not() {
         let base = "a\nb\nc\nd\ne\n";
         let merge = |a, b| merge_lines(base, a, b);
-        assert_eq!(merge("A\nb\nc\nd\ne\n", "a\nb\nc\nd\nE\n").unwrap(), "A\nb\nc\nd\nE\n");
+        assert_eq!(
+            merge("A\nb\nc\nd\ne\n", "a\nb\nc\nd\nE\n").unwrap(),
+            "A\nb\nc\nd\nE\n"
+        );
         // Neighbouring lines do not overlap.
-        assert_eq!(merge("a\nB\nc\nd\ne\n", "a\nb\nC\nd\ne\n").unwrap(), "a\nB\nC\nd\ne\n");
-        assert_eq!(merge("a\nx\nb\nc\nd\ne\n", "a\nb\nc\nd\n").unwrap(), "a\nx\nb\nc\nd\n");
-        assert_eq!(merge("a\nB\nc\nd\ne\n", "a\nB\nc\nd\ne\n").unwrap(), "a\nB\nc\nd\ne\n");
+        assert_eq!(
+            merge("a\nB\nc\nd\ne\n", "a\nb\nC\nd\ne\n").unwrap(),
+            "a\nB\nC\nd\ne\n"
+        );
+        assert_eq!(
+            merge("a\nx\nb\nc\nd\ne\n", "a\nb\nc\nd\n").unwrap(),
+            "a\nx\nb\nc\nd\n"
+        );
+        assert_eq!(
+            merge("a\nB\nc\nd\ne\n", "a\nB\nc\nd\ne\n").unwrap(),
+            "a\nB\nc\nd\ne\n"
+        );
         assert_eq!(merge("a\n1\nc\nd\ne\n", "a\n2\nc\nd\ne\n"), None);
         assert_eq!(merge_lines("a\n", "a\nx\n", "a\ny\n"), None);
         // No newline at the end: lines are never glued together.

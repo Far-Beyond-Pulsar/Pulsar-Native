@@ -2,18 +2,24 @@
 //! and priority, tick snapshots, prediction and reconciliation, per-property
 //! policy, delta coded fields, and all of it together.
 
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::common::{Link, Rng};
 use pulsar_state_sync::*;
 
 fn quantised(s: &Schema, v: &[f64]) -> Vec<f64> {
-    v.iter().enumerate().map(|(i, x)| s.dequantise(i, s.quantise(i, *x))).collect()
+    v.iter()
+        .enumerate()
+        .map(|(i, x)| s.dequantise(i, s.quantise(i, *x)))
+        .collect()
 }
 
 fn pos_schema() -> std::sync::Arc<Schema> {
-    Schema::new(vec![Lane::linear(1.0 / 1024.0), Lane::linear(1.0 / 1024.0), Lane::linear(1.0 / 1024.0)])
+    Schema::new(vec![
+        Lane::linear(1.0 / 1024.0),
+        Lane::linear(1.0 / 1024.0),
+        Lane::linear(1.0 / 1024.0),
+    ])
 }
 
 const DT: u64 = 16_667;
@@ -31,17 +37,30 @@ fn a_peer_only_gets_the_entities_it_should_and_gets_them_exactly() {
         let mut servers = Vec::new();
         let mut clients = Vec::new();
         for p in 0..3u32 {
-            let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema.clone(), Reliability::Reliable)]);
+            let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+                "pos",
+                schema.clone(),
+                Reliability::Reliable,
+            )]);
             cfg.peer = p;
             cfg.rate_bytes_per_s = 1_000_000;
             cfg.burst_bytes = 20_000;
-            cfg.viewer = Some(Viewer { pos: [p as f32 * 400.0, 0.0, 0.0], enter_radius: 150.0, exit_radius: 170.0, ..Viewer::default() });
+            cfg.viewer = Some(Viewer {
+                pos: [p as f32 * 400.0, 0.0, 0.0],
+                enter_radius: 150.0,
+                exit_radius: 170.0,
+                ..Viewer::default()
+            });
             servers.push(Session::<u64>::new(cfg.clone()));
             cfg.viewer = None;
             clients.push(Session::<u64>::new(cfg));
         }
-        let mut up: Vec<Link> = (0..3).map(|p| Link::new(seed * 10 + p, 0.15, 0.05, 20_000, 30_000)).collect();
-        let mut down: Vec<Link> = (0..3).map(|p| Link::new(seed * 77 + p, 0.15, 0.05, 20_000, 30_000)).collect();
+        let mut up: Vec<Link> = (0..3)
+            .map(|p| Link::new(seed * 10 + p, 0.15, 0.05, 20_000, 30_000))
+            .collect();
+        let mut down: Vec<Link> = (0..3)
+            .map(|p| Link::new(seed * 77 + p, 0.15, 0.05, 20_000, 30_000))
+            .collect();
         let n = 300u64;
         let mut truth: HashMap<u64, [f64; 3]> = HashMap::new();
         for i in 0..n {
@@ -73,7 +92,11 @@ fn a_peer_only_gets_the_entities_it_should_and_gets_them_exactly() {
                 }
                 // Peer 2 walks toward peer 1's area halfway through.
                 if frame % 6 == 0 {
-                    let x = if frame < 180 { 800.0 } else { 800.0 - (frame as f32 - 180.0) * 0.8 };
+                    let x = if frame < 180 {
+                        800.0
+                    } else {
+                        800.0 - (frame as f32 - 180.0) * 0.8
+                    };
                     servers[2].set_viewer_pos([x, 0.0, 0.0]);
                 }
             }
@@ -91,7 +114,14 @@ fn a_peer_only_gets_the_entities_it_should_and_gets_them_exactly() {
                 let g = &mut got[p];
                 let cl = &mut clients[p];
                 down[p].recv(now, |b| {
-                    let _ = cl.receive(b, now, |_, k, _, _, v| { g.insert(*k, v.to_vec()); }, nop3);
+                    let _ = cl.receive(
+                        b,
+                        now,
+                        |_, k, _, _, v| {
+                            g.insert(*k, v.to_vec());
+                        },
+                        nop3,
+                    );
                 });
                 let sv = &mut servers[p];
                 up[p].recv(now, |b| {
@@ -107,22 +137,38 @@ fn a_peer_only_gets_the_entities_it_should_and_gets_them_exactly() {
         }
         for p in 0..3 {
             for k in got[p].keys() {
-                assert!(ever[p].contains(k), "seed {seed} peer {p} got entity {k} it never had interest in");
+                assert!(
+                    ever[p].contains(k),
+                    "seed {seed} peer {p} got entity {k} it never had interest in"
+                );
             }
             let i = servers[p].interest().unwrap();
             let mut checked = 0;
             for k in 0..n {
                 if i.relevant(&k) {
                     let want = quantised(&schema, &truth[&k]);
-                    assert_eq!(got[p].get(&k), Some(&want), "seed {seed} peer {p} entity {k}");
+                    assert_eq!(
+                        got[p].get(&k),
+                        Some(&want),
+                        "seed {seed} peer {p} entity {k}"
+                    );
                     checked += 1;
                 }
             }
-            assert!(checked > 20, "peer {p} should see a neighbourhood, saw {checked}");
-            assert!(checked < 200, "peer {p} saw {checked}: interest did not cut anything");
+            assert!(
+                checked > 20,
+                "peer {p} should see a neighbourhood, saw {checked}"
+            );
+            assert!(
+                checked < 200,
+                "peer {p} saw {checked}: interest did not cut anything"
+            );
         }
         assert!(servers[1].interest().unwrap().relevant(&150));
-        assert!(!got[0].contains_key(&299), "peer 0 is nowhere near entity 299");
+        assert!(
+            !got[0].contains_key(&299),
+            "peer 0 is nowhere near entity 299"
+        );
     }
 }
 
@@ -130,12 +176,31 @@ fn a_peer_only_gets_the_entities_it_should_and_gets_them_exactly() {
 fn interest_has_hysteresis_and_reports_enter_and_exit() {
     let mut map = InterestMap::<u64>::new();
     map.set_pos(&1, [100.0, 0.0, 0.0]);
-    let mut pi = PeerInterest::new(0, Viewer { enter_radius: 100.0, exit_radius: 120.0, ..Viewer::default() });
-    assert_eq!(pi.update(&map), vec![Change { key: 1, entered: true }]);
+    let mut pi = PeerInterest::new(
+        0,
+        Viewer {
+            enter_radius: 100.0,
+            exit_radius: 120.0,
+            ..Viewer::default()
+        },
+    );
+    assert_eq!(
+        pi.update(&map),
+        vec![Change {
+            key: 1,
+            entered: true
+        }]
+    );
     map.set_pos(&1, [110.0, 0.0, 0.0]); // between the radii: stays
     assert!(pi.update(&map).is_empty() && pi.relevant(&1));
     map.set_pos(&1, [121.0, 0.0, 0.0]);
-    assert_eq!(pi.update(&map), vec![Change { key: 1, entered: false }]);
+    assert_eq!(
+        pi.update(&map),
+        vec![Change {
+            key: 1,
+            entered: false
+        }]
+    );
     map.set_pos(&1, [110.0, 0.0, 0.0]); // between the radii, outside: stays out
     assert!(pi.update(&map).is_empty() && !pi.relevant(&1));
     // Cap: nearest wins; always-relevant bypasses distance; never wins over all.
@@ -144,7 +209,13 @@ fn interest_has_hysteresis_and_reports_enter_and_exit() {
         map.set_pos(&i, [i as f32, 0.0, 0.0]);
     }
     map.set_pos(&99, [5000.0, 0.0, 0.0]);
-    let mut pi = PeerInterest::new(0, Viewer { max_entities: 4, ..Viewer::default() });
+    let mut pi = PeerInterest::new(
+        0,
+        Viewer {
+            max_entities: 4,
+            ..Viewer::default()
+        },
+    );
     pi.set.always.insert(99);
     pi.set.never.insert(0);
     pi.update(&map);
@@ -160,10 +231,22 @@ fn the_budget_holds_over_every_window_and_nothing_starves() {
     let schema = pos_schema();
     let rate = 30_000u64;
     let burst = 3_000u64;
-    let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema.clone(), Reliability::Lossy { max_sends: 1, refresh_us: 500_000 })]);
+    let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+        "pos",
+        schema.clone(),
+        Reliability::Lossy {
+            max_sends: 1,
+            refresh_us: 500_000,
+        },
+    )]);
     cfg.rate_bytes_per_s = rate;
     cfg.burst_bytes = burst;
-    cfg.viewer = Some(Viewer { enter_radius: 1000.0, exit_radius: 1100.0, falloff: 50.0, ..Viewer::default() });
+    cfg.viewer = Some(Viewer {
+        enter_radius: 1000.0,
+        exit_radius: 1100.0,
+        falloff: 50.0,
+        ..Viewer::default()
+    });
     let mut server = Session::<u64>::new(cfg.clone());
     cfg.viewer = None;
     let mut client = Session::<u64>::new(cfg);
@@ -185,7 +268,15 @@ fn the_budget_holds_over_every_window_and_nothing_starves() {
         server.set_tick(tick);
         // Everything moves every tick: far more than the budget carries.
         for i in 0..n {
-            server.set(0, &i, &[i as f64 + (frame as f64) * 0.01 + rng.unit() * 0.001, 0.0, 0.0]);
+            server.set(
+                0,
+                &i,
+                &[
+                    i as f64 + (frame as f64) * 0.01 + rng.unit() * 0.001,
+                    0.0,
+                    0.0,
+                ],
+            );
         }
         if frame % 6 == 0 {
             server.update_interest(&map);
@@ -194,7 +285,15 @@ fn the_budget_holds_over_every_window_and_nothing_starves() {
             let _ = server.receive(b, now, nop4, nop3);
         });
         down.recv(now, |b| {
-            let _ = client.receive(b, now, |_, k, _, _, _| { *count.entry(*k).or_default() += 1; last_seen.insert(*k, now); }, nop3);
+            let _ = client.receive(
+                b,
+                now,
+                |_, k, _, _, _| {
+                    *count.entry(*k).or_default() += 1;
+                    last_seen.insert(*k, now);
+                },
+                nop3,
+            );
         });
         if server.build(now, &mut out) {
             assert!(out.len() <= 1200);
@@ -207,15 +306,34 @@ fn the_budget_holds_over_every_window_and_nothing_starves() {
     let w1 = down.max_window_bytes(1_000_000);
     let w01 = down.max_window_bytes(100_000);
     assert!(w1 <= burst + rate, "1 s window {w1} over {}", burst + rate);
-    assert!(w01 <= burst + rate / 10, "100 ms window {w01} over {}", burst + rate / 10);
-    assert!(down.sent_bytes as f64 > 0.8 * (rate as f64 * 10.0), "the budget is used, sent only {}", down.sent_bytes);
+    assert!(
+        w01 <= burst + rate / 10,
+        "100 ms window {w01} over {}",
+        burst + rate / 10
+    );
+    assert!(
+        down.sent_bytes as f64 > 0.8 * (rate as f64 * 10.0),
+        "the budget is used, sent only {}",
+        down.sent_bytes
+    );
     for i in 0..n {
-        assert!(count.get(&i).copied().unwrap_or(0) >= 3, "entity {i} starved: {:?}", count.get(&i));
-        assert!(now - last_seen[&i] < 4_000_000, "entity {i} last heard {} us ago", now - last_seen[&i]);
+        assert!(
+            count.get(&i).copied().unwrap_or(0) >= 3,
+            "entity {i} starved: {:?}",
+            count.get(&i)
+        );
+        assert!(
+            now - last_seen[&i] < 4_000_000,
+            "entity {i} last heard {} us ago",
+            now - last_seen[&i]
+        );
     }
     let near: u32 = (0..50).map(|i| count[&i]).sum::<u32>() / 50;
     let far: u32 = (550..600).map(|i| count[&i]).sum::<u32>() / 50;
-    assert!(near > far, "near entities are refreshed more often: near {near} far {far}");
+    assert!(
+        near > far,
+        "near entities are refreshed more often: near {near} far {far}"
+    );
 }
 
 // --------------------------------------------------------- tick snapshots
@@ -223,14 +341,29 @@ fn the_budget_holds_over_every_window_and_nothing_starves() {
 #[test]
 fn tick_interpolation_ignores_loss_jitter_reordering_and_resend_timing() {
     let schema = pos_schema();
-    let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", schema.clone(), Reliability::Lossy { max_sends: 2, refresh_us: 1_000_000 })]);
+    let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+        "pos",
+        schema.clone(),
+        Reliability::Lossy {
+            max_sends: 2,
+            refresh_us: 1_000_000,
+        },
+    )]);
     cfg.rate_bytes_per_s = 500_000;
     cfg.burst_bytes = 10_000;
     let mut server = Session::<u64>::new(cfg.clone());
     let mut client = Session::<u64>::new(cfg);
     let mut down = Link::new(21, 0.2, 0.1, 25_000, 40_000);
     let mut up = Link::new(22, 0.2, 0.0, 25_000, 40_000);
-    let mut it = TickInterp::<u64>::new(schema, TickInterpConfig { tick_hz: 60.0, delay_ticks: 6.0, max_extrapolate_ticks: 2.0, ..Default::default() });
+    let mut it = TickInterp::<u64>::new(
+        schema,
+        TickInterpConfig {
+            tick_hz: 60.0,
+            delay_ticks: 6.0,
+            max_extrapolate_ticks: 2.0,
+            ..Default::default()
+        },
+    );
     let speed = 5.0;
     let mut out = Vec::new();
     let (mut now, mut tick) = (0u64, 0u32);
@@ -242,7 +375,11 @@ fn tick_interpolation_ignores_loss_jitter_reordering_and_resend_timing() {
             tick += 1;
             server.set_tick(tick);
             for e in 0..5u64 {
-                server.set(0, &e, &[speed * tick as f64 / 60.0 + e as f64 * 10.0, 0.0, 0.0]);
+                server.set(
+                    0,
+                    &e,
+                    &[speed * tick as f64 / 60.0 + e as f64 * 10.0, 0.0, 0.0],
+                );
             }
         }
         up.recv(now, |b| {
@@ -283,7 +420,16 @@ fn tick_interpolation_ignores_loss_jitter_reordering_and_resend_timing() {
 #[test]
 fn extrapolation_is_capped_and_an_idle_entity_settles_exactly() {
     let schema = pos_schema();
-    let mut it = TickInterp::<u64>::new(schema, TickInterpConfig { tick_hz: 60.0, delay_ticks: 0.0, max_extrapolate_ticks: 2.0, hold_ticks: 10.0, ..Default::default() });
+    let mut it = TickInterp::<u64>::new(
+        schema,
+        TickInterpConfig {
+            tick_hz: 60.0,
+            delay_ticks: 0.0,
+            max_extrapolate_ticks: 2.0,
+            hold_ticks: 10.0,
+            ..Default::default()
+        },
+    );
     it.push(&1, 0, &[0.0, 0.0, 0.0]);
     it.push(&1, 1, &[1.0, 0.0, 0.0]);
     let mut last = 0.0;
@@ -296,8 +442,14 @@ fn extrapolation_is_capped_and_an_idle_entity_settles_exactly() {
             settled |= s;
         });
     }
-    assert!(peak <= 3.0 + 1e-9, "extrapolation stays within 2 ticks past the newest sample, peak {peak}");
-    assert!(settled && last == 1.0, "settles exactly on the newest sample: {last}");
+    assert!(
+        peak <= 3.0 + 1e-9,
+        "extrapolation stays within 2 ticks past the newest sample, peak {peak}"
+    );
+    assert!(
+        settled && last == 1.0,
+        "settles exactly on the newest sample: {last}"
+    );
     assert_eq!(it.active(), 0);
 }
 
@@ -323,14 +475,30 @@ struct PredictionRun {
 /// force (server ticks `from..to`) the client's model does not know about.
 fn run_prediction(seed: u64, loss: f64, push: Option<(u32, u32)>) -> PredictionRun {
     let schema = Schema::new(vec![Lane::linear(1.0 / 4096.0), Lane::linear(1.0 / 4096.0)]);
-    let mut cfg = SessionConfig::new(vec![GroupSpec::new("me", schema, Reliability::Lossy { max_sends: 1, refresh_us: 500_000 })]);
+    let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+        "me",
+        schema,
+        Reliability::Lossy {
+            max_sends: 1,
+            refresh_us: 500_000,
+        },
+    )]);
     cfg.rate_bytes_per_s = 200_000;
     cfg.burst_bytes = 8_000;
     let mut server = Session::<u64>::new(cfg.clone());
     let mut client = Session::<u64>::new(cfg);
     let mut s2c = Link::new(seed * 3, loss, 0.05, 30_000, 30_000);
     let mut c2s = Link::new(seed * 5, loss, 0.05, 30_000, 30_000);
-    let mut pred = Predictor::new(Mover, &[0.0, 0.0], PredictConfig { deadband: 0.002, smooth_half_life_s: 0.1, snap_distance: 10.0, ..Default::default() });
+    let mut pred = Predictor::new(
+        Mover,
+        &[0.0, 0.0],
+        PredictConfig {
+            deadband: 0.002,
+            smooth_half_life_s: 0.1,
+            snap_distance: 10.0,
+            ..Default::default()
+        },
+    );
     let mut server_state = [0.0f64, 0.0];
     let mut rng = Rng(seed);
     let (mut now, mut tick) = (0u64, 0u32);
@@ -344,7 +512,10 @@ fn run_prediction(seed: u64, loss: f64, push: Option<(u32, u32)>) -> PredictionR
         now += DT;
         tick += 1;
         let input: (i8, i8) = if tick <= total {
-            (((tick / 40) % 3) as i8 - 1, (((tick / 55) % 3) as i8 - 1) * if rng.unit() < 0.02 { -1 } else { 1 })
+            (
+                ((tick / 40) % 3) as i8 - 1,
+                (((tick / 55) % 3) as i8 - 1) * if rng.unit() < 0.02 { -1 } else { 1 },
+            )
         } else {
             (0, 0)
         };
@@ -364,11 +535,16 @@ fn run_prediction(seed: u64, loss: f64, push: Option<(u32, u32)>) -> PredictionR
             let _ = server.receive(b, now, nop4, nop3);
         });
         s2c.recv(now, |b| {
-            let _ = client.receive(b, now, |_, _, _, t, v| {
-                if latest.as_ref().is_none_or(|(lt, _)| t >= *lt) {
-                    latest = Some((t, v.to_vec()));
-                }
-            }, nop3);
+            let _ = client.receive(
+                b,
+                now,
+                |_, _, _, t, v| {
+                    if latest.as_ref().is_none_or(|(lt, _)| t >= *lt) {
+                        latest = Some((t, v.to_vec()));
+                    }
+                },
+                nop3,
+            );
             if let Some((_, v)) = latest.take() {
                 pred.reconcile(client.last_datagram_input_ack(), &v);
             }
@@ -381,23 +557,41 @@ fn run_prediction(seed: u64, loss: f64, push: Option<(u32, u32)>) -> PredictionR
         }
         pred.smooth(DT as f64 / 1e6);
         pred.visual(&mut vis);
-        max_jump = max_jump.max(((vis[0] - prev_vis[0]).powi(2) + (vis[1] - prev_vis[1]).powi(2)).sqrt());
+        max_jump =
+            max_jump.max(((vis[0] - prev_vis[0]).powi(2) + (vis[1] - prev_vis[1]).powi(2)).sqrt());
         prev_vis = vis;
         if push.is_none() && tick > 120 {
             max_exact = max_exact.max(pred.stats().last_error);
         }
     }
-    PredictionRun { max_err_when_exact: max_exact, final_visual_err: pred.visual_error(), max_frame_jump: max_jump, stats: pred.stats() }
+    PredictionRun {
+        max_err_when_exact: max_exact,
+        final_visual_err: pred.visual_error(),
+        max_frame_jump: max_jump,
+        stats: pred.stats(),
+    }
 }
 
 #[test]
 fn prediction_agrees_with_the_server_when_the_model_is_right() {
     for (seed, loss) in [(1u64, 0.0), (2, 0.1), (3, 0.25)] {
         let r = run_prediction(seed, loss, None);
-        assert!(r.stats.reconciles > 100, "seed {seed}: {} reconciles", r.stats.reconciles);
-        assert!(r.max_err_when_exact < 1e-3, "seed {seed} loss {loss}: error {}", r.max_err_when_exact);
+        assert!(
+            r.stats.reconciles > 100,
+            "seed {seed}: {} reconciles",
+            r.stats.reconciles
+        );
+        assert!(
+            r.max_err_when_exact < 1e-3,
+            "seed {seed} loss {loss}: error {}",
+            r.max_err_when_exact
+        );
         assert_eq!(r.stats.snaps, 0);
-        assert!(r.max_frame_jump < 0.075, "seed {seed}: visual jump {}", r.max_frame_jump);
+        assert!(
+            r.max_frame_jump < 0.075,
+            "seed {seed}: visual jump {}",
+            r.max_frame_jump
+        );
     }
 }
 
@@ -407,9 +601,17 @@ fn a_server_correction_is_replayed_then_smoothed_and_the_error_converges() {
         let r = run_prediction(seed, loss, Some((200, 260)));
         assert!(r.stats.corrections > 0, "the hidden force must be noticed");
         assert!(r.stats.max_error > 0.02, "max error {}", r.stats.max_error);
-        assert!(r.final_visual_err < 1e-3, "seed {seed}: visual error left {}", r.final_visual_err);
+        assert!(
+            r.final_visual_err < 1e-3,
+            "seed {seed}: visual error left {}",
+            r.final_visual_err
+        );
         assert_eq!(r.stats.snaps, 0);
-        assert!(r.max_frame_jump < 0.1, "seed {seed}: visual jump {}", r.max_frame_jump);
+        assert!(
+            r.max_frame_jump < 0.1,
+            "seed {seed}: visual jump {}",
+            r.max_frame_jump
+        );
         assert_eq!(r.stats.history_overflow, 0);
     }
 }
@@ -423,7 +625,15 @@ fn a_large_error_snaps_and_history_is_bounded() {
             s[0] += f64::from(*i);
         }
     }
-    let mut p = Predictor::new(Slide, &[0.0], PredictConfig { max_history: 8, snap_distance: 5.0, ..Default::default() });
+    let mut p = Predictor::new(
+        Slide,
+        &[0.0],
+        PredictConfig {
+            max_history: 8,
+            snap_distance: 5.0,
+            ..Default::default()
+        },
+    );
     for t in 1..=100u32 {
         p.apply_input(t, 1);
     }
@@ -446,7 +656,14 @@ fn lossy_lanes_do_not_resend_and_reliable_lanes_always_land() {
     let pos = pos_schema();
     let health = Schema::new(vec![Lane::linear(1.0)]);
     let mut cfg = SessionConfig::new(vec![
-        GroupSpec::new("pos", pos, Reliability::Lossy { max_sends: 1, refresh_us: 400_000 }),
+        GroupSpec::new(
+            "pos",
+            pos,
+            Reliability::Lossy {
+                max_sends: 1,
+                refresh_us: 400_000,
+            },
+        ),
         GroupSpec::new("health", health, Reliability::Reliable),
     ]);
     cfg.rate_bytes_per_s = 400_000;
@@ -470,13 +687,18 @@ fn lossy_lanes_do_not_resend_and_reliable_lanes_always_land() {
             let _ = server.receive(b, now, nop4, nop3);
         });
         down.recv(now, |b| {
-            let _ = client.receive(b, now, |g, k, _, _, v| {
-                if g == 0 {
-                    got_pos.insert(*k, v.to_vec());
-                } else {
-                    got_hp.insert(*k, v.to_vec());
-                }
-            }, nop3);
+            let _ = client.receive(
+                b,
+                now,
+                |g, k, _, _, v| {
+                    if g == 0 {
+                        got_pos.insert(*k, v.to_vec());
+                    } else {
+                        got_hp.insert(*k, v.to_vec());
+                    }
+                },
+                nop3,
+            );
         });
         if server.build(now, &mut out) {
             down.send(now, &out);
@@ -487,12 +709,24 @@ fn lossy_lanes_do_not_resend_and_reliable_lanes_always_land() {
         hp_done |= got_hp.len() == n as usize && (0..n).all(|i| got_hp[&i][0] == 100.0 + i as f64);
     }
     assert!(hp_done, "reliable health must arrive for all at 30% loss");
-    assert_eq!(server.group(1).tx.pending(), 0, "reliable values are acknowledged");
+    assert_eq!(
+        server.group(1).tx.pending(),
+        0,
+        "reliable values are acknowledged"
+    );
     // A 5 s run at a 0.4 s refresh: at most ~13 sends per entity, no resend-until-acked traffic.
     let lossy_entries = server.group(0).tx.stats().entries;
-    assert!(lossy_entries <= n * 14, "lossy sent {lossy_entries} entries");
-    let exact = (0..n).filter(|i| got_pos.get(i).is_some_and(|v| v[0] == *i as f64)).count();
-    assert!(exact >= n as usize - 1, "{exact}/{n} lossy values exact after 5 s of refreshes");
+    assert!(
+        lossy_entries <= n * 14,
+        "lossy sent {lossy_entries} entries"
+    );
+    let exact = (0..n)
+        .filter(|i| got_pos.get(i).is_some_and(|v| v[0] == *i as f64))
+        .count();
+    assert!(
+        exact >= n as usize - 1,
+        "{exact}/{n} lossy values exact after 5 s of refreshes"
+    );
 }
 
 #[test]
@@ -504,14 +738,23 @@ fn quantisation_is_per_lane_and_per_group() {
     let (mut fa, mut fb) = (Vec::new(), Vec::new());
     assert!(a.build(0, (0, 0), false, 100, &mut fa, |_| true));
     assert!(b.build(0, (0, 0), false, 100, &mut fb, |_| true));
-    assert!(fa.len() < fb.len(), "coarse {} < fine {}", fa.len(), fb.len());
+    assert!(
+        fa.len() < fb.len(),
+        "coarse {} < fine {}",
+        fa.len(),
+        fb.len()
+    );
 }
 
 // --------------------------------------------------------------- fields
 
 #[test]
 fn a_changed_letter_in_a_long_string_costs_a_few_bytes() {
-    let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", pos_schema(), Reliability::Reliable)]);
+    let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+        "pos",
+        pos_schema(),
+        Reliability::Reliable,
+    )]);
     cfg.fields = true;
     let mut a = Session::<u64>::new(cfg.clone());
     let mut b = Session::<u64>::new(cfg);
@@ -527,10 +770,22 @@ fn a_changed_letter_in_a_long_string_costs_a_few_bytes() {
     edited[30] = b'X';
     a.set_field(&7, 1, &edited);
     assert!(a.build(100_000, &mut out));
-    assert!(out.len() < first / 2, "delta frame {} vs full {}", out.len(), first);
-    assert!(out.len() < 24, "a one letter edit costs {} bytes", out.len());
+    assert!(
+        out.len() < first / 2,
+        "delta frame {} vs full {}",
+        out.len(),
+        first
+    );
+    assert!(
+        out.len() < 24,
+        "a one letter edit costs {} bytes",
+        out.len()
+    );
     let mut seen = Vec::new();
-    b.receive(&out, 100_001, nop4, |k, f, v| seen.push((*k, f, v.to_vec()))).unwrap();
+    b.receive(&out, 100_001, nop4, |k, f, v| {
+        seen.push((*k, f, v.to_vec()))
+    })
+    .unwrap();
     assert_eq!(seen, vec![(7, 1, edited.clone())]);
     assert_eq!(b.field_value(&7, 1), Some(edited.as_slice()));
 }
@@ -538,7 +793,11 @@ fn a_changed_letter_in_a_long_string_costs_a_few_bytes() {
 #[test]
 fn fields_converge_under_loss_with_random_edits() {
     for seed in 1..=5u64 {
-        let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", pos_schema(), Reliability::Reliable)]);
+        let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+            "pos",
+            pos_schema(),
+            Reliability::Reliable,
+        )]);
         cfg.fields = true;
         cfg.rate_bytes_per_s = 100_000;
         cfg.burst_bytes = 6_000;
@@ -557,7 +816,9 @@ fn fields_converge_under_loss_with_random_edits() {
                 for _ in 0..4 {
                     let k = format!("entity-{}", rng.next() % 40);
                     let f = (rng.next() % 3) as u8;
-                    let cur = truth.entry((k.clone(), f)).or_insert_with(|| format!("initial value of {k} field {f} padded padded").into_bytes());
+                    let cur = truth.entry((k.clone(), f)).or_insert_with(|| {
+                        format!("initial value of {k} field {f} padded padded").into_bytes()
+                    });
                     let len = cur.len();
                     match rng.next() % 4 {
                         0 => {
@@ -587,16 +848,29 @@ fn fields_converge_under_loss_with_random_edits() {
             }
         }
         for ((k, f), v) in &truth {
-            assert_eq!(b.field_value(k, *f), Some(v.as_slice()), "seed {seed} {k} field {f}");
+            assert_eq!(
+                b.field_value(k, *f),
+                Some(v.as_slice()),
+                "seed {seed} {k} field {f}"
+            );
         }
         let st = a.field_stats().unwrap();
-        assert!(st.bytes < st.full_bytes, "deltas must beat full values: {} vs {}", st.bytes, st.full_bytes);
+        assert!(
+            st.bytes < st.full_bytes,
+            "deltas must beat full values: {} vs {}",
+            st.bytes,
+            st.full_bytes
+        );
     }
 }
 
 #[test]
 fn session_and_field_decoders_never_panic() {
-    let mut cfg = SessionConfig::new(vec![GroupSpec::new("pos", pos_schema(), Reliability::Reliable)]);
+    let mut cfg = SessionConfig::new(vec![GroupSpec::new(
+        "pos",
+        pos_schema(),
+        Reliability::Reliable,
+    )]);
     cfg.fields = true;
     let mut rx = Session::<String>::new(cfg.clone());
     let nop4s = |_: usize, _: &String, _: u64, _: u32, _: &[f64]| {};
@@ -653,8 +927,18 @@ fn a_soak_of_everything_converges_stays_in_budget_and_in_interest() {
         let (rate, burst) = (60_000u64, 4_000u64);
         let mk = |viewer: Option<Viewer>, peer| {
             let mut cfg = SessionConfig::new(vec![
-                GroupSpec { min_share: 0.2, ..GroupSpec::new("hp", hp.clone(), Reliability::Reliable) },
-                GroupSpec::new("pos", pos.clone(), Reliability::Lossy { max_sends: 2, refresh_us: 600_000 }),
+                GroupSpec {
+                    min_share: 0.2,
+                    ..GroupSpec::new("hp", hp.clone(), Reliability::Reliable)
+                },
+                GroupSpec::new(
+                    "pos",
+                    pos.clone(),
+                    Reliability::Lossy {
+                        max_sends: 2,
+                        refresh_us: 600_000,
+                    },
+                ),
             ]);
             cfg.fields = true;
             cfg.rate_bytes_per_s = rate;
@@ -663,11 +947,21 @@ fn a_soak_of_everything_converges_stays_in_budget_and_in_interest() {
             cfg.viewer = viewer;
             Session::<u64>::new(cfg)
         };
-        let vw = |x: f32| Viewer { pos: [x, 0.0, 0.0], enter_radius: 120.0, exit_radius: 140.0, ..Viewer::default() };
-        let mut servers: Vec<Session<u64>> = (0..3).map(|p| mk(Some(vw(p as f32 * 150.0)), p)).collect();
+        let vw = |x: f32| Viewer {
+            pos: [x, 0.0, 0.0],
+            enter_radius: 120.0,
+            exit_radius: 140.0,
+            ..Viewer::default()
+        };
+        let mut servers: Vec<Session<u64>> =
+            (0..3).map(|p| mk(Some(vw(p as f32 * 150.0)), p)).collect();
         let mut clients: Vec<Session<u64>> = (0..3).map(|p| mk(None, p)).collect();
-        let mut down: Vec<Link> = (0..3).map(|p| Link::new(seed * 9 + p, 0.12, 0.05, 25_000, 35_000)).collect();
-        let mut up: Vec<Link> = (0..3).map(|p| Link::new(seed * 19 + p, 0.12, 0.05, 25_000, 35_000)).collect();
+        let mut down: Vec<Link> = (0..3)
+            .map(|p| Link::new(seed * 9 + p, 0.12, 0.05, 25_000, 35_000))
+            .collect();
+        let mut up: Vec<Link> = (0..3)
+            .map(|p| Link::new(seed * 19 + p, 0.12, 0.05, 25_000, 35_000))
+            .collect();
         let mut map = InterestMap::<u64>::new();
         let n = 200u64;
         let mut tpos: HashMap<u64, [f64; 3]> = HashMap::new();
@@ -740,13 +1034,18 @@ fn a_soak_of_everything_converges_stays_in_budget_and_in_interest() {
                 let (gp, gh) = (&mut got_pos[p], &mut got_hp[p]);
                 let cl = &mut clients[p];
                 down[p].recv(now, |b| {
-                    let _ = cl.receive(b, now, |g, k, _, _, v| {
-                        if g == 1 {
-                            gp.insert(*k, v.to_vec());
-                        } else {
-                            gh.insert(*k, v.to_vec());
-                        }
-                    }, nop3);
+                    let _ = cl.receive(
+                        b,
+                        now,
+                        |g, k, _, _, v| {
+                            if g == 1 {
+                                gp.insert(*k, v.to_vec());
+                            } else {
+                                gh.insert(*k, v.to_vec());
+                            }
+                        },
+                        nop3,
+                    );
                 });
                 let sv = &mut servers[p];
                 up[p].recv(now, |b| {
@@ -763,15 +1062,30 @@ fn a_soak_of_everything_converges_stays_in_budget_and_in_interest() {
         }
         for p in 0..3 {
             for k in got_pos[p].keys().chain(got_hp[p].keys()) {
-                assert!(ever[p].contains(k), "seed {seed} peer {p}: entity {k} outside interest");
+                assert!(
+                    ever[p].contains(k),
+                    "seed {seed} peer {p}: entity {k} outside interest"
+                );
             }
             let i = servers[p].interest().unwrap();
             let rel: Vec<u64> = (0..n).filter(|k| i.relevant(k)).collect();
             assert!(!rel.is_empty() && (rel.len() as u64) < n);
             for k in rel {
-                assert_eq!(got_hp[p].get(&k).map(|v| v[0]), Some(thp[&k]), "seed {seed} peer {p} hp {k}");
-                assert_eq!(got_pos[p].get(&k), Some(&quantised(&pos, &tpos[&k])), "seed {seed} peer {p} pos {k}");
-                assert_eq!(clients[p].field_value(&k, 0), Some(tname[&k].as_slice()), "seed {seed} peer {p} name {k}");
+                assert_eq!(
+                    got_hp[p].get(&k).map(|v| v[0]),
+                    Some(thp[&k]),
+                    "seed {seed} peer {p} hp {k}"
+                );
+                assert_eq!(
+                    got_pos[p].get(&k),
+                    Some(&quantised(&pos, &tpos[&k])),
+                    "seed {seed} peer {p} pos {k}"
+                );
+                assert_eq!(
+                    clients[p].field_value(&k, 0),
+                    Some(tname[&k].as_slice()),
+                    "seed {seed} peer {p} name {k}"
+                );
             }
             let w = down[p].max_window_bytes(1_000_000);
             assert!(w <= burst + rate, "seed {seed} peer {p}: 1 s window {w}");

@@ -14,7 +14,9 @@ fn fresh() -> std::sync::MutexGuard<'static, ()> {
     let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     pulsar_settings::project::register_all(global_config());
     for group in renderer_settings::groups() {
-        let handle = global_config().owner_handle("project", group.key).expect("registered");
+        let handle = global_config()
+            .owner_handle("project", group.key)
+            .expect("registered");
         for setting in group.settings {
             handle.reset_to_default(setting.key).expect("a default");
         }
@@ -31,7 +33,8 @@ fn group(key: &str) -> Resolved {
 }
 
 fn set(owner: &str, key: &str, value: impl Into<ConfigValue>) {
-    renderer_settings::set(global_config(), owner, key, value.into()).unwrap_or_else(|e| panic!("{owner}.{key}: {e}"));
+    renderer_settings::set(global_config(), owner, key, value.into())
+        .unwrap_or_else(|e| panic!("{owner}.{key}: {e}"));
 }
 
 /// Every setting that follows a choice finds it, has a value for each of its options, and by default
@@ -40,7 +43,10 @@ fn set(owner: &str, key: &str, value: impl Into<ConfigValue>) {
 fn every_choice_leads_what_follows_it() {
     let _turn = fresh();
     let groups = renderer_settings::groups();
-    let host = HostValues { groups: &groups, stored: &|_, _| None };
+    let host = HostValues {
+        groups: &groups,
+        stored: &|_, _| None,
+    };
     assert_eq!(host.faults(), Vec::<String>::new());
 }
 
@@ -68,8 +74,14 @@ fn the_overall_quality_reaches_the_other_plugins_groups() {
     set("impostors", "switch_size", 800.0);
     assert_eq!(read(), (800.0, 0.0, 1.35, 4.0, 2.0, "low".into()));
     let foliage = group("foliage");
-    assert_eq!((foliage.text("overall"), foliage.text("simplify_distance")), ("custom", "custom"));
-    assert_eq!((foliage.text("near_detail"), foliage.text("handover")), ("low", "instant"));
+    assert_eq!(
+        (foliage.text("overall"), foliage.text("simplify_distance")),
+        ("custom", "custom")
+    );
+    assert_eq!(
+        (foliage.text("near_detail"), foliage.text("handover")),
+        ("low", "instant")
+    );
 }
 
 /// The project that started this: a band of 2, sizes in render pixels at half scale. Its sizes keep their
@@ -81,31 +93,58 @@ fn a_project_from_before_keeps_its_look() {
     let root = std::env::temp_dir().join(format!("pulsar_foliage_settings_{}", std::process::id()));
     let files = root.join(".pulsar").join("project");
     std::fs::create_dir_all(&files).unwrap();
-    let write = |owner: &str, text: &str| std::fs::write(files.join(format!("{owner}.toml")), text).unwrap();
+    let write = |owner: &str, text: &str| {
+        std::fs::write(files.join(format!("{owner}.toml")), text).unwrap()
+    };
     write("rendering", "tsr_quality = \"performance\"\n");
     write("impostors", "switch_pixels = 400.0\ndissolve_band = 2.0\nmip_bias = -0.5\nmax_march_steps = 64\nmine = 1\n");
-    write("foliage", "far_point_pixels = 3.0\nquality = \"high\"\nnear_max_plants = 4096.0\n");
-    write("virtual_geometry", "mode = \"off\"\ntau_pixels = 2.0\npage_budget_mb = 1024\n");
+    write(
+        "foliage",
+        "far_point_pixels = 3.0\nquality = \"high\"\nnear_max_plants = 4096.0\n",
+    );
+    write(
+        "virtual_geometry",
+        "mode = \"off\"\ntau_pixels = 2.0\npage_budget_mb = 1024\n",
+    );
     let project = ProjectSettings::new(&root).expect("the project's settings store");
 
     let check = |when: &str| {
-        let (impostors, foliage, vg) = (group("impostors"), group("foliage"), group("virtual_geometry"));
-        assert_eq!(impostors.number("switch_size"), 800.0, "{when}: 400 render pixels at half scale");
+        let (impostors, foliage, vg) = (
+            group("impostors"),
+            group("foliage"),
+            group("virtual_geometry"),
+        );
+        assert_eq!(
+            impostors.number("switch_size"),
+            800.0,
+            "{when}: 400 render pixels at half scale"
+        );
         assert_eq!(impostors.number("dissolve_band"), 0.5, "{when}");
         assert_eq!(impostors.number("mip_bias"), -0.5, "{when}");
         assert_eq!(foliage.number("far_point_size"), 6.0, "{when}");
         assert_eq!(foliage.text("quality"), "high", "{when}");
         assert_eq!(foliage.number("near_max_plants"), 4096.0, "{when}");
         assert_eq!(foliage.text("overall"), "custom", "{when}");
-        assert_eq!(foliage.text("near_detail"), "medium", "{when}: nothing of it was stored");
+        assert_eq!(
+            foliage.text("near_detail"),
+            "medium",
+            "{when}: nothing of it was stored"
+        );
         assert_eq!(vg.text("mode"), "off", "{when}");
-        assert_eq!((vg.number("shape_error"), vg.number("page_budget_mb")), (4.0, 1024.0), "{when}");
+        assert_eq!(
+            (vg.number("shape_error"), vg.number("page_budget_mb")),
+            (4.0, 1024.0),
+            "{when}"
+        );
     };
     project.load_all();
     check("loaded");
     project.save_all().expect("saved");
     let saved = std::fs::read_to_string(files.join("impostors.toml")).unwrap();
-    assert!(!saved.contains("switch_pixels") && saved.contains("switch_size") && saved.contains("mine"), "{saved}");
+    assert!(
+        !saved.contains("switch_pixels") && saved.contains("switch_size") && saved.contains("mine"),
+        "{saved}"
+    );
     let before: Vec<_> = ["impostors", "foliage", "virtual_geometry"]
         .map(|owner| std::fs::read_to_string(files.join(format!("{owner}.toml"))).unwrap())
         .into();
@@ -114,7 +153,11 @@ fn a_project_from_before_keeps_its_look() {
     let _turn = fresh();
     project.load_all();
     check("loaded again");
-    assert_eq!(project.save_changed().expect("saved"), Vec::<String>::new(), "nothing left to convert");
+    assert_eq!(
+        project.save_changed().expect("saved"),
+        Vec::<String>::new(),
+        "nothing left to convert"
+    );
     let after: Vec<_> = ["impostors", "foliage", "virtual_geometry"]
         .map(|owner| std::fs::read_to_string(files.join(format!("{owner}.toml"))).unwrap())
         .into();

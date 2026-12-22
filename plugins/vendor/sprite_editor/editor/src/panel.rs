@@ -766,8 +766,14 @@ impl SharedModel for SpriteEditor {
         };
         let size = (self.doc.sprite.width, self.doc.sprite.height);
         let before = self.field_values();
-        let tag = self.sel_tag.and_then(|i| self.doc.sprite.tags.get(i)).map(|t| t.id);
-        let slice = self.sel_slice.and_then(|i| self.doc.sprite.slices.get(i)).map(|s| s.id);
+        let tag = self
+            .sel_tag
+            .and_then(|i| self.doc.sprite.tags.get(i))
+            .map(|t| t.id);
+        let slice = self
+            .sel_slice
+            .and_then(|i| self.doc.sprite.slices.get(i))
+            .map(|s| s.id);
         self.doc.apply_shared(sprite);
         {
             // The host's history follows the steps the document kept.

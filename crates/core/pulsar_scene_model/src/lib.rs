@@ -33,8 +33,9 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent, RemoteSelected, RenderProps, Selected,
-    SiblingIndex, StableId, Transform, TransformRow, TransformValue, Visibility,
+    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent,
+    RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
+    TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
 pub use instance::{ComponentInstance, EditorObjectId};
