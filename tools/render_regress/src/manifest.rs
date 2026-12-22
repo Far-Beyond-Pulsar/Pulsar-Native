@@ -113,8 +113,10 @@ pub struct Metric {
     /// wide band, never failing.
     #[serde(default)]
     pub report_only: bool,
-    /// Bounds a value must keep whatever the reference (a designed gate,
-    /// such as the canopy's speckle gate): value name to its maximum.
+    /// Bounds a value must keep whatever the reference: value name to its
+    /// maximum. A designed gate, which blessing cannot move (`bless` refuses a
+    /// build past one). Every `path_traced` metric bounds its error (`mre`, and
+    /// `<region>.mre`): what the picture may be from the truth.
     #[serde(default)]
     pub max: BTreeMap<String, f64>,
     /// For `path_traced`: parts of the image measured on their own as well
@@ -165,6 +167,24 @@ impl Found {
     pub fn refs(&self) -> PathBuf {
         self.plugin.join(REFS_DIR).join(&self.case.name)
     }
+
+    /// The error bounds the case leaves out (`Metric::max`): without one, any
+    /// distance from the path tracer's image passes once it is blessed.
+    fn unbounded(&self) -> Vec<String> {
+        let mut missing = Vec::new();
+        for metric in &self.case.metrics {
+            if metric.kind != MetricKind::PathTraced {
+                continue;
+            }
+            let regions = metric.regions.iter().map(|r| format!("{}.mre", r.name));
+            for value in std::iter::once("mre".to_owned()).chain(regions) {
+                if !metric.max.contains_key(&value) {
+                    missing.push(format!("{}.{value}", metric.id()));
+                }
+            }
+        }
+        missing
+    }
 }
 
 /// Every case under `plugins/`: each folder holding a `pulsar-plugin.toml`
@@ -200,6 +220,17 @@ pub fn discover(repo: &Path) -> Result<Vec<Found>> {
         }
     }
     found.sort_by(|a, b| a.case.name.cmp(&b.case.name));
+    for f in &found {
+        let missing = f.unbounded();
+        if !missing.is_empty() {
+            return Err(format!(
+                "{}: a path-traced metric bounds its error (`max`): {} has none",
+                f.case.name,
+                missing.join(", ")
+            )
+            .into());
+        }
+    }
     for pair in found.windows(2) {
         if pair[0].case.name == pair[1].case.name {
             return Err(format!("two cases are named {}", pair[0].case.name).into());
@@ -234,4 +265,31 @@ pub fn select(all: &[Found], names: &[String], exact: bool) -> Result<Vec<Found>
         }
     }
     Ok(picked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(metrics: &str) -> Found {
+        let text = format!(
+            "[[case]]\nname = \"a\"\nguards = \"\"\nexe = \"a\"\npackage = \"a\"\n{metrics}"
+        );
+        let mut file: CasesFile = toml::from_str(&text).expect("a case");
+        Found {
+            case: file.cases.remove(0),
+            plugin: PathBuf::new(),
+        }
+    }
+
+    #[test]
+    fn a_path_traced_metric_bounds_its_error_and_each_regions() {
+        let metric = "[[case.metric]]\ntype = \"path_traced\"\nid = \"pt\"\n\
+                      regions = [{ name = \"leaves\", mask = \"m\", above = 0.1 }]\n";
+        assert_eq!(found(metric).unbounded(), ["pt.mre", "pt.leaves.mre"]);
+        let bounded = format!("{metric}max = {{ mre = 0.1, \"leaves.mre\" = 0.2 }}\n");
+        assert!(found(&bounded).unbounded().is_empty());
+        let image = "[[case.metric]]\ntype = \"image\"\n";
+        assert!(found(image).unbounded().is_empty());
+    }
 }
