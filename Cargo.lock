@@ -3940,6 +3940,7 @@ name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
@@ -13938,6 +13939,7 @@ name = "plugin_matter"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "image",
@@ -13957,6 +13959,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "ui",
+ "ui_common",
  "uuid 1.25.0",
  "wgpu",
 ]
@@ -17942,6 +17945,7 @@ name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -18583,6 +18587,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "graphy",
@@ -21493,6 +21498,7 @@ dependencies = [
 name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "gpui-ce",

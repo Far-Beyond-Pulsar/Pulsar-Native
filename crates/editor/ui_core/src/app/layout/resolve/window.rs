@@ -1,6 +1,7 @@
 //! Whole-window resolution: every root of a saved window, validated as one
 //! layout.
 
+use super::super::probe::Probed;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -97,6 +98,7 @@ pub(in crate::app::layout) fn resolve_layout(
     saved: &SavedWindowLayout,
     snapshot: &LiveSnapshot,
     project_root: &std::path::Path,
+    probed: &Probed,
     dock_area: &Entity<DockArea>,
     window: &mut Window,
     cx: &mut App,
@@ -146,6 +148,7 @@ pub(in crate::app::layout) fn resolve_layout(
                 root,
                 owners: &owners,
                 saved_files: &saved_files,
+                probed,
                 window,
                 cx,
             };
