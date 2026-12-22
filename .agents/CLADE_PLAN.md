@@ -3140,9 +3140,38 @@ being what the leaves around a point scatter to it. The impostor's bake uses the
   over the sphere through the whole plant (the bake's weights, reach and BVH). A linear function of position is fitted
   to each placement's points and to the plant's (for the proxy), a point weighing by how much of it is seen from outside,
   as an atlas's texels do. Cut-out leaves count as whole triangles (the cook reads no textures).
-- **File:** `.cladevg` version 5: one word a placement (occlusion at the sphere's centre, unorm8, and its gradient over the
+- **Part occlusion (Plugin_Meshes#48, not yet built or run):** the word and the plane hold the whole hidden share,
+  `1 - parts x crown_sky_light(sky hidden)`, what the impostor bakes. `parts` is 8 cosine-weighted rays a side of a
+  point, to the bake's default reach (`helio_impostor_bake::REFERENCE_OCCLUSION_RANGE`, 0.15 radii), each side weighed
+  by how much it is seen. The cook does not read the project's `bake_occlusion_range`.
+- **File:** `.cladevg` version 6: one word a placement (hidden share at the sphere's centre, unorm8, and its gradient over the
   radius, 3 x snorm8, mesh space), 4 floats for the proxy. 0 is open.
 - **Rows:** `OwnedPlacement::sky` (was padding), `OwnedComposedRow::proxy_sky` (row 36 to 52 bytes). `stored_vg.wgsl` writes the
   occlusion as a plane of the asset's space, four half floats in the fourth words of `normal_mat`'s first two columns.
-- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao`. Not covered: a type that is not composed,
+- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao` by what is left (1 - hidden). Not covered: a type that is not composed,
   and the classic near drawer.
+
+#### Lighting inputs by form (Plugin_Meshes#48, read from the code 2026-12-22)
+
+What each form of one plant writes to the G-buffer. "Classic" is `gbuffer.wgsl`, the stored near drawer included.
+
+| Input | Classic | Clade (`vg_shade`) | Impostor | Far points |
+|---|---|---|---|---|
+| Colour | material graph, plant tint | the same | mean of the texel's samples, tint | the view's thumb, tint |
+| Normal | leaf normal, mapped | the same | mean of the leaf normals turned to the view; `spread` shortens it for the sun unless drawn | the thumb's mean; view's mean spread |
+| Occlusion | material | material x (1 - hidden) | material x part rays x crown sky | the thumb of the impostor's |
+| Transmission | row's share x colour, one leaf's cosine | the same | baked share x colour, broad lobe `(1 - cos) / 2` | the view's mean share, broad lobe |
+| Roughness | material, widened by specular AA | the same | baked mean; below 0.5 a Fresnel sheen replaces the lobe | the view's mean, the same sheen |
+| F0, metallic | material | the same | `mix(0.04, colour, metallic)`: the material's F0 is not baked | the same, metallic 0 |
+| Two-sided flip | back face of a double-sided material | the same rule | back hit flips, single-sided backs are passed | the bake's |
+| Emission | material | the same | baked | none |
+
+Fixed under #48: the bake kept no material occlusion (atlas bake revision 6), and Clade lacked the part occlusion.
+
+Still different, each needing a measured decision:
+
+- **Classic has no crown or part occlusion.** A mesh that is not a composed plant has no prepared value for it.
+- **Crown transmission.** For leaves facing every way with the sun behind the crown, the broad lobe passes about twice
+  what the mean of one-leaf cosines does. Marking Clade's enlarged pieces broad (3.7) would switch per piece and needs
+  the band harness to set and to check for popping; the crown-normal blend needs the same. Neither is built.
+- **F0** of a specular-workflow material, and emission in far points.
