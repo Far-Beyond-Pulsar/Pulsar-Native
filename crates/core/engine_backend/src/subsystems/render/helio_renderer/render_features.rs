@@ -259,6 +259,37 @@ pub fn view_optics_field_of_view(
     })
 }
 
+/// The resolutions the renderer draws at, and the upscaling preset that sets
+/// the share between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawnResolution {
+    /// Width and height the scene is rendered at.
+    pub internal: [u32; 2],
+    /// Width and height of the picture presented.
+    pub output: [u32; 2],
+    /// The preset in effect, by its `tsr_quality` setting value (`off` when
+    /// frames are not upscaled temporally): under "Automatic", the one the
+    /// scene's content and the size chose.
+    pub upscaling: &'static str,
+}
+
+impl DrawnResolution {
+    pub(super) fn of(config: &helio::RendererConfig) -> Self {
+        let size = config.render_size();
+        Self {
+            internal: size.internal,
+            output: size.output,
+            upscaling: match config.tsr_quality {
+                None => "off",
+                Some(helio::TsrQuality::Performance) => "performance",
+                Some(helio::TsrQuality::Balanced) => "balanced",
+                Some(helio::TsrQuality::Quality) => "quality",
+                Some(helio::TsrQuality::Native) => "native",
+            },
+        }
+    }
+}
+
 /// The vertical field of view a perspective frame drew with, and what set it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnFieldOfView {
