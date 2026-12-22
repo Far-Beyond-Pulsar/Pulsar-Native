@@ -88,6 +88,7 @@ ones), each with its default, range, reader and whether it applies live, is in
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
 | `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup |
+| `shared_memory_budget_percent` | 15 | Android only (CPU and GPU share memory): textures and the asset cache together take at most this percent of `MemTotal`, 3:1 (`helio_component::device_memory`). Each low-memory callback halves both, down to 128 MB and 64 MB, for the rest of the run (0 = no share) |
 | `texture_vram_budget_mb` | 3072 | Total cooked-texture size before every texture, bound ones included, drops its top mip levels (0 = unlimited); applies within a frame of a change |
 | `texture_budget_restore_percent` / `texture_budget_max_bias` | 85 / 6 | The budget's dead band (detail returns only when the textures fit this percentage) and the most levels it may drop |
 | `texture_demand_enabled` and the `texture_demand_*`, `texture_evict_*`, `texture_feedback_max_step_ms` keys | on; 1 level, 4 s, 500 ms; on, 75 %, 60 s | Per-texture demand streaming and giving back the memory of unseen textures |

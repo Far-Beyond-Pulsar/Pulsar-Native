@@ -582,6 +582,13 @@ impl GpuContext {
             &adapter,
             &wgpu::DeviceDescriptor {
                 label: Some("Pulsar GPU Device"),
+                // A phone's GPU shares the system's memory: allocate in small
+                // blocks there, so what is reserved follows what is used.
+                memory_hints: if cfg!(target_os = "android") {
+                    wgpu::MemoryHints::MemoryUsage
+                } else {
+                    wgpu::MemoryHints::default()
+                },
                 ..Default::default()
             },
             &self.policy,
