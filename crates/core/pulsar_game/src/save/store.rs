@@ -8,10 +8,10 @@
 //! "PULSAVE\0"  8 bytes
 //! version      u32 le   FORMAT_VERSION
 //! info length  u32 le
-//! body length  u64 le   compressed
+//! body length  u64 le   as stored
 //! checksum     u128 le  xxh3 of info + body
 //! info         JSON SlotInfo
-//! body         zstd(JSON SaveData)
+//! body         u64 le length of the JSON, then zstd(JSON SaveData)
 //! ```
 //!
 //! A save is written beside the slot and swapped in whole, after the slot's
@@ -19,7 +19,6 @@
 //! a save that loads. A file that does not check out is not loaded: the
 //! `.old` one is, with a warning.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
@@ -35,8 +34,8 @@ const HEADER: usize = 8 + 4 + 4 + 8 + 16;
 const MAX_SLOT_NAME: usize = 64;
 /// More than any [`SlotInfo`] needs; a longer one is a broken file.
 const MAX_INFO: usize = 64 * 1024;
-/// Largest uncompressed body read back: a broken length must not take the
-/// machine's memory.
+/// Largest JSON body read back: a broken length must not take the machine's
+/// memory.
 const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 
 const EXTENSION: &str = "save";
@@ -277,7 +276,8 @@ fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
     let codec = |error: String| SaveError::Disk(format!("the save could not be encoded: {error}"));
     let info = serde_json::to_vec(info).map_err(|e| codec(e.to_string()))?;
     let raw = serde_json::to_vec(data).map_err(|e| codec(e.to_string()))?;
-    let body = zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?;
+    let mut body = (raw.len() as u64).to_le_bytes().to_vec();
+    body.extend(zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?);
     let mut bytes = Vec::with_capacity(HEADER + info.len() + body.len());
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
@@ -349,10 +349,18 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
         return Err(damaged("its checksum does not match".into()));
     }
     let info = parse_info(info)?;
-    let mut raw = Vec::new();
-    zstd::stream::read::Decoder::new(body)
-        .and_then(|decoder| decoder.take(MAX_BODY).read_to_end(&mut raw))
-        .map_err(|e| damaged(e.to_string()))?;
+    let (length, packed) = body
+        .split_first_chunk::<8>()
+        .ok_or_else(|| damaged("it is cut short".into()))?;
+    let length = u64::from_le_bytes(*length);
+    if length > MAX_BODY {
+        return Err(damaged("it is too large".into()));
+    }
+    // Not the streaming decoder: it is generic, so its calls into the C
+    // library would be compiled here, and in a release build that library is
+    // inside a shared one that does not export it.
+    let raw =
+        zstd::bulk::decompress(packed, length as usize).map_err(|e| damaged(e.to_string()))?;
     let data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
     Ok((info, data))
 }

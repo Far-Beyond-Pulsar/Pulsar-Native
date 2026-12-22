@@ -791,6 +791,7 @@ fn a_class_that_is_not_saved_starts_fresh() {
 
 /// What following the changes costs a tick, over a level of 20,000 objects:
 /// nothing changes, 1,000 objects move and change a property, and all do.
+/// And what a save then takes on the tick.
 /// `cargo test -p pulsar_game --release ... -- --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a check"]
@@ -839,13 +840,20 @@ fn what_following_the_changes_costs() {
         }
         writes.sort();
         follows.sort();
-        (writes[TICKS / 2], follows[TICKS / 2])
+        let start = std::time::Instant::now();
+        let savable = super::capture::Savable::new(&world, Default::default());
+        let captured = tracker
+            .map(|tracker| super::capture::capture_objects(&world, &tracker, &savable))
+            .map_or(0, |capture| capture.objects.len());
+        assert_eq!(captured, if watched { busy } else { 0 });
+        (writes[TICKS / 2], follows[TICKS / 2], start.elapsed())
     };
     for busy in [0, 1_000, OBJECTS] {
-        let (without, _) = run(busy, false);
-        let (with, follow) = run(busy, true);
+        let (without, _, _) = run(busy, false);
+        let (with, follow, capture) = run(busy, true);
         println!(
-            "{busy:>6} of {OBJECTS} change: writes {without:?} -> {with:?}, follow {follow:?}"
+            "{busy:>6} of {OBJECTS} change: writes {without:?} -> {with:?}, \
+             follow {follow:?}; saving captures them in {capture:?}"
         );
     }
 }

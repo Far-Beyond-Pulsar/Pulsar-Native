@@ -92,7 +92,20 @@ Player saves are never deleted by the engine. The declared limit of `.pulsar/sav
 
 ## Cost
 
-@COST@
+Measured on a 4-core cloud machine, release build, a world of 20,000 objects with one component each, no
+renderer (medians of 50 ticks). "Change" is a move and one property write.
+
+| Objects that change every tick | Following the changes, a tick | Making a save, on the tick |
+|---|---|---|
+| 0 | 0.001 ms | 1 ms |
+| 1,000 | 0.06 ms | 3 ms |
+| 20,000 | 1.2 ms | 71 ms |
+
+"Following" is what the journals add to the writes plus reading them. A save's cost on the tick is the clones:
+it grows with how many objects differ from the level, not with how many there are. A game where tens of
+thousands of objects differ gets a visible hitch when it saves; spreading the clones over ticks would need a
+consistent picture of the world across them, and is not built. Comparing and writing are on the worker, and
+were not measured. Neither was a real level.
 
 ## What is not saved
 
