@@ -622,6 +622,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "asset_export"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_fs",
+ "inventory",
+ "plugin_editor_api",
+ "pulsar_plugins",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "asset_import"
 version = "0.1.0"
 dependencies = [
@@ -10365,6 +10378,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 name = "materials_component"
 version = "0.1.0"
 dependencies = [
+ "asset_export",
  "bytemuck",
  "engine_fs",
  "engine_state",
@@ -10376,6 +10390,7 @@ dependencies = [
  "helio_component",
  "image",
  "linkme",
+ "plugin_editor_api",
  "pollster 0.4.0",
  "profiling_api",
  "psgc",
@@ -10444,6 +10459,8 @@ dependencies = [
 name = "materials_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_export",
+ "asset_import",
  "bytemuck",
  "engine_backend",
  "engine_fs",
@@ -10725,6 +10742,7 @@ dependencies = [
 name = "meshes_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_export",
  "asset_import",
  "asset_preparation",
  "bytemuck",
@@ -21513,6 +21531,7 @@ name = "ui_file_manager"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asset_export",
  "asset_import",
  "asset_preparation",
  "chrono",

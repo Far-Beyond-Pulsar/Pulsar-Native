@@ -494,6 +494,7 @@ pulsar_traits                      = { path = "crates/core/pulsar_traits" }
 editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
 asset_import                       = { path = "crates/core/asset_import" }
+asset_export                       = { path = "crates/core/asset_export" }
 skeletal_assets                    = { path = "plugins/vendor/skm_editor/skeletal_assets" }
 animation_component                = { path = "plugins/vendor/skm_editor/component" }
 # The object kinds' plugins. Each plugin's root crate (`<kind>_plugin`, the
