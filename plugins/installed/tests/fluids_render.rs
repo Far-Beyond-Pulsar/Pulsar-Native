@@ -3,6 +3,8 @@
 //!
 //! `FLUIDS_RENDER_DUMP_DIR` writes each frame it looks at as a PNG.
 
+use std::time::{Duration, Instant};
+
 use engine_backend::scene::{SceneWorldExt, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
@@ -145,15 +147,28 @@ impl Screen {
         })
     }
 
-    /// The level as it stands, once the frame has settled.
-    fn frame(&self, renderer: &mut HelioRenderer, name: &str) -> image::RgbaImage {
+    /// The level as it stands. Its assets load and its pipelines compile off
+    /// the frame, so the frames that count towards settling come after both.
+    fn frame(&self, level: &Level, renderer: &mut HelioRenderer, name: &str) -> image::RgbaImage {
         let view = self.target.create_view(&Default::default());
-        for _ in 0..10 {
+        let started = Instant::now();
+        let mut settled = 0;
+        while settled <= renderer.capture_settling_frames() {
+            assert!(
+                started.elapsed() < Duration::from_secs(600),
+                "{name}: still loading or compiling after ten minutes"
+            );
             renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
             renderer.render_frame(&self.device, &self.queue, &view, WIDTH, HEIGHT, FORMAT);
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
+            let loading = level.editor.scene.world().asset_work_pending();
+            settled = if loading || helio_core::compile::in_flight() > 0 {
+                0
+            } else {
+                settled + 1
+            };
         }
         let row = (WIDTH * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -242,13 +257,13 @@ fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
             pipelines::LEGACY_DEFAULT_PIPELINE.to_string(),
         )));
 
-    let dry = screen.frame(&mut renderer, "dry");
+    let dry = screen.frame(&level, &mut renderer, "dry");
     level.play(1.0);
-    let still = screen.frame(&mut renderer, "still");
+    let still = screen.frame(&level, &mut renderer, "still");
     let wall = level.wall;
     level.editor.scene.world_mut().despawn_tree(wall);
     level.play(1.5);
-    let flowing = screen.frame(&mut renderer, "flowing");
+    let flowing = screen.frame(&level, &mut renderer, "flowing");
 
     let [pond, floor] = [BASIN, FLOOR].map(|part| changed(&dry, &still, part));
     assert!(pond > 0.9, "the still pond covers {pond} of the basin");
