@@ -62,12 +62,18 @@ pub fn place(
 
 /// The blocks, and the basin filled 1.5 m deep. Returns one of its walls.
 pub fn build(world: &mut World) -> Entity {
+    build_with(world, &blocks(), [0.0, 1.5, 0.0])
+}
+
+/// Solid blocks, and a pond 8 m wide with its surface at `pond`. Returns the
+/// last block.
+pub fn build_with(world: &mut World, blocks: &[([f64; 3], [f64; 3])], pond: [f64; 3]) -> Entity {
     let mut last = Entity::DANGLING;
-    for (index, (middle, half_extents)) in blocks().into_iter().enumerate() {
+    for (index, (middle, half_extents)) in blocks.iter().enumerate() {
         last = place(
             world,
             &format!("Block {index}"),
-            middle,
+            *middle,
             "ColliderComponent",
             &[("half_extents", json!(half_extents))],
         );
@@ -75,7 +81,7 @@ pub fn build(world: &mut World) -> Entity {
     place(
         world,
         "Pond",
-        [0.0, 1.5, 0.0],
+        pond,
         "FluidBodyComponent",
         &[("size", json!([8.0, 8.0])), ("depth", json!(3.0))],
     );

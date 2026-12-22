@@ -1,5 +1,5 @@
 //! The picture of a simulated pond: the water plugin draws what the fluid
-//! world publishes, still and flowing.
+//! world publishes, still, flowing and falling.
 //!
 //! `FLUIDS_RENDER_DUMP_DIR` writes each frame it looks at as a PNG.
 
@@ -33,17 +33,17 @@ struct Level {
 }
 
 impl Level {
-    /// The basin with a grey block drawn for each solid one, a sun and a sky.
-    fn new() -> Self {
+    /// The pond with a grey block drawn for each solid one, a sun and a sky.
+    fn new(blocks: &[([f64; 3], [f64; 3])], pond: [f64; 3]) -> Self {
         let editor = LevelEditorState::new();
         let wall = {
             let world = &mut *editor.scene.world_mut();
-            let wall = basin::build(world);
+            let wall = basin::build_with(world, blocks, pond);
             let cube = concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../assets/meshes/primitives/SM_Cube.fbx"
             );
-            for (index, (_, half)) in basin::blocks().into_iter().enumerate() {
+            for (index, (_, half)) in blocks.iter().enumerate() {
                 let block = world.entity_for(&format!("Block {index}")).unwrap();
                 // The cube is 200 units wide. A collider ignores the scale.
                 world.get_mut::<Transform>(block).unwrap().get_mut().scale =
@@ -229,6 +229,32 @@ impl Screen {
     }
 }
 
+/// The engine as a level needs it, and a renderer that looks at one.
+fn stage(level: &Level, camera: EditorCameraState) -> HelioRenderer {
+    let mut renderer = HelioRenderer::new(level.editor.scene.shared_scene());
+    renderer.set_editor_camera_state(camera);
+    renderer
+        .editor_mailbox()
+        .set_render_pipeline(Some(pipelines::migrate_pipeline_id(
+            pipelines::LEGACY_DEFAULT_PIPELINE.to_string(),
+        )));
+    renderer
+}
+
+fn screen() -> Option<Screen> {
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let screen = Screen::new();
+    if screen.is_none() {
+        eprintln!("skipping: no hardware GPU");
+    }
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    screen
+}
+
 /// How many of the pixels in a part of the frame differ. The part is in
 /// hundredths of the frame: left, top, right, bottom.
 fn changed(a: &image::RgbaImage, b: &image::RgbaImage, part: [u32; 4]) -> f64 {
@@ -251,28 +277,14 @@ const FLOOR: [u32; 4] = [68, 40, 78, 55];
 
 #[test]
 fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::WARN)
-        .with_test_writer()
-        .try_init();
-    let Some(screen) = Screen::new() else {
-        eprintln!("skipping: no hardware GPU");
-        return;
-    };
-    engine_state::EngineContext::new().set_global();
-    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
-    let mut level = Level::new();
-    let mut renderer = HelioRenderer::new(level.editor.scene.shared_scene());
-    renderer.set_editor_camera_state(EditorCameraState {
+    let Some(screen) = screen() else { return };
+    let mut level = Level::new(&basin::blocks(), [0.0, 1.5, 0.0]);
+    let camera = EditorCameraState {
         position: [0.0, 14.0, 16.0],
         yaw: 0.0,
         pitch: -0.72,
-    });
-    renderer
-        .editor_mailbox()
-        .set_render_pipeline(Some(pipelines::migrate_pipeline_id(
-            pipelines::LEGACY_DEFAULT_PIPELINE.to_string(),
-        )));
+    };
+    let mut renderer = stage(&level, camera);
 
     let dry = screen.frame(&level, &mut renderer, "dry");
     level.play_until_wet([0.0, 1.0, 0.0]);
@@ -290,4 +302,39 @@ fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
         ran > 0.5,
         "the water that ran out covers {ran} of the floor"
     );
+}
+
+/// The face of the shelf under the pond's open side, and beside it.
+const FALL: [u32; 4] = [42, 36, 58, 46];
+const FACE: [u32; 4] = [84, 36, 96, 46];
+
+#[test]
+fn water_that_falls_is_seen_from_below() {
+    let Some(screen) = screen() else { return };
+    // A shelf 5 m over the floor, and a pond on it that nothing holds in
+    // front, towards an eye lower than the shelf.
+    let blocks = [
+        ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
+        ([0.0, 2.5, -6.0], [12.0, 2.5, 6.0]),
+        ([0.0, 6.0, -8.5], [5.0, 1.0, 0.5]),
+        ([-4.5, 6.0, -4.0], [0.5, 1.0, 4.0]),
+        ([4.5, 6.0, -4.0], [0.5, 1.0, 4.0]),
+    ];
+    let mut level = Level::new(&blocks, [0.0, 6.5, -4.0]);
+    let camera = EditorCameraState {
+        position: [0.0, 1.5, 9.0],
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let mut renderer = stage(&level, camera);
+
+    let dry = screen.frame(&level, &mut renderer, "fall-dry");
+    level.play_until_wet([0.0, 0.05, 2.0]);
+    let falling = screen.frame(&level, &mut renderer, "fall");
+    let [fall, face] = [FALL, FACE].map(|part| changed(&dry, &falling, part));
+    assert!(
+        fall > 0.8,
+        "the falling water covers {fall} of the shelf's face"
+    );
+    assert!(face < 0.05, "{face} of the dry face beside it changed");
 }
