@@ -2,7 +2,7 @@
 //! that says nothing is left out, and unknown fields are ignored, so a newer
 //! game reads an older save.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use engine_backend::scene::TransformValue;
 use pulsar_script_runtime::SavedState;
@@ -15,6 +15,10 @@ use serde_json::{Map, Value};
 pub struct SaveData {
     /// The level, content-relative.
     pub level: String,
+    /// Where the level was seen from, the viewer first: the parts of a
+    /// streaming level the game goes on in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub viewed_from: Vec<[f64; 3]>,
     /// StableIds of the level's objects that are gone.
     pub destroyed: BTreeSet<String>,
     /// What differs, by StableId: objects of the level, objects a class
@@ -22,6 +26,35 @@ pub struct SaveData {
     pub objects: BTreeMap<String, ObjectState>,
     /// Script variables, by script instance id.
     pub scripts: BTreeMap<String, SavedState>,
+}
+
+impl SaveData {
+    /// Every text in it: whatever object it speaks of, by id, is among them,
+    /// wherever a component or a variable holds the id.
+    pub fn strings(&self) -> HashSet<String> {
+        fn read(value: Value, found: &mut HashSet<String>) {
+            match value {
+                Value::String(text) => {
+                    found.insert(text);
+                }
+                Value::Array(items) => items.into_iter().for_each(|item| read(item, found)),
+                Value::Object(fields) => {
+                    for (key, field) in fields {
+                        found.insert(key);
+                        read(field, found);
+                    }
+                }
+                Value::Null | Value::Bool(_) | Value::Number(_) => {}
+            }
+        }
+        let mut found = HashSet::new();
+        match serde_json::to_value(self) {
+            Ok(value) => read(value, &mut found),
+            // It was read from JSON.
+            Err(error) => tracing::error!("Saved game not searched for objects: {error}"),
+        }
+        found
+    }
 }
 
 /// What differs on one object. `None` and empty: as the level has it.

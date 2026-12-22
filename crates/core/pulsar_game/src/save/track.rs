@@ -39,8 +39,9 @@ enum Watched {
 /// The changes of one level since it loaded; see the module doc.
 pub(crate) struct ChangeTracker {
     cursors: Vec<(Watched, ChangeCursor)>,
-    /// The level's own objects and their ids, as loaded: how one that is gone
-    /// is still known by name.
+    /// The level's own objects that are in the world or were taken out by
+    /// play, and their ids: how one that is gone is still known by name. An
+    /// object of a streaming level is here only while its cell is in.
     pub(crate) level: HashMap<Entity, String>,
     /// Objects of the level already gone in the save it was loaded from.
     pub(crate) gone_before: Vec<String>,
@@ -183,6 +184,47 @@ impl ChangeTracker {
         if !self.appeared.is_empty() {
             let level = &self.level;
             self.appeared.retain(|entity| !level.contains_key(entity));
+        }
+    }
+
+    /// Read what bringing cells of the level in and out did since the last
+    /// [`follow`](Self::follow). None of it is a change: what arrived is the
+    /// level's, what left is not gone. `streamed_out` says it of an id.
+    pub(crate) fn follow_streaming(
+        &mut self,
+        world: &World,
+        is_level: &dyn Fn(Entity) -> bool,
+        streamed_out: &dyn Fn(&str) -> bool,
+    ) {
+        profiling::profile_scope!("save::follow_streaming");
+        for (watched, cursor) in &mut self.cursors {
+            self.scratch.clear();
+            let read = world.read_changes(cursor, &mut self.scratch);
+            if !matches!(watched, Watched::Identity) {
+                continue;
+            }
+            let overflowed = read == ChangeRead::Overflowed;
+            let arrived: Vec<Entity> = if overflowed {
+                self.level
+                    .retain(|entity, id| world.is_alive(*entity) || !streamed_out(id));
+                holders::<StableId>(world)
+                    .filter(|entity| !self.appeared.contains(entity))
+                    .collect()
+            } else {
+                let removed =
+                    |change: &&ComponentChange| change.kind == ComponentChangeKind::Removed;
+                for change in self.scratch.iter().filter(removed) {
+                    self.level.remove(&change.entity);
+                }
+                self.scratch.iter().map(|change| change.entity).collect()
+            };
+            for entity in arrived {
+                if let Some(id) = world.get::<StableId>(entity) {
+                    if is_level(entity) && !self.level.contains_key(&entity) {
+                        self.level.insert(entity, id.0.clone());
+                    }
+                }
+            }
         }
     }
 

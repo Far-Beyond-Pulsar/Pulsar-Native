@@ -325,6 +325,12 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         .collect();
     SaveData {
         level: name.to_owned(),
+        // JSON has no number for the others.
+        viewed_from: capture
+            .viewed_from
+            .into_iter()
+            .filter(|position| position.iter().all(|v| v.is_finite()))
+            .collect(),
         destroyed,
         objects,
         scripts,

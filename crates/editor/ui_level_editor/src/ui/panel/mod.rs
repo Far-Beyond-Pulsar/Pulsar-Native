@@ -147,7 +147,7 @@ impl LevelEditorPanel {
             profiling::profile_scope!("LevelEditorPanel::tab_decoration (state busy: last copy)");
             return self.decoration.lock().clone();
         };
-        let file = state.scene.current_scene.clone();
+        let file = state.scene.tab_file().map(ToOwned::to_owned);
         let unsaved = state.scene.has_unsaved_changes;
         drop(state);
         let mut cached = self.decoration.lock();

@@ -19,11 +19,13 @@ use crate::{
 type CookedAssets = BTreeMap<String, (PathBuf, plugin_editor_api::file_types::CookOutput)>;
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
-/// content holds, content-relative, with the asset registry.
+/// content holds, content-relative, with the asset registry. `cancelled` is
+/// polled while assets are prepared and between them.
 pub(crate) fn cook_content(
     project: &Path,
     options: &PackageOptions,
     report: &mut PackageReport,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
@@ -84,6 +86,7 @@ pub(crate) fn cook_content(
         &cook.resolver,
         &mut cook.assets,
         &mut cooked_assets,
+        cancelled,
     )?;
     cook.warn_unresolved_assets();
     // Cooked content names the game instance by its class id.
@@ -704,8 +707,12 @@ fn collect_asset_dependencies(
     resolver: &cook::AssetResolver,
     assets: &mut cook::AssetSet,
     cooked_assets: &mut CookedAssets,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
     collect_asset_dependencies_with(resolver, assets, |id, source| {
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
         let context = plugin_editor_api::CookContext {
             project_root: project,
             source_path: source,
@@ -718,7 +725,8 @@ fn collect_asset_dependencies(
         // nothing. The editor prepares assets as it uses them; this makes what
         // it never did, before the cook gathers the files.
         asset_preparation::prepare_asset(project, source)
-            .wait()
+            .wait_unless(cancelled)
+            .ok_or(PackageError::Cancelled)?
             .map_err(|error| {
                 PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
             })?;
@@ -951,6 +959,40 @@ mod asset_dependency_tests {
             ]
         );
         assert_eq!(files[1].1, b"sky_rays = 8");
+    }
+
+    #[test]
+    fn a_cancelled_cook_stops_at_the_next_asset() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join("assets")).unwrap();
+        std::fs::write(project.path().join("assets/a.dep"), "a").unwrap();
+        let resolver = cook::AssetResolver::new(project.path(), None);
+        let (id, source) = resolver.resolve("assets/a.dep").unwrap();
+        let cook = |cancelled: bool| {
+            let mut assets = cook::AssetSet::default();
+            assets.assets.insert(id.clone(), source.clone());
+            let mut cooked = CookedAssets::new();
+            let result = collect_asset_dependencies(
+                project.path(),
+                plugin_editor_api::CookOptimization::Fast,
+                &[],
+                &resolver,
+                &mut assets,
+                &mut cooked,
+                &|| cancelled,
+            );
+            (result, cooked.len())
+        };
+
+        let (result, cooked) = cook(true);
+        assert!(matches!(result, Err(PackageError::Cancelled)));
+        assert_eq!(cooked, 0);
+        let (result, cooked) = cook(false);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(cooked, 1);
     }
 
     #[test]

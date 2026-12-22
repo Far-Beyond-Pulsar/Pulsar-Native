@@ -76,6 +76,22 @@ it, and lets the ordinary level load do the rest. So:
    with the values: `begin_play` sets up a new game, and must not undo the saved one. What it asked to
    spawn is dropped when the save has it already. Then `GameLoaded` is sent.
 
+### Levels that stream
+
+A level can hold only the objects near the viewer (`.agents/LEVEL_STREAMING_PLAN.md`). A save is still of the
+whole level, and is the same whether the level streams or not:
+
+- **Gone is not destroyed.** The tick reads the journals just before and just after cells come and go
+  (`SaveFlow::around_streaming`), so what the streaming did is told apart from what play did: an object that
+  arrived is the level's, one that left is not in the save, and one play destroyed is, also after its cell
+  left.
+- **What the save speaks of stays in the world.** The loaded level keeps out of its cells every object whose id
+  is anywhere in the save (`SaveData::strings`, `split_for_streaming(kept)`): the changed ones, what hangs
+  under them, and what a script variable refers to. The saved values are therefore written once, and are not
+  lost when the player walks away. The price is that these objects no longer leave.
+- **The game goes on where it was seen from.** The save has the positions the level streamed around
+  (`viewed_from`), and the cells around them are in before gameplay starts.
+
 ### The file
 
 `<slot>.save`, and the save before it as `<slot>.save.old`: a header with a checksum, a small JSON head for
@@ -116,6 +132,8 @@ were not measured. Neither was a real level.
 - **Sublevels** (level instances) and **levels left earlier** with Load Level: a level entered again is new.
 - **Component references** in script variables. References to objects are saved.
 - Fields of a **Rust class** that are not `#[property]` and not serialized.
+- A value a script wrote into a component of a **streaming** object, once its cell left before the save: the
+  running game has lost it too (phase 3 of the streaming plan).
 - The place in the component tree of a component **added in play**. It comes back on its object.
 
 And some edges of the load:
@@ -148,6 +166,8 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
 - `pulsar_game/src/save/tests.rs`: a level changed in every way a save holds, saved and loaded into another
   run, over many ticks and in Play-in-Editor; that a save holds only what changed; a newer level; roles; a
   class that is not saved; failures.
+- `pulsar_game/src/save/tests/streaming.rs`: a level that streams: cells that left and arrived, a game saved far
+  from the start, a save made before the level streamed.
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
   and a falling physics body.

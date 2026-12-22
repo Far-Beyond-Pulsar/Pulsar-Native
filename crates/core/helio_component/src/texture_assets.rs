@@ -33,6 +33,9 @@ use pulsar_settings::project::streaming::DemandPrediction;
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
 pub const TEXTURE_ASSET_KIND: &str = "texture";
+/// The derived-data kind of [`LoadedTexture::is_opaque`]'s answer (one byte).
+const OPACITY_KIND: &str = "texture_opacity";
+const OPACITY_VERSION: u32 = 1;
 
 /// A decoded and cooked image: what every component showing the file is bound
 /// to.
@@ -91,6 +94,25 @@ impl LoadedTexture {
     /// error here.
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
         decode_image_file(path)
+    }
+
+    /// Whether every texel of the image is fully opaque, so a material that cuts
+    /// out by this texture's alpha cuts nothing
+    /// ([`crate::image_files::is_opaque`]). Kept in SceneDB's derived-data cache
+    /// beside the cooked forms, so an unchanged file is looked through once. An
+    /// image that cannot be read is not known to be opaque. Reads files: for a
+    /// loader thread.
+    pub fn is_opaque(&self) -> bool {
+        let request = pulsar_scenedb::DerivedRequest {
+            kind: OPACITY_KIND,
+            source: &self.held.source,
+            settings: "",
+            version: OPACITY_VERSION,
+        };
+        pulsar_scenedb::derive_cached(&request, || {
+            crate::image_files::is_opaque(&self.held.source).map(|opaque| vec![u8::from(opaque)])
+        })
+        .is_ok_and(|answer| answer == [1])
     }
 
     /// The format to cook for a request of `format`: BC7 needs a width and
@@ -2367,18 +2389,20 @@ static BUDGET_APPLIED: AtomicU64 = AtomicU64::new(0);
 fn apply_budget_change() {
     let generation = crate::texture_policy::generation();
     if BUDGET_APPLIED.swap(generation, AtomicOrdering::AcqRel) != generation {
-        crate::texture_detail::rebalance(shared_textures::totals().native_bytes);
+        crate::texture_detail::rebalance(crate::texture_detail::live_native_bytes());
     }
 }
 
 /// Set the detail bias by hand, in a test. A settings change nobody has applied
 /// yet (another test's, or one restored when it ended) is applied first: left to
 /// the next reconcile, it would put the bias back where the budget wants it. A
-/// budget the test itself set afterwards is applied as it is in use.
+/// budget the test itself set afterwards is applied as it is in use. Textures an
+/// earlier test released do not count as a release either.
 #[cfg(test)]
 pub(crate) fn pin_detail_bias(bias: u32) {
     let _ = crate::texture_policy::current();
     apply_budget_change();
+    crate::texture_detail::note_balanced();
     crate::texture_detail::set_detail_bias(bias);
 }
 
@@ -2412,7 +2436,10 @@ fn store_is_idle_now(address: usize) -> bool {
 /// setting read. A change of the detail bias, a texture of this store waiting
 /// for a change, or a due demand timer (while a demand has textures in this
 /// store, every [`crate::texture_demand::SCAN_INTERVAL`]) makes a call do more.
-/// A store nothing pumps does not make another's calls cost more.
+/// A store nothing pumps does not make another's calls cost more. While the budget
+/// has levels dropped, the totals are also read a few times a second, so detail
+/// comes back when textures are released or another scene closes
+/// (`texture_detail::rebalance_after_release`).
 ///
 /// The budget is per call. A caller that pumps one scene once per viewport
 /// spends it once per viewport; the upload backlog limit (see
@@ -2420,6 +2447,7 @@ fn store_is_idle_now(address: usize) -> bool {
 pub fn reconcile_detail(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) -> DetailReport {
     // The tiles views asked for, whatever the whole-level textures are doing (free without any).
     crate::texture_tiles::advance(mirror);
+    crate::texture_detail::rebalance_after_release(clock_ms());
     let Some(store) = mirror.texture_store() else {
         return DetailReport::default();
     };
@@ -6455,6 +6483,70 @@ mod shared_upload_tests {
             "no budget: all the detail"
         );
         assert_eq!(width_at(&textures, slots[0]), 1024);
+    }
+
+    /// A level goes, by closing its scene or by releasing its assets, and nothing
+    /// binds or publishes afterwards: the scene that stays gets its detail back.
+    #[test]
+    fn the_detail_comes_back_when_a_level_unloads_with_nothing_bound_after() {
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let level = images(dir.path(), "unload-level", 5, 512);
+        let kept = images(dir.path(), "unload-kept", 1, 256);
+        let (kept_scene, kept_textures) = scene(&ctx);
+        set_budget_mb(0);
+        pin_detail_bias(0);
+        let slot =
+            resident_slot_staged(kept[0].0, 1, &kept[0].1, TextureUse::Color, &kept_scene).unwrap();
+        finish_uploads(&ctx, &kept_textures);
+        set_budget_mb(1);
+
+        for closes_scene in [true, false] {
+            let (level_scene, level_textures) = scene(&ctx);
+            for (id, image) in &level {
+                resident_slot_staged(*id, 1, image, TextureUse::Color, &level_scene).unwrap();
+            }
+            finish_uploads(&ctx, &level_textures);
+            reconcile_to_the_end(&ctx, &kept_scene, &kept_textures, UNLIMITED);
+            assert!(
+                crate::texture_detail::detail_bias() >= 1,
+                "five 512x512 textures pass a 1 MiB budget"
+            );
+            assert_eq!(width_at(&kept_textures, slot), 128);
+
+            // Kept to the end of the round when only the assets are released.
+            let mut open = Some((level_scene, level_textures));
+            if closes_scene {
+                open = None;
+            } else if let Some((level_scene, _)) = &open {
+                for (id, _) in &level {
+                    assert_eq!(shared_textures::release(level_scene, *id), 1);
+                }
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while width_at(&kept_textures, slot) != 256 && std::time::Instant::now() < deadline {
+                reconcile_detail(&kept_scene);
+                finish_uploads(&ctx, &kept_textures);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(
+                (
+                    crate::texture_detail::detail_bias(),
+                    width_at(&kept_textures, slot)
+                ),
+                (0, 256),
+                "closes_scene: {closes_scene}"
+            );
+            drop(open);
+        }
+        set_budget_mb(0);
+        pin_detail_bias(0);
     }
 
     #[test]

@@ -842,6 +842,9 @@ pub struct HelioRenderer {
     /// view's lens sets, `PreparedFrame::fov_y`): what picking
     /// and the gizmo project with, so a click lands where the picture shows.
     drawn_fov_y: f32,
+    /// The last frame's field of view and what set it, for the viewport's
+    /// statistics; `None` while the view is orthographic.
+    drawn_field_of_view: Option<super::DrawnFieldOfView>,
 
     // ── TAA reset ──
     pub reset_taa_next_frame: bool,
@@ -1082,6 +1085,7 @@ impl HelioRenderer {
             cam_local_velocity: Vec3::ZERO,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
+            drawn_field_of_view: None,
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
             gpu_profiler_instance: 0,
@@ -1112,6 +1116,12 @@ impl HelioRenderer {
     /// The vertical field of view the last frame drew with, radians.
     pub fn drawn_fov_y(&self) -> f32 {
         self.drawn_fov_y
+    }
+
+    /// The field of view the last frame drew with and what set it; `None`
+    /// for an orthographic view or before the first frame.
+    pub fn drawn_field_of_view(&self) -> Option<super::DrawnFieldOfView> {
+        self.drawn_field_of_view
     }
 
     /// Camera pose with yaw and pitch of the world-space view direction
@@ -1176,6 +1186,15 @@ impl HelioRenderer {
         self.inner
             .as_ref()
             .map_or_else(Vec::new, |inner| inner.scene.renderer.graph_members())
+    }
+
+    /// Moves when another graph is installed (`helio::Renderer::graph_revision`);
+    /// `None` before the renderer is built. Read-only diagnostics: lets a test
+    /// see a rebuild land.
+    pub fn graph_revision(&self) -> Option<u64> {
+        self.inner
+            .as_ref()
+            .map(|inner| inner.scene.renderer.graph_revision())
     }
 
     /// GPU milliseconds of each secondary view the frame rendered (a capture,

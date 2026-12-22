@@ -21,13 +21,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_events::builtin::{GameLoaded, GameSaved};
 use pulsar_events::gamma::Channel;
 use pulsar_scenedb::World;
 
-use super::levels::read_level;
+use super::levels::{read_level, viewed_from};
 use super::TickLoop;
 use crate::save::capture::{capture_objects, Capture, Savable};
 use crate::save::format::SaveData;
@@ -106,6 +107,27 @@ impl SaveFlow {
     /// Whether something is still on its way to disk.
     pub(super) fn busy(&self) -> bool {
         self.running.is_some() || !self.waiting.is_empty()
+    }
+
+    /// Bring parts of the level in and out of `world` with `step`: what it does
+    /// is not a change of play's.
+    pub(super) fn around_streaming(
+        &mut self,
+        world: &mut World,
+        streaming: &mut LevelStreaming,
+        step: impl FnOnce(&mut World, &mut LevelStreaming),
+    ) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.follow(world);
+        }
+        step(world, streaming);
+        if let Some(tracker) = &mut self.tracker {
+            // Nothing of the session streams.
+            let savable = Savable::new(world, HashSet::new());
+            tracker.follow_streaming(world, &|object| savable.is(object), &|id| {
+                streaming.is_streamed_out(id)
+            });
+        }
     }
 }
 
@@ -285,6 +307,7 @@ impl TickLoop {
             .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
         let savable = Savable::new(world, session);
         let mut capture = capture_objects(world, tracker, &savable);
+        capture.viewed_from = viewed_from(world, &self.view_targets);
         if let Some(driver) = &mut driver {
             driver.capture_scripts(world, &savable, &mut capture);
         }

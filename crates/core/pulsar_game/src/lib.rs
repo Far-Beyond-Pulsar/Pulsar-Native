@@ -50,6 +50,7 @@ pub mod windowed_app;
 
 // Play In Editor — host-driven embedding
 pub mod embed;
+mod host_pacing;
 
 // A generated game on Android: what its `android_main` calls.
 #[cfg(target_os = "android")]

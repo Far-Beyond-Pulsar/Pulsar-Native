@@ -1,11 +1,12 @@
 //! The stages of a level load, one after the other: prepared on a worker,
-//! hydrated within the tick's budget, a saved game's values restored, and
-//! begun. See the parent module.
+//! hydrated within the tick's budget, a saved game's values restored, the
+//! cells around the start brought in, and begun. See the parent module.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
@@ -39,6 +40,7 @@ impl TickLoop {
                     hydration,
                 } => self.hydrate(incoming, hydration),
                 Stage::Restoring { incoming, restore } => self.restore(incoming, restore),
+                Stage::Surroundings { incoming } => self.surroundings(incoming),
             };
             match turn {
                 Turn::Next => {}
@@ -119,8 +121,10 @@ impl TickLoop {
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;
                 }
+                return self.surroundings(incoming);
             }
             Err(error) => {
+                self.levels.streaming = None;
                 // The old level is gone already (what validation cannot see
                 // failed): the game runs with what loaded.
                 let error = error.to_string();
@@ -137,16 +141,25 @@ impl TickLoop {
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
         let budget = self.hydration_budget();
         let done = restore.step(&mut self.scene_store.write_traced().world, budget);
-        if done {
+        self.levels.stage = if done {
+            Stage::Surroundings { incoming }
+        } else {
+            Stage::Restoring { incoming, restore }
+        };
+        Turn::Hold
+    }
+
+    fn surroundings(&mut self, incoming: Incoming) -> Turn {
+        if self.stream_surroundings(&incoming) {
             self.finish_level(incoming);
             Turn::Play
         } else {
-            self.levels.stage = Stage::Restoring { incoming, restore };
+            self.levels.stage = Stage::Surroundings { incoming };
             Turn::Hold
         }
     }
 
-    fn hydration_budget(&self) -> Duration {
+    pub(super) fn hydration_budget(&self) -> Duration {
         if self.levels.blocking {
             Duration::MAX
         } else {
@@ -166,9 +179,12 @@ impl TickLoop {
         }
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
+        // A networked session holds the whole level: a server's players are not
+        // all where its view is, and a client does not decide what exists.
+        let streams = self.net.is_none() && self.net_launch.is_none();
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
-            let _ = send.send(prepare(&content, &request, &sources, saves));
+            let _ = send.send(prepare(&content, &request, &sources, saves, streams));
         } else {
             let wanted = request.clone();
             let spawned = editor_task_queue::spawn_thread(
@@ -178,7 +194,7 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, &sources, saves));
+                    let _ = send.send(prepare(&content, &wanted, &sources, saves, streams));
                 },
             );
             if let Err(error) = spawned {
@@ -194,6 +210,7 @@ impl TickLoop {
             level,
             saved,
             prepared,
+            cells,
             roles,
             pipeline,
         } = prepared;
@@ -217,6 +234,14 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .hold_level_roles();
         }
+        if let Some(cells) = &cells {
+            tracing::info!(
+                cells = cells.len(),
+                objects = cells.objects(),
+                "The level streams"
+            );
+        }
+        self.levels.streaming = cells.map(LevelStreaming::new);
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         pipelines::set_level_pipeline(pipeline);
         self.control.publish_level(LevelEvent::Begun {

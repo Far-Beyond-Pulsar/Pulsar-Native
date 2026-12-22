@@ -138,6 +138,37 @@ fn render_to_temp(
 // a file under the project's `.pulsar/screenshots/`), from a temp file in the
 // OS temp dir; neither is a project asset the index tracks, so the machine's
 // disk is used directly, through the local provider.
+pub(in crate::ui::viewport) fn write_image_file(
+    destination: &std::path::Path,
+    encoded: &[u8],
+) -> Result<(), String> {
+    use engine_fs::FsProvider as _;
+    let disk = engine_fs::LocalFsProvider::new();
+    if let Some(parent) = destination.parent() {
+        disk.create_dir_all(parent)
+            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+    }
+    disk.write_file(destination, encoded)
+        .map_err(|e| format!("could not write {}: {e}", destination.display()))
+}
+
+pub(in crate::ui::viewport) fn encode_jpeg(
+    image: &image::RgbImage,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
+    let mut encoded = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
+        .encode(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| format!("JPEG encoding failed: {e}"))?;
+    Ok(encoded)
+}
+
+/// Put the rendered frame where the request says, in its format.
 fn write_destination(
     temp_path: &std::path::Path,
     request: &McpScreenshotRequest,
@@ -146,12 +177,12 @@ fn write_destination(
 ) -> Result<McpScreenshotOutcome, String> {
     use engine_fs::FsProvider as _;
     let disk = engine_fs::LocalFsProvider::new();
-    if let Some(parent) = request.destination.parent() {
-        disk.create_dir_all(parent)
-            .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
-    }
     match request.format {
         ScreenshotFormat::Png => {
+            if let Some(parent) = request.destination.parent() {
+                disk.create_dir_all(parent)
+                    .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+            }
             disk.copy(temp_path, &request.destination)
                 .map_err(|e| format!("could not write {}: {e}", request.destination.display()))?;
         }
@@ -159,17 +190,7 @@ fn write_destination(
             let image = image::open(temp_path)
                 .map_err(|e| format!("could not read the rendered frame back to encode it: {e}"))?
                 .to_rgb8();
-            let mut encoded = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
-                .encode(
-                    image.as_raw(),
-                    image.width(),
-                    image.height(),
-                    image::ExtendedColorType::Rgb8,
-                )
-                .map_err(|e| format!("JPEG encoding failed: {e}"))?;
-            disk.write_file(&request.destination, &encoded)
-                .map_err(|e| format!("could not write {}: {e}", request.destination.display()))?;
+            write_image_file(&request.destination, &encode_jpeg(&image, quality)?)?;
         }
     }
     let bytes = disk

@@ -296,6 +296,12 @@ fn the_engines_presets_carry_the_plugins_passes() {
                     );
                 }
                 if config_name == "no_rq" {
+                    // The terrain draws no shadow map: the sun's visibility
+                    // trace is what puts its shadow in the picture.
+                    assert!(
+                        has("DirectInfinitePack") && !has("DirectCandidates"),
+                        "no_rq deferred graph must trace the sun's visibility and resample no light"
+                    );
                     assert!(
                         passes
                             .iter()

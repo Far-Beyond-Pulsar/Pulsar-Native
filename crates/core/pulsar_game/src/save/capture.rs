@@ -32,6 +32,8 @@ pub(crate) struct Capture {
     pub scripts: Vec<(String, CapturedState)>,
     /// The objects those variables refer to.
     pub referred: HashMap<Entity, Referred>,
+    /// Where the level is seen from ([`super::format::SaveData::viewed_from`]).
+    pub viewed_from: Vec<[f64; 3]>,
 }
 
 /// An object a script variable refers to.
