@@ -635,7 +635,7 @@ is cooked, when both of its files are:
 |---|---|---|---|
 | Source hash: FNV-1a 64 of the `.plantsrc` file's bytes | yes | yes | the source is written with other bytes |
 | `helio_clade_build::cook::COOK_REVISION` | yes | yes | a build whose Clade cook changed |
-| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | no: it is written after the `.clade` of the same job | a placement edit, a material override or a tuning override of the plant |
+| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | yes, in a layer block a plant without a layer does not have | a placement edit, a material override (its `section` too) or a tuning override of the plant |
 | `helio_vg_build::COOK_REVISION` | no | yes | a build whose virtual geometry cook changed |
 | File format version (`cooked::VERSION`, `clade_vg::VERSION`) | yes | yes | a build with a new format |
 
@@ -1438,9 +1438,15 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 
 - Crate `plant_species_gen` (`plugins/vendor/plant_species/gen`, plugin layer, pure CPU, deterministic; depends
   only on `helio-clade-format`). It is the generator crate of the plugin section 6 plans (`pulsar.plant_species`,
-  editor only). Not built yet: the plugin's descriptor, root crate and editor crate (command and preset panel), and
-  its own repository (`Plugin_PlantSpecies`): the directory has no `pulsar-plugin.toml`, so plugin discovery
-  (`installed_set.rs`, `plugin_builder`) ignores it; it is a workspace member for its tests.
+  editor only). The plugin's descriptor, root crate and editor crate are built (see the next bullet).
+- Editor plugin (`plant_species_plugin`, editor only; requires `pulsar.meshes.api`): an editor tool and the command
+  "Generate Plant Species" open the species panel (`plant_species_editor`): the five presets and variants A to C,
+  height, crown radius, crown base, trunk radius and leaf area index as reflected properties (held to a range
+  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`. Generating, drawing
+  and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
+  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory, and it
+  needs a `.mesh` beside the source, which a generated plant does not have. "Open in Clade editor" opens the saved
+  file.
 - Growth: whorled (conifers: stem with whorls, branch angle, droop, upturned tips, hanging branchlets) and
   colonised (broadleaves and shrubs: space colonisation over the crown envelope with a nearest-node grid, gravity
   and light weights, pipe-model radii scaled to the preset's trunk radius; a shrub grows from several stems).
@@ -2742,6 +2748,28 @@ hysteresis are settings with quality-first defaults.
   run: re-enable shows no frame without the tree; a slow dolly through a band shows no repeated pop.
 - **Cost.** One byte read and written per plant a frame in the stored cull; no new pass.
 
+##### As built: the re-enable hole (Plugin_Meshes#43) and the transitions (#45), 2026-12-22
+
+Written, not built or run. The step 2 and step 3 designs above are replaced by this.
+
+- **A layer switched off and on.** `OwnedGeometryHost` keeps a holder no owner wants for
+  `helio_pass_impostor::RETAIN_IDLE` (60 s, the time impostor atlases are kept by) instead of 16 syncs, so
+  mesh, materials, textures and Clade prototypes stay resident and the plant draws at once. `impostor_owned`
+  keeps the loaded mesh of a source its last owner let go the same way. A holder whose entity the scene took
+  away (a level load) is dropped and made again. Past 60 s off, a re-enable loads as a first load does.
+- **A layer switched from the classic drawer to Clades.** The foliage host sets `LAYER_KEEP_CLASSIC` in the
+  layer's flag word and clears it when every want of the layer reports `plant_ready`; `stored_layer_draws_vg`
+  is false while it is set, so cull, near drawer and compose keep the classic path. A plant that never gets a
+  Clade (Clade off, refused) stays classic until the layer is reloaded, which draws it far. The host does not
+  see the run's pipeline gate: if a first compile outlasts the plants' load, they draw as impostors meanwhile.
+- **Level changes.** The cluster cut already holds a refined group to `tau / (1 + TAU_HYST)`
+  (`group_refines`; the CPU twin `cut_draws_held`, tested in `vg-cull/tests/hysteresis.rs`), so no second
+  hysteresis and no per-plant state.
+- **The hand-over fade** is `impostors.dissolve_band` (default 0, off; compiled out of the raster then), the
+  one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
+  take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
+  built: both need the cull and raster to draw two levels with complementary keys.
+
 #### Item 4: each material's own cull mode in Clade (read, not built, 2026-12-11)
 
 Decision (main, 2026-12-11): Clade honours the material's sidedness exactly as classic does (one-sided: back face
@@ -2971,8 +2999,9 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
 - **Owned-geometry holder kept** (`owned_geometry_host.rs`): a holder nobody wants is released only after
   `RELEASE_GRACE_SYNCS` (16) syncs, so a layer rewrite or rebind that takes the wants off and puts them back no longer
   drops every resident mesh and material (the ~3 s hole). Tests `a_holder_survives_its_owners_letting_go_and_coming_back`,
-  `a_holder_nobody_wants_is_released_after_the_grace_and_only_then`. Section overrides (`.plantedit`) are read when the
-  holder is made and applied at every lay-out (`map_materials_with`); they are not re-read while the holder lives.
+  `a_holder_nobody_wants_is_released_after_the_grace_and_only_then`. Section overrides (`.plantedit`) are stored in the
+  composed plant by the cook and applied at every lay-out (`map_materials_with`), in the editor and in a packaged game;
+  a holder that already loaded its plant does not load it again.
 - **Clade frame report** (`helio_vg_format::report`, `VgCullConfig::report`, `FLAG_REPORT`, `state::REPORT` = 136, 24
   words): written by the cull only while requested (`VgRuntime::set_report_requested`), read back through the cull's
   existing asynchronous state read-back, published to `VgRuntime::clade_report()` for the foliage run. Counted: clusters and

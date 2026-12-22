@@ -959,6 +959,7 @@ commands.
 | I56 | `helio-pass-vg-cull` `cull_shader_compiles_under_fxc` takes about 10 minutes: FXC needs 323 s for `cs_traverse` without the impostor test and 340 s with it |
 | I57 | A graph rebuild on a card near its memory limit can leave the renderer paging (890 ms frames after on/off toggles on the forest with the editor open); not investigated whether the old graph's resources are freed before the new ones are made |
 | I58 | Nothing checks that two passes do not claim one debug view id (found by the tracer's collision); only the tracer's four are tested |
+| I59 | Open (#2216): far crowns get less direct light than the same trees as geometry. `impostor/bake/tests/crown_light.rs` shades one leaf set both ways on the CPU (triangles, and the baked atlas through the reference march). In it the crown's lighting and the atlas's normals do not lose direct light (the crown lobe gives more than leaves do); the atlas's points lie off the leaves' own surfaces, so with no shadow bias they see less of the sun, and with 5 cm they do not. Not modelled, so not ruled out: the shadow atlas's own bias and caster faces, contact shadows and the plane normal from depth, real leaf cards. Next: in the editor, compare the two with the Shadow Heatmap (debug view 10), then with `contact_distance` 0 |
 
 ### Choices made while the user was away (to confirm, one at a time)
 

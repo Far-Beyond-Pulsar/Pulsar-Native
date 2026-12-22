@@ -1,0 +1,287 @@
+# sprite_editor plugin, editor UI - ja
+
+Sprite.History.SetPivot: ピボットを設定
+Sprite.History.AddSlice: スライスを追加
+Sprite.History.Draw: 描画
+Sprite.History.Erase: 消去
+Sprite.History.Line: 直線
+Sprite.History.Rectangle: 矩形
+Sprite.History.Ellipse: 楕円
+Sprite.History.Fill: 塗りつぶし
+Sprite.History.Move: 移動
+Sprite.History.Edit: 編集
+Sprite.History.FlipHorizontal: 左右反転
+Sprite.History.FlipVertical: 上下反転
+Sprite.History.AdjustColors: 色を調整
+Sprite.History.ReplaceColor: 色を置換
+Sprite.History.Outline: 縁取り
+Sprite.History.Delete: 削除
+Sprite.History.FillSelection: 選択範囲を塗りつぶす
+Sprite.History.Paste: 貼り付け
+Sprite.History.Trim: トリミング
+Sprite.History.Crop: 切り抜き
+Sprite.History.Rotate: 回転
+Sprite.History.Flip: 反転
+Sprite.History.NewLayer: 新規レイヤー
+Sprite.History.DuplicateLayer: レイヤーを複製
+Sprite.History.DeleteLayer: レイヤーを削除
+Sprite.History.MergeDown: 下のレイヤーと結合
+Sprite.History.NewFrame: 新規フレーム
+Sprite.History.DuplicateFrame: フレームを複製
+Sprite.History.DeleteFrame: フレームを削除
+Sprite.History.ReverseFrames: フレームを逆順にする
+Sprite.History.Import: インポート
+Sprite.History.RenameLayer: レイヤー名を変更
+Sprite.History.FrameDuration: フレームの表示時間
+Sprite.History.RenameTag: タグ名を変更
+Sprite.History.RenameSlice: スライス名を変更
+Sprite.History.GridSize: グリッドサイズ
+Sprite.History.RemoveColor: 色を削除
+Sprite.History.AddColor: 色を追加
+Sprite.History.PaletteFromSprite: スプライトからパレット作成
+Sprite.History.ColorRamp: カラーランプ
+Sprite.History.LoadPalette: パレットを読み込む
+Sprite.History.LayerVisibility: レイヤーの表示
+Sprite.History.LayerLock: レイヤーのロック
+Sprite.History.MoveLayer: レイヤーを移動
+Sprite.History.LayerOpacity: レイヤーの不透明度
+Sprite.History.BlendMode: 合成モード
+Sprite.History.ReferenceLayer: 参照レイヤー
+Sprite.History.AddTag: タグを追加
+Sprite.History.DeleteTag: タグを削除
+Sprite.History.EditTag: タグを編集
+Sprite.History.FrameDurations: フレーム表示時間
+Sprite.History.DeleteSlice: スライスを削除
+Sprite.History.EditSlice: スライスを編集
+Sprite.History.NineSlice: 9スライス
+Sprite.History.NineSliceBorder: 9スライスの境界
+Sprite.History.ResizeCanvas: キャンバスサイズを変更
+Sprite.History.ScaleSprite: スプライトを拡大縮小
+Sprite.History.PixelsPerUnit: 単位あたりのピクセル数
+Sprite.History.Background: 背景
+Sprite.History.ToggleVisibility: 表示を切り替え
+Sprite.History.ToggleLock: ロックを切り替え
+Sprite.Tool.Pencil: 鉛筆 (B)
+Sprite.Tool.Eraser: 消しゴム (E)
+Sprite.Tool.Line: 直線 (L)
+Sprite.Tool.Rect: 矩形 (R)
+Sprite.Tool.Ellipse: 楕円 (O)
+Sprite.Tool.Fill: 塗りつぶし (G)
+Sprite.Tool.Eyedropper: スポイト (I)
+Sprite.Tool.SelectRect: 矩形選択 (M)
+Sprite.Tool.SelectEllipse: 楕円選択
+Sprite.Tool.Lasso: なげなわ (Q)
+Sprite.Tool.Wand: 自動選択 (W)
+Sprite.Tool.Move: 選択範囲を移動 (V)
+Sprite.Tool.Slice: スライス (S)
+Sprite.Tool.Pivot: ピボット (P)
+Sprite.Tool.Pan: 手のひら (H)
+Sprite.Ink.Normal: 通常
+Sprite.Ink.LockAlpha: アルファを固定
+Sprite.Ink.Lighten: 明るく
+Sprite.Ink.Darken: 暗く
+Sprite.Ink.Dither: ディザ
+Sprite.Direction.Forward: 順再生
+Sprite.Direction.Reverse: 逆再生
+Sprite.Direction.PingPong: 往復
+Sprite.Direction.PingPongReverse: 逆往復
+Sprite.SliceKind.Region: 領域
+Sprite.SliceKind.Hitbox: 攻撃判定
+Sprite.SliceKind.Hurtbox: やられ判定
+Sprite.SliceKind.Socket: ソケット
+Sprite.Blend.Normal: 通常
+Sprite.Blend.Multiply: 乗算
+Sprite.Blend.Screen: スクリーン
+Sprite.Blend.Overlay: オーバーレイ
+Sprite.Blend.Darken: 比較（暗）
+Sprite.Blend.Lighten: 比較（明）
+Sprite.Blend.Add: 加算
+Sprite.Blend.Subtract: 減算
+Sprite.Blend.Difference: 差の絶対値
+Sprite.Panel.Tools: ツール
+Sprite.Panel.Canvas: キャンバス
+Sprite.Panel.Timeline: タイムライン
+Sprite.Panel.Tool: ツール設定
+Sprite.Panel.Color: 色
+Sprite.Panel.Layers: レイヤー
+Sprite.Panel.Tags: タグ
+Sprite.Panel.Slices: スライス
+Sprite.Panel.Sprite: スプライト
+Sprite.Panel.Preview: プレビュー
+Sprite.Status.PanelOpen: "%{panel}パネルはすでに開いています"
+Sprite.Placeholder.LayerName: レイヤー名
+Sprite.Placeholder.TagName: タグ名
+Sprite.Placeholder.SliceName: スライス名
+Sprite.Field.Width: 幅
+Sprite.Field.Height: 高さ
+Sprite.Placeholder.GridW: グリッド幅
+Sprite.Placeholder.GridH: グリッド高さ
+Sprite.Status.CouldNotWrite: "%{path}に書き込めませんでした：%{error}"
+Sprite.Status.Exported: .png、.gif、.atlas.jsonをスプライトの隣に書き出しました
+Sprite.Status.PutImage: "%{name}という名前の画像をスプライトの隣に置いてください"
+Sprite.Menu.Edit: 編集
+Sprite.Menu.File: ファイル
+Sprite.Menu.Layer: レイヤー
+Sprite.Menu.Frame: フレーム
+Sprite.Menu.View: 表示
+Sprite.Menu.Undo: 元に戻す
+Sprite.Menu.Redo: やり直す
+Sprite.Menu.CutPixels: 切り取り
+Sprite.Menu.CopyPixels: コピー
+Sprite.Menu.SelectAll: すべて選択
+Sprite.Menu.Deselect: 選択を解除
+Sprite.Menu.InvertSelection: 選択範囲を反転
+Sprite.Menu.GrowSelection: 選択範囲を拡張
+Sprite.Menu.ShrinkSelection: 選択範囲を縮小
+Sprite.Menu.Save: 保存
+Sprite.Menu.ExportAll: PNG、GIF、アトラスを書き出す
+Sprite.Menu.ImportBeside: <name>.import.png/gifをインポート
+Sprite.Menu.TrimCanvas: 内容に合わせてトリミング
+Sprite.Menu.CropToSelection: 選択範囲で切り抜く
+Sprite.Menu.RotateCw: 時計回りに90°回転
+Sprite.Menu.RotateCcw: 反時計回りに90°回転
+Sprite.Menu.FlipCanvasH: 左右反転（全フレーム）
+Sprite.Menu.FlipCanvasV: 上下反転（全フレーム）
+Sprite.Menu.InvertColors: 色を反転
+Sprite.Menu.Grayscale: グレースケール
+Sprite.Menu.ReverseFrames: 全フレームを逆順にする
+Sprite.Menu.TogglePlay: 再生 / 一時停止
+Sprite.Menu.ShowTools: ツールを表示
+Sprite.Menu.ShowCanvas: キャンバスを表示
+Sprite.Menu.ShowTimeline: タイムラインを表示
+Sprite.Menu.ShowTool: ツール設定を表示
+Sprite.Menu.ShowColor: 色を表示
+Sprite.Menu.ShowLayers: レイヤーを表示
+Sprite.Menu.ShowTags: タグを表示
+Sprite.Menu.ShowSlices: スライスを表示
+Sprite.Menu.ShowSprite: スプライトを表示
+Sprite.Menu.ShowPreview: プレビューを表示
+Sprite.Menu.ResetLayout: レイアウトをリセット
+Sprite.Menu.FitView: ウィンドウに合わせる
+Sprite.Status.Zoom: ズーム %{percent}%
+Sprite.Status.Selection: 選択 %{width}x%{height}
+Sprite.Button.SaveShortcut: 保存 (Ctrl+S)
+Sprite.Button.SwapColors: 色を入れ替え (X)
+Sprite.View.PixelGrid: ピクセルグリッド
+Sprite.View.Grid: グリッド
+Sprite.View.Tile: タイル表示
+Sprite.View.OnionSkin: オニオンスキン
+Sprite.Button.ZoomOut: 縮小 (-)
+Sprite.Button.ZoomIn: 拡大 (+)
+Sprite.Button.Fit: 全体表示
+Sprite.Error.Open: スプライト%{path}を開けませんでした：%{error}
+Sprite.Tool.Size: サイズ
+Sprite.Tool.Round: 丸
+Sprite.Tool.Square: 四角
+Sprite.Heading.Ink: インク
+Sprite.Tool.Amount: 強さ
+Sprite.Heading.Drawing: 描画
+Sprite.Tool.PixelPerfect: ピクセルパーフェクト
+Sprite.Tool.MirrorH: 左右対称
+Sprite.Tool.MirrorV: 上下対称
+Sprite.Tool.Tiled: タイル描画（端をつなぐ）
+Sprite.Tool.Filled: 図形を塗りつぶす
+Sprite.Heading.FillWand: 塗りつぶしと自動選択
+Sprite.Tool.Tolerance: 許容値
+Sprite.Tool.Contiguous: 隣接のみ
+Sprite.Tool.SampleAll: 全レイヤーを参照
+Sprite.Heading.Selection: 選択範囲
+Sprite.Select.Replace: 置換
+Sprite.Select.Add: 追加
+Sprite.Select.Subtract: 削除
+Sprite.Select.Intersect: 交差
+Sprite.Select.All: すべて
+Sprite.Select.None: なし
+Sprite.Select.Invert: 反転
+Sprite.Select.Grow: 拡張
+Sprite.Select.Shrink: 縮小
+Sprite.Tool.NoOptions: このツールに設定はありません。ホイールでポインター位置を拡大縮小、スペースか中ボタンで移動します。
+Sprite.Heading.FgBg: 描画色と背景色
+Sprite.Palette.Swap: 入れ替え
+Sprite.Heading.Palette: パレット
+Sprite.Palette.Help: クリック：描画色。右クリック：背景色。Alt+クリック：削除。
+Sprite.Palette.AddForeground: 描画色を追加
+Sprite.Palette.FromSprite: スプライトから
+Sprite.Palette.Ramp: 描画色→背景色の階調
+Sprite.Heading.Presets: プリセット
+Sprite.Palette.To: →
+Sprite.Palette.ReplaceInLayer: レイヤー内で置換
+Sprite.Heading.Adjust: レイヤーの色を調整
+Sprite.Adjust.HueUp: 色相 +30
+Sprite.Adjust.HueDown: 色相 -30
+Sprite.Adjust.Saturate: 彩度を上げる
+Sprite.Adjust.Desaturate: 彩度を下げる
+Sprite.Adjust.Brighter: 明るく
+Sprite.Adjust.Darker: 暗く
+Sprite.Adjust.ContrastUp: コントラスト +
+Sprite.Adjust.ContrastDown: コントラスト -
+Sprite.Adjust.Posterize: ポスタリゼーション 4
+Sprite.Adjust.HardAlpha: アルファを2値化
+Sprite.Layer.OutlineForeground: 描画色で縁取り
+Sprite.Layer.ShowHide: 表示 / 非表示
+Sprite.Layer.LockUnlock: ロック / 解除
+Sprite.Layer.New: 新規
+Sprite.Button.Duplicate: 複製
+Sprite.Layer.Raise: 上へ
+Sprite.Layer.Lower: 下へ
+Sprite.Heading.SelectedLayer: 選択中のレイヤー
+Sprite.Layer.Opacity: 不透明度
+Sprite.Layer.Blend: 合成
+Sprite.Layer.Reference: 参照レイヤー（書き出さない）
+Sprite.Heading.Tags: アニメーションタグ
+Sprite.Tag.Help: タグは名前付きのアニメーションで、フレーム範囲と再生方法を持ちます。選択するとプレビューでき、GIFとして書き出せます。
+Sprite.Tag.AddHere: このフレームにタグを追加
+Sprite.Heading.SelectedTag: 選択中のタグ
+Sprite.Tag.From: 開始フレーム
+Sprite.Tag.To: 終了フレーム
+Sprite.Tag.Direction: 再生方向
+Sprite.Tag.Repeat: 繰り返し
+Sprite.Tag.Forever: 無限
+Sprite.Heading.Timing: フレーム時間
+Sprite.Tag.DurationAll: 全フレームをこのフレームの時間にする
+Sprite.Slice.Help: 領域、攻撃判定、やられ判定、ソケットをスライスツール (S) で描きます。ゲームはスプライトから読み取ります。
+Sprite.Slice.FromSelection: 選択範囲から
+Sprite.Heading.SelectedSlice: 選択中のスライス
+Sprite.Slice.Kind: 種類
+Sprite.Slice.NineBorders: 9スライスの境界
+Sprite.Edge.Left: 左
+Sprite.Edge.Top: 上
+Sprite.Edge.Right: 右
+Sprite.Edge.Bottom: 下
+Sprite.Heading.CanvasSize: キャンバスサイズ
+Sprite.Heading.Scale: 拡大縮小
+Sprite.Heading.Transform: 変形
+Sprite.Transform.RotateCw: 右90°回転
+Sprite.Transform.RotateCcw: 左90°回転
+Sprite.Transform.FlipH: 左右反転
+Sprite.Transform.FlipV: 上下反転
+Sprite.Transform.FlipCelH: セル左右反転
+Sprite.Transform.FlipCelV: セル上下反転
+Sprite.Heading.Pivot: ピボットと単位
+Sprite.Pivot.Centre: 中央
+Sprite.Pivot.BottomCentre: 下中央
+Sprite.Pivot.TopLeft: 左上
+Sprite.Pivot.PixelsPerUnit: ピクセル/単位
+Sprite.Heading.Background: キャンバス背景
+Sprite.Background.None: なし
+Sprite.Background.Dark: 暗い
+Sprite.Background.Light: 明るい
+Sprite.Background.Sky: 空色
+Sprite.Background.Magenta: マゼンタ
+Sprite.Heading.Files: ファイル
+Sprite.Files.Export: PNG・GIF・アトラス書き出し
+Sprite.Files.ImportBeside: 隣のファイルを読み込む
+Sprite.Files.SheetHelp: 保存すると<name>.sheet.pngもスプライトの隣に書き出されます。Sprite Animatorコンポーネントがこれを使うため、ゲーム内でもここと同じように動きます。
+Sprite.Timeline.Reference: "%{name}（参照）"
+Sprite.Timeline.First: 最初のフレーム
+Sprite.Timeline.Previous: 前のフレーム (,)
+Sprite.Timeline.PlayPause: 再生 / 一時停止 (Enter)
+Sprite.Timeline.Next: 次のフレーム (.)
+Sprite.Timeline.Last: 最後のフレーム
+Sprite.Timeline.Position: フレーム %{current} / %{total}
+Sprite.Timeline.AddFrame: + フレーム
+Sprite.Timeline.OnionBefore: 前 %{count}
+Sprite.Timeline.OnionAfter: 後 %{count}
+Sprite.Timeline.PlaysTag: タグ「%{name}」を再生
+Sprite.Timeline.PlaysAll: 全フレームを再生
+Sprite.Timeline.Duration: "%{ms} ms、合計 %{total} ms"

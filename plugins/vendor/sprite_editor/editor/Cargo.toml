@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
+rust-i18n = { workspace = true }
 
 [dev-dependencies]
 naga = { version = "30", features = ["wgsl-in"] }

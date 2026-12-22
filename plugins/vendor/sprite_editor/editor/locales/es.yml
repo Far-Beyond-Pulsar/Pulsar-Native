@@ -1,0 +1,287 @@
+# sprite_editor plugin, editor UI - es
+
+Sprite.History.SetPivot: Definir pivote
+Sprite.History.AddSlice: Añadir corte
+Sprite.History.Draw: Dibujar
+Sprite.History.Erase: Borrar
+Sprite.History.Line: Línea
+Sprite.History.Rectangle: Rectángulo
+Sprite.History.Ellipse: Elipse
+Sprite.History.Fill: Rellenar
+Sprite.History.Move: Mover
+Sprite.History.Edit: Editar
+Sprite.History.FlipHorizontal: Voltear horizontalmente
+Sprite.History.FlipVertical: Voltear verticalmente
+Sprite.History.AdjustColors: Ajustar colores
+Sprite.History.ReplaceColor: Reemplazar color
+Sprite.History.Outline: Contorno
+Sprite.History.Delete: Eliminar
+Sprite.History.FillSelection: Rellenar selección
+Sprite.History.Paste: Pegar
+Sprite.History.Trim: Recortar
+Sprite.History.Crop: Recortar a la selección
+Sprite.History.Rotate: Girar
+Sprite.History.Flip: Voltear
+Sprite.History.NewLayer: Nueva capa
+Sprite.History.DuplicateLayer: Duplicar capa
+Sprite.History.DeleteLayer: Eliminar capa
+Sprite.History.MergeDown: Combinar hacia abajo
+Sprite.History.NewFrame: Nuevo fotograma
+Sprite.History.DuplicateFrame: Duplicar fotograma
+Sprite.History.DeleteFrame: Eliminar fotograma
+Sprite.History.ReverseFrames: Invertir fotogramas
+Sprite.History.Import: Importar
+Sprite.History.RenameLayer: Renombrar capa
+Sprite.History.FrameDuration: Duración del fotograma
+Sprite.History.RenameTag: Renombrar etiqueta
+Sprite.History.RenameSlice: Renombrar corte
+Sprite.History.GridSize: Tamaño de la cuadrícula
+Sprite.History.RemoveColor: Quitar color
+Sprite.History.AddColor: Añadir color
+Sprite.History.PaletteFromSprite: Paleta del sprite
+Sprite.History.ColorRamp: Rampa de color
+Sprite.History.LoadPalette: Cargar paleta
+Sprite.History.LayerVisibility: Visibilidad de la capa
+Sprite.History.LayerLock: Bloqueo de la capa
+Sprite.History.MoveLayer: Mover capa
+Sprite.History.LayerOpacity: Opacidad de la capa
+Sprite.History.BlendMode: Modo de fusión
+Sprite.History.ReferenceLayer: Capa de referencia
+Sprite.History.AddTag: Añadir etiqueta
+Sprite.History.DeleteTag: Eliminar etiqueta
+Sprite.History.EditTag: Editar etiqueta
+Sprite.History.FrameDurations: Duraciones de fotogramas
+Sprite.History.DeleteSlice: Eliminar corte
+Sprite.History.EditSlice: Editar corte
+Sprite.History.NineSlice: Nueve cortes
+Sprite.History.NineSliceBorder: Borde de nueve cortes
+Sprite.History.ResizeCanvas: Redimensionar lienzo
+Sprite.History.ScaleSprite: Escalar sprite
+Sprite.History.PixelsPerUnit: Píxeles por unidad
+Sprite.History.Background: Fondo
+Sprite.History.ToggleVisibility: Alternar visibilidad
+Sprite.History.ToggleLock: Alternar bloqueo
+Sprite.Tool.Pencil: Lápiz (B)
+Sprite.Tool.Eraser: Borrador (E)
+Sprite.Tool.Line: Línea (L)
+Sprite.Tool.Rect: Rectángulo (R)
+Sprite.Tool.Ellipse: Elipse (O)
+Sprite.Tool.Fill: Rellenar (G)
+Sprite.Tool.Eyedropper: Cuentagotas (I)
+Sprite.Tool.SelectRect: Selección rectangular (M)
+Sprite.Tool.SelectEllipse: Selección elíptica
+Sprite.Tool.Lasso: Lazo (Q)
+Sprite.Tool.Wand: Varita mágica (W)
+Sprite.Tool.Move: Mover selección (V)
+Sprite.Tool.Slice: Corte (S)
+Sprite.Tool.Pivot: Pivote (P)
+Sprite.Tool.Pan: Desplazar (H)
+Sprite.Ink.Normal: Normal
+Sprite.Ink.LockAlpha: Bloquear alfa
+Sprite.Ink.Lighten: Aclarar
+Sprite.Ink.Darken: Oscurecer
+Sprite.Ink.Dither: Tramado
+Sprite.Direction.Forward: Adelante
+Sprite.Direction.Reverse: Inverso
+Sprite.Direction.PingPong: Ping-pong
+Sprite.Direction.PingPongReverse: Ping-pong inverso
+Sprite.SliceKind.Region: Región
+Sprite.SliceKind.Hitbox: Caja de golpe
+Sprite.SliceKind.Hurtbox: Caja de daño
+Sprite.SliceKind.Socket: Anclaje
+Sprite.Blend.Normal: Normal
+Sprite.Blend.Multiply: Multiplicar
+Sprite.Blend.Screen: Trama
+Sprite.Blend.Overlay: Superponer
+Sprite.Blend.Darken: Oscurecer
+Sprite.Blend.Lighten: Aclarar
+Sprite.Blend.Add: Sumar
+Sprite.Blend.Subtract: Restar
+Sprite.Blend.Difference: Diferencia
+Sprite.Panel.Tools: Herramientas
+Sprite.Panel.Canvas: Lienzo
+Sprite.Panel.Timeline: Línea de tiempo
+Sprite.Panel.Tool: Herramienta
+Sprite.Panel.Color: Color
+Sprite.Panel.Layers: Capas
+Sprite.Panel.Tags: Etiquetas
+Sprite.Panel.Slices: Cortes
+Sprite.Panel.Sprite: Sprite
+Sprite.Panel.Preview: Vista previa
+Sprite.Status.PanelOpen: El panel %{panel} ya está abierto
+Sprite.Placeholder.LayerName: Nombre de la capa
+Sprite.Placeholder.TagName: Nombre de la etiqueta
+Sprite.Placeholder.SliceName: Nombre del corte
+Sprite.Field.Width: Ancho
+Sprite.Field.Height: Alto
+Sprite.Placeholder.GridW: Cuadrícula An.
+Sprite.Placeholder.GridH: Cuadrícula Al.
+Sprite.Status.CouldNotWrite: "No se pudo escribir %{path}: %{error}"
+Sprite.Status.Exported: .png, .gif y .atlas.json exportados junto al sprite
+Sprite.Status.PutImage: Coloca junto al sprite una imagen llamada %{name}
+Sprite.Menu.Edit: Editar
+Sprite.Menu.File: Archivo
+Sprite.Menu.Layer: Capa
+Sprite.Menu.Frame: Fotograma
+Sprite.Menu.View: Ver
+Sprite.Menu.Undo: Deshacer
+Sprite.Menu.Redo: Rehacer
+Sprite.Menu.CutPixels: Cortar
+Sprite.Menu.CopyPixels: Copiar
+Sprite.Menu.SelectAll: Seleccionar todo
+Sprite.Menu.Deselect: Deseleccionar
+Sprite.Menu.InvertSelection: Invertir selección
+Sprite.Menu.GrowSelection: Ampliar selección
+Sprite.Menu.ShrinkSelection: Reducir selección
+Sprite.Menu.Save: Guardar
+Sprite.Menu.ExportAll: Exportar png, gif y atlas
+Sprite.Menu.ImportBeside: Importar <name>.import.png/gif
+Sprite.Menu.TrimCanvas: Recortar al contenido
+Sprite.Menu.CropToSelection: Recortar a la selección
+Sprite.Menu.RotateCw: Girar 90° en sentido horario
+Sprite.Menu.RotateCcw: Girar 90° en sentido antihorario
+Sprite.Menu.FlipCanvasH: Voltear horizontalmente (todos los fotogramas)
+Sprite.Menu.FlipCanvasV: Voltear verticalmente (todos los fotogramas)
+Sprite.Menu.InvertColors: Invertir colores
+Sprite.Menu.Grayscale: Escala de grises
+Sprite.Menu.ReverseFrames: Invertir todos los fotogramas
+Sprite.Menu.TogglePlay: Reproducir / pausar
+Sprite.Menu.ShowTools: Mostrar herramientas
+Sprite.Menu.ShowCanvas: Mostrar lienzo
+Sprite.Menu.ShowTimeline: Mostrar línea de tiempo
+Sprite.Menu.ShowTool: Mostrar opciones de herramienta
+Sprite.Menu.ShowColor: Mostrar color
+Sprite.Menu.ShowLayers: Mostrar capas
+Sprite.Menu.ShowTags: Mostrar etiquetas
+Sprite.Menu.ShowSlices: Mostrar cortes
+Sprite.Menu.ShowSprite: Mostrar sprite
+Sprite.Menu.ShowPreview: Mostrar vista previa
+Sprite.Menu.ResetLayout: Restablecer diseño
+Sprite.Menu.FitView: Ajustar a la ventana
+Sprite.Status.Zoom: zoom %{percent}%
+Sprite.Status.Selection: selección %{width}x%{height}
+Sprite.Button.SaveShortcut: Guardar (Ctrl+S)
+Sprite.Button.SwapColors: Intercambiar colores (X)
+Sprite.View.PixelGrid: Cuadrícula de píxeles
+Sprite.View.Grid: Cuadrícula
+Sprite.View.Tile: Mosaico
+Sprite.View.OnionSkin: Papel cebolla
+Sprite.Button.ZoomOut: Alejar (-)
+Sprite.Button.ZoomIn: Acercar (+)
+Sprite.Button.Fit: Ajustar
+Sprite.Error.Open: "No se pudo abrir el sprite %{path}: %{error}"
+Sprite.Tool.Size: Tamaño
+Sprite.Tool.Round: Redondo
+Sprite.Tool.Square: Cuadrado
+Sprite.Heading.Ink: Tinta
+Sprite.Tool.Amount: Intensidad
+Sprite.Heading.Drawing: Dibujo
+Sprite.Tool.PixelPerfect: Píxel perfecto
+Sprite.Tool.MirrorH: Reflejar horizontalmente
+Sprite.Tool.MirrorV: Reflejar verticalmente
+Sprite.Tool.Tiled: Dibujar en mosaico (bordes continuos)
+Sprite.Tool.Filled: Formas rellenas
+Sprite.Heading.FillWand: Relleno y varita
+Sprite.Tool.Tolerance: Tolerancia
+Sprite.Tool.Contiguous: Contiguo
+Sprite.Tool.SampleAll: Muestrear todas las capas
+Sprite.Heading.Selection: Selección
+Sprite.Select.Replace: Reemplazar
+Sprite.Select.Add: Añadir
+Sprite.Select.Subtract: Restar
+Sprite.Select.Intersect: Intersecar
+Sprite.Select.All: Todo
+Sprite.Select.None: Nada
+Sprite.Select.Invert: Invertir
+Sprite.Select.Grow: Ampliar
+Sprite.Select.Shrink: Reducir
+Sprite.Tool.NoOptions: Esta herramienta no tiene opciones. La rueda hace zoom en el puntero; la barra espaciadora o el botón central desplazan.
+Sprite.Heading.FgBg: Primer plano y fondo
+Sprite.Palette.Swap: Intercambiar
+Sprite.Heading.Palette: Paleta
+Sprite.Palette.Help: "Clic: primer plano. Clic derecho: fondo. Alt+clic: quitar."
+Sprite.Palette.AddForeground: Añadir primer plano
+Sprite.Palette.FromSprite: Desde el sprite
+Sprite.Palette.Ramp: Rampa de primer plano a fondo
+Sprite.Heading.Presets: Ajustes preestablecidos
+Sprite.Palette.To: por
+Sprite.Palette.ReplaceInLayer: Reemplazar en la capa
+Sprite.Heading.Adjust: Ajustar colores de la capa
+Sprite.Adjust.HueUp: Tono +30
+Sprite.Adjust.HueDown: Tono -30
+Sprite.Adjust.Saturate: Saturar
+Sprite.Adjust.Desaturate: Desaturar
+Sprite.Adjust.Brighter: Más claro
+Sprite.Adjust.Darker: Más oscuro
+Sprite.Adjust.ContrastUp: Contraste +
+Sprite.Adjust.ContrastDown: Contraste -
+Sprite.Adjust.Posterize: Posterizar 4
+Sprite.Adjust.HardAlpha: Alfa duro
+Sprite.Layer.OutlineForeground: Contornear con el primer plano
+Sprite.Layer.ShowHide: Mostrar / ocultar
+Sprite.Layer.LockUnlock: Bloquear / desbloquear
+Sprite.Layer.New: Nueva
+Sprite.Button.Duplicate: Duplicar
+Sprite.Layer.Raise: Subir
+Sprite.Layer.Lower: Bajar
+Sprite.Heading.SelectedLayer: Capa seleccionada
+Sprite.Layer.Opacity: Opacidad
+Sprite.Layer.Blend: Fusión
+Sprite.Layer.Reference: Capa de referencia (no se exporta)
+Sprite.Heading.Tags: Etiquetas de animación
+Sprite.Tag.Help: "Una etiqueta es una animación con nombre: un rango de fotogramas y cómo se reproduce. Selecciona una para previsualizarla y exportarla como GIF."
+Sprite.Tag.AddHere: Añadir etiqueta en este fotograma
+Sprite.Heading.SelectedTag: Etiqueta seleccionada
+Sprite.Tag.From: Desde fotograma
+Sprite.Tag.To: Hasta fotograma
+Sprite.Tag.Direction: Dirección
+Sprite.Tag.Repeat: Repetir
+Sprite.Tag.Forever: siempre
+Sprite.Heading.Timing: Tiempo de fotogramas
+Sprite.Tag.DurationAll: Dar a todos los fotogramas la duración de este
+Sprite.Slice.Help: Regiones, cajas de golpe, cajas de daño y anclajes, dibujados con la herramienta Corte (S). Los juegos los leen del sprite.
+Sprite.Slice.FromSelection: Desde la selección
+Sprite.Heading.SelectedSlice: Corte seleccionado
+Sprite.Slice.Kind: Tipo
+Sprite.Slice.NineBorders: Bordes de nueve cortes
+Sprite.Edge.Left: Izquierda
+Sprite.Edge.Top: Arriba
+Sprite.Edge.Right: Derecha
+Sprite.Edge.Bottom: Abajo
+Sprite.Heading.CanvasSize: Tamaño del lienzo
+Sprite.Heading.Scale: Escala
+Sprite.Heading.Transform: Transformar
+Sprite.Transform.RotateCw: Girar 90° der.
+Sprite.Transform.RotateCcw: Girar 90° izq.
+Sprite.Transform.FlipH: Voltear H
+Sprite.Transform.FlipV: Voltear V
+Sprite.Transform.FlipCelH: Voltear cel H
+Sprite.Transform.FlipCelV: Voltear cel V
+Sprite.Heading.Pivot: Pivote y unidades
+Sprite.Pivot.Centre: Centro
+Sprite.Pivot.BottomCentre: Abajo al centro
+Sprite.Pivot.TopLeft: Arriba a la izquierda
+Sprite.Pivot.PixelsPerUnit: Píxeles/unidad
+Sprite.Heading.Background: Fondo del lienzo
+Sprite.Background.None: Ninguno
+Sprite.Background.Dark: Oscuro
+Sprite.Background.Light: Claro
+Sprite.Background.Sky: Cielo
+Sprite.Background.Magenta: Magenta
+Sprite.Heading.Files: Archivos
+Sprite.Files.Export: Exportar png, gif, atlas
+Sprite.Files.ImportBeside: Importar archivo contiguo
+Sprite.Files.SheetHelp: Al guardar también se escribe <name>.sheet.png junto al sprite. Lo usa un componente Sprite Animator, así el sprite se anima en el juego como aquí.
+Sprite.Timeline.Reference: "%{name} (ref.)"
+Sprite.Timeline.First: Primer fotograma
+Sprite.Timeline.Previous: Fotograma anterior (,)
+Sprite.Timeline.PlayPause: Reproducir / pausar (Intro)
+Sprite.Timeline.Next: Fotograma siguiente (.)
+Sprite.Timeline.Last: Último fotograma
+Sprite.Timeline.Position: Fotograma %{current} / %{total}
+Sprite.Timeline.AddFrame: + Fotograma
+Sprite.Timeline.OnionBefore: Antes %{count}
+Sprite.Timeline.OnionAfter: Después %{count}
+Sprite.Timeline.PlaysTag: Reproduce la etiqueta '%{name}'
+Sprite.Timeline.PlaysAll: Reproduce todos los fotogramas
+Sprite.Timeline.Duration: "%{ms} ms, total %{total} ms"

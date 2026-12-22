@@ -1780,6 +1780,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_std",
  "pulsar_traits",
+ "rust-i18n",
  "scenedb_api",
  "schemars",
  "serde",
@@ -4118,6 +4119,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_plugins",
  "rusqlite",
+ "rust-i18n",
  "serde",
  "serde_json",
  "tracing",
@@ -8538,6 +8540,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-reference",
  "pollster 0.4.0",
+ "profiling_api",
  "wgpu",
 ]
 
@@ -9199,6 +9202,7 @@ dependencies = [
  "particles_plugin",
  "physics2d_plugin",
  "physics_plugin",
+ "plant_species_plugin",
  "platform_android_plugin",
  "platform_ios_plugin",
  "platform_linux_plugin",
@@ -9968,6 +9972,7 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "helio-settings",
+ "naga",
  "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -10633,10 +10638,12 @@ dependencies = [
  "plugin_editor_api",
  "profiling_api",
  "psgc",
+ "pulsar_findings",
  "pulsar_reflection",
  "serde",
  "serde_json",
  "smol",
+ "tempfile",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
@@ -11129,6 +11136,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "rust-i18n",
  "serde_json",
  "smallvec",
  "tempfile",
@@ -13360,6 +13368,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_reflection",
+ "rust-i18n",
  "serde_json",
  "tempfile",
  "tracing",
@@ -13737,17 +13746,22 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_class_derive",
+ "engine_state",
+ "helio",
+ "inventory",
  "plugin_editor_api",
  "profiling_api",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
  "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
+ "ui_level_editor",
 ]
 
 [[package]]
@@ -13790,6 +13804,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -13884,10 +13899,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plant_species_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "helio-clade-build",
+ "helio-clade-format",
+ "image",
+ "plant_species_gen",
+ "plugin_editor_api",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+]
+
+[[package]]
 name = "plant_species_gen"
 version = "0.1.0"
 dependencies = [
  "helio-clade-format",
+]
+
+[[package]]
+name = "plant_species_plugin"
+version = "0.1.0"
+dependencies = [
+ "plant_species_editor",
+ "plugin_editor_api",
+ "pulsar_plugins",
+ "ui",
+ "ui_shell",
 ]
 
 [[package]]
@@ -19321,6 +19370,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_install_layout",
+ "rust-i18n",
  "serde_json",
  "sprite_format",
  "tracing",
@@ -21631,6 +21681,7 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_mcp",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_secrets",
  "pulsar_settings",
@@ -21710,6 +21761,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_settings",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -22133,10 +22185,12 @@ dependencies = [
 name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
+ "engine_state",
  "gpui-ce",
  "inventory",
  "plugin_manager",
  "pulsar_plugins",
+ "pulsar_project",
  "tracing",
  "ui",
  "ui_common",
