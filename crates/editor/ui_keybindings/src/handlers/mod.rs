@@ -2,6 +2,8 @@
 //! overrides, write them to the project, bind them, then rebuild the list.
 
 use gpui::*;
+use rust_i18n::t;
+use ui::confirm::Confirmation;
 
 use crate::screen::{KeybindingsWindow, Notice, Recorder};
 use crate::utils::overrides::{self, Binding, Override};
@@ -44,7 +46,6 @@ fn commit(
             false
         }
     };
-    this.confirm_reset_all = false;
     this.refresh(cx);
     cx.notify();
     ok
@@ -52,7 +53,6 @@ fn commit(
 
 pub(crate) fn set_filter(this: &mut KeybindingsWindow, filter: Filter, cx: &mut Cx) {
     this.filter = filter;
-    this.confirm_reset_all = false;
     this.update_visible();
     cx.notify();
 }
@@ -73,19 +73,20 @@ pub(crate) fn reset_action(this: &mut KeybindingsWindow, action: String, cx: &mu
     );
 }
 
-/// The first click arms it, the second does it.
-pub(crate) fn reset_all(this: &mut KeybindingsWindow, cx: &mut Cx) {
-    if !this.confirm_reset_all {
-        this.confirm_reset_all = true;
-        cx.notify();
-        return;
-    }
-    commit(
-        this,
-        cx,
-        Some("Every shortcut is back to its default".to_owned()),
-        |_, overrides| overrides.clear(),
-    );
+/// Ask, then put every shortcut back to its default.
+pub(crate) fn reset_all(this: &mut KeybindingsWindow, window: &mut Window, cx: &mut Cx) {
+    let what = Confirmation::new(t!("Keybindings.ResetAll.Title").to_string())
+        .message(t!("Keybindings.ResetAll.Message").to_string())
+        .ok_text(t!("Keybindings.ResetAll.Reset").to_string())
+        .danger();
+    this.confirm.ask(what, window, cx, |this, _, cx| {
+        commit(
+            this,
+            cx,
+            Some("Every shortcut is back to its default".to_owned()),
+            |_, overrides| overrides.clear(),
+        );
+    });
 }
 
 pub(crate) fn reveal_file(this: &mut KeybindingsWindow, cx: &mut Cx) {
@@ -144,7 +145,6 @@ pub(crate) fn start_recording(
         error: None,
         _intercept: intercept,
     });
-    this.confirm_reset_all = false;
     window.focus(&this.focus_handle, cx);
     cx.notify();
 }

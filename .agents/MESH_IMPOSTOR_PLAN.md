@@ -920,10 +920,10 @@ commands.
 | I16 | The shared FXC test support uses `std::fs`, which clippy warns on; `meshes_component` tests already have `std::fs` clippy errors in `mesh_cache.rs` |
 | I17 | Mostly resolved by the compute bake (section 8). The editor's bake still advances at most 4 batches a drawn frame; a cook with no frame loop need not |
 | I25 | Not measured: the bake pass's GPU time a frame, and whether a multi-million triangle mesh with many cut-out layers (up to 4 batches of 192 layers a frame) stays under the driver's watchdog |
-| I18 | A bake refuses a mesh with a tiled (virtual) texture: which tiles were resident is not told |
-| I19 | The atlas stores no emissive: an emitting material's impostor is dark where it glows |
+| I18 | Resolved (#2215): a bake waits for the tiles it reads ("Materials a bake takes" below) |
+| I19 | Resolved (#2215): an emission layer for meshes that glow. Open: the far mean look (the points past the impostor) carries no emission |
 | I20 | A bake is evaluated by the renderer whose host started it. If that renderer stops drawing without being dropped, other renderers wanting the atlas wait for it |
-| I21 | Untested: the refusal when the texture budget never gives a level (it takes the 120 s stall), tiled refusal, two renderers sharing a bake, a host dropped mid-bake |
+| I21 | Untested: the refusal when the texture budget never gives a level or the tiled pool a tile (it takes the 120 s stall), a whole bake of a tiled texture, two renderers sharing a bake, a host dropped mid-bake |
 | I22 | Resolved: `plugins/installed/tests/impostor_acceptance.rs` runs as it is, with a mesh-file case |
 | I23 | Seen in the textured test's triangle frame: pale rims around the cut-out's holes that the impostor does not have. Not investigated |
 | I26 | Mostly resolved by impostor casters (section 4c): walking p95 51.7 to 24 ms. Open: near cascades still draw full classic geometry (about 10 ms a redraw), a second cascade takes proxies only for meshes whose switch distance is inside it, and virtual geometry has no cheaper near caster |
@@ -1685,3 +1685,25 @@ Test numbers (`tests/traced.rs`, 4090):
 Verified: `tests/traced.rs` (as above), naga and fxc shader tests, and the 4090 bench on
 `forest_ref_layout` (3440x1440, editor flags): cut 0 at walk, canopy and far, most steps 114-117, ImpostorTrace
 0.89/0.82/0.63 ms before and after, images within run noise. Not verified: whether it ends the showcase device loss.
+
+## Materials a bake takes (#2215, as built; not compiled or run here)
+
+**Tiled textures** are sampled as the mesh samples them. A read of a tile that is not resident takes a coarser one and
+records the page-table word it wanted, so a batch is accepted only if every tile its reads wanted was resident both when
+it was sent and when it answered (`tiles_verified`, `impostor_prepare.rs`). Otherwise it is traced again once they are.
+The preparation asks for the tiles of the batches on their way and of the next one to repeat only, and places them
+itself (`texture_tiles::advance`): the asset pump does so only while it has other work. It also waits, before the first
+batch, for each tiled texture's smallest levels (`texture_tiles::tails_pending`): without them a read is white and
+records nothing. A batch that reads more tiles than the pool holds never passes and the bake fails with that reason.
+
+**Emission.** An atlas of a mesh that gives off light has a second layer of its colour map (the map is a 2D array for
+every atlas, of one layer otherwise): `sqrt(emission / scale)`, `scale` being `ImpostorDesc::emissive`, the largest
+component any texel emits (header word 17, zero in older files, so `FORMAT_VERSION` is unchanged). No other mesh pays
+memory for it. The march reads it and `impostor_shade` puts it on the surface. The bake's result packs it in half
+floats. The identity changes only for a mesh that glows (a material that says so, or a slot's own surface), so only
+those atlases are baked again.
+
+**Refused, with the reason in the Problems panel and the component's status:** a mesh that can deform, one that can be
+cut away, a slot with a translucent surface, and now a material that blends or refracts
+(`impostor_materials::refusal`), which was baked as a solid before. A shipped game reads no materials, so an atlas
+prepared before this for such a mesh stays until the project is prepared and packaged again.

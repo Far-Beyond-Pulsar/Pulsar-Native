@@ -1022,7 +1022,6 @@ impl AgentChatPanel {
         let image_only = is_user && content.is_empty() && !attachments.is_empty();
         let content: SharedString = content.into();
         let msg_index = message_index;
-        let confirming = self.pending_rollback_confirm_ix == Some(ix);
         let in_flight = self.is_request_in_flight;
         let body = if is_user || is_streaming {
             div()
@@ -1168,25 +1167,7 @@ impl AgentChatPanel {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(time)
-            }))
-            .when(confirming, |el| {
-                el.child(
-                    Button::new(("agent-chat-rollback-confirm", ix))
-                        .primary()
-                        .label("Confirm rollback")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.rollback_chat_to_message(ix, msg_index, cx)
-                        })),
-                )
-                .child(
-                    Button::new(("agent-chat-rollback-cancel", ix))
-                        .ghost()
-                        .label("Cancel")
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.cancel_rollback_confirmation(cx)),
-                        ),
-                )
-            });
+            }));
         let rollback_panel = panel.clone();
         div()
             .relative()
@@ -1263,8 +1244,10 @@ impl AgentChatPanel {
             .id(("agent-chat-message", ix))
             .context_menu(move |menu, _, _| {
                 let panel = rollback_panel.clone();
-                menu.menu_handler("Rollback to this message", move |_, cx| {
-                    panel.update(cx, |this, cx| this.request_rollback_confirmation(ix, cx));
+                menu.menu_handler("Rollback to this message", move |window, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.request_rollback_confirmation(ix, window, cx)
+                    });
                 })
             })
             .into_any_element()

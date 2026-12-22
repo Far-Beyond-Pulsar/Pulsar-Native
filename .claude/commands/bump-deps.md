@@ -78,11 +78,10 @@ The profiler's one home is the public Pulsar-Profiling repository (#1662): `prof
 library; dependents name it `profiling`) and `profiling_impl` (loaded at run time). Pulsar-Native
 has it as the submodule `crates/external/pulsar-profiling`, and the root `Cargo.toml`'s
 `[patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]` points every copy at that
-submodule. Helio pins it by `rev =` in `crates/renderer/helio/Cargo.toml`, in its dependency and in
-its own `[patch]` (same sha in both); SceneDB pins its own rev, which the patches override.
+submodule. Helio, SceneDB and `reflection_dylib` name it by git without a `rev`, so there is no sha
+to keep in step (their own lock files pin one). The repository also holds `pulsar_boundary`, patched the same way.
 
-Merge order: Pulsar-Profiling PR to its main → Helio rev bump merged and re-pinned → submodule
-re-pinned and the Pulsar-Native PR merged.
+Merge order: Pulsar-Profiling PR to its main → submodule re-pinned and the Pulsar-Native PR merged.
 
 ```bash
 grep -rn 'Pulsar-Profiling' --include=Cargo.toml Cargo.toml crates/renderer/helio/Cargo.toml

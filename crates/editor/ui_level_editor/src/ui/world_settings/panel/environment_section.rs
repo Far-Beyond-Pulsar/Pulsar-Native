@@ -13,7 +13,9 @@ use ui::{
     h_flex, v_flex, ActiveTheme, Disableable as _, Sizable,
 };
 
-use crate::extend::{create_entries, environment_listings, level_component_sections};
+use crate::extend::{
+    create_entries, environment_listings, level_component_sections, level_component_sections_for,
+};
 use crate::scene_edit::{components, objects};
 use crate::ui::world_settings::panel::level_component_section::{
     component_property_rows, ClassProperties,
@@ -246,7 +248,8 @@ impl super::WorldSettingsPanelImpl {
         let state = self.state.read();
         let world = state.scene.world();
         let mut items = Vec::new();
-        for section in level_component_sections() {
+        let current = state.scene.current_scene.as_deref();
+        for section in level_component_sections_for(current) {
             let class_name = section.class_name;
             if let Some(found) = crate::extend::level_component(&world, section.find) {
                 items.push(SidebarItem {

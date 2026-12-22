@@ -1,10 +1,11 @@
 use super::*;
 use super::{provider_form::ProviderForm, provider_selection::ModelDiscovery};
 use pulsar_settings::editor::ai;
+use rust_i18n::t;
 use ui::{
+    confirm::{ConfirmHost, Confirmation},
     input::{InputEvent, InputState},
     popup_menu::PopupMenuExt as _,
-    ContextModal as _,
 };
 
 #[derive(Default)]
@@ -44,7 +45,11 @@ pub(super) fn show_settings(panel: Entity<AgentChatPanel>, cx: &mut App) {
     cx.defer(move |cx| ui_settings::EditorSettingsWindow::open_page(ai::TITLE, cx));
 }
 
-pub(crate) fn build_ai_connections(window: &mut Window, cx: &mut App) -> AnyView {
+pub(crate) fn build_ai_connections(
+    confirm: ConfirmHost,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     if cx.try_global::<ChatPanels>().is_none() {
         cx.set_global(ChatPanels::default());
     }
@@ -66,6 +71,7 @@ pub(crate) fn build_ai_connections(window: &mut Window, cx: &mut App) -> AnyView
         })
         .detach();
         let mut page = AiConnections {
+            confirm,
             view: ProviderView::default(),
             search,
             provider_search,
@@ -100,6 +106,8 @@ impl ProviderView {
 }
 
 pub(super) struct AiConnections {
+    /// The settings window's prompts.
+    confirm: ConfirmHost,
     pub(super) view: ProviderView,
     search: Entity<InputState>,
     provider_search: Entity<InputState>,
@@ -387,20 +395,14 @@ impl AiConnections {
                     .tooltip("Remove connection")
                     .on_click(cx.listener(move |this,_,window,cx| {
                         let Some(panel) = this.panel.as_ref().and_then(WeakEntity::upgrade) else { return };
-                        let view = cx.entity().downgrade();
-                        window.open_modal(cx,move |modal,_,_| {
-                            let panel = panel.clone();
-                            let view = view.clone();
-                            modal.title("Remove connection?").confirm()
-                                .child(div().child("The saved connection will be removed from this editor."))
-                                .on_ok(move |_,_,cx| {
-                                    let result = panel.update(cx, |panel,cx| panel.delete_custom_provider(id,cx));
-                                    let _ = view.update(cx, |view,cx| {
-                                        view.error = result.err().map(|err| err.to_string());
-                                        cx.notify();
-                                    });
-                                    true
-                                })
+                        let what = Confirmation::new(t!("AiConnections.Remove.Title").to_string())
+                            .message(t!("AiConnections.Remove.Message").to_string())
+                            .ok_text(t!("AiConnections.Remove.Remove").to_string())
+                            .danger();
+                        this.confirm.ask(what, window, cx, move |view,_,cx| {
+                            let result = panel.update(cx, |panel,cx| panel.delete_custom_provider(id,cx));
+                            view.error = result.err().map(|err| err.to_string());
+                            cx.notify();
                         });
                     })))))
             .children(match discovery {

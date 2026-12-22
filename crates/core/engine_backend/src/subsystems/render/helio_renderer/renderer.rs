@@ -487,6 +487,7 @@ pub struct HelioEditorMailbox {
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
+    viewport_grid: Arc<AtomicBool>,
     viewport_debug_mode: Arc<AtomicU32>,
     view_kind: Arc<AtomicU8>,
     camera_sync_locked: Arc<AtomicBool>,
@@ -609,6 +610,12 @@ impl HelioEditorMailbox {
     /// is frozen. See [`HelioRenderer::set_viewport_realtime`].
     pub fn set_viewport_realtime(&self, realtime: bool) {
         self.viewport_realtime.store(realtime, Ordering::Release);
+    }
+
+    /// The toolbar's grid toggle: whether the viewport draws the ground grid
+    /// and the guide grid of a flat world.
+    pub fn set_viewport_grid(&self, shown: bool) {
+        self.viewport_grid.store(shown, Ordering::Release);
     }
 
     /// The toolbar's view mode: the debug mode the viewport's graph renders
@@ -756,6 +763,8 @@ pub struct HelioRenderer {
     pub viewport_bloom: Arc<AtomicBool>,
     /// The toolbar's Realtime toggle; see [`Self::set_viewport_realtime`].
     viewport_realtime: Arc<AtomicBool>,
+    /// The toolbar's grid toggle; see [`HelioEditorMailbox::set_viewport_grid`].
+    viewport_grid: Arc<AtomicBool>,
     /// What the editor leaves out of a capture's frames; see [`CaptureView`].
     capture_view: CaptureView,
     /// The toolbar's view mode: the debug mode the graph renders (0 lit).
@@ -1047,6 +1056,7 @@ impl HelioRenderer {
             // Matches the toolbar's default until the UI reports its state.
             viewport_bloom: Arc::new(AtomicBool::new(true)),
             viewport_realtime: Arc::new(AtomicBool::new(true)),
+            viewport_grid: Arc::new(AtomicBool::new(true)),
             capture_view: CaptureView::default(),
             viewport_debug_mode: Arc::new(AtomicU32::new(0)),
             view_kind: Arc::new(AtomicU8::new(ViewKind::Perspective.to_u8())),
@@ -1427,6 +1437,18 @@ impl HelioRenderer {
         self.cam.position += ((-right * drag_x + up * drag_y) * units_per_pixel).as_dvec3();
     }
 
+    /// Hand the renderer the toolbar's grid toggle and the gizmo's translation
+    /// snap step, which guide grids draw. Returns whether either changed.
+    fn apply_editor_grid(&mut self) -> bool {
+        let Some(inner) = self.inner.as_mut() else {
+            return false;
+        };
+        inner.scene.renderer.set_editor_grid(
+            self.viewport_grid.load(Ordering::Acquire),
+            super::interaction::location_snap(),
+        )
+    }
+
     /// Hand the graph the view mode the toolbar chose. Returns whether it
     /// changed this frame.
     fn apply_viewport_debug_mode(&mut self) -> bool {
@@ -1623,6 +1645,7 @@ impl HelioRenderer {
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
+            viewport_grid: self.viewport_grid.clone(),
             viewport_debug_mode: self.viewport_debug_mode.clone(),
             view_kind: self.view_kind.clone(),
             camera_sync_locked: self.camera_sync_locked.clone(),

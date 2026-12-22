@@ -1,10 +1,38 @@
+use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::prelude::*;
 use gpui::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use ui_common::in_task::InTask as _;
 
 use crate::components::FileManagerDrawer;
+use crate::utils::fs_metadata::{self, FsMetadataManager};
 use crate::utils::git_integration;
 use crate::utils::{actions::*, tree::FolderNode, types::*};
+
+/// Give `metadata` the folder colours of the project at `root`: the
+/// preloaded ones, else read in a task.
+pub(crate) fn load_folder_colors(
+    metadata: &mut FsMetadataManager,
+    root: &Path,
+    cx: &mut Context<FileManagerDrawer>,
+) {
+    metadata.begin_load(root);
+    if let Some(loaded) = crate::preload::take_preloaded_metadata(root) {
+        metadata.finish_load(root, loaded);
+        return;
+    }
+    let root = root.to_path_buf();
+    let read_from = root.clone();
+    cx.in_task(
+        TaskDescription::new("Read folder colours", "file-manager", TaskDuration::Short),
+        move |_| fs_metadata::read(&read_from),
+        move |drawer, loaded, cx| {
+            drawer.fs_metadata.finish_load(&root, loaded);
+            cx.notify();
+        },
+    )
+    .detach();
+}
 
 pub fn handle_folder_select(
     d: &mut FileManagerDrawer,
@@ -580,7 +608,7 @@ impl FileManagerDrawer {
         self.mount_problems = engine_fs::virtual_fs::mount_problems(&path);
         self.refresh_folder_tree(cx);
         self.selected_folder = Some(path.clone());
-        self.fs_metadata.load_from_project_root(&path);
+        load_folder_colors(&mut self.fs_metadata, &path, cx);
         self.mark_directory_cache_dirty();
         cx.notify();
     }

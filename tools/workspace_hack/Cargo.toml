@@ -426,7 +426,7 @@ profiling-procmacros = { version = "=1.0.18", default-features = false, features
 psm = { version = "=0.1.32", default-features = false, features = [] }
 pulp = { version = "=0.22.3", default-features = false, features = ["default", "relaxed-simd", "std", "x86-v3"] }
 pulp-wasm-simd-flag = { version = "=0.1.1", default-features = false, features = ["relaxed-simd"] }
-pulsar_boundary = { path = "../../crates/external/pulsar-boundary", default-features = false, features = [] }
+pulsar_boundary = { path = "../../crates/external/pulsar-profiling/crates/pulsar_boundary", default-features = false, features = [] }
 pulsar_reflection = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection", default-features = false, features = ["default", "prims-core", "prims-glam", "prims-gpui", "prims-std"] }
 pulsar_reflection_codegen = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_codegen", default-features = false, features = [] }
 pulsar_reflection_derive = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_derive", default-features = false, features = [] }
@@ -1558,7 +1558,7 @@ profiling-procmacros = { version = "=1.0.18", default-features = false, features
 psm = { version = "=0.1.32", default-features = false, features = [] }
 pulp = { version = "=0.22.3", default-features = false, features = ["default", "relaxed-simd", "std", "x86-v3"] }
 pulp-wasm-simd-flag = { version = "=0.1.1", default-features = false, features = ["relaxed-simd"] }
-pulsar_boundary = { path = "../../crates/external/pulsar-boundary", default-features = false, features = [] }
+pulsar_boundary = { path = "../../crates/external/pulsar-profiling/crates/pulsar_boundary", default-features = false, features = [] }
 pulsar_reflection = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection", default-features = false, features = ["default", "prims-core", "prims-glam", "prims-gpui", "prims-std"] }
 pulsar_reflection_codegen = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_codegen", default-features = false, features = [] }
 pulsar_reflection_derive = { path = "../../crates/external/pulsar-reflection/crates/pulsar_reflection_derive", default-features = false, features = [] }

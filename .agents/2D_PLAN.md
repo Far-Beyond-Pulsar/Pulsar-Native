@@ -219,9 +219,9 @@ those).
 
 | # | Issue | State |
 |---|---|---|
-| I-1 | No 2D editor grid, snap or layers panel. The 3D ground grid is invisible in the front view. Needs an editor-only canvas overlay (Display slot) or debug lines. | open |
-| I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in `world_settings` and a way to reach the pass (frame setting), not a global. | open |
-| I-3 | No texture feedback node for the 2D world: textures for 2D sprites are not demand-streamed. | open |
+| I-1 | No 2D editor grid, snap or layers panel. | fixed (Plugin_Sprites#11): the 2D grid follows the Toggle Grid switch (`helio_core::resource_keys::EditorGuides`, which the ground grid now follows too) and shows the location snap step; dragging snaps through the gizmo; `viewport/snap_typed_values` (off by default) rounds typed and stepped positions; a 2D level docks a Layers panel (`LevelKindRegistration::build_panels`): show/hide, lock, reorder, assign, each one undo step. Layers are the sprites' `sorting_layer` values, unnamed. Not run |
+| I-2 | The 2D background colour is a constant (`WORLD_BACKGROUND`). A level-owned background needs a place in the level and a way to reach the pass, not a global. | fixed (Plugin_Sprites#12): `World2DComponent` (background, grid switch), created from World Settings in 2D levels only (`LevelKindRegistration::level_components`). Its derived row is packed by the sprite join into `world2d_rows`, which the grid shader reads to draw the background; without it the image is the same as before. Stored in the level file as a component, not in `world_settings`, so it saves, undoes and applies in games with no extra code. Not run |
+| I-3 | No texture feedback node for the 2D world: textures for 2D sprites are not demand-streamed. | fixed (Plugin_Sprites#13): the 2D preset runs no `Slot::Feedback`, so `sprite2d_feedback` (the world) and `sprite2d_overlay_feedback` (the overlay over it) are canvas-slot nodes. Not run on a GPU |
 | I-4 | The camera mode picker still offers the 3D views in a 2D level. | fixed (#2311): the kind names the camera modes its picker offers (`LevelKindRegistration::camera_modes`); the 2D kind offers the front view only |
 | I-5 | Save As defaults to `untitled.level` in a 2D level. | fixed (#2311): `extend::save_as_default_name` defaults to the kind's extension (`untitled.level2d`) |
 | I-6 | The 2D game camera is the existing orthographic `CameraComponent` (`orthographic_size` is half the visible height in world units). Not run. | unverified |
@@ -235,7 +235,15 @@ those).
 One root crate, no render pass (decision D2: a plugin owns components, a pass is optional).
 - `RigidBody2DComponent` (dynamic/static/kinematic, gravity scale, damping, fixed rotation) and
   `Collider2DComponent` (box/circle/capsule/polygon/chain, friction, restitution, density, sensor, layer).
-- `Joint2DComponent` (pin, weld, slider, spring, rope; no motor or breaking).
+- `Joint2DComponent` (pin, weld, slider, spring, rope). Pins and sliders have an optional motor (speed and
+  most force, followed during play; positive speed turns the object clockwise or slides it against the axis,
+  as the limits are measured). `break_force`/`break_torque` (0: never) remove the joint until its component
+  begins play again and publish `physics2d::Joint2DComponent.joint_broken`. The load is rebuilt from the
+  solver's impulses of the last substep (Plugin_Physics2D#6).
+- Colliders have an `offset` from their object, turned with it; like the shape sizes it is not scaled.
+- A character rides platforms (kinematic bodies and bodies a joint holds): it walks relative to them and
+  keeps their speed in the air. A loose body is ground like any other.
+- Joint names are looked up in a map rebuilt only when a `Name` changes.
 - Events `physics2d::Collider2DComponent.collision_enter`/`exit`, `trigger_enter`/`exit`; collision layers in
   Project Settings ("Physics 2D").
 - Rapier 2D (`rapier2d 0.35`, added to the workspace beside `rapier3d 0.35`). One `Session` resource per play
@@ -250,8 +258,7 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 - **Unverified**: `a_box_falls_onto_a_static_collider_in_the_plane` fails here before reaching physics
   (`scenedb_impl.dll` cannot be built with this package selection, same as the sprites lib tests). `cargo check`
   and the registration test pass.
-- Not built: joint motors and breaking, drag handles for colliders, a collider offset, a character that
-  rides a moving platform sideways. Gravity is a World Settings field (issue I-9).
+- Not built: drag handles for colliders. Gravity is a World Settings field (issue I-9).
 
 ### 2D lighting (`pulsar.light2d`, `plugins/vendor/light2d`) — built, compiled, never rendered
 
@@ -288,6 +295,30 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 | I-9 | Physics 2D gravity is a constant; needs a World Settings field | fixed: World Settings, "Physics 2D", Gravity X and Y (`gravity2d_x`, `gravity2d_y`; default 0, -9.81). Not run |
 | I-10 | No editor registrations for physics 2D (collider gizmo, create entries) | fixed: four Create menu entries and collider outlines in the viewport (no drag handles). Not run |
 | I-11 | `just arch`, `installed_plugins` and `plugin_pass_lists` tests were not run (no python, debug link limit) | open |
-| I-8 | 2D lighting: built (above). Remaining: light layers and per-sprite unlit (both need the sprites plugin: the composite multiplies the finished image and cannot tell sprites apart; it needs an unlit mask or a layer split from the 2D world pass); a light with source radius 0 and no occluder lights nothing | open |
+| I-8 | 2D lighting: light layers and unlit sprites (see "Light layers and unlit sprites" below); a light with source radius 0 and no occluder lights nothing, so a light added in the editor starts at 0.25 | fixed (Plugin_Light2D#5), not run |
 | I-12 | `pulsar.sprites` descriptor now lists `sprite2d_instances` in its buffer contract; `installed_plugins` contracts test not run | unverified |
 | I-13 | The sprites, light2d and physics2d ledgers record their 2D classes and GPU source schemas | recorded (#2312) |
+
+### Light layers and unlit sprites (Plugin_Light2D#5), as built
+
+The composite multiplies the finished image, so what draws on the canvas tells the lighting what to leave alone
+through `helio_frame_api::canvas` (Helio; it names no kind):
+
+- **Sprites**: `Sprite2DComponent` `unlit` and `light_layer` (0 to 2; apart from the sorting layer) go into the
+  row's class word (`SpriteRow::canvas_class`: 0 lit on layer 0, 1 unlit, 2 or 4 a layer). The join publishes
+  `canvas_mask_users` and `canvas_layer{1,2}_users` while a sprite has one.
+- **The lit mask** (`canvas_lit_mask`, Rgba8Unorm, output size): `helio.pass.sprite2d_lit_mask` draws the culled
+  sprites again (`fs_lit_mask`). It is in the frame, and the texture allocated, only while `canvas_mask_users`
+  holds a row. **Blended edges**: the mask is cleared to zero and blended source-over by the sprite's coverage
+  as the colour is, so each channel (R unlit, G layer 1, B layer 2, the rest layer 0) is the share of the pixel's
+  colour its class drew, and the composite lights each share with its class's light (the unlit share by 1).
+- **Lights**: `Light2DComponent` `lights_layer_0/1/2` (default all), row word 7 holds the excluded bits.
+  A layer gets its own solve only while sprites use it and some light leaves it or layer 0 dark
+  (`light2d_layer{0,1,2}_excluders`); the jump flood and distance field are shared, so an extra layer costs one
+  scene build and one set of cascade dispatches, and a scene and a result texture. With no mask and no excluded
+  light it is the one solve and the plain multiply, as before.
+- **Not built (out of scope)**: shadows that block only some layers. Every occluder, and every light's disc,
+  shadows every layer. The 3D overlay (`SpriteComponent`) draws after lighting and is never lit.
+- **New lights** added in the editor start with `source_radius` 0.25 (`NewComponentRegistration`); the class
+  default stays 0, so existing levels are unchanged.
+- **Not run**: none of this was compiled or rendered when written.

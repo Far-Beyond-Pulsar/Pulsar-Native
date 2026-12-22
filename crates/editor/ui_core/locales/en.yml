@@ -23,3 +23,11 @@ Notification.Message.BuildingProject: "Building project..."
 Notification.Message.RunningProject: "Running project..."
 Notification.Message.CodeIntelligenceAvailable: "Code intelligence is now available"
 Notification.Message.WelcomeToProject: "Welcome to %{project}"
+
+# Agent chat confirmations
+AgentChat.Rollback.Title: "Rollback to this message?"
+AgentChat.Rollback.Message: "Every message after it is removed from this chat."
+AgentChat.Rollback.Rollback: "Rollback"
+AiConnections.Remove.Title: "Remove connection?"
+AiConnections.Remove.Message: "The saved connection is removed from this editor."
+AiConnections.Remove.Remove: "Remove"
