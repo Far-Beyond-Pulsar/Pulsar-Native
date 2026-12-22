@@ -9,5 +9,5 @@
 # (or a note why there is none), never to wave a new PR through.
 
 
-crates/renderer/helio 9a8bc0d6e79bc763ac7d29948d6c07b1b3181ee0 https://github.com/Far-Beyond-Pulsar/Helio/pull/444 lands it; re-pin to its main, then delete this line
-plugins/vendor/blueprint_editor 6b969198aeda24dccaafbc6bea35d377739732b3 https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints/pull/55 lands it; re-pin to its main, then delete this line
+crates/renderer/helio ca5c8fb17d000dabd90cdd3d4968bb1b71746c78 https://github.com/Far-Beyond-Pulsar/Helio/pull/444 lands it; re-pin to its main, then delete this line
+plugins/vendor/blueprint_editor 9855ab41752fe5c16a1b17a7c6fc09f215cb0515 https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints/pull/55 lands it; re-pin to its main, then delete this line
