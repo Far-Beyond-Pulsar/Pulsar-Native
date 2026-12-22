@@ -14,6 +14,7 @@ and its snippet `src/shaders/collision.wgsl`); no plugin owns a per-consumer col
 | Mask gate in the row join (`RowTable::gated_on_bits`) | `helio-scene-join` |
 | Producer: `ColliderSourceRow` derived from `ColliderComponent` on every write; velocities written back from the simulation | `physics_plugin::components::collision_source`, `collider.rs` (`collect_velocities`, `write_back`) |
 | Consumers: neural fog (its simulation's hard walls, GPU) and neural fluids (the solvers' colliders, gathered per volume on the GPU) | `plugins/vendor/neural_fog/feature/src/scene_rows.rs`, `plugins/vendor/neural_fluids/feature/src/scene_rows.rs`, `.../neural_fluids/feature/shaders/neural_fluids_colliders.wgsl` |
+| Consumer: particles (each step's way of a particle against the shapes, on the GPU) | `plugins/vendor/particles/feature/src/scene_rows.rs`, `.../feature/shaders/particle_sim.wgsl` |
 
 ## The source row (20 words, 80 bytes)
 
@@ -38,8 +39,9 @@ sees scale). Hidden owners still collide (no visibility gate).
 
 `FLUIDS` (1: participating media and fluid simulations), `LIQUID_SURFACES` (2), `POINT_SIMULATIONS` (4), `SOUND` (8),
 `NAVIGATION` (16); bits 5..=30 free; `ALL` (1 << 31) is every effect, including later ones. A consumer places a row
-when it has its bit or `ALL`. Only `FLUIDS` has a producer toggle today (the collider's **Affects Fluids**, saved
-before as `fog_obstacle`, read by a serde alias); the others are reserved for the effects named and get a toggle when
+when it has its bit or `ALL`. The collider has a toggle for `FLUIDS` (**Affects Fluids**, saved before as
+`fog_obstacle`, read by a serde alias; off by default) and for `POINT_SIMULATIONS` (**Affects Particles**, on by
+default: sparks land on what the player stands on). The others are reserved for the effects named and get a toggle when
 their consumer exists.
 
 ### What is not in the row
@@ -87,4 +89,7 @@ the plugin's README, "Collision sources".
   water's api) with no shape (the join bounds by the owner's meshes). It reads no collider data; it goes with the legacy
   component (`level_migrate`). Its successor is a water consumer of this contract under `LIQUID_SURFACES`.
 - `physics2d`: its own 2D world, no coupling to 3D colliders.
-- Particles, foliage, decals, audio, AI, character: no collider consumer today. Each would add a table under its bit.
+- Particles: a consumer of this contract under `POINT_SIMULATIONS` (built after the audit). Each step first
+  lists the colliders within a component's reach, and its particles test only those; an emitter that does not `Collide`
+  pays nothing.
+- Foliage, decals, audio, AI, character: no collider consumer today. Each would add a table under its bit.
