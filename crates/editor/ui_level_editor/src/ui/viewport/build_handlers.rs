@@ -1,4 +1,5 @@
 use super::*;
+use ui_helio_viewport::capture::{self, LockError};
 
 pub(super) fn handle_mouse_move(
     event: &gpui::MouseMoveEvent,
@@ -140,6 +141,58 @@ pub(super) fn handle_mouse_move(
     }
 }
 
+/// Takes the pointer for a camera drag starting at `event` and records where it
+/// was taken. Returns whether it was taken; the caller then marks which drag
+/// holds it and starts relative motion.
+#[allow(clippy::too_many_arguments)]
+fn take_pointer(
+    event: &gpui::MouseDownEvent,
+    window: &mut gpui::Window,
+    last_mouse_x: &AtomicI32,
+    last_mouse_y: &AtomicI32,
+    mouse_right_captured: &Arc<AtomicBool>,
+    mouse_middle_captured: &Arc<AtomicBool>,
+    locked_cursor_x: &AtomicI32,
+    locked_cursor_y: &AtomicI32,
+    locked_cursor_screen_x: &AtomicI32,
+    locked_cursor_screen_y: &AtomicI32,
+    input_state: &InputState,
+) -> bool {
+    let locked = capture::lock(window, event.position);
+    let window_x: f32 = event.position.x.into();
+    let window_y: f32 = event.position.y.into();
+    let x = (window_x * 1000.0) as i32;
+    let y = (window_y * 1000.0) as i32;
+    let record = |anchor: Option<(i32, i32)>| {
+        locked_cursor_x.store(x, Ordering::Relaxed);
+        locked_cursor_y.store(y, Ordering::Relaxed);
+        if let Some((screen_x, screen_y)) = anchor {
+            locked_cursor_screen_x.store(screen_x, Ordering::Relaxed);
+            locked_cursor_screen_y.store(screen_y, Ordering::Relaxed);
+        }
+    };
+
+    match locked {
+        Ok(anchor) => record(anchor),
+        Err(LockError::Prepare) => {
+            ViewportCursorCapture::Released.store(mouse_right_captured, mouse_middle_captured);
+            return false;
+        }
+        Err(LockError::Lock { reason, anchor }) => {
+            tracing::error!("[VIEWPORT] {reason}");
+            // The release that follows still puts the cursor back here.
+            record(anchor);
+            return false;
+        }
+    }
+
+    last_mouse_x.store(x, Ordering::Relaxed);
+    last_mouse_y.store(y, Ordering::Relaxed);
+    input_state.mouse_x.store(x, Ordering::Relaxed);
+    input_state.mouse_y.store(y, Ordering::Relaxed);
+    true
+}
+
 pub(super) fn handle_right_mouse_down(
     event: &gpui::MouseDownEvent,
     window: &mut gpui::Window,
@@ -153,79 +206,23 @@ pub(super) fn handle_right_mouse_down(
     locked_cursor_screen_y: Arc<AtomicI32>,
     input_state_clone: Arc<InputState>,
 ) {
-    if !crate::ui::viewport::cursor::prepare_relative_mouse_mode() {
-        ViewportCursorCapture::Released.store(&mouse_right_captured, &mouse_middle_captured);
-        crate::ui::viewport::cursor::end_relative_mouse_mode();
-        crate::ui::viewport::cursor::unlock_cursor();
+    if !take_pointer(
+        event,
+        window,
+        &last_mouse_x,
+        &last_mouse_y,
+        &mouse_right_captured,
+        &mouse_middle_captured,
+        &locked_cursor_x,
+        &locked_cursor_y,
+        &locked_cursor_screen_x,
+        &locked_cursor_screen_y,
+        &input_state_clone,
+    ) {
         return;
     }
 
-    #[cfg(target_os = "windows")]
-    if !crate::ui::viewport::cursor::set_capture_window(window) {
-        tracing::error!("[VIEWPORT] Could not associate mouse capture with the editor window");
-        return;
-    }
-
-    let shift_pressed = event.modifiers.shift;
-    let window_x: f32 = event.position.x.into();
-    let window_y: f32 = event.position.y.into();
-    let x = (window_x * 1000.0) as i32;
-    let y = (window_y * 1000.0) as i32;
-
-    // Save the OS pointer location directly. Converting GPUI's viewport
-    // coordinates to Win32/X11 screen coordinates can introduce a DPI-scaled
-    // offset, which becomes visible when capture ends and the pointer is
-    // restored.
-    if let Some((screen_x, screen_y)) =
-        crate::ui::viewport::cursor::get_cursor_position().or_else(|| {
-            crate::ui::viewport::cursor::window_to_screen_position(window, window_x, window_y)
-        })
-    {
-        locked_cursor_x.store(x, Ordering::Relaxed);
-        locked_cursor_y.store(y, Ordering::Relaxed);
-        locked_cursor_screen_x.store(screen_x, Ordering::Relaxed);
-        locked_cursor_screen_y.store(screen_y, Ordering::Relaxed);
-        #[cfg(target_os = "windows")]
-        let cursor_locked = if crate::ui::viewport::cursor::uses_raw_mouse_input() {
-            crate::ui::viewport::cursor::lock_cursor_to_point(screen_x, screen_y, 0)
-        } else {
-            crate::ui::viewport::cursor::lock_cursor_to_window(window)
-        };
-        #[cfg(target_os = "windows")]
-        if !cursor_locked {
-            tracing::error!("[VIEWPORT] Cursor lock failed; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(not(target_os = "windows"))]
-        crate::ui::viewport::cursor::lock_cursor_to_window(window);
-    } else {
-        locked_cursor_x.store(x, Ordering::Relaxed);
-        locked_cursor_y.store(y, Ordering::Relaxed);
-        #[cfg(target_os = "windows")]
-        if crate::ui::viewport::cursor::uses_raw_mouse_input() {
-            tracing::error!("[VIEWPORT] No native cursor position; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(target_os = "windows")]
-        if !crate::ui::viewport::cursor::lock_cursor_to_window(window) {
-            tracing::error!("[VIEWPORT] Cursor lock failed; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(not(target_os = "windows"))]
-        // There is no global pointer position (for example, on Wayland). The
-        // platform backend still applies its window or compositor lock.
-        crate::ui::viewport::cursor::lock_cursor_to_window(window);
-    }
-
-    last_mouse_x.store(x, Ordering::Relaxed);
-    last_mouse_y.store(y, Ordering::Relaxed);
-    input_state_clone.mouse_x.store(x, Ordering::Relaxed);
-    input_state_clone.mouse_y.store(y, Ordering::Relaxed);
-
-    let capture = if shift_pressed {
+    let capture = if event.modifiers.shift {
         ViewportCursorCapture::PanRight
     } else {
         ViewportCursorCapture::Rotate
@@ -255,17 +252,9 @@ pub(super) fn handle_right_mouse_up(
     locked_cursor_screen_x.store(i32::MIN, Ordering::Relaxed);
     locked_cursor_screen_y.store(i32::MIN, Ordering::Relaxed);
 
-    crate::ui::viewport::cursor::end_relative_mouse_mode();
-    crate::ui::viewport::cursor::unlock_cursor();
-    #[cfg(target_os = "windows")]
-    if restore_x != i32::MIN && restore_y != i32::MIN {
-        // Restore to the exact native down position after either input path.
-        crate::ui::viewport::cursor::set_cursor_position(restore_x, restore_y);
-    }
-    #[cfg(not(target_os = "windows"))]
-    if restore_x != i32::MIN && restore_y != i32::MIN {
-        crate::ui::viewport::cursor::set_cursor_position(restore_x, restore_y);
-    }
+    capture::release(
+        (restore_x != i32::MIN && restore_y != i32::MIN).then_some((restore_x, restore_y)),
+    );
 }
 
 pub(super) fn handle_middle_mouse_down(
@@ -281,72 +270,21 @@ pub(super) fn handle_middle_mouse_down(
     locked_cursor_screen_y: Arc<AtomicI32>,
     input_state_clone: Arc<InputState>,
 ) {
-    if !crate::ui::viewport::cursor::prepare_relative_mouse_mode() {
-        ViewportCursorCapture::Released.store(&mouse_right_captured, &mouse_middle_captured);
-        crate::ui::viewport::cursor::end_relative_mouse_mode();
-        crate::ui::viewport::cursor::unlock_cursor();
+    if !take_pointer(
+        event,
+        window,
+        &last_mouse_x,
+        &last_mouse_y,
+        &mouse_right_captured,
+        &mouse_middle_captured,
+        &locked_cursor_x,
+        &locked_cursor_y,
+        &locked_cursor_screen_x,
+        &locked_cursor_screen_y,
+        &input_state_clone,
+    ) {
         return;
     }
-
-    #[cfg(target_os = "windows")]
-    if !crate::ui::viewport::cursor::set_capture_window(window) {
-        tracing::error!("[VIEWPORT] Could not associate mouse capture with the editor window");
-        return;
-    }
-
-    let window_x: f32 = event.position.x.into();
-    let window_y: f32 = event.position.y.into();
-    let x = (window_x * 1000.0) as i32;
-    let y = (window_y * 1000.0) as i32;
-
-    if let Some((screen_x, screen_y)) =
-        crate::ui::viewport::cursor::get_cursor_position().or_else(|| {
-            crate::ui::viewport::cursor::window_to_screen_position(window, window_x, window_y)
-        })
-    {
-        locked_cursor_x.store(x, Ordering::Relaxed);
-        locked_cursor_y.store(y, Ordering::Relaxed);
-        locked_cursor_screen_x.store(screen_x, Ordering::Relaxed);
-        locked_cursor_screen_y.store(screen_y, Ordering::Relaxed);
-        #[cfg(target_os = "windows")]
-        let cursor_locked = if crate::ui::viewport::cursor::uses_raw_mouse_input() {
-            crate::ui::viewport::cursor::lock_cursor_to_point(screen_x, screen_y, 0)
-        } else {
-            crate::ui::viewport::cursor::lock_cursor_to_window(window)
-        };
-        #[cfg(target_os = "windows")]
-        if !cursor_locked {
-            tracing::error!("[VIEWPORT] Cursor lock failed; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(not(target_os = "windows"))]
-        crate::ui::viewport::cursor::lock_cursor_to_window(window);
-    } else {
-        locked_cursor_x.store(x, Ordering::Relaxed);
-        locked_cursor_y.store(y, Ordering::Relaxed);
-        #[cfg(target_os = "windows")]
-        if crate::ui::viewport::cursor::uses_raw_mouse_input() {
-            tracing::error!("[VIEWPORT] No native cursor position; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(target_os = "windows")]
-        if !crate::ui::viewport::cursor::lock_cursor_to_window(window) {
-            tracing::error!("[VIEWPORT] Cursor lock failed; camera capture was not started");
-            crate::ui::viewport::cursor::unlock_cursor();
-            return;
-        }
-        #[cfg(not(target_os = "windows"))]
-        // There is no global pointer position (for example, on Wayland). The
-        // platform backend still applies its window or compositor lock.
-        crate::ui::viewport::cursor::lock_cursor_to_window(window);
-    }
-
-    last_mouse_x.store(x, Ordering::Relaxed);
-    last_mouse_y.store(y, Ordering::Relaxed);
-    input_state_clone.mouse_x.store(x, Ordering::Relaxed);
-    input_state_clone.mouse_y.store(y, Ordering::Relaxed);
 
     // Middle mouse always pans along the current view plane.
     ViewportCursorCapture::Pan.store(&mouse_right_captured, &mouse_middle_captured);
@@ -374,16 +312,9 @@ pub(super) fn handle_middle_mouse_up(
     locked_cursor_screen_x.store(i32::MIN, Ordering::Relaxed);
     locked_cursor_screen_y.store(i32::MIN, Ordering::Relaxed);
 
-    crate::ui::viewport::cursor::end_relative_mouse_mode();
-    crate::ui::viewport::cursor::unlock_cursor();
-    #[cfg(target_os = "windows")]
-    if restore_x != i32::MIN && restore_y != i32::MIN {
-        crate::ui::viewport::cursor::set_cursor_position(restore_x, restore_y);
-    }
-    #[cfg(not(target_os = "windows"))]
-    if restore_x != i32::MIN && restore_y != i32::MIN {
-        crate::ui::viewport::cursor::set_cursor_position(restore_x, restore_y);
-    }
+    capture::release(
+        (restore_x != i32::MIN && restore_y != i32::MIN).then_some((restore_x, restore_y)),
+    );
 }
 
 pub(super) fn handle_scroll_wheel(
