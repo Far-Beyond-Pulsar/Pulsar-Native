@@ -157,24 +157,6 @@ pub fn reparent_keeping_world(
     Ok(())
 }
 
-/// Every object beneath `root`, nearest first. One pass over the parent links,
-/// not a scan per level.
-pub fn descendants_of(world: &World, root: Entity) -> Vec<Entity> {
-    let mut children: HashMap<Entity, Vec<Entity>> = HashMap::new();
-    for (entity, parent) in world.query::<&Parent>() {
-        children.entry(parent.0).or_default().push(entity);
-    }
-    let mut found = Vec::new();
-    let mut at = vec![root];
-    while let Some(entity) = at.pop() {
-        if let Some(kids) = children.get(&entity) {
-            found.extend(kids.iter().copied());
-            at.extend(kids.iter().copied());
-        }
-    }
-    found
-}
-
 /// The scene file version that introduced parent-relative transforms. Older
 /// files hold the world-space value of every object, parented or not.
 pub const PARENT_RELATIVE_FILE_VERSION: &str = "2.2";
