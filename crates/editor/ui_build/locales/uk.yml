@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Використовувати цю кон
 Build.Configurator.Active: "Активна"
 Build.Configurator.Duplicate: "Дублювати"
 Build.Configurator.Delete: "Видалити"
-Build.Configurator.ConfirmDelete: "Натисніть ще раз, щоб видалити"
 
 # General section
 Build.General.Title: "Загальні"

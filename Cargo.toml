@@ -3,8 +3,9 @@
 # named one by one, never by a glob: Pulsar chooses which of a plugin's crates
 # join its workspace (CI's vendor-member guard).
 members = [
-    # The wiring between a shared library's public API and its implementation library; its own repository to be.
-    "crates/external/pulsar-boundary",
+    # The wiring between a shared library's public API and its implementation library (its repository:
+    # Pulsar-Profiling).
+    "crates/external/pulsar-profiling/crates/pulsar_boundary",
     # SceneDB's implementation library (its repository: SceneDB). The public API is scenedb_api, a shared dylib; nothing
     # depends on this crate, it is loaded at run time.
     "crates/external/scenedb/crates/scenedb_impl",
@@ -1052,6 +1053,7 @@ wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "heli
 # would go to a profiler nobody drains.
 [patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]
 profiling_api = { path = "crates/external/pulsar-profiling/crates/profiling_api" }
+pulsar_boundary = { path = "crates/external/pulsar-profiling/crates/pulsar_boundary" }
 
 [patch."https://github.com/Far-Beyond-Pulsar/Graphy"]
 graphy = { path = "crates/third-party/graphy" }

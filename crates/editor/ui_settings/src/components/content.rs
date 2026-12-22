@@ -86,7 +86,7 @@ impl SettingsScreen {
             .is_some_and(|(_, page)| page.id == "editor:ai");
         if ai_page && self.ai_connections.is_none() {
             if let Some(factory) = cx.try_global::<crate::AiConnectionsFactory>().copied() {
-                self.ai_connections = Some((factory.0)(window, cx));
+                self.ai_connections = Some((factory.0)(self.confirm.clone(), window, cx));
             }
         }
         let temp_files = self

@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "बिल्ड बटन के लिए
 Build.Configurator.Active: "सक्रिय"
 Build.Configurator.Duplicate: "डुप्लिकेट"
 Build.Configurator.Delete: "हटाएँ"
-Build.Configurator.ConfirmDelete: "हटाने के लिए फिर से क्लिक करें"
 
 # General section
 Build.General.Title: "सामान्य"
