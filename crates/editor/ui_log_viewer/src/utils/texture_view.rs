@@ -9,6 +9,7 @@
 use crate::utils::memory_report::fmt_bytes;
 use helio_component::texture_groups::Override;
 use helio_component::texture_report::{ReportUse, TextureRow, TextureSnapshot};
+use helio_component::texture_tiles::TileStats;
 use pulsar_settings::editor::memory_explorer::TexturesView;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
@@ -291,6 +292,54 @@ pub fn value_choices(usual: &[u32], current: Option<u32>) -> Vec<Option<u32>> {
         .collect()
 }
 
+/// The tiled textures' readout, label and value, for the view and the report. Empty with no tiled
+/// texture and no request. The counts since start are sums over the pools.
+pub fn tile_summary(tiles: &TileStats) -> Vec<(&'static str, String)> {
+    if tiles.textures == 0 && tiles.requests == 0 {
+        return Vec::new();
+    }
+    vec![
+        ("Tiled textures", tiles.textures.to_string()),
+        (
+            "Tile pages used / capacity",
+            format!(
+                "{} / {} ({} pinned, {})",
+                tiles.pages_used,
+                tiles.pages_capacity,
+                tiles.pages_pinned,
+                fmt_bytes(tiles.video_bytes)
+            ),
+        ),
+        (
+            "Tiles wanted / reads in flight",
+            format!("{} / {}", tiles.tiles_wanted, tiles.reads_in_flight),
+        ),
+        (
+            "Tile requests",
+            format!(
+                "{} ({} already resident, {} named no tile)",
+                tiles.requests, tiles.requests_resident, tiles.requests_ignored
+            ),
+        ),
+        (
+            "Tile reads",
+            format!(
+                "{} ({}), {} failed",
+                tiles.tiles_read,
+                fmt_bytes(tiles.bytes_read),
+                tiles.read_failures
+            ),
+        ),
+        (
+            "Tile pages written / replaced",
+            format!(
+                "{} / {} ({} waits for a page)",
+                tiles.pages_written, tiles.pages_replaced, tiles.blocked
+            ),
+        ),
+    ]
+}
+
 /// The exported report's textures section.
 pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
     let totals = &snapshot.totals;
@@ -347,6 +396,9 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
             "| demand | {} textures have one; {} are resident finer than demanded |",
             totals.with_demand, over
         );
+    }
+    for (label, value) in tile_summary(&snapshot.tiles) {
+        let _ = writeln!(out, "| {} | {value} |", label.to_lowercase());
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "| resident by use | bytes |\n|---|---:|");
@@ -688,7 +740,36 @@ mod tests {
             totals.resident_by_use[row.usage.index()] += row.resident_bytes;
             totals.with_demand += usize::from(row.demand.is_some());
         }
-        TextureSnapshot { rows, totals }
+        TextureSnapshot {
+            rows,
+            totals,
+            ..TextureSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn the_report_section_has_the_tile_readouts_only_with_tiled_textures() {
+        let mut snapshot = snapshot_of(sample());
+        assert!(!render_section(&snapshot, REPORT_ROWS).contains("| tiled textures |"));
+        snapshot.tiles = TileStats {
+            textures: 2,
+            pages_used: 7,
+            pages_capacity: 56,
+            pages_pinned: 2,
+            requests: 40,
+            requests_resident: 30,
+            tiles_read: 9,
+            ..TileStats::default()
+        };
+        let section = render_section(&snapshot, REPORT_ROWS);
+        for expected in [
+            "| tiled textures | 2 |",
+            "| tile pages used / capacity | 7 / 56 (2 pinned, ",
+            "| tile requests | 40 (30 already resident, 0 named no tile) |",
+            "| tile reads | 9 (",
+        ] {
+            assert!(section.contains(expected), "{expected}: {section}");
+        }
     }
 
     #[test]

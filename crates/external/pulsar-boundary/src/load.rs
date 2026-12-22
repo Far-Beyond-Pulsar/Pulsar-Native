@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 
 /// An implementation library that was loaded, for the host to log.
 #[derive(Debug)]
@@ -63,6 +65,7 @@ impl LoadNotice {
 /// The library `name` beside the executable, or one folder up (a test
 /// executable sits in `deps/`). On Android the process's executable is the
 /// system's and an app's libraries are found by name alone.
+#[cfg(not(target_arch = "wasm32"))]
 fn library_path(name: &str) -> PathBuf {
     let file = format!(
         "{}{name}{}",
@@ -94,6 +97,7 @@ fn library_path(name: &str) -> PathBuf {
 /// `fn() -> &'static T` for this `T`. [`export!`](crate::export) makes it one,
 /// and the operating system's loader refuses a library linked against another
 /// build of the API.
+#[cfg(not(target_arch = "wasm32"))]
 pub unsafe fn load_library<T: 'static>(
     name: &'static str,
     entry: &str,
@@ -117,6 +121,23 @@ pub unsafe fn load_library<T: 'static>(
     let table = entry();
     let took = started.elapsed();
     (table, LoadedLibrary { name, path, took })
+}
+
+/// A browser loads no libraries: the program links its implementation in and
+/// calls `install` before the first use.
+///
+/// # Safety
+///
+/// None to keep: it always panics. Unsafe to match the native signature.
+#[cfg(target_arch = "wasm32")]
+pub unsafe fn load_library<T: 'static>(
+    name: &'static str,
+    _entry: &str,
+) -> (&'static T, LoadedLibrary) {
+    panic!(
+        "the implementation {name} is not installed: a web build links it in and calls \
+         `install` before the first use"
+    )
 }
 
 /// The API end, invoked once, in a module of its own (conventionally

@@ -44,6 +44,7 @@
 //! damaged or outdated file is refused instead of uploaded.
 
 use helio_core::texture_mips::{TexelKind, mip_chain};
+#[cfg(not(target_arch = "wasm32"))]
 use intel_tex_2::{RgSurface, RgbaSurface, bc5, bc7};
 
 const MAGIC: [u8; 4] = *b"PTX2";
@@ -108,7 +109,9 @@ impl CookFormat {
     /// The best format `features` can sample for an image of this size, for a
     /// texture that is not a normal map (see [`Self::best_for_use`]).
     pub fn best_for(features: wgpu::Features, width: u32, height: u32) -> Self {
-        if features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+        // A web build has no block encoder: it cooks RGBA8.
+        if cfg!(not(target_arch = "wasm32"))
+            && features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
             && width % 4 == 0
             && height % 4 == 0
         {
@@ -587,6 +590,7 @@ impl CookedTexture {
 
 /// `rgba` (`width` x `height`) padded to a multiple of 4 in both directions by
 /// repeating its last row and column, so a partial block encodes cleanly.
+#[cfg(not(target_arch = "wasm32"))]
 fn pad_to_blocks(rgba: &[u8], width: u32, height: u32) -> (u32, u32, Vec<u8>) {
     let (padded_width, padded_height) = (round_up_4(width), round_up_4(height));
     if (padded_width, padded_height) == (width, height) {
@@ -604,6 +608,7 @@ fn pad_to_blocks(rgba: &[u8], width: u32, height: u32) -> (u32, u32, Vec<u8>) {
     (padded_width, padded_height, out)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn compress_bc7(rgba: &[u8], width: u32, height: u32, opaque: bool) -> Vec<u8> {
     let (padded_width, padded_height, padded) = pad_to_blocks(rgba, width, height);
     let surface = RgbaSurface {
@@ -622,6 +627,7 @@ fn compress_bc7(rgba: &[u8], width: u32, height: u32, opaque: bool) -> Vec<u8> {
 
 /// BC5 of the red and green channels of `rgba`: a normal map's x and y. The
 /// ISPC kernel reads two bytes per texel.
+#[cfg(not(target_arch = "wasm32"))]
 fn compress_bc5(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     let (padded_width, padded_height, padded) = pad_to_blocks(rgba, width, height);
     let rg: Vec<u8> = padded
@@ -635,6 +641,16 @@ fn compress_bc5(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
         stride: padded_width * 2,
     };
     bc5::compress_blocks(&surface)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn compress_bc7(_rgba: &[u8], _width: u32, _height: u32, _opaque: bool) -> Vec<u8> {
+    unreachable!("a web build cooks RGBA8 only (`CookFormat::best_for`)")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn compress_bc5(_rgba: &[u8], _width: u32, _height: u32) -> Vec<u8> {
+    unreachable!("a web build cooks RGBA8 only (`CookFormat::best_for`)")
 }
 
 /// One level of `rgba` (straight-alpha RGBA8, `width` x `height`) in
@@ -677,6 +693,9 @@ pub fn cook_as(
             "{} needs a width and height divisible by 4",
             format.label()
         ));
+    }
+    if cfg!(target_arch = "wasm32") && format.is_block_compressed() {
+        return Err("a web build cannot encode block-compressed textures".into());
     }
     if format == CookFormat::Bc5 && usage != TextureUse::Normal {
         return Err("BC5 keeps two channels: only a normal map can be cooked as it".into());

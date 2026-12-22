@@ -6,7 +6,8 @@
 //! scripts it runs itself ([`ScriptPhaseRegistration`]). The
 //! plugin's root crate submits a [`TickPhaseRegistration`], a
 //! [`GameSessionRegistration`], a [`ContentReportRegistration`] or an
-//! [`AssetChangedRegistration`]; the game loop names no kind.
+//! [`AssetChangedRegistration`] (or, for resolved asset links, an
+//! [`AssetLinksChangedRegistration`]); the game loop names no kind.
 //!
 //! How others do it: another engine's tick groups (`TG_PrePhysics`, ...) that
 //! components register into; Bevy's schedule labels plugins add systems
@@ -247,6 +248,42 @@ pulsar_plugins::registration!(AssetChangedRegistration);
 pub fn notify_asset_changed(world: &mut World, path: &std::path::Path) -> usize {
     pulsar_plugins::registered::<AssetChangedRegistration>()
         .map(|registration| (registration.on_changed)(world, path))
+        .sum()
+}
+
+/// A plugin's components that keep resolved asset links: the file index
+/// changed what carries an asset id (a rename, a removal, an asset indexed
+/// late), so each resolves its links again and writes the ones that differ.
+/// Run by [`pump_assets`](super::pump_assets) when [`super::asset_links`]
+/// sees a change, never for an ordinary frame or write.
+pub struct AssetLinksChangedRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog (`<kind>.<what>`).
+    pub name: &'static str,
+    /// Returns how many components changed.
+    pub relink: fn(world: &mut World) -> usize,
+}
+
+impl pulsar_plugins::Contribution for AssetLinksChangedRegistration {
+    const CATEGORY: &'static str = "game.asset_links";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(AssetLinksChangedRegistration);
+
+/// Run every enabled [`AssetLinksChangedRegistration`]. Returns how many
+/// components changed.
+pub fn relink_assets(world: &mut World) -> usize {
+    pulsar_plugins::registered::<AssetLinksChangedRegistration>()
+        .map(|registration| (registration.relink)(world))
         .sum()
 }
 

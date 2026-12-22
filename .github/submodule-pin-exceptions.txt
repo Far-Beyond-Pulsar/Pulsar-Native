@@ -10,5 +10,5 @@
 
 
 plugins/vendor/voxel f4034df059f70023bc4a9c1d3d0412c897de741d Plugin_Voxel branch claude/project-thread-tptayg (phases 2 to 6 of the voxel terrain, Plugin_Voxel#29) plus one commit that also has its own PR to main; re-pin to main once both land, then delete this line
-crates/renderer/helio 022256ceae6aa1f2492a70b29347f06b950b131a https://github.com/Far-Beyond-Pulsar/Helio/pull/444 lands it; re-pin to its main, then delete this line
-plugins/vendor/blueprint_editor bace7a9ce2f9751ecb9700b750a52cd3f9f927ef https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints/pull/55 lands it; re-pin to its main, then delete this line
+crates/renderer/helio b3d4cba66d266737e8e49b0edf28308bcc31a30a https://github.com/Far-Beyond-Pulsar/Helio/pull/444 lands it; re-pin to its main, then delete this line
+plugins/vendor/blueprint_editor 2f4210526de3948e80c5c6a2c1f188496773a1e9 https://github.com/Far-Beyond-Pulsar/Plugin_Blueprints/pull/55 lands it; re-pin to its main, then delete this line

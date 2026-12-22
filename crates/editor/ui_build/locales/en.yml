@@ -242,6 +242,7 @@ Build.Plan.RunSkipped: "Run was skipped: none of the selected platforms can run 
 # Progress
 Build.Progress.Starting: "Starting"
 Build.Progress.Resolving: "Resolving dependencies"
+Build.Progress.UpToDate: "Rust build is up to date"
 Build.Progress.Compiling: "Compiling %{name}"
 Build.Progress.Updating: "Updating %{what}"
 Build.Progress.FindingOutput: "Finding the build output folder"
