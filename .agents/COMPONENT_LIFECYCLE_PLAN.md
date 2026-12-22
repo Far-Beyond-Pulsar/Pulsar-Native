@@ -1141,3 +1141,42 @@ so the session's end (`end_play`, the physics thread's join) could be cut off
 by process exit (the app now joins the thread). Not covered: opening a window
 and a GPU.
 
+### Live instances
+
+The component tick keeps each class's live instances between frames
+(`component_lifecycle::live::LiveInstances`, one per class in the session)
+instead of listing the class, sorting it and comparing it with the last frame's
+set. The set follows two journals through `JournalFollower`: the class's
+component (whose value can switch an instance off, `WorldActor::enabled`) and
+`ComponentOwner` (which holds the enabled flag). A journal that lost entries makes it scan the class once.
+
+What a class costs per frame:
+
+| Class | Visits |
+|---|---|
+| neither `tick` nor handler events | the instances that just became live |
+| `tick` or handler events | every live instance, in entity order |
+
+`tick: None` is therefore what makes a class free while it idles. A
+`WorldActor`'s default `tick` does nothing but is still a function, so
+`ActorTable::of_world::<T>()` visits every instance; a class that does not tick
+registers `ActorTable { tick: None, ..ActorTable::of_world::<T>() }`.
+
+`ActorTable::is_instance` answers for one entity what `instances` lists for all
+of them; the generated table fills both.
+
+Measured in release on a 4-core cloud machine, median frame, no renderer. The
+old column is the old loop rebuilt inside the same benchmark, not the old
+binary:
+
+| Instances | Listing each frame | Live instances |
+|---|---|---|
+| 100,000 idle | 14 ms | 1.2 us |
+| 100,000 idle and 1,000 that tick and write themselves | 15 ms | 0.2 ms |
+| 10,000 that tick and write themselves | 2.2 ms | 2.0 ms |
+
+The first frame, in which all 100,000 begin, takes about 50 ms.
+
+Callbacks still run one after the other on the tick thread: they take
+`&mut World` and the session, so classes cannot run in parallel without first
+declaring what they read and write.

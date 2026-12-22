@@ -1,11 +1,11 @@
 //! Per-frame lifecycle: begin, tick and end of live components, and processing their removals.
 
 use super::construct::{absorb_construct_changes, pump_construct};
+use super::live::LiveInstances;
 use super::session::{ComponentInstanceKey, ComponentRuntimeState, RegistrationKey, Session};
 use pulsar_component_lifecycle::{ActorCx, ActorRegistration, SessionScope};
 use pulsar_events::EventHub;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, ComponentId, Entity, World};
-use std::collections::{HashMap, HashSet};
 
 /// One class's lifecycle: its registered table.
 #[derive(Clone, Copy)]
@@ -163,30 +163,16 @@ fn tick_component_lifecycles(
     for &lifecycle in registrations {
         let key = lifecycle.key();
         let registration = lifecycle.0;
-        let previous = state.active.get(&key).cloned().unwrap_or_default();
-        let mut current = HashMap::new();
-        tick_actor_class(
-            world,
-            events,
-            delta_seconds,
-            registration,
-            &previous,
-            &mut current,
-            state,
-        );
+        // Out of the session while its callbacks run with the session's scope.
+        let mut live = state.active.remove(&key).unwrap_or_default();
+        let ended = tick_actor_class(world, events, delta_seconds, registration, &mut live, state);
         // What `begin_play` and `tick` wrote to their own components is not a
         // change for `construct` (D4): read it past.
         if registration.table.construct.is_some() {
-            let own: HashSet<Entity> = current.keys().copied().collect();
-            absorb_construct_changes(world, state, registration, Some(&own));
+            absorb_construct_changes(world, state, registration, |entity| live.contains(entity));
         }
+        state.active.insert(key, live);
 
-        let mut ended: Vec<(Entity, Entity)> = previous
-            .iter()
-            .filter(|(entity, _)| !current.contains_key(*entity))
-            .map(|(entity, owner)| (*entity, *owner))
-            .collect();
-        ended.sort_by_key(|(entity, _)| entity.bits());
         for &(instance, owner) in &ended {
             lifecycle.end_play(Some(&mut *world), instance, owner, events, &mut state.scope);
         }
@@ -196,75 +182,100 @@ fn tick_component_lifecycles(
                 entity,
             });
         }
-        state.active.insert(key, current);
     }
 }
 
 /// One `ActorTable` class over its enabled instances, in entity order:
-/// `begin_play` for those absent from `previous`, then the queued native
-/// handler events, then `tick`.
+/// `begin_play` for those that just became live, then the queued native
+/// handler events, then `tick`. Returns the instances that stopped being
+/// live, in entity order, for the caller to end.
+///
+/// A class with neither `tick` nor handler events only visits what became
+/// live, so a frame in which none of its instances changed costs the same for
+/// ten of them as for a million.
 fn tick_actor_class(
     world: &mut World,
     events: &EventHub,
     delta_seconds: f32,
     registration: &ActorRegistration,
-    previous: &HashMap<Entity, Entity>,
-    current: &mut HashMap<Entity, Entity>,
+    live: &mut LiveInstances,
     state: &mut Session,
-) {
+) -> Vec<(Entity, Entity)> {
     let table = &registration.table;
-    let mut instances = Vec::new();
-    (table.instances)(world, &mut instances);
-    instances.sort_by_key(|instance| instance.bits());
-    for instance in instances {
-        let Some(link) = world
-            .get::<crate::pulsar_scene_model::ComponentOwner>(instance)
-            .copied()
-        else {
-            continue;
+    let mut changed = live.catch_up(world, table);
+    let mut lapsed = Vec::new();
+    {
+        let mut visit = |instance: Entity, begins: bool| {
+            // As it is now: an earlier instance's callback may have disabled
+            // this one.
+            let Some(owner) = LiveInstances::owner_if_enabled(world, instance) else {
+                lapsed.push(instance);
+                return;
+            };
+            let key = ComponentInstanceKey {
+                component_type: (table.component_type)(),
+                entity: instance,
+            };
+            if begins {
+                // Subscribed before `begin_play`, so an event it provokes is seen.
+                state.subscribe_instance(key, owner, events, table.handler_events);
+            }
+            let queued = if table.event.is_some() {
+                state.take_events(key)
+            } else {
+                Vec::new()
+            };
+            let mut cx = ActorCx::new(owner, Some(instance), events, &mut state.scope);
+            if begins {
+                if let Some(begin_play) = table.begin_play {
+                    let _scope = profiling::interned_scope(
+                        "Lifecycle::begin_play::",
+                        registration.class_name,
+                    );
+                    begin_play(world, &mut cx, instance);
+                }
+            }
+            if let Some(event) = table.event {
+                for queued_event in queued {
+                    let _scope =
+                        profiling::interned_scope("Lifecycle::event::", registration.class_name);
+                    event(
+                        world,
+                        &mut cx,
+                        instance,
+                        &queued_event.name,
+                        &queued_event.fields,
+                    );
+                }
+            }
+            if let Some(tick) = table.tick {
+                let _scope =
+                    profiling::interned_scope("Lifecycle::tick::", registration.class_name);
+                tick(world, &mut cx, instance, delta_seconds);
+            }
         };
-        if !link.is_enabled() {
-            continue;
-        }
-        let owner = link.entity();
-        current.insert(instance, owner);
-        let key = ComponentInstanceKey {
-            component_type: (table.component_type)(),
-            entity: instance,
-        };
-        // Subscribed before `begin_play`, so an event it provokes is seen.
-        state.subscribe_instance(key, owner, events, table.handler_events);
-        let queued = if table.event.is_some() {
-            state.take_events(key)
+        if table.tick.is_some() || table.event.is_some() {
+            for (instance, _) in live.iter() {
+                visit(instance, changed.began.contains_key(&instance.bits()));
+            }
         } else {
-            Vec::new()
-        };
-        let mut cx = ActorCx::new(owner, Some(instance), events, &mut state.scope);
-        if !previous.contains_key(&instance) {
-            if let Some(begin_play) = table.begin_play {
-                let _scope =
-                    profiling::interned_scope("Lifecycle::begin_play::", registration.class_name);
-                begin_play(world, &mut cx, instance);
+            for &bits in changed.began.keys() {
+                visit(Entity::from_bits(bits), true);
             }
-        }
-        if let Some(event) = table.event {
-            for queued_event in queued {
-                let _scope =
-                    profiling::interned_scope("Lifecycle::event::", registration.class_name);
-                event(
-                    world,
-                    &mut cx,
-                    instance,
-                    &queued_event.name,
-                    &queued_event.fields,
-                );
-            }
-        }
-        if let Some(tick) = table.tick {
-            let _scope = profiling::interned_scope("Lifecycle::tick::", registration.class_name);
-            tick(world, &mut cx, instance, delta_seconds);
         }
     }
+    for instance in lapsed {
+        if let Some(owner) = live.end(instance) {
+            // One that lapsed before its `begin_play` has nothing to end.
+            if !changed.began.contains_key(&instance.bits()) {
+                changed.ended.insert(instance.bits(), owner);
+            }
+        }
+    }
+    let ended = changed.ended.into_iter();
+    ended
+        .map(|(bits, owner)| (Entity::from_bits(bits), owner))
+        .collect()
 }
 
 /// Read the removals of registered component types since the last call,
@@ -342,10 +353,7 @@ fn end_removed(
             continue;
         };
         let key = lifecycle.key();
-        let ended_owner = state
-            .active
-            .get_mut(&key)
-            .and_then(|entities| entities.remove(&entity));
+        let ended_owner = state.active.get_mut(&key).and_then(|live| live.end(entity));
         if let Some(owner) = ended_owner {
             if !lifecycle.end_play(
                 world.as_deref_mut(),
