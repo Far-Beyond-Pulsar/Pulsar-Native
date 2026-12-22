@@ -2838,7 +2838,7 @@ coverage per tier; (c) fix where (a) or (b) points, generic; the opaque bins tak
 per-row cull flag read in the vertex stage, collapsing a back-facing triangle of a one-sided row), or the pipeline
 culls nothing and the fragment tests, as the masked bin does.
 
-#### Item 5: a Clade cull mode, `clade.cull` (design, not built, 2026-12-11)
+#### Item 5: a Clade cull mode, `clade.cull` (design 2026-12-11; built 2026-12-22, see "As built" below)
 
 User, 2026-12-11: culling should not take that long, and it should be disablable, since single parts were not culled
 before. Measured: Clade on costs about 1 ms in `VgCullEarlyFoliage` at the walk station and 0.86-1.13 ms at every
@@ -2909,6 +2909,26 @@ a composed cluster there): no memory, the compute tier's cost on those tiles; th
 thinning share step (for example 4 steps): matches the shares in steps, 4 times the prototypes' structure memory and
 builds. (c) One structure per part: matches exactly, one top-level instance per part (hundreds per placement), too
 many for a near field. Plugin_Meshes #89 (open) removes `vg-dense`; decide this after it.
+**As built (2026-12-22, Plugin_Meshes #52; not compiled, not run, not measured).**
+- Setting `clade.cull` (Clade group, advanced, live): "Every Twig and Leaf" (`full`), "Off Screen Only"
+  (`frustum`), "Whole Trees Only" (`plant`). **Default `full`**, which is what ran before; the design's "cheapest
+  matching mode" waits for the A/B. It reaches the foliage run alone (`helio_vg_format::VgCullScope`,
+  `VgRuntimeSettings::foliage_cull`, `VgCullConfig::scope`); every other run tests everything.
+- `frustum`: the traversal gets no pyramid and one phase, and the run's two Hi-Z passes leave the graph
+  (`VgHizPass::while_wanted`; they clear their views on leaving).
+- `plant`: a second traversal pipeline with the override `VGC_PLANT_ONLY` (not a parameter flag, so the full
+  pipeline is unchanged), compiled off the frame when first chosen; frames are `full` until it is ready. A composed
+  instance is tested whole, against the sphere of its object row times 1.41422 plus 8 px, then its hierarchy items
+  and clusters skip cone, frustum and depth. Error test, thinning and ordinary (non-composed) instances are as
+  before. The foliage plugin's placement test is unchanged.
+- Same picture: a narrower scope emits more, so it is replaced by `full` when a bin or the queue at its limit
+  overflows, when the overdraw valve acts (new counter `stats_ext::VALVE_ACTED`), when the cut is already coarsened
+  (`budget_scale > 1`) or when counters are off. The first two stick until another mode is chosen or the renderer is
+  rebuilt; a warning and a Problems finding say so (`VgCullCore::fell_back`). The read-back is a few frames late, so
+  those frames can differ from `full`. In a view dense enough for the valve, both narrow modes therefore do nothing.
+- Not built: the CPU twin in `reference.rs`. Tests: GPU ones in `gpu_cull.rs` (every visible piece and the same cut
+  across views, occluder, fallback), unit tests in `core.rs`, the override's validation in `shader_validation.rs`.
+
 Open in this slice: the ray-traced dense backend places whole instances (a composed instance goes in unthinned and
 not enlarged); portals skip composed instances; `clade.max_composed_rows` (the compose jobs are capped at
 `MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the A/B (g). The stochastic mask (e) is the per-pixel
@@ -3100,7 +3120,7 @@ dither ("Thinned leaf dither" below).
 - **Forced level** (setting `clade.force_level`, `ComposedHeader::forced_level`): 0 by error; n draws level n - 1 of every
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
-- Not built: Plant Overdraw (id 120), `clade.cull`/`VGC_FLAG_PLANT_ONLY`.
+- Not built: Plant Overdraw (id 120). (`clade.cull` was built later, Item 5's "As built".)
 
 ### Crown sky occlusion (2026-12-21, written, not yet built or run)
 
