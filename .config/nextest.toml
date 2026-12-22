@@ -27,7 +27,7 @@ test-group = "gpu-device"
 #   lost ~90 tests that way and hit the step's 60-minute limit); the chunk
 #   bit-identity tests also bind 147 MB terrain tables, past lavapipe's 128 MB
 #   storage binding limit;
-# - one level-editor test saves a level with the renderer's voxel chunks.
+# - one level-editor test saves a level while the renderer draws its voxels.
 #
 # Everything else (the CPU tests of the same crates included) still runs. Run
 # the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
@@ -54,7 +54,7 @@ not (
         | (binary(runtime_render_parity) & test(=every_runtime_renders_the_same_level))
     ))
     | (package(installed_plugins) & binary(level_editor)
-        & test(=a_level_save_keeps_the_renderers_voxel_chunks))
+        & test(=a_level_save_files_the_voxel_edits_beside_it))
 )
 """
 
