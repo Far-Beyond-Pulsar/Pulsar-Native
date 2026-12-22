@@ -855,6 +855,9 @@ pub struct HelioRenderer {
     /// renderer, and the scene's GPU copy, on it.
     device_loss: Option<crate::services::device_loss::DeviceLoss>,
     reported_device_loss: bool,
+    /// The last renderer's device was lost: the next one built leaves
+    /// breadcrumbs ([`SceneRenderer::step_after_device_loss`]).
+    lost_last_device: bool,
 
     // ── Metrics ──
     pub metrics: Arc<Mutex<RenderMetrics>>,
@@ -1071,6 +1074,7 @@ impl HelioRenderer {
             reset_taa_next_frame: false,
             device_loss: None,
             reported_device_loss: false,
+            lost_last_device: false,
             inner: None,
             applied_graph_settings: None,
             graph_settings_cache: ProjectGraphSettingsCache::new(),

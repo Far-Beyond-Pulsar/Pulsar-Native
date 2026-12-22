@@ -34,7 +34,6 @@ toml.workspace = true
 ui_gen_macros = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 uuid = { workspace = true, features = ["v4"] }
-tokio = { workspace = true, features = ["full"] }
 editor_task_queue = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
@@ -95,8 +94,6 @@ glam.workspace = true
 bytemuck = { version = "1.14", optional = true }
 
 wgpu = { workspace = true, optional = true }
-# `services::gpu_clock` enables VK_EXT_calibrated_timestamps.
-ash = "0.38"
 # Play-In-Editor embedding: load a game project cdylib and drive it (issue #243)
 pulsar_pie_abi = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
@@ -136,6 +133,15 @@ pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image"
 # `HELIO_SHADER_HOT_RELOAD=0` to turn it off at runtime. The `?` keeps it from
 # pulling in `helio` by itself.
 shader-hot-reload = ["helio?/shader-hot-reload"]
+
+# A browser has no sockets, processes or signals: tokio's channels only.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["full"] }
+# `services::gpu_clock` enables VK_EXT_calibrated_timestamps.
+ash = "0.38"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration.

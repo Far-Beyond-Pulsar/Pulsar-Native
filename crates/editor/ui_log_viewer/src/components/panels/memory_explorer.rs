@@ -1225,7 +1225,12 @@ impl MemoryExplorerPanel {
                     cache.rebuilds
                 ),
                 cx,
-            ));
+            ))
+            .children(
+                texture_view::tile_summary(&snapshot.tiles)
+                    .into_iter()
+                    .map(|(label, value)| self.stat(label, value, cx)),
+            );
 
         // Resident bytes by use, as one bar and its legend.
         let colors = [

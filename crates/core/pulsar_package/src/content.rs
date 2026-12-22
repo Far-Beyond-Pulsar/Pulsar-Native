@@ -11,6 +11,7 @@ use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
 
+use crate::asset_ids::IdTable;
 use crate::{
     compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
     PackageError, PackageOptions, PackageReport,
@@ -41,17 +42,41 @@ pub(crate) fn cook_content(
 
     // 2. Cook.
     let engine_assets = options.engine_assets.clone().or_else(default_engine_assets);
+    // Which file carries each asset id, before anything naming one is cooked.
+    let readers: Vec<_> = pulsar_plugins::registered::<pulsar_content::AssetIdReader>().collect();
+    let (mut file_extensions, mut folder_extensions) = (BTreeSet::new(), BTreeSet::new());
+    for file_type in &file_types {
+        let extension = file_type.extension.to_ascii_lowercase();
+        match file_type.structure {
+            // A level's `id` names the level itself, which ships as a level.
+            _ if extension == "level" => {}
+            plugin_editor_api::file_types::FileStructure::Standalone => {
+                file_extensions.insert(extension);
+            }
+            plugin_editor_api::file_types::FileStructure::FolderBased { .. } => {
+                folder_extensions.insert(extension);
+            }
+        }
+    }
+    let ids = IdTable::collect(
+        project,
+        &readers,
+        &file_extensions,
+        &folder_extensions,
+        &mut report.warnings,
+    );
     let mut cook = Cook {
         project,
         options,
         report,
-        resolver: cook::AssetResolver::new(project, engine_assets),
+        resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
         input_mappings: Vec::new(),
         placed: Vec::new(),
         shown_levels: Vec::new(),
+        shipped_ids: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_class_index_and_scripting(&registry)?;
@@ -104,6 +129,7 @@ pub(crate) fn cook_content(
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_bytes)?;
+    cook.add_asset_ids(&cooked_assets);
     cook.finish(registry_out, asset_bytes)
 }
 
@@ -186,6 +212,8 @@ struct Cook<'a> {
     placed: Vec<Placed>,
     /// Levels those components show, still to be cooked.
     shown_levels: Vec<String>,
+    /// `(content path, kind, id)` of every shipped file that carries an id.
+    shipped_ids: Vec<(String, String, String)>,
 }
 
 impl Cook<'_> {
@@ -558,12 +586,11 @@ impl Cook<'_> {
                 module_actions.push((class.entry.name.as_str(), name.to_owned()));
             }
         }
-        let deps = cook::input_dependencies(
-            self.project,
-            &self.resolver,
-            &self.input_mappings,
-            &module_actions,
-        );
+        // Levels name mappings; components and assets may name either by id.
+        let mut referenced = self.input_mappings.clone();
+        referenced.extend(self.assets.input_refs.iter().cloned());
+        let deps =
+            cook::input_dependencies(self.project, &self.resolver, &referenced, &module_actions);
         for (context, value) in &deps.unresolved {
             self.report
                 .warnings
@@ -575,8 +602,53 @@ impl Cook<'_> {
             let bytes = as_shipped(&mut self.report.warnings, rel, bytes);
             registry_out.insert(cook::asset_record(rel, source, self.project, &bytes));
             asset_bytes.insert(rel.clone(), bytes);
+            self.add_ids_of(rel, &cook::canonical(source));
         }
         Ok(())
+    }
+
+    fn add_ids_of(&mut self, shipped: &str, source: &Path) {
+        for (kind, id) in self.resolver.ids().ids_of(source) {
+            self.shipped_ids
+                .push((shipped.to_owned(), kind.to_owned(), id.to_owned()));
+        }
+    }
+
+    /// The id table the game's file index reads: the ids of the files that
+    /// ship, at the paths they ship at. Scripts may name any of them by id as
+    /// the game runs, so it holds those referenced by path too.
+    fn add_asset_ids(&mut self, cooked_assets: &CookedAssets) {
+        for (content_id, (source, output)) in cooked_assets {
+            if self.resolver.ids().ids_of(source).next().is_none() {
+                continue;
+            }
+            let outputs: Vec<String> = output
+                .files
+                .iter()
+                .filter_map(|f| pulsar_content::normalize_rel(&f.path.to_string_lossy()))
+                .collect();
+            // A folder asset keeps its id on the folder its files ship in.
+            let shipped = if outputs.contains(content_id) || virtual_fs::is_dir(source) {
+                content_id.clone()
+            } else if let [only] = outputs.as_slice() {
+                only.clone()
+            } else {
+                self.report.warnings.push(format!(
+                    "asset {content_id}: cooked into several files; the game cannot find it by id"
+                ));
+                continue;
+            };
+            self.add_ids_of(&shipped, source);
+        }
+        if !self.shipped_ids.is_empty() {
+            let table = engine_fs::asset_id_manifest(
+                self.shipped_ids
+                    .iter()
+                    .map(|(path, kind, id)| (path.as_str(), kind.as_str(), id.as_str())),
+            );
+            self.files
+                .insert(engine_fs::ASSET_ID_MANIFEST.into(), table);
+        }
     }
 
     /// The files the project's settings name ship as the levels' assets do.
@@ -890,10 +962,67 @@ fn collect_asset_dependencies(
                 "asset {id}: its registered cook handler emitted no files"
             )));
         }
-        let dependencies = output.dependencies.clone();
+        let mut dependencies = output.dependencies.clone();
+        dependencies.extend(id_dependencies(resolver, source, &output));
         cooked_assets.insert(id.to_owned(), (source.to_path_buf(), output));
         Ok(dependencies)
     })
+}
+
+/// The assets one asset needs by id: what its reader lists (a binary file's
+/// references, and paths named beside an id), and every string of its cooked
+/// JSON that is some asset's id, but for those its reader marks editor-only.
+fn id_dependencies(
+    resolver: &cook::AssetResolver,
+    source: &Path,
+    output: &plugin_editor_api::file_types::CookOutput,
+) -> Vec<String> {
+    let references = resolver.ids().references_of(source);
+    let mut found = BTreeSet::new();
+    for file in &output.files {
+        if !matches!(
+            file.bytes.iter().find(|b| !b.is_ascii_whitespace()),
+            Some(b'{' | b'[')
+        ) {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_slice(&file.bytes) {
+            collect_ids(&value, resolver, &mut found);
+        }
+    }
+    if let Some(references) = references {
+        found.retain(|id| {
+            !references
+                .editor_only
+                .contains(&crate::asset_ids::normalize(id))
+        });
+        found.extend(references.needs.iter().filter_map(|ways| {
+            ways.iter()
+                .find(|way| resolver.resolve(way).is_some())
+                .or_else(|| ways.first())
+                .cloned()
+        }));
+    }
+    found.into_iter().collect()
+}
+
+fn collect_ids(
+    value: &serde_json::Value,
+    resolver: &cook::AssetResolver,
+    found: &mut BTreeSet<String>,
+) {
+    match value {
+        serde_json::Value::String(text) if resolver.ids().is_id(text) => {
+            found.insert(text.clone());
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().for_each(|v| collect_ids(v, resolver, found))
+        }
+        serde_json::Value::Object(map) => {
+            map.values().for_each(|v| collect_ids(v, resolver, found))
+        }
+        _ => {}
+    }
 }
 
 fn collect_asset_dependencies_with(
@@ -915,6 +1044,9 @@ fn collect_asset_dependencies_with(
 
         for dependency in dependencies {
             match resolver.resolve(&dependency) {
+                Some((_, dependency_source)) if cook::is_input_file(&dependency_source) => {
+                    assets.input_refs.push(dependency);
+                }
                 Some((dependency_id, dependency_source)) => {
                     if let std::collections::btree_map::Entry::Vacant(entry) =
                         assets.assets.entry(dependency_id.clone())
@@ -1081,6 +1213,102 @@ mod asset_dependency_tests {
         let (shipped_rel, bytes) = trait_index_file(project.path()).unwrap();
         assert_eq!(shipped_rel, ".pulsar/trait_index.json");
         assert_eq!(bytes, b"{\"schema_version\": 3}");
+    }
+
+    const GADGET: &str = "0d6b1c52-7a1f-4a43-9a0e-3f1f6f0f2a11";
+    const WIDGET: &str = "5f0c2a44-91c7-4a8e-9a53-2f4d6b1e8c10";
+    const BUNDLE: &str = "9c3e7b21-2d4a-4f0b-8e6c-1a5d7f9b3c42";
+
+    fn read_gadget(bytes: &[u8]) -> Result<pulsar_content::FileAssetId, String> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        Ok(pulsar_content::FileAssetId {
+            id: text("id"),
+            references: vec![vec![text("needs")]],
+            editor_only: vec![text("preview")],
+        })
+    }
+
+    /// #2458: a level links assets by id. The cook finds the file carrying
+    /// it (in the file itself, or in the project's id table), ships it and
+    /// what it names, and leaves the id in the level.
+    #[test]
+    fn assets_linked_by_id_ship_with_what_they_name() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        // Its own id, read by a plugin's reader; it names a bundle, and
+        // another asset only an editor looks at.
+        const PREVIEW: &str = "1e8a4d70-6b25-4c19-8f3d-0a7c2e9b5d64";
+        write(
+            "things/a.gadget",
+            &format!(r#"{{"id":"{GADGET}","needs":"{BUNDLE}","preview":"{PREVIEW}"}}"#),
+        );
+        write("things/d.widget", "p");
+        const NOTE: &str = "2b9f5e81-4c36-4d7a-a1b8-6e0d3c5f7a29";
+        write("things/e.note", &format!(r#"{{"id":"{NOTE}"}}"#));
+        // No reader: ids from the project's table, and its JSON names one.
+        write("things/b.bundle", &format!(r#"{{"parts":["{WIDGET}"]}}"#));
+        write("things/c.widget", "w");
+        write(
+            engine_fs::ASSET_ID_MANIFEST,
+            std::str::from_utf8(&engine_fs::asset_id_manifest([
+                ("things/b.bundle", "bundle", BUNDLE),
+                ("things/c.widget", "widget", WIDGET),
+                ("things/d.widget", "widget", PREVIEW),
+            ]))
+            .unwrap(),
+        );
+        let reader = pulsar_content::AssetIdReader {
+            origin: pulsar_plugins::engine_origin!(),
+            kind: "gadget",
+            extension: "gadget",
+            read: read_gadget,
+        };
+        let mut warnings = Vec::new();
+        let ids = IdTable::collect(
+            root,
+            &[&reader],
+            &BTreeSet::from(["note".to_owned()]),
+            &BTreeSet::new(),
+            &mut warnings,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let resolver = cook::AssetResolver::new(root, None).with_ids(ids);
+
+        let mut assets = cook::AssetSet::default();
+        let mut level = serde_json::json!({ "thing": GADGET, "note": NOTE });
+        cook::rewrite_assets(&mut level, &resolver, &mut assets, "main.level");
+        assert_eq!(level["thing"], GADGET, "the link stays an id");
+
+        collect_asset_dependencies_with(&resolver, &mut assets, |id, source| {
+            let output = plugin_editor_api::file_types::CookOutput::single(
+                plugin_editor_api::file_types::CookedFile {
+                    path: id.into(),
+                    bytes: std::fs::read(source).unwrap(),
+                },
+            );
+            Ok(id_dependencies(&resolver, source, &output))
+        })
+        .unwrap();
+        let shipped: Vec<&str> = assets.assets.keys().map(String::as_str).collect();
+        assert_eq!(
+            shipped,
+            [
+                "assets/things/a.gadget",
+                "assets/things/b.bundle",
+                "assets/things/c.widget",
+                "assets/things/e.note"
+            ]
+        );
+        assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
     }
 
     #[test]
