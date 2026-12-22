@@ -62,6 +62,9 @@ struct Inner {
     reserved: HashMap<PathBuf, VecDeque<u32>>,
     /// Roots whose recorded secondary windows were already reopened.
     reopened: HashSet<PathBuf>,
+    /// The layout files read ahead of the windows ([`LayoutStore::prime`]),
+    /// kept current by this store's writes.
+    files: HashMap<PathBuf, format::RawLayout>,
 }
 
 impl Inner {
@@ -180,13 +183,27 @@ impl LayoutStore {
             return SlotFate::Kept;
         }
         // Still under the lock: no save can interleave with the removal.
-        if let Err(error) = format::remove_slot(&layout_path(root), &slot_key(slot)) {
-            tracing::warn!("could not drop layout slot {slot}: {error}");
+        match format::remove_slot(&layout_path(root), &slot_key(slot)) {
+            Ok(Some(written)) => {
+                if let Some(file) = inner.files.get_mut(root) {
+                    *file = written;
+                }
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!("could not drop layout slot {slot}: {error}"),
         }
         SlotFate::Dropped
     }
 
     // ── File access ──────────────────────────────────────────────────────────
+
+    /// Read `root`'s layout file now, off the UI thread, so that a window
+    /// opening later asks this store (its geometry, the slots to reopen)
+    /// without touching the disk.
+    pub fn prime(&self, root: &Path) {
+        let file = format::read_file(&layout_path(root));
+        self.lock().files.insert(root.to_path_buf(), file);
+    }
 
     /// Write window `slot`, keeping every other slot as it is.
     pub fn save_slot(
@@ -195,30 +212,46 @@ impl LayoutStore {
         slot: u32,
         layout: &SavedWindowLayout,
     ) -> std::io::Result<()> {
-        let _guard = self.lock();
-        format::write_slot(&layout_path(root), &slot_key(slot), layout)
+        let mut inner = self.lock();
+        let written = format::write_slot(&layout_path(root), &slot_key(slot), layout)?;
+        if let Some(file) = inner.files.get_mut(root) {
+            *file = written;
+        }
+        Ok(())
     }
 
     /// The recorded layout of `slot`, if readable.
     pub fn read_slot(&self, root: &Path, slot: u32) -> Option<SavedWindowLayout> {
-        let _guard = self.lock();
-        format::read_slot(&layout_path(root), &slot_key(slot))
+        let inner = self.lock();
+        let path = layout_path(root);
+        match inner.files.get(root) {
+            Some(file) => format::slot_of(file, &path, &slot_key(slot)),
+            None => format::read_slot(&path, &slot_key(slot)),
+        }
     }
 
     /// Remove `slot` from the file.
     #[allow(dead_code)]
     pub fn remove_slot(&self, root: &Path, slot: u32) -> std::io::Result<()> {
-        let _guard = self.lock();
-        format::remove_slot(&layout_path(root), &slot_key(slot))
+        let mut inner = self.lock();
+        if let Some(written) = format::remove_slot(&layout_path(root), &slot_key(slot))? {
+            if let Some(file) = inner.files.get_mut(root) {
+                *file = written;
+            }
+        }
+        Ok(())
     }
 
     /// Ordinals of the slots recorded for `root`, ascending. Keys that are not
     /// ordinals (written by something else) are ignored here and preserved in
     /// the file.
     pub fn slots(&self, root: &Path) -> Vec<u32> {
-        let _guard = self.lock();
-        format::slot_keys(&layout_path(root))
-            .iter()
+        let inner = self.lock();
+        let keys = match inner.files.get(root) {
+            Some(file) => format::keys_of(file),
+            None => format::slot_keys(&layout_path(root)),
+        };
+        keys.iter()
             .filter_map(|key| key.parse().ok())
             .collect()
     }
@@ -232,6 +265,23 @@ fn slot_key(slot: u32) -> String {
 mod tests {
     use super::*;
     use ui::dock::PanelState;
+
+    #[test]
+    fn a_primed_file_is_answered_from_memory_and_follows_the_stores_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        LayoutStore::new()
+            .save_slot(root, 0, &layout_with("a.rs"))
+            .unwrap();
+        let store = LayoutStore::new();
+        store.prime(root);
+        std::fs::remove_file(layout_path(root)).unwrap();
+        assert_eq!(store.slots(root), [0]);
+        assert!(store.read_slot(root, 0).is_some());
+
+        store.save_slot(root, 1, &layout_with("b.rs")).unwrap();
+        assert!(store.read_slot(root, 1).is_some());
+    }
 
     fn layout_with(file: &str) -> SavedWindowLayout {
         let mut layout = SavedWindowLayout::default();
