@@ -200,9 +200,7 @@ impl SceneInteraction {
     /// A selection change, or a hidden or locked target, ends the drag.
     fn drag_targets_still_movable(&self, world: &World, drag: &DragState) -> bool {
         let movable = |entity: Entity| {
-            world
-                .get::<Visibility>(entity)
-                .is_some_and(|v| v.visible && !v.locked)
+            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
         };
         world.selected_entity() == drag.primary
             && self

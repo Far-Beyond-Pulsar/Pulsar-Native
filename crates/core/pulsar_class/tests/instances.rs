@@ -7,7 +7,9 @@ use pulsar_class::world::{
     is_generated_child, placement, slot_map, store_class_instance,
 };
 use pulsar_class::{ClassInstance, ClassRegistry, CLASS_INSTANCE};
-use pulsar_scene_model::{ComponentInstance, SceneWorldExt, SpawnObject, TransformValue};
+use pulsar_scene_model::{
+    ComponentInstance, SceneWorldExt, SpawnObject, TransformValue, Visibility,
+};
 use pulsar_scenedb::{Entity, World};
 use serde_json::json;
 
@@ -147,6 +149,29 @@ fn two_components_of_one_type_put_the_second_on_a_child() {
         world.stable_id_of(b_child).map(str::to_string),
         Some(format!("b#{}", slot(&def, 1)))
     );
+}
+
+/// A class child is shown with its root: it takes no copy of the root's flag,
+/// which would keep it hidden once the root is shown again.
+#[test]
+fn a_class_child_built_under_a_hidden_root_is_shown_with_it() {
+    let project = tempfile::tempdir().unwrap();
+    write_class(project.path(), "Lamp", lamp_prefab(1.0, "first"));
+    let registry = ClassRegistry::scan(project.path());
+    let def = registry.by_name("Lamp").unwrap().load_definition().unwrap();
+
+    let mut world = World::new();
+    let mut spawn = spawn_at("a", 0.0);
+    spawn.visibility.visible = false;
+    let root = instantiate_class(&mut world, &def, ClassInstance::default(), spawn)
+        .unwrap()
+        .root();
+    let child = generated_children(&world, root)[0];
+    assert!(world.get::<Visibility>(child).unwrap().visible);
+    assert!(!world.is_shown(child));
+
+    world.get_mut::<Visibility>(root).unwrap().visible = true;
+    assert!(world.is_shown(child));
 }
 
 /// Save (overrides only), edit the class default, reload: overridden values
