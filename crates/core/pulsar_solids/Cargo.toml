@@ -1,0 +1,17 @@
+[package]
+name = "pulsar_solids"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "What is solid in a scene: the contract through which whoever owns solid things answers for vertical columns of space and tells what changed, headless and naming no kind."
+
+[dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
+pulsar_scenedb = { workspace = true }
+glam = { workspace = true }
+inventory = { workspace = true }
+
+[lints]
+workspace = true

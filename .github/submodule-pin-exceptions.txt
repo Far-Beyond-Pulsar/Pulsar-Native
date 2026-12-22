@@ -9,3 +9,6 @@
 # (or a note why there is none), never to wave a new PR through.
 
 crates/ui/wgpui-component b5e894d7f4e7f85780d7c47eb16496753141aba3 WGPUI-Component#50 (fix/1897-bottom-strips-overlap) lands it; Pulsar-Native#2414 pinned it ahead of that merge — re-pin to WGPUI main once #50 lands, then delete this line
+plugins/vendor/fluids 7f64aa277c9267853770f07b9d76e9dc55bb43ae Plugin_Fluids#2 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/physics_plugin d75b501ecdc7921260872d28c1d0cd095346c8f8 Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/voxel eae6d3e31d0d019a24075d5989c65c02f3a42765 Plugin_Voxel#26 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line

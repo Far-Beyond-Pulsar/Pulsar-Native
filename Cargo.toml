@@ -171,6 +171,9 @@ members = [
     "plugins/vendor/platform_web",
     "plugins/vendor/platform_windows",
     "plugins/vendor/publisher_steam",
+    "plugins/vendor/fluids",
+    "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
@@ -426,6 +429,8 @@ debug = "line-tables-only"
 # frame; unoptimized they would misrepresent the editor viewport.
 helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
+# So does the fluid world, for every column that moves.
+fluids_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -529,6 +534,9 @@ character_plugin                   = { path = "plugins/vendor/character" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
+fluids_plugin                      = { path = "plugins/vendor/fluids" }
+fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fog_component = { path = "plugins/vendor/neural_fog/component" }
@@ -604,6 +612,7 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
