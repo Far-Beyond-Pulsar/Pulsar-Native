@@ -6,6 +6,7 @@
 
 mod asset_deps;
 mod asset_ids;
+mod link_generation;
 mod query;
 mod registry;
 mod schema;
@@ -15,9 +16,13 @@ mod types;
 #[cfg(test)]
 mod asset_dep_tests;
 #[cfg(test)]
+mod link_generation_tests;
+#[cfg(test)]
 mod tests;
 
 pub use asset_ids::{asset_id_manifest, ASSET_ID_MANIFEST};
+use link_generation::asset_links_changed;
+pub use link_generation::{asset_link_generation, first_unresolved};
 pub use registry::{
     move_open_project_file_indexes, open_project_file_index, project_file_index_for_path,
     update_open_project_file_indexes,
@@ -105,12 +110,17 @@ impl ProjectFileIndex {
             return Ok(());
         }
         let connection = self.connection.lock();
+        let linked = asset_ids::count(&connection)?;
         connection.execute(
             "DELETE FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
             [&relative],
         )?;
+        let unlinked = asset_ids::count(&connection)? != linked;
         drop(connection);
         self.remove_durable_asset_ids(&relative)?;
+        if unlinked {
+            asset_links_changed();
+        }
         Ok(())
     }
 
@@ -134,6 +144,8 @@ impl ProjectFileIndex {
 
         let mut connection = self.connection.lock();
         let tx = connection.transaction()?;
+        // Ids at the destination are discarded, ids at the source move.
+        let linked = asset_ids::count(&tx)?;
         let moved = {
             let mut statement = tx.prepare(
                 "SELECT path, name, extension, file_type_id, is_dir, size, created, modified
@@ -253,6 +265,7 @@ impl ProjectFileIndex {
                 ],
             )?;
         }
+        let carries_ids = !asset_ids.is_empty();
         for (id, kind, old_path) in asset_ids {
             let suffix = old_path.strip_prefix(&from).unwrap_or_default();
             let new_path = if suffix.is_empty() {
@@ -287,12 +300,16 @@ impl ProjectFileIndex {
                 ],
             )?;
         }
+        let relinked = carries_ids || asset_ids::count(&tx)? != linked;
         tx.commit()?;
         // Lock order is manifest, then connection (`ensure_typed_asset_id`,
         // `restore_durable_asset_ids`). Holding the connection while taking the
         // manifest lock here is the reverse, and deadlocks against them.
         drop(connection);
         self.move_durable_asset_ids(&from, &to)?;
+        if relinked {
+            asset_links_changed();
+        }
         Ok(())
     }
 
