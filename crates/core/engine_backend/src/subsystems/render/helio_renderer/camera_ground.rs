@@ -123,6 +123,7 @@ impl GroundQueries {
         };
         let mut found = found;
         if walk && !found.kinds.is_empty() {
+            profiling::profile_scope!("camera_ground: find providers");
             #[cfg(test)]
             {
                 self.walks += 1;
