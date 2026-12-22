@@ -3,6 +3,7 @@
 
 pub mod actions;
 mod drag_drop;
+pub(crate) mod export;
 pub mod fs_metadata;
 pub mod git_integration;
 pub mod helpers;
