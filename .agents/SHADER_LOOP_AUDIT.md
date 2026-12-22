@@ -40,6 +40,11 @@ culling and the deferred tile lists became the z-binned light list, and the wate
 | 11 | HLFS light grid, remapped tiles | Gone |
 | 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl` | **Bounded**: a draw's instance walk ends at the instance slot table, past which nothing is selected |
 
+Ray query loops (`while rayQueryProceed`) are bounded by the acceleration structure, not by the list above.
+Ray fog's (`ray_fog_rays.wgsl`, #2453) caps its candidates at `RAY_FOG_CANDIDATES` (32) and counts the cut
+rays (`ray_fog.rays_cut`); `sun_rays.wgsl`, `mesh_rays.wgsl` and `ray_ground.wgsl` cap alpha tests at most,
+not candidates.
+
 ## Doubts (read, not a finding)
 - `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
   spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_IDLE_SPIN_MAX` are generated from
