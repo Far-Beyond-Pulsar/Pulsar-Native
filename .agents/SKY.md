@@ -62,6 +62,18 @@ warmer. Stars behind thin cloud show through its transmittance (the composite
 multiplies the sky by `1 - opacity`). Zeroed rows (a host that sets neither)
 leave the clouds as they were.
 
+## Aerial perspective
+
+The air between the eye and a surface or a cloud: a 32^3 froxel volume
+(`aerial_kernel`), its slices quadratic in distance out to the horizon and the
+shell past it; from space, a march per pixel. Earth's authored coefficients are
+clear air (a few percent over kilometres), so distant land keeps its contrast.
+`aerial_perspective_density` (Atmosphere category, default 1) scales the
+scattering and absorption of this air only (`sky_aerial_air`): the sky, the
+sun's colour and the ambient light keep the authored air, at no added cost.
+Large values make distant land differ from the sky at the horizon. The row
+stores it less one, so a zeroed row is unchanged.
+
 ## Stars and shooting stars
 
 Both live in `atmosphere_composite.wgsl` (`night_radiance`) and share one look:
@@ -84,7 +96,7 @@ share the sky at irregular times and each pixel tests a bounded few.
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
   none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`,
   plus `sun_light` (`u32`: `0` = brightest directional fallback, `row + 1` = light-list row id,
-  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 320-byte (80-word)
+  replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 336-byte (84-word)
   `AtmosphereRow`. `AtmosphereRow`, `host_rows` and the sky's own layers (`SkyLayers` in the sky
   plugin's `sky_layers.wgsl`) name them identically.
 - The row is the frame's medium (`SkyMedium`, `frame_sky.wgsl` in
