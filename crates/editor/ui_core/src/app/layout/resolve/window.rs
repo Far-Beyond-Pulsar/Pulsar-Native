@@ -131,6 +131,10 @@ pub(in crate::app::layout) fn resolve_layout(
                    window: &mut Window,
                    cx: &mut App| {
         let mut pending = Vec::new();
+        // The files this root's tabs name: a live panel showing one of them is
+        // that tab's.
+        let mut saved_files = HashSet::new();
+        collect_files(tree, &mut saved_files);
         let plan = {
             let mut resolver = Resolver {
                 project_root: project_root.to_path_buf(),
@@ -141,6 +145,7 @@ pub(in crate::app::layout) fn resolve_layout(
                 dormant: &mut pending,
                 root,
                 owners: &owners,
+                saved_files: &saved_files,
                 window,
                 cx,
             };
@@ -279,6 +284,15 @@ fn collect_owners(state: &PanelState, out: &mut HashSet<String>) {
     }
     for child in &state.children {
         collect_owners(child, out);
+    }
+}
+
+fn collect_files(state: &PanelState, out: &mut HashSet<String>) {
+    if let Some(file) = state.file() {
+        out.insert(file.to_string());
+    }
+    for child in &state.children {
+        collect_files(child, out);
     }
 }
 

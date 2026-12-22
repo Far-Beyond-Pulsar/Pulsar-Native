@@ -186,6 +186,8 @@ A level editor tab has one "Level viewport", so there are as many as there are l
 one tab (the project's default level), and opening another level adds a tab. Opening a level that has a tab activates
 it, also while it still loads (`SceneDomain::tab_file` names the level from the request on; `current_scene` only once
 it is loaded). "Render graph preview" comes with a render graph's editor tab, not with a level.
+A layout restore gives the startup level's live editor to the saved tab that names its level (`may_claim`), also
+when another level tab is saved ahead of it; the other level tabs sleep, with no runtime, until shown.
 
 Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` are
 standalone tools (examples) that own their device as any host does; the editor's

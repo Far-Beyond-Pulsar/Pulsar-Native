@@ -31,8 +31,23 @@ pub(super) struct Resolver<'a> {
     /// Files some saved tab names as its owner. Such an editor is built now so
     /// its inner panels can be claimed.
     pub(super) owners: &'a HashSet<String>,
+    /// Files the saved tabs of this root name (see [`may_claim`]).
+    pub(super) saved_files: &'a HashSet<String>,
     pub(super) window: &'a mut Window,
     pub(super) cx: &'a mut App,
+}
+
+impl Resolver<'_> {
+    /// Whether the saved tab `panel_name` showing `file` may take `live`.
+    fn claimable(&self, live: &LivePanel, panel_name: &str, file: Option<&str>) -> bool {
+        !self.claims.contains(live.id())
+            && live.panel.panel_name(self.cx) == panel_name
+            && may_claim(
+                file,
+                live.panel.panel_file_path(self.cx).as_deref(),
+                self.saved_files,
+            )
+    }
 }
 
 /// Build one sleeping tab from its saved state. Nothing live is claimed: a
@@ -58,6 +73,7 @@ pub(super) fn build_deferred(
         dormant: &mut dormant,
         root: DormantRoot::Center,
         owners: &owners,
+        saved_files: &owners,
         window,
         cx,
     };
@@ -107,13 +123,15 @@ impl LeafSources for Resolver<'_> {
         }
     }
 
-    fn singleton(&mut self, panel_name: &str) -> Option<Self::Leaf> {
+    fn singleton(&mut self, panel_name: &str, file: Option<&str>) -> Option<Self::Leaf> {
         if !self.claim_live {
             return None;
         }
-        let live = self.snapshot.panels.iter().find(|live| {
-            !self.claims.contains(live.id()) && live.panel.panel_name(self.cx) == panel_name
-        })?;
+        let live = self
+            .snapshot
+            .panels
+            .iter()
+            .find(|live| self.claimable(live, panel_name, file))?;
         self.claims.0.insert(live.id());
         Some(live.panel.clone())
     }
@@ -201,7 +219,7 @@ impl LeafResolver for Resolver<'_> {
                 .snapshot
                 .panels
                 .iter()
-                .any(|live| live.panel.panel_name(self.cx) == leaf.panel_name);
+                .any(|live| self.claimable(live, &leaf.panel_name, leaf.file()));
         eligible.then(|| {
             LazyPanel::sleeping(
                 leaf.clone(),
