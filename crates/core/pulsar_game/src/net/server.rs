@@ -3,6 +3,7 @@
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_net::game::{Event, Host};
@@ -11,7 +12,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_state_sync::{InterestMap, Session, Viewer};
 
 use super::protocol::{decode, encode, ClientMessage, ServerMessage, PROTOCOL};
-use super::{lanes_of, session_config, Lanes, NetSettings, Replicated};
+use super::{lanes_of, session_config, Lanes, NetSettings, Replicated, ServerStats, StepTimes};
 use crate::tick::TickLoop;
 
 /// How often interest is evaluated.
@@ -45,6 +46,13 @@ pub(super) struct Server {
     send_tick: u32,
     next_send_us: u64,
     next_interest_us: u64,
+    times: StepTimes,
+}
+
+/// The time since `since`, which becomes now.
+fn lap(since: &mut Instant) -> Duration {
+    let now = Instant::now();
+    now - std::mem::replace(since, now)
 }
 
 fn position(lanes: &Lanes) -> [f32; 3] {
@@ -66,6 +74,15 @@ impl Server {
             send_tick: 0,
             next_send_us: 0,
             next_interest_us: 0,
+            times: StepTimes::default(),
+        }
+    }
+
+    pub fn stats(&self) -> ServerStats {
+        ServerStats {
+            sends: self.send_tick,
+            times: self.times,
+            traffic: self.host.traffic(),
         }
     }
 
@@ -317,19 +334,38 @@ impl Server {
         }
     }
 
-    pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
-        self.receive(now);
-        if !loading {
-            let level = game.current_level().map(str::to_owned);
-            if level != self.level {
-                self.forget_objects();
-                if let Some(level) = &level {
-                    self.tell_all(&ServerMessage::Level {
-                        level: level.clone(),
-                    });
-                }
-                self.level = level;
+    /// Send every player what changed for them.
+    fn send_states(&mut self, now: u64) {
+        let mut datagram = Vec::new();
+        for (&id, player) in &mut self.players {
+            if player.session.build(now, &mut datagram) {
+                self.host.send_state(id, &datagram, now);
             }
+        }
+    }
+
+    /// Start over when the game changed level.
+    fn follow_level(&mut self, game: &TickLoop) {
+        let level = game.current_level().map(str::to_owned);
+        if level == self.level {
+            return;
+        }
+        self.forget_objects();
+        if let Some(level) = &level {
+            self.tell_all(&ServerMessage::Level {
+                level: level.clone(),
+            });
+        }
+        self.level = level;
+    }
+
+    pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
+        let mut times = StepTimes::default();
+        let mut since = Instant::now();
+        self.receive(now);
+        times.receive = lap(&mut since);
+        if !loading {
+            self.follow_level(game);
             if now >= self.next_send_us {
                 self.next_send_us = now.max(self.next_send_us + self.settings.send_interval_us);
                 self.send_tick += 1;
@@ -337,19 +373,19 @@ impl Server {
                     player.session.set_tick(self.send_tick);
                 }
                 self.capture(&game.scene_store.read_traced().world);
+                times.capture = lap(&mut since);
                 if now >= self.next_interest_us {
                     self.next_interest_us = now + INTEREST_US;
                     self.update_interest();
                 }
-                let mut datagram = Vec::new();
-                for (&id, player) in &mut self.players {
-                    if player.session.build(now, &mut datagram) {
-                        self.host.send_state(id, &datagram, now);
-                    }
-                }
+                times.interest = lap(&mut since);
+                self.send_states(now);
+                times.state = lap(&mut since);
             }
         }
         self.host.flush(now);
+        times.reliable = lap(&mut since);
+        self.times = times;
     }
 
     pub fn close(&mut self, now: u64) {
