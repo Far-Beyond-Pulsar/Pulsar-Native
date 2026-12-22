@@ -11115,6 +11115,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "rust-i18n",
  "serde_json",
  "smallvec",
  "tempfile",
