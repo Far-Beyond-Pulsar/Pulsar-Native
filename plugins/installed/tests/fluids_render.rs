@@ -1,5 +1,5 @@
 //! The picture of a simulated pond: the water plugin draws what the fluid
-//! world publishes, still, flowing and falling.
+//! world publishes, still, flowing and falling, smooth and as blocks.
 //!
 //! `FLUIDS_RENDER_DUMP_DIR` writes each frame it looks at as a PNG.
 
@@ -9,12 +9,15 @@ use engine_backend::scene::{SceneWorldExt, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
-use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
+use installed_plugins::fluids_plugin::fluids_component::session::{FluidSession, BLOCKS_SETTING};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::Entity;
 use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
-use pulsar_world_registry::{tick_live_components, ComponentPayload, ComponentRuntimeState};
+use pulsar_world_registry::{
+    end_session, set_component_property, tick_live_components, ComponentPayload,
+    ComponentRuntimeState,
+};
 use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
@@ -85,6 +88,27 @@ impl Level {
         }
     }
 
+    /// Turns bodies on or off. One that is on shows before play too, at rest.
+    fn fill(&mut self, ponds: &[&str], on: bool) {
+        let world = &mut *self.editor.scene.world_mut();
+        for pond in ponds {
+            let object = world.entity_for(pond).unwrap();
+            set_component_property(world, object, "FluidBodyComponent", 0, "enabled", json!(on))
+                .unwrap();
+        }
+    }
+
+    /// Ends the play, and starts another with the level's fluids as blocks.
+    fn play_again_as_blocks(&mut self) {
+        let world = &mut *self.editor.scene.world_mut();
+        end_session(world, &self.hub, &mut self.state);
+        self.state = ComponentRuntimeState::default();
+        self.state.scope_mut().set_kind(SessionKind::PlayInEditor);
+        self.state
+            .scope_mut()
+            .set_settings(json!({ (BLOCKS_SETTING): true }));
+    }
+
     /// Frames of 1/60 s until there is water at `point`, and those that bring
     /// it to the picture. The physics thread keeps its own time, and water
     /// waits for the ground: a fixed number of frames may see neither.
@@ -132,7 +156,9 @@ impl Screen {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         // Lavapipe (Mesa 25.2) crashes in the water's underwater shaders,
         // which run until the GPU has said the eye is out of the water.
-        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        if adapter.get_info().device_type == wgpu::DeviceType::Cpu
+           
+        {
             return None;
         }
         let features = helio::usable_adapter_features(&adapter);
@@ -286,7 +312,9 @@ fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
     };
     let mut renderer = stage(&level, camera);
 
+    level.fill(&["Pond"], false);
     let dry = screen.frame(&level, &mut renderer, "dry");
+    level.fill(&["Pond"], true);
     level.play_until_wet([0.0, 1.0, 0.0]);
     let still = screen.frame(&level, &mut renderer, "still");
     let wall = level.wall;
@@ -328,7 +356,9 @@ fn water_that_falls_is_seen_from_below() {
     };
     let mut renderer = stage(&level, camera);
 
+    level.fill(&["Pond"], false);
     let dry = screen.frame(&level, &mut renderer, "fall-dry");
+    level.fill(&["Pond"], true);
     level.play_until_wet([0.0, 0.05, 2.0]);
     let falling = screen.frame(&level, &mut renderer, "fall");
     let [fall, face] = [FALL, FACE].map(|part| changed(&dry, &falling, part));
@@ -337,4 +367,74 @@ fn water_that_falls_is_seen_from_below() {
         "the falling water covers {fall} of the shelf's face"
     );
     assert!(face < 0.05, "{face} of the dry face beside it changed");
+}
+
+/// Inside the low basin and the high one, and on the ground before them.
+const LOW: [u32; 4] = [22, 44, 34, 55];
+const HIGH: [u32; 4] = [66, 30, 78, 40];
+const BEFORE: [u32; 4] = [22, 80, 34, 90];
+
+#[test]
+fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
+    let Some(screen) = screen() else { return };
+    // A basin on the floor, and to its right one on a shelf 3 m high.
+    let basin = |x: f64, floor: f64| {
+        [
+            ([x - 4.5, floor + 1.0, 0.0], [0.5, 1.0, 5.0]),
+            ([x + 4.5, floor + 1.0, 0.0], [0.5, 1.0, 5.0]),
+            ([x, floor + 1.0, -4.5], [5.0, 1.0, 0.5]),
+            ([x, floor + 1.0, 4.5], [5.0, 1.0, 0.5]),
+        ]
+    };
+    let mut blocks = vec![
+        ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
+        ([7.0, 1.5, 0.0], [5.0, 1.5, 5.0]),
+    ];
+    blocks.extend(basin(7.0, 3.0));
+    blocks.extend(basin(-7.0, 0.0));
+    let mut level = Level::new(&blocks, [-7.0, 1.5, 0.0]);
+    let size = [("size", json!([8.0, 8.0])), ("depth", json!(1.5))];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "High pond",
+        [7.0, 4.5, 0.0],
+        "FluidBodyComponent",
+        &size,
+    );
+    let ponds = ["Pond", "High pond"];
+    let camera = EditorCameraState {
+        position: [0.0, 15.0, 17.0],
+        yaw: 0.0,
+        pitch: -0.72,
+    };
+    let mut renderer = stage(&level, camera);
+
+    level.fill(&ponds, false);
+    let dry = screen.frame(&level, &mut renderer, "pools-dry");
+    level.fill(&ponds, true);
+    let edited = screen.frame(&level, &mut renderer, "pools-edited");
+    level.play_until_wet([7.0, 4.0, 0.0]);
+    let smooth = screen.frame(&level, &mut renderer, "pools-smooth");
+    level.play_again_as_blocks();
+    level.play_until_wet([7.0, 4.0, 0.0]);
+    let still = screen.frame(&level, &mut renderer, "pools-blocks");
+    for (name, frame) in [("edited", &edited), ("smooth", &smooth), ("blocks", &still)] {
+        let [low, high, before] = [LOW, HIGH, BEFORE].map(|part| changed(&dry, frame, part));
+        assert!(low > 0.9, "{name}: the low pool covers {low} of its basin");
+        assert!(
+            high > 0.9,
+            "{name}: the high pool covers {high} of its basin"
+        );
+        assert!(before < 0.05, "{name}: {before} of the dry ground changed");
+    }
+
+    let wall = level.wall;
+    level.editor.scene.world_mut().despawn_tree(wall);
+    level.play_until_wet([-7.0, 0.05, 7.0]);
+    let flowing = screen.frame(&level, &mut renderer, "pools-blocks-flowing");
+    let ran = changed(&still, &flowing, BEFORE);
+    assert!(
+        ran > 0.5,
+        "the blocks that ran out cover {ran} of the ground"
+    );
 }
