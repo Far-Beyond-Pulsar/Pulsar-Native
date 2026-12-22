@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
-use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use engine_backend::scene::SceneWorldExt;
 use graphy_blueprint::codec::deserialize_blueprint;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
@@ -13,11 +13,13 @@ use installed_plugins::fluids_plugin::fluids_component::simulation::Simulation;
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
-use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
-use pulsar_world_registry::{tick_live_components, ComponentPayload, ComponentRuntimeState};
+use pulsar_world_registry::{tick_live_components, ComponentRuntimeState};
 use serde_json::json;
 
 const FILL_BUCKET: &str = include_str!("fixtures/fill_bucket.blueprint.json");
+
+#[path = "common/basin.rs"]
+mod basin;
 
 struct Level {
     world: World,
@@ -28,93 +30,15 @@ struct Level {
 }
 
 impl Level {
-    /// An object with one component, as the editor places it.
-    fn place(
-        &mut self,
-        name: &str,
-        position: [f64; 3],
-        class: &str,
-        properties: &[(&str, serde_json::Value)],
-    ) -> Entity {
-        let object = self
-            .world
-            .spawn_object(SpawnObject::new(name).with_id(name))
-            .unwrap();
-        self.world
-            .get_mut::<Transform>(object)
-            .unwrap()
-            .get_mut()
-            .position = position;
-        pulsar_world_registry::place_component(
-            &mut self.world,
-            object,
-            NewInstance::new(class),
-            ComponentPayload::Default,
-        )
-        .unwrap();
-        for (property, value) in properties {
-            pulsar_world_registry::set_component_property(
-                &mut self.world,
-                object,
-                class,
-                0,
-                property,
-                value.clone(),
-            )
-            .unwrap();
-        }
-        object
-    }
-
-    fn block(&mut self, name: &str, position: [f64; 3], half_extents: [f64; 3]) -> Entity {
-        self.place(
-            name,
-            position,
-            "ColliderComponent",
-            &[("half_extents", json!(half_extents))],
-        )
-    }
-
-    /// A floor at 0 m walled in at 20 m from the middle, and on it a basin
-    /// 8 m wide with walls 2 m high, filled 1.5 m deep.
     fn with_a_basin() -> Self {
-        let mut level = Self {
-            world: World::new(),
+        let mut world = World::new();
+        let wall = basin::build(&mut world);
+        Self {
+            world,
             state: ComponentRuntimeState::default(),
             hub: EventHub::new(),
-            wall: Entity::DANGLING,
-        };
-        level.block("Floor", [0.0, -0.5, 0.0], [22.0, 0.5, 22.0]);
-        for (side, [x, z]) in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]
-            .into_iter()
-            .enumerate()
-        {
-            let along = |thick: f64, long: f64| {
-                [
-                    if x == 0.0 { long } else { thick },
-                    if z == 0.0 { long } else { thick },
-                ]
-            };
-            let [w, d] = along(1.0, 22.0);
-            level.block(
-                &format!("Edge {side}"),
-                [x * 21.0, 2.0, z * 21.0],
-                [w, 2.0, d],
-            );
-            let [w, d] = along(0.5, 5.0);
-            level.wall = level.block(
-                &format!("Wall {side}"),
-                [x * 4.5, 1.0, z * 4.5],
-                [w, 1.0, d],
-            );
+            wall,
         }
-        level.place(
-            "Pond",
-            [0.0, 1.5, 0.0],
-            "FluidBodyComponent",
-            &[("size", json!([8.0, 8.0])), ("depth", json!(3.0))],
-        );
-        level
     }
 
     /// Frames of 1/60 s. The physics thread keeps its own time, so waits for
@@ -202,7 +126,8 @@ fn a_blueprint_fills_a_bucket() {
     let program = Program::link(Arc::new(module), &natives).expect("the graph links");
 
     let mut level = Level::with_a_basin();
-    let bucket = level.place(
+    let bucket = basin::place(
+        &mut level.world,
         "Bucket",
         [0.0, 1.4, 0.0],
         "FluidContainerComponent",

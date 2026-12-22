@@ -1,0 +1,83 @@
+//! A pond in a basin of physics colliders, for the tests of fluids with the
+//! plugins they meet.
+
+use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::ComponentPayload;
+use serde_json::json;
+
+/// The solid blocks: a floor at 0 m walled in at 20 m from the middle, and on
+/// it a basin 8 m wide with walls 2 m high. The last is one of its walls.
+/// Middles and half extents.
+pub fn blocks() -> Vec<([f64; 3], [f64; 3])> {
+    let mut blocks = vec![([0.0, -0.5, 0.0], [22.0, 0.5, 22.0])];
+    let sides = [[-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [1.0, 0.0]];
+    for (away, thick, long) in [(21.0, 1.0, 22.0), (4.5, 0.5, 5.0)] {
+        for [x, z] in sides {
+            let size = |along: f64| if along == 0.0 { long } else { thick };
+            let height = 2.0 * thick;
+            blocks.push(([x * away, height, z * away], [size(x), height, size(z)]));
+        }
+    }
+    blocks
+}
+
+/// An object with one component, as the editor places it.
+pub fn place(
+    world: &mut World,
+    name: &str,
+    position: [f64; 3],
+    class: &str,
+    properties: &[(&str, serde_json::Value)],
+) -> Entity {
+    let object = world
+        .spawn_object(SpawnObject::new(name).with_id(name))
+        .unwrap();
+    world
+        .get_mut::<Transform>(object)
+        .unwrap()
+        .get_mut()
+        .position = position;
+    pulsar_world_registry::place_component(
+        world,
+        object,
+        NewInstance::new(class),
+        ComponentPayload::Default,
+    )
+    .unwrap();
+    for (property, value) in properties {
+        pulsar_world_registry::set_component_property(
+            world,
+            object,
+            class,
+            0,
+            property,
+            value.clone(),
+        )
+        .unwrap();
+    }
+    object
+}
+
+/// The blocks, and the basin filled 1.5 m deep. Returns one of its walls.
+pub fn build(world: &mut World) -> Entity {
+    let mut last = Entity::DANGLING;
+    for (index, (middle, half_extents)) in blocks().into_iter().enumerate() {
+        last = place(
+            world,
+            &format!("Block {index}"),
+            middle,
+            "ColliderComponent",
+            &[("half_extents", json!(half_extents))],
+        );
+    }
+    place(
+        world,
+        "Pond",
+        [0.0, 1.5, 0.0],
+        "FluidBodyComponent",
+        &[("size", json!([8.0, 8.0])), ("depth", json!(3.0))],
+    );
+    last
+}

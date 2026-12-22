@@ -1,0 +1,261 @@
+//! The picture of a simulated pond: the water plugin draws what the fluid
+//! world publishes, still and flowing.
+//!
+//! `FLUIDS_RENDER_DUMP_DIR` writes each frame it looks at as a PNG.
+
+use engine_backend::scene::{SceneWorldExt, Transform};
+use engine_backend::subsystems::render::helio_renderer::pipelines;
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
+use pulsar_events::{EventHub, FlushPoint};
+use pulsar_scenedb::Entity;
+use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
+use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::{tick_live_components, ComponentPayload, ComponentRuntimeState};
+use serde_json::json;
+use ui_level_editor::LevelEditorState;
+
+#[path = "common/basin.rs"]
+mod basin;
+
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 360;
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+struct Level {
+    editor: LevelEditorState,
+    state: ComponentRuntimeState,
+    hub: EventHub,
+    wall: Entity,
+}
+
+impl Level {
+    /// The basin with a grey block drawn for each solid one, a sun and a sky.
+    fn new() -> Self {
+        let editor = LevelEditorState::new();
+        let wall = {
+            let world = &mut *editor.scene.world_mut();
+            let wall = basin::build(world);
+            let cube = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../assets/meshes/primitives/SM_Cube.fbx"
+            );
+            for (index, (_, half)) in basin::blocks().into_iter().enumerate() {
+                let block = world.entity_for(&format!("Block {index}")).unwrap();
+                // The cube is 200 units wide. A collider ignores the scale.
+                world.get_mut::<Transform>(block).unwrap().get_mut().scale =
+                    half.map(|half| (half / 100.0) as f32);
+                pulsar_world_registry::place_component(
+                    world,
+                    block,
+                    NewInstance::new("StaticMeshComponent"),
+                    ComponentPayload::Json(json!({
+                        "mesh_asset": cube,
+                        "legacy_material_override": {
+                            "base_color": [0.5, 0.42, 0.34, 1.0],
+                            "metallic": 0.0,
+                            "roughness": 1.0,
+                            "emissive_color": [0.0, 0.0, 0.0],
+                            "emissive_intensity": 0.0,
+                            "alpha": 1.0,
+                        },
+                    })),
+                )
+                .unwrap();
+            }
+            // Straight down, in lux.
+            let light = [
+                ("light_type", json!("Directional")),
+                ("intensity", json!(20.0)),
+            ];
+            basin::place(world, "Sun", [0.0, 500.0, 0.0], "LightComponent", &light);
+            basin::place(world, "Sky", [0.0; 3], "AtmosphereComponent", &[]);
+            wall
+        };
+        let mut state = ComponentRuntimeState::default();
+        state.scope_mut().set_kind(SessionKind::PlayInEditor);
+        Self {
+            editor,
+            state,
+            hub: EventHub::new(),
+            wall,
+        }
+    }
+
+    /// Seconds of play, each frame's water done before the next.
+    fn play(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 60.0) as usize {
+            tick_live_components(
+                &mut self.editor.scene.world_mut(),
+                &self.hub,
+                1.0 / 60.0,
+                1,
+                &mut self.state,
+            );
+            self.hub.flush(FlushPoint::AfterSystems);
+            if let Some(session) = self.state.scope().resource::<FluidSession>() {
+                session.wait();
+            }
+        }
+    }
+}
+
+struct Screen {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    target: wgpu::Texture,
+}
+
+impl Screen {
+    fn new() -> Option<Self> {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+        // Lavapipe (Mesa 25.2) crashes in the water's underwater shaders,
+        // which run until the GPU has said the eye is out of the water.
+        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+            return None;
+        }
+        let features = helio::usable_adapter_features(&adapter);
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: helio::required_wgpu_features(features),
+            required_limits: helio::required_wgpu_limits(adapter.limits()),
+            experimental_features: helio::required_experimental_features(features),
+            ..Default::default()
+        }))
+        .ok()?;
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fluids-render-target"),
+            size: wgpu::Extent3d {
+                width: WIDTH,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Some(Self {
+            device,
+            queue,
+            target,
+        })
+    }
+
+    /// The level as it stands, once the frame has settled.
+    fn frame(&self, renderer: &mut HelioRenderer, name: &str) -> image::RgbaImage {
+        let view = self.target.create_view(&Default::default());
+        for _ in 0..10 {
+            renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+            renderer.render_frame(&self.device, &self.queue, &view, WIDTH, HEIGHT, FORMAT);
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+        }
+        let row = (WIDTH * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("fluids-render-readback"),
+            size: u64::from(row * HEIGHT),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            self.target.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |mapped| mapped.expect("it maps"));
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let bytes: Vec<u8> = slice
+            .get_mapped_range()
+            .expect("mapped")
+            .chunks_exact(row as usize)
+            .flat_map(|line| &line[..WIDTH as usize * 4])
+            .copied()
+            .collect();
+        let image = image::RgbaImage::from_raw(WIDTH, HEIGHT, bytes).expect("a whole frame");
+        if let Some(folder) = std::env::var_os("FLUIDS_RENDER_DUMP_DIR") {
+            let path = std::path::Path::new(&folder).join(format!("{name}.png"));
+            image.save(path).expect("the frame is written");
+        }
+        image
+    }
+}
+
+/// How many of the pixels in a part of the frame differ. The part is in
+/// hundredths of the frame: left, top, right, bottom.
+fn changed(a: &image::RgbaImage, b: &image::RgbaImage, part: [u32; 4]) -> f64 {
+    let [left, top, right, bottom] = part;
+    let (mut differ, mut all) = (0, 0);
+    for y in top * HEIGHT / 100..bottom * HEIGHT / 100 {
+        for x in left * WIDTH / 100..right * WIDTH / 100 {
+            let (a, b) = (a.get_pixel(x, y), b.get_pixel(x, y));
+            let apart: u32 = (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum();
+            differ += u32::from(apart > 9);
+            all += 1;
+        }
+    }
+    f64::from(differ) / f64::from(all)
+}
+
+/// Inside the basin, and on the floor to its right, as the camera sees them.
+const BASIN: [u32; 4] = [44, 44, 56, 54];
+const FLOOR: [u32; 4] = [68, 40, 78, 55];
+
+#[test]
+fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some(screen) = Screen::new() else {
+        eprintln!("skipping: no hardware GPU");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let mut level = Level::new();
+    let mut renderer = HelioRenderer::new(level.editor.scene.shared_scene());
+    renderer.set_editor_camera_state(EditorCameraState {
+        position: [0.0, 14.0, 16.0],
+        yaw: 0.0,
+        pitch: -0.72,
+    });
+    renderer
+        .editor_mailbox()
+        .set_render_pipeline(Some(pipelines::migrate_pipeline_id(
+            pipelines::LEGACY_DEFAULT_PIPELINE.to_string(),
+        )));
+
+    let dry = screen.frame(&mut renderer, "dry");
+    level.play(1.0);
+    let still = screen.frame(&mut renderer, "still");
+    let wall = level.wall;
+    level.editor.scene.world_mut().despawn_tree(wall);
+    level.play(1.5);
+    let flowing = screen.frame(&mut renderer, "flowing");
+
+    let [pond, floor] = [BASIN, FLOOR].map(|part| changed(&dry, &still, part));
+    assert!(pond > 0.9, "the still pond covers {pond} of the basin");
+    assert!(floor < 0.05, "{floor} of the dry floor changed");
+    let ran = changed(&still, &flowing, FLOOR);
+    assert!(
+        ran > 0.5,
+        "the water that ran out covers {ran} of the floor"
+    );
+}
