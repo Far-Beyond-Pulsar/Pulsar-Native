@@ -1611,6 +1611,7 @@ dependencies = [
  "plugin_manager",
  "pulsar-config",
  "pulsar_class",
+ "pulsar_findings",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_reflection",
