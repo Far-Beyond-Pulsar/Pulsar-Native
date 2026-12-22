@@ -9,6 +9,6 @@
 # (or a note why there is none), never to wave a new PR through.
 
 plugins/vendor/fluids 0e42ce783e02da244d00e86cf96728e031b59e63 Plugin_Fluids#2 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/physics_plugin 3f259aab9e757a635427a67f552ff7c4388ecf8c Plugin_Physics#20 (claude/project-thread-ak92h5, which holds #23) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/voxel 5501be9602b8cb6b41588954aa2b252e22e7e4ef Plugin_Voxel#26 (claude/project-thread-ak92h5, which holds #29) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/water f5126c844cc78c5cd0659e86dba640e12634a0e1 Plugin_Water#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/physics_plugin fe638c84a04544ef6f543e94a1848181977aa73f Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/voxel 331e532d18092d948a71b7e4fc2c984ec06b0718 Plugin_Voxel#26 (claude/project-thread-ak92h5, which holds #29) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/water d628bfa28dc6b0be45e6bc4d5a9ff4bf633d019e Plugin_Water#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line

@@ -91,6 +91,8 @@ pub struct SettingsScreen {
     pub(crate) restart_required: bool,
     /// A renderer is still rebuilding for a changed setting, and what notices.
     rebuilding: bool,
+    /// `pulsar_settings::overrides::generation()` the notes were drawn at.
+    overrides_generation: u64,
     _rebuild_watch: Option<ui_common::ui_tick::UiTick>,
     _subscriptions: Vec<Subscription>,
 }
@@ -140,7 +142,11 @@ impl SettingsScreen {
         let rebuild_watch = (kind == WindowKind::Project).then(|| {
             ui_common::ui_tick::every(std::time::Duration::from_millis(300), cx, |this, cx| {
                 let now = pulsar_settings::project::rendering::rebuilding();
-                if std::mem::replace(&mut this.rebuilding, now) != now {
+                let overrides = pulsar_settings::overrides::generation();
+                let rebuilt = std::mem::replace(&mut this.rebuilding, now) != now;
+                let overridden =
+                    std::mem::replace(&mut this.overrides_generation, overrides) != overrides;
+                if rebuilt || overridden {
                     cx.notify();
                 }
             })
@@ -186,6 +192,7 @@ impl SettingsScreen {
             has_pending_changes: false,
             restart_required: false,
             rebuilding: false,
+            overrides_generation: pulsar_settings::overrides::generation(),
             _rebuild_watch: rebuild_watch,
             _subscriptions: vec![search_subscription],
         };

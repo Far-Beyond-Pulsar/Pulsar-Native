@@ -509,7 +509,7 @@ are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per p
 There is no extinction (D3): nothing behind the fog is dimmed.
 
 **Debug views** 400-404: Scatter, Shadow Provider, Taps Used, Cap Hits, Volumes. Stats: `ray_fog.pixels`,
-`taps`, `taps_cut`, `cap_hits`, `grid_pixels`.
+`taps`, `taps_cut`, `cap_hits`, `grid_pixels`, `rays_cut`.
 
 **Regression cases** (`plugins/vendor/fog/regression/cases.toml`; `ray_fog_probe` at 640x360). All six were
 blessed with 3 runs each, every run giving the same value:
@@ -530,6 +530,29 @@ blessed with 3 runs each, every run giving the same value:
   re-bless): #2280.
 - Non-Windows backends.
 - Whether the fog shader's old copy of the visibility functions was deleted (section 6, P1) was not checked.
+
+### Ray tier: cut-outs (#2453; written from code, not built or run)
+
+With ray queries the march also traces the frame's TLAS before the terrain sun-occlusion maps
+(`shaders/ray_fog_rays.wgsl`). Its query loop never confirmed a candidate, so light went through every
+alpha-tested mesh. A cut-out candidate now stops the ray where the meshes' `cut_out_shadow` says the surface is
+(`helio_mesh_api::RAY_CUT_OUT_SNIPPET`, the materials' `vg_alpha`, as the sun's surface rays), from either
+side. At most 32 candidates a ray and 16 alpha tests (`MAX_CUT_OUTS`); past either the ray is blocked and
+counted in `ray_fog.rays_cut`. Sheets and canopy volumes still pass. Opaque triangles are never candidates and
+a scene without cut-outs reads no material or texture. Worst case per pixel: 64 taps x 16 alpha reads.
+The ray march binds 11 more storage buffers (19 in all, as many as the adapter's limits allow sun rays).
+Stored foliage is still not in the TLAS.
+
+### Shadow reach on the atlas tier (#2380; written from code and a CPU model, not built or run)
+
+The sun cascades are fitted to the visible surfaces (`view_depth_bounds.wgsl`: far split = farthest surface x 1.1).
+The march samples them in mid-air to the fog distance, against the sky too, and a sample outside its cascade reads
+as lit: looking up under a canopy, a straight-edged region of unshadowed fog, on the side the sun's azimuth
+decides. The reader now says how far it samples (`ShadowAtlasDemand::cover_media`), which floors the last split
+only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
+distance is past the farthest surface, cascade 3 is coarser and draws more casters. The froxel fog
+(`volumetric_fog.wgsl`) samples the same maps and asks for no reach. The ray tier reads no sun cascade.
+Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shadow-matrix`).
 
 ### Fixes after "as built" (2026-12-18; written from code, not built or run)
 

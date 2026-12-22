@@ -41,6 +41,23 @@ ObjectBatch's draw grouping, while transform-only updates keep the existing
 optimized path. If an authored level is not resident, no invalid geometry is
 published and the base static mesh draws.
 
+## Materials of a level
+
+The object rows are the base mesh's, one a section, with the base instance's
+materials (overrides included). A level draws into them
+(`authored_lod_apply.wgsl`, the rule of `LevelSections::draw`):
+
+1. **By material**, when each material of the level has the name of one of the
+   base mesh's slots: the level's sections of a material draw in the first base
+   section of it, and base sections the level has no material for draw nothing.
+2. Else **by position**, when both have as many sections (renamed materials).
+3. Else the base mesh is drawn, and the Problems panel says which materials the
+   level has and the mesh has.
+
+A level's own materials are never drawn, so a level that merges materials into
+a new one (an atlas) is case 3. An unnamed material, or one whose sections are
+not one index range, is matched by position only.
+
 ## Boundaries
 
 - Do not encode Helio meshlet indices or meshlet error thresholds in

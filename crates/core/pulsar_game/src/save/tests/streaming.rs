@@ -1,0 +1,232 @@
+//! Saving and loading in a level whose objects come and go by distance.
+
+use engine_backend::scene::level_streaming::StreamingClassRegistration;
+
+use super::*;
+use crate::save::track::ChangeTracker;
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:save_test",
+        class_name: "VaultComponent",
+        reach: |_| Some(1.0),
+    }
+}
+
+/// `n0` to `n99`, 10 m apart along x, of which those within 100 m of the viewer
+/// are in the world; and `hero`, a class instance, which stays.
+pub(super) fn streaming_project() -> Project {
+    let project = project();
+    let transform = |x: u32| {
+        json!({ "position": [f64::from(x), 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0] })
+    };
+    let object = |id: String, x: u32, records: serde_json::Value| {
+        json!({ "id": id, "name": id, "object_type": "Empty", "transform": transform(x),
+                "visible": true, "locked": false, "props": {}, "component_instances": records })
+    };
+    let mut objects: Vec<_> = (0..100)
+        .map(|n| object(format!("n{n}"), n * 10, json!([vault(1, None)])))
+        .collect();
+    objects.push(object("hero".into(), 0, json!([placed(HERO, "Hero")])));
+    std::fs::write(
+        project.path().join("test.level"),
+        json!({
+            "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+            "world_settings": {
+                "level_streaming": true,
+                "streaming_cell_size": 10.0,
+                "streaming_load_range": 100.0
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    project
+}
+
+/// The viewer goes to `x`, and the level follows.
+pub(super) fn go_to(game: &mut TickLoop, x: f64) {
+    engine_backend::scene::set_asset_focus(&game.scene_store, [x, 0.0, 0.0]);
+    game.tick_once();
+}
+
+pub(super) fn present(game: &TickLoop, id: &str) -> bool {
+    game.scene_store.read().world.entity_for(id).is_some()
+}
+
+pub(super) fn coins(game: &TickLoop, id: &str) -> i32 {
+    vaults(&game.scene_store.read().world, id)[0].1.coins
+}
+
+pub(super) fn despawn(game: &TickLoop, id: &str) {
+    let mut store = game.scene_store.write();
+    let object = entity(&store.world, id);
+    store.world.despawn_tree(object);
+}
+
+pub(super) fn ids<'s>(ids: impl IntoIterator<Item = &'s String>) -> Vec<&'s str> {
+    ids.into_iter().map(String::as_str).collect()
+}
+
+#[test]
+fn an_object_whose_cell_is_out_is_neither_destroyed_nor_new() {
+    let project = streaming_project();
+    let mut game = play(project.path());
+    assert!(present(&game, "n0") && !present(&game, "n90"), "it streams");
+    let start = save(&mut game, "start");
+    assert_eq!(start.destroyed.len(), 0);
+    assert_eq!(start.objects.len(), 0, "{:?}", start.objects);
+
+    go_to(&mut game, 900.0);
+    assert!(!present(&game, "n0") && present(&game, "n90"));
+    let there = save(&mut game, "there");
+    assert_eq!(ids(&there.destroyed), [""; 0], "n0 only left");
+    assert_eq!(
+        there.objects.len(),
+        0,
+        "n90 only arrived: {:?}",
+        there.objects
+    );
+    assert_eq!(there.viewed_from[0], [900.0, 0.0, 0.0]);
+
+    // One that arrived is the level's: destroyed and changed like any other.
+    despawn(&game, "n90");
+    {
+        let store = game.scene_store.read();
+        move_to(&store.world, "n91", [910.0, 5.0, 0.0]);
+    }
+    let changed = save(&mut game, "changed");
+    assert_eq!(ids(&changed.destroyed), ["n90"]);
+    assert_eq!(ids(changed.objects.keys()), ["n91"]);
+    assert!(changed.objects["n91"].spawned.is_none());
+
+    // And it stays so when everything around it left.
+    go_to(&mut game, 0.0);
+    let back = save(&mut game, "back");
+    assert_eq!(back.destroyed, changed.destroyed);
+    assert_eq!(back.objects, changed.objects);
+}
+
+#[test]
+fn a_streamed_game_goes_on_where_it_was_saved() {
+    let project = streaming_project();
+    let mut game = play(project.path());
+    despawn(&game, "n1");
+    go_to(&mut game, 900.0);
+    despawn(&game, "n95");
+    let friend = {
+        let mut store = game.scene_store.write();
+        let world = &mut store.world;
+        let changed = vaults(world, "n90")[0].0;
+        world.get_mut::<VaultComponent>(changed).unwrap().coins = 50;
+        // Under an object that streams.
+        let (hero, seat) = (entity(world, "hero"), entity(world, "n92"));
+        world.reparent(hero, Some(seat)).unwrap();
+        entity(world, "n93")
+    };
+    set_variable(&game, "hero", HERO, "friend", Value::Entity(friend));
+    let saved = save(&mut game, "far");
+    drop(game);
+
+    let mut game = load(project.path(), "far");
+    assert!(present(&game, "n94"), "around where it was saved");
+    assert!(!present(&game, "n0"), "not around where the level starts");
+    assert!(!present(&game, "n95"));
+    assert_eq!(coins(&game, "n90"), 50);
+
+    // Nothing the save spoke of is lost while the player is elsewhere, and
+    // what was destroyed there does not come back.
+    go_to(&mut game, 0.0);
+    assert!(present(&game, "n0") && !present(&game, "n1"));
+    assert!(!present(&game, "n94"));
+    assert_eq!(coins(&game, "n90"), 50);
+    {
+        let store = game.scene_store.read();
+        let world = &store.world;
+        let friend = Value::Entity(entity(world, "n93"));
+        assert_eq!(
+            world.parent_of(entity(world, "hero")),
+            world.entity_for("n92")
+        );
+        assert_eq!(variable(&game, "hero", HERO, "friend"), friend);
+    }
+
+    let again = save(&mut game, "again");
+    assert_eq!(again.destroyed, saved.destroyed);
+    assert_eq!(again.objects, saved.objects);
+
+    go_to(&mut game, 900.0);
+    assert!(present(&game, "n94") && !present(&game, "n95"));
+    assert_eq!(coins(&game, "n90"), 50);
+}
+
+/// A save is of the level, not of how it was loaded: one made with streaming
+/// off loads with it on.
+#[test]
+fn a_save_of_the_whole_level_loads_into_a_streaming_one() {
+    let project = streaming_project();
+    let file = project.path().join("test.level");
+    let streaming = std::fs::read_to_string(&file).unwrap();
+    let whole = streaming.replace("\"level_streaming\":true", "\"level_streaming\":false");
+    assert_ne!(streaming, whole);
+    std::fs::write(&file, whole).unwrap();
+    let mut game = play(project.path());
+    assert!(present(&game, "n0") && present(&game, "n90"));
+    despawn(&game, "n90");
+    {
+        let store = game.scene_store.read();
+        move_to(&store.world, "n80", [800.0, 5.0, 0.0]);
+    }
+    save(&mut game, "whole");
+    drop(game);
+
+    std::fs::write(&file, streaming).unwrap();
+    let mut game = load(project.path(), "whole");
+    assert!(!present(&game, "n85"), "it streams");
+    go_to(&mut game, 900.0);
+    assert!(present(&game, "n85") && !present(&game, "n90"));
+    let store = game.scene_store.read();
+    let moved = entity(&store.world, "n80");
+    let position = store.world.get::<Transform>(moved).unwrap().load().position;
+    assert_eq!(position, [800.0, 5.0, 0.0]);
+}
+
+/// So many objects arrive and leave at once that the journal of ids runs over:
+/// slower, and the same answer.
+#[test]
+fn a_journal_that_ran_over_tells_arrived_from_destroyed() {
+    let mut world = World::new();
+    let spawn = |world: &mut World, id: String| {
+        let object = world.spawn();
+        world.insert(object, StableId(id));
+        object
+    };
+    let leaves = spawn(&mut world, "leaves".into());
+    let destroyed = spawn(&mut world, "destroyed".into());
+    let mut tracker = ChangeTracker::open(&world, &|_| true);
+    world.despawn(destroyed);
+    let made = spawn(&mut world, "made".into());
+    tracker.follow(&world);
+
+    let mut journal = world.open_change_cursor::<StableId>();
+    world.despawn(leaves);
+    let arrived: Vec<Entity> = (0..70_000)
+        .map(|n| spawn(&mut world, format!("arrived{n}")))
+        .collect();
+    let read = world.read_changes(&mut journal, &mut Vec::new());
+    assert!(matches!(read, pulsar_scenedb::ChangeRead::Overflowed));
+    tracker.follow_streaming(&world, &|_| true, &|id| id == "leaves");
+
+    assert!(!tracker.level.contains_key(&leaves));
+    assert_eq!(
+        tracker.level.get(&destroyed).map(String::as_str),
+        Some("destroyed")
+    );
+    assert!(arrived
+        .iter()
+        .all(|object| tracker.level.contains_key(object)));
+    assert!(!tracker.level.contains_key(&made));
+    tracker.follow(&world);
+    assert_eq!(tracker.appeared, [made].into());
+}

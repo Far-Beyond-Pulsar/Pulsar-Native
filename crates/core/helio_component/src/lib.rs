@@ -12,7 +12,9 @@ pub mod asset_component;
 pub mod asset_paths;
 pub mod components;
 pub mod cooked_texture;
+pub mod device_memory;
 pub mod image_files;
+pub mod live_textures;
 mod motion_gate;
 pub mod skinning;
 mod static_move_watch;
@@ -25,6 +27,7 @@ pub mod texture_options;
 pub mod texture_policy;
 pub mod texture_report;
 pub mod texture_slots;
+mod texture_tile_loader;
 pub mod texture_tiles;
 pub use static_move_watch::StaticMoveWatch;
 

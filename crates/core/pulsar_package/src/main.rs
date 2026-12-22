@@ -101,6 +101,11 @@ fn main() {
                 startup_level,
                 engine_assets,
             };
+            // Preparing assets reads them as the open project's, as in the editor.
+            engine_state::EngineContext::new().set_global();
+            let root = engine_fs::virtual_fs::canonicalize(&options.project)
+                .unwrap_or_else(|_| options.project.clone());
+            engine_state::set_project_path(root.display().to_string());
             match pulsar_package::package(&options) {
                 Ok(result) => {
                     for warning in &result.warnings {

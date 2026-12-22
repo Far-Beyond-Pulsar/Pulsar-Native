@@ -28,6 +28,21 @@ pub fn register(cfg: &'static ConfigManager) {
             .validator(Validator::int_range(0, 65536)),
         )
         .setting(
+            "shared_memory_budget_percent",
+            SchemaEntry::new(
+                "Phones only (memory shared by CPU and GPU): the textures and the CPU asset cache together take at most this percent of the device's memory, whatever their own budgets say (0 = no such limit)",
+                15_i64,
+            )
+            .label("Phone Memory Share (%)")
+            .page("Textures")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(75.0),
+                step: Some(1.0),
+            })
+            .validator(Validator::int_range(0, 75)),
+        )
+        .setting(
             "asset_bind_budget_ms",
             SchemaEntry::new(
                 "Time a frame may spend applying finished asset loads and binding them to the scene, in ms; the rest waits for the next frame (0 = no time limit)",
@@ -155,6 +170,8 @@ pub fn register(cfg: &'static ConfigManager) {
 /// there is one place a number is written.
 pub mod defaults {
     pub const TEXTURE_VRAM_BUDGET_MB: u64 = 3072;
+    /// Of a phone's memory, for textures and the asset cache together.
+    pub const SHARED_MEMORY_BUDGET_PERCENT: u32 = 15;
     pub const ASSET_BIND_BUDGET_MS: u64 = 2;
     pub const ASSET_BIND_MAX_PER_FRAME: u64 = 8;
     pub const TEXTURE_UPLOAD_BUDGET_KB: u64 = 4096;
@@ -255,6 +272,7 @@ pub mod keys {
     pub const TILED_HOLD_MS: &str = "texture_tiled_hold_ms";
     pub const TILED_MIN_SIZE: &str = "texture_tiled_min_size";
     pub const TEXTURE_VRAM_BUDGET_MB: &str = "texture_vram_budget_mb";
+    pub const SHARED_MEMORY_BUDGET_PERCENT: &str = "shared_memory_budget_percent";
     pub const ASSET_BIND_BUDGET_MS: &str = "asset_bind_budget_ms";
     pub const ASSET_BIND_MAX_PER_FRAME: &str = "asset_bind_max_per_frame";
     pub const TEXTURE_UPLOAD_BUDGET_KB: &str = "texture_upload_budget_kb";
@@ -282,6 +300,7 @@ pub mod keys {
 /// hand into the project's file is not run through the validator).
 pub mod ranges {
     pub const TEXTURE_VRAM_BUDGET_MB: (i64, i64) = (0, 65_536);
+    pub const SHARED_MEMORY_BUDGET_PERCENT: (i64, i64) = (0, 75);
     pub const ASSET_BIND_BUDGET_MS: (i64, i64) = (0, 50);
     pub const ASSET_BIND_MAX_PER_FRAME: (i64, i64) = (0, 1_024);
     pub const TEXTURE_UPLOAD_BUDGET_KB: (i64, i64) = (0, 262_144);
@@ -318,6 +337,9 @@ pub struct StreamingPolicy {
     /// Video memory the textures may take before every texture drops levels;
     /// 0 is no limit.
     pub texture_vram_budget_mb: u64,
+    /// On a phone, the percent of its memory textures and the asset cache may
+    /// take together (0: no share; `helio_component::device_memory`).
+    pub shared_memory_budget_percent: u32,
     /// Time a frame may spend binding finished asset loads (0: no limit).
     pub asset_bind_budget_ms: u64,
     /// Assets a frame binds (0: no limit).
@@ -361,6 +383,7 @@ impl Default for StreamingPolicy {
         use defaults::*;
         Self {
             texture_vram_budget_mb: TEXTURE_VRAM_BUDGET_MB,
+            shared_memory_budget_percent: SHARED_MEMORY_BUDGET_PERCENT,
             asset_bind_budget_ms: ASSET_BIND_BUDGET_MS,
             asset_bind_max_per_frame: ASSET_BIND_MAX_PER_FRAME,
             texture_upload_budget_kb: TEXTURE_UPLOAD_BUDGET_KB,
@@ -413,6 +436,11 @@ impl StreamingPolicy {
                 d::TEXTURE_VRAM_BUDGET_MB as i64,
                 r::TEXTURE_VRAM_BUDGET_MB,
             ) as u64,
+            shared_memory_budget_percent: int(
+                keys::SHARED_MEMORY_BUDGET_PERCENT,
+                i64::from(d::SHARED_MEMORY_BUDGET_PERCENT),
+                r::SHARED_MEMORY_BUDGET_PERCENT,
+            ) as u32,
             asset_bind_budget_ms: int(
                 keys::ASSET_BIND_BUDGET_MS,
                 d::ASSET_BIND_BUDGET_MS as i64,
@@ -922,6 +950,9 @@ mod tests {
         vec![
             (keys::TEXTURE_VRAM_BUDGET_MB, 1500_i64.into(), |p| {
                 p.texture_vram_budget_mb
+            }),
+            (keys::SHARED_MEMORY_BUDGET_PERCENT, 30_i64.into(), |p| {
+                u64::from(p.shared_memory_budget_percent)
             }),
             (keys::ASSET_BIND_BUDGET_MS, 7_i64.into(), |p| {
                 p.asset_bind_budget_ms

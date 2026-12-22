@@ -57,6 +57,9 @@ pub struct LaunchOptions {
     pub profile: bool,
     /// Host or join a multiplayer session (`--listen`, `--connect`).
     pub net: Option<crate::net::NetLaunch>,
+    /// Write what the program offers to scripts to this file and exit
+    /// (`--export-natives`), for the packager.
+    pub export_natives: Option<PathBuf>,
 }
 
 /// Headless frames when `--frames` is not given.
@@ -75,7 +78,8 @@ pub const USAGE: &str =
     \n  --pulsar-profile let the editor's profiler record this process\
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --connect HOST:PORT  join a multiplayer session\
-    \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)";
+    \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
+    \n  --export-natives FILE  list what scripts can call in this program, then exit";
 
 impl LaunchOptions {
     /// Parse arguments (without the program name).
@@ -112,6 +116,9 @@ impl LaunchOptions {
                     );
                 }
                 "--content" => options.content = Some(PathBuf::from(value("--content")?)),
+                "--export-natives" => {
+                    options.export_natives = Some(PathBuf::from(value("--export-natives")?));
+                }
                 "--listen" => {
                     let raw = inline
                         .clone()
@@ -301,6 +308,11 @@ pub fn run_with(
     options: LaunchOptions,
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
 ) -> Result<Option<HeadlessReport>, String> {
+    // Needs no content: it says what the program links, then exits.
+    if let Some(path) = &options.export_natives {
+        crate::scripting::write_native_manifest(path)?;
+        return Ok(None);
+    }
     #[cfg(feature = "alloc-profile")]
     crate::alloc_profile::start_reporter();
     // A shipped game doesn't edit shaders: keep Helio's file watcher (a
@@ -636,5 +648,11 @@ mod tests {
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());
+        assert_eq!(
+            LaunchOptions::from_args(["--export-natives", "/n.json"])
+                .unwrap()
+                .export_natives,
+            Some(PathBuf::from("/n.json"))
+        );
     }
 }
