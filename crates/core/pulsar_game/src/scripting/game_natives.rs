@@ -38,9 +38,10 @@ inventory::submit! {
                     "Switch to a level (project-relative, `scene/menu.level`). It is read while \
                      the current level runs on; then the current level ends completely (its \
                      objects, roles, scripts and physics) and the new one loads a few \
-                     milliseconds a frame. The game instance and its widgets stay. Loading the \
-                     current level restarts it. A level that cannot be read leaves the current \
-                     one as it is.",
+                     milliseconds a frame. The game instance and its widgets stay. A level the \
+                     player left earlier is as they left it (Forget Level makes it start over); \
+                     loading the current level restarts it. A level that cannot be read leaves \
+                     the current one as it is.",
                 )
                 .attr("category", "Game")
                 .attr("display_name", "Load Level")

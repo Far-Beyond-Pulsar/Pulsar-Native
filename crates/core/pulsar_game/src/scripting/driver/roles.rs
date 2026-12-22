@@ -319,6 +319,7 @@ impl ScriptDriver {
                     class: entry.id.as_str().to_owned(),
                     parent: None,
                     position: player_start(roles, role),
+                    by: None,
                 };
                 self.role_entities.push(SessionRole { role, entity });
                 if now {

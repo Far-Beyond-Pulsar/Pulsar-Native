@@ -37,6 +37,7 @@ impl ScriptDriver {
                     class,
                     parent,
                     position,
+                    by: _,
                 } => self.apply_spawn(world, entity, &class, parent, position, report),
                 WorldCommand::Destroy { entity } => self.apply_destroy(world, entity, report),
                 WorldCommand::SetViewTarget { entity } => {

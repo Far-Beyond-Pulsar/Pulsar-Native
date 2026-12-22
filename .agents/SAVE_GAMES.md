@@ -2,10 +2,11 @@
 
 A script calls **Save Game** with a slot name and **Load Game** to go back. Everything that changed since
 the level loaded is saved: objects moved, changed, destroyed and spawned, their components' values, and
-every script's variables. Nothing has to be marked, and nothing has to be written per class.
+every script's variables, in the level being played, in the levels shown inside it, and in the levels the
+player left. Nothing has to be marked, and nothing has to be written per class.
 
 Code: `crates/core/pulsar_game/src/save/` (the save itself), `tick/saves.rs` and `tick/levels.rs` (when it
-runs), `scripting/driver/restore.rs` (script variables), `crates/core/pulsar_class/src/save_rule.rs` (what
+runs), `tick/saves/left.rs` (levels left earlier), `scripting/driver/restore.rs` (script variables), `crates/core/pulsar_class/src/save_rule.rs` (what
 is kept). No plugin takes part: components are saved through reflection and serde, like in a level file.
 
 ## Using it
@@ -18,6 +19,8 @@ is kept). No plugin takes part: components are saved through reflection and serd
 | Does Save Exist | `save::exists(slot)` | |
 | Get Save Slots | `save::slots()` | The slots in use, the newest first |
 | Get Save Level, Time, Play Time | `save::level_of`, `time_of`, `play_time_of` | For a load menu; read from the file's head |
+| Forget Level | `save::forget_level(level)` | The level starts over the next time it loads |
+| Forget All Levels | `save::forget_levels()` | Every level does: for New Game |
 | Get Play Time, Get Loaded Slot | `save::play_time()`, `loaded_slot()` | Of the running game |
 
 Saving and loading take more than a tick, so two events say how they went: `GameSaved { slot, error }` and
@@ -26,6 +29,23 @@ it was. A slot name is 1 to 64 letters, digits, spaces, `-` or `_`.
 
 A host written in Rust calls the same on `TickLoop`: `save_game`, `load_game`, `delete_save`, `save_store`,
 and `set_save_dir` to keep the saves elsewhere (tests do).
+
+### Levels the player left
+
+**Load Level finds a level as the player left it.** Nothing has to be called for that, and a save holds those
+levels too. A level is new again when
+
+- the game forgets it: **Forget Level** (by name), or **Forget All Levels**. **A New Game button calls Forget
+  All Levels before its Load Level**, or the first level is as the last game left it;
+- it is loaded while it is being played: that restarts it, from its file;
+- the session ends without a save. Loading a save replaces what the session remembered with what the save
+  holds.
+
+The level is remembered without what is the player's: the **player controller and character**, what is under
+them, and what their scripts spawn as they begin. Those go with the player, and are new in the next level, at
+its start, as always. So an object of the level that the player carries (one under the character) is gone when
+they come back. What the player has from one level to the next belongs in the game instance. The **game mode
+and game state** are the level's: their variables are as they were left.
 
 ### What is kept, and how to change it
 
@@ -36,7 +56,7 @@ A **Save Game component** (`SaveGameComponent { saved }`) on an object or in a c
 object and everything under it. The nearest one decides. It starts as the opposite of the default, so adding
 it is enough to change the answer.
 
-Never saved: objects marked `Transient`, those of a sublevel (`LevelInstanceMember`), and the game
+Never saved: objects marked `Transient`, those of a level instance made in play without a file, and the game
 instance's own objects. The variables of the game instance and of global scripts are saved.
 
 ## Design
@@ -92,6 +112,32 @@ whole level, and is the same whether the level streams or not:
 - **The game goes on where it was seen from.** The save has the positions the level streamed around
   (`viewed_from`), and the cells around them are in before gameplay starts.
 
+### Sublevels
+
+An object of a level shown by a `SubLevelDisplayComponent` is saved like the level's own. Its id is the
+display's object id and its own (`door/lamp`), and the sublevel's file, put under the display's object, is what
+it is compared with (`save/sublevels.rs`, `PreparedLevelFile::append_shown`). The save names the sublevels it
+speaks of (`SaveData::sublevels`, display to level): a load reads those with the level and has them in the world
+before the saved values are written and before gameplay starts. The others come in as in a new game.
+
+In a game the tick brings sublevels in and out, and the renderer does not (`sublevel_display::set_game_paced`):
+otherwise one could come in while a level is half loaded, or in the middle of a tick. Like the cells of a
+streaming level, what comes and goes is told apart from what play did.
+
+What a display no longer shows is gone from the world with its changes, and is as in its file when it is shown
+again.
+
+### Levels left earlier
+
+When a loaded level is about to replace the one being played (`TickLoop::leave_for`), the old one is captured
+as for a save, without the player's objects (`scripting/driver/player.rs`), the game instance's and the global
+scripts'. The save worker compares it with its file, and the result, a `SaveData`, stays in memory. Loading that
+level again is loading a saved game, from memory: the same patch, the same restore, but no `GameLoaded`, and
+the level is entered where it starts. A save writes the levels left before it into `SaveData::left`.
+
+The cost on the tick is a save's, at the moment of the switch. In memory a level left costs what differs from its
+file.
+
 ### The file
 
 `<slot>.save`, and the save before it as `<slot>.save.old`: a header with a checksum, a small JSON head for
@@ -129,7 +175,6 @@ were not measured. Neither was a real level.
 - **Script waits and timers** in progress. A script that waited five seconds starts over with its next event.
 - **What physics keeps for itself**: contacts, joints' stored impulses, sleep. A rigid body's velocity is a
   field of its component and is saved, so a falling body falls on.
-- **Sublevels** (level instances) and **levels left earlier** with Load Level: a level entered again is new.
 - **Component references** in script variables. References to objects are saved.
 - Fields of a **Rust class** that are not `#[property]` and not serialized.
 - A value a script wrote into a component of a **streaming** object, once its cell left before the save: the
@@ -142,6 +187,8 @@ And some edges of the load:
   `begin_play` leaves it: the save cannot tell it from an untouched one.
 - What a Rust component spawns in its own `begin_play` is spawned again.
 - An object that is new in the level since the save runs its `begin_play`, but what that spawns is dropped.
+- A sublevel whose file is missing when a save needs it fails that save, and a load goes on without it. A level
+  whose file cannot be read when it is left starts over.
 - Handlers of `LevelLoaded`, `GameBegan` and `BeginPlay` events run after the restore and can change it.
   Check Get Loaded Slot, or use `GameLoaded`.
 - A character that was dead when the game was saved starts fresh.
@@ -155,7 +202,7 @@ And some edges of the load:
 | What is in the file | What they wrote | Marked properties of every participating object | Change forms: a patch per object, with flags for what changed | A patch per object, per field |
 | Destroyed and spawned objects | By hand | Yes | Yes | Yes |
 | Level changed after the save | By hand | Property by property | The untouched keep the new data | The untouched keep the new data |
-| Levels left earlier | By hand | Yes | Yes | Not yet |
+| Levels left earlier | By hand | Yes | Yes | Yes, until the game forgets them |
 
 Sources: [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/saving-and-loading-your-game-in-unreal-engine),
 [SPUD](https://github.com/sinbad/SPUD), [Skyrim's save format](https://en.uesp.net/wiki/Skyrim_Mod:Save_File_Format)
@@ -168,15 +215,18 @@ and [change flags](https://en.uesp.net/wiki/Skyrim_Mod:ChangeFlags).
   class that is not saved; failures.
 - `pulsar_game/src/save/tests/streaming.rs`: a level that streams: cells that left and arrived, a game saved far
   from the start, a save made before the level streamed.
+- `pulsar_game/src/save/tests/left.rs`: levels left and entered again, in the same run and from a save; restart
+  and forget; what goes with the player.
+- `pulsar_game/src/save/tests/sublevels.rs`: nested sublevels, two displays of one level, sublevels that arrive
+  while playing, hidden and shown again, an old file, a missing one.
 - `pulsar_game/src/save/store.rs`: damaged, cut and newer files, slot names, the previous save.
 - `plugins/installed/tests/save_game.rs`: a packaged game whose Blueprint saves and loads, with every plugin
-  and a falling physics body.
+  and a falling physics body; and one that leaves a level and comes back to its sublevel, from a save too.
 - `cargo test -p pulsar_game --release --lib what_following -- --ignored --nocapture` measures the cost.
 
 ## Not done
 
-- Remembering the levels a game left, so that going back finds them as they were.
-- What changed inside sublevels.
+- Saves of a multiplayer client's game.
 - A "don't save" tick box per script variable.
 - A hook for a plugin whose state is not in its component. No plugin needs one yet: dug voxel terrain is a
   component field and is saved.

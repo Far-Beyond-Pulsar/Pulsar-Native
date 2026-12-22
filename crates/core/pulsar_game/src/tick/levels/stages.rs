@@ -14,6 +14,7 @@ use engine_backend::subsystems::render::helio_renderer::pipelines;
 use super::{level_name, prepare, Incoming, Prepared, Request, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
 use crate::save::restore::Restore;
+use crate::save::sublevels;
 use crate::tick::TickLoop;
 
 /// What the tick does after a stage took its turn.
@@ -54,8 +55,15 @@ impl TickLoop {
     }
 
     fn start_requested(&mut self) -> Turn {
-        // The save asked for may be the one being written.
-        if matches!(self.levels.requested, Some(Request::SavedGame(_))) && self.saves.busy() {
+        let wait = match &self.levels.requested {
+            // The save asked for may be the one being written.
+            Some(Request::SavedGame(_)) => self.saves.busy(),
+            Some(Request::Level(_)) => self
+                .requested_level()
+                .is_some_and(|level| self.is_leaving(&level)),
+            None => false,
+        };
+        if wait {
             if !self.levels.blocking {
                 return Turn::Play;
             }
@@ -113,11 +121,9 @@ impl TickLoop {
             Ok(HydrationProgress::Done(extras)) => {
                 incoming.editor_camera = extras.editor_camera;
                 if let Some(saved) = &incoming.saved {
-                    let restore = Restore::begin(
-                        &mut self.scene_store.write_traced().world,
-                        Arc::clone(&saved.save),
-                        false,
-                    );
+                    let world = &mut self.scene_store.write_traced().world;
+                    sublevels::show(world, &saved.sublevels);
+                    let restore = Restore::begin(world, Arc::clone(&saved.save), false);
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;
                 }
@@ -128,8 +134,8 @@ impl TickLoop {
                 // The old level is gone already (what validation cannot see
                 // failed): the game runs with what loaded.
                 let error = error.to_string();
-                if let Some(saved) = incoming.saved.take() {
-                    self.game_not_loaded(saved.info.slot, error.clone());
+                if let Some(game) = incoming.saved.take().and_then(|saved| saved.game) {
+                    self.game_not_loaded(game.slot, error.clone());
                 }
                 self.level_failed(incoming.level.clone(), error);
             }
@@ -177,6 +183,10 @@ impl TickLoop {
                 Err(error) => return self.request_failed(request, error),
             }
         }
+        let left = match &request {
+            Request::Level(level) => self.left_level(level),
+            Request::SavedGame(_) => None,
+        };
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
         // A networked session holds the whole level: a server's players are not
@@ -184,7 +194,7 @@ impl TickLoop {
         let streams = self.net.is_none() && self.net_launch.is_none();
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
-            let _ = send.send(prepare(&content, &request, &sources, saves, streams));
+            let _ = send.send(prepare(&content, &request, left, &sources, saves, streams));
         } else {
             let wanted = request.clone();
             let spawned = editor_task_queue::spawn_thread(
@@ -194,7 +204,7 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, &sources, saves, streams));
+                    let _ = send.send(prepare(&content, &wanted, left, &sources, saves, streams));
                 },
             );
             if let Err(error) = spawned {
@@ -209,6 +219,7 @@ impl TickLoop {
         let Prepared {
             level,
             saved,
+            left,
             prepared,
             cells,
             roles,
@@ -218,13 +229,18 @@ impl TickLoop {
         let hydration = match prepared.begin_hydration() {
             Ok(hydration) => hydration,
             Err(error) => {
-                let request = match saved {
-                    Some(saved) => Request::SavedGame(saved.info.slot),
+                let request = match saved.and_then(|saved| saved.game) {
+                    Some(game) => Request::SavedGame(game.slot),
                     None => Request::Level(level),
                 };
                 return self.request_failed(request, error.to_string());
             }
         };
+        if saved.as_ref().is_some_and(|saved| saved.game.is_some()) {
+            self.leave_for_saved_game(left);
+        } else {
+            self.leave_for(&level);
+        }
         if self.levels.active {
             self.end_level();
         }
@@ -241,6 +257,7 @@ impl TickLoop {
                 "The level streams"
             );
         }
+        self.pace_sublevels(true);
         self.levels.streaming = cells.map(LevelStreaming::new);
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         pipelines::set_level_pipeline(pipeline);
@@ -274,7 +291,8 @@ impl TickLoop {
                 engine_backend::scene::sublevel_display::sync_level_instances(&mut store.world);
                 engine_backend::scene::resolve_level_assets(&mut store.world);
             } else {
-                // Displays of other levels are requested from workers.
+                // Displays of other levels are requested from workers, and the
+                // ticks to come show them.
                 engine_backend::scene::sublevel_display::sync_level_instances_deferred(
                     &mut store.world,
                 );
@@ -294,10 +312,11 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             driver.begin_level(level.clone());
             if let Some(saved) = &saved {
-                driver.begin_saved_game(saved.info.slot.clone(), Arc::clone(&saved.save));
+                let slot = saved.game.as_ref().map(|game| game.slot.clone());
+                driver.begin_saved_level(slot, Arc::clone(&saved.save));
             }
         }
-        self.follow_changes(saved.as_ref().map(|saved| (&saved.info, &*saved.save)));
+        self.follow_changes(saved.as_ref());
         tracing::info!(level = %level, "Level loaded");
         self.control.publish_level(LevelEvent::Loaded {
             level,
