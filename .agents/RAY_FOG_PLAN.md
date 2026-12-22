@@ -529,7 +529,7 @@ blessed with 3 runs each, every run giving the same value:
 - The final-state gates (clippy, `just arch`, `plugin_pass_lists`, `one_owner`, `installed_plugins`, a
   re-bless): #2280.
 - Non-Windows backends.
-- Whether the fog shader's old copy of the visibility functions was deleted (section 6, P1) was not checked.
+- The fog shader's old copy of the visibility lookup was still there at this commit; #15 below removed it.
 
 ### Ray tier: cut-outs (#2453; written from code, not built or run)
 
@@ -548,10 +548,10 @@ Stored foliage is still not in the TLAS.
 The sun cascades are fitted to the visible surfaces (`view_depth_bounds.wgsl`: far split = farthest surface x 1.1).
 The march samples them in mid-air to the fog distance, against the sky too, and a sample outside its cascade reads
 as lit: looking up under a canopy, a straight-edged region of unshadowed fog, on the side the sun's azimuth
-decides. The reader now says how far it samples (`ShadowAtlasDemand::cover_media`), which floors the last split
-only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
+decides. The reader now says how far it samples (`ShadowAtlasDemand::media_reader`, a `MediaReach` set each
+frame), which floors the last split only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
 distance is past the farthest surface, cascade 3 is coarser and draws more casters. The froxel fog
-(`volumetric_fog.wgsl`) samples the same maps and asks for no reach. The ray tier reads no sun cascade.
+(`volumetric_fog.wgsl`) had the same hole and now asks too (see below). The ray tier reads no sun cascade.
 Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shadow-matrix`).
 
 ### Fixes after "as built" (2026-12-18; written from code, not built or run)
@@ -576,6 +576,26 @@ Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shad
 on a ray-tier device (sun traced) the whole shadow system is built even with no ray fog component, and while
 rows are live `SUN_SHADOW_MAPS` asks for all the sun's cascades (to 1400 m) although the march ends at 120 m.
 That cost is in the shadow passes, not in `RayFog`. Not measured.
+
+### Cost and the shared lookup (Plugin_Fog#16, #15; written from code, not built or run)
+
+**The +7 ms (#16).** Not measured again. The case's stored wall-clock `frame_ms` (not GPU time, and builds
+differ) went 11.9 (`74c2847`), 28.2 (`6630532`, the shadow atlas requested on the ray tier), 4.24
+(`9c1d811`, after `77be9d5` dropped the atlas on the ray tier for TLAS rays). So the atlas on the ray tier is
+the likely cause and is gone there; it needs the paired GPU timing to be confirmed.
+
+**Waste removed, same picture.** A medium that scatters nothing or that nothing lights walks no steps; the
+global row's height terms are read once a pixel, not once a step; an empty volume row is skipped by its flag;
+the composite reads the march's info only for a debug view (4 loads a pixel fewer in the image).
+
+**Sun reach (both fogs).** A medium asks for its reach only while it holds rows (`MediaReach::set`, zero while
+quiet), so a graph with fog on and no fog does not coarsen cascade 3. The froxel fog asks for the project's
+`fog.max_distance` (default 1000 m), at most 2000 m. Not covered: a view row or a local volume that grows the
+grid past the project's distance (only the GPU resolves that range).
+
+**One lookup (#15).** `volumetric_fog.wgsl` reads the maps through `shadow_visibility.wgsl`
+(`shadow_map_offset_point`, its froxel-sized slide in metres; `shadow_map_face`; `shadow_map_lit`). Its glass
+tint stays its own.
 
 ## Sources (technique references; not fetched beyond the search listings unless noted)
 
