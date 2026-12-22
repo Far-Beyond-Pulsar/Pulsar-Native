@@ -14,6 +14,9 @@ inventory.workspace = true
 plugin_manager.workspace = true
 # The project's enabled plugins (`generation`): the window reloads when they change.
 pulsar_plugins = { workspace = true }
+# The open project's own plugins (`extensions/`) and whether they are allowed.
+pulsar_project = { workspace = true }
+engine_state = { workspace = true }
 tracing.workspace = true
 
 [lints]

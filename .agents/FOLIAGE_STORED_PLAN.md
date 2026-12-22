@@ -262,6 +262,17 @@ Descriptors: `pulsar.foliage` provides `foliage_stored_type_atlas` (rows) and re
 - The box draw already uses early depth (`@early_depth_test(less_equal)`, clamped conservative depth) where
   `SHADER_EARLY_DEPTH_TEST` exists. A ray query primary pass should win only in dense far forest; measure first.
 
+## Hidden objects (the `visible` flag)
+
+A layer whose object, or any parent of it, is hidden (`Visibility`) draws nothing (`foliage_component::stored::is_shown`).
+It stays loaded: the foliage host part keeps its atlas and geometry wants and its canopy summary, so showing it loads
+nothing. It is left out of `foliage_stored_layer_rows`, and takes its `CanopyVolumes` off the ray scene. With no layer
+left to draw the list is not published at all (`lists_layers`): the cull, expansion, near draw, sun shadow and traced
+casters are idle, and the virtual-geometry and point passes leave the graph. A change of the list rebuilds cached
+shadows (`StoredShadowPools::layer_rows_generation`). Its plants are not picked, by click or box.
+
+Meshes and lights read only the object's own flag; stored foliage also honours a hidden parent.
+
 ## Virtual geometry is opt-in (user decision, 2026-12-09)
 
 Virtual geometry renders trees badly and still has to be fixed (open, unscheduled). Until then a stored volume's

@@ -32,6 +32,10 @@ pub const LOCKFILE: &str = "Cargo.lock";
 pub const RETIRED_DIR: &str = ".pulsar/trash/old-build";
 pub const GITIGNORE: &str = ".gitignore";
 
+/// The folder of the project's own plugins (`crate::local_plugins`). Not
+/// `plugins/`, which is the virtual folder of the files plugins provide.
+pub const LOCAL_PLUGINS_DIR: &str = "extensions";
+
 /// The `.gitignore` lines a project needs: build output, the per-machine
 /// generated trees and the saves of games played in the editor. Added when
 /// missing; the file is otherwise the user's.
