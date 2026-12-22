@@ -52,6 +52,8 @@ struct GameWindow {
     freecam: FreeCam,
     /// Whether the OS says this window has input focus.
     focused: bool,
+    /// The deadlines of a capped frame rate (`PulsarApp::frame_interval`).
+    cap: crate::host_pacing::StepPacer,
     /// Earliest time the next frame may be requested. Holds back windows that
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
@@ -245,6 +247,7 @@ impl GameWindow {
             runtime,
             freecam: FreeCam::default(),
             focused: true,
+            cap: Default::default(),
             next_redraw: Instant::now(),
             editor_mode,
             stats: crate::frame_stats::FrameStats::new(),
@@ -673,6 +676,9 @@ pub struct PulsarApp {
     last_redraw: Option<Instant>,
     /// Several copies of the game are running; unfocused windows draw slowly.
     throttle_background: bool,
+    /// The project's `graphics.frame_rate_cap`, 0 for none; the game may set
+    /// another ([`GameControl::frame_rate_cap`]).
+    project_frame_rate_cap: u32,
     /// The game has been started (the first `resumed`).
     started: bool,
     /// The system put the app in the background: no surfaces, no simulation.
@@ -724,9 +730,24 @@ impl PulsarApp {
             last_frame: Instant::now(),
             last_redraw: None,
             throttle_background: running_beside_copies(),
+            project_frame_rate_cap: 0,
             started: false,
             in_background: false,
         }
+    }
+
+    /// The shortest time between two frames of a window, or `None` with no
+    /// cap: what the game set, else the project's setting. A profiler
+    /// recording that asks for uncapped frames lifts it.
+    fn frame_interval(&self) -> Option<std::time::Duration> {
+        if profiling::uncap_frame_rate() {
+            return None;
+        }
+        cap_interval(
+            self.control
+                .frame_rate_cap()
+                .unwrap_or(self.project_frame_rate_cap),
+        )
     }
 
     // ── What the game asks of the window ──────────────────────────────────────
@@ -1024,6 +1045,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
         self.late_look = self.content.settings().simulation.late_look;
         tracing::info!(late_look = self.late_look, "Late look");
+        self.project_frame_rate_cap = project_frame_rate_cap();
+        tracing::info!(
+            fps = self.project_frame_rate_cap,
+            "Frame rate cap (0: none)"
+        );
 
         // Mouse motion is taken where the OS delivers it and drained by the tick
         // where it reads input; without the OS thread the event loop feeds the
@@ -1304,6 +1330,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // target's camera, the best CameraComponent, a Camera-typed
                 // entity), then the freecam. See `camera_selection`.
                 let background = self.throttle_background;
+                let frame_interval = self.frame_interval();
                 let scene_store = &self.scene_store;
                 let bridge = &self.bridge;
                 let view_targets = &self.view_targets;
@@ -1314,6 +1341,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
+                    // Before the frame, so a hold it asks for (a surface that
+                    // cannot be shown) replaces the cap's deadline.
+                    if let Some(interval) = frame_interval {
+                        gw.next_redraw = gw.cap.frame_drawn(interval, now);
+                    }
                     gw.render(pacer, |renderer| {
                         let started = Instant::now();
                         {
@@ -1356,7 +1388,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         camera
                     });
                     gw.finish_stats(sampled);
-                    if background && !gw.focused {
+                    // Asked of the window: one that never had focus gets no
+                    // event saying so.
+                    if background && !gw.window.has_focus() {
                         gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
                     }
                 }
@@ -1434,6 +1468,23 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/// Project setting `graphics.frame_rate_cap`: frames a second, 0 for none.
+fn project_frame_rate_cap() -> u32 {
+    match engine_state::settings::global_config().get(
+        engine_state::settings::NS_PROJECT,
+        "graphics",
+        "frame_rate_cap",
+    ) {
+        Ok(engine_state::settings::ConfigValue::Int(fps)) => fps.clamp(0, 1000) as u32,
+        _ => 0,
+    }
+}
+
+/// The time between frames at `fps` frames a second; `None` for 0.
+fn cap_interval(fps: u32) -> Option<std::time::Duration> {
+    (fps > 0).then(|| std::time::Duration::from_secs(1) / fps)
+}
 
 /// The simulation rate: project setting `simulation.tick_rate_hz`, or 0 for
 /// the primary display's refresh rate, clamped to 60..=240.
