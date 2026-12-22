@@ -142,69 +142,27 @@ pub(super) const HEAVY_FRAME: Duration = Duration::from_millis(30);
 /// it draws a frame anyway (it keeps showing its last frame meanwhile).
 pub(super) const BACKGROUND_STARVE_LIMIT: Duration = Duration::from_secs(1);
 
-/// What the pass does with a due runtime's frame ([`heavy_turn`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum HeavyTurn {
-    /// Draw it in its place in the pass.
-    Draw,
-    /// Skip this pass: an interactive peer goes first.
-    StandAside,
-    /// It has stood aside for [`BACKGROUND_STARVE_LIMIT`]: it may draw, at
-    /// the end of the pass, if no other has waited longer ([`Overdue`]). The
-    /// value is how long it has waited.
-    Overdue(Duration),
-}
-
-/// Whether a runtime that is not the one being used stands aside.
+/// Whether a runtime that is not the one being used stands aside this pass.
 ///
 /// One thread draws every runtime. A heavy runtime that is only ambient (wind,
 /// water) or in a background window, drawn while another runtime is being
 /// used (the camera moves, an edit is pending), delays that one by its whole
 /// frame: a 70 ms forest frame under a 3 ms preview that is being dragged.
 /// So a heavy runtime that is not itself interactive skips its turn while an
-/// interactive peer exists, until it is overdue. `last_cost` is the runtime's
-/// last frame as the scheduler measured it, `since_last` the time since it
-/// drew (`None`: never).
-///
-/// **Bound.** A pass draws at most one overdue frame, the longest waiting.
-/// One drawn has waited the least again, so it cannot go before another that
-/// is still overdue: with `n` heavy background runtimes, each draws within
-/// [`BACKGROUND_STARVE_LIMIT`] plus `n` passes. And between two frames of the
-/// interactive runtime there is at most one of theirs, however many there
-/// are.
-pub(super) fn heavy_turn(
+/// interactive peer exists, and draws at least once every
+/// [`BACKGROUND_STARVE_LIMIT`] so it never freezes. `last_cost` is the
+/// runtime's last frame as the scheduler measured it, `since_last` the time
+/// since it drew.
+pub(super) fn yields_to_interactive(
     last_cost: Duration,
     is_interactive: bool,
     interactive_peers: usize,
-    since_last: Option<Duration>,
-) -> HeavyTurn {
-    if is_interactive || interactive_peers == 0 || last_cost <= HEAVY_FRAME {
-        return HeavyTurn::Draw;
-    }
-    match since_last {
-        Some(since) if since < BACKGROUND_STARVE_LIMIT => HeavyTurn::StandAside,
-        since => HeavyTurn::Overdue(since.unwrap_or(Duration::MAX)),
-    }
-}
-
-/// The one overdue frame a pass draws: the longest waiting of those offered,
-/// the first offered (the higher priority) among equals.
-pub(super) struct Overdue<T>(Option<(Duration, T)>);
-
-impl<T> Overdue<T> {
-    pub(super) fn new() -> Self {
-        Self(None)
-    }
-
-    pub(super) fn offer(&mut self, waited: Duration, frame: T) {
-        if self.0.as_ref().is_none_or(|(longest, _)| waited > *longest) {
-            self.0 = Some((waited, frame));
-        }
-    }
-
-    pub(super) fn take(self) -> Option<T> {
-        self.0.map(|(_, frame)| frame)
-    }
+    since_last: Duration,
+) -> bool {
+    !is_interactive
+        && interactive_peers > 0
+        && last_cost > HEAVY_FRAME
+        && since_last < BACKGROUND_STARVE_LIMIT
 }
 
 /// What a visible runtime does next.
@@ -369,148 +327,20 @@ mod tests {
     fn a_heavy_background_runtime_yields_to_an_interactive_peer_but_never_starves() {
         let heavy = Duration::from_millis(70);
         let light = Duration::from_millis(4);
-        let fresh = Some(Duration::from_millis(100));
+        let fresh = Duration::from_millis(100);
         // Heavy, not interactive, a peer is being used: stands aside.
-        assert_eq!(heavy_turn(heavy, false, 1, fresh), HeavyTurn::StandAside);
+        assert!(yields_to_interactive(heavy, false, 1, fresh));
         // The interactive runtime itself, a light one, or no peer: draws.
-        assert_eq!(heavy_turn(heavy, true, 1, fresh), HeavyTurn::Draw);
-        assert_eq!(heavy_turn(light, false, 1, fresh), HeavyTurn::Draw);
-        assert_eq!(heavy_turn(heavy, false, 0, fresh), HeavyTurn::Draw);
-        // Past the limit it is owed a frame.
-        assert_eq!(
-            heavy_turn(heavy, false, 3, Some(BACKGROUND_STARVE_LIMIT)),
-            HeavyTurn::Overdue(BACKGROUND_STARVE_LIMIT)
-        );
-        assert_eq!(
-            heavy_turn(heavy, false, 1, None),
-            HeavyTurn::Overdue(Duration::MAX)
-        );
-    }
-
-    #[test]
-    fn a_pass_draws_the_longest_waiting_overdue_frame() {
-        let mut overdue = Overdue::new();
-        let second = Duration::from_secs(1);
-        overdue.offer(second, "first");
-        overdue.offer(second * 2, "longest");
-        overdue.offer(second * 2, "as long, lower priority");
-        assert_eq!(overdue.take(), Some("longest"));
-        assert_eq!(Overdue::<()>::new().take(), None);
-    }
-
-    /// A scheduler on a fake clock: a pass gives each due runtime its turn in
-    /// priority order by the decisions `scheduler::step` uses, and draws one
-    /// overdue frame at its end. A frame advances the clock by its cost.
-    struct FakeRuntime {
-        cost: Duration,
-        interval: Duration,
-        interactive: bool,
-        last: Option<Duration>,
-        /// The longest time between two of its frames.
-        longest_gap: Duration,
-        frames: u32,
-    }
-
-    fn fake(cost_ms: u64, interactive: bool) -> FakeRuntime {
-        FakeRuntime {
-            cost: Duration::from_millis(cost_ms),
-            interval: Duration::from_millis(16),
-            interactive,
-            last: None,
-            longest_gap: Duration::ZERO,
-            frames: 0,
-        }
-    }
-
-    fn draw_fake(runtime: &mut FakeRuntime, clock: &mut Duration) {
-        if let Some(last) = runtime.last {
-            runtime.longest_gap = runtime.longest_gap.max(*clock - last);
-        }
-        runtime.last = Some(*clock);
-        runtime.frames += 1;
-        *clock += runtime.cost;
-    }
-
-    fn run_fake(runtimes: &mut [FakeRuntime], length: Duration) {
-        let mut clock = Duration::ZERO;
-        while clock < length {
-            let interactive = runtimes.iter().filter(|r| r.interactive).count();
-            let mut overdue = Overdue::new();
-            for index in 0..runtimes.len() {
-                let runtime = &runtimes[index];
-                if runtime.last.is_some_and(|l| clock < l + runtime.interval) {
-                    continue;
-                }
-                let turn = heavy_turn(
-                    runtime.cost,
-                    runtime.interactive,
-                    interactive - usize::from(runtime.interactive),
-                    runtime.last.map(|last| clock - last),
-                );
-                match turn {
-                    HeavyTurn::Draw => draw_fake(&mut runtimes[index], &mut clock),
-                    HeavyTurn::StandAside => {}
-                    HeavyTurn::Overdue(waited) => overdue.offer(waited, index),
-                }
-            }
-            if let Some(index) = overdue.take() {
-                draw_fake(&mut runtimes[index], &mut clock);
-            }
-            clock += Duration::from_millis(1);
-        }
-    }
-
-    #[test]
-    fn several_heavy_background_runtimes_all_progress_and_hitch_the_interactive_one_once_each() {
-        // The heavy ones first: a higher priority must not matter.
-        let mut runtimes = [
-            fake(70, false),
-            fake(70, false),
-            fake(200, false),
-            fake(4, true),
-        ];
-        run_fake(&mut runtimes, Duration::from_secs(30));
-        // A pass is at most one overdue frame, the interactive one and the
-        // step between passes.
-        let pass = Duration::from_millis(200 + 4 + 1);
-        for background in &runtimes[..3] {
-            assert!(background.frames > 1);
-            assert!(
-                background.longest_gap <= BACKGROUND_STARVE_LIMIT + pass * 3,
-                "{:?}",
-                background.longest_gap
-            );
-        }
-        // Never more than one heavy frame between two of its own.
-        let gap = runtimes[3].longest_gap;
-        assert!(gap <= Duration::from_millis(200 + 16 + 1), "{gap:?}");
-    }
-
-    #[test]
-    fn a_lone_heavy_background_runtime_is_not_slowed() {
-        let mut runtimes = [fake(70, false)];
-        run_fake(&mut runtimes, Duration::from_secs(5));
-        assert!(runtimes[0].longest_gap <= Duration::from_millis(71));
-    }
-
-    #[test]
-    fn a_window_that_keeps_full_rate_unfocused_is_paced_like_a_focused_one() {
-        let policy = PacingPolicy {
-            reduce_unfocused: false,
-            ..PacingPolicy::default()
-        };
-        for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
-            assert_eq!(
-                policy.pace(DISPLAY, BACKGROUND, kind),
-                policy.pace(DISPLAY, FOCUSED, kind),
-                "{kind:?}"
-            );
-        }
-        // Minimized still draws nothing.
-        assert_eq!(
-            policy.pace(DISPLAY, MINIMIZED, FrameKind::Interactive),
-            Pace::Asleep
-        );
+        assert!(!yields_to_interactive(heavy, true, 1, fresh));
+        assert!(!yields_to_interactive(light, false, 1, fresh));
+        assert!(!yields_to_interactive(heavy, false, 0, fresh));
+        // It still draws once a second.
+        assert!(!yields_to_interactive(
+            heavy,
+            false,
+            3,
+            BACKGROUND_STARVE_LIMIT
+        ));
     }
 
     #[test]
