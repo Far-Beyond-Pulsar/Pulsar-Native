@@ -139,9 +139,9 @@ notify playback tracker, root motion) is headless; `helio_component::SkeletalMes
 owns the per-entity state, delivers notifies and Montage events, applies root motion and
 recompiles graphs when a dependency file changes. See `.agents/ANIMATION.md`.
 
-The animation editors are in `skm_editor` (`src/anim_editors/`: per-asset `*_model.rs` + `views/`,
-`notify_edit`, `bone_mask_edit`, `skeleton_masks` (the skeleton's named mask library), `skin_preview`, `pose_db_build`); the Sequence editor and its GPU
-timeline are `src/editor/` and `src/rendering/timeline/`. Shared pieces elsewhere:
+The animation editors are in `skm_editor/editor`: `src/studio/` (the frame, transport, GPU canvas and 3D stage
+all of them share), `src/editors/` (one thin view per asset kind) and `src/anim_editors/` (the headless
+`*_model.rs` they edit through). Shared pieces elsewhere:
 `ui_common::asset_ref_editor` (typed Skeletal Mesh / Animation Graph pickers, registered through
 the reflected property editor registry), `pulsar_reflection::asset_refs` (JSON codecs for the
 optional refs), `graphy::authored` (the authored <-> canvas conversion used by the Blueprint and
