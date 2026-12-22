@@ -26,7 +26,9 @@ log = the build's output, shown live in the Build Dashboard):
    the game binary will be.
 3. **Build** `cargo build` of the package the target platform made around the project ("Entry points"
    below; `CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured: the output folder is Cargo's own
-   answer).
+   answer). Skipped, with no Cargo process, when nothing it reads has changed since the last build of
+   this machine's target (`.agents/QUICK_BUILD_PLAN.md`, "As built: skipping the Rust build"); the log
+   names what made it run.
 4. **Run**: the platform plugin starts the game, watches it and collects what it says, wherever it
    runs; the engine starts no game itself. `ship` is given a `LaunchRequest` (arguments, variables,
    copies, a `GameOutput` sink) and answers `ShipOutcome::Running` with a `RunningGame`, a future that
@@ -350,18 +352,30 @@ plugin offers (`pipelines::FallbackPipeline`; `pulsar.default_pipelines` offers
 cooks it when the project has a game instance or starts with no level. A loaded level that names no
 pipeline still shows the "No render pipeline assigned" screen.
 
+### Saving and loading a game
+
+The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.md`.
+
 ### Script nodes (every Blueprint; `scripting/game_natives.rs`, palette category Game)
 
 | Node | Native | Pins |
 |---|---|---|
-| Load Level | `game::load_level` | `level` (string; the pin editor is the `.level` picker, `pin_type.level = LevelPath`) |
+| Load Level | `game::load_level` | `level` (string; the pin editor is the `.level` picker, `pin_type.level = LevelPath`). A level the player left is as they left it; the current one restarts (`.agents/SAVE_GAMES.md`) |
 | Set Input Mode | `game::set_input_mode` | `mode` (`Game` or `UI`; a dropdown, `pin_type.mode = InputModeName`) |
+| Set Frame Rate Cap | `game::set_frame_rate_cap` | `fps` (integer; 0 removes the cap) |
 | Quit Game | `game::quit` | |
 | Get Game Instance | `game::instance` | result: the game instance's entity (null without one) |
 
-The first three are queued like `world::spawn` and applied by the tick loop after the script phase.
+All but Get Game Instance are queued like `world::spawn` and applied by the tick loop after the script phase.
 Blueprint pin editors honour any native's `pin_type.<pin>` attribute (the name of a reflected type
 with a property editor).
+
+**Frame rate cap** (standalone windows only; not the editor or Play-in-Editor): project setting
+`graphics.frame_rate_cap` (Project Settings > Graphics > Frame Rate; 0, the default, is no cap, so vsync is the only
+limit), replaced at run time by the node or by `GameControl::set_frame_rate_cap`. Each window's next redraw is a
+deadline from `host_pacing::StepPacer::frame_drawn`; a late frame is not repaid. A profiler recording with
+`uncap_frame_rate` lifts it. The unfocused throttle of several copies (`PULSAR_INSTANCE_COUNT`) applies to a window
+that never had focus too.
 
 **Input mode UI** (`game_control::InputMode`, kept across levels): windowed, the cursor is released
 and a click does not capture it; the free camera and the late look stand down; the input runtime
@@ -419,9 +433,11 @@ held; Play-in-Editor switches and Stop restoring the world).
   fits (`capsule_height` is what it has), so a character that lets go under a ceiling stays crouched until it is out.
   Not built: a crouched animation.
 - **Look and the control rotation**: `IA_Look` feeds the character's **control rotation** and nothing else
-  (`CharacterComponent.add_control_yaw` / `add_control_pitch`; the Blueprint has no axis maths). The control
-  rotation (`control_yaw`, `control_pitch`, `control_roll`, pitch limits `view_pitch_min` / `view_pitch_max`) is
-  what the camera and the body read. It lives on `CharacterComponent` (the character plugin), not on a
+  (`CharacterComponent.add_look(x, y)` — the shipped Blueprint passes the look value's two axes; `add_look`
+  turns yaw by `look_degrees_per_unit` and clamps pitch between `view_pitch_min` / `view_pitch_max`, so the
+  Blueprint has no axis maths). The individual reflected methods `add_control_yaw` / `add_control_pitch` remain
+  available for scripts. The control rotation (`control_yaw`, `control_pitch`, `control_roll`, pitch limits
+  `view_pitch_min` / `view_pitch_max`) is what the camera and the body read. It lives on `CharacterComponent` (the character plugin), not on a
   separate controller object: the Player Controller role is a Blueprint entity at the origin, so a
   rotation owned by it would need a pawn-to-controller link the roles system does not have yet.
 - **Movement is relative to the control yaw**: `set_move(x, y)` (right, forward) is walked along the yaw-only

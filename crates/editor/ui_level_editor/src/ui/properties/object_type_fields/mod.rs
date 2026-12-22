@@ -96,6 +96,11 @@ pub struct ObjectTypeFieldsSection {
     pub(super) card_meta: Vec<CardMeta>,
     /// The inspector's cards no longer match the component set.
     pub(super) layout_dirty: bool,
+    /// What each card with a live status watches, by card key
+    /// (`pulsar_world_registry::ComponentStatusRegistration`).
+    pub(super) status_sources: HashMap<String, pulsar_world_registry::ComponentStatus>,
+    /// Refreshes the status lines while any card has one.
+    status_tick: Option<ui_common::ui_tick::UiTick>,
     /// Whether the class card existed when the layout was last built.
     pub(super) layout_had_class_view: bool,
     /// Object header and transform sections, shown as the list's first items.
@@ -235,6 +240,8 @@ impl ObjectTypeFieldsSection {
             inspector,
             card_meta: Vec::new(),
             layout_dirty: true,
+            status_sources: HashMap::new(),
+            status_tick: None,
             layout_had_class_view: false,
             header_view: None,
             transform_view: None,
@@ -378,6 +385,9 @@ impl ObjectTypeFieldsSection {
     }
 }
 
+/// How often the status lines of the shown cards are read again.
+const STATUS_REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// Whether two snapshots of a card's displayed values are equal, compared
 /// by their reflected JSON (a value that cannot be serialized counts as
 /// changed).
@@ -396,6 +406,33 @@ fn displayed_values_equal(a: &[Box<dyn Any>], b: &[Box<dyn Any>]) -> bool {
 }
 
 impl ObjectTypeFieldsSection {
+    /// Replace what card `card_key` watches; whether its line changed.
+    pub(super) fn set_status_source(
+        &mut self,
+        card_key: &str,
+        source: Option<pulsar_world_registry::ComponentStatus>,
+    ) -> bool {
+        let line = source.as_ref().and_then(|source| source());
+        match source {
+            Some(source) => {
+                self.status_sources.insert(card_key.to_string(), source);
+            }
+            None => {
+                self.status_sources.remove(card_key);
+            }
+        }
+        self.inspector.set_card_status(card_key, line)
+    }
+
+    /// Reads every watched status again; whether any line changed.
+    fn refresh_statuses(&mut self) -> bool {
+        let mut changed = false;
+        for (key, source) in &self.status_sources {
+            changed |= self.inspector.set_card_status(key, source());
+        }
+        changed
+    }
+
     /// Apply one change the object's subscription delivered. A live card's
     /// new value replaces its cached values directly; a change to the card
     /// set (an instance added, removed, reordered or toggled) or to an
@@ -435,6 +472,21 @@ impl ObjectTypeFieldsSection {
                 let Some(class) = pulsar_world_registry::value_engine_class(&card.0, value) else {
                     return;
                 };
+                if let Some(check) = pulsar_world_registry::component_warning_check(&card.0) {
+                    let note = property_renderer::card_note(&card.0, check(class.as_any()));
+                    if self
+                        .inspector
+                        .set_card_note(&format!("{}#{}", card.0, card.1), note)
+                    {
+                        cx.notify();
+                    }
+                }
+                if let Some(watch) = pulsar_world_registry::component_status_watch(&card.0) {
+                    let key = format!("{}#{}", card.0, card.1);
+                    if self.set_status_source(&key, watch(class.as_any())) {
+                        cx.notify();
+                    }
+                }
                 let values: Vec<Box<dyn Any>> = entry
                     .properties
                     .iter()
@@ -530,6 +582,22 @@ impl Render for ObjectTypeFieldsSection {
         // count when opened or edited: their rows join the list.
         for (key, prop, count) in self.property_state.virtual_row_counts(cx) {
             self.inspector.set_extra_rows(&key, &prop, count);
+        }
+
+        // Status lines change without the component changing: polled, only
+        // while a card shows one.
+        if self.status_sources.is_empty() {
+            self.status_tick = None;
+        } else if self.status_tick.is_none() {
+            self.status_tick = Some(ui_common::ui_tick::every(
+                STATUS_REFRESH,
+                cx,
+                |this: &mut Self, cx| {
+                    if this.refresh_statuses() {
+                        cx.notify();
+                    }
+                },
+            ));
         }
 
         self.inspector.render(Self::render_row, cx)

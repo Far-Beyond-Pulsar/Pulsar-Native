@@ -221,6 +221,39 @@ pub struct SceneRenderer {
     /// Whether the newest frame ran with GPU pass stepping
     /// (`gpu_pass_stepping`), see [`Self::pass_stepping`].
     pass_stepping: bool,
+    /// Pass stepping for the first frames after a device loss
+    /// ([`Self::step_after_device_loss`]).
+    loss_stepping: LossStepping,
+}
+
+/// How many drawn frames a renderer rebuilt after a device loss runs with GPU
+/// pass stepping: past the first-frame builds and bakes, where the editor's
+/// losses have been (#2142).
+const DEVICE_LOSS_STEPPING_FRAMES: u32 = 120;
+
+/// The breadcrumbs of a device loss. A lost device says nothing about which
+/// pass it was running, and a frame's passes go to the GPU in one submission,
+/// so the replacement's first frames are submitted pass by pass: one that
+/// hangs is named in the log (`GPU pass stepping: ...`).
+#[derive(Default)]
+struct LossStepping {
+    frames_left: u32,
+}
+
+impl LossStepping {
+    fn arm(&mut self) {
+        self.frames_left = DEVICE_LOSS_STEPPING_FRAMES;
+    }
+
+    /// Whether this frame steps its passes. `setting` is the user's
+    /// `gpu_pass_stepping`; only a frame that `draws` the pipeline counts.
+    fn frame(&mut self, setting: bool, draws: bool) -> bool {
+        let after_loss = self.frames_left > 0;
+        if after_loss && draws {
+            self.frames_left -= 1;
+        }
+        setting || after_loss
+    }
 }
 
 impl SceneRenderer {
@@ -356,6 +389,7 @@ impl SceneRenderer {
             profiler_view: None,
             profiler_stream: None,
             pass_stepping: false,
+            loss_stepping: Default::default(),
         };
         this.set_pipeline_state(super::pipelines::pipeline_state(
             options.pipeline.as_deref(),
@@ -519,7 +553,10 @@ impl SceneRenderer {
     /// finish what it shows (content streaming in or building, a request
     /// the renderer answers a few frames later).
     pub fn needs_frame(&self) -> bool {
-        self.content_settling() || self.renderer.needs_frame()
+        self.content_settling()
+            || self.renderer.needs_frame()
+            // Tiles on their way from the loader thread.
+            || helio_component::texture_tiles::loading()
     }
 
     /// Whether the scene's content said it is still settling (a world
@@ -549,6 +586,17 @@ impl SceneRenderer {
     /// stats report while the setting is left on.
     pub fn pass_stepping(&self) -> bool {
         self.pass_stepping
+    }
+
+    /// Draws the first frames with GPU pass stepping whatever the setting
+    /// says, for a renderer replacing one whose device was lost: a pass that
+    /// hangs again is then named in the log. Those frames are slow.
+    pub fn step_after_device_loss(&mut self) {
+        tracing::warn!(
+            "The GPU device was lost: drawing the next {DEVICE_LOSS_STEPPING_FRAMES} frames pass \
+             by pass (slowly), so a pass that hangs is named in the log"
+        );
+        self.loss_stepping.arm();
     }
 
     /// Advance `scene` (this renderer's) a frame: SceneDB steps the
@@ -610,6 +658,19 @@ impl SceneRenderer {
             .to_radians()
     }
 
+    /// The setting the plugins' optics replace in the view of the last
+    /// frame, which drew with `drawn` (see `view_field_of_view_override`).
+    pub fn field_of_view_override(
+        &self,
+        drawn: super::DrawnFieldOfView,
+    ) -> Option<pulsar_settings::overrides::SettingOverride> {
+        // The view's own field of view overrides nothing: no scene read.
+        drawn.set_by?;
+        let view_id = self.camera.as_ref()?.view_id;
+        let store = self.scene.read_traced();
+        super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
+    }
+
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {
@@ -653,13 +714,16 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_apply_render_settings");
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
-            self.renderer
-                .set_tsr_quality(super::project_settings::tsr_quality(
-                    settings,
-                    temporal_quality(published.temporal, size),
-                ));
+            if let Some(preference) =
+                frame_temporal_quality(published.temporal, size, view.crop.is_some())
+            {
+                self.renderer
+                    .set_tsr_quality(super::project_settings::tsr_quality(settings, preference));
+            }
             self.pass_stepping = settings.bool("gpu_pass_stepping");
-            self.renderer.set_pass_stepping(self.pass_stepping);
+            let draws = self.renderer.pipeline_status().is_ready();
+            let step = self.loss_stepping.frame(self.pass_stepping, draws);
+            self.renderer.set_pass_stepping(step);
             self.renderer.set_cpu_options(helio::CpuOptions {
                 encode_workers: settings.number("encode_workers") as usize,
                 finish_segment_budget: std::time::Duration::from_micros(
@@ -1064,4 +1128,67 @@ fn temporal_quality(content_wants_it: bool, size: [u32; 2]) -> Option<helio::Tsr
     } else {
         helio::TsrQuality::Native
     })
+}
+
+/// The content's TSR preference for this frame, or `None` to keep the preset
+/// the graph was built with.
+///
+/// A capture tile (`capture`) is a crop of one picture, not a view of another
+/// size. Choosing the preset from its size asked for a graph rebuild, and the
+/// viewport's next frame asked for one back, each abandoning the build before
+/// it: repeated captures could hold a changed setting back for good (#2283).
+fn frame_temporal_quality(
+    content_wants_it: bool,
+    size: [u32; 2],
+    capture: bool,
+) -> Option<Option<helio::TsrQuality>> {
+    (!capture).then(|| temporal_quality(content_wants_it, size))
+}
+
+#[cfg(test)]
+mod capture_preset_tests {
+    use super::*;
+
+    #[test]
+    fn a_capture_tile_keeps_the_preset_the_viewport_runs() {
+        let (viewport, tile) = ([1280, 720], [2560, 1440]);
+        // The two sizes prefer different presets, so following the tile's
+        // would rebuild the graph and rebuild it back.
+        assert_ne!(
+            temporal_quality(true, viewport),
+            temporal_quality(true, tile)
+        );
+        assert_eq!(frame_temporal_quality(true, tile, true), None);
+        assert_eq!(
+            frame_temporal_quality(true, viewport, false),
+            Some(Some(helio::TsrQuality::Native))
+        );
+    }
+}
+
+#[cfg(test)]
+mod loss_stepping_tests {
+    use super::*;
+
+    #[test]
+    fn a_renderer_that_lost_no_device_steps_only_with_the_setting() {
+        let mut stepping = LossStepping::default();
+        assert!(!stepping.frame(false, true));
+        assert!(stepping.frame(true, true));
+        assert!(!stepping.frame(false, true));
+    }
+
+    #[test]
+    fn after_a_loss_the_first_drawn_frames_step_and_then_no_more() {
+        let mut stepping = LossStepping::default();
+        stepping.arm();
+        // Frames showing the status screen while the pipeline builds do not count.
+        for _ in 0..DEVICE_LOSS_STEPPING_FRAMES * 2 {
+            assert!(stepping.frame(false, false));
+        }
+        for _ in 0..DEVICE_LOSS_STEPPING_FRAMES {
+            assert!(stepping.frame(false, true));
+        }
+        assert!(!stepping.frame(false, true));
+    }
 }

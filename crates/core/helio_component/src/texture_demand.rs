@@ -120,6 +120,8 @@ pub fn submit(
     mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
     entries: &[DemandEntry],
 ) -> DemandReport {
+    // Which live textures the frame sampled.
+    crate::live_textures::note_sampled(mirror, entries);
     crate::texture_assets::submit_demand(mirror, entries)
 }
 

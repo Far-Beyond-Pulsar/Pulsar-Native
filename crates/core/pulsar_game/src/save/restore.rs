@@ -1,0 +1,415 @@
+//! A save put back: into the level file before it is hydrated
+//! ([`patch_level`]), then onto the world it made ([`Restore`]).
+//!
+//! The level file only learns which objects there are. Everything else is
+//! written to the live world, the same way for an object of the level, one a
+//! class generated and one spawned in play. [`Restore`] writes only what
+//! differs, so it runs twice: before anything begins, and again after the
+//! scripts' `begin_play`, which sets things up for a new game.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use engine_backend::scene::{
+    attachments, hierarchy_transform, ComponentInstance, PreparedLevelFile, SceneWorldExt,
+    StableId, Transform, TransformValue, Visibility,
+};
+use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
+use pulsar_scene::format::{ObjectType, SceneObject, SceneTransform};
+use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::instances::INSTANCE_ID_KEY;
+use pulsar_world_registry::InstanceValue;
+use serde_json::{json, Map, Value};
+
+use super::capture::component_keys;
+use super::format::{
+    ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData, SpawnedKind,
+};
+use crate::roles::RoleEntity;
+
+/// Leave the save's destroyed objects out of the level, and put its spawned
+/// ones in.
+pub(crate) fn patch_level(level: &mut PreparedLevelFile, save: &SaveData) {
+    // What was under a destroyed object went with it, unless play moved it
+    // first (the save then says where): also what a newer version of the
+    // level put there. Parents come before children in the file.
+    let mut gone: HashSet<String> = HashSet::new();
+    for object in level.objects() {
+        let moved = save
+            .objects
+            .get(&object.id)
+            .is_some_and(|state| state.parent.is_some());
+        let under_gone = object.parent.as_ref().is_some_and(|p| gone.contains(p));
+        if save.destroyed.contains(&object.id) || (under_gone && !moved) {
+            gone.insert(object.id.clone());
+        }
+    }
+    let spawned = save
+        .objects
+        .iter()
+        .filter_map(|(id, state)| {
+            let spawned = state.spawned.as_ref()?;
+            let transform = state
+                .transform
+                .map_or_else(TransformValue::default, |transform| transform.value());
+            let object = SceneObject {
+                id: id.clone(),
+                name: spawned.name.clone(),
+                object_type: match spawned.kind {
+                    SpawnedKind::Empty => ObjectType::Empty,
+                    SpawnedKind::Folder => ObjectType::Folder,
+                    SpawnedKind::Camera => ObjectType::Camera,
+                },
+                transform: SceneTransform {
+                    position: transform.position,
+                    rotation: transform.rotation,
+                    scale: transform.scale,
+                },
+                visible: state.visible.unwrap_or(true),
+                props: spawned.props.clone(),
+                ..SceneObject::default()
+            };
+            let records = match &spawned.class {
+                Some(class) => json!([{
+                    "class_name": pulsar_class::CLASS_INSTANCE,
+                    "enabled": true,
+                    "data": class,
+                }]),
+                None => json!([]),
+            };
+            Some((object, records))
+        })
+        .collect();
+    level.patch_objects(&|object| gone.contains(&object.id), spawned);
+}
+
+/// A save being put onto a world whose level was patched with it.
+pub(crate) struct Restore {
+    save: Arc<SaveData>,
+    /// The objects left to write, the last one first.
+    left: Vec<(String, Entity)>,
+    /// The components were added and removed by an earlier restore of this
+    /// save.
+    again: bool,
+}
+
+impl Restore {
+    /// Put the save's hierarchy into `world`; [`step`](Self::step) does the
+    /// objects. `again`: this save was restored onto this world before.
+    pub(crate) fn begin(world: &mut World, save: Arc<SaveData>, again: bool) -> Self {
+        profiling::profile_scope!("save::restore_hierarchy");
+        let wanted: HashMap<&str, Entity> = world
+            .query::<&StableId>()
+            .filter_map(|(entity, id)| {
+                let id = save
+                    .objects
+                    .get_key_value(&id.0)
+                    .map(|(id, _)| id)
+                    .or_else(|| save.destroyed.get(&id.0))?;
+                Some((id.as_str(), entity))
+            })
+            .collect();
+        let mut left = Vec::with_capacity(save.objects.len());
+        let mut missing = 0;
+        for (id, state) in &save.objects {
+            match wanted.get(id.as_str()) {
+                Some(&entity) => left.push((id.clone(), entity)),
+                None => missing += 1,
+            }
+            // Everything first leaves its old parent, so no order of moves
+            // can look like a cycle.
+            if let (Some(&entity), Some(parent)) = (wanted.get(id.as_str()), &state.parent) {
+                if world.parent_of(entity) != parent_entity(world, parent) {
+                    let _ = world.reparent(entity, None);
+                }
+            }
+        }
+        if missing > 0 && !again {
+            tracing::info!(
+                missing,
+                "Objects of the save are no longer in this level; left out"
+            );
+        }
+        for (id, entity) in &left {
+            let Some(parent) = &save.objects[id].parent else {
+                continue;
+            };
+            let parent = parent_entity(world, parent);
+            if world.parent_of(*entity) != parent {
+                if let Err(error) = world.reparent(*entity, parent) {
+                    tracing::warn!(object = %id, "Saved parent not restored: {error}");
+                }
+            }
+        }
+        // What the level file does not name: the children a class generated.
+        for id in &save.destroyed {
+            if let Some(&entity) = wanted.get(id.as_str()) {
+                if world.is_alive(entity) {
+                    world.despawn_tree(entity);
+                }
+            }
+        }
+        left.reverse();
+        Self { save, left, again }
+    }
+
+    /// Restore objects for `budget`. `true` when all are done.
+    pub(crate) fn step(&mut self, world: &mut World, budget: Duration) -> bool {
+        profiling::profile_scope!("save::restore_objects");
+        let started = Instant::now();
+        let mut transforms = Vec::new();
+        while let Some((id, entity)) = self.left.pop() {
+            if world.is_alive(entity) {
+                let state = &self.save.objects[&id];
+                restore_object(world, entity, &id, state, self.again, &mut transforms);
+            }
+            if started.elapsed() >= budget {
+                break;
+            }
+        }
+        // As one write, so consumers see one change.
+        hierarchy_transform::write_transforms(world, &transforms);
+        self.left.is_empty()
+    }
+}
+
+fn parent_entity(world: &World, parent: &ParentState) -> Option<Entity> {
+    match parent {
+        ParentState::None => None,
+        ParentState::Object(id) => world.entity_for(id),
+    }
+}
+
+fn restore_object(
+    world: &mut World,
+    object: Entity,
+    id: &str,
+    state: &ObjectState,
+    again: bool,
+    transforms: &mut Vec<(Entity, TransformValue)>,
+) {
+    if let Some(saved) = state.transform.map(|transform| transform.value()) {
+        let now = world.get::<Transform>(object).map(|t| t.load());
+        if now.is_some_and(|now| now != saved) {
+            transforms.push((object, saved));
+        }
+    }
+    if let Some(visible) = state.visible {
+        let now = world.get::<Visibility>(object).map(|v| v.visible);
+        if now.is_some_and(|now| now != visible) {
+            if let Some(mut visibility) = world.get_mut::<Visibility>(object) {
+                visibility.visible = visible;
+            }
+        }
+    }
+    let role = state
+        .spawned
+        .as_ref()
+        .and_then(|spawned| spawned.role.as_deref())
+        .and_then(pulsar_traits::roles::role);
+    if let Some(role) = role {
+        if world.get::<RoleEntity>(object).is_none() {
+            world.insert(object, RoleEntity { role: role.id });
+        }
+    }
+
+    // Found before anything is added or removed: the keys count what the
+    // level gives.
+    let keys = component_keys(world, object, true);
+    let found: Vec<Option<Entity>> = state
+        .components
+        .iter()
+        .map(|component| find_component(&keys, component, state, again))
+        .collect();
+    for (component, instance) in state.components.iter().zip(found) {
+        restore_component(world, object, id, component, instance, again);
+    }
+}
+
+fn find_component(
+    keys: &[(Entity, ComponentKey)],
+    component: &ComponentState,
+    state: &ObjectState,
+    again: bool,
+) -> Option<Entity> {
+    let key = &component.key;
+    let find = |matches: &dyn Fn(&ComponentKey) -> bool| {
+        keys.iter()
+            .find(|(_, k)| k.class == key.class && matches(k))
+            .map(|(instance, _)| *instance)
+    };
+    if key.slot.is_some() {
+        return find(&|k| k.slot == key.slot);
+    }
+    if key.id.is_some() {
+        return find(&|k| k.id == key.id);
+    }
+    // By place: what an earlier restore removed no longer counts.
+    let removed_before = if again {
+        state
+            .components
+            .iter()
+            .filter(|other| {
+                other.change == Some(ComponentChange::Removed)
+                    && other.key.class == key.class
+                    && other.key.slot.is_none()
+                    && other.key.nth < key.nth
+            })
+            .count()
+    } else {
+        0
+    };
+    find(&|k| k.slot.is_none() && k.nth + removed_before == key.nth)
+}
+
+fn restore_component(
+    world: &mut World,
+    object: Entity,
+    id: &str,
+    state: &ComponentState,
+    instance: Option<Entity>,
+    again: bool,
+) {
+    let class = state.key.class.as_str();
+    match (&state.change, instance) {
+        (Some(ComponentChange::Removed), Some(instance)) => {
+            if !again {
+                attachments::detach(world, instance);
+            }
+            return;
+        }
+        (Some(ComponentChange::Added(data)), None) => {
+            let mut data = data.clone();
+            if let (Some(map), Some(id)) = (data.as_object_mut(), &state.key.id) {
+                map.insert(INSTANCE_ID_KEY.into(), Value::String(id.clone()));
+            }
+            let record = ComponentInstance {
+                class_name: class.to_owned(),
+                enabled: state.enabled.unwrap_or(true),
+                data,
+            };
+            if let Err(error) =
+                pulsar_world_registry::attach_record_or_unresolved(world, object, &record, None)
+            {
+                tracing::warn!(object = %id, class, "Saved component not added: {error}");
+            }
+            return;
+        }
+        (Some(ComponentChange::Added(data)), Some(instance)) => {
+            if let Some(fields) = data.as_object() {
+                write_fields(world, instance, id, class, fields, &[]);
+            }
+        }
+        (None, Some(instance)) => {
+            write_fields(world, instance, id, class, &state.fields, &state.cleared);
+        }
+        (_, None) => return,
+    }
+    if let (Some(instance), Some(enabled)) = (instance, state.enabled) {
+        if attachments::is_enabled(world, instance) != enabled {
+            attachments::set_enabled(world, instance, enabled);
+        }
+    }
+}
+
+/// The value at `field` or `group.field`.
+fn at<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+    match path.split_once('.') {
+        Some((group, field)) => value.get(group)?.get(field),
+        None => value.get(path),
+    }
+}
+
+fn live_json(world: &World, instance: Entity) -> Option<Value> {
+    pulsar_world_registry::instance_engine_class(world, instance)?
+        .to_json()
+        .ok()
+}
+
+/// Give a component the saved `fields` and take its `cleared` ones away, by
+/// its reflected properties where they say it all, else by decoding its data
+/// with the fields put in.
+fn write_fields(
+    world: &mut World,
+    instance: Entity,
+    object: &str,
+    class: &str,
+    fields: &Map<String, Value>,
+    cleared: &[String],
+) {
+    let differs = |now: &Value| {
+        fields
+            .iter()
+            .any(|(path, value)| at(now, path) != Some(value))
+            || cleared.iter().any(|path| at(now, path).is_some())
+    };
+    let Some(now) = live_json(world, instance).filter(differs) else {
+        return;
+    };
+    let layout = pulsar_class::template::layout(class);
+    for (path, value) in fields {
+        if at(&now, path) == Some(value) {
+            continue;
+        }
+        let parts: Vec<&str> = path.splitn(2, '.').collect();
+        let Some(property) = layout.at(&parts) else {
+            continue;
+        };
+        let typed = pulsar_world_registry::instance_engine_class(world, instance)
+            .and_then(|value| {
+                value
+                    .get_properties()
+                    .into_iter()
+                    .find(|p| p.name == property)
+            })
+            .and_then(|metadata| {
+                RUNTIME_TYPE_REGISTRY
+                    .deserialize_json_for_type(metadata.type_info, value.clone())
+                    .ok()
+            });
+        if let Some(typed) = typed {
+            let _ = pulsar_world_registry::set_world_component_property(
+                class, world, instance, property, typed,
+            );
+        }
+    }
+    let Some(mut now) = live_json(world, instance).filter(differs) else {
+        return;
+    };
+    for (path, value) in fields {
+        let (target, key) = match path.split_once('.') {
+            Some((group, field)) => (now.get_mut(group), field),
+            None => (Some(&mut now), path.as_str()),
+        };
+        if let Some(Value::Object(map)) = target {
+            map.insert(key.to_owned(), value.clone());
+        }
+    }
+    for path in cleared {
+        let (target, key) = match path.split_once('.') {
+            Some((group, field)) => (now.get_mut(group), field),
+            None => (Some(&mut now), path.as_str()),
+        };
+        if let Some(Value::Object(map)) = target {
+            map.remove(key);
+        }
+    }
+    let written = match pulsar_world_registry::decode_world_component_value(class, &now) {
+        Some(Ok(value)) => pulsar_world_registry::instances::set_instance_value(
+            world,
+            instance,
+            InstanceValue::Value(value),
+        )
+        .map_err(|error| error.to_string()),
+        Some(Err(error)) => Err(error),
+        None => return,
+    };
+    if let Err(error) = written {
+        tracing::warn!(
+            object,
+            class,
+            "Saved component fields not restored: {error}"
+        );
+    }
+}

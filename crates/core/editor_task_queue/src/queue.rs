@@ -264,6 +264,15 @@ impl TaskQueue {
             .map(|record| Arc::clone(&record.shared.log))
     }
 
+    /// The progress (0 to 1) the task last reported.
+    pub fn progress(&self, id: TaskId) -> Option<f32> {
+        let state = self.inner.state.lock();
+        state
+            .records
+            .get(&id)
+            .and_then(|record| record.snapshot.progress)
+    }
+
     pub fn revision(&self) -> u64 {
         self.inner.revision.load(Ordering::Acquire)
     }

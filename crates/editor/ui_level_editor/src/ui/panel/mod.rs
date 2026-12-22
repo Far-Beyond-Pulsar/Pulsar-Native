@@ -252,6 +252,15 @@ impl Render for LevelEditorPanel {
             self.on_play_scene(&PlayScene, window, cx);
         }
 
+        // Why a command did nothing (Delete with sub-objects selected).
+        let notice = self
+            .shared_state
+            .try_write()
+            .and_then(|mut state| state.scene.pending_notice.take());
+        if let Some(notice) = notice {
+            window.push_notification(Notification::warning(notice), cx);
+        }
+
         if let Some(warning) = self.pending_static_drag_warning.take() {
             if self.warned_static_drags.insert(warning.object_id.clone()) {
                 let name = if warning.object_name.is_empty() {

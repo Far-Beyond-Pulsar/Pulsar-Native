@@ -1,7 +1,7 @@
 //! The `game::` natives every script has: loading a level, the input mode,
-//! quitting and the game instance.
+//! the frame rate cap, quitting and the game instance.
 //!
-//! The first three are requests to the host: like `world::spawn`, a native
+//! All but the last are requests to the host: like `world::spawn`, a native
 //! only queues them on the running driver frame, and the tick loop applies
 //! them after the script phase (a level load starts at the next tick). They
 //! work the same in a packaged game, in Play-in-Editor and headless (where
@@ -24,7 +24,7 @@ use crate::game_control::{HostRequest, InputMode};
 pub(super) fn keep_linked() {}
 
 /// Queue `request` on the running driver frame; warn outside one.
-fn request(native: &str, request: HostRequest) {
+pub(crate) fn request(native: &str, request: HostRequest) {
     if !queue(WorldCommand::Host(request)) {
         tracing::warn!("{native} called outside a script driver frame; ignored");
     }
@@ -38,9 +38,10 @@ inventory::submit! {
                     "Switch to a level (project-relative, `scene/menu.level`). It is read while \
                      the current level runs on; then the current level ends completely (its \
                      objects, roles, scripts and physics) and the new one loads a few \
-                     milliseconds a frame. The game instance and its widgets stay. Loading the \
-                     current level restarts it. A level that cannot be read leaves the current \
-                     one as it is.",
+                     milliseconds a frame. The game instance and its widgets stay. A level the \
+                     player left earlier is as they left it (Forget Level makes it start over); \
+                     loading the current level restarts it. A level that cannot be read leaves \
+                     the current one as it is.",
                 )
                 .attr("category", "Game")
                 .attr("display_name", "Load Level")
@@ -77,6 +78,27 @@ inventory::submit! {
                         mode = %mode,
                         "game::set_input_mode: the mode is `Game` or `UI`; unchanged"
                     ),
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_frame_rate_cap")
+                .doc(
+                    "Draw at most this many frames a second (an options menu, saving power, \
+                     leaving the GPU to a second copy); 0 removes the cap, leaving the \
+                     display's vsync. It replaces the project's `Frame Rate Cap` setting until \
+                     the game ends. Only a standalone game's windows are capped.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Frame Rate Cap")
+                .params(["fps"])
+                .build(|fps: i64| {
+                    let fps = u32::try_from(fps.max(0)).unwrap_or(u32::MAX);
+                    request("game::set_frame_rate_cap", HostRequest::SetFrameRateCap(fps));
                 })
         },
     }

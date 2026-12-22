@@ -668,6 +668,7 @@ fn spawning_an_unknown_class_releases_the_entity() {
             class: "Nope".into(),
             parent: None,
             position: [0.0; 3],
+            by: None,
         }],
         &mut report,
     );

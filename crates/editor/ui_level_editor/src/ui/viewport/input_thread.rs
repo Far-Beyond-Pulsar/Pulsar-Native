@@ -178,11 +178,9 @@ impl InputPoller {
             tracing::debug!("[VIEWPORT] Ending cursor capture after focus or button loss");
             ViewportCursorCapture::Released
                 .store(&self.mouse_right_captured, &self.mouse_middle_captured);
-            cursor::end_relative_mouse_mode();
-            cursor::unlock_cursor();
-            if anchor_x != i32::MIN && anchor_y != i32::MIN {
-                cursor::set_cursor_position(anchor_x, anchor_y);
-            }
+            ui_helio_viewport::capture::release(
+                (anchor_x != i32::MIN && anchor_y != i32::MIN).then_some((anchor_x, anchor_y)),
+            );
             self.locked_cursor_screen_x
                 .store(i32::MIN, Ordering::Release);
             self.locked_cursor_screen_y

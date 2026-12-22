@@ -15,6 +15,8 @@ mod model;
 mod source;
 mod store;
 
-pub use model::{Action, Category, Finding, FindingAction, Location, SettingsWindow, Severity};
+pub use model::{
+    Action, Callback, Category, Finding, FindingAction, Location, SettingsWindow, Severity,
+};
 pub use source::{FindingSource, collect_registered};
 pub use store::{Published, generation, publish, snapshot};

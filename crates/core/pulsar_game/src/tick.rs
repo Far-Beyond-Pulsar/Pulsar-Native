@@ -1,5 +1,6 @@
 pub mod levels;
 mod phases;
+mod saves;
 
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
@@ -127,6 +128,8 @@ pub struct TickLoop {
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
+    /// Saved games: what changed in the level, and what is being written.
+    saves: saves::SaveFlow,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -279,6 +282,7 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            saves: Default::default(),
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -338,6 +342,7 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            saves: Default::default(),
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -396,6 +401,10 @@ impl TickLoop {
             return;
         }
         self.paused = paused;
+        if self.levels.has_level() {
+            // While nothing ticks, the renderer shows what the editor changes.
+            self.pace_sublevels(!paused);
+        }
         if !paused {
             self.pending_steps = 0;
             // The paused wall time is not game time.
@@ -524,10 +533,13 @@ impl TickLoop {
         }
 
         self.flush_after_systems();
+        self.sync_save_session(time.delta);
         self.run_script_phase(time);
         self.apply_host_requests();
+        self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
         self.stream_level();
+        self.sync_sublevels();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
@@ -543,6 +555,7 @@ impl TickLoop {
         // Last, so the server sends this tick's result and a client's mirror
         // of it wins over what ran here.
         self.run_net(false);
+        self.read_changes();
         self.close_change_window();
 
         // What the sample took is in the world now: the frame's late look stops
@@ -573,6 +586,15 @@ impl TickLoop {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
                 }
+                HostRequest::SetFrameRateCap(fps) => {
+                    tracing::info!(fps, "Frame rate cap set");
+                    self.control.set_frame_rate_cap(fps);
+                }
+                HostRequest::SaveGame(slot) => self.save_game(slot),
+                HostRequest::LoadGame(slot) => self.load_game(slot),
+                HostRequest::DeleteSave(slot) => self.delete_save(slot),
+                HostRequest::ForgetLevel(level) => self.forget_level(&level),
+                HostRequest::ForgetLevels => self.forget_levels(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();
@@ -601,6 +623,7 @@ impl TickLoop {
             );
             return;
         };
+        self.sync_save_session(std::time::Duration::ZERO);
         {
             let mut driver = driver
                 .lock()
@@ -845,6 +868,9 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::end_session");
         self.end_net();
         self.cancel_level_requests();
+        self.pace_sublevels(false);
+        // What the player saved is on disk before the game is gone.
+        self.poll_save_jobs(true);
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
                 .lock()

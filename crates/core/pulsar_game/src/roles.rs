@@ -26,6 +26,7 @@
 
 use std::path::Path;
 
+use pulsar_traits::builtin::{PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE};
 use pulsar_traits::WorldRoles;
 
 use crate::tick::TickLoop;
@@ -36,6 +37,12 @@ use crate::tick::TickLoop;
 pub struct RoleEntity {
     /// The role's id (`pulsar.game_mode`, a plugin's).
     pub role: &'static str,
+}
+
+/// Whether the role `role` is the player's and not the level's: its object
+/// goes with the player when they leave a level, and is not remembered with it.
+pub fn is_players(role: &str) -> bool {
+    matches!(role, PLAYER_CONTROLLER_ROLE | PLAYER_CHARACTER_ROLE)
 }
 
 impl TickLoop {

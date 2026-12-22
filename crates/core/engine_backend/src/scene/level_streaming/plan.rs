@@ -95,10 +95,11 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
-    /// Take what may stream out of this level and into cells. `None`, and the
+    /// Take what may stream out of this level and into cells, except the
+    /// objects whose ids are in `kept`: they stay in the world. `None`, and the
     /// level unchanged, when it does not opt in or nothing in it streams.
     /// Decodes every component: for the worker that prepared it.
-    pub fn split_for_streaming(&mut self) -> Option<StreamedCells> {
+    pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
         let settings = StreamingSettings::of(&self.file.world_settings)?;
         // A level saved with world-space transforms is converted as a whole,
@@ -110,7 +111,7 @@ impl PreparedLevelFile {
             pulsar_plugins::registered::<StreamingClassRegistration>()
                 .map(|class| (class.class_name, class.reach))
                 .collect();
-        let tree = Tree::of(&self.file, &reaches);
+        let tree = Tree::of(&self.file, &reaches, kept);
         let units = tree.units(settings);
         // What an author asks first: why is this level still whole?
         tracing::info!(
@@ -193,7 +194,7 @@ fn own<'a>(
 }
 
 impl Tree {
-    fn of(file: &SceneFile, reaches: &HashMap<&str, Reach>) -> Self {
+    fn of(file: &SceneFile, reaches: &HashMap<&str, Reach>, kept: &HashSet<String>) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -257,6 +258,9 @@ impl Tree {
             if let Some(object) = by_id.get(id.as_str()) {
                 subtree[*object].streams = false;
             }
+        }
+        for (object, own) in objects.iter().zip(&mut subtree) {
+            own.streams &= !kept.contains(&object.id);
         }
         let has_components = subtree.iter().map(|own| own.has_components).collect();
 

@@ -16,7 +16,7 @@
 
 use glam::DVec3;
 use pulsar_scene_model::attachments::ComponentOwner;
-use pulsar_scenedb::{ComponentId, Entity, World};
+use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentId, Entity, World};
 
 /// The ground under an eye.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,44 +28,129 @@ pub struct CameraGround {
 }
 
 /// Finds the scene content reporting ground and asks it. Keep one per
-/// scene: the content is found again only when the scene changed.
+/// scene: the content is found again only when something it depends on
+/// changed, so a level loading or an object moving does not walk every
+/// component instance.
 #[derive(Default)]
 pub struct GroundQueries {
-    /// The instances with ground methods, and the scene revision they were
-    /// found at.
-    found: Option<(u64, Vec<(Entity, ComponentId)>)>,
+    found: Option<Found>,
+    scratch: Vec<ComponentChange>,
+    /// How many times every component instance was walked.
+    #[cfg(test)]
+    walks: usize,
+}
+
+/// The instances with ground methods, and what would change them.
+struct Found {
+    /// The world (its address) and its revision at the last look.
+    world: (usize, u64),
+    /// The kinds with a ground method.
+    kinds: Vec<ComponentId>,
+    /// Changes of those kinds' own components.
+    kind_changes: Vec<ChangeCursor>,
+    /// Changes of what says whether an instance counts: its owner link (and
+    /// enabled flag) and the owner's visibility.
+    state_changes: [ChangeCursor; 2],
+    /// Whether an instance of any kind has ever been there. While none has,
+    /// no owner or visibility change can add one.
+    any: bool,
+    providers: Vec<(Entity, ComponentId)>,
 }
 
 impl GroundQueries {
     /// The enabled, visible component instances that report ground.
     fn providers(&mut self, world: &World) -> Vec<(Entity, ComponentId)> {
-        let revision = world.revision();
-        if let Some((found_at, providers)) = &self.found {
-            if *found_at == revision {
-                return providers.clone();
+        let at = (world as *const World as usize, world.revision());
+        if let Some(found) = &self.found {
+            if found.world == at {
+                return found.providers.clone();
             }
         }
         let kinds = pulsar_world_registry::components_with_method("ground_altitude");
-        let providers: Vec<(Entity, ComponentId)> = if kinds.is_empty() {
-            Vec::new()
-        } else {
-            world
+        self.providers_of(world, kinds)
+    }
+
+    /// [`Self::providers`] of a changed world, for `kinds`.
+    fn providers_of(
+        &mut self,
+        world: &World,
+        kinds: Vec<ComponentId>,
+    ) -> Vec<(Entity, ComponentId)> {
+        let at = (world as *const World as usize, world.revision());
+        let held = self
+            .found
+            .take()
+            .filter(|found| found.world.0 == at.0 && found.world.1 <= at.1 && found.kinds == kinds);
+        let (found, walk) = match held {
+            Some(mut found) => {
+                let mut kinds_changed = false;
+                for cursor in &mut found.kind_changes {
+                    self.scratch.clear();
+                    kinds_changed |= world.read_changes(cursor, &mut self.scratch)
+                        == ChangeRead::Overflowed
+                        || !self.scratch.is_empty();
+                }
+                let mut state_changed = false;
+                for cursor in &mut found.state_changes {
+                    self.scratch.clear();
+                    state_changed |= world.read_changes(cursor, &mut self.scratch)
+                        == ChangeRead::Overflowed
+                        || !self.scratch.is_empty();
+                }
+                found.world = at;
+                found.any |= kinds_changed;
+                let walk = kinds_changed || (found.any && state_changed);
+                (found, walk)
+            }
+            None => {
+                // Opened before the walk: a change made during it is read next time.
+                let found = Found {
+                    world: at,
+                    kind_changes: kinds
+                        .iter()
+                        .map(|cid| world.open_change_cursor_id(*cid))
+                        .collect(),
+                    state_changes: [
+                        world.open_change_cursor::<ComponentOwner>(),
+                        world.open_change_cursor::<pulsar_scene_model::Visibility>(),
+                    ],
+                    kinds,
+                    any: false,
+                    providers: Vec::new(),
+                };
+                (found, true)
+            }
+        };
+        let mut found = found;
+        if walk && !found.kinds.is_empty() {
+            profiling::profile_scope!("camera_ground: find providers");
+            #[cfg(test)]
+            {
+                self.walks += 1;
+            }
+            let mut any = found.any;
+            let kinds = &found.kinds;
+            found.providers = world
                 .query::<&ComponentOwner>()
-                .filter(|(_, owner)| owner.is_enabled())
-                .filter(|(_, owner)| {
-                    world
-                        .get::<pulsar_scene_model::Visibility>(owner.entity())
-                        .is_none_or(|v| v.visible)
-                })
-                .flat_map(|(instance, _)| {
+                .flat_map(|(instance, owner)| {
                     kinds
                         .iter()
                         .filter(move |cid| world.has_component(instance, **cid))
-                        .map(move |cid| (instance, *cid))
+                        .map(move |cid| (instance, owner, *cid))
                 })
-                .collect()
-        };
-        self.found = Some((revision, providers.clone()));
+                .inspect(|_| any = true)
+                .filter(|(_, owner, _)| {
+                    owner.is_enabled()
+                        && world
+                            .get::<pulsar_scene_model::Visibility>(owner.entity())
+                            .is_none_or(|v| v.visible)
+                })
+                .map(|(instance, _, cid)| (instance, cid))
+                .collect();
+            found.any = any;
+        }
+        let providers = found.providers.clone();
+        self.found = Some(found);
         providers
     }
 
@@ -161,6 +246,42 @@ mod tests {
         let mut world = World::new();
         world.spawn();
         assert!(!GroundQueries::default().reports(&world));
+    }
+
+    /// Every component instance is walked only when an instance of a ground
+    /// kind could have come, gone or changed whether it counts.
+    #[test]
+    fn a_changing_world_without_ground_content_is_walked_once() {
+        #[derive(Clone, Copy)]
+        struct Ground;
+        let kinds = || vec![pulsar_scenedb::component_id::<Ground>()];
+        let mut world = World::new();
+        world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
+        let owner = world.spawn();
+        let mut queries = GroundQueries::default();
+        assert!(queries.providers_of(&world, kinds()).is_empty());
+        // A level loading: instances of other kinds appear.
+        for _ in 0..100 {
+            let instance = world.spawn();
+            world.insert(instance, ComponentOwner::new(owner, true));
+            assert!(queries.providers_of(&world, kinds()).is_empty());
+        }
+        assert_eq!(queries.walks, 1);
+
+        let ground = world.spawn();
+        world.insert(ground, ComponentOwner::new(owner, true));
+        world.insert(ground, Ground);
+        assert_eq!(queries.providers_of(&world, kinds()).len(), 1);
+        assert_eq!(queries.walks, 2);
+
+        // Disabled, then enabled again: both are seen.
+        world.insert(ground, ComponentOwner::new(owner, false));
+        assert!(queries.providers_of(&world, kinds()).is_empty());
+        world.insert(ground, ComponentOwner::new(owner, true));
+        assert_eq!(queries.providers_of(&world, kinds()).len(), 1);
+
+        world.despawn(ground);
+        assert!(queries.providers_of(&world, kinds()).is_empty());
     }
 
     #[test]

@@ -35,6 +35,8 @@ pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod pointer;
+// A touch screen as the pointer (Android, iOS).
+mod touch;
 
 // Script classes on the engine script VM (module.json builds).
 pub mod scripting;
@@ -66,6 +68,9 @@ pub mod tick;
 
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.
 pub mod roles;
+
+// Saved games: what play changed in a level, on disk, and back.
+pub mod save;
 
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.

@@ -107,10 +107,10 @@ of 16 km is 65,536, about 0.1 ms per search. A tree over cells is later work.
   the level ends. The cell's other units still leave.
 - A value a script wrote to a streaming component itself (a light's colour) is not
   seen in phase 1 and comes back as authored. Phase 3 closes this.
-- **Unloading is not destroying.** The save games work (`pulsar_game::save`) treats a
-  level object that is gone as destroyed by play. `LevelStreaming::is_streamed_out(id)`
-  answers whether an object is absent because its cell is out; the save tracker must
-  ask it, or a save would record every distant object as destroyed.
+- **Unloading is not destroying.** Saved games (`pulsar_game::save`) tell what the
+  streaming did from what play did by reading the change journals before and after each
+  streaming step (`.agents/SAVE_GAMES.md`, "Levels that stream"). A level loaded from a save
+  keeps what the save speaks of out of its cells (`split_for_streaming(kept)`).
 
 ## 6. What does not stream yet
 
