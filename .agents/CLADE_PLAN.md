@@ -847,9 +847,17 @@ default (off).
 - **Output** (decided with Plugin_PlantSpecies#5 and #14): two files under one name in the project, and no other route.
   - `<species>_<variant>.plantsrc`, the instanced source: the cook's input and what the Clade editor opens.
   - `<species>_<variant>.mesh`, the whole plant written out with one material slot a source material (plain
-    colours), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
+    colours; the textured materials below are assigned to its empty slots), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
     plants update and keep the materials assigned on them. Over 20 million triangles is refused (about 1.8 GB).
-  - No glTF, no PNG textures and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
+  - `<name>_textures/`: the generated maps as PNG (Plugin_PlantSpecies#4). The materials are made from them by the
+    materials plugin's import companion, called with a neutral surface description, so the two plugins stay
+    apart. The `.plantsrc` names no albedo and keeps the calibrated colour as `base_color` (the cook reads no
+    texture), which is each colour map's mean.
+  - As built, not used by the engine yet: the leaf's underside maps (a material has one set for both sides) and
+    the transmission map (a material's `transmission` is one number, the species'). The bark tiles, so nothing
+    changes with height (pine's upper flakes, birch's dark base). The colours are from published values, not yet
+    calibrated against the reference stations.
+  - No glTF and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
     instance list a sidecar would, the `.mesh` needs no import step, and one source format cannot drift from a
     second one. A glTF export for other tools can be added later as an export of the `.plantsrc`.
 - **Skeleton growth, two models chosen per species:**
