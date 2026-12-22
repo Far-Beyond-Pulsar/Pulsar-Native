@@ -157,6 +157,19 @@ pub struct ExportAsset {
     pub exporter: String,
 }
 
+/// Put the assets in a state of a plugin's switch (its id and the state's
+/// index).
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct SetAssetSwitch {
+    #[serde(default)]
+    pub switch: String,
+    #[serde(default)]
+    pub choice: usize,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
 /// Import an importable file that has no link, through the import
 /// configurator (empty: the selection).
 #[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]

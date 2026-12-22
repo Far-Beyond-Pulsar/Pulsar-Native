@@ -55,6 +55,8 @@ pub enum HostRequest {
     ForgetLevel(String),
     /// Forget how the player left every level.
     ForgetLevels,
+    /// Load the level being played again, from its file.
+    RestartLevel,
     /// End the game.
     Quit,
 }

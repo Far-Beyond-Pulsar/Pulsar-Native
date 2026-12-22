@@ -68,6 +68,73 @@ mod undo_redo_tests {
         assert!(!state.scene.can_redo());
     }
 
+    /// Hiding a parent hides what is under it, through reparenting and undo,
+    /// and every object keeps its own flag.
+    #[test]
+    fn a_hidden_parent_hides_its_children_through_undo() {
+        use engine_backend::scene::SceneWorldExt as _;
+
+        fn add(state: &mut LevelEditorState, name: &str) -> String {
+            execute_command(
+                state,
+                SceneCommand::AddObject {
+                    data: object(name),
+                    parent_id: None,
+                },
+            )
+            .affected_ids[0]
+                .clone()
+        }
+        fn shown(state: &LevelEditorState, id: &str) -> bool {
+            let world = state.scene.world();
+            let entity = world.entity_for(id).expect("object");
+            world.is_shown(entity)
+        }
+        fn flag(state: &LevelEditorState, id: &str) -> bool {
+            crate::scene_edit::objects::get_object_visibility(&state.scene.world(), id)
+                .expect("object")
+                .0
+        }
+
+        let mut state = LevelEditorState::new();
+        let parent = add(&mut state, "Parent");
+        let child = add(&mut state, "Child");
+        execute_command(
+            &mut state,
+            SceneCommand::SetVisibility {
+                id: parent.clone(),
+                visible: Some(false),
+                locked: None,
+            },
+        );
+        assert!(shown(&state, &child), "not under it yet");
+
+        execute_command(
+            &mut state,
+            SceneCommand::ReparentObject {
+                id: child.clone(),
+                new_parent_id: Some(parent.clone()),
+            },
+        );
+        assert!(!shown(&state, &child));
+        assert!(flag(&state, &child), "its own flag is kept");
+
+        assert!(state.scene.undo());
+        assert!(shown(&state, &child), "the reparent undone");
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &child));
+
+        // Undo the reparent and the hiding: everything is shown.
+        assert!(state.scene.undo());
+        assert!(state.scene.undo());
+        assert!(shown(&state, &parent));
+        assert!(shown(&state, &child));
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &parent));
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &child));
+    }
+
     fn object_count(state: &LevelEditorState) -> usize {
         crate::scene_edit::objects::get_all_objects(&state.scene.world()).len()
     }

@@ -87,7 +87,8 @@ impl Default for TransformValue {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Name(pub String);
 
-/// Editor visibility/lock flags.
+/// An object's own visibility/lock flags. A hidden object hides everything
+/// under it: whether it is shown is [`crate::shown::is_shown`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Visibility {
     pub visible: bool,
@@ -102,6 +103,12 @@ impl Default for Visibility {
         }
     }
 }
+
+/// Set on an object that is not shown: it or a parent of it is hidden.
+/// Derived from [`Visibility`] and [`Parent`] by [`crate::shown::publish`],
+/// never authored or saved. Holds the value of its GPU row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotShown(pub u32);
 
 /// An object another participant of a shared editing session has selected,
 /// and the color to outline it in (`0x00RRGGBB`). Not the local selection:

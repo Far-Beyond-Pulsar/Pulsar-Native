@@ -177,6 +177,11 @@ pub struct ScriptDriver {
     pending_possession: Option<Possession>,
     /// The pawn the local controller possesses, once possession completed.
     possessed: Option<Possessed>,
+    /// Where the player's character spawns instead of the level's start
+    /// (`game::set_spawn_point`).
+    spawn_point: Option<[f64; 3]>,
+    /// The level's match result (`game::end_match`).
+    match_result: Option<bool>,
     /// Set while `possessed`; read by the hosts' free cameras.
     possession_gate: crate::possession::PossessionGate,
     /// The entity each player's view follows; shared with the hosts.
@@ -248,6 +253,8 @@ impl ScriptDriver {
             role_entities: Vec::new(),
             pending_possession: None,
             possessed: None,
+            spawn_point: None,
+            match_result: None,
             possession_gate: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             frame_delta: 0.0,

@@ -49,16 +49,17 @@ struct Found {
     /// Changes of those kinds' own components.
     kind_changes: Vec<ChangeCursor>,
     /// Changes of what says whether an instance counts: its owner link (and
-    /// enabled flag) and the owner's visibility.
-    state_changes: [ChangeCursor; 2],
+    /// enabled flag), and the visibility and place in the tree that say
+    /// whether the owner is shown.
+    state_changes: [ChangeCursor; 3],
     /// Whether an instance of any kind has ever been there. While none has,
-    /// no owner or visibility change can add one.
+    /// no owner, visibility or parent change can add one.
     any: bool,
     providers: Vec<(Entity, ComponentId)>,
 }
 
 impl GroundQueries {
-    /// The enabled, visible component instances that report ground.
+    /// The enabled component instances of shown objects that report ground.
     fn providers(&mut self, world: &World) -> Vec<(Entity, ComponentId)> {
         let at = (world as *const World as usize, world.revision());
         if let Some(found) = &self.found {
@@ -113,6 +114,7 @@ impl GroundQueries {
                     state_changes: [
                         world.open_change_cursor::<ComponentOwner>(),
                         world.open_change_cursor::<pulsar_scene_model::Visibility>(),
+                        world.open_change_cursor::<pulsar_scene_model::Parent>(),
                     ],
                     kinds,
                     any: false,
@@ -140,10 +142,7 @@ impl GroundQueries {
                 })
                 .inspect(|_| any = true)
                 .filter(|(_, owner, _)| {
-                    owner.is_enabled()
-                        && world
-                            .get::<pulsar_scene_model::Visibility>(owner.entity())
-                            .is_none_or(|v| v.visible)
+                    owner.is_enabled() && pulsar_scene_model::shown::is_shown(world, owner.entity())
                 })
                 .map(|(instance, _, cid)| (instance, cid))
                 .collect();

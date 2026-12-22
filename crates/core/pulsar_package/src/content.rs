@@ -1378,6 +1378,7 @@ mod asset_dependency_tests {
             input_mappings: Vec::new(),
             placed: Vec::new(),
             shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
         };
         let listed = [
             "levels/main.level".to_owned(),

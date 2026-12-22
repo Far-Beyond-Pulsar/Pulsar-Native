@@ -37,8 +37,9 @@ const _: () = helio_frame_api::selection::OBJECT_REMOTE_SELECTED
     .assert_producer::<ObjectRemoteSelected>("object_remote_selected");
 
 /// Where this engine's object rows live: the instance owner links
-/// (`ComponentOwner`), entity generations, object visibility (`Visibility`'s
-/// derived `ObjectHidden`) and transforms (`Transform`'s derived
+/// (`ComponentOwner`), entity generations, the objects not shown (the
+/// `NotShown` marker's derived `ObjectHidden`: hidden, or under a hidden
+/// parent) and transforms (`Transform`'s derived
 /// `TransformRow`: the f64 position as an f32 pair).
 fn object_keys() -> (BufferKey, BufferKey, BufferKey, BufferKey) {
     (

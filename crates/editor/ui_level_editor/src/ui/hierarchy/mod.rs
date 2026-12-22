@@ -463,6 +463,10 @@ impl HierarchyItem for SceneObjectItem {
     where
         V: Render,
     {
+        // A row not shown in the viewport is dimmed.
+        if !self.object.visible || self.object.hidden_by_parent {
+            return cx.theme().muted_foreground;
+        }
         match self.class_role {
             ClassRole::Root => return cx.theme().primary,
             ClassRole::Owned | ClassRole::Instanced => return cx.theme().muted_foreground,
@@ -503,6 +507,7 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_id = self.object.id.clone();
         let visibility_state = self.state_arc.clone();
         let is_visible = self.object.visible;
+        let hidden_by_parent = self.object.hidden_by_parent;
 
         let duplicate_id = self.object.id.clone();
         let duplicate_state = self.state_arc.clone();
@@ -512,12 +517,14 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_button = Button::new(format!("scene-visibility-{}", visibility_id))
             .ghost()
             .xsmall()
-            .icon(if is_visible {
+            .icon(if is_visible && !hidden_by_parent {
                 IconName::Eye
             } else {
                 IconName::EyeOff
             })
-            .tooltip(if is_visible {
+            .tooltip(if hidden_by_parent {
+                "Hidden by a parent (click to hide this object itself too)"
+            } else if is_visible {
                 "Hide object"
             } else {
                 "Show object"
