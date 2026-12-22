@@ -431,19 +431,19 @@ pub fn level_component(
 
 // ── Saving and loading ──────────────────────────────────────────────────────
 
-/// Work a level save does first, on the scene it saves (the voxel worlds
-/// fold old edits into their journals and keep their drawn chunks).
+/// Work a level save does first, on the scene it saves and with the level
+/// file's path (the voxel worlds write their new edits into files beside it).
 pub struct SaveHook {
     pub origin: &'static str,
-    /// Stable id within the plugin (`"voxel.journals"`): what the plugin catalog lists it by.
+    /// Stable id within the plugin (`"voxel.edits"`): what the plugin catalog lists it by.
     pub id: &'static str,
-    pub before_save: fn(&engine_backend::scene::SharedScene),
+    pub before_save: fn(&engine_backend::scene::SharedScene, &std::path::Path),
 }
 
-/// Run every registered save hook.
-pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene) {
+/// Run every registered save hook for the level saved to `path`.
+pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene, path: &std::path::Path) {
     for hook in pulsar_plugins::registered::<SaveHook>() {
-        (hook.before_save)(scene);
+        (hook.before_save)(scene, path);
     }
 }
 
