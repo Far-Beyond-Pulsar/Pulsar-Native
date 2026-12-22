@@ -176,6 +176,7 @@ mod tests {
             platform,
             manifest: None,
             artifact: artifact.map(Into::into),
+            followed: None,
         }
     }
 

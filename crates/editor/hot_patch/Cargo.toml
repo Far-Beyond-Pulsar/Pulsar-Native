@@ -1,0 +1,27 @@
+[package]
+name = "hot_patch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Changes the code of a game Build & Run started while it runs: which edits can be patched in, building the patch, and the running game's end of the line. `.agents/HOT_RELOAD.md`."
+
+[dependencies]
+pulsar_hot_reload = { workspace = true }
+# Compares two versions of a source file, item by item.
+syn = { workspace = true, features = ["full", "extra-traits", "visit"] }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }
+# Reads the program and the compiled crate, and writes the stand-ins for what a
+# patch uses of the program.
+object = { version = "0.39", features = ["read", "write", "archive"] }
+# A Windows program's symbols are in its .pdb.
+pdb = "0.8"
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -89,6 +89,9 @@ engine_backend  = { path = "../engine_backend", default-features = false, featur
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+# A running game takes changed code from the editor (src/hot_reload.rs).
+pulsar_hot_reload = { workspace = true, features = ["game"], optional = true }
+
 [target.'cfg(target_os = "android")'.dependencies]
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
@@ -125,3 +128,6 @@ pulsar_script_codegen = { workspace = true }
 # Sampling heap profiler used as the global allocator, for leak hunting.
 # Off by default; see `alloc_profile`.
 alloc-profile = []
+# The editor changes this game's code while it runs. Only Build & Run turns it
+# on, for a game it starts itself; never in a Shipping build.
+hot-reload = ["dep:pulsar_hot_reload"]

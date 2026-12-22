@@ -20,7 +20,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -48,6 +48,15 @@ enum Job {
     Leave(Box<LeaveJob>),
 }
 
+/// A save to make at the end of the tick.
+struct SaveRequest {
+    slot: String,
+    /// Another place than the game's own.
+    store: Option<SaveStore>,
+    /// Told how it went.
+    reply: Option<Sender<Result<(), String>>>,
+}
+
 struct WriteJob {
     store: SaveStore,
     content: ContentRoot,
@@ -57,6 +66,7 @@ struct WriteJob {
     capture: Capture,
     /// The levels left before it.
     left: Vec<left::LeftLevel>,
+    reply: Option<Sender<Result<(), String>>>,
 }
 
 /// Compare a level that was left with its file.
@@ -101,6 +111,9 @@ impl Job {
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
                     });
+                if let Some(reply) = job.reply {
+                    let _ = reply.send(written.clone());
+                }
                 (
                     Done::Written {
                         slot: job.info.slot,
@@ -131,7 +144,7 @@ pub(crate) struct SaveFlow {
     /// What changed since the level loaded; `None` with no level.
     tracker: Option<ChangeTracker>,
     /// Slots to save at the end of this tick's script phase.
-    requested: Vec<String>,
+    requested: Vec<SaveRequest>,
     running: Option<Receiver<(Done, Result<(), String>)>>,
     waiting: VecDeque<Job>,
     left: left::LeftLevels,
@@ -186,7 +199,28 @@ impl TickLoop {
     /// Save the game to `slot` at the end of the next tick's script phase
     /// (scripts: at the end of this one's). `GameSaved` says how it went.
     pub fn save_game(&mut self, slot: impl Into<String>) {
-        self.saves.requested.push(slot.into());
+        self.saves.requested.push(SaveRequest {
+            slot: slot.into(),
+            store: None,
+            reply: None,
+        });
+    }
+
+    /// [`save_game`](Self::save_game) in `store` instead of the game's own
+    /// place, for a host that goes on from it itself. The answer comes in a
+    /// later tick.
+    pub fn save_game_in(
+        &mut self,
+        store: SaveStore,
+        slot: impl Into<String>,
+    ) -> Receiver<Result<(), String>> {
+        let (reply, answer) = std::sync::mpsc::channel();
+        self.saves.requested.push(SaveRequest {
+            slot: slot.into(),
+            store: Some(store),
+            reply: Some(reply),
+        });
+        answer
     }
 
     /// Load the game saved in `slot`, at the next tick. It replaces the level
@@ -209,7 +243,17 @@ impl TickLoop {
         };
         match refused {
             Some(error) => self.game_not_loaded(slot, error),
-            None => self.request_saved_game(slot),
+            None => self.request_saved_game(slot, None),
+        }
+    }
+
+    /// [`load_game`](Self::load_game) from `store` instead of the game's own
+    /// place.
+    pub fn load_game_from(&mut self, store: SaveStore, slot: impl Into<String>) {
+        let slot = slot.into();
+        match store.info(&slot) {
+            Ok(_) => self.request_saved_game(slot, Some(store)),
+            Err(error) => self.game_not_loaded(slot, error.to_string()),
         }
     }
 
@@ -310,22 +354,29 @@ impl TickLoop {
     /// Take the saves asked for since the last tick, and move the written
     /// ones along.
     pub(super) fn advance_saves(&mut self) {
-        for slot in std::mem::take(&mut self.saves.requested) {
-            match self.capture_game(&slot) {
-                Ok(job) => self.start_save_job(Job::Write(Box::new(job))),
-                Err(error) => self.game_not_saved(slot, error),
+        for SaveRequest { slot, store, reply } in std::mem::take(&mut self.saves.requested) {
+            match self.capture_game(&slot, store) {
+                Ok(job) => self.start_save_job(Job::Write(Box::new(WriteJob { reply, ..job }))),
+                Err(error) => {
+                    if let Some(reply) = reply {
+                        let _ = reply.send(Err(error.clone()));
+                    }
+                    self.game_not_saved(slot, error);
+                }
             }
         }
         self.poll_save_jobs(false);
     }
 
-    fn capture_game(&mut self, slot: &str) -> Result<WriteJob, String> {
+    fn capture_game(&mut self, slot: &str, store: Option<SaveStore>) -> Result<WriteJob, String> {
         profiling::profile_scope!("TickLoop::capture_game");
         if !self.net_role().has_authority() {
             return Err("only the server saves a game".into());
         }
         check_slot(slot).map_err(|error| error.to_string())?;
-        let store = self.save_store().ok_or("no game content is installed")?;
+        let store = store
+            .or_else(|| self.save_store())
+            .ok_or("no game content is installed")?;
         let content = self
             .content_for_levels()
             .ok_or("no game content is installed")?;
@@ -347,6 +398,7 @@ impl TickLoop {
             },
             capture,
             left: self.saves.left.snapshot(),
+            reply: None,
         })
     }
 

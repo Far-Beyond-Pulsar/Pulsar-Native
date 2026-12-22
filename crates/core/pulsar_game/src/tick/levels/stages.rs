@@ -57,7 +57,7 @@ impl TickLoop {
     fn start_requested(&mut self) -> Turn {
         let wait = match &self.levels.requested {
             // The save asked for may be the one being written.
-            Some(Request::SavedGame(_)) => self.saves.busy(),
+            Some(Request::SavedGame(_, _)) => self.saves.busy(),
             Some(Request::Level(_)) => self
                 .requested_level()
                 .is_some_and(|level| self.is_leaving(&level)),
@@ -185,7 +185,7 @@ impl TickLoop {
         }
         let left = match &request {
             Request::Level(level) => self.left_level(level),
-            Request::SavedGame(_) => None,
+            Request::SavedGame(..) => None,
         };
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
@@ -230,7 +230,7 @@ impl TickLoop {
             Ok(hydration) => hydration,
             Err(error) => {
                 let request = match saved.and_then(|saved| saved.game) {
-                    Some(game) => Request::SavedGame(game.slot),
+                    Some(game) => Request::SavedGame(game.slot, None),
                     None => Request::Level(level),
                 };
                 return self.request_failed(request, error.to_string());

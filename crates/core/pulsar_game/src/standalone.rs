@@ -253,6 +253,8 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
     game.start_net();
     start_game_instance(game, content);
+    #[cfg(feature = "hot-reload")]
+    crate::hot_reload::go_on(game);
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }

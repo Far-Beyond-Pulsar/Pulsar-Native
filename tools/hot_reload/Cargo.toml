@@ -1,0 +1,27 @@
+[package]
+name = "hot_reload"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Build & Run with hot reload, without the editor: generates, builds and runs a project's game here and brings the edits of its src/ into it. Run: cargo run -p hot_reload -- <project>"
+
+[dependencies]
+hot_patch = { workspace = true }
+pulsar_hot_reload = { workspace = true }
+pulsar_project = { workspace = true }
+pulsar_platforms = { workspace = true }
+smol = { workspace = true }
+clap = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+# What it generates and builds: a project's Rust code, for this machine.
+rust_plugin = { path = "../../plugins/vendor/rust" }
+platform_linux_plugin = { path = "../../plugins/vendor/platform_linux" }
+platform_windows_plugin = { path = "../../plugins/vendor/platform_windows" }
+
+# The shared libraries built as every other program has them.
+pulsar_workspace_hack = { path = "../workspace_hack" }
+
+[lints]
+workspace = true

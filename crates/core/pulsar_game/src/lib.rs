@@ -59,6 +59,8 @@ pub mod android;
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
+#[cfg(feature = "hot-reload")]
+mod hot_reload;
 pub mod standalone;
 
 // Legacy tick loop (uses extracted primitives)

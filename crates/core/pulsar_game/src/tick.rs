@@ -130,6 +130,9 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The editor that sends this game its changed code.
+    #[cfg(feature = "hot-reload")]
+    pub(crate) hot_reload: Option<crate::hot_reload::HotReload>,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -283,6 +286,8 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            #[cfg(feature = "hot-reload")]
+            hot_reload: None,
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -343,6 +348,8 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            #[cfg(feature = "hot-reload")]
+            hot_reload: None,
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -359,6 +366,8 @@ impl TickLoop {
     /// zero delta, unless a [`step`](Self::step) is pending: then one tick
     /// runs with a fixed delta (the fixed timestep, or 1/60 s).
     pub fn tick_once(&mut self) -> GameTime {
+        #[cfg(feature = "hot-reload")]
+        self.follow_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
