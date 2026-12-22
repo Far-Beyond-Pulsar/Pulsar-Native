@@ -33,6 +33,9 @@ use pulsar_settings::project::streaming::DemandPrediction;
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
 pub const TEXTURE_ASSET_KIND: &str = "texture";
+/// The derived-data kind of [`LoadedTexture::is_opaque`]'s answer (one byte).
+const OPACITY_KIND: &str = "texture_opacity";
+const OPACITY_VERSION: u32 = 1;
 
 /// A decoded and cooked image: what every component showing the file is bound
 /// to.
@@ -91,6 +94,25 @@ impl LoadedTexture {
     /// error here.
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
         decode_image_file(path)
+    }
+
+    /// Whether every texel of the image is fully opaque, so a material that cuts
+    /// out by this texture's alpha cuts nothing
+    /// ([`crate::image_files::is_opaque`]). Kept in SceneDB's derived-data cache
+    /// beside the cooked forms, so an unchanged file is looked through once. An
+    /// image that cannot be read is not known to be opaque. Reads files: for a
+    /// loader thread.
+    pub fn is_opaque(&self) -> bool {
+        let request = pulsar_scenedb::DerivedRequest {
+            kind: OPACITY_KIND,
+            source: &self.held.source,
+            settings: "",
+            version: OPACITY_VERSION,
+        };
+        pulsar_scenedb::derive_cached(&request, || {
+            crate::image_files::is_opaque(&self.held.source).map(|opaque| vec![u8::from(opaque)])
+        })
+        .is_ok_and(|answer| answer == [1])
     }
 
     /// The format to cook for a request of `format`: BC7 needs a width and

@@ -1,5 +1,6 @@
 # Clade performance plan: cost bounded by pixels and visible clusters
 
+> **Newest numbers: "As built, near passes (2026-12-22)" at the end of this file.** They replace the timings below.
 > **State on 2026-12-21, which overrides every "nothing was compiled or run" below.** P0 to P6b, the flicker fix
 > and the raster change are compiled and are in the editors built from 2026-12-20 20:45 on. They are still
 > uncommitted. Measured in the editor on `forest_ref_layout`, low over a tree, Clade on for the tree layer: frame
@@ -734,7 +735,7 @@ for it).
 | Whole-instance tests (R1) | `job_instance` | Bound: the sphere holding the root node's child spheres (what the walk tests one by one, so a frustum rejection leaves the cut unchanged; the header's `bounds` holds only the root clusters and is not used). Frustum; size (below); the phase's occlusion policy, with deferral of the instance as one job. They run before the root shortcut loads a root cluster |
 | Size drop | `VgCullConfig::min_instance_px` (default `INSTANCE_MIN_PX` 1.0; `CullParams` word 23, was a pad) | An instance that is not composed and narrower than 1 px at its nearest point draws nothing. A composed instance is never dropped for its size: its small parts are thinned and enlarged to hold the plant's coverage, so dropping sub-pixel placements would remove a far plant. The far plant's bound is the proxy (P2 writes it as an ordinary instance, which this test then covers) |
 | Contexts published | `VgCullBuffers::contexts` (80 B a row of the instance buffer, powers of two), `pass.rs` | Registry buffer `run.instance_context`, written by the early pass, read by P4's raster |
-| Counted seeding (R1) | `vg_cull_seed_args.wgsl` (`cs_seed_args`), `core.rs` (`seed_buf`, `seed_block`), `cs_seed_instances` | The seeding dispatch is indirect. One thread reads `run.instance_count` word 0, clamps it to the buffer's rows and writes the dispatch (rows of `SEED_ROW_GROUPS` 32768 workgroups) and the live count; the seeding reads no row past it. No count buffer: the CPU writes the block for every row, as before. `feature/vg` reads the key with `read_optional` |
+| Counted seeding (R1) | `vg_cull_seed_live.wgsl` (`cs_seed_live`), `core.rs` (`seed_buf`), `cs_seed_instances` | One thread reads `run.instance_count` word 0, clamps it to the buffer's rows and writes the live count; the queue starts with that many jobs taken as read (`queue_seeds`), so no job is written an instance and no row past the count is read. No count buffer: the CPU writes the buffer's rows, as before. `feature/vg` reads the key with `read_optional` |
 | Identity | `inst_identity` | Marks (visibility, refine hysteresis, software/hardware class) name an instance by its row in a run with a tree, and by translation, one rotation term and asset in a run that seeds its instances, whose rows change order every frame. Before, the foliage and portal runs' hysteresis followed the row, so it was noise whenever the list changed |
 | Two-pass occlusion (owner decision) | `occlusion_policy`, binding 27 `hiz_aux_tex`, `VgCullConfig::two_pass_over_current_hiz`, `record_phase_over`, `feature/vg` (`VgHizLateFoliage` added to the foliage run) | Foliage run only. Early phase: drop what this frame's depth before the run hides (exact, as before); keep what was visible last frame and last frame's pyramid (`hiz`, old view-projection) does not hide; defer the rest. Late phase: retest the deferred work against the depth before the run and the pyramid of the run's own early depth, both exact. Nothing this frame's depth leaves visible is missing. Follows the existing `two_phase_occlusion` setting; the portal run keeps one phase |
 | Thinned cluster drop (R6, cull side) | `try_cluster` | A composed cluster of one part (no `VG_CLUSTER_FLAG_PARTS`) whose part does not survive this frame is not emitted (`stats_ext::CLUSTERS_THINNED`). Same function and frame as the raster's collapse, so the pixels are the same |
@@ -1555,8 +1556,104 @@ inside the crown as their impostors do.
 
 The Clade editor shows these levels and counts them (`clade_editor::composed`): it decodes the `.cladevg` and cuts it
 with the cull's and the thinning's CPU twins, so its numbers are the renderer's. beech_B from 10, 25, 60 and 150 m:
-2.6 M, 714 k, 260 k and 125 k. Open: at 10 m it is 1.3 times the original mesh, because a branch's levels go from
-22 k triangles straight to 4 k.
+2.6 M, 714 k, 260 k and 125 k.
+
+#### Cook revision 9 (branches stay where they grow)
+
+Written 2026-12-21. A level drew branches the plant does not have: the twig that stood for a group of short ones was
+moved to the group's middle, off any branch, and nothing bounded how far bark moved, because coverage does not see it
+(a twig a few pixels beside its place covers as much as in it). Two rules now:
+
+- the longest twig of a group stands for it in its own place, with its own bends, as wide as the group's area asks up to
+  `Recipe::thick` of the cell (`anatomy`);
+- a level takes over only from the pixel size at which its bark is within `coarse::MAX_BARK_MOVE` (0.75 pixels) of the
+  full branch's, whatever its coverage (`coarse::chain`).
+
+Measured on the CPU (`merged_levels::stray_bark`, the share of bark drawn farther than a pixel from the original): the
+beech branch at 14 m went from 10.1% (up to 6.8 pixels off) to none (0.7 pixels). Nine branches, three a species, are
+within about a pixel from 2 m out; aspen's first level is still up to 5.4 pixels off at about 1 m, on 1.7% of its bark.
+
+Triangles of beech_B, uncut by culling, revision 8 then 9: 10 m 2.25 M, 2.28 M; 25 m 685 k, 696 k; 60 m 264 k, 294 k;
+150 m 127 k, 144 k. At 10 m it is still 1.14 times the original mesh (2.0 M). A measuring grid twice as fine does not change that
+(-3% at 10 m, +2% at 15 m, 60% more cook time), so it was not kept.
 
 `cull_shader_compiles_under_fxc` is not confirmed: FXC took 13 minutes on `cs_traverse` alone (the editor compiles
 with DXC or for Vulkan).
+
+### As built, near passes (2026-12-22)
+
+What draws near plants, after the levels: choosing the clusters (`VgCullEarlyFoliage`), drawing them
+(`VgRasterEarlyFoliage`), colouring them (`VgShadeFoliage`). Same pictures before and after.
+
+| What | Where |
+|---|---|
+| A group's clusters share their parent's sphere and error, so whether the parent is refined is asked once a group (`parent_refines` in `do_group`) and not once a cluster. A dense canopy view tested 1.29 M clusters to draw 230 k; 508 k of them failed only this test. It tests 785 k now. The cook's tests assert the shared sphere and error | `vg_cull.wgsl` (`do_group`), `dag.rs`, `part_chains.rs` tests |
+| The job queue moves by fetch-add (a counting semaphore, `state::Q_AVAIL`), never by compare-exchange, which let one workgroup claim a memory round trip. A claim waits for work, not for a turn | `vg_cull.wgsl`, `reference::queue_model` |
+| A seeded run's instances are the first slots of the queue as they stand; nothing is written for them | `queue_seeds` |
+| The shade lists the pixels in 8 x 8 tiles, so a workgroup shades neighbours; the resolve decodes no vertex, the shade solves the barycentrics from the triangle it places anyway | `vg-shade` |
+| A material whose colour texture has no hole is not cut out, whatever it says (`MATERIAL_IMPORT.md`), and the cut-out raster reads uv and alpha only for materials that are | `materials`, `vg_*_raster_masked.wgsl` |
+
+**Timings.** In the editor on `forest_ref_layout`, near plants on, the performance upscaling preset, a 4090; the same
+build and trees with the old and the new shader files, each number the median of a run, three runs a side, the editor started again
+for each. A run differs from the next by up to half a millisecond and more in the dense view, so only the first row is a finding.
+
+| ms | Dense canopy, old | new | Middle distance, old | new |
+|---|---|---|---|---|
+| Choosing (`VgCullEarlyFoliage`) | 2.95, 3.47, 3.26 | 1.26, 2.22, 2.31 | 2.70, 2.67, 2.64 | 1.88, 1.92, 1.88 |
+| Drawing (`VgRasterEarlyFoliage`) | 2.02, 2.02, 2.02 | 2.02, 2.02, 2.03 | 1.72, 1.59, 2.26 | 1.34, 1.34, 1.34 |
+| Colouring (`VgShadeFoliage`) | 2.57, 2.80, 2.92 | 2.81, 2.42, 2.41 | 1.90, 1.66, 1.64 | 1.82, 1.57, 1.57 |
+| Whole GPU frame | 13.5, 13.6, 14.0 | 12.2, 13.4, 12.5 | 13.6, 13.2, 14.1 | 12.5, 12.0, 13.1 |
+
+The old side ran before the last build (the seeding clean-up), the new side after it. Both sides have the opaque leaf
+materials, so what those save is not in the table. 512 workgroups
+(`VgCullConfig::max_groups`) beat 256 in both views (dense 1.9 against 2.7, middle 1.9 against 2.3).
+The 10 ms target is not met.
+
+**Leaves drawn from one side.** The forest's tree meshes were imported before a mesh kept its source's sidedness, so
+their leaves read as one-sided and are missing where the camera sees their back; the glTF says two-sided. All near
+clusters therefore go through the opaque raster. Tried with a shader override: crowns fill out and pale leaf
+undersides show, and `VgRasterEarlyFoliage` costs about 1 to 1.5 ms more in the dense view, because a two-sided material takes the
+cut-out raster. A re-import of the meshes is what turns it on. Not done: a two-sided opaque bin, which would avoid
+most of that cost.
+
+#### Lossless ideas tried after that (2026-12-22)
+
+Shader variants in the editor, dense view of `forest_ref_layout`. The screen was off, so the card stayed at about
+1.1 GHz with slow memory: the milliseconds are two to three times too high and compare only with each other. The
+shipping version read 3.2 to 5.9 for drawing and 4.4 to 5.2 for colouring in these runs.
+
+| Idea | Result |
+|---|---|
+| Hidden clusters tested against finer depth (up to eight times finer than the covering mip) | 996 of 235 k clusters hidden, against 215: nothing to gain, as the CPU study said |
+| Small leaf clusters to the software raster (edge estimate divided by 4 and by 8) | drawing 5.3 and 6.4; in a small window 2.2 and 2.1 against 1.6. Not faster |
+| Object rows read four words at a time in the shade | no change (4.5) |
+| One read a texture instead of up to eight (`d-iso`) | no change (4.5, 4.6) |
+| Colouring without the material | 1.3 to 1.4; with all seven targets written, 2.0. The cause was not the evaluation but the texture notes in it: next section |
+
+#### The texture notes were most of colouring (2026-12-22, built)
+
+Every texture read of a compute stage noted the mip it wanted in one shared atomic word a texture, so a screen of
+leaves waited on a few words. A stage's points now take turns (`texture_demand_take_turn`,
+`materials/api/shaders/texture_demand.wgsl`: one in 16 a frame, each within 17 frames; the host holds a level 4 s).
+Used by the leaf shade (`vg_shade.wgsl`) and the surfaces rays hit (`mesh_hit_surface.wgsl`). GPU ms on a 4090 at full
+clocks, 3456 x 1374 window:
+
+| | before | after |
+|---|---|---|
+| `VgShadeFoliage`, dense view | 2.45 to 2.88 | 0.43 |
+| `VgShadeFoliage`, middle view | 1.61 to 1.86 | 0.32 |
+| `MeshHitSurfaces gi`, dense view, GI on | 0.61, 0.62 | 0.08, 0.10 |
+| Frame, dense view | 13.1 to 13.6 | 10.5 to 11.1 |
+| Frame, dense view, GI on | 14.4, 14.4 | 11.8, 12.3 |
+
+Two pictures of the change differ as two pictures of one version do (about 1.3 of 255: temporal noise). The decals'
+collect still notes from every pixel: its uniforms have no frame number, and no level here has decals to time.
+
+Looked for the same waste elsewhere, and found none: the streaming notes of the choosing step (2.25 without them, 2.2 to
+2.5 with), far plants drawn as points (0.35, and 0.30 drawing none), the river's spectrum (its ripples read it). GI,
+reflections and ray fog already add up in the workgroup; the sun page requests already take turns. A pass's own time
+moves by up to 1 ms between runs, so trust the frame and repeats.
+
+Open, none measured: starting the walk nearer the level
+an instance needs (554 k of the 785 k clusters tested are levels that are then refined); a tighter proxy for the
+impostors (`IMPOSTOR_HULL_PLAN.md`), the largest pass at middle distance. Time them with the screen on.
