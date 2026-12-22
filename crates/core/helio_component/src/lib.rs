@@ -26,6 +26,7 @@ pub mod texture_options;
 pub mod texture_policy;
 pub mod texture_report;
 pub mod texture_slots;
+mod texture_tile_loader;
 pub mod texture_tiles;
 pub use static_move_watch::StaticMoveWatch;
 

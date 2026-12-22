@@ -4254,9 +4254,17 @@ mod shared_upload_tests {
             );
             assert_eq!(report.wanted, 3);
         }
-        crate::texture_tiles::advance(&scene);
         {
-            let device = tile_device.lock().unwrap();
+            // The loader thread reads them; wait for it, then write them.
+            let mut device = tile_device.lock().unwrap();
+            device.advance_and_wait(
+                scene.queue(),
+                pulsar_scenedb::gpu::UploadBudget {
+                    bytes: usize::MAX,
+                    time: None,
+                },
+                crate::texture_tiles::clock_ms(),
+            );
             assert!(
                 device.is_resident(id, 0, 0)
                     && device.is_resident(id, 0, 3)

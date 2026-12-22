@@ -44,6 +44,8 @@ tracing = { workspace = true }
 glam = { workspace = true, features = ["serde"] }
 helio.workspace = true
 helio-core.workspace = true
+# The tile loader thread runs as a task of the host (`texture_tile_loader`).
+helio-tasks.workspace = true
 image.workspace = true
 image_dds = { workspace = true }
 # BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked

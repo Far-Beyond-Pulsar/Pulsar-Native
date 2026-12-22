@@ -553,7 +553,10 @@ impl SceneRenderer {
     /// finish what it shows (content streaming in or building, a request
     /// the renderer answers a few frames later).
     pub fn needs_frame(&self) -> bool {
-        self.content_settling() || self.renderer.needs_frame()
+        self.content_settling()
+            || self.renderer.needs_frame()
+            // Tiles on their way from the loader thread.
+            || helio_component::texture_tiles::loading()
     }
 
     /// Whether the scene's content said it is still settling (a world
