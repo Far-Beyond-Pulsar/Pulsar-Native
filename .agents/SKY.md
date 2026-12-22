@@ -26,7 +26,8 @@ scene lighting (including moonlight) comes from `LightComponent`s.
 | `sky_texture_file` | A project texture asset (`TextureSrc`, picked with the asset picker, stored as its asset id; `.hdr/.exr/.png/.jpg`). Levels saved with a project-relative path still load. None chosen: procedural sky only |
 | `sky_texture_intensity` | Radiance multiplier (default 10; the CC0 layers are physically faint) |
 | `sky_texture_opacity` | 0..1 share added over the atmosphere |
-| `sky_texture_{yaw,pitch,roll}_deg` | Orientation (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_texture_{yaw,pitch,roll}_deg` | The panorama's orientation in the sky (yaw about Y, then pitch about X, then roll about Z) |
+| `sky_{yaw,pitch,roll}_deg` (Night Sky category) | Turns the whole sky, in the same order: the stars, the shooting stars and the panorama together. The sun and the moon are lights and stay. Turning it rebuilds nothing, so it can be animated |
 
 The panorama, stars and shooting stars fade by the directional lights'
 brightness, not a horizon test: the sky's resolve kernel (`resolve` in
@@ -101,6 +102,7 @@ share the sky at irregular times and each pixel tests a bounded few.
 
 - The row carries `sky_texture_source` (`helio_pass_sky::sky_texture::source`:
   none, or `FILE | index` into a table of resolved paths), `intensity`, `opacity`, `yaw/pitch/roll`,
+  the sky's own three angles (the row's last words, left out of the hash that rebuilds its tables),
   plus `sun_light` (`u32`: `0` = brightest directional fallback, `row + 1` = light-list row id,
   replacing the legacy `lights[0]` assumption in `atmosphere_luts.wgsl`), for a 336-byte (84-word)
   `AtmosphereRow`. `AtmosphereRow`, `host_rows` and the sky's own layers (`SkyLayers` in the sky

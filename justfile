@@ -183,9 +183,11 @@ clippy:
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
 # tool and name no kind beyond architecture/kind-names.txt. Helio's checker, run
-# from the submodule; `--update` records fixed violations.
+# from the submodule; `--update` records fixed violations. Then the file access
+# gate: who lifts clippy.toml's ban on std::fs is in architecture/std-fs-allowed.txt.
 arch *args:
     python crates/renderer/helio/scripts/architecture/check_layers.py --root . {{args}}
+    python crates/renderer/helio/scripts/architecture/check_fs.py --root .
 
 # Style ratchet (architecture/STYLE.md, architecture/style-baseline.json): function
 # and file length, process comments, println, unwrap, Result<_, String>. Counts
