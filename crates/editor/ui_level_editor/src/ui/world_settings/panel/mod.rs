@@ -1,10 +1,6 @@
 //! Level-wide settings: the components a level holds once (the plugins'
 //! [`crate::extend::LevelComponentSection`]s: its sky, its global wind;
-//! [`level_component_crate::extend::level_component_sections_for(
-                self.state.read().scene.current_scene.as_deref(),
-            )
-                .into_iter()
-                .map(|section| {`]), the environment mixer, the simulation
+//! [`level_component_section`]), the environment mixer, the simulation
 //! clock, the plugins' fields ([`crate::extend::WorldSettingField`],
 //! [`fields_section`]) and one picker per registered role
 //! (`pulsar_traits::RoleRegistration`), listing the implementers of its
