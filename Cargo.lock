@@ -10937,6 +10937,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -10945,6 +10946,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
  "similar 3.2.0",
@@ -10953,6 +10955,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -10964,6 +10967,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -10974,6 +10978,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
 ]
