@@ -17,11 +17,9 @@
 //! * `ctx` is boxed so its address is stable across the `init` call.
 //! * `device`/`queue` are held as `Arc`s for the whole session; `ctx.device` /
 //!   `ctx.queue` point into those allocations (`Arc::as_ptr`).
-//! * The library is **never unloaded** ([`image`]): [`PieHost::stop`] ends the
-//!   game, not its code. Threads the library started keep running, and the
-//!   editor's world keeps data whose drop functions are in it.
+//! * The resolved symbols are copied out as plain `fn` pointers; the `Library`
+//!   is kept alive in the struct and dropped **last** (after `shutdown`).
 
-mod image;
 mod loader;
 
 use std::ffi::c_void;
@@ -29,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::scene::lock::{SceneLockExt as _, SceneWriteGuard};
+use libloading::Library;
 use parking_lot::RwLock;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_pie_abi::{
@@ -177,9 +176,11 @@ pub struct PieHost {
     _device: Arc<wgpu::Device>,
     _queue: Arc<wgpu::Queue>,
 
-    /// Between a successful `init` and `shutdown`: the game's entry points
-    /// may be called. Its code stays loaded either way ([`image`]).
     started: bool,
+    /// Dropped **last** — after `shutdown`. `Option` so `Drop` can order things.
+    lib: Option<Library>,
+    /// On Windows we load a temp copy; it is removed when dropped.
+    temp_copy: Option<TempCopy>,
 }
 
 impl PieHost {
@@ -243,13 +244,13 @@ impl PieHost {
             return Err(format!("Game library not found: {}", dylib_path.display()));
         }
 
-        // Never unloaded, on the failure paths below too: by then the
-        // library's code has run.
-        let lib = image::load(dylib_path, &image::copy_dir(dylib_path))?;
+        let (load_path, temp_copy) = loader::load_path_for(dylib_path)?;
+        let lib =
+            Library::new(&load_path).map_err(|e| loader::explain_load_error(dylib_path, &e))?;
 
-        loader::attach_host_runtimes(lib)?;
-        loader::check_abi_version(lib)?;
-        let entry = loader::resolve_entry_points(lib)?;
+        loader::attach_host_runtimes(&lib)?;
+        loader::check_abi_version(&lib)?;
+        let entry = loader::resolve_entry_points(&lib)?;
 
         let color_format = format_to_u32(format)
             .ok_or_else(|| format!("Unsupported viewport format for PiE: {format:?}"))?;
@@ -327,14 +328,16 @@ impl PieHost {
             _device: device,
             _queue: queue,
             started: true,
+            lib: Some(lib),
+            temp_copy,
         })
     }
 
     /// Advance and render one game frame.
     pub fn tick(&self, delta_time: f32) {
         if self.started {
-            // SAFETY: `started` means `init` succeeded and `stop` has not run;
-            // the library `tick` was resolved from is never unloaded. Called
+            // SAFETY: `started` means `init` succeeded and `stop` has not run,
+            // so `lib` (which `tick` was resolved from) is still loaded. Called
             // on the render thread per the module's threading contract.
             unsafe { (self.tick)(delta_time) };
         }
@@ -343,8 +346,8 @@ impl PieHost {
     /// Resize the game's offscreen render target.
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.started {
-            // SAFETY: as in `tick`: the game is running (`started`) and we are
-            // on the render thread.
+            // SAFETY: as in `tick`: the library is still loaded (`started`)
+            // and we are on the render thread.
             unsafe { (self.resize)(width.max(1), height.max(1)) };
             self.ctx.width = width.max(1);
             self.ctx.height = height.max(1);
@@ -368,7 +371,7 @@ impl PieHost {
             .as_ref()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // SAFETY: `started`: the game is running. `kind`, `id` and `path`
+        // SAFETY: `started` keeps the library loaded. `kind`, `id` and `path`
         // are owned `String`s that outlive this call, so each pointer/length
         // pair names readable UTF-8; the game only reads them during the call.
         unsafe {
@@ -393,7 +396,7 @@ impl PieHost {
         let mut buf: Vec<u8> = Vec::new();
         // The snapshot can grow between the sizing call and the copy.
         for _ in 0..3 {
-            // SAFETY: `started`: the game is running. `buf` is a live
+            // SAFETY: `started` keeps the library loaded. `buf` is a live
             // `Vec<u8>`, so `as_mut_ptr()`/`len()` describe writable memory of
             // exactly that size (capacity 0 just asks for the needed length).
             let len = unsafe { snapshot(buf.as_mut_ptr(), buf.len()) };
@@ -413,7 +416,7 @@ impl PieHost {
         let (Some(control), true) = (self.control, self.started) else {
             return None;
         };
-        // SAFETY: `started`: the game is running; the arguments are plain
+        // SAFETY: `started` keeps the library loaded; the arguments are plain
         // integers, and unknown commands are defined to return 0.
         Some(unsafe { control(command, arg) })
     }
@@ -465,7 +468,7 @@ impl PieHost {
         };
         let mut buf: Vec<u8> = Vec::new();
         for _ in 0..3 {
-            // SAFETY: `started`: the game is running. `buf` is a live
+            // SAFETY: `started` keeps the library loaded. `buf` is a live
             // `Vec<u8>`, so the pointer/length describe writable memory of
             // exactly that size (capacity 0 just asks for the needed length).
             let len = unsafe { take(buf.as_mut_ptr(), buf.len()) };
@@ -498,7 +501,7 @@ impl PieHost {
     /// Forward one input event to the game.
     pub fn input(&self, ev: &InputEvent) {
         if self.started {
-            // SAFETY: `started`: the game is running; `ev` is a valid
+            // SAFETY: `started` keeps the library loaded; `ev` is a valid
             // reference, so the pointer is non-null, aligned and readable for
             // the duration of the call.
             unsafe { (self.input)(ev as *const InputEvent) };
@@ -506,27 +509,30 @@ impl PieHost {
     }
 
     /// The game's offscreen color texture, for the editor to sample into its
-    /// viewport. Valid until [`PieHost::stop`] / drop. `None` after it, or if
-    /// init did not set it.
+    /// viewport. Valid until [`PieHost::stop`] / drop. `None` if init did not set
+    /// it or the pointer is null.
     ///
     /// # Safety
-    /// The returned reference borrows memory owned by the running game; it must
+    /// The returned reference borrows memory owned by the loaded library; it must
     /// not outlive `self`.
     pub unsafe fn out_texture(&self) -> Option<&wgpu::Texture> {
         (self.out_texture as *const wgpu::Texture).as_ref()
     }
 
-    /// Stop the game: run its teardown. The library stays loaded ([`image`]).
+    // std::fs allowed: removes the temp copy of the game dylib made at load, not a project file
+    #[allow(clippy::disallowed_methods)]
+    /// Stop the game: run its teardown and unload the library.
     pub fn stop(&mut self) {
-        // Plugins drop their handles onto the game's hub now, while the game
-        // still runs; then the editor's own.
+        // Plugins drop their handles onto the game's hub now, while
+        // its code is still loaded; then the editor's own.
         if let Some(bus) = self.session_bus.take() {
             pulsar_events::announce_session_stopping();
             drop(bus);
         }
         if self.started {
-            // SAFETY: `started` is true, so `shutdown` has not run yet;
-            // `started` is cleared right after so it runs at most once.
+            // SAFETY: `started` is true, so the library is still loaded and
+            // `shutdown` has not run yet; `started` is cleared right after so
+            // it runs at most once.
             unsafe { (self.shutdown)() };
             self.started = false;
         }
@@ -535,14 +541,33 @@ impl PieHost {
         // If a misbehaving guest left a slice open, dropping the bridge here
         // releases that lock with the session anyway.
         self.world_bridge = None;
-        // The texture went with the game.
-        self.out_texture = std::ptr::null();
+        // Drop the library (dlclose / FreeLibrary) before the temp copy's
+        // drop removes the file.
+        self.lib = None;
+        self.temp_copy = None;
     }
 }
 
 impl Drop for PieHost {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// The temp copy of the game library loaded on Windows (the original stays
+/// locked while loaded, which would block the next build). Removing it is the
+/// drop, so every exit from `load` that does not keep the library -- a
+/// missing symbol, an ABI mismatch, a failed `init` -- takes the copy with
+/// it instead of leaving one multi-megabyte DLL in the temp directory per
+/// failed Play. Declared before the `Library` locals in `load`, so it drops
+/// after them.
+struct TempCopy(PathBuf);
+
+impl Drop for TempCopy {
+    // Real machine: the temp copy libloading mapped (see `load`).
+    #[allow(clippy::disallowed_methods)]
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 

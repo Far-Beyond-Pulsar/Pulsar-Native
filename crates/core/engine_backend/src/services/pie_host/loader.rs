@@ -1,5 +1,5 @@
-//! The steps of [`PieHost::load`](super::PieHost::load) once the library is
-//! loaded ([`super::image`]): the ABI gate, symbol resolution, the init context and the game's event bus.
+//! The steps of [`PieHost::load`](super::PieHost::load): the library copy, the
+//! ABI gate, symbol resolution, the init context and the game's event bus.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use pulsar_pie_abi::{
     SYM_EVENT_BUS, SYM_INIT, SYM_INPUT, SYM_RESIZE, SYM_SHUTDOWN, SYM_TAKE_PROBLEMS, SYM_TICK,
 };
 
-use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name};
+use super::{log_cb, pie_lock_world, pie_unlock_world, sym_name, TempCopy};
 
 /// The game's entry points; the optional ones are missing from games built
 /// before they existed.
@@ -48,6 +48,32 @@ pub(super) struct ContextParams<'a> {
     pub(super) level_name: Option<&'a str>,
 }
 
+/// The path to load the library from, and the temp copy that owns it when
+/// there is one. On Windows the original file stays locked while loaded,
+/// which blocks the next `cargo build --lib` (hot-reload), so a temp copy is
+/// loaded instead.
+// std::fs allowed: a temp copy of a build artifact (libloading needs a real path), not a project file
+#[allow(clippy::disallowed_methods)]
+pub(super) fn load_path_for(dylib_path: &Path) -> Result<(PathBuf, Option<TempCopy>), String> {
+    if cfg!(target_os = "windows") {
+        let mut tmp = std::env::temp_dir();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let name = dylib_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pie_game");
+        tmp.push(format!("{name}_{stamp}.dll"));
+        std::fs::copy(dylib_path, &tmp)
+            .map_err(|e| format!("Failed to copy game dll to temp: {e}"))?;
+        Ok((tmp.clone(), Some(TempCopy(tmp))))
+    } else {
+        Ok((dylib_path.to_path_buf(), None))
+    }
+}
+
 /// Why the game library `dylib_path` did not load: the operating system's words, and the
 /// libraries or symbols it imports that this editor does not have.
 pub(super) fn explain_load_error(dylib_path: &Path, error: &libloading::Error) -> String {
@@ -58,7 +84,7 @@ pub(super) fn explain_load_error(dylib_path: &Path, error: &libloading::Error) -
     };
     // Where the loader looks for a library a DLL imports: the editor's own
     // folder, the system's, then PATH. Not the game library's folder: what is
-    // loaded is a copy in the temp directory (`image::load`), and the build's
+    // loaded is a copy in the temp directory (`load_path_for`), and the build's
     // own shared libraries beside the original would hide the mismatch.
     let editor = std::env::current_exe()
         .ok()
@@ -151,7 +177,7 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
         required(lib, parking_lot_core::ATTACH_SYMBOL.as_bytes())
             .map_err(|error| format!("{error}. {REBUILD}"))?;
     // SAFETY: the symbol is the library's parking lot entry point, and the
-    // library is never unloaded.
+    // host keeps the library loaded while its code can run.
     if !unsafe { parking_lot_core::share_with(parking) } {
         return Err(format!(
             "The game library refused the editor's parking lot. {REBUILD}"

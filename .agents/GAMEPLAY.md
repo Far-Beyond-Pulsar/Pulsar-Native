@@ -238,21 +238,6 @@ licence from them; nothing implies their endorsement.
   the subset it built): an editor with four plugins of thirty-four after a one-plugin rebuild. It now
   prunes against every buildable plugin.
 
-## Play-in-Editor: the game library is never unloaded
-
-A project with code of its own plays as a `cdylib` the editor loads (`engine_backend/src/services/pie_host`).
-**It stays loaded until the editor exits** (`pie_host/image.rs`), stop, hot reload and failed starts included.
-The library is a second copy of the engine: it starts threads (task pools, file watcher, pipeline service;
-some third-party ones never end), and the editor's world keeps component drop functions from it. Unloading
-it crashed the editor on every Stop (#2348).
-
-- Each load is a new copy under a new name, so a rebuilt game has fresh statics and the next build is not blocked.
-- Cost per Play until the editor exits: one more mapped image (about 120 MB measured for a game with every plugin
-  linked, one copy of that size on disk too on Windows) and about ten idle threads. The copy's file watcher still
-  follows the project.
-- Stop order: the game's `pie_shutdown`, then the editor's world is restored, then the host releases the game
-  (`game_viewport/drive.rs`, `end_session`).
-
 ## Roles in a session
 
 `ScriptDriver::start_roles` spawns each role the level names as an entity of its class through the world

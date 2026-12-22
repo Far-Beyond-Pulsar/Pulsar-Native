@@ -38,8 +38,7 @@
 //!    gameplay mutations are visible to the editor's panels and viewport the
 //!    same way (subscriptions fire on the one shared world).
 //! 4. Host forwards input via [`SYM_INPUT`] and size changes via [`SYM_RESIZE`].
-//! 5. On stop the host calls [`SYM_SHUTDOWN`]. The library is never unloaded:
-//!    its threads, drop functions and vtables stay in use by the process.
+//! 5. On stop the host calls [`SYM_SHUTDOWN`] and then unloads the library.
 //!
 //! ## The shared-world contract (ABI v2)
 //!
@@ -334,7 +333,7 @@ pub type FnTick = unsafe extern "C" fn(f32);
 pub type FnResize = unsafe extern "C" fn(u32, u32);
 /// `extern "C" fn(*const InputEvent)` — forward one input event.
 pub type FnInput = unsafe extern "C" fn(*const InputEvent);
-/// `extern "C" fn()` — tear down world + renderer at the end of a session.
+/// `extern "C" fn()` — tear down world + renderer before the lib is unloaded.
 pub type FnShutdown = unsafe extern "C" fn();
 /// `extern "C" fn(kind, kind_len, id, id_len, path, path_len)` — an asset was
 /// updated in the editor. `kind` is the JSON form of

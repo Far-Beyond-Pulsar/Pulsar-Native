@@ -323,7 +323,7 @@ pub unsafe extern "C" fn pulsar_pie_input(ev: *const InputEvent) {{
     }}));
 }}
 
-/// Tear down the embedded game at the end of the session.
+/// Tear down the embedded game before the editor unloads the library.
 #[no_mangle]
 pub extern "C" fn pulsar_pie_shutdown() {{
     let _ = std::panic::catch_unwind(embed::pie_shutdown);
