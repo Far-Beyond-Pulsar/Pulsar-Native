@@ -46,14 +46,16 @@ helio.workspace = true
 helio-core.workspace = true
 image.workspace = true
 image_dds = { workspace = true }
-# BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
-# textures; see src/cooked_texture.rs.
-intel_tex_2 = "0.5"
 wgpu.workspace = true
 # The asset-kind vocabulary (GPUI-free; the editor SDK re-exports it).
 ui_types_common = { workspace = true }
 engine_state.workspace = true
 engine_fs = { workspace = true }
+
+# BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
+# textures; see src/cooked_texture.rs. There are no web kernels.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+intel_tex_2 = "0.5"
 
 [dev-dependencies]
 pollster = "=0.4.0"

@@ -27,6 +27,7 @@
 
 pub mod disk_budget;
 pub mod events;
+#[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
 pub mod import_options;
 pub mod picker;

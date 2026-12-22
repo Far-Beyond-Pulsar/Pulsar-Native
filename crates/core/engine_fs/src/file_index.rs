@@ -6,6 +6,7 @@
 
 mod asset_deps;
 mod asset_ids;
+mod classify;
 mod query;
 mod registry;
 mod schema;
@@ -17,6 +18,7 @@ mod asset_dep_tests;
 #[cfg(test)]
 mod tests;
 
+pub use classify::{is_unindexed_path, FileTypeClassifier};
 pub use registry::{
     move_open_project_file_indexes, open_project_file_index, project_file_index_for_path,
     update_open_project_file_indexes,
@@ -29,6 +31,7 @@ use std::path::{Path, PathBuf};
 
 use crate::providers::ManifestEntry;
 use asset_ids::ASSET_ID_MANIFEST;
+use classify::registered_file_type;
 
 const SCHEMA_VERSION: i64 = 4;
 
@@ -359,47 +362,4 @@ fn normalize_absolute_path(path: PathBuf) -> PathBuf {
 
 fn is_cache_entry(path: &str) -> bool {
     path == ".pulsar/cache" || path.starts_with(".pulsar/cache/") || path == ASSET_ID_MANIFEST
-}
-
-/// Whether `path`, below `project_root`, is inside an
-/// [`UNINDEXED_DIRS`](crate::providers::UNINDEXED_DIRS) directory (`target/`,
-/// `.git/`, ...), which the full manifest skips. The project watcher and the
-/// file manager ignore changes there: a build writes tens of thousands of
-/// files under `target/`. (A file there can still be indexed on request, when
-/// a picker gives it a durable id.)
-pub fn is_unindexed_path(project_root: &Path, path: &Path) -> bool {
-    path.strip_prefix(project_root).is_ok_and(|relative| {
-        relative
-            .components()
-            .any(|part| crate::providers::is_unindexed_dir(&part.as_os_str().to_string_lossy()))
-    })
-}
-
-/// Names a path's registered file type for the index's `file_type` column.
-/// The editor's file-type registry submits one (`plugin_manager`); without it
-/// (a game, a tool) files are indexed with no type. Must not block: an editor
-/// may refresh the index while holding the registry's lock.
-pub struct FileTypeClassifier {
-    pub origin: &'static str,
-    pub id: &'static str,
-    pub classify: fn(&Path) -> Option<String>,
-}
-
-impl pulsar_plugins::Contribution for FileTypeClassifier {
-    const CATEGORY: &'static str = "fs.file_types";
-
-    fn origin(&self) -> &'static str {
-        self.origin
-    }
-
-    fn id(&self) -> String {
-        self.id.to_owned()
-    }
-}
-
-pulsar_plugins::registration!(FileTypeClassifier);
-
-fn registered_file_type(path: &Path) -> Option<String> {
-    pulsar_plugins::registered::<FileTypeClassifier>()
-        .find_map(|classifier| (classifier.classify)(path))
 }
