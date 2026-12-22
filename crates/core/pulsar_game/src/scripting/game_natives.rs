@@ -24,7 +24,7 @@ use crate::game_control::{HostRequest, InputMode};
 pub(super) fn keep_linked() {}
 
 /// Queue `request` on the running driver frame; warn outside one.
-fn request(native: &str, request: HostRequest) {
+pub(crate) fn request(native: &str, request: HostRequest) {
     if !queue(WorldCommand::Host(request)) {
         tracing::warn!("{native} called outside a script driver frame; ignored");
     }
@@ -38,9 +38,10 @@ inventory::submit! {
                     "Switch to a level (project-relative, `scene/menu.level`). It is read while \
                      the current level runs on; then the current level ends completely (its \
                      objects, roles, scripts and physics) and the new one loads a few \
-                     milliseconds a frame. The game instance and its widgets stay. Loading the \
-                     current level restarts it. A level that cannot be read leaves the current \
-                     one as it is.",
+                     milliseconds a frame. The game instance and its widgets stay. A level the \
+                     player left earlier is as they left it (Forget Level makes it start over); \
+                     loading the current level restarts it. A level that cannot be read leaves \
+                     the current one as it is.",
                 )
                 .attr("category", "Game")
                 .attr("display_name", "Load Level")

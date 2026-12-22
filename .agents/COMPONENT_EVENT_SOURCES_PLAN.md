@@ -478,9 +478,9 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
    deleted. A class with no player input component has no mapping to narrow by, and still gets
    the project-wide actions (decision 13). A class that has one now sees both the family node
    and the flat entries.
-3. **Families carry `events`, not per-choice cost.** The compiler's known-event list still gets
-   every event of every family (5 per action); it is a flat conversion, not a per-frame cost,
-   but it is O(actions) per compile. Resolving only the used nodes (design 3.3) is not done.
+3. **Families carry `events`, not per-choice cost.** A compile converts only the events
+   the graph's nodes name (`blueprint_compiler::referenced_events`, #2037). The source hash
+   (`module_inputs`) still lists every declared event, so it is O(actions).
 4. **The properties panel uses chips, not dropdowns.** A mapping with many actions will wrap
    to many rows. A searchable picker would be the next step.
 5. **No `Reflectable::asset_kind()` method.** The hint registry is what fits how reflection

@@ -60,6 +60,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 plugin_editor_api = { workspace = true }
+# The class name of a level display: the levels it shows ship too.
+helio_component = { workspace = true }
 pulsar_world_registry.workspace = true
 engine_backend = { workspace = true }
 # Generates the game project's crates before Cargo builds them.
@@ -67,7 +69,6 @@ pulsar_project = { workspace = true }
 plugin_manager = { workspace = true }
 
 [dev-dependencies]
-helio_component = { workspace = true }
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.
 editor_task_queue = { workspace = true }
 pulsar_core = { workspace = true }

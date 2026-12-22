@@ -621,7 +621,7 @@ impl SpaceSync {
         // thread): this applies it once it has arrived.
         let needs_sync = {
             let world = &scene.read_traced().world;
-            crate::scene::sublevel_display::needs_level_instance_sync(world)
+            crate::scene::sublevel_display::renderer_must_sync(world)
                 || pulsar_scene_model::frames::needs_space_sync(world)
         };
         if needs_sync {

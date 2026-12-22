@@ -28,6 +28,114 @@ dependencies = [
 ]
 
 [[package]]
+name = "accesskit"
+version = "0.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be"
+dependencies = [
+ "uuid 1.25.0",
+]
+
+[[package]]
+name = "accesskit_atspi_common"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49d8189d4f4ea662799d2ecfc5274643d6c00ae0537f3b117e59cb71674ebb0a"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_consumer",
+ "atspi-common",
+ "phf 0.14.0",
+ "serde",
+ "zvariant 5.15.0",
+]
+
+[[package]]
+name = "accesskit_consumer"
+version = "0.39.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d"
+dependencies = [
+ "accesskit 0.25.2",
+ "hashbrown 0.17.1",
+]
+
+[[package]]
+name = "accesskit_ios"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "148b2c5cfd95dda1e5206d1b992125edfbb2a22e01d760ef82ff27a0271e718f"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_consumer",
+ "hashbrown 0.17.1",
+ "objc2 0.5.2",
+ "objc2-foundation 0.2.2",
+ "objc2-ui-kit 0.2.2",
+]
+
+[[package]]
+name = "accesskit_macos"
+version = "0.27.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_consumer",
+ "hashbrown 0.17.1",
+ "objc2 0.5.2",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "accesskit_unix"
+version = "0.24.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3306042385f495780540ed0689c8caf3b976b13a6caccda93be9b745417060e"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_atspi_common",
+ "async-channel 2.5.0",
+ "async-executor",
+ "async-task",
+ "atspi",
+ "futures-lite 2.6.1",
+ "futures-util",
+ "serde",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "accesskit_windows"
+version = "0.35.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cf48dbd04039df6029473f97881c7302010896ff48fa1d967422f312f44a12c"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_consumer",
+ "hashbrown 0.17.1",
+ "static_assertions",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "accesskit_winit"
+version = "0.34.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f40e0334712f85951a788509caa660b37a55fe92fd497efc5ce246174d74964"
+dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_ios",
+ "accesskit_macos",
+ "accesskit_unix",
+ "accesskit_windows",
+ "raw-window-handle",
+ "winit",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -622,6 +730,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "asset_export"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_fs",
+ "inventory",
+ "plugin_editor_api",
+ "pulsar_plugins",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "asset_import"
 version = "0.1.0"
 dependencies = [
@@ -645,9 +766,13 @@ name = "asset_preparation"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
+ "engine_state",
  "inventory",
  "parking_lot 0.12.5",
  "pulsar_plugins",
+ "pulsar_settings",
+ "serde_json",
+ "sysinfo",
  "tracing",
 ]
 
@@ -658,10 +783,12 @@ dependencies = [
  "anyhow",
  "asset_import",
  "bytemuck",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "helio-core",
  "helio-mats",
  "helio_component",
  "image",
@@ -981,6 +1108,43 @@ name = "atomic_refcell"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "21e4227379beff4205943696e6c3e0cd809bacdf3f0edd6e3dd153e2269571a4"
+
+[[package]]
+name = "atspi"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c77886257be21c9cd89a4ae7e64860c6f0eefca799bb79127913052bd0eefb3d"
+dependencies = [
+ "atspi-common",
+ "atspi-proxies",
+]
+
+[[package]]
+name = "atspi-common"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20c5617155740c98003016429ad13fe43ce7a77b007479350a9f8bf95a29f63d"
+dependencies = [
+ "enumflags2",
+ "serde",
+ "static_assertions",
+ "zbus 5.19.0",
+ "zbus-lockstep",
+ "zbus-lockstep-macros",
+ "zbus_names 4.3.4",
+ "zvariant 5.15.0",
+]
+
+[[package]]
+name = "atspi-proxies"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f04c9fc"
+dependencies = [
+ "atspi-common",
+ "serde",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "audio_component"
@@ -1605,6 +1769,7 @@ dependencies = [
  "plugin_manager",
  "pulsar-config",
  "pulsar_class",
+ "pulsar_findings",
  "pulsar_language",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -3933,6 +4098,7 @@ name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
@@ -4015,7 +4181,7 @@ version = "0.36.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc938cc27cd911415e1e4d151bc56ff9df063d8db081374e87aeb805ea74b2ba"
 dependencies = [
- "accesskit",
+ "accesskit 0.24.1",
  "ahash 0.8.12",
  "bitflags 2.13.1",
  "emath",
@@ -5874,6 +6040,8 @@ dependencies = [
 name = "gpui-ce"
 version = "1.0.0"
 dependencies = [
+ "accesskit 0.25.2",
+ "accesskit_winit",
  "anyhow",
  "arboard",
  "async-task",
@@ -5911,6 +6079,7 @@ dependencies = [
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
+ "objc2-quartz-core 0.3.2",
  "open",
  "opener",
  "ordered-float",
@@ -7524,9 +7693,12 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-scene-join",
  "helio-settings",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -8321,6 +8493,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio_tests"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-pass-light-tree",
+ "helio-pass-reference",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8875,6 +9062,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
+ "pulsar_traits",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -10346,17 +10534,21 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 name = "materials_component"
 version = "0.1.0"
 dependencies = [
+ "asset_export",
  "bytemuck",
  "engine_fs",
  "engine_state",
  "graphy",
  "helio",
+ "helio-core",
  "helio-feature-api",
+ "helio-frame-api",
  "helio-mats",
  "helio-pass-materials",
  "helio_component",
  "image",
  "linkme",
+ "plugin_editor_api",
  "pollster 0.4.0",
  "profiling_api",
  "psgc",
@@ -10425,6 +10617,8 @@ dependencies = [
 name = "materials_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_export",
+ "asset_import",
  "bytemuck",
  "engine_backend",
  "engine_fs",
@@ -10686,10 +10880,13 @@ dependencies = [
 name = "meshes_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
  "gpui-ce",
  "helio-clade-build",
+ "helio-mats",
  "helio-mesh-api",
  "helio-snapshot",
+ "helio_component",
  "image",
  "meshes_component",
  "pulsar_scene_model",
@@ -10706,6 +10903,7 @@ dependencies = [
 name = "meshes_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_export",
  "asset_import",
  "asset_preparation",
  "bytemuck",
@@ -10902,6 +11100,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_common",
  "wgpu",
 ]
 
@@ -13891,6 +14090,7 @@ name = "plugin_matter"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "image",
@@ -13910,6 +14110,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "ui",
+ "ui_common",
  "uuid 1.25.0",
  "wgpu",
 ]
@@ -14879,6 +15080,8 @@ dependencies = [
 name = "pulsar_game"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "directories 6.0.0",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -14922,11 +15125,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.20",
  "tracing",
  "tracing-subscriber",
+ "twox-hash",
  "uuid 1.25.0",
  "wgpu",
  "winit",
+ "zstd",
 ]
 
 [[package]]
@@ -16993,6 +17199,7 @@ dependencies = [
 name = "render_bps_plugin"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -17010,6 +17217,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
+ "ui_common",
  "ui_helio_viewport",
  "uuid 1.25.0",
  "wgpu",
@@ -17893,6 +18101,7 @@ name = "script_editor_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -18534,6 +18743,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "graphy",
@@ -21444,6 +21654,7 @@ dependencies = [
 name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "gpui-ce",
@@ -21494,6 +21705,7 @@ name = "ui_file_manager"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "asset_export",
  "asset_import",
  "asset_preparation",
  "chrono",
@@ -24487,6 +24699,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "zbus-lockstep"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6998de05217a084b7578728a9443d04ea4cd80f2a0839b8d78770b76ccd45863"
+dependencies = [
+ "zbus_xml",
+ "zvariant 5.15.0",
+]
+
+[[package]]
+name = "zbus-lockstep-macros"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10da05367f3a7b7553c8cdf8fa91aee6b64afebe32b51c95177957efc47ca3a0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+ "zbus-lockstep",
+ "zbus_xml",
+ "zvariant 5.15.0",
+]
+
+[[package]]
 name = "zbus_macros"
 version = "4.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24533,6 +24769,18 @@ checksum = "d8bf88b4a3ff53e883001e0e0115b297a9d53c31b9c1edd2bfdd853e3428624e"
 dependencies = [
  "serde",
  "winnow 1.0.4",
+ "zvariant 5.15.0",
+]
+
+[[package]]
+name = "zbus_xml"
+version = "5.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1586c021a01ca0a9216dcd874e546382e156a5cbab5fab6cb5f10087e22682a"
+dependencies = [
+ "serde",
+ "winnow 1.0.4",
+ "zbus_names 4.3.4",
  "zvariant 5.15.0",
 ]
 

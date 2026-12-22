@@ -19,6 +19,9 @@ needs Pulsar's gpui and wgpu forks, so it has its own `[workspace]` and lockfile
 
 ## Rules
 
+- Nodes are painted in layers (`DrawData::layers`): a node overlapping an earlier one is one layer
+  up, and a backend draws each layer whole (boxes, tails, pins, text). A single text pass over all
+  cards shows a covered node's title through the card on top of it (#2343).
 - Drawing, text, wire endpoints and hit-testing all read `NodeLayout`; never
   compute a pin position anywhere else.
 - The editing session's only mutable document is the `GraphDescription` (owned

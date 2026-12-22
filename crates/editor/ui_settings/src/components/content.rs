@@ -192,6 +192,7 @@ impl SettingsScreen {
             .into();
         let changed = crate::handlers::is_changed(self, &id);
         let given = crate::utils::store::given_by(&id);
+        let overridden = pulsar_settings::overrides::of(&id.namespace, &id.owner, &id.key);
         let unit = pulsar_settings::project::unit_of(&info.tags).map(|unit| format!("In {unit}."));
         let prompt_editor = id.namespace == pulsar_settings::editor::NS
             && id.owner == pulsar_settings::editor::ai::OWNER
@@ -238,6 +239,12 @@ impl SettingsScreen {
                     .into_iter()
                     .flatten()
                     .map(|note| div().text_xs().text_color(theme.muted_foreground).child(note)))
+                    .children(overridden.into_iter().map(|by| {
+                        div().text_xs().text_color(theme.warning).child(format!(
+                            "Overridden by {}: the viewport draws {}, so this value has no effect.",
+                            by.object, by.value
+                        ))
+                    }))
                     .when(restart, |this| {
                         this.child(
                             div()

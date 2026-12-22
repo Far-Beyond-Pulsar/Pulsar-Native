@@ -75,10 +75,21 @@ impl PanelRestorers {
         let restorer = self.by_kind.read().get(kind).cloned();
         match restorer {
             None => RestoreOutcome::UnknownKind,
-            Some(restorer) => match restorer(data, window, cx) {
-                Some(panel) => RestoreOutcome::Restored(panel),
-                None => RestoreOutcome::Declined,
-            },
+            Some(restorer) => {
+                // Building a panel is a tracked, budgeted task, as building
+                // a file editor is (`create_editor_for_file_with_project_root`).
+                let what = format!("Restore panel: {kind}");
+                let started = std::time::Instant::now();
+                let restored = editor_task_queue::scope(
+                    editor_task_queue::TaskDescription::foreground(what.clone(), "tabs"),
+                    |_| Ok::<_, String>(restorer(data, window, cx)),
+                );
+                crate::editors::report_over_budget(&what, started.elapsed());
+                match restored.ok().flatten() {
+                    Some(panel) => RestoreOutcome::Restored(panel),
+                    None => RestoreOutcome::Declined,
+                }
+            }
         }
     }
 }

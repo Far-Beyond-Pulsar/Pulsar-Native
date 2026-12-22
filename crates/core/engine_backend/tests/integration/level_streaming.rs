@@ -87,7 +87,7 @@ fn load(objects: Vec<Value>) -> (World, Option<StreamedCells>) {
     let mut prepared =
         RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap();
     prepared.validate().unwrap();
-    let cells = prepared.split_for_streaming();
+    let cells = prepared.split_for_streaming(&Default::default());
     let mut world = World::new();
     RuntimeLevel::apply_prepared(prepared, &mut world).unwrap();
     (world, cells)
@@ -165,7 +165,10 @@ fn a_level_streams_only_when_it_asks_to() {
         std::fs::write(&path, level(settings).to_string()).unwrap();
         let mut prepared =
             RuntimeLevel::prepare(&path, &pulsar_class::ClassRegistry::default()).unwrap();
-        assert_eq!(prepared.split_for_streaming().is_some(), streams);
+        assert_eq!(
+            prepared.split_for_streaming(&Default::default()).is_some(),
+            streams
+        );
     }
 }
 

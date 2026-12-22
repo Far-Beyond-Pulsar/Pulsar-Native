@@ -483,6 +483,9 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, a: &ReimportSource, w, cx| {
                 crate::utils::import_state::handle_reimport_source(this, a, w, cx)
             }))
+            .on_action(cx.listener(|this, a: &ExportAsset, w, cx| {
+                crate::utils::export::handle_export_asset(this, a, w, cx)
+            }))
             .on_action(cx.listener(|this, a: &ImportSource, w, cx| {
                 crate::utils::import_state::handle_import_source(this, a, w, cx)
             }))

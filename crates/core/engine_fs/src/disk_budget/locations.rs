@@ -119,6 +119,13 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             warn_bytes: 256 * MIB,
         },
     ),
+    // Games saved while playing in the editor or running from the project.
+    at(
+        "saves",
+        Policy::UserData {
+            warn_bytes: 512 * MIB,
+        },
+    ),
     // Project prompt templates are authored data, like the saved chats.
     at(
         "commands",
@@ -162,7 +169,7 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     settings("keybindings.json"),
     // Per-tool agent chat approval rules (`agent_chat_tools::policy`): allow/deny lists rewritten in place on each "always allow".
     settings("agent_permissions.json"),
-    // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person writes; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
+    // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person or the Memory Explorer writes, one entry per texture; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
     settings("layout.json"),
     settings("flamegraph_layout.json"),
