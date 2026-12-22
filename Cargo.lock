@@ -6586,7 +6586,6 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
- "helio-pass-gtao",
  "helio-pass-postprocess",
  "helio-pass-status-screen",
  "helio-pass-tsr",
