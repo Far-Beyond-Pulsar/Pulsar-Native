@@ -134,6 +134,7 @@ impl ScriptDriver {
             }
         }
         self.run_role_hooks(world, report);
+        self.mark_player_spawns(world, &mut scope);
         if let Some(events) = self.events.as_mut() {
             if !self.roles_held {
                 events.announce_level(&self.level);

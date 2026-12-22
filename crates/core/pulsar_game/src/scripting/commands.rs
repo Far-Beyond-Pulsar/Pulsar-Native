@@ -48,6 +48,8 @@ pub enum WorldCommand {
         /// f64, as `Transform.position`: a planet's surface is millions of
         /// metres out.
         position: [f64; 3],
+        /// The object whose script asked for it.
+        by: Option<Entity>,
     },
     /// End the scripts on `entity` and its descendants, then despawn them.
     Destroy { entity: Entity },
@@ -140,6 +142,7 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
             return Entity::DANGLING;
         }
     }
+    let by = host.bound_entity();
     let Ok(world) = host.world_mut() else {
         tracing::warn!(class = %class, "world::spawn needs write access; nothing spawned");
         return Entity::DANGLING;
@@ -150,6 +153,7 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
         class,
         parent,
         position,
+        by,
     });
     entity
 }

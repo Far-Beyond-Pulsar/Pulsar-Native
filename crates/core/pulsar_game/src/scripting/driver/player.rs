@@ -1,0 +1,63 @@
+//! Which objects are the player's and not the level's: the controller, the
+//! character, what is under them, and what their scripts spawn while they
+//! begin. They go with the player when a level is left, and the next level has
+//! new ones, so a level is remembered without them (`tick::saves`).
+
+use std::collections::HashSet;
+
+use engine_backend::scene::SceneWorldExt;
+use pulsar_scenedb::{Entity, World};
+
+use super::ScriptDriver;
+use crate::scripting::commands::{queue, CommandScope, WorldCommand};
+
+/// Marks an object the player's own objects spawned when they began: their
+/// next ones spawn it again.
+struct PlayerSpawn;
+
+impl ScriptDriver {
+    /// The role whose object `object` is, or is under, and that role's object.
+    pub(super) fn role_over(
+        &self,
+        world: &World,
+        object: Entity,
+    ) -> Option<(&'static str, Entity)> {
+        let roles = self.role_entities();
+        std::iter::successors(Some(object), |object| world.parent_of(*object))
+            .find_map(|object| roles.iter().find(|(_, entity)| *entity == object).copied())
+    }
+
+    /// The scripts that start this frame began: note what the player's own
+    /// asked to spawn.
+    pub(super) fn mark_player_spawns(&self, world: &mut World, scope: &mut CommandScope) {
+        for command in scope.take() {
+            if let WorldCommand::Spawn {
+                entity,
+                by: Some(by),
+                ..
+            } = &command
+            {
+                let players = world.get::<PlayerSpawn>(*by).is_some()
+                    || self
+                        .role_over(world, *by)
+                        .is_some_and(|(role, _)| crate::roles::is_players(role));
+                if players {
+                    world.insert(*entity, PlayerSpawn);
+                }
+            }
+            queue(command);
+        }
+    }
+
+    /// Every object that is the player's.
+    pub(crate) fn player_objects(&self, world: &World) -> HashSet<Entity> {
+        self.role_entities()
+            .into_iter()
+            .filter(|(role, _)| crate::roles::is_players(role))
+            .map(|(_, entity)| entity)
+            .chain(world.query::<&PlayerSpawn>().map(|(entity, _)| entity))
+            .filter(|entity| world.is_alive(*entity))
+            .flat_map(|root| std::iter::once(root).chain(world.descendants_of(Some(root))))
+            .collect()
+    }
+}
