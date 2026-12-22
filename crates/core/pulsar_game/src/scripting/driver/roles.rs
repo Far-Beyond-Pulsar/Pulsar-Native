@@ -318,7 +318,10 @@ impl ScriptDriver {
                     entity,
                     class: entry.id.as_str().to_owned(),
                     parent: None,
-                    position: player_start(roles, role),
+                    position: self
+                        .spawn_point
+                        .filter(|_| role == PLAYER_CHARACTER_ROLE)
+                        .unwrap_or_else(|| player_start(roles, role)),
                     by: None,
                 };
                 self.role_entities.push(SessionRole { role, entity });
@@ -352,6 +355,60 @@ impl ScriptDriver {
         }
         tracing::info!(class = %entry.name, "{label} spawned");
         Some(entity)
+    }
+
+    /// Replace the local player's character (`game::respawn_player`): the
+    /// possession ends, the old character is destroyed, and a new one of the
+    /// level's class is queued at the spawn point; possession follows when it
+    /// runs. The server alone does it.
+    pub(super) fn respawn_player(&mut self, world: &mut World, report: &mut DriverReport) {
+        if !self.authority {
+            return;
+        }
+        let roles = self.world_roles.clone();
+        if roles.usable(PLAYER_CHARACTER_ROLE).is_none() {
+            tracing::warn!("game::respawn_player: the level has no player character");
+            return;
+        }
+        self.end_possession(world, report);
+        self.pending_possession = None;
+        if let Some(old) = self.role_entity(PLAYER_CHARACTER_ROLE) {
+            self.role_entities.retain(|owned| owned.entity != old);
+            self.apply_destroy(world, old, report);
+        }
+        let Some(character) = self.spawn_role(&roles, PLAYER_CHARACTER_ROLE, world, false, report)
+        else {
+            return;
+        };
+        self.publish(
+            pulsar_events::gamma::Channel::Global,
+            pulsar_events::builtin::RoleSpawned {
+                role: PLAYER_CHARACTER_ROLE.to_owned(),
+                entity: character.bits(),
+            },
+        );
+        self.pending_possession = Some(Possession {
+            character,
+            controller: self.role_entity(PLAYER_CONTROLLER_ROLE),
+        });
+    }
+
+    /// The level's match ended (`game::end_match`): the first result counts.
+    /// The server alone decides it.
+    pub(super) fn end_match(&mut self, won: bool) {
+        if !self.authority || self.match_result.is_some() {
+            return;
+        }
+        self.match_result = Some(won);
+        self.publish(
+            pulsar_events::gamma::Channel::Global,
+            pulsar_events::builtin::MatchEnded { won },
+        );
+    }
+
+    /// The level's match result, once one was decided.
+    pub fn match_result(&self) -> Option<bool> {
+        self.match_result
     }
 
     /// The class a role's binding names, by where its asset is: the class whose
@@ -433,6 +490,8 @@ impl ScriptDriver {
     /// session's: nothing of them may outlive it in a world it borrowed.
     pub(super) fn despawn_role_entities(&mut self, world: &mut World) {
         self.role_hooks.clear();
+        self.spawn_point = None;
+        self.match_result = None;
         self.pending_possession = None;
         self.possessed = None;
         self.possession_gate.set(false);

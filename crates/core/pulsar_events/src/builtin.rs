@@ -27,6 +27,9 @@
 //! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | physics (see below) |
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
+//! | [`HealthChanged`] | the entity whose health changed | the gameplay plugin's `HealthComponent` |
+//! | [`Died`] | the dead entity, and global | `HealthComponent`, when health reaches 0 |
+//! | [`MatchEnded`] | global | `game::end_match`, once per level |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
@@ -172,6 +175,34 @@ pub struct Damage {
     pub instigator: u64,
 }
 
+/// `entity`'s health changed, for any reason. Published on `entity`'s channel.
+#[pulsar_event(dynamic, name = "HealthChanged", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HealthChanged {
+    pub entity: u64,
+    pub health: f64,
+    pub max_health: f64,
+}
+
+/// `entity`'s health reached 0. `instigator` is who dealt the last damage (0
+/// when unknown). Published on `entity`'s channel and on the global channel, so
+/// the object reacts with a `Self`-scoped handler and the game's rules with a
+/// global one.
+#[pulsar_event(dynamic, name = "Died", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Died {
+    pub entity: u64,
+    pub instigator: u64,
+}
+
+/// The level's match was won or lost (`game::end_match`); the first result
+/// counts until the level is loaded again.
+#[pulsar_event(dynamic, name = "MatchEnded", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MatchEnded {
+    pub won: bool,
+}
+
 /// Play started: every role the level selected was spawned (the player's
 /// character from the next frame) and the game mode heard
 /// `on_game_start`.
@@ -277,6 +308,9 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<EndOverlap>(C::Physics),
         d::<TimerFired>(C::Gameplay),
         d::<Damage>(C::Gameplay),
+        d::<HealthChanged>(C::Gameplay),
+        d::<Died>(C::Gameplay),
+        d::<MatchEnded>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
@@ -296,8 +330,8 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded).
-        assert_eq!(events.len(), 24);
+        // (GameSaved, GameLoaded), and HealthChanged, Died and MatchEnded.
+        assert_eq!(events.len(), 27);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

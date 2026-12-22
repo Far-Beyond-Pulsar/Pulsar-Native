@@ -5591,13 +5591,16 @@ name = "gameplay_plugin"
 version = "0.1.1"
 dependencies = [
  "engine_backend",
+ "engine_class_derive",
  "engine_fs",
  "plugin_editor_api",
  "pulsar_events",
  "pulsar_plugins",
+ "pulsar_reflection",
  "pulsar_traits",
  "pulsar_world_registry",
  "scenedb_api",
+ "serde",
  "serde_json",
  "tracing",
 ]
