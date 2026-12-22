@@ -117,6 +117,8 @@ members = [
     "tools/todo_check",
     # The render regression suite (just render-regress): runs the cases the plugins contribute.
     "tools/render_regress",
+    # Helio's GPU tests, run here where the libraries they load are built.
+    "tools/helio_tests",
     "plugins/vendor/sprites",
     "plugins/vendor/sprites/component",
     "plugins/vendor/sprites/feature/batch",
