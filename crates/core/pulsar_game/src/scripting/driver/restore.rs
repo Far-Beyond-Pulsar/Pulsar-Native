@@ -165,6 +165,7 @@ impl ScriptDriver {
             None => save_rule::SAVED_BY_DEFAULT,
         })
     }
+
     /// Whether `object` is a role's object that `save` does not have, or under
     /// one.
     fn is_of_new_role(&self, world: &World, save: &SaveData, object: Entity) -> bool {
