@@ -14,7 +14,10 @@
 //!
 //! All of it runs on the preparation threads, off the UI and the frame loop:
 //! one job at a time, or two when the editor setting allows it and the machine
-//! has the memory ([`SECOND_JOB_FREE_MEMORY`]).
+//! has the memory ([`SECOND_JOB_FREE_MEMORY`]). Small work ([`QUICK_INPUT`])
+//! also runs beside one long job, under the same memory rule, so it does not
+//! wait behind a bake. What a person asked for goes first
+//! ([`Ticket::asked`]), then what is expected to cost least.
 //! Each job is its own task, with phases, progress and a log; asking and
 //! finding nothing to do creates no task. A job stops when its task is
 //! cancelled, and when every request waiting for it has been given up
@@ -28,11 +31,16 @@ use std::path::{Path, PathBuf};
 
 pub use editor_task_queue::TaskContext;
 pub use queue::{
-    JobState, MAX_JOBS, SECOND_JOB_FREE_MEMORY, Ticket, job_state, jobs_at_once, request,
+    JobState, MAX_JOBS, MAX_PASSES, SECOND_JOB_FREE_MEMORY, Ticket, job_state, jobs_at_once,
+    request,
 };
 
 /// An input this large makes a job large ([`Job::input_bytes`]).
 pub const LARGE_INPUT: u64 = 64 << 20;
+
+/// A job reading less than this is small work ([`Job::input_bytes`]): it may
+/// run beside a long job.
+pub const QUICK_INPUT: u64 = 8 << 20;
 
 /// The task category preparation jobs are listed under.
 pub const CATEGORY: &str = "asset.preparation";
@@ -49,6 +57,8 @@ pub struct Job {
     run: Run,
     /// What the job may not share a moment with ([`Self::exclusive`]).
     groups: Vec<String>,
+    /// What it reads, if it says ([`Self::input_bytes`]).
+    input: Option<u64>,
 }
 
 type Run = Box<dyn FnOnce(&TaskContext) -> Result<(), String> + Send>;
@@ -66,6 +76,7 @@ impl Job {
             title: title.into(),
             run: Box::new(run),
             groups: Vec::new(),
+            input: None,
         }
     }
 
@@ -83,14 +94,21 @@ impl Job {
         self.exclusive(group)
     }
 
-    /// What the job reads, in bytes. Two jobs of [`LARGE_INPUT`] or more never
-    /// run together.
-    pub fn input_bytes(self, bytes: u64) -> Self {
+    /// What the job reads, in bytes: how much work it is expected to be. One
+    /// that does not say is taken for the most. Under [`QUICK_INPUT`] it may
+    /// run beside a long job (so never say it for one that uses the device);
+    /// two jobs of [`LARGE_INPUT`] or more never run together.
+    pub fn input_bytes(mut self, bytes: u64) -> Self {
+        self.input = Some(bytes);
         if bytes >= LARGE_INPUT {
             self.exclusive("large")
         } else {
             self
         }
+    }
+
+    fn quick(&self) -> bool {
+        self.input.is_some_and(|bytes| bytes < QUICK_INPUT)
     }
 }
 
@@ -124,6 +142,10 @@ pub struct AssetPreparer {
     /// Called on the preparation thread for any component: return no jobs
     /// for a class it does not know, or whose results are already current.
     pub placed: Option<PlacedJobs>,
+    /// The extensions (without the dot, lower-case) of the assets that
+    /// [`Self::jobs`] has to load to answer. Asking about one is not small
+    /// work; asking about any other file must be cheap.
+    pub loads_to_ask: &'static [&'static str],
     /// The extensions (without the dot, lower-case) of the files this preparer
     /// writes beside an asset that are of no use on their own: a file browser
     /// leaves them out ([`derived_files`]). A result a person opens or places
@@ -173,14 +195,23 @@ impl DerivedFiles {
 }
 
 /// Prepare `asset` in the background: ask every enabled preparer what it needs
-/// and make it.
+/// and make it. [`Ticket::asked`] puts it ahead of what nobody asked for.
 pub fn prepare_asset(project: &Path, asset: &Path) -> Ticket {
     let asks = pulsar_plugins::registered::<AssetPreparer>()
         .into_iter()
         .map(|preparer| {
             let jobs = preparer.jobs;
+            let loads = asset
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|extension| {
+                    preparer
+                        .loads_to_ask
+                        .iter()
+                        .any(|loaded| extension.eq_ignore_ascii_case(loaded))
+                });
             let (project, asset) = (project.to_path_buf(), asset.to_path_buf());
-            queue::Ask::new(preparer.label, move |task| jobs(task, &project, &asset))
+            queue::Ask::new(preparer.label, move |task| jobs(task, &project, &asset)).loading(loads)
         })
         .collect();
     queue::request_check(asset.display().to_string(), asks)
@@ -195,9 +226,9 @@ pub fn prepare_placed(project: &Path, placed: Placed) -> Ticket {
         .filter_map(|preparer| {
             let jobs = preparer.placed?;
             let (project, placed) = (project.to_path_buf(), placed.clone());
-            Some(queue::Ask::new(preparer.label, move |task| {
-                jobs(task, &project, &placed)
-            }))
+            // A placed component is asked about by loading what it draws.
+            let ask = queue::Ask::new(preparer.label, move |task| jobs(task, &project, &placed));
+            Some(ask.loading(true))
         })
         .collect();
     queue::request_check(placed.class_name.clone(), asks)
@@ -224,7 +255,7 @@ pub fn prepare_all(project: &Path, assets: &[PathBuf]) -> Report {
     retry_failed();
     let tickets: Vec<_> = assets
         .iter()
-        .map(|asset| (asset, prepare_asset(project, asset)))
+        .map(|asset| (asset, prepare_asset(project, asset).asked()))
         .collect();
     let failures = tickets
         .into_iter()

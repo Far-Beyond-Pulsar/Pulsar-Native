@@ -190,6 +190,8 @@ pub const USER_LOCATIONS: &[Location] = &[
     settings("configs"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),
+    // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).
+    settings("project_plugin_trust.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),
