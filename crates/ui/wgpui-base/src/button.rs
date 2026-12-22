@@ -227,7 +227,7 @@ impl RenderOnce for Button {
             // it, so a product that wants looser text still can.
             .line_height(relative(1.))
             .when_some(self.role.resolve(|| Role::Button), |this, role| {
-                this.role(role)
+                gpui::StatefulInteractiveElement::role(this, role)
             })
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)

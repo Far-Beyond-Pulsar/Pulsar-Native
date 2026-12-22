@@ -7,6 +7,7 @@
 //! need no window or GPU.
 
 use crate::utils::memory_report::fmt_bytes;
+use helio_component::texture_groups::Override;
 use helio_component::texture_report::{ReportUse, TextureRow, TextureSnapshot};
 use pulsar_settings::editor::memory_explorer::TexturesView;
 use std::cmp::Ordering;
@@ -253,6 +254,41 @@ pub const PREDICTED_MARK: char = '~';
 pub fn fmt_demand_age(row: &TextureRow) -> String {
     row.demand
         .map_or_else(|| "-".into(), |d| fmt_age_ms(d.age_ms))
+}
+
+/// One change to a texture's entry in the project's overrides file; `None`
+/// takes the value from the rule or group again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryChange {
+    Group(Option<&'static str>),
+    MaxSize(Option<u32>),
+    MinResident(Option<u32>),
+    MipBias(Option<u32>),
+    CoarseSize(Option<u32>),
+}
+
+impl EntryChange {
+    pub fn apply(&self, entry: &mut Override) {
+        match *self {
+            Self::Group(value) => entry.group = value.map(str::to_string),
+            Self::MaxSize(value) => entry.max_size = value,
+            Self::MinResident(value) => entry.min_resident_mip_size = value,
+            Self::MipBias(value) => entry.mip_bias = value,
+            Self::CoarseSize(value) => entry.coarse_size = value,
+        }
+    }
+}
+
+/// The values offered for a number of the entry: inherit, the `usual` ones,
+/// and the one the file holds when it is not one of them.
+pub fn value_choices(usual: &[u32], current: Option<u32>) -> Vec<Option<u32>> {
+    let mut values = usual.to_vec();
+    values.extend(current);
+    values.sort_unstable();
+    values.dedup();
+    std::iter::once(None)
+        .chain(values.into_iter().map(Some))
+        .collect()
 }
 
 /// The exported report's textures section.
@@ -707,6 +743,27 @@ mod tests {
         assert!(section.contains("a\\|b.png"));
         assert!(section.contains("| demand | not reported"));
         assert!(section.contains("| none | - |"), "{section}");
+    }
+
+    #[test]
+    fn a_change_sets_one_value_of_an_entry_and_the_choices_keep_the_files_own() {
+        let mut entry = Override {
+            max_size: Some(1000),
+            ..Override::default()
+        };
+        EntryChange::MipBias(Some(2)).apply(&mut entry);
+        EntryChange::Group(Some("normal")).apply(&mut entry);
+        assert_eq!(
+            (entry.max_size, entry.mip_bias, entry.group.as_deref()),
+            (Some(1000), Some(2), Some("normal"))
+        );
+        EntryChange::MaxSize(None).apply(&mut entry);
+        assert_eq!(entry.max_size, None);
+        assert_eq!(
+            value_choices(&[0, 512, 2048], Some(1000)),
+            [None, Some(0), Some(512), Some(1000), Some(2048)]
+        );
+        assert_eq!(value_choices(&[0, 1], Some(1)), [None, Some(0), Some(1)]);
     }
 
     #[test]

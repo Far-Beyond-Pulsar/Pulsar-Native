@@ -500,6 +500,7 @@ mod tests {
             id: "test.made",
             label: "Test",
             jobs: no_jobs,
+            placed: None,
             derived: &["made"],
         }
     }

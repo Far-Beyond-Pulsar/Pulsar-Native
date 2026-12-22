@@ -389,7 +389,7 @@ mod tests {
         assert!(
             finding
                 .detail
-                .contains("Enable Debug Logging for GPU Driver Failures"),
+                .contains("GPU Pass Stepping (Slow Diagnostic)"),
             "names the setting as the settings window shows it: {}",
             finding.detail
         );

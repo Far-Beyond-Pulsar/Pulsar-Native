@@ -3,13 +3,44 @@
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-use pulsar_scenedb::{ComponentRef, Entity};
+use pulsar_scenedb::{ComponentId, ComponentRef, Entity};
 
 use crate::value::{Object, Value};
 
 use super::*;
+
+/// Types another program has and this one does not link
+/// ([`crate::manifest::NativeManifest`]): modules naming them verify and link
+/// here; nothing runs them.
+#[derive(Default)]
+struct External {
+    components: HashMap<&'static str, &'static ComponentBinding>,
+    values: HashMap<&'static str, ExternalValue>,
+}
+
+#[derive(Clone, Copy)]
+struct ExternalValue {
+    name: &'static str,
+    eq: bool,
+    display: bool,
+}
+
+/// The Rust type behind every external component: none is ever looked up.
+struct ExternalComponent;
+
+static EXTERNAL: LazyLock<RwLock<External>> = LazyLock::new(Default::default);
+
+fn external_component(name: &str) -> Option<&'static ComponentBinding> {
+    let external = EXTERNAL.read().unwrap_or_else(PoisonError::into_inner);
+    external.components.get(name).copied()
+}
+
+fn external_value(name: &str) -> Option<ExternalValue> {
+    let external = EXTERNAL.read().unwrap_or_else(PoisonError::into_inner);
+    external.values.get(name).copied()
+}
 
 /// Every Rust type scripts can see. Built once from the builtins and the
 /// `inventory` registrations; see the module docs.
@@ -142,7 +173,51 @@ impl TypeRegistry {
     }
 
     pub fn component(&self, name: &str) -> Option<&ComponentBinding> {
-        self.components.get(name)
+        self.components
+            .get(name)
+            .or_else(|| external_component(name))
+    }
+
+    /// Declare the component and value types of a program this process does
+    /// not link. A name this process has keeps its own type. Each new name is
+    /// kept for the life of the process.
+    pub(crate) fn declare_external(
+        components: &[String],
+        values: &[crate::manifest::ManifestValue],
+    ) {
+        let own = Self::global();
+        let mut external = EXTERNAL.write().unwrap_or_else(PoisonError::into_inner);
+        for name in components {
+            if own.components.contains_key(name.as_str())
+                || external.components.contains_key(name.as_str())
+            {
+                continue;
+            }
+            let name: &'static str = Box::leak(name.clone().into_boxed_str());
+            let binding = Box::leak(Box::new(ComponentBinding {
+                name,
+                type_id: TypeId::of::<ExternalComponent>(),
+                id: || ComponentId(u32::MAX),
+                addressing: ComponentAddressing::DIRECT,
+            }));
+            external.components.insert(name, binding);
+        }
+        for value in values {
+            if own.objects.contains_key(value.name.as_str())
+                || external.values.contains_key(value.name.as_str())
+            {
+                continue;
+            }
+            let name: &'static str = Box::leak(value.name.clone().into_boxed_str());
+            external.values.insert(
+                name,
+                ExternalValue {
+                    name,
+                    eq: value.eq,
+                    display: value.display,
+                },
+            );
+        }
     }
 
     /// The script name of component type `ty`.
@@ -254,8 +329,10 @@ impl TypeRegistry {
     /// Whether `ty` names something that exists.
     pub fn is_known(&self, ty: &Type) -> bool {
         match ty {
-            Type::Component(name) => self.components.contains_key(name.as_str()),
-            Type::Object(name) => self.objects.contains_key(name.as_str()),
+            Type::Component(name) => self.component(name).is_some(),
+            Type::Object(name) => {
+                self.objects.contains_key(name.as_str()) || external_value(name).is_some()
+            }
             Type::List(element) => self.is_known(element),
             Type::Map(key, value) => self.is_known(key) && self.is_known(value),
             Type::Tuple(items) => items.iter().all(|item| self.is_known(item)),
@@ -275,10 +352,13 @@ impl TypeRegistry {
             Type::Str => Value::Str(Arc::from("")),
             Type::Entity => Value::Entity(Entity::DANGLING),
             Type::Component(name) => {
-                let binding = self.components.get(name.as_str())?;
+                let binding = self.component(name)?;
                 Value::Component(ComponentRef::new(Entity::DANGLING, binding.component_id()))
             }
-            Type::Object(name) => Value::Object((self.objects.get(name.as_str())?.default)()),
+            Type::Object(name) => match self.objects.get(name.as_str()) {
+                Some(registration) => Value::Object((registration.default)()),
+                None => Value::Object(Object::new(external_value(name)?.name, ())),
+            },
             Type::List(element) => {
                 self.default_value(element)?;
                 Value::List(Arc::new(Vec::new()))
@@ -304,10 +384,10 @@ impl TypeRegistry {
     /// to value types, has equality.
     pub fn supports_eq(&self, ty: &Type) -> bool {
         match ty {
-            Type::Object(name) => self
-                .ops
-                .get(name.as_str())
-                .is_some_and(|ops| ops.eq.is_some()),
+            Type::Object(name) => match self.ops.get(name.as_str()) {
+                Some(ops) => ops.eq.is_some(),
+                None => external_value(name).is_some_and(|value| value.eq),
+            },
             Type::List(element) => self.supports_eq(element),
             Type::Map(key, value) => self.supports_eq(key) && self.supports_eq(value),
             Type::Tuple(items) => items.iter().all(|item| self.supports_eq(item)),
@@ -319,10 +399,10 @@ impl TypeRegistry {
     /// [`supports_eq`](Self::supports_eq).
     pub fn supports_display(&self, ty: &Type) -> bool {
         match ty {
-            Type::Object(name) => self
-                .ops
-                .get(name.as_str())
-                .is_some_and(|ops| ops.display.is_some()),
+            Type::Object(name) => match self.ops.get(name.as_str()) {
+                Some(ops) => ops.display.is_some(),
+                None => external_value(name).is_some_and(|value| value.display),
+            },
             Type::List(element) => self.supports_display(element),
             Type::Map(key, value) => self.supports_display(key) && self.supports_display(value),
             Type::Tuple(items) => items.iter().all(|item| self.supports_display(item)),

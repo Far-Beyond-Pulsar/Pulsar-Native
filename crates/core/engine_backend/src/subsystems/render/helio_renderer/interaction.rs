@@ -9,16 +9,18 @@ mod proxy;
 mod registrations;
 #[cfg(test)]
 mod tests;
+mod volume;
 
 pub use pick::{
     content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
     PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
 };
 pub use proxy::{
-    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
-    InstanceProxy,
+    clear_instance_selection, commit_instance_edit, despawn_instance_proxies, proxy_move,
+    spawn_instance_proxy, sync_instance_proxy, EditError, InstanceEdit, InstanceProxy,
 };
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
+pub use volume::{SelectionVolume, VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
@@ -262,6 +264,18 @@ impl SceneInteraction {
                 .get::<Visibility>(entity)
                 .is_some_and(|v| v.visible && !v.locked)
         };
+        // Sub-objects selected inside the one selected object are what moves: their proxy.
+        if let &[only] = selection.as_slice() {
+            if movable(only) {
+                if let Some(proxy) = proxy::proxy_of(world, only) {
+                    let transform = world_transform_of(world, proxy)?;
+                    return Some(GizmoTargets {
+                        objects: vec![(proxy, transform)],
+                        pivot: transform,
+                    });
+                }
+            }
+        }
         // A selected object inside another selected one moves with it.
         let inside_selected = |entity: Entity| {
             let mut at = world.parent_of(entity);

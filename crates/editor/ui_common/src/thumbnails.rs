@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 /// Thumbnail output size in pixels (square).
 const THUMB_PX: u32 = 128;
 /// Bump when thumbnail output changes so stale cache entries regenerate.
-const THUMBNAIL_RENDER_VERSION: u32 = 6;
+const THUMBNAIL_RENDER_VERSION: u32 = 7;
 /// Maximum number of decoded images held in the memory cache.
 const MEM_CACHE_MAX: usize = 512;
 /// How long an entry can go un-accessed before the eviction thread removes it.

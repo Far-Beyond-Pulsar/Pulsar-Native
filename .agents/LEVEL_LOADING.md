@@ -103,6 +103,15 @@ A load does a few things per object; any of them that scans the world makes it q
 - The component tick follows the journals too (`COMPONENT_LIFECYCLE_PLAN.md`, "Live instances").
 - The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
 
+Per-frame code must follow changes, not instances: a load changes the world every frame, so "recompute when the world changed"
+walks everything on every frame of it. Fixed that way (#2231): virtual geometry's wanted contents (kept by the change journal),
+the animated-mesh check (materials first), the camera's ground providers (their kinds' journals). A stored foliage file is
+bound by sharing the loader's arrays; its content id comes from the file's checksum, never from encoding it again.
+
+Known to still scale with instances during a load: SceneDB's `bind_dependents` and load-priority scoring walk a component
+column per bind chunk (cost is assets times instances), and the impostor findings are rebuilt from every noted instance on a
+frame that changed one.
+
 Measured on empty objects in a world with no renderer (release, 4-core cloud machine; walking every tree with `children_of`,
 then `despawn_tree` on every root, which is what ending a level does):
 
