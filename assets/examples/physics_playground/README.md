@@ -98,10 +98,9 @@ Not included, on purpose:
   script in your own class (`physics::collision_enter`, `physics::trigger_enter`,
   ...; see the plugin's README).
 
-Known limit of the engine today (physics plugin README, "Current limits"):
-`.physmat` and `.physlayers` are authored and referenced by the colliders but
-the simulation does not apply them yet (Rapier defaults for friction and
-restitution), and the cook does not ship them into `Content/`.
+The materials and the layer table take effect: the colliders name a `.physmat`
+and a layer each, and `.pulsar/project/physics.toml` chooses the table (Project
+Settings > Physics > Collision). Both ship with the cooked game.
 
 ## How the level is made (and regenerated)
 
