@@ -1178,6 +1178,15 @@ impl HelioRenderer {
             .map_or_else(Vec::new, |inner| inner.scene.renderer.graph_members())
     }
 
+    /// Moves when another graph is installed (`helio::Renderer::graph_revision`);
+    /// `None` before the renderer is built. Read-only diagnostics: lets a test
+    /// see a rebuild land.
+    pub fn graph_revision(&self) -> Option<u64> {
+        self.inner
+            .as_ref()
+            .map(|inner| inner.scene.renderer.graph_revision())
+    }
+
     /// GPU milliseconds of each secondary view the frame rendered (a capture,
     /// such as a reflection; `helio_core::view`): the requesting pass, the view's
     /// key and the sum of its passes' GPU times. A graph's own span

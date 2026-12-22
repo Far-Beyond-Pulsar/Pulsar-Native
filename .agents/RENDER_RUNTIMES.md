@@ -259,8 +259,16 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     `rendering.motion_blur_quality`, `rendering.tsr_quality`, `ray_tracing.canopy_return_model` (that change
     starts the same stall from a good state).
   - Cleared by: `level_editor_set_debug_view` to any mode and back to 0; the next capture is the lit view.
-  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, and whether the build is
-    still running or finished and unapplied. Suspects: a finished graph build that only a frame with
-    activity applies, while captures and setting changes do not count as activity; or a second rebuild
-    request superseding the first without restarting it.
+  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, why the build took over a
+    minute, and why a debug view change seemed to end it.
+  - From reading the code since (the repro was not run again): a graph-affecting setting then dropped the whole
+    renderer, and its replacement drew the card until its first build ended; every further change started that
+    over. Now the renderer stays and rebuilds only the graph (see "The scheduler"), and the card is drawn only
+    while a renderer with no working pipeline builds one, so a setting change on a lit viewport should not bring
+    it up. A build that never ends would now show as a setting that never lands.
+  - Not a finished build left unapplied: a capture always draws, and every drawn frame first installs a build that
+    ended (`helio::Renderer::advance_pipeline`). A superseded build does start again (`supersede_build`).
+  - If it comes back, the `helio::pipeline` log lines tell: `built in N ms` (slow), `its configuration changed`
+    over and over (superseded each time), or neither (never ran or never ended).
+  - Test: `a_graph_setting_applies_to_a_viewport_at_rest` (`plugins/installed/tests/render_acceptance.rs`).
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
