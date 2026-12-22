@@ -36,8 +36,10 @@ pub enum InstanceEdit {
         from: TransformValue,
         to: TransformValue,
     },
-    /// Remove the set.
+    /// Remove the set. Its undo is [`Self::Restore`] of the same set.
     Delete { set: HandleSet },
+    /// Bring back a set a [`Self::Delete`] removed.
+    Restore { set: HandleSet },
 }
 
 /// Why an edit was not applied.
@@ -58,17 +60,24 @@ pub fn commit_instance_edit(
         .and_then(|fns| fns.apply)
         .ok_or(EditError::Unsupported)?;
     let inverse = apply(world, object, edit)?;
-    if let InstanceEdit::Transform { set, .. } = &inverse {
-        let truncated = world
-            .get::<InstanceSelection>(object)
-            .is_some_and(|selection| selection.truncated);
-        world.insert(
-            object,
-            InstanceSelection {
-                set: set.clone(),
-                truncated,
-            },
-        );
+    match &inverse {
+        // What was moved, or brought back, is selected under its new handles.
+        InstanceEdit::Transform { set, .. } | InstanceEdit::Delete { set } => {
+            let truncated = world
+                .get::<InstanceSelection>(object)
+                .is_some_and(|selection| selection.truncated);
+            world.insert(
+                object,
+                InstanceSelection {
+                    set: set.clone(),
+                    truncated,
+                },
+            );
+        }
+        // What was removed is no longer selected.
+        InstanceEdit::Restore { .. } => {
+            world.remove::<InstanceSelection>(object);
+        }
     }
     Ok(inverse)
 }

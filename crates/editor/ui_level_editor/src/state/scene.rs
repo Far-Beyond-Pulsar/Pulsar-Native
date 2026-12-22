@@ -110,6 +110,8 @@ pub struct SceneDomain {
     pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
     /// The level held open in the project session (`core::collab::session`).
     pub shared_level: crate::core::collab::session::SharedLevel,
+    /// Why a command did nothing, for the panel to show as a notification.
+    pub pending_notice: Option<String>,
 }
 
 /// One undoable change to a level.
@@ -134,16 +136,18 @@ impl UndoEntry for SceneEdit {
     }
 }
 
-/// The undo step of a move of sub-objects: the edit that takes it back, and after an undo the
+/// The undo step of an edit of sub-objects (a move, a delete): the edit that takes it back, and after an undo the
 /// edit that does it again. The handles in them are the kind's, as each apply left them.
 #[derive(Debug)]
-struct InstanceMoveUndo {
+struct InstanceUndo {
+    /// The locale key of the step's name.
+    label: &'static str,
     object_id: String,
     inverse: engine_backend::subsystems::render::helio_renderer::InstanceEdit,
     redo: Option<engine_backend::subsystems::render::helio_renderer::InstanceEdit>,
 }
 
-impl InstanceMoveUndo {
+impl InstanceUndo {
     /// Applies `edit` to the object's sub-objects; the edit that takes it back.
     fn apply(
         &self,
@@ -162,9 +166,9 @@ impl InstanceMoveUndo {
     }
 }
 
-impl crate::extend::ExtensionUndo for InstanceMoveUndo {
+impl crate::extend::ExtensionUndo for InstanceUndo {
     fn label(&self) -> String {
-        scene_edit::history::UndoLabel::Key("LevelEditor.Undo.Move").text()
+        scene_edit::history::UndoLabel::Key(self.label).text()
     }
 
     fn undo(&mut self, scene: &mut SceneDomain) -> bool {
@@ -210,6 +214,7 @@ impl Default for SceneDomain {
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
             shared_level: Default::default(),
+            pending_notice: None,
         }
     }
 }
@@ -239,6 +244,7 @@ impl SceneDomain {
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
             shared_level: Default::default(),
+            pending_notice: None,
         }
     }
 
@@ -549,12 +555,85 @@ impl SceneDomain {
         let Some((object_id, inverse)) = applied else {
             return false;
         };
-        self.commit_extension_edit(Box::new(InstanceMoveUndo {
+        self.commit_extension_edit(Box::new(InstanceUndo {
+            label: "LevelEditor.Undo.Move",
             object_id,
             inverse,
             redo: None,
         }));
         self.bump_revision(true);
+        true
+    }
+
+    /// The selected object that has sub-objects selected inside it, and what they are called.
+    /// While there is one, a command on the whole object is meant for them.
+    fn live_sub_selection(&self) -> Option<(Entity, &'static str)> {
+        let world = self.world();
+        let object = world.selection().into_iter().find(|&object| {
+            world
+                .get::<engine_backend::scene::InstanceSelection>(object)
+                .is_some_and(|selection| !selection.set.is_empty())
+        })?;
+        let noun =
+            engine_backend::subsystems::render::helio_renderer::sub_object_summary(&world, object)
+                .map_or("parts", |summary| summary.noun);
+        Some((object, noun))
+    }
+
+    /// Delete on a selection holding sub-objects: their kind deletes them, as one undo step, or
+    /// nothing happens and [`Self::pending_notice`] says why. `None` without such a selection
+    /// (the command is for the objects); otherwise whether anything was deleted.
+    pub fn delete_selected_sub_objects(&mut self) -> Option<bool> {
+        use engine_backend::subsystems::render::helio_renderer::{
+            commit_instance_edit, sync_instance_proxy, InstanceEdit,
+        };
+        let (object, noun) = self.live_sub_selection()?;
+        let shared = self.collab.is_some();
+        let applied = {
+            let mut world = self.world_mut();
+            let set = world
+                .get::<engine_backend::scene::InstanceSelection>(object)?
+                .set
+                .clone();
+            let id = world.stable_id_of(object).map(str::to_string);
+            let applied = match id {
+                Some(id) if !shared => {
+                    commit_instance_edit(&mut world, object, &InstanceEdit::Delete { set })
+                        .ok()
+                        .map(|inverse| (id, inverse))
+                }
+                _ => None,
+            };
+            sync_instance_proxy(&mut world);
+            applied
+        };
+        let Some((object_id, inverse)) = applied else {
+            self.pending_notice = Some(format!(
+                "The selected {noun} cannot be deleted yet, so nothing was deleted. To delete \
+                 the whole object, click it in the hierarchy, then delete it."
+            ));
+            return Some(false);
+        };
+        self.commit_extension_edit(Box::new(InstanceUndo {
+            label: "LevelEditor.Undo.Delete",
+            object_id,
+            inverse,
+            redo: None,
+        }));
+        self.bump_revision(true);
+        Some(true)
+    }
+
+    /// Duplicate would copy the whole object, so with sub-objects selected it is refused (none
+    /// can be duplicated yet) and [`Self::pending_notice`] says why. Whether it was refused.
+    pub fn refuse_duplicate_of_sub_objects(&mut self) -> bool {
+        let Some((_, noun)) = self.live_sub_selection() else {
+            return false;
+        };
+        self.pending_notice = Some(format!(
+            "The selected {noun} cannot be duplicated yet, so nothing was duplicated. To \
+             duplicate the whole object, click it in the hierarchy, then duplicate it."
+        ));
         true
     }
 

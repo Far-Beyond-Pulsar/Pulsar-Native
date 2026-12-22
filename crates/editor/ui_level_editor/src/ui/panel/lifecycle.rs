@@ -628,6 +628,12 @@ impl LevelEditorPanel {
                         });
                     });
                 }
+                // A refused command's notice needs a window too, whichever panel ran it.
+                if poll_state.read().scene.pending_notice.is_some() {
+                    cx.update(|cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
                 // Play needs a window; render starts it.
                 if poll_state.read().play.pie.play_requested {
                     cx.update(|cx| {
