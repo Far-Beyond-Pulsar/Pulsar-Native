@@ -2,9 +2,8 @@
 //! Shift + right button pan): the cursor is hidden and locked at the press point, motion arrives as raw relative
 //! deltas so a drag never stops at the window's edge, and the cursor goes back where it was on release.
 //!
-//! The same sequence as the level editor's viewport (`ui_level_editor::ui::viewport::build_handlers`'s
-//! `handle_right_mouse_down` / `_up` and the input thread's `capture_still_valid` and pointer polling), written once
-//! over [`crate::cursor`]. A view creates a [`PointerCapture`] on the press, calls [`PointerCapture::poll`] often
+//! Written once over [`crate::cursor`]. The level editor's viewport, which keeps its capture state in atomics shared
+//! with its input thread, takes and returns the pointer with [`lock`] and [`release`]. A view creates a [`PointerCapture`] on the press, calls [`PointerCapture::poll`] often
 //! while it lives (a timer, a thread) and drops it (or calls [`PointerCapture::end`]) on release, focus loss,
 //! Escape or when its tab is hidden. Dropping always releases the cursor.
 
@@ -25,6 +24,99 @@ impl Button {
             Button::Middle => 0x04,
             Button::Right => 0x02,
         }
+    }
+}
+
+/// Why [`lock`] did not take the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockError {
+    /// Relative mouse mode could not be prepared; what had been set up is undone.
+    Prepare,
+    /// The pointer could not be locked. `anchor` is the press's screen position, where one was found.
+    Lock {
+        reason: &'static str,
+        anchor: Option<(i32, i32)>,
+    },
+}
+
+/// The first half of a capture: locks the cursor at the window position `position` (a mouse-down) and returns the
+/// screen point it was locked at (none where the platform has no global position). The caller then starts relative
+/// motion ([`cursor::begin_relative_mouse_mode`]) and ends the capture with [`release`]. For a view that keeps the
+/// capture's state itself; otherwise use [`PointerCapture`].
+pub fn lock(window: &mut Window, position: Point<Pixels>) -> Result<Option<(i32, i32)>, LockError> {
+    if !cursor::prepare_relative_mouse_mode() {
+        cursor::end_relative_mouse_mode();
+        cursor::unlock_cursor();
+        return Err(LockError::Prepare);
+    }
+    #[cfg(target_os = "windows")]
+    if !cursor::set_capture_window(window) {
+        return Err(LockError::Lock {
+            reason: "Could not associate mouse capture with the editor window",
+            anchor: None,
+        });
+    }
+    let (window_x, window_y): (f32, f32) = (position.x.into(), position.y.into());
+    // The OS pointer location directly: converting window coordinates to screen coordinates can introduce a
+    // DPI-scaled offset, visible when the capture ends and the pointer is put back.
+    let anchor = cursor::get_cursor_position()
+        .or_else(|| cursor::window_to_screen_position(window, window_x, window_y));
+    match anchor {
+        Some((screen_x, screen_y)) => {
+            #[cfg(target_os = "windows")]
+            {
+                let locked = if cursor::uses_raw_mouse_input() {
+                    cursor::lock_cursor_to_point(screen_x, screen_y, 0)
+                } else {
+                    cursor::lock_cursor_to_window(window)
+                };
+                if !locked {
+                    cursor::unlock_cursor();
+                    return Err(LockError::Lock {
+                        reason: "Cursor lock failed; camera capture was not started",
+                        anchor,
+                    });
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = (screen_x, screen_y);
+                cursor::lock_cursor_to_window(window);
+            }
+        }
+        None => {
+            #[cfg(target_os = "windows")]
+            {
+                if cursor::uses_raw_mouse_input() {
+                    cursor::unlock_cursor();
+                    return Err(LockError::Lock {
+                        reason: "No native cursor position; camera capture was not started",
+                        anchor,
+                    });
+                }
+                if !cursor::lock_cursor_to_window(window) {
+                    cursor::unlock_cursor();
+                    return Err(LockError::Lock {
+                        reason: "Cursor lock failed; camera capture was not started",
+                        anchor,
+                    });
+                }
+            }
+            // There is no global pointer position (for example, on Wayland). The platform backend still applies
+            // its window or compositor lock.
+            #[cfg(not(target_os = "windows"))]
+            cursor::lock_cursor_to_window(window);
+        }
+    }
+    Ok(anchor)
+}
+
+/// Ends a capture: relative mode off, the cursor unlocked, shown and put back at `anchor`.
+pub fn release(anchor: Option<(i32, i32)>) {
+    cursor::end_relative_mouse_mode();
+    cursor::unlock_cursor();
+    if let Some((x, y)) = anchor {
+        cursor::set_cursor_position(x, y);
     }
 }
 
@@ -51,50 +143,7 @@ impl PointerCapture {
     /// Starts a capture at the window position `position` (a mouse-down). `None` when the platform could not give
     /// the pointer over (raw input or the lock failed): the caller then follows ordinary mouse-move events.
     pub fn begin(window: &mut Window, position: Point<Pixels>, button: Button) -> Option<Self> {
-        if !cursor::prepare_relative_mouse_mode() {
-            cursor::end_relative_mouse_mode();
-            cursor::unlock_cursor();
-            return None;
-        }
-        #[cfg(target_os = "windows")]
-        if !cursor::set_capture_window(window) {
-            return None;
-        }
-        let (window_x, window_y): (f32, f32) = (position.x.into(), position.y.into());
-        // The OS pointer location directly: converting window coordinates to screen coordinates can introduce a
-        // DPI-scaled offset, visible when the capture ends and the pointer is put back.
-        let anchor = cursor::get_cursor_position()
-            .or_else(|| cursor::window_to_screen_position(window, window_x, window_y));
-        match anchor {
-            Some((screen_x, screen_y)) => {
-                #[cfg(target_os = "windows")]
-                {
-                    let locked = if cursor::uses_raw_mouse_input() {
-                        cursor::lock_cursor_to_point(screen_x, screen_y, 0)
-                    } else {
-                        cursor::lock_cursor_to_window(window)
-                    };
-                    if !locked {
-                        cursor::unlock_cursor();
-                        return None;
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    let _ = (screen_x, screen_y);
-                    cursor::lock_cursor_to_window(window);
-                }
-            }
-            None => {
-                #[cfg(target_os = "windows")]
-                if cursor::uses_raw_mouse_input() || !cursor::lock_cursor_to_window(window) {
-                    cursor::unlock_cursor();
-                    return None;
-                }
-                #[cfg(not(target_os = "windows"))]
-                cursor::lock_cursor_to_window(window);
-            }
-        }
+        let anchor = lock(window, position).ok()?;
         cursor::begin_relative_mouse_mode();
         Some(Self {
             button,
@@ -182,11 +231,7 @@ impl PointerCapture {
         if std::mem::replace(&mut self.ended, true) {
             return;
         }
-        cursor::end_relative_mouse_mode();
-        cursor::unlock_cursor();
-        if let Some((x, y)) = self.anchor {
-            cursor::set_cursor_position(x, y);
-        }
+        release(self.anchor);
     }
 
     pub fn ended(&self) -> bool {

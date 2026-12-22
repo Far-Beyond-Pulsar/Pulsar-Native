@@ -256,6 +256,8 @@ pub struct Inspector<V: 'static> {
     query: Query,
     collapse: CollapseState,
     cards: Vec<CardDesc>,
+    /// Status lines, by card key ([`Inspector::set_card_status`]).
+    statuses: std::collections::HashMap<String, String>,
     items: Vec<InspectorItem>,
     list_state: ListState,
     scroll_state: ScrollbarState,
@@ -308,6 +310,7 @@ impl<V: Render + 'static> Inspector<V> {
             query: Query::default(),
             collapse: CollapseState::default(),
             cards: Vec::new(),
+            statuses: Default::default(),
             items: Vec::new(),
             // Overdraw keeps rows just outside the viewport measured, so a
             // scroll does not pop rows in.
@@ -365,6 +368,33 @@ impl<V: Render + 'static> Inspector<V> {
         prop.extra_rows = count;
         self.relayout();
         true
+    }
+
+    /// Set the warning line under card `card_key`'s title; returns whether it
+    /// changed.
+    pub fn set_card_note(&mut self, card_key: &str, note: Option<String>) -> bool {
+        match self.cards.iter_mut().find(|c| c.key == card_key) {
+            Some(card) if card.note != note => {
+                card.note = note;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Set the status line under card `card_key`'s title; returns whether it
+    /// changed. Kept by card key, so it outlives [`Self::set_cards`].
+    pub fn set_card_status(&mut self, card_key: &str, status: Option<String>) -> bool {
+        match status {
+            Some(status) => {
+                if self.statuses.get(card_key) == Some(&status) {
+                    return false;
+                }
+                self.statuses.insert(card_key.to_string(), status);
+                true
+            }
+            None => self.statuses.remove(card_key).is_some(),
+        }
     }
 
     pub fn card(&self, ix: usize) -> Option<&CardDesc> {
@@ -512,6 +542,12 @@ impl<V: Render + 'static> Inspector<V> {
                                     .child(card.props.len().to_string()),
                             ),
                     )
+                    .children(self.statuses.get(&card.key).map(|status| {
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(status.clone())
+                    }))
                     .children(
                         card.note
                             .clone()
