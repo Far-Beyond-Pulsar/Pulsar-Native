@@ -334,6 +334,7 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         destroyed,
         objects,
         scripts,
+        left: Vec::new(),
     }
 }
 

@@ -26,6 +26,9 @@ pub struct SaveData {
     pub objects: BTreeMap<String, ObjectState>,
     /// Script variables, by script instance id.
     pub scripts: BTreeMap<String, SavedState>,
+    /// The other levels of the game that the player left, each as it was then.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<SaveData>,
 }
 
 impl SaveData {

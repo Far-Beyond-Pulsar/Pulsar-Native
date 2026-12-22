@@ -23,6 +23,7 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod left;
 mod streaming;
 
 const HERO: &str = "hero-guid";

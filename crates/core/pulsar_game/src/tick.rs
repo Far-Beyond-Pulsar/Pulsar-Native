@@ -584,6 +584,8 @@ impl TickLoop {
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
+                HostRequest::ForgetLevel(level) => self.forget_level(&level),
+                HostRequest::ForgetLevels => self.forget_levels(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();

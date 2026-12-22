@@ -75,6 +75,8 @@ pub(crate) struct Savable<'w> {
     world: &'w World,
     /// Objects of the session, not of the level (the game instance's).
     session: HashSet<Entity>,
+    /// The level is being left, and these objects go with the player.
+    players: Option<HashSet<Entity>>,
     /// Whether anything in the world has a rule of its own.
     has_rules: bool,
 }
@@ -84,6 +86,7 @@ impl<'w> Savable<'w> {
         Self {
             world,
             session,
+            players: None,
             has_rules: world
                 .query::<&pulsar_class::SaveGameComponent>()
                 .next()
@@ -91,11 +94,31 @@ impl<'w> Savable<'w> {
         }
     }
 
+    /// The level is being left, and `players` go with the player: it is
+    /// remembered without them.
+    pub(crate) fn leaving(mut self, players: HashSet<Entity>) -> Self {
+        self.players = Some(players);
+        self
+    }
+
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.players.is_some()
+    }
+
+    /// Whether `object` leaves the level alive: the player's, or under the
+    /// game instance.
+    fn is_taken_along(&self, object: Entity) -> bool {
+        self.players
+            .as_ref()
+            .is_some_and(|players| players.contains(&object) || self.is_session(object))
+    }
+
     pub(crate) fn is(&self, object: Entity) -> bool {
         let world = self.world;
         world.is_alive(object)
             && world.stable_id_of(object).is_some()
             && !self.session.contains(&object)
+            && !self.is_taken_along(object)
             // Rebuilt from their source, or not of the level at all.
             && !level_instances::is_member(world, object)
             && world.get::<Transient>(object).is_none()
@@ -131,7 +154,8 @@ pub(crate) fn capture_objects(
     profiling::profile_scope!("save::capture_objects");
     let mut capture = Capture::default();
     for (entity, id) in &tracker.level {
-        if !world.is_alive(*entity) {
+        // A thing the player took along is not there when they come back.
+        if !world.is_alive(*entity) || savable.is_taken_along(*entity) {
             capture.gone.push(id.clone());
         }
     }

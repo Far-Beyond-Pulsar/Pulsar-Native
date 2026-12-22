@@ -14,11 +14,14 @@
 //! variables around `begin_play` (`scripting::driver::restore`) and announces
 //! `GameLoaded`. A save that cannot be read leaves the game as it is.
 //!
+//! **Levels left earlier** are kept the same way, in memory: [`left`].
+//!
 //! See `.agents/SAVE_GAMES.md`.
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::LevelStreaming;
@@ -28,7 +31,7 @@ use pulsar_events::builtin::{GameLoaded, GameSaved};
 use pulsar_events::gamma::Channel;
 use pulsar_scenedb::World;
 
-use super::levels::{read_level, viewed_from};
+use super::levels::{read_level, viewed_from, SavedLevel};
 use super::TickLoop;
 use crate::save::capture::{capture_objects, Capture, Savable};
 use crate::save::format::SaveData;
@@ -37,10 +40,13 @@ use crate::save::store::check_slot;
 use crate::save::track::ChangeTracker;
 use crate::save::{encode, SaveStore, SlotInfo};
 
-/// One thing to do in the save folder, off the tick.
+mod left;
+
+/// One thing to do off the tick.
 enum Job {
     Write(Box<WriteJob>),
     Delete { store: SaveStore, slot: String },
+    Leave(Box<LeaveJob>),
 }
 
 struct WriteJob {
@@ -50,41 +56,69 @@ struct WriteJob {
     source: Option<PathBuf>,
     info: SlotInfo,
     capture: Capture,
+    /// The levels left before it.
+    left: Vec<left::LeftLevel>,
 }
 
-/// What came of a [`Job`].
-struct Done {
-    slot: String,
-    /// The job was a write.
-    saved: bool,
-    error: Option<String>,
+/// Compare a level that was left with its file.
+struct LeaveJob {
+    content: ContentRoot,
+    source: Option<PathBuf>,
+    level: String,
+    capture: Capture,
+    state: Arc<OnceLock<Arc<SaveData>>>,
+}
+
+/// Which [`Job`] is done, and on what.
+enum Done {
+    Written { slot: String },
+    Deleted { slot: String },
+    Left { level: String },
+}
+
+/// `capture` against the file of `level`, as a load reads it.
+fn compare(
+    content: &ContentRoot,
+    level: &str,
+    source: Option<PathBuf>,
+    capture: Capture,
+) -> Result<SaveData, String> {
+    let (_, file) = read_level(content, level, source)
+        .map_err(|error| format!("its level could not be read: {error}"))?;
+    Ok(encode::encode(capture, level, &file))
 }
 
 impl Job {
-    fn run(self) -> Done {
+    fn run(self) -> (Done, Result<(), String>) {
         match self {
             Self::Write(job) => {
                 profiling::profile_scope!("save::write");
-                let slot = job.info.slot.clone();
-                let written = read_level(&job.content, &job.info.level, job.source.clone())
-                    .map_err(|error| format!("its level could not be read: {error}"))
-                    .and_then(|(_, level)| {
-                        let data = encode::encode(job.capture, &job.info.level, &level);
+                let written = compare(&job.content, &job.info.level, job.source, job.capture)
+                    .and_then(|mut data| {
+                        // The jobs before this one are through with them.
+                        data.left = left::saved_levels(&job.left);
                         job.store
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
                     });
-                Done {
-                    slot,
-                    saved: true,
-                    error: written.err(),
-                }
+                (
+                    Done::Written {
+                        slot: job.info.slot,
+                    },
+                    written,
+                )
             }
-            Self::Delete { store, slot } => Done {
-                error: store.delete(&slot).err().map(|error| error.to_string()),
-                slot,
-                saved: false,
-            },
+            Self::Delete { store, slot } => {
+                let deleted = store.delete(&slot).map_err(|error| error.to_string());
+                (Done::Deleted { slot }, deleted)
+            }
+            Self::Leave(job) => {
+                profiling::profile_scope!("save::leave");
+                let left = compare(&job.content, &job.level, job.source, job.capture).map(|data| {
+                    let _ = job.state.set(Arc::new(data));
+                });
+                (Done::Left { level: job.level }, left)
+            }
         }
     }
 }
@@ -98,13 +132,14 @@ pub(crate) struct SaveFlow {
     tracker: Option<ChangeTracker>,
     /// Slots to save at the end of this tick's script phase.
     requested: Vec<String>,
-    running: Option<Receiver<Done>>,
+    running: Option<Receiver<(Done, Result<(), String>)>>,
     waiting: VecDeque<Job>,
+    left: left::LeftLevels,
     played: Duration,
 }
 
 impl SaveFlow {
-    /// Whether something is still on its way to disk.
+    /// Whether a job is not done yet.
     pub(super) fn busy(&self) -> bool {
         self.running.is_some() || !self.waiting.is_empty()
     }
@@ -227,19 +262,22 @@ impl TickLoop {
     }
 
     /// The level is whole in `world` and nothing of it began: follow its
-    /// changes from here. `saved`: the game it was loaded from.
-    pub(super) fn follow_changes(&mut self, saved: Option<(&SlotInfo, &SaveData)>) {
+    /// changes from here. `saved`: what it was put back to.
+    pub(super) fn follow_changes(&mut self, saved: Option<&SavedLevel>) {
         profiling::profile_scope!("TickLoop::follow_changes");
         let store = self.scene_store.read_traced();
         let world = &store.world;
         let savable = Savable::new(world, self.session_objects(world));
         let mut tracker = ChangeTracker::open(world, &|object| savable.is(object));
-        if let Some((info, save)) = saved {
-            tracker.seed(world, save);
-            self.saves.played = Duration::try_from_secs_f64(info.play_seconds).unwrap_or_default();
+        if let Some(saved) = saved {
+            tracker.seed(world, &saved.save);
+        }
+        let game = saved.and_then(|saved| saved.game.as_ref());
+        if let Some(game) = game {
+            self.saves.played = Duration::try_from_secs_f64(game.play_seconds).unwrap_or_default();
         }
         with_session(world, |session| {
-            session.loaded = saved.map(|(info, _)| info.slot.clone());
+            session.loaded = game.map(|game| game.slot.clone());
         });
         drop(store);
         self.saves.tracker = Some(tracker);
@@ -290,35 +328,9 @@ impl TickLoop {
             .content_for_levels()
             .ok_or("no game content is installed")?;
         let level = self.levels.current_level().map(str::to_owned);
-        let (Some(level), Some(tracker)) = (level, &mut self.saves.tracker) else {
+        let (Some(level), Some(capture)) = (level, self.capture_level(false)) else {
             return Err("no level is being played".into());
         };
-        let started = std::time::Instant::now();
-        let scene = self.scene_store.read_traced();
-        let world = &scene.world;
-        tracker.follow(world);
-        tracker.forget_the_dead(world);
-        let mut driver = self
-            .scripts
-            .as_ref()
-            .map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        let session = driver
-            .as_ref()
-            .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
-        let savable = Savable::new(world, session);
-        let mut capture = capture_objects(world, tracker, &savable);
-        capture.viewed_from = viewed_from(world, &self.view_targets);
-        if let Some(driver) = &mut driver {
-            driver.capture_scripts(world, &savable, &mut capture);
-        }
-        tracing::info!(
-            slot,
-            objects = capture.objects.len(),
-            scripts = capture.scripts.len(),
-            gone = capture.gone.len(),
-            took_us = started.elapsed().as_micros() as u64,
-            "Game captured"
-        );
         Ok(WriteJob {
             store,
             content,
@@ -332,7 +344,52 @@ impl TickLoop {
                 play_seconds: self.saves.played.as_secs_f64(),
             },
             capture,
+            left: self.saves.left.snapshot(),
         })
+    }
+
+    /// Clone what changed in the level being played; `None` with none.
+    /// `leaving`: the player goes to another level.
+    fn capture_level(&mut self, leaving: bool) -> Option<Capture> {
+        profiling::profile_scope!("TickLoop::capture_level");
+        let tracker = self.saves.tracker.as_mut()?;
+        let started = std::time::Instant::now();
+        let scene = self.scene_store.read_traced();
+        let world = &scene.world;
+        tracker.follow(world);
+        tracker.forget_the_dead(world);
+        let mut driver = self
+            .scripts
+            .as_ref()
+            .map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        let session = driver
+            .as_ref()
+            .map_or_else(HashSet::new, |driver| driver.game_instance_objects(world));
+        let mut savable = Savable::new(world, session);
+        if leaving {
+            savable = savable.leaving(
+                driver
+                    .as_ref()
+                    .map_or_else(HashSet::new, |driver| driver.player_objects(world)),
+            );
+        }
+        let mut capture = capture_objects(world, tracker, &savable);
+        if !leaving {
+            // A level entered again is entered where it starts.
+            capture.viewed_from = viewed_from(world, &self.view_targets);
+        }
+        if let Some(driver) = &mut driver {
+            driver.capture_scripts(world, &savable, &mut capture);
+        }
+        tracing::info!(
+            leaving,
+            objects = capture.objects.len(),
+            scripts = capture.scripts.len(),
+            gone = capture.gone.len(),
+            took_us = started.elapsed().as_micros() as u64,
+            "Level captured"
+        );
+        Some(capture)
     }
 
     fn start_save_job(&mut self, job: Job) {
@@ -355,13 +412,13 @@ impl TickLoop {
                 } else {
                     // Handed over through a cell, so a thread that does not
                     // start leaves the job here to run.
-                    let job = std::sync::Arc::new(std::sync::Mutex::new(Some(job)));
+                    let job = Arc::new(std::sync::Mutex::new(Some(job)));
                     let take = |job: &std::sync::Mutex<Option<Job>>| {
                         job.lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
                             .take()
                     };
-                    let (theirs, reply) = (std::sync::Arc::clone(&job), send.clone());
+                    let (theirs, reply) = (Arc::clone(&job), send.clone());
                     let spawned = editor_task_queue::spawn_thread(
                         editor_task_queue::ThreadSpec::new(
                             "save-game",
@@ -400,38 +457,31 @@ impl TickLoop {
         }
     }
 
-    fn save_job_done(&mut self, done: Option<Done>) {
+    fn save_job_done(&mut self, done: Option<(Done, Result<(), String>)>) {
         with_session(&self.scene_store.read_traced().world, |session| {
             session.slots_changed();
         });
-        match done {
-            None => self.game_not_saved(String::new(), "the save thread ended early".into()),
-            Some(Done {
-                slot,
-                saved,
-                error: None,
-            }) => {
-                tracing::info!(%slot, saved, "Save slot updated");
-                if saved {
-                    self.events.publish(
-                        Channel::Global,
-                        GameSaved {
-                            slot,
-                            error: String::new(),
-                        },
-                    );
-                }
+        let Some((done, result)) = done else {
+            return self.game_not_saved(String::new(), "the save thread ended early".into());
+        };
+        match (done, result) {
+            (Done::Written { slot }, Ok(())) => {
+                tracing::info!(%slot, "Game saved");
+                self.events.publish(
+                    Channel::Global,
+                    GameSaved {
+                        slot,
+                        error: String::new(),
+                    },
+                );
             }
-            Some(Done {
-                slot,
-                saved: true,
-                error: Some(error),
-            }) => self.game_not_saved(slot, error),
-            Some(Done {
-                slot,
-                error: Some(error),
-                ..
-            }) => tracing::error!("Delete Save '{slot}' failed: {error}"),
+            (Done::Written { slot }, Err(error)) => self.game_not_saved(slot, error),
+            (Done::Deleted { slot }, Ok(())) => tracing::info!(%slot, "Save deleted"),
+            (Done::Deleted { slot }, Err(error)) => {
+                tracing::error!("Delete Save '{slot}' failed: {error}");
+            }
+            (Done::Left { .. }, Ok(())) => {}
+            (Done::Left { level }, Err(error)) => self.saves.left.failed(&level, &error),
         }
     }
 }

@@ -24,7 +24,8 @@
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
-//! (`tick::saves`).
+//! (`tick::saves`). So is a level the player left earlier in the session,
+//! from memory (`tick::saves::left`).
 //!
 //! A level that streams (`engine_backend::scene::level_streaming`) hydrates what
 //! always stays and then the cells around where it starts; from then on each
@@ -81,17 +82,20 @@ enum Request {
     SavedGame(String),
 }
 
-/// A save, read and ready to be put onto its level.
-struct SavedGame {
-    info: SlotInfo,
-    save: Arc<SaveData>,
+/// How a level was when it was last played, ready to be put onto it.
+pub(super) struct SavedLevel {
+    /// The saved game it comes from; `None`: the player left it earlier.
+    pub(super) game: Option<SlotInfo>,
+    pub(super) save: Arc<SaveData>,
 }
 
 /// What the prepare worker hands back.
 struct Prepared {
     /// Content-relative.
     level: String,
-    saved: Option<SavedGame>,
+    saved: Option<SavedLevel>,
+    /// The other levels of the saved game.
+    left: Vec<SaveData>,
     prepared: PreparedLevelFile,
     cells: Option<StreamedCells>,
     roles: pulsar_traits::WorldRoles,
@@ -111,7 +115,7 @@ enum Stage {
         incoming: Incoming,
         hydration: Box<LevelHydration>,
     },
-    /// The saved game's values are being written onto the whole level.
+    /// The saved values are being written onto the whole level.
     Restoring {
         incoming: Incoming,
         restore: Restore,
@@ -126,8 +130,7 @@ struct Incoming {
     level: String,
     roles: pulsar_traits::WorldRoles,
     editor_camera: Option<EditorCamera>,
-    /// The saved game it is loaded from.
-    saved: Option<SavedGame>,
+    saved: Option<SavedLevel>,
 }
 
 /// The level requests of one tick loop; see the module doc.
@@ -175,7 +178,7 @@ impl LevelFlow {
 }
 
 /// Whether two content-relative level paths name the same level.
-fn same_level(a: &str, b: &str) -> bool {
+pub(super) fn same_level(a: &str, b: &str) -> bool {
     if cfg!(windows) {
         a.eq_ignore_ascii_case(b)
     } else {
@@ -231,23 +234,33 @@ pub(super) fn read_level(
     Ok((path, prepared))
 }
 
-/// The slow, file-reading half of a switch. Runs on a worker.
+/// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
+/// player left the requested level.
 fn prepare(
     content: &ContentRoot,
     request: &Request,
+    left: Option<Arc<SaveData>>,
     sources: &[(String, PathBuf)],
     saves: Option<SaveStore>,
     streams: bool,
 ) -> Result<Prepared, String> {
     profiling::profile_scope!("level-prepare");
     let root = content.root().to_path_buf();
+    let mut others = Vec::new();
     let (level, saved) = match request {
-        Request::Level(level) => (level.clone(), None),
+        Request::Level(level) => (
+            level.clone(),
+            left.map(|save| SavedLevel { game: None, save }),
+        ),
         Request::SavedGame(slot) => {
             let store = saves.ok_or("the game has no place for saves")?;
-            let (info, save) = store.read(slot).map_err(|e| e.to_string())?;
-            let save = Arc::new(save);
-            (save.level.clone(), Some(SavedGame { info, save }))
+            let (info, mut save) = store.read(slot).map_err(|e| e.to_string())?;
+            others = std::mem::take(&mut save.left);
+            let saved = SavedLevel {
+                game: Some(info),
+                save: Arc::new(save),
+            };
+            (saved.save.level.clone(), Some(saved))
         }
     };
     let level = level_name(content.root(), &level)?;
@@ -273,6 +286,7 @@ fn prepare(
     Ok(Prepared {
         level,
         saved,
+        left: others,
         prepared,
         cells,
         roles,
