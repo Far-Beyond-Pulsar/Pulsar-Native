@@ -11,4 +11,4 @@
 plugins/vendor/fluids 0e42ce783e02da244d00e86cf96728e031b59e63 Plugin_Fluids#2 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
 plugins/vendor/physics_plugin fa1e15c2a1870851a6d969890579bbadba39d605 Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
 plugins/vendor/voxel 331e532d18092d948a71b7e4fc2c984ec06b0718 Plugin_Voxel#26 (claude/project-thread-ak92h5, which holds #29) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/water cf47890c676757dc0db24c09367ebc704c50ba52 Plugin_Water#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/water ec0fc89ba9f6aed3bc77bc046459d42084f16894 Plugin_Water#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
