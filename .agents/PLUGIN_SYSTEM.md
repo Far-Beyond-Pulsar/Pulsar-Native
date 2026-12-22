@@ -461,7 +461,7 @@ graph that puts wgpu in two libraries fails to compile ("only shows up once"). C
 `profiling_api` is a **native module**: it holds only the public types, signatures and function
 tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a
 cdylib that nothing depends on. The first call loads it from beside the executable, or one folder
-up (`crates/external/pulsar-boundary`), so every program that links `profiling_api` needs it
+up (`crates/external/pulsar-profiling/crates/pulsar_boundary`), so every program that links `profiling_api` needs it
 there. Build it in the same cargo invocation as the programs that load it (`plugin_builder`,
 `IMPLEMENTATION_LIBRARIES`); `cargo test` does not build it. A change to a body rebuilds only
 `profiling_impl`; after a change to a shared type, rebuild both.

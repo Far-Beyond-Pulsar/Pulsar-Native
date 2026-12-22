@@ -15,8 +15,8 @@ def cargo(directory, *args):
 
 
 def consumer_manifest(api):
-    # Use the checkout's siblings. In particular, profiling_api reaches
-    # pulsar-boundary by a relative path that a standalone Git fetch lacks.
+    # Use the checkout's siblings (the profiler and its boundary wiring among them),
+    # not whatever the profiler's main branch holds.
     # Leave [patch.crates-io] behind so the registry wgpu check is independent.
     patches = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["patch"]
     lines = [
