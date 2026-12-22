@@ -1778,6 +1778,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_std",
  "pulsar_traits",
+ "rust-i18n",
  "scenedb_api",
  "schemars",
  "serde",
