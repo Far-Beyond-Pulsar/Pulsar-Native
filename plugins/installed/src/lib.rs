@@ -54,6 +54,8 @@ pub use particles_plugin;
 pub use physics2d_plugin;
 pub use physics_plugin;
 #[cfg(feature = "editor")]
+pub use plant_species_plugin;
+#[cfg(feature = "editor")]
 pub use platform_android_plugin;
 #[cfg(feature = "editor")]
 pub use platform_ios_plugin;
