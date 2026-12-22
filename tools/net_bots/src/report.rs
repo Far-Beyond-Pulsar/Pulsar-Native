@@ -45,11 +45,13 @@ impl CaseReport {
     pub fn summary(&self) -> String {
         let end = &self.compared;
         format!(
-            "  tick {:.1} ms (99%: {:.1}), {:.1} sends/s, {:.1} kB/s a player, {:.0} MB; \
+            "  tick {:.1} ms (99%: {:.1}), send {:.1} ms (99%: {:.1}), {:.1} sends/s, {:.1} kB/s a player, {:.0} MB; \
              at the end {} missing, {} misplaced, {} extra of {}; {} connections lost, \
              {} joins unanswered",
             self.served.tick_p50,
             self.served.tick_p99,
+            self.served.send_p50,
+            self.served.send_p99,
             self.sends_per_s(),
             self.kb_per_s(),
             self.served.memory,
@@ -81,6 +83,8 @@ const SERVER: &[Column] = &[
     ("Objects", |c| c.scenario.objects.to_string()),
     ("Tick, ms", |c| format!("{:.1}", c.served.tick_p50)),
     ("99% of ticks, ms", |c| format!("{:.1}", c.served.tick_p99)),
+    ("Send, ms", |c| format!("{:.1}", c.served.send_p50)),
+    ("99% of sends, ms", |c| format!("{:.1}", c.served.send_p99)),
     ("Sends per second", |c| format!("{:.1}", c.sends_per_s())),
     ("kB/s per player", |c| format!("{:.1}", c.kb_per_s())),
     ("Memory, MB", |c| format!("{:.0}", c.served.memory)),
@@ -93,9 +97,10 @@ const PARTS: &[Column] = &[
     ("Objects", |c| c.scenario.objects.to_string()),
     ("Move objects", |c| format!("{:.2}", c.served.parts.objects)),
     ("Engine", |c| format!("{:.2}", c.served.parts.engine)),
-    ("Receive", |c| format!("{:.2}", c.served.parts.receive)),
     ("Capture", |c| format!("{:.2}", c.served.parts.capture)),
+    ("Receive", |c| format!("{:.2}", c.served.parts.receive)),
     ("Interest", |c| format!("{:.2}", c.served.parts.interest)),
+    ("Encode", |c| format!("{:.2}", c.served.parts.encode)),
     ("State", |c| format!("{:.2}", c.served.parts.state)),
     ("Reliable", |c| format!("{:.2}", c.served.parts.reliable)),
 ];
@@ -133,7 +138,10 @@ const PLAYERS: &[Column] = &[
 pub fn markdown(cases: &[CaseReport]) -> String {
     let mut out = String::from("The server:\n\n");
     table(&mut out, cases, SERVER);
-    out.push_str("Where an average tick goes, in ms:\n\n");
+    out.push_str(
+        "Where the time goes, in ms. The first three are an average tick of the game, the rest is \
+         the network thread's for one send:\n\n",
+    );
     table(&mut out, cases, PARTS);
     out.push_str("What the players see:\n\n");
     table(&mut out, cases, PLAYERS);
