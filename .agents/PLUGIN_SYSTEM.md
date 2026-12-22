@@ -590,6 +590,65 @@ from the descriptors) plus `render_bps`. It is opt-in; the default build is the 
   longer separately attributable in memory (see "One library per plugin"), and the editor relinks
   whenever any plugin changes. The nightly keeps testing the libraries.
 
+## A project's own plugins (`extensions/`)
+
+A project adds to the engine without changing it: a plugin folder in the project,
+`<project>/extensions/<folder>/`, with `pulsar-plugin.toml` and the root crate's
+`Cargo.toml` beside it, written like an engine plugin ("The root crate" above).
+`pulsar_project::local_plugins` owns discovery and consent. The folder is not
+`plugins/`, which in every project is the virtual folder of plugin-provided files.
+
+- **Consent.** A plugin is native code: building it runs its build script and the
+  game runs it with the user's rights. `TrustStore` (app data,
+  `project_plugin_trust.json`, by canonical project folder, nothing inside the
+  project counts) says which projects the user allowed. Until then the generated
+  game does not name the plugins, so Cargo never reads them. Allowed once per
+  project folder: later changes to the plugins are not asked about again.
+  Allow or stop in the Extensions window; `pulsar package` refuses to build
+  without it, or takes `--allow-project-plugins`.
+- **Game.** `sync` adds each usable, enabled one to the game crate as a path
+  dependency (`use root as _;`), so Play, Build & Run and packaging link it, in
+  the project's own target directory. `Pulsar.toml` `[plugins]` turns one off,
+  and `requires` pulls in engine providers. Take engine crates with
+  `{ workspace = true }`.
+- **Broken.** A bad descriptor or manifest, an engine plugin's id or crate name,
+  an engine dependency the SDK does not give games, a `[workspace]` or inherited
+  package field: the plugin is left out with a problem (build log, Problems panel,
+  Extensions window) and the project opens and builds without it. A compile error
+  in one fails the game build, as one in `src/` does.
+- **Editor.** The editor lists them and does not load them: a library built in the
+  project's workspace hashes the shared libraries differently from the editor's
+  (`GAME_CODE_AND_BUILD_PLAN.md` section 7.1). So their editor tools
+  (`editor_only` is refused), inspectors and settings are not available, and
+  `src/` code gets no `crate::plugins` re-export of them.
+
+## Translations
+
+A plugin ships its own text. The crate that draws it (the root, or its editor crate) has:
+
+- `locales/<locale>.yml`: flat `Key: text` lines, `%{name}` placeholders, keys dotted PascalCase
+  under the plugin's own group (`Mocap.Recorder.Start`);
+- `rust-i18n.workspace = true` in its `Cargo.toml`;
+- `rust_i18n::i18n!("locales", fallback = "en");` in its `lib.rs`;
+- `rust_i18n::t!("Key")` where the text is drawn. `t!` gives a `Cow<str>`; call it while drawing,
+  so a change of language applies without a restart.
+
+The files are compiled into the crate, so nothing is read from disk or installed beside a library.
+A locale with a region falls back to its language (`fr-CA` to `fr`), and a key a locale does not
+have falls back to English; a plugin need not ship every language of the editor.
+
+The current locale is the Interface Language setting, which `ui_common::appearance` hands to
+`ui::set_locale`. It is one static of `rust-i18n`. A linked plugin is in the executable with it; a
+plugin library sees it because both take `rust-i18n` from the shared libraries, so `dll` includes
+`plugin_editor_api/shared-dylibs`.
+
+Not translated: identifiers (panel names saved in layouts, asset kinds, settings keys, component
+and pin names), file contents, log lines, and text that code or a test compares.
+
+`cargo test -p installed_plugins --test plugin_locales` checks that every key a plugin uses exists
+in `en.yml`, that other locales add no keys and keep the placeholders, and that every `dll` links
+the shared libraries.
+
 ## Dynamic editor plugins
 
 Plugins built as native Rust `cdylib` DLLs are loaded at startup and **never unloaded**.
