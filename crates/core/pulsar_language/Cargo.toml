@@ -18,7 +18,10 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
-# Managed installs: the HTTPS client for `download::fetch` (#1940).
+
+# Managed installs: the HTTPS client for `download::fetch` (#1940). Not for a
+# browser (src/download_web.rs).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = "3.0"
 
 [lints]

@@ -13,7 +13,7 @@ use pulsar_platforms::{
 };
 use rust_i18n::t;
 
-use super::output::{layout, output_dir, package_of};
+use super::output::{output_dir, resolve_layout};
 use super::package::Built;
 use crate::text::platform_label;
 
@@ -52,10 +52,11 @@ pub(crate) async fn ship(
         .ok_or_else(|| {
             t!("Build.Deploy.NotBuilt", platform = platform_label(platform)).to_string()
         })?;
-    let mut layout = layout(project_root)?;
-    if let Some(manifest) = &built.manifest {
-        layout.package = package_of(project_root, manifest)?;
-    }
+    let layout = resolve_layout(
+        project_root,
+        built.manifest.as_deref(),
+        built.layout.as_ref(),
+    )?;
     let here = device.is_this_device();
     let name = device.name.clone();
     let shipment = Shipment {

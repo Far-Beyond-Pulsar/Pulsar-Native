@@ -1141,7 +1141,7 @@ Repositories: Pulsar-Native (`helio_component`, `pulsar_settings`, docs), `plugi
 7. **One pool per device, one atlas texture** (no multi-atlas): the pool holds at most what the device's largest 2D texture holds (66 MB BC7 on
    8192, 266 MB on 16384) whatever `texture_tiled_pool_mb` says.
 8. **Tile reads happen on the thread that calls `advance`** (the frame's pump), bounded by the upload time budget (at least one tile a call);
-   a loader-thread prefetch is E2's.
+   a loader-thread prefetch is E2's. *Closed by #2314: see section 22.*
 
 ## 21. As built: phase E2 (tile feedback from the shading frames; 2026-12-02)
 
@@ -1185,3 +1185,41 @@ read (0.3373 to 0.00000); and the host ring copying the bitmap and resetting it.
 
 The Texture Quality / Memory Explorer readouts of tile requests; a loader thread for tile reads (E1's trade-off 8, unchanged); a
 rendered real frame with a tiled group (`plugins/installed/tests/texture_feedback_end_to_end.rs`); the default-path benchmark.
+
+## 22. After E2: #2314 (2026-12-22)
+
+### Tile reads on a loader thread
+
+`texture_tile_loader` is one `helio_tasks` service ("Texture tile reads", thread `texture-tiles`: a persistent task in the editor,
+a named thread in a game). `TileDevice::advance` no longer reads: it sends requests, and places what came back on a later call
+(tails first, then coarser mips). `register` takes the tail's page before the read (`TilePool::reserve_page` / `fill_page`), so a
+full pool still refuses the texture at registration. Read ahead is bounded: 4 MiB of tile pages per device, plus 64 tails.
+`SceneRenderer::needs_frame` is true while reads are out or pages wait for the upload budget. `advance_and_wait` is for tests and
+tools. Nothing is logged per tile.
+
+Trade-offs needing confirmation:
+
+1. A tile arrives at least one frame after it was read for (it was the same frame).
+2. A tail read that fails after registration can no longer fall back to the whole-level path: it is tried 3 times, then the texture
+   stays blank with a warning.
+3. The 4 MiB and 64 tail bounds are constants, not settings.
+
+Still on the frame thread: opening a `DerivedSource` (the header read, and the cook when the cache file is missing).
+
+### Readouts
+
+`texture_tiles::stats()` (pages, wanted, reads in flight, requests, reads, failures, replacements, summed over devices) is in
+`texture_report::TextureSnapshot::tiles`, shown in the Memory Explorer's Textures view and its exported report once a tiled texture
+exists or a tile was requested.
+
+### A rendered frame with a tiled group
+
+`plugins/installed/tests/tiled_group_frame.rs`: the editor's renderer draws a card textured by a material graph with the `color`
+group whole, then tiled, and compares them; the checker it uses is flat grey without the streamed tiles.
+
+### The default-path benchmark
+
+`cargo test --release -p materials_plugin --test texture_table_read_bench -- --ignored --nocapture default_path`: the open-coded
+read, the shared read before the mode, the default project's read (checked to hold no tiled code) and the same whole textures with
+the tiled path compiled in. Needs an adapter with binding arrays and timestamps. Not yet run: no numbers are recorded.
+

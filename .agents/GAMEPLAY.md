@@ -26,7 +26,9 @@ log = the build's output, shown live in the Build Dashboard):
    the game binary will be.
 3. **Build** `cargo build` of the package the target platform made around the project ("Entry points"
    below; `CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured: the output folder is Cargo's own
-   answer).
+   answer). Skipped, with no Cargo process, when nothing it reads has changed since the last build of
+   this machine's target (`.agents/QUICK_BUILD_PLAN.md`, "As built: skipping the Rust build"); the log
+   names what made it run.
 4. **Run**: the platform plugin starts the game, watches it and collects what it says, wherever it
    runs; the engine starts no game itself. `ship` is given a `LaunchRequest` (arguments, variables,
    copies, a `GameOutput` sink) and answers `ShipOutcome::Running` with a `RunningGame`, a future that
@@ -360,12 +362,20 @@ The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.m
 |---|---|---|
 | Load Level | `game::load_level` | `level` (string; the pin editor is the `.level` picker, `pin_type.level = LevelPath`). A level the player left is as they left it; the current one restarts (`.agents/SAVE_GAMES.md`) |
 | Set Input Mode | `game::set_input_mode` | `mode` (`Game` or `UI`; a dropdown, `pin_type.mode = InputModeName`) |
+| Set Frame Rate Cap | `game::set_frame_rate_cap` | `fps` (integer; 0 removes the cap) |
 | Quit Game | `game::quit` | |
 | Get Game Instance | `game::instance` | result: the game instance's entity (null without one) |
 
-The first three are queued like `world::spawn` and applied by the tick loop after the script phase.
+All but Get Game Instance are queued like `world::spawn` and applied by the tick loop after the script phase.
 Blueprint pin editors honour any native's `pin_type.<pin>` attribute (the name of a reflected type
 with a property editor).
+
+**Frame rate cap** (standalone windows only; not the editor or Play-in-Editor): project setting
+`graphics.frame_rate_cap` (Project Settings > Graphics > Frame Rate; 0, the default, is no cap, so vsync is the only
+limit), replaced at run time by the node or by `GameControl::set_frame_rate_cap`. Each window's next redraw is a
+deadline from `host_pacing::StepPacer::frame_drawn`; a late frame is not repaid. A profiler recording with
+`uncap_frame_rate` lifts it. The unfocused throttle of several copies (`PULSAR_INSTANCE_COUNT`) applies to a window
+that never had focus too.
 
 **Input mode UI** (`game_control::InputMode`, kept across levels): windowed, the cursor is released
 and a click does not capture it; the free camera and the late look stand down; the input runtime

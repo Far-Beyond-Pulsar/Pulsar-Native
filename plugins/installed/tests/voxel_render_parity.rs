@@ -17,12 +17,18 @@
 //! what differs is the construction. The frames go to
 //! `<temp>/pulsar_voxel_parity/` (the frames and their differences from the
 //! editor's, x8). The noise floor is the editor rendering it twice.
-//! Needs a GPU adapter; skips without one.
+//! Needs a GPU adapter; skips without one. It reports where it is once a
+//! minute, and aborts after [`STALL_LIMIT`] without a frame.
 
 // A game built for a project with every plugin links them all.
 use installed_plugins as _;
+
+#[path = "common/watchdog.rs"]
+mod watchdog;
+
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use engine_backend::scene::{RuntimeLevel, SharedScene};
 use engine_backend::subsystems::render::helio_renderer::fly_camera::yaw_pitch;
@@ -31,6 +37,7 @@ use engine_backend::subsystems::render::{
 };
 use glam::{DVec3, Vec3};
 use pulsar_game::freecam::FreeCam;
+use watchdog::Watchdog;
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 360;
@@ -42,6 +49,8 @@ const SETTLE_LIMIT: usize = 6_000;
 /// Frames the game renders after its voxel worlds finished, as the editor
 /// keeps rendering after the last activity (`TEMPORAL_SETTLING_FRAMES`).
 const TEMPORAL_FRAMES: usize = 120;
+/// The longest a frame may take, its pipeline compiles included.
+const STALL_LIMIT: Duration = Duration::from_secs(600);
 /// The animation clock's frame delta, for temporal filters.
 const FRAME_DELTA: f32 = 1.0 / 60.0;
 /// The example planet's radius.
@@ -59,8 +68,7 @@ fn shipped_pipeline() -> String {
 }
 
 fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     // No ray queries on software adapters: lavapipe loses the device on them.
     let features = helio::usable_adapter_features(&adapter);
@@ -79,10 +87,11 @@ struct Target {
     queue: Arc<wgpu::Queue>,
     texture: wgpu::Texture,
     view: wgpu::TextureView,
+    watchdog: Watchdog,
 }
 
 impl Target {
-    fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>) -> Self {
+    fn new(device: Arc<wgpu::Device>, queue: Arc<wgpu::Queue>, watchdog: Watchdog) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("voxel-parity-target"),
             size: wgpu::Extent3d {
@@ -103,6 +112,7 @@ impl Target {
             queue,
             texture,
             view,
+            watchdog,
         }
     }
 
@@ -110,6 +120,7 @@ impl Target {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .unwrap();
+        self.watchdog.tick();
     }
 
     fn read(&self) -> Vec<u8> {
@@ -545,6 +556,7 @@ fn report(out: &Path, name: &str, editor: &[u8], frame: &[u8]) -> Diff {
 /// The editor twice (the noise floor) and both games from `pose`, named
 /// `name`; every game within the floor and still when settled.
 fn check_pose(target: &Target, out: &Path, name: &str, pose: EditorCameraState) {
+    target.watchdog.stage(format!("{name}: editor"));
     let editor = editor_frame(target, pose);
     save(out, &format!("{name}_editor"), &editor.frame);
     assert!(
@@ -557,6 +569,7 @@ fn check_pose(target: &Target, out: &Path, name: &str, pose: EditorCameraState) 
         "the editor's frame at {name} is not opaque: the viewport would show the UI through it"
     );
     // The noise floor: the editor again, the same construction run twice.
+    target.watchdog.stage(format!("{name}: editor again"));
     let again = editor_frame(target, pose);
     let floor = report(
         out,
@@ -568,6 +581,7 @@ fn check_pose(target: &Target, out: &Path, name: &str, pose: EditorCameraState) 
         ("standalone", DeviceOwner::Renderer),
         ("embedded", DeviceOwner::Host),
     ] {
+        target.watchdog.stage(format!("{name}: {runtime} game"));
         let game = game_frame(target, owner, pose, &editor);
         assert_eq!(
             not_opaque(&game.frame),
@@ -605,16 +619,19 @@ fn a_played_voxel_world_renders_as_the_editor_shows_it() {
     std::fs::write(project.path().join("Pulsar.toml"), "# a test project\n").unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().display().to_string());
+    let watchdog = Watchdog::start(STALL_LIMIT);
+    watchdog.stage("creating the device");
     let Some((device, queue)) = device() else {
         eprintln!("skipping: no GPU adapter available");
         return;
     };
-    let target = Target::new(device, queue);
+    let target = Target::new(device, queue, watchdog);
     let out = std::env::temp_dir().join("pulsar_voxel_parity");
     std::fs::create_dir_all(&out).unwrap();
 
     check_pose(&target, &out, "level", level_pose());
 
+    target.watchdog.stage("looking for the near-ground pose");
     let pose = near_ground_pose(&target);
     let eye = DVec3::from_array(pose.position);
     println!(

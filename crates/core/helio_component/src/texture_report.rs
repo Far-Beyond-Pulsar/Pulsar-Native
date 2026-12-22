@@ -38,6 +38,7 @@
 //! size shifted back up by the first level: exact for power-of-two images, one
 //! texel off per odd level otherwise.
 
+use crate::texture_tiles::TileStats;
 use pulsar_scenedb::AssetId;
 use pulsar_scenedb::gpu::TextureStore;
 use pulsar_scenedb::gpu::shared_textures;
@@ -246,6 +247,8 @@ pub struct TextureTotals {
 pub struct TextureSnapshot {
     pub rows: Vec<TextureRow>,
     pub totals: TextureTotals,
+    /// The tiled textures' pools, which the rows and totals do not include.
+    pub tiles: TileStats,
 }
 
 /// [`snapshot_with`] over the demand the bound-texture registry holds: the
@@ -268,6 +271,7 @@ pub fn snapshot_with(demand: &dyn Fn(AssetId, u64) -> Option<Demanded>) -> Textu
     snapshot.totals.with_demand = with_demand;
     snapshot.totals.budget_bytes = crate::texture_detail::vram_budget_bytes();
     snapshot.totals.bias = crate::texture_detail::detail_bias();
+    snapshot.tiles = crate::texture_tiles::stats();
     snapshot
 }
 

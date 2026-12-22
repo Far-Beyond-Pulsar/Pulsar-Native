@@ -572,11 +572,10 @@ the plugins, then the Pulsar pin bump.
    `unlisted_state_is_reported`), with and without these changes. Not investigated.
 2. **`blueprint_editor_plugin` lib tests need `--features builtin`**; without it the crate's
    own tests do not compile (`traits/source.rs` tests use feature-gated functions).
-3. **Legacy single-sequence animators.** The old palette also offered events for a component
-   that named a single animation sequence under the `animation` key (the one-release
-   compatibility field, not a reflected property). A reflection walk cannot see it, so those
-   notifies are no longer offered through the palette for such components. The field's own
-   doc says it goes when the window closes; if it must stay, give it an `AssetPathSlot`.
+3. **Legacy single-sequence animators** (#2019, fixed). The `animation` key is not a reflected
+   property, so a reflection walk missed it. The animation plugin registers it as an
+   `AssetPathSlot` (the saved value is the sequence's id) and an `AssetEventSource` for the
+   sequence kind; both go with the field.
 4. **`on_each` and the family node share one compile path**, and the spike's duplicated
    registration tail in `declare_each_event` should be folded into `declare_events`.
 5. **`ProjectFileIndex::path_for_asset_id_kind` is one query per id** (design finding 7); the
