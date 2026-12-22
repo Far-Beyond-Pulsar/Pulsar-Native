@@ -45,8 +45,8 @@ pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, EventCache,
-    SourceCx,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    EventCache, SourceCx,
 };
 pub use component_events::{
     CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,

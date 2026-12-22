@@ -60,11 +60,22 @@ pub struct ModuleSource {
 /// Hash of a class's source files, for [`ModuleSource::source_hash`]. A
 /// missing file hashes as empty, so adding it changes the hash.
 pub fn source_hash(files: &[PathBuf]) -> String {
+    source_hash_with(files, "")
+}
+
+/// [`source_hash`] for a class whose module also depends on something that is
+/// in none of its own files (what the assets it names declare): `inputs` is
+/// that, as text. The same as [`source_hash`] when it is empty.
+pub fn source_hash_with(files: &[PathBuf], inputs: &str) -> String {
     let mut hasher = twox_hash::XxHash3_128::new();
     for file in files {
         let bytes = virtual_fs::read_file(file).unwrap_or_default();
         hasher.write(&(bytes.len() as u64).to_le_bytes());
         hasher.write(&bytes);
+    }
+    if !inputs.is_empty() {
+        hasher.write(&(inputs.len() as u64).to_le_bytes());
+        hasher.write(inputs.as_bytes());
     }
     format!("{:032x}", hasher.finish_128())
 }

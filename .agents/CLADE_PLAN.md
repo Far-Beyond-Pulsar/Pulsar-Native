@@ -342,7 +342,8 @@ packaging prepare and a game prepares nothing:
     `virtual_geometry_host::jobs`.
   - `jobs` returns one `Job` for a `.mesh` whose import settings have `clade` on and whose `.clade` is missing
     or stale.
-  - Job key: `clade:<mesh content hash>:<materials hash>:<cook options hash>:<COOK_REVISION>`.
+  - Job key: `clade:<source hash>:<COOK_REVISION>:<options hash>:<VG COOK_REVISION>` (section 3.8, "What the
+    cook's cache key holds").
 - **Cook stages:** crate `helio-clade-build`, the successor of `vg/build/src/parts.rs` (moved, not copied).
   Each stage is a task phase with progress, and checks for cancellation.
   1. **Load** the mesh and its material slots (as `impostor_owned.rs` loads a source).
@@ -626,6 +627,23 @@ measures it across the band.
   - `crates/core/engine_fs/src/disk_budget/locations.rs`: the `cache` entry's `LimitedByOwner` text gains
     "clade/: trimmed by the meshes' clade store after a cook".
   - The gate `disk_budget_gate.rs` must pass with no allow-list change.
+
+**What the cook's cache key holds** (as built, `meshes_component::clade_prepare`). A plant is current, and nothing
+is cooked, when both of its files are:
+
+| Input | `<name>.clade` | `<name>.cladevg` (the composed form) | Changes when |
+|---|---|---|---|
+| Source hash: FNV-1a 64 of the `.plantsrc` file's bytes | yes | yes | the source is written with other bytes |
+| `helio_clade_build::cook::COOK_REVISION` | yes | yes | a build whose Clade cook changed |
+| Options hash: `OPTIONS_HASH ^ Layer::cook_hash()` of `<name>.plantedit` (0 when it changes nothing cooked; the level bias is not in it) | yes | no: it is written after the `.clade` of the same job | a placement edit, a material override or a tuning override of the plant |
+| `helio_vg_build::COOK_REVISION` | no | yes | a build whose virtual geometry cook changed |
+| File format version (`cooked::VERSION`, `clade_vg::VERSION`) | yes | yes | a build with a new format |
+
+No project setting is in it: `clade.toml`, `rendering.toml`, `impostors.toml` and the other settings files choose
+levels and draw, they do not cook. Two projects with the same `.plantsrc` share the cook by carrying the two files
+beside it (`plugins/vendor/meshes/tests/clade_prepare.rs` changes every project setting and compares the bytes). A
+project that holds a `.clade` but no current `.cladevg` still gets a job: it reads the stored `.clade` and only builds
+the composed form.
 
 **Memory:**
 
