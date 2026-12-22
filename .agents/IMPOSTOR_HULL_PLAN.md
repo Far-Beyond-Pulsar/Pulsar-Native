@@ -6,7 +6,30 @@ forest's own atlases: **the per-view silhouette hull that was proposed saves 11 
 about 37% against the far rectangle; that clears the bar narrowly and is an upper bound. A per-fragment coarse occupancy
 early-out has a much higher bound (55 to 67% of launched fragments can be known to miss) and should be tried first.
 
-Not built, not run on a GPU. Everything below is area arithmetic on real atlases, plus estimates marked as such.
+The hull is not built; the early-out is (next section). Everything after it is area arithmetic on real atlases, not run on
+a GPU, plus estimates marked as such.
+
+## As built: the occupancy early-out (Plugin_Meshes #63)
+
+The early-out this plan recommends first is in `pulsar.meshes` and on by default; the hull is not built.
+
+- **What.** 32 x 32 tiles a view a level, one bit each, and per tile row a depth range for every 8 columns
+  (`impostor_tiles.wgsl`, `tiles.rs`). Built once per resident atlas on the GPU from the texture the sampler reads, so no
+  atlas is baked again and block compressed atlases need no decoding of our own.
+- **How it rejects.** `impostor_occupied_span` (`impostor_march.wgsl`) clips the ray to the occupied tiles and their
+  depths, row by row; an empty span ends the ray with no depth sample (counted as `meshes.impostor.out_tiles`). The
+  G-buffer, shadow, traced and compute paths march through it.
+- **Streaming.** Each resolution is its own atlas with its own occupancy; until it is built nothing is skipped.
+- **Settings.** `impostors.skip_empty_tiles` ("Skip Empty Parts") and `impostors.march_range_clamp` ("Search Only Filled
+  Parts"). Both off is the march without the early-out.
+- **Proof.** `helio-pass-impostor` `tests/tiles.rs` and `meshes_component`
+  `a_compressed_atlas_s_occupancy_loses_no_hit_at_any_streamed_resolution`.
+- **It does not change how many fragments are launched**, only what a missing one costs.
+
+Not measured on a GPU: the `ImpostorGBuffer` time with and without it. Check, on a forest view with the camera still,
+debug view off: GPU time of `ImpostorGBuffer` (and `ImpostorGBufferLate`), alternating at least 20 times between the
+defaults and both settings off. Then with debug view 142 (march steps), for the two states: `meshes.impostor.fragments`
+(expected unchanged), `meshes.impostor.march_steps` (expected lower) and `meshes.impostor.out_tiles`.
 
 ## What was measured, and how
 
