@@ -1,0 +1,167 @@
+//! What one case loads the server with.
+
+use clap::Args;
+use pulsar_net::link_sim::LinkQuality;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::time::Duration;
+
+/// The relevance radius and the exit margin of the project settings.
+pub const RADIUS: f64 = 150.0;
+pub const MARGIN: f64 = 20.0;
+/// Fastest walk of a player or an object, in metres a second and axis.
+const SPEED: f64 = 5.0;
+
+#[derive(Clone, Debug, Args, Serialize, Deserialize)]
+pub struct Scenario {
+    #[arg(skip)]
+    pub bots: usize,
+    /// Replicated objects in the world.
+    #[arg(long, default_value_t = 1000)]
+    pub objects: usize,
+    /// How many of them move, in percent.
+    #[arg(long, default_value_t = 100)]
+    pub moving: usize,
+    /// Objects within a player's relevance radius, on average; decides the
+    /// size of the world.
+    #[arg(long, default_value_t = 100)]
+    pub in_sight: usize,
+    /// Datagrams lost, in percent, each way.
+    #[arg(long, default_value_t = 5.0)]
+    pub loss: f64,
+    /// Delay each way, in milliseconds.
+    #[arg(long, default_value_t = 40)]
+    pub latency: u64,
+    /// More delay, at most, each way, in milliseconds.
+    #[arg(long, default_value_t = 10)]
+    pub jitter: u64,
+    /// Objects destroyed and replaced each second.
+    #[arg(long, default_value_t = 10.0)]
+    pub respawns: f64,
+    /// Players who leave and join again each second.
+    #[arg(long, default_value_t = 1.0)]
+    pub rejoins: f64,
+    /// Simulation and send rate, in hertz.
+    #[arg(long, default_value_t = 30)]
+    pub rate: u32,
+    /// How long to measure, in seconds.
+    #[arg(long, default_value_t = 20.0)]
+    pub seconds: f64,
+    /// How long everything runs before that, in seconds.
+    #[arg(long, default_value_t = 3.0)]
+    pub warmup: f64,
+    /// Threads the players run on.
+    #[arg(long, default_value_t = 2)]
+    pub player_threads: usize,
+}
+
+impl Scenario {
+    /// The side of the square world.
+    pub fn side(&self) -> f64 {
+        let in_sight = self.in_sight.max(1) as f64;
+        (self.objects as f64 * std::f64::consts::PI * RADIUS * RADIUS / in_sight).sqrt()
+    }
+
+    pub fn link(&self) -> LinkQuality {
+        LinkQuality {
+            loss: self.loss / 100.0,
+            latency: Duration::from_millis(self.latency),
+            jitter: Duration::from_millis(self.jitter),
+        }
+    }
+
+    pub fn movers(&self) -> usize {
+        self.objects * self.moving.min(100) / 100
+    }
+}
+
+impl fmt::Display for Scenario {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} players, {} objects ({}% moving, about {} in sight), {}% loss, {} to {} ms each way",
+            self.bots,
+            self.objects,
+            self.moving,
+            self.in_sight,
+            self.loss,
+            self.latency,
+            self.latency + self.jitter
+        )
+    }
+}
+
+/// A repeatable stream of numbers from 0 to 1.
+pub struct Random(u64);
+
+impl Random {
+    pub fn new(seed: u64) -> Self {
+        Self(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    pub fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Something walking about the world, turning at its edges.
+#[derive(Clone, Debug)]
+pub struct Walker {
+    pub position: [f64; 3],
+    velocity: [f64; 2],
+}
+
+impl Walker {
+    pub fn new(random: &mut Random, side: f64, moves: bool) -> Self {
+        let speed = if moves { SPEED } else { 0.0 };
+        Self {
+            position: [random.next() * side, 0.0, random.next() * side],
+            velocity: [
+                (random.next() * 2.0 - 1.0) * speed,
+                (random.next() * 2.0 - 1.0) * speed,
+            ],
+        }
+    }
+
+    pub fn walk(&mut self, seconds: f64, side: f64) {
+        for (axis, velocity) in [0, 2].into_iter().zip(&mut self.velocity) {
+            let next = self.position[axis] + *velocity * seconds;
+            if !(0.0..=side).contains(&next) {
+                *velocity = -*velocity;
+            }
+            self.position[axis] = next.clamp(0.0, side);
+        }
+    }
+}
+
+/// How many of something that happens `rate` times a second are due.
+pub struct Every {
+    rate: f64,
+    owed: f64,
+}
+
+impl Every {
+    pub fn new(rate: f64) -> Self {
+        Self { rate, owed: 0.0 }
+    }
+
+    pub fn due(&mut self, seconds: f64) -> usize {
+        self.owed += self.rate * seconds;
+        let due = self.owed.floor();
+        self.owed -= due;
+        due as usize
+    }
+}
+
+/// The value below which `share` (0 to 1) of `values` lie. Sorts them.
+pub fn percentile(values: &mut [f64], share: f64) -> f64 {
+    values.sort_by(f64::total_cmp);
+    let last = values.len().saturating_sub(1);
+    values
+        .get((last as f64 * share).round() as usize)
+        .copied()
+        .unwrap_or(0.0)
+}
