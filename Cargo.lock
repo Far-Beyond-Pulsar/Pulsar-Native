@@ -8465,6 +8465,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-tasks",
  "image",
  "image_dds",
  "intel_tex_2",
