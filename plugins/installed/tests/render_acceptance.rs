@@ -3023,12 +3023,13 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 
 /// The final image's RGBA at pixel `(x, y)`.
 /// Neural fog's simulation: a `Simulated` volume's density grid advects with
-/// the wind, and a collider physics flags `fog_obstacle` acts as a hard wall —
+/// the wind, and a collider with `affects_fluids` (a collision source for fluids,
+/// `helio_frame_api::collision`) acts as a hard wall —
 /// the voxels inside its shape hold no density while the fog piles against it.
 /// Reads the simulation's texture back through the pass (as the water cases
 /// read their sim), so it proves displacement on real frames, not just rows.
 #[test]
-fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
+fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
     use installed_plugins::neural_fog_plugin::neural_fog_component::{
         DensitySource, NeuralFogVolumeComponent,
     };
@@ -3083,7 +3084,7 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
         &wall,
         "ColliderComponent",
         Some(Box::new(ColliderComponent {
-            fog_obstacle: true,
+            affects_fluids: true,
             half_extents: [0.25, 1.5, 1.5],
             ..Default::default()
         })),
