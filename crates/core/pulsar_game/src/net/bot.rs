@@ -24,7 +24,6 @@ pub struct Bot {
     remote: Remote,
     /// The stable id of each object the server spawned here.
     objects: HashMap<u32, String>,
-    look: [f32; 3],
     refused: Option<String>,
 }
 
@@ -34,7 +33,6 @@ impl Bot {
         Self {
             remote: Remote::new(connection),
             objects: HashMap::new(),
-            look: [0.0; 3],
             refused: None,
         }
     }
@@ -49,21 +47,20 @@ impl Bot {
         self.refused.as_deref()
     }
 
-    /// Look from here. The server hears of it as it does from a game: a few
-    /// times a second, once it moved far enough.
-    pub fn look_from(&mut self, position: [f32; 3]) {
-        self.look = position;
+    /// Look from here. The server hears of it several times a second.
+    pub fn look_from(&mut self, position: [f64; 3]) {
+        self.remote.look_from(position);
     }
 
-    /// Where the server was last told this player looks from.
-    pub fn reported_view(&self) -> Option<[f32; 3]> {
+    /// Where this player looks from.
+    pub fn view(&self) -> [f64; 3] {
         self.remote.view()
     }
 
     /// The objects this player was told about, in no order.
     pub fn objects(&self) -> impl Iterator<Item = Seen<'_>> {
         self.objects.iter().filter_map(|(net, id)| {
-            let (tick, lanes) = self.remote.states.get(net)?;
+            let (tick, lanes) = self.remote.state(*net)?;
             Some(Seen {
                 id,
                 tick: *tick,
@@ -78,9 +75,6 @@ impl Bot {
         while let Some(message) = self.remote.next_message() {
             self.apply(message);
         }
-        if self.remote.view_due(now_us) {
-            self.remote.report_view(self.look);
-        }
         self.remote.send(now_us);
     }
 
@@ -93,25 +87,21 @@ impl Bot {
         match message {
             ServerMessage::Level { .. } => {
                 self.objects.clear();
-                self.remote.states.clear();
+                self.remote.unfollow_all();
             }
-            ServerMessage::Spawn {
-                net,
-                tick,
-                stable_id,
-                lanes,
-                ..
-            } => {
+            ServerMessage::Spawn { net, stable_id, .. } => {
                 self.objects.insert(net, stable_id);
-                self.remote.start_from(net, tick, lanes);
+                self.remote.follow(net);
             }
-            ServerMessage::Hide { net } | ServerMessage::Despawn { net: Some(net), .. } => {
-                self.objects.remove(&net);
-                self.remote.states.remove(&net);
+            ServerMessage::Left { objects, .. } => {
+                for net in objects {
+                    self.objects.remove(&net);
+                    self.remote.unfollow(net);
+                }
             }
             ServerMessage::Refused { reason } => self.refused = Some(reason),
             ServerMessage::Welcome { .. }
-            | ServerMessage::Despawn { net: None, .. }
+            | ServerMessage::Destroyed { .. }
             | ServerMessage::Bye => {}
         }
     }

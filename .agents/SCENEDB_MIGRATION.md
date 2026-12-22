@@ -75,6 +75,23 @@ asset files. A level's records are migrated (`pulsar_class::records`) and
 decoded once, at load, into component-instance entities. History, undo,
 class instantiation, scripts and the editor clone and write typed values.
 
+## Hidden objects
+
+An object is **shown** when it and every parent of it are visible. Objects
+keep only their own flag (`Visibility`); the rule is applied in one place,
+`pulsar_scene_model::shown`:
+
+- CPU readers (picking, gizmo, outliner, ray scene, cables, portals, splines,
+  widgets, foliage) ask `is_shown` / `SceneWorldExt::is_shown`. Nothing else
+  walks parents for visibility.
+- The result is derived per world from the `Visibility` and `Parent` journals,
+  so it costs work only when one changes, and only for what is under the change.
+- The GPU row `object_hidden` comes from the derived `NotShown` marker, which
+  `shown::publish` writes. `SceneRenderer::upload` calls it before the mirror
+  flush. Anything else that flushes a mirror itself (a test, a tool) and hides
+  objects must publish first.
+- A journal-following reader watches `Visibility` and `Parent` and asks again.
+
 ## Observers
 
 - **Change-journal cursors** (`World::open_change_cursor` / `read_changes`):

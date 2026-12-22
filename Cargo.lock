@@ -5640,13 +5640,16 @@ name = "gameplay_plugin"
 version = "0.1.1"
 dependencies = [
  "engine_backend",
+ "engine_class_derive",
  "engine_fs",
  "plugin_editor_api",
  "pulsar_events",
  "pulsar_plugins",
+ "pulsar_reflection",
  "pulsar_traits",
  "pulsar_world_registry",
  "scenedb_api",
+ "serde",
  "serde_json",
  "tracing",
 ]
@@ -10676,6 +10679,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "chrono",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
@@ -10696,6 +10700,7 @@ dependencies = [
  "psgc",
  "pulsar_findings",
  "pulsar_reflection",
+ "rust-i18n",
  "serde",
  "serde_json",
  "smol",
@@ -13977,6 +13982,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "plant_species_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_import",
  "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
@@ -14004,6 +14010,7 @@ version = "0.1.0"
 dependencies = [
  "helio-clade-build",
  "helio-clade-format",
+ "image",
 ]
 
 [[package]]
@@ -15249,6 +15256,7 @@ name = "pulsar_game"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bincode 2.0.1",
  "directories 6.0.0",
  "editor_task_queue",
  "engine_backend",
@@ -15289,6 +15297,7 @@ dependencies = [
  "pulsar_std",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -15717,7 +15726,8 @@ dependencies = [
 name = "pulsar_state_sync"
 version = "0.1.0"
 dependencies = [
- "scenedb_api",
+ "rayon",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]
@@ -15832,6 +15842,13 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
+ "accesskit 0.25.2",
+ "accesskit_atspi_common",
+ "accesskit_consumer",
+ "accesskit_macos",
+ "accesskit_unix",
+ "accesskit_windows",
+ "accesskit_winit",
  "addr2line",
  "adler2",
  "ahash 0.8.12",
@@ -15876,6 +15893,9 @@ dependencies = [
  "async_zip",
  "atomic",
  "atomic-waker",
+ "atspi",
+ "atspi-common",
+ "atspi-proxies",
  "autocfg",
  "backtrace",
  "base62",
@@ -16312,14 +16332,18 @@ dependencies = [
  "petgraph 0.8.3",
  "phf 0.11.3",
  "phf 0.13.1",
+ "phf 0.14.0",
  "phf_codegen 0.11.3",
  "phf_codegen 0.13.1",
  "phf_generator 0.11.3",
  "phf_generator 0.13.1",
+ "phf_generator 0.14.0",
  "phf_macros 0.11.3",
  "phf_macros 0.13.1",
+ "phf_macros 0.14.0",
  "phf_shared 0.11.3",
  "phf_shared 0.13.1",
+ "phf_shared 0.14.0",
  "pico-args",
  "pin-project",
  "pin-project-internal",
@@ -16703,8 +16727,11 @@ dependencies = [
  "yoke",
  "yoke-derive",
  "zbus 5.19.0",
+ "zbus-lockstep",
+ "zbus-lockstep-macros",
  "zbus_macros 5.19.0",
  "zbus_names 4.3.4",
+ "zbus_xml",
  "zcheapstr",
  "zed-async-tar",
  "zed-reqwest",
@@ -22016,6 +22043,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "pulsar_plugins",
  "reqwest 0.13.4",
+ "rust-i18n",
  "serde",
  "serde_json",
  "similar 3.2.0",

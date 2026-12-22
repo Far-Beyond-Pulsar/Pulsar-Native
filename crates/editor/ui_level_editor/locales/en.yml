@@ -1,5 +1,6 @@
 # Level Editor - en
 
+LevelEditor.UntitledLevel: "the unsaved level"
 LevelEditor.Toolbar.SimulationRunning: "Simulation Running"
 LevelEditor.Toolbar.PauseSimulation: "Pause Simulation (F6)"
 LevelEditor.Toolbar.ResumeSimulation: "Resume Simulation (F6)"

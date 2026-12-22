@@ -89,6 +89,10 @@ impl<'a> Reader<'a> {
         let v = self.varint()?;
         Ok(((v >> 1) as i64) ^ -((v & 1) as i64))
     }
+    /// What was not read yet.
+    pub fn rest(&self) -> &'a [u8] {
+        &self.buf[self.at..]
+    }
     pub fn is_done(&self) -> bool {
         self.at == self.buf.len()
     }

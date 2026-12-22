@@ -87,6 +87,9 @@ pub mod ai;
 pub mod asset_events;
 #[cfg(feature = "editor")]
 pub mod asset_payload;
+/// Plugin-owned settings of assets, offered on a selection.
+#[cfg(feature = "editor")]
+pub mod asset_switches;
 pub mod component_events;
 #[cfg(feature = "editor")]
 pub mod components;
@@ -141,6 +144,8 @@ pub use ai::*;
 pub use asset_events::*;
 #[cfg(feature = "editor")]
 pub use asset_payload::*;
+#[cfg(feature = "editor")]
+pub use asset_switches::*;
 pub use component_events::*;
 #[cfg(feature = "editor")]
 pub use components::*;
