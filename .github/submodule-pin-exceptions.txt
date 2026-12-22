@@ -9,5 +9,5 @@
 # (or a note why there is none), never to wave a new PR through.
 
 plugins/vendor/fluids 0e42ce783e02da244d00e86cf96728e031b59e63 Plugin_Fluids#2 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
-plugins/vendor/physics_plugin 60af7e51fb7960e302126f1326c960c291795246 Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
+plugins/vendor/physics_plugin fa1e15c2a1870851a6d969890579bbadba39d605 Plugin_Physics#20 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
 plugins/vendor/voxel 74690706f40b81b08a8a489c6fbe88cb817422eb Plugin_Voxel#26 (claude/project-thread-ak92h5) lands it; re-pin to main once it merges, then delete this line
