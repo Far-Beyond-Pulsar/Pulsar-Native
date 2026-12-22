@@ -1205,3 +1205,9 @@ Trade-offs needing confirmation:
 3. The 4 MiB and 64 tail bounds are constants, not settings.
 
 Still on the frame thread: opening a `DerivedSource` (the header read, and the cook when the cache file is missing).
+
+### Readouts
+
+`texture_tiles::stats()` (pages, wanted, reads in flight, requests, reads, failures, replacements, summed over devices) is in
+`texture_report::TextureSnapshot::tiles`, shown in the Memory Explorer's Textures view and its exported report once a tiled texture
+exists or a tile was requested.
