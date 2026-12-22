@@ -40,6 +40,8 @@ const ENGINE_TASKS: &[(&str, TaskFn)] = &[
     ("Warming scene cache", task_warm_scene),
     ("Preloading open tabs", task_warm_open_tabs),
     ("Preloading plugin assets", task_preload_plugin_assets),
+    // After the plugins are installed, so their settings groups exist.
+    ("Opening project settings", task_open_project),
     ("Loading engine settings", task_load_settings),
     ("Finalizing workspace", task_finalize),
 ];
@@ -289,6 +291,17 @@ fn task_warm_scene(project: &Path) -> TaskResult {
     TaskResult {
         elapsed: t.elapsed(),
         detail: Some(detail),
+    }
+}
+
+/// Activate the project and read its settings here, so the editor window does
+/// not read them on the UI thread and never draws a frame with the defaults.
+fn task_open_project(project: &Path) -> TaskResult {
+    let t = Instant::now();
+    engine_state::open_project(project);
+    TaskResult {
+        elapsed: t.elapsed(),
+        detail: Some("loaded".to_string()),
     }
 }
 
