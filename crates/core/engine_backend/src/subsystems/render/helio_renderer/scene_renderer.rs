@@ -904,6 +904,12 @@ impl SceneRenderer {
         if let Some(pump) = &self.construct_pump {
             pump.pump(&self.scene);
         }
+        // Objects hidden, shown or moved in the tree since the last frame:
+        // mark what that leaves hidden, so the flush carries it. The write
+        // lock is taken only when there is something to mark.
+        if pulsar_scene_model::shown::unpublished(&self.scene.read_traced().world) {
+            pulsar_scene_model::shown::publish(&mut self.scene.write_traced().world);
+        }
         // The frame's one flush: everything written since the last one (the
         // step, a gizmo drag, a script, a tool) reaches the GPU before the
         // frame reads it.

@@ -114,7 +114,7 @@ buffers = ["object_hidden"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
-writer = "Visibility's GPU registration (hidden = !visible) on every insert, write, removal and replay"
+writer = "NotShown's GPU registration on every insert, removal and replay"
 owner = "pulsar_scene_model::components"
 disposition = "keep: object visibility for the scene join (Phase 2)"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
@@ -122,15 +122,15 @@ test = "plugins/installed/tests/render_acceptance.rs"
 status = "verified"
 
 [[schema]]
-type = "Visibility"
-path = "pulsar_scene_model::components::Visibility"
+type = "NotShown"
+path = "pulsar_scene_model::components::NotShown"
 buffers = []
 clears_on_remove = true
 releases_var_len = false
 registered = false
-writer = "editor and scripts; its GPU registration derives ObjectHidden"
+writer = "pulsar_scene_model::shown::publish, from Visibility and Parent; its GPU registration derives ObjectHidden"
 owner = "pulsar_scene_model::components"
-disposition = "keep: authored object visibility; hiding an object hides its mesh and light instances through the join (Phase 2)"
+disposition = "keep: marks an object that is hidden or has a hidden parent; the joins skip its instances"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"
 status = "verified"
@@ -492,7 +492,7 @@ status = "unverified"
 key = "object_hidden"
 producers = ["ObjectHidden"]
 consumers = ["engine_backend"]
-owner = "pulsar_scene_model::components (Visibility's derived row)"
+owner = "pulsar_scene_model::components (NotShown's derived row)"
 disposition = "keep: an object's hidden flag; the scene join skips instances of hidden objects"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"

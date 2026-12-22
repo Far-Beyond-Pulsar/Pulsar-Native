@@ -23,6 +23,7 @@ pub mod partitions;
 pub mod payload_catalog;
 pub mod pivots;
 pub mod runtime;
+pub mod shown;
 pub mod sub_objects;
 pub mod sublevels;
 mod transform_script;
@@ -35,8 +36,8 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent,
-    RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
+    Name, NotShown, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected,
+    Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
     TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
