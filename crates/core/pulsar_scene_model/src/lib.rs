@@ -10,11 +10,13 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub mod attachments;
+mod child_index;
 pub mod components;
 pub mod frames;
 pub mod hierarchy_transform;
 mod id_index;
 pub mod instance;
+pub mod journal_follower;
 pub mod level_instances;
 pub mod motion;
 pub mod partitions;
