@@ -178,4 +178,5 @@ cx.defer(move |cx| {
 cargo check -p ui_my_panel -p ui_core
 ```
 
-No errors → commit and push Pulsar-Native.
+Then run the tests (`cargo test -p ui_my_panel -p ui_core`) and open the panel in the editor.
+Commit and push only when the user asks.
