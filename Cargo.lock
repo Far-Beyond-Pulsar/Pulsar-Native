@@ -21869,6 +21869,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "pulsar_plugins",
  "reqwest 0.13.4",
+ "rust-i18n",
  "serde",
  "serde_json",
  "similar 3.2.0",
