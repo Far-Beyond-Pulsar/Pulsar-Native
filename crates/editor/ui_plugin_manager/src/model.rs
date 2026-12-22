@@ -642,6 +642,7 @@ pub fn title_of(category: &str) -> String {
         "asset.importer" => Some("Importers"),
         "asset.exporter" => Some("Exporters"),
         "asset.surface_reader" => Some("Surface readers"),
+        "asset.switch" => Some("Asset switches"),
         "fs.file_providers" => Some("Plugin folders"),
         "gameplay.roles" => Some("Gameplay roles"),
         "traits.definition" => Some("Traits"),
