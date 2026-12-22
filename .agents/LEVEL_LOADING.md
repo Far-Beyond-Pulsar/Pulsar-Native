@@ -95,10 +95,26 @@ still runs on the frame thread.
 A load does a few things per object; any of them that scans the world makes it quadratic.
 
 - Id lookups (`entity_for`, `attachments::instance_by_id`) go through a per-world index that follows the change journal (`pulsar_scene_model` `id_index`, held in SceneDB `World::extension`).
-- `children_of` still scans every object. Clearing a level and listing every object (`get_all_objects`, so saving and history) build the child lists in one pass instead.
+- Children come from an index of the same kind (`child_index`): `children_of` reads one ordered set, `descendants_of` walks a
+  tree depth first, and `despawn_tree` reads the tree once and takes it apart from its leaves. Use these; never build a
+  parent to children map from a query.
+- Both follow the journals through `journal_follower::JournalFollower`. Use it for anything else derived from components: it
+  hands back the entities written since the last look, or says to scan when a journal lost entries.
+- The component tick follows the journals too (`COMPONENT_LIFECYCLE_PLAN.md`, "Live instances").
 - The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
 
-Not measured on a real level yet. Single-object deletes still pay one `children_of` scan each.
+Measured on empty objects in a world with no renderer (release, 4-core cloud machine; walking every tree with `children_of`,
+then `despawn_tree` on every root, which is what ending a level does):
+
+| Objects | Scanning | Index |
+|---|---|---|
+| 5,000 | 0.6 s | 7 ms |
+| 10,000 | 2.4 s | 13 ms |
+| 20,000 | 9.7 s | 25 ms |
+| 100,000 | not run (about 4 minutes by the trend) | 140 ms |
+| 1,000,000 | not run | 1.7 s |
+
+Not measured on a real level: components, their GPU rows and `end_play` come on top.
 
 ## Still blocking or not yet done
 

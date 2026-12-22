@@ -75,7 +75,7 @@ impl Engine {
                 r#"[workspace]
 resolver = "2"
 metadata.pulsar.sdk-files = ["shared/embedded.txt", "shared/models"]
-members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool"]
+members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool", "plugins/weight"]
 # A workspace of its own (as the renderer submodule is): its crates inherit
 # from it, not from this one.
 exclude = ["renderer"]
@@ -94,6 +94,7 @@ render = {{ path = "renderer/crates/render" }}
 tracing-subscriber = {{ path = "crates/tracing-subscriber" }}
 lights_plugin = {{ path = "plugins/lights" }}
 tool_plugin = {{ path = "plugins/tool" }}
+weight_plugin = {{ path = "plugins/weight" }}
 {deps}
 [patch."https://example.com/upstream"]
 tracing = {{ path = "crates/tracing" }}
@@ -180,6 +181,14 @@ not_in_the_game = {{ opt-level = 3 }}
             &r.join("plugins/tool/pulsar-plugin.toml"),
             "id = \"pulsar.tool\"\nname = \"Tool\"\nroot = \"tool_plugin\"\neditor_only = true\n",
         );
+        // A plugin of one crate, which its components are in.
+        stub(r, "plugins/weight", "weight_plugin", "");
+        write(
+            &r.join("plugins/weight/pulsar-plugin.toml"),
+            "id = \"pulsar.weight\"\nname = \"Weight\"\nroot = \"weight_plugin\"\n\
+             provides = [{ id = \"pulsar.weight.classes\", kind = \"class\", \
+             members = [\"WeightComponent\"] }]\n",
+        );
         // A plugin in the workspace that the engine does not install (a
         // test fixture): never a game's.
         stub(r, "crates/fixture_plugin", "fixture_plugin", "");
@@ -194,7 +203,7 @@ not_in_the_game = {{ opt-level = 3 }}
             r,
             "crates/installed_plugins",
             "installed_plugins",
-            "[dependencies]\nlights_plugin.workspace = true\n\
+            "[dependencies]\nlights_plugin.workspace = true\nweight_plugin.workspace = true\n\
              tool_plugin = { workspace = true, optional = true }\n\n\
              [dev-dependencies]\nfixture_plugin = { path = \"../fixture_plugin\" }\n",
         );

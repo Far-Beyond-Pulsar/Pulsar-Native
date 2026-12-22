@@ -550,10 +550,7 @@ impl RuntimeLevel {
             .map(|(id, bindings)| (prefixed(&id), bindings))
             .collect();
 
-        let mut before: HashSet<Entity> =
-            crate::scene::hierarchy_transform::descendants_of(world, parent)
-                .into_iter()
-                .collect();
+        let mut before: HashSet<Entity> = world.descendants_of(Some(parent)).into_iter().collect();
         before.insert(parent);
         Self::hydrate_migrated(file, world, registry)?;
         for id in top_level {
@@ -562,12 +559,11 @@ impl RuntimeLevel {
                 let _ = world.reparent(entity, Some(parent));
             }
         }
-        Ok(
-            crate::scene::hierarchy_transform::descendants_of(world, parent)
-                .into_iter()
-                .filter(|entity| !before.contains(entity))
-                .collect(),
-        )
+        Ok(world
+            .descendants_of(Some(parent))
+            .into_iter()
+            .filter(|entity| !before.contains(entity))
+            .collect())
     }
 
     /// Hydrate from an already-parsed [`SceneFile`] into a fresh store

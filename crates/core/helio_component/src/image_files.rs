@@ -83,6 +83,33 @@ fn dds_dimensions(path: &std::path::Path) -> Result<Option<(u32, u32)>, String> 
     Ok(Some((word(16), word(12))))
 }
 
+/// Whether every texel of the image file at `path` is fully opaque, so nothing
+/// that cuts out by its alpha would cut anything. A format with no alpha channel
+/// is answered from the header; any other file is decoded and looked through.
+pub fn is_opaque(path: &std::path::Path) -> Result<bool, String> {
+    use image::ImageDecoder;
+    let bytes = engine_fs::virtual_fs::read_file(path).map_err(|error| error.to_string())?;
+    if !is_dds(&bytes) {
+        let has_alpha = image::ImageReader::new(Cursor::new(&bytes))
+            .with_guessed_format()
+            .map_err(|error| error.to_string())?
+            .into_decoder()
+            .map_err(|error| error.to_string())?
+            .color_type()
+            .has_alpha();
+        if !has_alpha {
+            return Ok(true);
+        }
+    }
+    let texels = decode(&bytes)?.into_rgba8();
+    Ok(texels
+        .as_raw()
+        .iter()
+        .skip(3)
+        .step_by(4)
+        .all(|alpha| *alpha == u8::MAX))
+}
+
 fn is_two_channel(dds: &Dds) -> bool {
     const ATI2: u32 = u32::from_le_bytes(*b"ATI2");
     const BC5U: u32 = u32::from_le_bytes(*b"BC5U");
@@ -170,6 +197,40 @@ mod tests {
         let bytes = dds(b"ATI2", &[block, block].concat());
         let image = decode(&bytes).unwrap().to_rgba8();
         assert_eq!(image.get_pixel(0, 0).0, [128, 128, 255, 255]);
+    }
+
+    #[test]
+    fn one_clear_texel_makes_an_image_not_opaque() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, texels: &[u8], colour: image::ColorType| {
+            let path = dir.path().join(name);
+            image::save_buffer(&path, texels, 2, 1, colour).unwrap();
+            path
+        };
+        let solid = write(
+            "solid.png",
+            &[1, 2, 3, 255, 4, 5, 6, 255],
+            image::ColorType::Rgba8,
+        );
+        let cut = write(
+            "cut.png",
+            &[1, 2, 3, 255, 4, 5, 6, 254],
+            image::ColorType::Rgba8,
+        );
+        let rgb = write("rgb.png", &[1, 2, 3, 4, 5, 6], image::ColorType::Rgb8);
+        assert_eq!(is_opaque(&solid), Ok(true));
+        assert_eq!(is_opaque(&cut), Ok(false));
+        assert_eq!(is_opaque(&rgb), Ok(true));
+        assert!(is_opaque(&dir.path().join("missing.png")).is_err());
+
+        // DXT1 with its first end point not above its second has a clear index (3).
+        let dds_file = |name: &str, indices: u8| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, dds(b"DXT1", &[0, 0, 0, 0xF8, indices, 0, 0, 0])).unwrap();
+            path
+        };
+        assert_eq!(is_opaque(&dds_file("solid.dds", 0)), Ok(true));
+        assert_eq!(is_opaque(&dds_file("cut.dds", 3)), Ok(false));
     }
 
     #[test]

@@ -109,7 +109,7 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
             continue;
         };
         let mut subtree = vec![entity];
-        collect_subtree(world, entity, &mut subtree);
+        subtree.extend(world.descendants_of(Some(entity)));
         for entity in subtree {
             if pulsar_class::world::is_generated_child(world, entity)
                 || engine_backend::scene::level_instances::is_member(world, entity)
@@ -165,17 +165,6 @@ fn restore_components(world: &mut World, object_id: &str, components: &[Instance
     };
     if let Err(error) = pulsar_world_registry::restore_instances(world, owner, components) {
         tracing::error!("Could not restore the components of '{object_id}': {error}");
-    }
-}
-
-fn collect_subtree(
-    world: &World,
-    entity: pulsar_scenedb::Entity,
-    out: &mut Vec<pulsar_scenedb::Entity>,
-) {
-    for child in world.children_of(Some(entity)) {
-        out.push(child);
-        collect_subtree(world, child, out);
     }
 }
 

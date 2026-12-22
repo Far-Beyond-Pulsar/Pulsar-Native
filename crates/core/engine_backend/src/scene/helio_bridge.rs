@@ -660,6 +660,7 @@ pub fn first_fixed_in_group(
     entity: pulsar_scenedb::Entity,
 ) -> Option<(pulsar_scenedb::Entity, helio::Movability)> {
     use pulsar_scene_model::frames::{frame_above, SpaceSlot};
+    use pulsar_scene_model::SceneWorldExt as _;
     let fixed = |candidate| {
         let movability = helio_component::components::object_movability(world, candidate)?;
         (!movability.can_move()).then_some((candidate, movability))
@@ -671,7 +672,8 @@ pub fn first_fixed_in_group(
         return None;
     }
     let space = frame_above(world, entity);
-    pulsar_scene_model::hierarchy_transform::descendants_of(world, entity)
+    world
+        .descendants_of(Some(entity))
         .into_iter()
         .filter(|descendant| frame_above(world, *descendant) == space)
         .find_map(fixed)

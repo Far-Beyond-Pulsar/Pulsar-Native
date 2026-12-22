@@ -40,7 +40,7 @@ that loss is not yet confirmed.
   `helio_pass_vg_cull::{SLOT_SPIN_MAX, IDLE_SPIN_MAX}` (test `the_shader_s_bounds_are_the_rust_constants`), and a wait
   that is cut is counted in `stats_ext::SPIN_CUT`. The cull also keeps a cluster wider than `SW_MAX_CLUSTER_PX` (128 px)
   off the software raster (`stats_ext::SW_TOO_LARGE`), under that raster's own 256 px box cap. Still data-bounded
-  there: the compare-exchange retries (`queue_reserve`, `queue_claim`, `do_group`) and `dense_fully_covered`'s tile
+  there: the compare-exchange retry on workgroup memory (`do_group`; the shared queue has none since 2026-12-22) and `dense_fully_covered`'s tile
   loop (at most the screen's tiles, a cluster).
 - `plugins/vendor/meshes/feature/impostor/shaders/bake_trace.wgsl:351`: a bare `loop {}` with a data-dependent exit.
 - `plugins/vendor/meshes/feature/vg-raster/shaders/vg_sw_raster.wgsl`: triangle loops over float extents (a huge triangle is one thread's work).

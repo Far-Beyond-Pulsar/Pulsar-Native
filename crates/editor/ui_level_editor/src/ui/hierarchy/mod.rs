@@ -402,15 +402,10 @@ fn subtree_ids(state: &LevelEditorState, id: &str) -> Vec<String> {
     let Some(root) = world.entity_for(id) else {
         return Vec::new();
     };
-    let mut ids = Vec::new();
-    let mut stack = vec![root];
-    while let Some(entity) = stack.pop() {
-        if let Some(stable) = world.stable_id_of(entity) {
-            ids.push(stable.to_string());
-        }
-        stack.extend(world.children_of(Some(entity)));
-    }
-    ids
+    std::iter::once(root)
+        .chain(world.descendants_of(Some(root)))
+        .filter_map(|entity| world.stable_id_of(entity).map(str::to_string))
+        .collect()
 }
 
 impl HierarchyItem for SceneObjectItem {

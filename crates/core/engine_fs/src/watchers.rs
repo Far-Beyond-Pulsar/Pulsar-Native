@@ -31,16 +31,7 @@ pub fn start_file_index_watcher(
     let (tx, rx) = std::sync::mpsc::channel();
     let filter_root = project_root.clone();
     let mut watcher = match notify::recommended_watcher(move |res: Result<Event, _>| {
-        let Ok(mut event) = res else {
-            return;
-        };
-        // A build writes tens of thousands of files under `target/`; none of
-        // them is indexed, so drop them here rather than queue them.
-        event.paths.retain(|path| {
-            !crate::file_index::is_unindexed_path(&filter_root, path)
-                && !is_engine_output(&filter_root, path)
-        });
-        if !event.paths.is_empty() {
+        if let Some(event) = res.ok().and_then(|event| wanted(&filter_root, event)) {
             let _ = tx.send(event);
         }
     }) {
@@ -89,6 +80,24 @@ pub fn start_file_index_watcher(
     Ok(())
 }
 
+/// The event as the watcher takes it: without the paths the index does not hold, and `None` when it
+/// tells of no change.
+fn wanted(project_root: &Path, mut event: Event) -> Option<Event> {
+    // Linux also reports a file that is opened, read or closed. The watcher reads each file it
+    // refreshes, so it would answer its own reads, and one after a save in the same burst would
+    // take the save's place in `coalesce`.
+    if matches!(event.kind, EventKind::Access(_)) {
+        return None;
+    }
+    // A build writes tens of thousands of files under `target/`; none of
+    // them is indexed, so drop them here rather than queue them.
+    event.paths.retain(|path| {
+        !crate::file_index::is_unindexed_path(project_root, path)
+            && !is_engine_output(project_root, path)
+    });
+    (!event.paths.is_empty()).then_some(event)
+}
+
 /// Folders below `.pulsar/` the engine rewrites as it runs. None holds anything
 /// changed by another program, and the index's own database is in `cache`: a
 /// watcher that wakes on them reacts to its own writes.
@@ -111,7 +120,7 @@ enum IndexOp {
     Remove(PathBuf),
     /// Created or modified: refresh, and publish the asset update.
     Changed(PathBuf),
-    /// Anything else notify reports (access, metadata): refresh only.
+    /// Anything else notify reports: refresh only.
     Refresh(PathBuf),
 }
 
@@ -235,7 +244,7 @@ fn publish_asset_update(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notify::event::{CreateKind, ModifyKind, RemoveKind};
+    use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
 
     fn event(kind: EventKind, paths: &[&str]) -> Event {
         let mut event = Event::new(kind);
@@ -288,6 +297,24 @@ mod tests {
         ] {
             assert!(!is_engine_output(root, Path::new(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn a_read_after_a_save_does_not_hide_the_save() {
+        let root = Path::new("/p");
+        let burst = [
+            EventKind::Modify(ModifyKind::Any),
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+            EventKind::Access(AccessKind::Open(AccessMode::Any)),
+        ];
+        let taken = burst
+            .into_iter()
+            .filter_map(|kind| wanted(root, event(kind, &["/p/a"])))
+            .collect();
+        assert_eq!(
+            coalesce(taken),
+            vec![IndexOp::Changed(PathBuf::from("/p/a"))]
+        );
     }
 
     #[test]

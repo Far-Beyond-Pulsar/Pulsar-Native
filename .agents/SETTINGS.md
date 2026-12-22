@@ -142,6 +142,9 @@ The packager ships `<project>/.pulsar/project/*.toml` (`pulsar_content::ENGINE_S
 game loads them in `pulsar_game::standalone::prepare_engine`, so Project Settings apply to the game
 as they do in the editor. `editor` and `plugin` namespace values are not shipped: a setting a game
 reads is a `project` one.
+The file a `project` setting names ships too when the setting's field is
+`FieldType::PathSelector { directory: false }` (physics' `collision_layers`): cooked as a level's
+assets are, with a warning when there is no such file (`pulsar_package`, `saved_settings`).
 
 The pack step saves the project before it cooks (`ProjectSettings::save_changed`,
 `ui_build::runner::pack`): settings edited in Project Settings but not saved yet still reach the
