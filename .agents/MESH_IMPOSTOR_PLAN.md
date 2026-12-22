@@ -713,7 +713,11 @@ earlier thin-and-grow attempt gave no gain and was reverted.
 
 ## 4f. Traced impostor sun shadows (2026-12-05, prototype, off by default)
 
-Setting `impostors.traced_shadows` (default off; changing it rebuilds the renderer graph) takes the trees out of the sun's shadow maps and traces
+**Default: on** since 2026-12-07 (approved 2026-12-06 with the other parity defaults, see the header of
+`feature/impostor/src/settings.rs`). The measurements and the "keep it off" verdict below are the 2026-12-05
+prototype's, before that decision; its accuracy table has not been measured again (I55).
+
+Setting `impostors.traced_shadows` (changing it rebuilds the renderer graph) takes the trees out of the sun's shadow maps and traces
 their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pixel of each 2x2 a frame.
 
 **As built** (`helio-pass-impostor`, `traced.rs`):
@@ -758,6 +762,11 @@ than the main view) and no earlier occluder's term. Not run: no capture GPU test
 whole), so it needs nothing. Fog is still open: both fog paths read the sun's shadow maps and see no traced caster.
 The fog plugin cannot reach the impostor plugin's lookup, so it needs a design decision (a contract in
 `helio-light-api` or `helio-frame-api`, and a per-froxel or per-step cost).
+
+A capture used to inherit everything its requester had published, so it sampled the main view's screen-space
+`directional_visibility` (and history, occlusion, sun visibility) at its own pixels. A view graph now takes only the
+frame's work: what `once_per_frame` passes write, what the host supplies, and what is declared with
+`RenderGraph::declare_frame_resource` (the voxel terrain's sun occlusion); `helio-core`, `tests/views.rs`.
 
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
