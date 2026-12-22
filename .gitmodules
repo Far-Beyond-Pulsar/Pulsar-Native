@@ -186,3 +186,6 @@
 [submodule "plugins/vendor/neural_fluids"]
 	path = plugins/vendor/neural_fluids
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFluids
+[submodule "plugins/vendor/npcs"]
+	path = plugins/vendor/npcs
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_NPCs

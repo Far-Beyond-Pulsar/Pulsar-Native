@@ -28,6 +28,14 @@ impl ScriptRuntime {
             .collect()
     }
 
+    /// Run `begin_play` of one spawned instance now, instead of at the next
+    /// [`dispatch_pending_begin_play`](Self::dispatch_pending_begin_play).
+    pub fn begin_play_now(&mut self, object_id: &str, world: &mut World) -> Result<(), RuntimeError> {
+        self.pending_begin_play.retain(|id| id != object_id);
+        self.instance_mut(object_id)?.begun = true;
+        self.run_lifecycle(object_id, BEGIN_PLAY, world)
+    }
+
     /// Advance game time by `delta_time`, resume every waiting call that is
     /// due, then run `tick(delta_time)` on every instance that has begun,
     /// in spawn order. A failing instance does not stop the others.
