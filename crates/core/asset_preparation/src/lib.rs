@@ -7,9 +7,16 @@
 //! packaging asks about every asset it ships ([`prepare_all`]), so a game never
 //! has anything to prepare.
 //!
+//! Some settings live on a placed component rather than on the asset it draws
+//! (an instance that turns a representation on, or assigns other materials).
+//! Packaging asks about each of those too ([`prepare_placed`]), through the
+//! same registration.
+//!
 //! All of it runs on one preparation thread, off the UI and the frame loop.
 //! Each job is its own task, with phases, progress and a log; asking and
-//! finding nothing to do creates no task.
+//! finding nothing to do creates no task. A job stops when its task is
+//! cancelled, and when every request waiting for it has been given up
+//! ([`Ticket::cancel`]).
 //!
 //! Editor and packaging only: a game links neither this crate nor a preparer.
 
@@ -56,6 +63,16 @@ impl Job {
 /// [`AssetPreparer::jobs`].
 pub type Jobs = fn(&TaskContext, project: &Path, asset: &Path) -> Result<Vec<Job>, String>;
 
+/// One component as a level or a class places it, in its saved form.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub class_name: String,
+    pub data: serde_json::Value,
+}
+
+/// [`AssetPreparer::placed`].
+pub type PlacedJobs = fn(&TaskContext, project: &Path, placed: &Placed) -> Result<Vec<Job>, String>;
+
 /// A plugin's preparation of assets.
 pub struct AssetPreparer {
     /// The plugin's root crate (`pulsar_plugins::origin!()`).
@@ -68,6 +85,11 @@ pub struct AssetPreparer {
     /// preparer does not know, or whose results are already current. The
     /// task is the preparation thread's, for phases, logs and cancellation.
     pub jobs: Jobs,
+    /// What a placed component needs that its asset's own settings do not
+    /// ask for, if the preparer's results can be turned on per instance.
+    /// Called on the preparation thread for any component: return no jobs
+    /// for a class it does not know, or whose results are already current.
+    pub placed: Option<PlacedJobs>,
     /// The extensions (without the dot, lower-case) of the files this preparer
     /// writes beside an asset that are of no use on their own: a file browser
     /// leaves them out ([`derived_files`]). A result a person opens or places
@@ -119,11 +141,32 @@ impl DerivedFiles {
 /// Prepare `asset` in the background: ask every enabled preparer what it needs
 /// and make it.
 pub fn prepare_asset(project: &Path, asset: &Path) -> Ticket {
-    let preparers = pulsar_plugins::registered::<AssetPreparer>()
+    let asks = pulsar_plugins::registered::<AssetPreparer>()
         .into_iter()
-        .map(|preparer| (preparer.label, preparer.jobs))
+        .map(|preparer| {
+            let jobs = preparer.jobs;
+            let (project, asset) = (project.to_path_buf(), asset.to_path_buf());
+            queue::Ask::new(preparer.label, move |task| jobs(task, &project, &asset))
+        })
         .collect();
-    queue::request_asset(project.to_path_buf(), asset.to_path_buf(), preparers)
+    queue::request_check(asset.display().to_string(), asks)
+}
+
+/// Prepare what one placed component needs: ask every enabled preparer that
+/// knows placed components ([`AssetPreparer::placed`]) and make it.
+pub fn prepare_placed(project: &Path, placed: Placed) -> Ticket {
+    let placed = std::sync::Arc::new(placed);
+    let asks = pulsar_plugins::registered::<AssetPreparer>()
+        .into_iter()
+        .filter_map(|preparer| {
+            let jobs = preparer.placed?;
+            let (project, placed) = (project.to_path_buf(), placed.clone());
+            Some(queue::Ask::new(preparer.label, move |task| {
+                jobs(task, &project, &placed)
+            }))
+        })
+        .collect();
+    queue::request_check(placed.class_name.clone(), asks)
 }
 
 /// How a [`prepare_all`] ended.
