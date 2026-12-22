@@ -1,16 +1,19 @@
-//! The selection proxy: an entity that stands for a selected sub-object (a layer's plant), so the
-//! editor's gizmo, which moves entities, can hold it, and the commit hook that turns a move of the
-//! proxy into an edit of the sub-object (`.agents/INSTANCE_PICKING_PLAN.md`, section 5.2).
+//! The selection proxy: an entity that stands for the selected sub-objects of an object (a
+//! layer's plants), so the editor's gizmo, which moves entities, can hold them, and the commit
+//! that turns a move of the proxy into an edit of the sub-objects
+//! (`.agents/INSTANCE_PICKING_PLAN.md`, section 5.2).
 //!
 //! The proxy has no `StableId` and no `Parent`, so the hierarchy, the level save and the scene
 //! inspector, which list objects by `StableId`, never see it; it carries the kind-neutral
-//! [`Transient`] marker for readers that ask. Nothing in the click path creates one yet: a drag
-//! of a plant needs the overlay that draws an edited plant (P5), so a move has nowhere to land.
-use super::math::rotation_matrix;
-use super::pick::{describe_sub_object, PickRegistration};
-use crate::scene::hierarchy_transform::world_transform_of;
-use crate::scene::{InstanceSelection, Transform, TransformValue, Transient, Visibility};
-use glam::Vec3;
+//! [`Transient`] marker for readers that ask. It is never selected: while its object is the whole
+//! selection the gizmo acts on the proxy, and the object stays selected everywhere else.
+//! [`sync_instance_proxy`] is the one owner of its lifetime: whoever changes the selection, the
+//! sub-object selection or the sub-objects calls it.
+use super::pick::{describe_sub_object, sub_objects_of};
+use crate::scene::hierarchy_transform::{from_matrix, local_for_world, to_matrix, world_matrix_of};
+use crate::scene::{
+    InstanceSelection, SceneWorldExt, Transform, TransformValue, Transient, Visibility,
+};
 use pulsar_scene_model::HandleSet;
 use pulsar_scenedb::{Entity, World};
 
@@ -26,10 +29,12 @@ pub struct InstanceProxy {
 /// An edit of sub-objects, in the object's local space: what a gizmo move turns into.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InstanceEdit {
-    /// Move, turn and scale the set by `delta` (a pose relative to where the set was).
+    /// Move, turn and scale the set as the pose `from` moves to the pose `to` (the set's proxy
+    /// before and after). The undo of it is the same edit with the two swapped.
     Transform {
         set: HandleSet,
-        delta: TransformValue,
+        from: TransformValue,
+        to: TransformValue,
     },
     /// Remove the set.
     Delete { set: HandleSet },
@@ -43,18 +48,82 @@ pub enum EditError {
 }
 
 /// Applies `edit` to `object`'s sub-objects through the kind that holds them and returns the edit
-/// that undoes it (the history entry). The proxy move of the editor ends here.
+/// that undoes it (the history entry). The object's selection follows the handles the edit left.
 pub fn commit_instance_edit(
     world: &mut World,
     object: Entity,
     edit: &InstanceEdit,
 ) -> Result<InstanceEdit, EditError> {
-    let apply = pulsar_plugins::registered::<PickRegistration>()
-        .find_map(|registration| registration.sub_objects.and_then(|fns| fns.apply));
-    match apply {
-        Some(apply) => apply(world, object, edit),
-        None => Err(EditError::Unsupported),
+    let apply = sub_objects_of(world, object)
+        .and_then(|fns| fns.apply)
+        .ok_or(EditError::Unsupported)?;
+    let inverse = apply(world, object, edit)?;
+    if let InstanceEdit::Transform { set, .. } = &inverse {
+        let truncated = world
+            .get::<InstanceSelection>(object)
+            .is_some_and(|selection| selection.truncated);
+        world.insert(
+            object,
+            InstanceSelection {
+                set: set.clone(),
+                truncated,
+            },
+        );
     }
+    Ok(inverse)
+}
+
+/// The edit a move of `proxy` from `before` (its world pose then) to where it is now stands for,
+/// and the object it edits; `None` when `proxy` is no proxy or did not move.
+pub fn proxy_move(
+    world: &World,
+    proxy: Entity,
+    before: TransformValue,
+) -> Option<(Entity, InstanceEdit)> {
+    let marker = world.get::<InstanceProxy>(proxy)?;
+    let now = world.get::<Transform>(proxy)?.load();
+    (now != before).then(|| {
+        let edit = InstanceEdit::Transform {
+            set: marker.set.clone(),
+            from: local_for_world(world, Some(marker.layer), &before),
+            to: local_for_world(world, Some(marker.layer), &now),
+        };
+        (marker.layer, edit)
+    })
+}
+
+/// The proxy that stands for what is selected inside `layer` now, if there is one.
+pub(super) fn proxy_of(world: &World, layer: Entity) -> Option<Entity> {
+    let selection = world.get::<InstanceSelection>(layer)?;
+    world
+        .query::<&InstanceProxy>()
+        .find(|(_, proxy)| proxy.layer == layer && proxy.set == selection.set)
+        .map(|(entity, _)| entity)
+}
+
+/// Replaces the proxies with the one the selection asks for: the selection is exactly one object,
+/// it has selected sub-objects, and its kind can edit them. A kind that cannot gets no proxy, so
+/// the gizmo stays on the object instead of dragging something that would go nowhere.
+pub fn sync_instance_proxy(world: &mut World) -> Option<Entity> {
+    despawn_instance_proxies(world);
+    let selection = world.selection();
+    let &[layer] = selection.as_slice() else {
+        return None;
+    };
+    sub_objects_of(world, layer)?.apply?;
+    spawn_instance_proxy(world, layer)
+}
+
+/// Drops every object's sub-object selection and its proxy (the selection moved elsewhere).
+pub fn clear_instance_selection(world: &mut World) {
+    let held: Vec<Entity> = world
+        .query::<&InstanceSelection>()
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in held {
+        world.remove::<InstanceSelection>(entity);
+    }
+    despawn_instance_proxies(world);
 }
 
 /// An unlisted entity at the pose of the first selected sub-object of `layer` (its
@@ -62,28 +131,14 @@ pub fn commit_instance_edit(
 pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> {
     let set = world.get::<InstanceSelection>(layer)?.set.clone();
     let info = describe_sub_object(world, layer, set.iter().next()?)?;
-    let at = world_transform_of(world, layer)?;
-    // The object-local pose into the world: scale, then the object's rotation, then its position.
-    let scale = Vec3::from_array(at.scale);
-    let local = Vec3::new(
-        info.position[0] as f32,
-        info.position[1] as f32,
-        info.position[2] as f32,
-    );
-    let moved = rotation_matrix(at) * (local * scale);
+    let local = TransformValue {
+        position: info.position,
+        rotation: info.rotation,
+        scale: info.scale,
+    };
+    let pose = from_matrix(world_matrix_of(world, layer)? * to_matrix(&local));
     let proxy = world.spawn();
-    world.insert(
-        proxy,
-        Transform::new(TransformValue {
-            position: [
-                at.position[0] + f64::from(moved.x),
-                at.position[1] + f64::from(moved.y),
-                at.position[2] + f64::from(moved.z),
-            ],
-            rotation: info.rotation,
-            scale: info.scale,
-        }),
-    );
+    world.insert(proxy, Transform::new(pose));
     world.insert(
         proxy,
         Visibility {

@@ -1091,4 +1091,134 @@ mod undo_redo_tests {
         assert!(state.scene.redo());
         assert_eq!(position(&state), [4.0, 0.0, 0.0]);
     }
+
+    /// A test kind with one sub-object per point, which it can move.
+    struct UiMovers(Vec<[f64; 3]>);
+
+    static UI_MOVERS: engine_backend::subsystems::render::helio_renderer::SubObjectFns =
+        engine_backend::subsystems::render::helio_renderer::SubObjectFns {
+            noun: "movers",
+            pick_ray: |_, _, _, _, _, _| {},
+            resolve: |world, object, handle| {
+                let position = *world.get::<UiMovers>(object)?.0.get(handle.0 as usize)?;
+                Some(
+                    engine_backend::subsystems::render::helio_renderer::InstanceInfo {
+                        position,
+                        rotation: [0.0; 3],
+                        scale: [1.0; 3],
+                        bounds: Default::default(),
+                        label: String::new(),
+                    },
+                )
+            },
+            count: |world, object| {
+                world
+                    .get::<UiMovers>(object)
+                    .map_or(0, |movers| movers.0.len() as u64)
+            },
+            pick_volume: None,
+            apply: Some(|world, object, edit| {
+                use engine_backend::subsystems::render::helio_renderer::{EditError, InstanceEdit};
+                let InstanceEdit::Transform { set, from, to } = edit else {
+                    return Err(EditError::Unsupported);
+                };
+                let mut movers = world
+                    .get_mut::<UiMovers>(object)
+                    .ok_or(EditError::Unsupported)?;
+                for handle in set.iter() {
+                    for axis in 0..3 {
+                        movers.0[handle.0 as usize][axis] +=
+                            to.position[axis] - from.position[axis];
+                    }
+                }
+                Ok(InstanceEdit::Transform {
+                    set: set.clone(),
+                    from: *to,
+                    to: *from,
+                })
+            }),
+        };
+
+    inventory::submit! {
+        engine_backend::subsystems::render::helio_renderer::PickRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.ui_movers",
+            shape: |_, _| None,
+            hit: None,
+            triangles: None,
+            sub_objects: Some(&UI_MOVERS),
+        }
+    }
+
+    /// A drag of the selection proxy is one undo step that edits the sub-object, not an object.
+    #[test]
+    fn a_dragged_sub_object_is_one_undo_step_that_redoes() {
+        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection, SceneWorldExt};
+        use engine_backend::subsystems::render::helio_renderer::sync_instance_proxy;
+        use plugin_editor_api::undo::lock;
+        let mut state = LevelEditorState::new();
+        let id = execute_command(
+            &mut state,
+            SceneCommand::AddObject {
+                data: object("Layer"),
+                parent_id: None,
+            },
+        )
+        .affected_ids[0]
+            .clone();
+        let layer = state.scene.world().entity_for(&id).expect("the layer");
+        let (proxy, before) = {
+            let mut world = state.scene.world_mut();
+            world.insert(layer, UiMovers(vec![[1.0, 0.0, 0.0]]));
+            world.select(Some(layer));
+            world.insert(
+                layer,
+                InstanceSelection {
+                    set: HandleSet::single(InstanceHandle(0)),
+                    truncated: false,
+                },
+            );
+            let proxy = sync_instance_proxy(&mut world).expect("a proxy");
+            let before = world
+                .get::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .load();
+            // What the renderer does while dragging.
+            world
+                .get_mut::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .get_mut()
+                .position = [1.0, 5.0, 0.0];
+            (proxy, before)
+        };
+        let point =
+            |state: &LevelEditorState| state.scene.world().get::<UiMovers>(layer).unwrap().0[0];
+
+        assert!(state.scene.record_gizmo_drag(&[(proxy, before)]));
+        assert_eq!(point(&state), [1.0, 5.0, 0.0]);
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Move")
+        );
+        assert!(state.scene.undo());
+        assert_eq!(point(&state), [1.0, 0.0, 0.0]);
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Add"),
+            "the move was one step"
+        );
+        assert!(state.scene.redo());
+        assert_eq!(point(&state), [1.0, 5.0, 0.0]);
+        assert!(state.scene.undo());
+        assert_eq!(point(&state), [1.0, 0.0, 0.0]);
+
+        // Selecting something else drops the sub-object selection.
+        state.scene.select_object(None);
+        assert!(state.scene.sub_object_selection().is_none());
+        assert!(state
+            .scene
+            .world()
+            .get::<InstanceSelection>(layer)
+            .is_none());
+    }
 }

@@ -500,6 +500,7 @@ impl LevelEditorPanel {
                 (bool, bool, bool, bool, u64),
                 (Option<std::path::PathBuf>, bool),
                 (Option<String>, TransformTool),
+                Option<(u64, bool)>,
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             loop {
@@ -646,6 +647,8 @@ impl LevelEditorPanel {
                         ),
                         (s.scene.current_scene.clone(), s.scene.has_unsaved_changes),
                         (s.scene.selected_object(), s.editor.current_tool),
+                        // A box select of sub-objects changes no object's selection.
+                        s.scene.sub_object_selection(),
                     )
                 };
 
@@ -682,6 +685,11 @@ impl LevelEditorPanel {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
+                }
+
+                // The inspector shows the count and whether the box select's limit cut it.
+                if last.as_ref().is_some_and(|last| last.3 != snapshot.3) {
+                    cx.update(|cx| cx.refresh_windows());
                 }
 
                 last = Some(snapshot);

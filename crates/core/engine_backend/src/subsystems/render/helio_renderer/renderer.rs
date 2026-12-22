@@ -1694,7 +1694,11 @@ impl HelioRenderer {
     }
 
     pub fn deselect(&mut self) {
-        self.scene_store.write_traced().world.select(None);
+        {
+            let mut scene = self.scene_store.write_traced();
+            scene.world.select(None);
+            super::clear_instance_selection(&mut scene.world);
+        }
         if let Some(inner) = &mut self.inner {
             inner.interaction.cancel_drag();
         }
@@ -1729,16 +1733,7 @@ impl HelioRenderer {
                 .and_then(|id| scene.world.entity_for(id));
             scene.world.select(entity);
             // Selecting an object drops the sub-objects selected inside the last one.
-            let stale: Vec<_> = scene
-                .world
-                .query::<&crate::scene::InstanceSelection>()
-                .map(|(held_by, _)| held_by)
-                .collect();
-            for held_by in stale {
-                scene
-                    .world
-                    .remove::<crate::scene::InstanceSelection>(held_by);
-            }
+            super::clear_instance_selection(&mut scene.world);
             scene_db_id.is_none() || entity.is_some()
         };
         if let Some(inner) = &mut self.inner {
@@ -1846,6 +1841,18 @@ impl HelioRenderer {
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
+        // A proxy stands where its sub-object was when last synced: an edit of the object's
+        // transform since then would leave the handles behind it.
+        let holds_sub_objects = self
+            .scene_store
+            .read_traced()
+            .world
+            .query::<&crate::scene::InstanceSelection>()
+            .next()
+            .is_some();
+        if holds_sub_objects {
+            super::sync_instance_proxy(&mut self.scene_store.write_traced().world);
+        }
         let Some(inner) = &mut self.inner else { return };
         let store = self.scene_store.read_traced();
         if inner
@@ -1873,8 +1880,10 @@ impl HelioRenderer {
                     entity,
                     crate::scene::InstanceSelection {
                         set: crate::scene::HandleSet::single(handle),
+                        truncated: false,
                     },
                 );
+                super::sync_instance_proxy(&mut scene.world);
             }
         }
     }
@@ -1966,6 +1975,11 @@ impl HelioRenderer {
     /// replacing the selection. A box under a few pixels was a Shift-click:
     /// it adds the object under the pointer to the selection (as the new
     /// primary), or takes it out if it was already selected.
+    ///
+    /// With sub-objects of the one selected object already selected (a click
+    /// on a layer's plant), a box takes that object's sub-objects instead, up
+    /// to [`super::MAX_BOX_SUB_OBJECTS`]; a box that holds none of them selects
+    /// objects as usual.
     pub fn handle_box_select(&mut self, from: [f32; 2], to: [f32; 2]) {
         const CLICK_PIXELS: f32 = 4.0;
         self.configure_gizmo_view();
@@ -1995,10 +2009,34 @@ impl HelioRenderer {
                 selection.push(hit);
             }
             world.select_all(&selection);
+            super::clear_instance_selection(world);
             return;
+        }
+        if let &[only] = world.selection().as_slice() {
+            if world.get::<crate::scene::InstanceSelection>(only).is_some() {
+                let hits = inner.interaction.box_pick_sub_objects(
+                    world,
+                    from,
+                    to,
+                    only,
+                    super::MAX_BOX_SUB_OBJECTS,
+                );
+                if let Some(hits) = hits.filter(|hits| !hits.set.is_empty()) {
+                    world.insert(
+                        only,
+                        crate::scene::InstanceSelection {
+                            set: hits.set,
+                            truncated: hits.truncated,
+                        },
+                    );
+                    super::sync_instance_proxy(world);
+                    return;
+                }
+            }
         }
         let picked = inner.interaction.box_pick(world, from, to);
         world.select_all(&picked);
+        super::clear_instance_selection(world);
     }
     fn configure_gizmo_view(&mut self) {
         let (forward, _, up) = self.camera_basis();

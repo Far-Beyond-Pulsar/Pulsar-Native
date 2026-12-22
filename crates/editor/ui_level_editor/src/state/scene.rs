@@ -134,6 +134,56 @@ impl UndoEntry for SceneEdit {
     }
 }
 
+/// The undo step of a move of sub-objects: the edit that takes it back, and after an undo the
+/// edit that does it again. The handles in them are the kind's, as each apply left them.
+#[derive(Debug)]
+struct InstanceMoveUndo {
+    object_id: String,
+    inverse: engine_backend::subsystems::render::helio_renderer::InstanceEdit,
+    redo: Option<engine_backend::subsystems::render::helio_renderer::InstanceEdit>,
+}
+
+impl InstanceMoveUndo {
+    /// Applies `edit` to the object's sub-objects; the edit that takes it back.
+    fn apply(
+        &self,
+        scene: &mut SceneDomain,
+        edit: &engine_backend::subsystems::render::helio_renderer::InstanceEdit,
+    ) -> Option<engine_backend::subsystems::render::helio_renderer::InstanceEdit> {
+        use engine_backend::scene::SceneWorldExt;
+        use engine_backend::subsystems::render::helio_renderer::{
+            commit_instance_edit, sync_instance_proxy,
+        };
+        let mut world = scene.world_mut();
+        let object = world.entity_for(&self.object_id)?;
+        let back = commit_instance_edit(&mut world, object, edit).ok()?;
+        sync_instance_proxy(&mut world);
+        Some(back)
+    }
+}
+
+impl crate::extend::ExtensionUndo for InstanceMoveUndo {
+    fn label(&self) -> String {
+        scene_edit::history::UndoLabel::Key("LevelEditor.Undo.Move").text()
+    }
+
+    fn undo(&mut self, scene: &mut SceneDomain) -> bool {
+        self.redo = self.apply(scene, &self.inverse);
+        self.redo.is_some()
+    }
+
+    fn redo(&mut self, scene: &mut SceneDomain) -> bool {
+        let Some(redo) = self.redo.take() else {
+            return false;
+        };
+        let Some(inverse) = self.apply(scene, &redo) else {
+            return false;
+        };
+        self.inverse = inverse;
+        true
+    }
+}
+
 fn new_history() -> SharedHistory<SceneEdit> {
     Arc::new(std::sync::Mutex::new(History::with_capacity(
         MAX_UNDO_HISTORY,
@@ -393,6 +443,20 @@ impl SceneDomain {
         moved: &[(Entity, engine_backend::scene::TransformValue)],
     ) -> bool {
         use engine_backend::scene::{Transform, TransformValue};
+        // A drag of a selection proxy edits the sub-objects it stands for, not an object.
+        let proxy = {
+            let world = self.world();
+            moved.iter().copied().find(|(entity, _)| {
+                world
+                    .get::<engine_backend::subsystems::render::helio_renderer::InstanceProxy>(
+                        *entity,
+                    )
+                    .is_some()
+            })
+        };
+        if let Some((proxy, before)) = proxy {
+            return self.record_instance_move(proxy, before);
+        }
         let shared_pair: Option<(crate::core::collab::Capture, crate::core::collab::Capture)>;
         let (pre, post) = {
             let mut world = self.world_mut();
@@ -444,6 +508,63 @@ impl SceneDomain {
             }
         }
         true
+    }
+
+    /// A finished drag of a selection proxy: the kind that holds the sub-objects applies the
+    /// move, and the edit that undoes it is one undo step. Whatever happens the proxy is put
+    /// back where its sub-object is. A shared session does not share these edits, so it
+    /// refuses them.
+    fn record_instance_move(
+        &mut self,
+        proxy: Entity,
+        before: engine_backend::scene::TransformValue,
+    ) -> bool {
+        use engine_backend::subsystems::render::helio_renderer::{
+            commit_instance_edit, proxy_move, sync_instance_proxy,
+        };
+        let shared = self.collab.is_some();
+        let applied = {
+            let mut world = self.world_mut();
+            let Some((layer, edit)) = proxy_move(&world, proxy, before) else {
+                return false;
+            };
+            let id = world.stable_id_of(layer).map(str::to_string);
+            let applied = match id {
+                Some(_) if shared => {
+                    tracing::warn!("sub-objects cannot be moved in a shared session yet");
+                    None
+                }
+                Some(id) => match commit_instance_edit(&mut world, layer, &edit) {
+                    Ok(inverse) => Some((id, inverse)),
+                    Err(error) => {
+                        tracing::warn!("the move was not applied: {error:?}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            sync_instance_proxy(&mut world);
+            applied
+        };
+        let Some((object_id, inverse)) = applied else {
+            return false;
+        };
+        self.commit_extension_edit(Box::new(InstanceMoveUndo {
+            object_id,
+            inverse,
+            redo: None,
+        }));
+        self.bump_revision(true);
+        true
+    }
+
+    /// How many sub-objects are selected inside the primary selection, and whether a box select
+    /// held more than it took.
+    pub fn sub_object_selection(&self) -> Option<(u64, bool)> {
+        let world = self.world();
+        let entity = world.selected_entity()?;
+        let selection = world.get::<engine_backend::scene::InstanceSelection>(entity)?;
+        Some((selection.set.len(), selection.truncated))
     }
 
     /// Commit a plugin's own undo step (a sculpt stroke's appended edits,
@@ -552,6 +673,10 @@ impl SceneDomain {
             scene_edit::history::restore_history_delta(&mut self.world_mut(), snapshot, ids);
         match restored {
             Ok(()) => {
+                // A restored object may stand elsewhere than its sub-objects' proxy.
+                engine_backend::subsystems::render::helio_renderer::sync_instance_proxy(
+                    &mut self.world_mut(),
+                );
                 // Displays that came back (or went) show (or drop) their levels.
                 // On the UI thread: the level files come from a worker, and
                 // the viewport's next frame applies them.
