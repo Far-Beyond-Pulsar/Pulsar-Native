@@ -79,6 +79,19 @@ inventory::submit! {
     }
 }
 
+/// Write what this program offers to scripts to `path`
+/// ([`pulsar_script_vm::NativeManifest`]), for a packager that does not link
+/// the project's code (the game's `--export-natives`).
+pub fn write_native_manifest(path: &std::path::Path) -> Result<(), String> {
+    let manifest = pulsar_script_vm::NativeManifest::collect(new_runtime().natives());
+    let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
+    if let Some(parent) = path.parent() {
+        engine_fs::virtual_fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    engine_fs::virtual_fs::write_file(path, &bytes)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
 /// A runtime with every engine native (pulsar_std, world components,
 /// reflected methods, the `world::*` natives). Native library shadow copies
 /// go in the system temp directory.
