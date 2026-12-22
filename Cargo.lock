@@ -18804,6 +18804,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_game",
  "pulsar_plugins",
