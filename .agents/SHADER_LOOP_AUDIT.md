@@ -16,23 +16,28 @@ that loss is not yet confirmed.
   caps it. "Risk" is how far that count can grow in a real scene, by reading: high = the count scales with scene
   size and a heavy body runs per item; medium = a cap exists on the CPU side but the shader does not check it;
   low = the count is small by construction.
-- Nothing here was run on a GPU. No site except the traced lookup was changed; the table is the work list.
+- Nothing here was run on a GPU. The table says which sites are bounded and which are left, and why.
 
 ## Sites (paths from the repository root)
-| # | Site | What bounds it today | Risk |
-|---|---|---|---|
-| 1 | `plugins/vendor/bake/vendor/nebula/crates/nebula-light/src/shaders/lightmap.wgsl` (114-152) | `num_meshes` and each mesh's index count: every texel tests every triangle (no BVH), whole lightmap in one dispatch | high (bake only) |
-| 2 | `plugins/vendor/fog/feature/shaders/volumetric_fog.wgsl:586`, `:644` | `global_count()`, the number of global media (CPU-side count, no shader clamp) | medium |
-| 3 | `plugins/vendor/fog/feature/shaders/volumetric_fog.wgsl:1064` | `count` capped at 64 except when `count > 64`: then it walks `light_count()`, the whole light buffer, per froxel | high |
-| 4 | `plugins/vendor/lights/feature/deferred/shaders/deferred_lighting.wgsl:862` | `tile_lights.count`, a list the cull wrote (overflowing tiles keep growing the list; no shader clamp) | high |
-| 5 | `plugins/vendor/water/feature/shaders/water_lights.wgsl:19` | `arrayLength(&water_lights)`, the whole buffer, per water pixel | medium |
-| 6 | `plugins/vendor/lights/feature/sampler/shaders/light_sampler.wgsl:202`, `:210` | `globals[0]` (all global lights) and `grid_counts[at]` (lights in one grid cell), per sample | high |
-| 7 | `plugins/vendor/meshes/feature/impostor/shaders/traced_core.wgsl` `traced_lookup` | **Fixed 2026-12-11**: 512 references and 328 march steps a pixel (`TRACED_MAX_REFS`, `TRACED_PIXEL_STEPS`), counted in `impostors.traced_lookups_cut` | was high |
-| 8 | `plugins/vendor/lights/feature/cull/shaders/light_cull.wgsl:162`, `:236` | `light_entity_indices[0]`, every active light, per tile | medium |
-| 9 | `plugins/vendor/decals/feature/shaders/decal_collect.wgsl:198` | `(count + 31) / 32` words, `count` capped at 16384 on the CPU side | medium |
-| 10 | `plugins/vendor/voxel/feature/shaders/chunk_generate.wgsl:503`, `:560` | the brush list of a chunk job (`end - first`, `brush_count`) | medium |
-| 11 | `plugins/vendor/lights/feature/hlfs/shaders/light_grid.wgsl:168`, `plugins/vendor/lights/feature/deferred/shaders/remapped_tiles.wgsl:63` | `live_light_count()` and `active_lights[0]`, strided by 256 and `LANES` lanes | low to medium |
-| 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl:60` | `draw.instance_count` per draw, one thread | medium |
+
+Status as of 2026-12-22 (nothing run on a GPU). Several sites named on 2026-12-11 no longer exist: the lights' tiled
+culling and the deferred tile lists became the z-binned light list, and the water, sampler and HLFS shaders of rows 5,
+6 and 11 were replaced.
+
+| # | Site | State |
+|---|---|---|
+| 1 | `plugins/vendor/bake/vendor/nebula/crates/nebula-light/src/shaders/lightmap.wgsl` | **Open** (bake only). Every texel tests every triangle in one dispatch; any bound drops geometry from the bake. The fix is a BVH or a dispatch split, not a constant |
+| 2 | `plugins/vendor/fog/feature/shaders/volumetric_fog.wgsl`, `global_count()` / `local_count()` past 64 | **Open**, left. More than 64 media scans every entity row; rows are indexed by entity, so a row cap would drop real media. Fixing it needs complete compact lists, as the lights have |
+| 3 | same file, `cs_inject` with an overflowing cluster | **Bounded**: `FOG_MAX_FROXEL_LIGHTS` (4096) fog lights a froxel, shared with Rust; a longer list is read back and reported as a warning in the Problems panel |
+| 4 | the z-binned light list (`plugins/vendor/lights/api/src/shaders/light_zbins.wgsl`), read by deferred, forward, particle and water lighting | **Bounded by the light count**, which the culler caps at `LIGHT_ZBIN_MAX_LOCAL` (65536); the header now clamps every count the readers loop over to that and to `LIGHT_ZBIN_DIR_CAPACITY`. No smaller bound keeps the image: a tile may really hold that many lights |
+| 5 | water lights | Gone: the water surface reads the z-binned list (row 4) |
+| 6 | the light sampler's global and grid lists | Gone: the sampler walks the light tree. `light_rays.wgsl` stops a walk at 4096 nodes (uncounted) |
+| 7 | `plugins/vendor/meshes/feature/impostor/shaders/traced_core.wgsl` `traced_lookup` | **Bounded 2026-12-11**: 512 references and 328 march steps a pixel (`TRACED_MAX_REFS`, `TRACED_PIXEL_STEPS`), counted in `impostors.traced_lookups_cut` |
+| 8 | the tiled light cull | Gone: `light_zbin.wgsl` dispatches one thread a light, and its loops are over z-bins (64) and screen tiles |
+| 9 | `plugins/vendor/decals/feature/shaders/decal_collect.wgsl` | Already bounded: the mask holds `MAX_DECAL_LIMIT` rows and the count is clamped to it (now tested) |
+| 10 | `plugins/vendor/voxel/feature/shaders/chunk_generate.wgsl`, a chunk job's brush list | **Open**, left. The list is every unbaked brush touching the chunk; cutting it changes the terrain. A bound needs the CPU to split or bake a chunk's list |
+| 11 | HLFS light grid, remapped tiles | Gone |
+| 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl` | **Bounded**: a draw's instance walk ends at the instance slot table, past which nothing is selected |
 
 ## Doubts (read, not a finding)
 - `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
@@ -50,6 +55,6 @@ that loss is not yet confirmed.
 
 ## What a fix looks like
 Bound the loop in the shader with a constant that the CPU side and a test share (the traced lookup does this with
-`reach_tests::the_lookup_s_bounds_are_the_core_shader_s`), count what the bound cut in a stats slot so the cost of the
-cap is visible, and prove on a GPU test that a crowded input finishes with bounded work and that an ordinary input is
-unchanged (0 differ, 0 cut). Order by risk: 3, 4, 6, 8, 5, 12 first.
+`reach_tests::the_lookup_s_bounds_are_the_core_shader_s`), count or report what the bound cut so the cost of the cap
+is visible, and prove on a GPU test that a crowded input finishes with bounded work and that an ordinary input is
+unchanged (0 differ, 0 cut). The bounds added 2026-12-22 have CPU tests only.
