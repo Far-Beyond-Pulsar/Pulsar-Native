@@ -2160,11 +2160,13 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
     later.
 - **Birch's twigs (`study38_birch_twig`, `study39_twig075`):** at 25% birch passes 16/16/16 with `min_twig_px` 0.75
   (52.3 k at the hand-over), 0.5, or `max_twig_len_px` 16 or 8. 0.75 costs the others nothing except beech: 363 k
-  -> 391 k at the hand-over, over the budget. `min_twig_px` is read at draw time (`decide`, `mp_thin`), so a value
-  per plant needs the plant word. **Pending with the next format change:** a per-plant `min_twig_px` in the word,
-  the largest of 1, 0.75, 0.5 that passes, chosen by the cook (birch 0.75, the rest 1). The global stays at 1;
-  birch stays at 12/16 at 25% until then.
-- **Still failing, causes:** spruce (budget, above); birch at 25% (4 of 16 cameras, pending above); heather at
+  -> 391 k at the hand-over, over the budget. So the value is per plant (`PlantTuning::twig_px`, plant word bits
+  23-24: 0 the setting alone, then 1, 0.75, 0.5; it scales the global `min_twig_px`, read by `mp_twig_px` in the
+  cull, the CPU twin and the cook's merged-level comparison). No format version or cook revision change: files
+  cooked before have those bits zero. It is set by hand, `"overrides": {"twig_px": 0.75}` in `<name>.plantedit`
+  (part of the cook key). **Not built:** the cook choosing the largest of 1, 0.75, 0.5 that passes. Birch stays at
+  12/16 at 25% until its `.plantedit` sets 0.75.
+- **Still failing, causes:** spruce (budget, above); birch at 25% without its `twig_px` (4 of 16 cameras, above); heather at
   one hand-over camera.
 - `Tuning::DEFAULT` and `Tuning::to_gpu` (the `MpTuning` row) in `helio_clade_format::thinning`, asked for by the
   M3 writer; `Thinning::DEFAULT` and `DEFAULT_PIXEL_ERROR` read from it (one owner). `cook::drawn_positions` and

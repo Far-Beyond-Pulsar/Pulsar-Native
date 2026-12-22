@@ -85,7 +85,7 @@ grid), per-plant overrides and material overrides. An edit whose placement is go
 | Went | Still possible |
 |---|---|
 | Moving, turning, scaling, adding, deleting and re-seeding placements, with undo and shared editing | no; existing layers still cook |
-| Per-plant level bias, twig cap, thinning size, exponents; material overrides | only in the `.plantedit` file |
+| Per-plant level bias, twig cap, thinning size, twig width, exponents; material overrides | only in the `.plantedit` file |
 | Trying Clade settings for a session, writing them to the project | Project Settings, Clade |
 | Forced level, thinning off | the project's `clade.force_level` |
 | Debug views of pieces, levels, ranks and enlargement | the level viewport's debug views |
