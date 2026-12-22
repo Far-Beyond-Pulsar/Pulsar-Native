@@ -6,8 +6,8 @@
 
 use helio::helio_settings::{self, Group, Resolved};
 
-/// `group`'s values in the project settings (defaults where unset or
-/// invalid). Resolved again only after a project setting changed
+/// `group`'s values in effect in the project settings: the stored ones
+/// (defaults where unset or invalid), and what the choices they follow give. Resolved again only after a project setting changed
 /// (`rendering.skip_unchanged_work`): passes and host parts ask every frame.
 pub fn resolved(group: &'static Group) -> Resolved {
     let config = engine_state::settings::global_config();
@@ -80,12 +80,7 @@ fn resolved_from(
     config: &engine_state::settings::ConfigManager,
     group: &'static Group,
 ) -> Resolved {
-    group.resolve(|key| {
-        config
-            .get(engine_state::settings::NS_PROJECT, group.key, key)
-            .ok()
-            .and_then(pulsar_settings::project::rendering::helio_value)
-    })
+    pulsar_settings::project::rendering::resolve(config, group)
 }
 
 /// The renderer's settings.

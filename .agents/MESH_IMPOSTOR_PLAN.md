@@ -993,7 +993,8 @@ CPU tracer, then by a compute tracer (D9). The choices:
 - Sky visibility (2026-12-10, `bake_visibility_rays`, default 12): after its
   occlusion rays a sample traces that many rays uniform over the sphere through
   the whole mesh (2.2 radii, cut-outs passed as for any occlusion ray), and the
-  texel's stored occlusion is multiplied by `mix(0.7, 1, v)`, `v` the reference's
+  texel's stored occlusion is multiplied by `mix(0.3, 1, v)` (`crown_sky_light`, the near
+  plant's rule: CLADE_PLAN "Crown sky occlusion"), `v` the reference's
   visibility fit `a + 2/3 b.y` (the mean of `V(L) (1 + 2 L.y)`: sky seen,
   weighted about up). SmartImposter keeps the fit in a fourth map and applies it
   in the hit shader; a rooted plant only turns about up, so `v` is one number a
@@ -1521,8 +1522,8 @@ the near boxes' share. None is built as a knob.
 ### Stratified view and coverage draws (2026-12-09, grain at ground level)
 The G-buffer drew the view pick and the coverage threshold of each pixel from a white hash re-seeded every
 frame: with the temporal resolve's history short (the camera moving, a rejected history) the average had not
-converged and the leaves showed as grain. `impostor_stratified` (`impostor_proxy.wgsl`) draws both from the pixel's
-interleaved-gradient value, moved every frame by the golden ratio's steps: neighbouring pixels differ like blue
+converged and the leaves showed as grain. `impostor_stratified` (the meshes api's `impostor_view_mapping.wgsl`) draws both from the pixel's
+interleaved-gradient value, moved every frame by an additive sequence's steps (corrected 2026-12-21, below): neighbouring pixels differ like blue
 noise and a pixel's draws over 16 frames cover 0..1 evenly (test `tests/stratified.rs`, software adapter, runs
 the function out of the shader file). Same cost as the hash; only the view pick and the threshold use it (the
 normal's spread stays random). The mip bias default (-0.75, `impostors.mip_bias`) is sharper than the pixel
@@ -1531,6 +1532,48 @@ Unverified: how it looks (the user's eye, the walk and mid-range views with the 
 build); whether `mip_bias` -0.5 is wanted is a quality trade-off to confirm.
 Near plants (about 10 m and closer) are the magnified-atlas case of the earlier section; real geometry is the near
 agent's work, not this.
+
+### Upscaled impostors: grain that never settled, and far points that were cut (2026-12-21)
+Still camera, `rendering.tsr_quality = performance`: grainy crowns, and a far forest with no trees in it. Three causes,
+none of them the temporal resolve (no change there):
+1. *The draws moved in step with the jitter.* `impostor_stratified` added 0.7548776662 and 0.5698402909 a frame, the
+   very steps of `helio_core::temporal::r1_r2_jitter`. The resolve builds an output pixel from the frames whose jitter
+   puts a sample near it (sigma 0.4 output pixels: 0.2 of a render pixel at half scale), and in those the draws were
+   nearly one number, so each pixel converged on one view and one threshold: a fixed grain, coarser the lower the
+   scale. The steps are now 1 / golden ratio and sqrt(3) - 1. A CPU port of the resolve over a synthetic crown field (320
+   frames, error against the expected image in 8-bit levels): half scale 3.57 before, 1.16 after; 0.75: 2.45, 1.07;
+   native: 1.66, 1.03. With no clamp, no depth rejection and no change detection the old draws stay at 3.5. Same cost.
+   `tests/stratified.rs` holds the draws to it (evenness over the frames of one jitter neighbourhood).
+2. *Far points were cut to 4 x 4 pixels.* `MAX_SPAN` was 4, right for the default handover (2 pixels) and wrong for the
+   6 the bench project sets: a plant 6 pixels wide kept its top left 16 pixels of 36, one of 7.5 a quarter. It is a loop
+   bound now (32), over the widest point the setting allows (test `the_span_holds_the_widest_point`).
+3. *Far points were spread over the wrong area.* The foliage share is of the atlas frame's texels, the rectangle was
+   the square round the plant: 1.4 (beech) to 1.8 (aspen, alder) times the frame, so a tree was a wide translucent square.
+   The slot's mean row carries the frame's half extent and the rectangle is that. Points draw their coverage with the
+   impostors' stratified draws instead of white noise.
+
+**Points are drawn from thumbs.** With 2 and 3 fixed the far forest was still pale, evenly filled rectangles at a
+handover of 6. A point had one mean colour, one normal and one depth, so it lacked the light and dark sides of a crown:
+in a CPU model with a self shadow and the sun behind the trees, alder and aspen came out 30 to 40 % too light. And the
+reducer decoded the normal map with the atlas's *view* mapping, while it is always on the sphere's octahedron: every
+upper-hemisphere atlas (all the trees) had wrong mean normals. Now `IMPOSTOR_THUMBS` (`impostor_thumbs`, published
+with `impostor_mean`) holds each view's frame boxed down to 16 x 16 texels of 8 bytes: albedo, coverage, normal,
+occlusion, depth. A point's pixel draws one of the three views as the march does (`impostor_view_drawn`), reads one
+texel, and is as deep as the texel. 288 KB an atlas of 12 x 12 views, 2 MB for seven. The mean's blend of three views,
+the 4 x 4 shares and the points' own brightness of +-10 % (which no impostor has) are gone.
+
+*The size of a point.* The handover is the width by distance, the width in the middle of the view. At the side of a wide
+view a plant is wider on screen by (distance / depth) squared across: 6 pixels are 18 x 11 at the side of a 60 degree
+view of 2.6 : 1. That is why the thumbs have 16 texels (8 turn to blocks there), and `MAX_SPAN` is 128. The slant of
+the rectangles there is the perspective's: a real tree leans the same. Measuring the size on screen instead would keep
+an estimated 3.6 times as many plants as impostors in that view, so the test stays as it is.
+
+`foliage.far_point_pixels`, `stored_thin_pixels` and `impostors.switch_pixels` are sizes in render pixels: at half
+scale a plant hands over at twice its size on the display.
+
+Checked on a software adapter with five of the project's atlases at 6, 4 and 3 pixels, 512 jittered frames, no sun
+shadow, beside the CPU reference march (`helio_impostor_bake::reference`): the shader's plants look like the march's.
+Unverified: the look in the editor, the sun's shadow on the points' new depth, and the time on a GPU.
 
 ### Render CPU per frame (2026-12-09)
 `show_performance`'s "cpu per frame" is the wall time of the scheduler's `draw` (`render_runtimes/scheduler.rs`,

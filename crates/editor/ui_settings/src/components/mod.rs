@@ -56,6 +56,8 @@ pub struct SettingsScreen {
 
     /// Open tree rows, by id.
     pub(crate) expanded: BTreeSet<String>,
+    /// The pages whose advanced sections were opened, by id.
+    pub(crate) advanced_open: BTreeSet<String>,
     pub(crate) tree: Vec<TreeRow>,
     pub(crate) tree_scroll: UniformListScrollHandle,
     pub(crate) tree_scrollbar: ScrollbarState,
@@ -87,6 +89,9 @@ pub struct SettingsScreen {
     pub(crate) has_pending_changes: bool,
     /// A changed setting applies only after the editor restarts.
     pub(crate) restart_required: bool,
+    /// A renderer is still rebuilding for a changed setting, and what notices.
+    rebuilding: bool,
+    _rebuild_watch: Option<ui_common::ui_tick::UiTick>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -131,6 +136,16 @@ impl SettingsScreen {
         let mut expanded = BTreeSet::new();
         expanded.insert(PLUGINS_FOLDER.to_string());
 
+        // Only a project's settings rebuild a renderer.
+        let rebuild_watch = (kind == WindowKind::Project).then(|| {
+            ui_common::ui_tick::every(std::time::Duration::from_millis(300), cx, |this, cx| {
+                let now = pulsar_settings::project::rendering::rebuilding();
+                if std::mem::replace(&mut this.rebuilding, now) != now {
+                    cx.notify();
+                }
+            })
+        });
+
         let game = project_path
             .as_deref()
             .filter(|_| kind == WindowKind::Project)
@@ -155,6 +170,7 @@ impl SettingsScreen {
             pages: Vec::new(),
             plugin_generation: pulsar_plugins::generation(),
             expanded,
+            advanced_open: BTreeSet::new(),
             tree: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
             tree_scrollbar: ScrollbarState::default(),
@@ -169,6 +185,8 @@ impl SettingsScreen {
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
             restart_required: false,
+            rebuilding: false,
+            _rebuild_watch: rebuild_watch,
             _subscriptions: vec![search_subscription],
         };
         crate::handlers::rebuild(&mut this);
@@ -247,6 +265,9 @@ impl Render for SettingsScreen {
             .bg(theme.background)
             .when(self.has_pending_changes, |this| {
                 this.child(render_save_bar(self.restart_required, cx))
+            })
+            .when(self.rebuilding, |this| {
+                this.child(save_bar::render_rebuilding(cx))
             })
             .child(
                 h_flex()

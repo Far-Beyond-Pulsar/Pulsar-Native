@@ -1,54 +1,25 @@
 use crate::components::FileManagerDrawer;
 
 impl FileManagerDrawer {
-    fn is_thumbable_ext(ext: &str) -> bool {
-        matches!(
-            ext,
-            "fbx"
-                | "mesh"
-                | "gltf"
-                | "glb"
-                | "obj"
-                | "usd"
-                | "usda"
-                | "usdc"
-                | "usdz"
-                | "uasset"
-                | "umap"
-                | "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "tga"
-                | "bmp"
-                | "gif"
-                | "material"
-        )
-    }
-
     pub(crate) fn ensure_thumbnail(
         &mut self,
         path: &std::path::Path,
         cx: &mut gpui::Context<Self>,
     ) {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .unwrap_or_default();
-        // `.material` is a folder-based asset containing the actual graph in
-        // shader_graph_save.json; pass the asset folder to its registered hook.
-        if engine_fs::virtual_fs::is_dir(path) && ext != "material" {
+        if self.thumbnails.contains_key(path) {
             return;
         }
-        if !Self::is_thumbable_ext(&ext) || self.thumbnails.contains_key(path) {
-            return;
-        }
+        // Asked once a path: `None` stays for one that has no picture.
         self.thumbnails.insert(path.to_path_buf(), None);
+        // The formats are images and what the plugins registered a renderer
+        // for; a folder is one only as an asset with such a renderer.
+        ui_common::asset_thumbnails::register_thumbnail_renderers();
+        if !ui_common::thumbnails::supports_thumbnail(path) {
+            return;
+        }
         let abs = path.to_path_buf();
         let root = self.thumbnail_cache_root.clone();
         let (tx, rx) = smol::channel::bounded::<Option<std::sync::Arc<image::RgbaImage>>>(1);
-        ui_common::asset_thumbnails::register_thumbnail_renderers();
         ui_common::thumbnails::service().request(abs.clone(), root, move |rgba| {
             let _ = smol::block_on(tx.send(rgba));
         });

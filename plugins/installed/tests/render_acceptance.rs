@@ -296,6 +296,28 @@ impl Harness {
         }
     }
 
+    /// [`Self::frames_at_least`] of a still scene once its meshes are in: they load in the
+    /// background, on a busy machine later than any fixed number of frames, so this waits until the
+    /// frame holds geometry and three captures in a row hold the same.
+    fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
+        let start = std::time::Instant::now();
+        let mut last = self.frames_at_least(renderer, || {}, least);
+        let mut same = 0;
+        while same < 3 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(60),
+                "the scene never came to rest"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let next = self.frames_at_least(renderer, || {}, least);
+            let drawn = next.depth.iter().any(|&d| depth_differs(d, next.depth[0]));
+            let still = drawn && next.difference(&last).depth_texels == 0;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+        last
+    }
+
     /// Tightly packed texels of a 4-byte-per-texel texture.
     fn read_texture(&self, texture: &wgpu::Texture, aspect: wgpu::TextureAspect) -> Vec<u8> {
         let size = texture.size();
@@ -3024,12 +3046,13 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 
 /// The final image's RGBA at pixel `(x, y)`.
 /// Neural fog's simulation: a `Simulated` volume's density grid advects with
-/// the wind, and a collider physics flags `fog_obstacle` acts as a hard wall —
+/// the wind, and a collider with `affects_fluids` (a collision source for fluids,
+/// `helio_frame_api::collision`) acts as a hard wall —
 /// the voxels inside its shape hold no density while the fog piles against it.
 /// Reads the simulation's texture back through the pass (as the water cases
 /// read their sim), so it proves displacement on real frames, not just rows.
 #[test]
-fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
+fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
     use installed_plugins::neural_fog_plugin::neural_fog_component::{
         DensitySource, NeuralFogVolumeComponent,
     };
@@ -3084,7 +3107,7 @@ fn simulated_fog_is_displaced_by_a_fog_obstacle_collider() {
         &wall,
         "ColliderComponent",
         Some(Box::new(ColliderComponent {
-            fog_obstacle: true,
+            affects_fluids: true,
             half_extents: [0.25, 1.5, 1.5],
             ..Default::default()
         })),
@@ -3481,7 +3504,7 @@ fn a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     let added = execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3568,7 +3591,7 @@ fn a_fisheye_lens_widens_the_render_and_the_lens_crops_it_back() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -4488,7 +4511,7 @@ fn a_portal_shows_the_decals_of_the_far_side() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames_at_least(&mut renderer, || {}, 32)
+        harness.still_frames(&mut renderer, 32)
     };
     let without = render(&scene(false));
     let with = render(&scene(true));

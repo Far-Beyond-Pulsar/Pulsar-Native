@@ -88,12 +88,16 @@ pub fn render_folder_tree(
                         ),
                 )
                 .child(
-                    div().w_full().child(
-                        TextInput::new(&d.folder_search_state).w_full().prefix(
-                            Icon::new(IconName::Search)
-                                .size_3()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                    // The field itself takes the row: `w_full` in a wrapper here collapses it to its icon.
+                    h_flex().w_full().child(
+                        TextInput::new(&d.folder_search_state)
+                            .flex_1()
+                            .min_w_0()
+                            .prefix(
+                                Icon::new(IconName::Search)
+                                    .size_3()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     ),
                 ),
         )

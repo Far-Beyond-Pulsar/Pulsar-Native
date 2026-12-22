@@ -178,7 +178,6 @@ members = [
     "plugins/vendor/fog/editor",
     "plugins/vendor/fog/examples",
     "plugins/vendor/neural_fog",
-    "plugins/vendor/neural_fog/api",
     "plugins/vendor/neural_fog/component",
     "plugins/vendor/neural_fog/feature",
     "plugins/vendor/neural_fog/editor",
@@ -432,6 +431,9 @@ helio-lens-optics = { opt-level = 3 }
 # The virtual-geometry cluster-DAG builder runs on worker threads when a mesh
 # first gets a VirtualGeometryComponent; unoptimized it takes minutes.
 helio-vg-build = { opt-level = 3 }
+# The Clade cook, its fidelity measure and the rasteriser behind the editor's still pictures: millions of
+# triangles a picture, unusable unoptimized.
+helio-clade-build = { opt-level = 3 }
 resvg = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
@@ -740,7 +742,6 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 helio-pass-neural-fog = { path = "plugins/vendor/neural_fog/feature" }
-helio-neural-fog-api  = { path = "plugins/vendor/neural_fog/api" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source
 # rows physics derives); its own feature crate is below.
 helio-pass-neural-fluids = { path = "plugins/vendor/neural_fluids/feature" }

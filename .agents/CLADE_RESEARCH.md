@@ -400,6 +400,27 @@ redirected; **unconfirmed** = recalled, not opened.
   https://advances.realtimerendering.com/s2025/index.html, https://advances.realtimerendering.com/s2024/index.html
   (**confirmed**)
 
+## 7. Assessment after cook revision 8 (2026-12-21): is the direction right?
+
+Yes. Every load-bearing piece of the published approach to dense real-geometry foliage is now in Clade but one:
+
+| Published | Clade |
+|---|---|
+| Plants as instanced parts, composed while the cluster hierarchy is walked (T2) | built |
+| Software raster of pixel-sized triangles into a visibility buffer, shaded once a pixel (T7, T8) | built |
+| Pruning by rank with the area kept (T4) | built |
+| Merging instances before simplifying, for coarse levels (T10) | built in revisions 7 and 8: a branch is one mesh down to 15 to 48 triangles, then the plant is |
+| An aggregate (voxel or volume) for leaves below a pixel (T1, T3) | missing |
+
+- **What the merge changed.** Separate pieces could not get cheaper than their count. beech_B at 150 m went from 408 k
+  triangles to 125 k, aspen_B from 54 k to 6.9 k.
+- **What is still behind.** Near a tree the triangles are smaller than a pixel: beech_B at 10 m draws 2.6 M. That is where
+  an aggregate would pay, and only there: past the switch size the impostors take over. It changes how leaves
+  look at that size, so it is the owner's decision and is not started.
+- **Levels change without a dissolve.** The errors are measured on the picture, which keeps the change under half a pixel;
+  a dissolve is worth adding only if a change is seen.
+- **Not worth doing:** occlusion culling of crowns (1 to 3% measured), flat cards.
+
 ## Report (helio-architecture)
 
 - **Design:** no code. The recommendation keeps every owner where the plan puts it: levels (including a possible

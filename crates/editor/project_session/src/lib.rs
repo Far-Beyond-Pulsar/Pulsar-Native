@@ -186,7 +186,7 @@ impl Session {
             mode,
             store,
         } = config;
-        if !root.is_dir() {
+        if !engine_fs::virtual_fs::is_dir(&root) {
             return Err(format!("'{}' is not a project folder", root.display()));
         }
         let name = protocol::clean_name(&name);

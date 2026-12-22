@@ -31,8 +31,6 @@ crates/core/engine/src/logging.rs | the engine's own per-user log folder, outsid
 crates/core/engine/src/macos_permissions.rs | the engine's own prompt-state file in the user dir (cfg macos)
 crates/core/engine/src/settings/engine_settings.rs | the engine's own per-user config file, outside any project
 crates/core/engine/src/steps/settings.rs | reads the engine's own per-user config file, outside any project
-crates/core/engine_backend/build.rs | build script: reads the engine source tree
-crates/core/engine_backend/src/services/core_project_builder.rs | resolves the engine's own source checkout, not a project path
 crates/core/engine_backend/src/services/pie_host.rs | loads and removes a temp copy of the built game dylib (libloading needs a real path)
 crates/core/engine_backend/src/services/pie_host/loader.rs | copies the built game dylib to a temp file (libloading needs a real path)
 crates/core/engine_fs/src/providers/local.rs | the local provider: the one place a project's files meet the disk

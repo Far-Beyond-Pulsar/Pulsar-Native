@@ -10,6 +10,7 @@ links no preparer.
 |---|---|
 | `crates/core/asset_preparation` | The `AssetPreparer` registration, `Job`, the one preparation thread. Names no kind |
 | `AssetPreparer::jobs(task, project, asset)` | A plugin declares what an asset still needs. No jobs: nothing is done, no task appears |
+| `AssetPreparer::derived` | The extensions of the files a preparer writes beside an asset that nobody opens (`.impostor`, `.cladevg`, `.cladereport`). The file drawer lists them only with "Show hidden files" (`asset_preparation::derived_files`); on disk, in the index and in packages nothing changes. The `.clade` is not one: it is the asset |
 | `prepare_asset` / `prepare_all` | Ask every enabled preparer about an asset, and run what they declare |
 | `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result |
 | `editor_task_queue::blocking_scope` | Each job is its own task (category `asset.preparation`) with phases, progress and log |

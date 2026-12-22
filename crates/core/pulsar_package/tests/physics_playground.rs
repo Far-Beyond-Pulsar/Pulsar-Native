@@ -190,7 +190,7 @@ fn box_collider(half: [f32; 3], material: &str, layer: &str) -> ColliderComponen
         axis: ColliderAxis::Y,
         mesh: Default::default(),
         is_trigger: false,
-        fog_obstacle: false,
+        affects_fluids: false,
         physics_material: material.into(),
         layer: layer.into(),
     }
