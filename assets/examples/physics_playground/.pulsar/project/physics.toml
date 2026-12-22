@@ -1,0 +1,2 @@
+# The rest of the project's physics settings are the defaults.
+collision_layers = "assets/physics/playground.physlayers"

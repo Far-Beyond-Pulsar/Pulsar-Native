@@ -202,7 +202,8 @@ Cargo.toml             virtual workspace; default member: game
 - **Components**: `requires(SomeComponent)` takes the type; definitions store
   its name. The generated `crate::plugins` re-exports each enabled plugin's
   component crate (`plugins/vendor/<kind>/component`), which exports its
-  components at its root.
+  components at its root; a plugin of one crate that provides classes (physics,
+  input) is its own component crate.
 - **Generated files** are not the user's (`pulsar_project::generated`): the
   file drawer hides them and `src/` compilation skips them.
 - **Tutorial**: `docs/rust-game-code.md`; its code is compiled by the Rust

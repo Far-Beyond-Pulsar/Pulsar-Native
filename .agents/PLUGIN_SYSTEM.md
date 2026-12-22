@@ -311,6 +311,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `AssetChangeKind` | `engine_fs::watchers` | which files changed on disk are an asset update of which kind (the animation plugin's files, the materials' images) |
 | `RoleRegistration` | `pulsar_traits::roles` | a gameplay role: its trait, its World Settings key, its spawn order (`.agents/TRAITS.md`, "Roles") |
 | `TraitImplementerSource` | `pulsar_traits::sources` | a kind of trait implementer: which files it reads and what they declare, or the implementers it lists (Blueprints) |
+| `ScriptFunctionsRegistration` | `pulsar_world_registry` | functions for scripts and Blueprints that belong to no component (physics' `physics::raycast`), as `NativeFn`s under the plugin's namespace; a disabled plugin's are absent. A component's own are its `#[component_methods]` |
 | `NativeTraitImpl` (`pulsar_traits::implements!`) | `pulsar_traits::sources` | a component class implements a trait through its registered methods |
 | `WorldSettingField` | `ui_level_editor::extend` | a setting the plugin keeps in each level's `world_settings`, edited by kind in World Settings (the input mapping, gravity) |
 | `RecordMigrationRegistration::retired_fields` | `pulsar_class::records` | fields a plugin's classes retired, removed from saved data |
