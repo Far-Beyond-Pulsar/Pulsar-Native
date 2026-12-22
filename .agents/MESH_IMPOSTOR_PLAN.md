@@ -150,8 +150,8 @@ Phase status:
 | 0 | Partial: `plugins/installed/tests/impostor_acceptance.rs` compares engine frames on one synthetic mesh. Regression cases `impostor_far`, `impostor_near`, `impostor_shadow`, `impostor_traced_shadow` (meshes `regression/cases.toml`, executable `plugins/installed/examples/impostor_regress.rs`); no forest case, no full-geometry supersampled references |
 | 1 | Not started |
 | 2 | Format, baker, host, cache, disk budget, toggle, task and GPU material evaluation (D9) done. Findings for deforming and translucent meshes and failed bakes. Atlas files beside meshes, shipped by the cook. The details panel shows the bake state (not baked, queued, baking with progress, ready, stale, failed; `impostor_status`). Missing: block compression, `.mesh` cook move |
-| 3 | G-buffer drawer with depth and velocity registered. Missing: portal occurrences, selection outline, picking; XR unchecked |
-| 4 | Representation contract, per-view GPU selection and the virtual geometry hand-over done (the late Hi-Z phase and portal instances keep clusters). Missing: dissolve, hysteresis, occlusion culling of impostors |
+| 3 | G-buffer drawer with depth and velocity registered. Selection outline covers impostor instances (the select pass takes them from the batch's groups); click picking is a CPU ray against the mesh's triangles, whatever draws it. Missing: portal occurrences (they draw geometry); XR unchecked |
+| 4 | Representation contract, per-view GPU selection and the virtual geometry hand-over done (the late Hi-Z phase and portal instances keep clusters). Dissolve band built (off by default; see "Earlier switch with a dissolve band"): with it the hand-over is continuous, so there is no threshold to flicker over and no hysteresis state is kept. Without it a camera moving back and forth across the switch flips the instance. Missing: instance-level occlusion culling of impostors (occluded pixels are already rejected per pixel: early depth in the raster march, the frame's depth first in the compute march) |
 | 5 | Impostor casters for the sun's far faces done (section 4c). Layered transmission and shading beyond the shadow distance not started |
 | 6 to 12 | Not started |
 
@@ -733,10 +733,12 @@ their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pi
   ray-traced sun has none of: with `shadows.sun_mode = rays` nothing was ever traced.) A ray towards the sun is one
   point of that plane, so it reads one cell and walks nothing, whatever the sun's height or the world's up (the
   reference's ground grid with a pyramid of tree tops walks cells, further the lower the sun). A GPU key (sun,
-  window, atlas revision, caster count, and the object batch's static order word, `SHADOW_CASTER_COUNTS[5]`) decides
+  window, atlas revision, caster count, and the object batch's static order word, `SHADOW_CASTER_COUNTS[5]`, and its static move count, `[6]`) decides
   through indirect dispatches whether it is built again; otherwise the frame costs four small dispatches. The trees
   name instance rows, so the key must move in the very frame the batch re-sorts them: the order word hashes each
-  static caster with its sorted position, written by that frame's run. The batch's CPU
+  static caster with its sorted position, written by that frame's run. A run that only moves objects re-gathers their
+  placements without a re-sort, so the gather counts the static rows it finds somewhere new (word 6, copied from
+  the batch's sorted-position buffer); movable objects do not count. The batch's CPU
   `shadow_static_generation` is a readback frames late and does not see a re-sort of the same casters (a material
   swap, an object added before them), so the grid marched other objects' rows for every moved tree (#2277).
 - **Trace** (`ImpostorTrace`, Lighting inputs): per G-buffer surface within the cascades' reach, each listed tree's
@@ -911,7 +913,7 @@ commands.
 | I9 | Resolved: a stored atlas carries a fingerprint of every slot's material definition and the files it reads (`MaterialAsset::inputs`), so an edited material or texture rebakes it, in a running editor too (section 3a, file format v3) |
 | I10 | Resolved: atlases of `.mesh` meshes are files beside them and ship. Open: packaging cannot tell whether a stored atlas is current (only a renderer tells what materials contain), it never bakes, and an instance that assigns materials on a mesh whose asset setting is off gets no warning when its atlas is missing. Renaming a mesh in the editor leaves its atlas file behind (it is rebaked) |
 | I11 | Each resident atlas is about 192 MiB raw on the GPU and again in host memory, with no streaming or budget (up to 1024 slots). Turning the toggle on for many meshes can exhaust VRAM |
-| I12 | Virtual geometry instances now hand over in the frame's view (`impostor_acceptance`: far cluster view shows no clusters). Open: shadows and portal occurrences draw geometry; virtual geometry outside the root space never hands over; the selection outline does not cover a far impostor |
+| I12 | Virtual geometry instances now hand over in the frame's view (`impostor_acceptance`: far cluster view shows no clusters). Open: shadows and portal occurrences draw geometry; virtual geometry outside the root space never hands over; the selection outline covers impostor instances (Pulsar-Native#2213) |
 | I13 | The switch is a hard cut |
 | I14 | Resolved: the `meshes_component` tests pass |
 | I15 | Failing for reasons outside this work (2026-12-05). The same way on the committed tree: `a_mirrored_mesh_shows_its_outside`, `a_realtime_viewport_keeps_rendering_animated_content`, `an_idle_scene_encodes_nothing_and_an_edit_wakes_it`, `a_cut_out_casts_the_shadow_of_its_leaves_only`. The same way in test builds of 2026-12-02, before this work: `portals_show_their_destination_in_every_runtime_until_disabled` (Standalone, 361 pixels), `demand_measured_by_the_feedback_passes_trims_resident_textures` (its level is the user's Coin Town), `widgets_are_in_every_shipped_pipeline_and_absent_when_disabled` (`selection_mask` has a drawer and no opener), the `catalog` and `traits` undeclared trait definitions. `api_statics` names two statics that are in the materials' committed api. `classify_with_undrained_transitions_panics_in_debug` cannot panic in release |
@@ -1236,7 +1238,9 @@ How it works (one rule, one owner: `helio-mesh-api`, `api/src/shaders/representa
   from 32 to 48 bytes (`VgRasterParams`, layout test updated), the impostor's `Globals` and `CullUniforms` took the
   switch (the cull's `_pad` became the band).
 - Not covered: portal occurrences (a chain draws the geometry whole), the shadow casters (they keep the switch rule),
-  the temporal resolve is not told (the dither is static per pixel; TSR jitter averages it).
+  the temporal resolve is not told. The dither moves each frame where the view's projection is jittered (the
+  temporal resolve averages it into the blend) and stands still where it is not (`mesh_dissolve_frame`), where a
+  moving pattern only shimmers.
 
 Measured (night\switch-dissolve.md, Fab forest walk, 4090, 2560x1440, pipelined, fresh process each, atlas budget 0):
 default 256 px 27.4 GPU ms, 847k VG clusters emitted a frame; the band adds only impostor time (+0.4 to +0.7 ms at
