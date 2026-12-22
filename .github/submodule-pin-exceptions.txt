@@ -9,4 +9,4 @@
 # (or a note why there is none), never to wave a new PR through.
 
 
-plugins/vendor/voxel 4ad788062ab55725877671fbe5be7aec2be1b9a6 Plugin_Voxel branch claude/project-thread-tptayg (phases 2 to 6 of the voxel terrain) lands it; re-pin to its main, then delete this line
+plugins/vendor/voxel 462d2fce412304952aa942cdbe49e992c8594d95 Plugin_Voxel branch claude/project-thread-tptayg (phases 2 to 6 of the voxel terrain) lands it; re-pin to its main, then delete this line
