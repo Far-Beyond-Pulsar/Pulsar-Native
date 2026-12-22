@@ -270,5 +270,11 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     ended (`helio::Renderer::advance_pipeline`). A superseded build does start again (`supersede_build`).
   - If it comes back, the `helio::pipeline` log lines tell: `built in N ms` (slow), `its configuration changed`
     over and over (superseded each time), or neither (never ran or never ended).
-  - Test: `a_graph_setting_applies_to_a_viewport_at_rest` (`plugins/installed/tests/render_acceptance.rs`).
+  - One source of superseded rebuilds is fixed: under "Automatic" TSR a capture tile chose the preset from its own
+    size (`temporal_quality`, content that wants temporal resolve), so each capture asked for a rebuild and the
+    viewport's next frame asked for one back. A capture now keeps the preset in use
+    (`frame_temporal_quality`). Whether the 2026-12-10 forest run hit this is not known.
+  - Tests: `a_graph_setting_applies_to_a_viewport_at_rest` (the renderer) and
+    `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),
+    both in `plugins/installed/tests/render_acceptance.rs`.
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).

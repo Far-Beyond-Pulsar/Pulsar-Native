@@ -457,6 +457,23 @@ impl GpuRenderer {
             .unwrap_or(false)
     }
 
+    /// Moves when another graph is installed
+    /// (`HelioRenderer::graph_revision`); `None` before the renderer is built.
+    /// Read-only diagnostics: lets a test see a rebuild land.
+    pub fn graph_revision(&self) -> Option<u64> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.graph_revision())
+    }
+
+    /// Whether a pipeline renders, rather than the status screen.
+    pub fn pipeline_ready(&self) -> bool {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.health())
+            .is_some_and(|(status, _)| status.is_ready())
+    }
+
     /// The scene renderer's host part of type `T` (a plugin's), read through `f`, once the renderer is built.
     /// Kind-neutral: the engine names no plugin; a plugin's editor asks for its own part (a runtime handle it
     /// clones out, its counters).

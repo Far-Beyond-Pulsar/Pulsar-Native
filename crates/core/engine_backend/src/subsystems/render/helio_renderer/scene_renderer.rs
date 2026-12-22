@@ -653,11 +653,12 @@ impl SceneRenderer {
             profiling::profile_scope!("helio_apply_render_settings");
             self.renderer
                 .set_render_scale(settings.number("render_scale") as f32);
-            self.renderer
-                .set_tsr_quality(super::project_settings::tsr_quality(
-                    settings,
-                    temporal_quality(published.temporal, size),
-                ));
+            if let Some(preference) =
+                frame_temporal_quality(published.temporal, size, view.crop.is_some())
+            {
+                self.renderer
+                    .set_tsr_quality(super::project_settings::tsr_quality(settings, preference));
+            }
             self.pass_stepping = settings.bool("gpu_pass_stepping");
             self.renderer.set_pass_stepping(self.pass_stepping);
             self.renderer.set_cpu_options(helio::CpuOptions {
@@ -1064,4 +1065,40 @@ fn temporal_quality(content_wants_it: bool, size: [u32; 2]) -> Option<helio::Tsr
     } else {
         helio::TsrQuality::Native
     })
+}
+
+/// The content's TSR preference for this frame, or `None` to keep the preset
+/// the graph was built with.
+///
+/// A capture tile (`capture`) is a crop of one picture, not a view of another
+/// size. Choosing the preset from its size asked for a graph rebuild, and the
+/// viewport's next frame asked for one back, each abandoning the build before
+/// it: repeated captures could hold a changed setting back for good (#2283).
+fn frame_temporal_quality(
+    content_wants_it: bool,
+    size: [u32; 2],
+    capture: bool,
+) -> Option<Option<helio::TsrQuality>> {
+    (!capture).then(|| temporal_quality(content_wants_it, size))
+}
+
+#[cfg(test)]
+mod capture_preset_tests {
+    use super::*;
+
+    #[test]
+    fn a_capture_tile_keeps_the_preset_the_viewport_runs() {
+        let (viewport, tile) = ([1280, 720], [2560, 1440]);
+        // The two sizes prefer different presets, so following the tile's
+        // would rebuild the graph and rebuild it back.
+        assert_ne!(
+            temporal_quality(true, viewport),
+            temporal_quality(true, tile)
+        );
+        assert_eq!(frame_temporal_quality(true, tile, true), None);
+        assert_eq!(
+            frame_temporal_quality(true, viewport, false),
+            Some(Some(helio::TsrQuality::Native))
+        );
+    }
 }
