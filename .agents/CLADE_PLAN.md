@@ -2742,6 +2742,28 @@ hysteresis are settings with quality-first defaults.
   run: re-enable shows no frame without the tree; a slow dolly through a band shows no repeated pop.
 - **Cost.** One byte read and written per plant a frame in the stored cull; no new pass.
 
+##### As built: the re-enable hole (Plugin_Meshes#43) and the transitions (#45), 2026-12-22
+
+Written, not built or run. The step 2 and step 3 designs above are replaced by this.
+
+- **A layer switched off and on.** `OwnedGeometryHost` keeps a holder no owner wants for
+  `helio_pass_impostor::RETAIN_IDLE` (60 s, the time impostor atlases are kept by) instead of 16 syncs, so
+  mesh, materials, textures and Clade prototypes stay resident and the plant draws at once. `impostor_owned`
+  keeps the loaded mesh of a source its last owner let go the same way. A holder whose entity the scene took
+  away (a level load) is dropped and made again. Past 60 s off, a re-enable loads as a first load does.
+- **A layer switched from the classic drawer to Clades.** The foliage host sets `LAYER_KEEP_CLASSIC` in the
+  layer's flag word and clears it when every want of the layer reports `plant_ready`; `stored_layer_draws_vg`
+  is false while it is set, so cull, near drawer and compose keep the classic path. A plant that never gets a
+  Clade (Clade off, refused) stays classic until the layer is reloaded, which draws it far. The host does not
+  see the run's pipeline gate: if a first compile outlasts the plants' load, they draw as impostors meanwhile.
+- **Level changes.** The cluster cut already holds a refined group to `tau / (1 + TAU_HYST)`
+  (`group_refines`; the CPU twin `cut_draws_held`, tested in `vg-cull/tests/hysteresis.rs`), so no second
+  hysteresis and no per-plant state.
+- **The hand-over fade** is `impostors.dissolve_band` (default 0, off; compiled out of the raster then), the
+  one dissolve rule (`MESH_IMPOSTOR_PLAN.md`, "Earlier switch with a dissolve band"), which Clade instances
+  take through `VG_INST_IMPOSTOR`. No band between two levels of the cut, or between proxy and placements, is
+  built: both need the cull and raster to draw two levels with complementary keys.
+
 #### Item 4: each material's own cull mode in Clade (read, not built, 2026-12-11)
 
 Decision (main, 2026-12-11): Clade honours the material's sidedness exactly as classic does (one-sided: back face
