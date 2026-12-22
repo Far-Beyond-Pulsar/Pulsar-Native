@@ -106,7 +106,8 @@ pub struct SkeletalPoseAccess {
     /// animator drives, or one still loading).
     pub pose: fn(world: &World, instance: Entity) -> Option<SkeletalPose>,
     /// Take over `bones` (`(bone index, model-space matrix)`) of `instance`;
-    /// its pose source keeps the rest. An empty list returns every bone to
+    /// a matrix places and turns a bone, which keeps its scale. Its pose
+    /// source keeps the rest. An empty list returns every bone to
     /// it. False when the instance is not ready or an entry is
     /// bad.
     pub drive_bones:
