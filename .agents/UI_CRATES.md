@@ -41,6 +41,17 @@ It shares the searchable list's thumbnail cache and sends `RevealAsset` to the
 editor, which selects the asset in the Content tree or opens its folder in the
 file drawer. Action-only pickers such as Add Level can use a regular popover.
 
+## Confirmation prompts
+
+Ask with `ui::confirm` (WGPUI-Component), not with a window modal, an inline "are you
+sure" row or a click-again button. The panel keeps a `ConfirmHost`, wraps its content with
+`wrap`, returns `focus_handle(cx)` from its `Focusable` while one is open, and calls
+`ask(Confirmation::new(..).danger(), window, cx, |this, window, cx| ..)`. Enter confirms,
+Escape cancels, focus returns, one prompt per panel, and it goes with the panel. The texts
+come from the crate's locale files. Keep title bars outside the wrapped part, so a window
+stays movable and closable. A question about the whole window (close, quit) stays a
+window modal.
+
 ## Module roles
 
 | Directory | Contents | Example |

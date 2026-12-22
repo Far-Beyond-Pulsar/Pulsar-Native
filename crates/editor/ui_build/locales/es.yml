@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Usar esta configuración para el botón Co
 Build.Configurator.Active: "Activa"
 Build.Configurator.Duplicate: "Duplicar"
 Build.Configurator.Delete: "Eliminar"
-Build.Configurator.ConfirmDelete: "Haz clic de nuevo para eliminar"
 
 # General section
 Build.General.Title: "General"

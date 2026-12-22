@@ -1,9 +1,10 @@
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_fs::project_temp::{self, Area, Entry};
-use gpui::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _};
+use gpui::{div, px, AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window};
+use rust_i18n::t;
 use ui::{
-    button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _,
+    button::Button, confirm::Confirmation, h_flex, v_flex, ActiveTheme as _, Disableable as _,
+    Sizable as _,
 };
 use ui_common::in_task::InTask as _;
 
@@ -21,7 +22,6 @@ pub(super) struct TempFiles {
     entries: Vec<Entry>,
     busy: bool,
     started: bool,
-    confirm: Option<Cleanup>,
     status: Option<String>,
 }
 
@@ -88,6 +88,27 @@ impl SettingsScreen {
         cx.notify();
     }
 
+    fn ask_cleanup(&mut self, cleanup: Cleanup, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = cleanup.chat.clone().unwrap_or_else(|| {
+            cleanup.area.map_or_else(
+                || t!("Settings.TempFiles.AllFolders").to_string(),
+                |area| area.title().to_string(),
+            )
+        });
+        let message = if cleanup.old_only {
+            t!("Settings.TempFiles.DeleteOld", selection = selection).to_string()
+        } else {
+            t!("Settings.TempFiles.DeleteAll", selection = selection).to_string()
+        };
+        let what = Confirmation::new(t!("Settings.TempFiles.Title").to_string())
+            .message(message)
+            .ok_text(t!("Settings.TempFiles.Delete").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.update_temp_files(Some(cleanup), cx)
+        });
+    }
+
     pub(super) fn render_temp_files(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if self.project_path.is_none() {
             return div()
@@ -118,14 +139,14 @@ impl SettingsScreen {
                     Button::new("clear-project-old-temp-files")
                         .small()
                         .label("Clear all files older than 30 days")
-                        .disabled(busy || !has_files || self.temp_files.confirm.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.temp_files.confirm = Some(Cleanup {
+                        .disabled(busy || !has_files)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let cleanup = Cleanup {
                                 area: None,
                                 chat: None,
                                 old_only: true,
-                            });
-                            cx.notify();
+                            };
+                            this.ask_cleanup(cleanup, window, cx);
                         })),
                 )
                 .child(if busy {
@@ -136,50 +157,6 @@ impl SettingsScreen {
         );
         if let Some(status) = &self.temp_files.status {
             content = content.child(div().text_sm().child(status.clone()));
-        }
-        if let Some(cleanup) = &self.temp_files.confirm {
-            let cleanup = cleanup.clone();
-            let selection = cleanup
-                .chat
-                .as_deref()
-                .or_else(|| cleanup.area.map(Area::title))
-                .unwrap_or("all project temp folders");
-            let prompt = if cleanup.old_only {
-                format!("Permanently delete files older than 30 days from {selection}?")
-            } else {
-                format!("Permanently clear {selection}?")
-            };
-            content = content.child(
-                v_flex()
-                    .gap_2()
-                    .p_3()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .child(prompt)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("confirm-temp-cleanup")
-                                    .small()
-                                    .primary()
-                                    .label("Delete files")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.temp_files.confirm = None;
-                                        this.update_temp_files(Some(cleanup.clone()), cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("cancel-temp-cleanup")
-                                    .small()
-                                    .label("Cancel")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.temp_files.confirm = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            );
         }
 
         for (index, area) in Area::ALL.into_iter().enumerate() {
@@ -202,7 +179,7 @@ impl SettingsScreen {
                 Area::Memories => "Notes the agent can reuse across chats in this project.",
                 Area::Scratch => "Working files and drafts for individual chats.",
             };
-            let disabled = busy || self.temp_files.confirm.is_some();
+            let disabled = busy;
             let mut group = v_flex()
                 .w_full()
                 .gap_2()
@@ -289,13 +266,13 @@ fn storage_row(
                 .small()
                 .label(format!("Clear older than 30 days ({})", display_size(old)))
                 .disabled(disabled || files == 0)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.temp_files.confirm = Some(Cleanup {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let cleanup = Cleanup {
                         area: Some(area),
                         chat: old_chat.clone(),
                         old_only: true,
-                    });
-                    cx.notify();
+                    };
+                    this.ask_cleanup(cleanup, window, cx);
                 })),
         )
         .child(
@@ -303,13 +280,13 @@ fn storage_row(
                 .small()
                 .label("Clear all")
                 .disabled(disabled || files == 0)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.temp_files.confirm = Some(Cleanup {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let cleanup = Cleanup {
                         area: Some(area),
                         chat: chat.clone(),
                         old_only: false,
-                    });
-                    cx.notify();
+                    };
+                    this.ask_cleanup(cleanup, window, cx);
                 })),
         )
         .into_any_element()

@@ -1,6 +1,7 @@
 use gpui::{prelude::*, *};
 use ui::{
     ActiveTheme, TitleBar,
+    confirm::ConfirmHost,
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
     v_flex,
@@ -43,8 +44,7 @@ pub struct KeybindingsWindow {
     /// The action whose full list of shortcuts is open.
     pub(crate) details: Option<String>,
     pub(crate) notice: Option<Notice>,
-    /// "Reset all" was clicked once; the next click does it.
-    pub(crate) confirm_reset_all: bool,
+    pub(crate) confirm: ConfirmHost,
 }
 
 impl KeybindingsWindow {
@@ -63,7 +63,6 @@ impl KeybindingsWindow {
             &search_input,
             |this: &mut Self, state, _: &InputEvent, cx| {
                 this.query = state.read(cx).value().to_string();
-                this.confirm_reset_all = false;
                 this.update_visible();
                 cx.notify();
             },
@@ -83,7 +82,7 @@ impl KeybindingsWindow {
             recorder: None,
             details: None,
             notice: None,
-            confirm_reset_all: false,
+            confirm: ConfirmHost::new(cx),
         };
         this.refresh(cx);
         this
@@ -124,8 +123,10 @@ impl KeybindingsWindow {
 }
 
 impl Focusable for KeybindingsWindow {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -143,16 +144,21 @@ impl Render for KeybindingsWindow {
         let details =
             (self.recorder.is_none() && self.details.is_some()).then(|| self.render_details(cx));
 
+        // Below the title bar, which stays usable while a question is open.
+        let body = v_flex()
+            .size_full()
+            .child(toolbar)
+            .children(banner)
+            .child(list)
+            .child(status);
+
         v_flex()
             .track_focus(&self.focus_handle)
             .size_full()
             .relative()
             .bg(theme.background)
             .child(TitleBar::new().child("Keyboard Shortcuts"))
-            .child(toolbar)
-            .children(banner)
-            .child(list)
-            .child(status)
+            .child(div().flex_1().min_h_0().child(self.confirm.wrap(body)))
             .children(details)
             .children(recorder)
     }
