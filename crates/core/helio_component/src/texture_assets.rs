@@ -449,7 +449,8 @@ pub fn register_texture_assets() {
 /// source whether or not the file exists. `None` for an empty path.
 pub fn texture_source(path: &str) -> Option<String> {
     let path = path.trim();
-    if path.is_empty() {
+    // A live texture is no file: nothing loads it (`crate::live_textures`).
+    if path.is_empty() || crate::live_textures::name_of(path).is_some() {
         return None;
     }
     let mut full = std::path::PathBuf::from(path);

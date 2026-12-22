@@ -7640,6 +7640,7 @@ name = "helio-pass-post-volumes"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -7647,6 +7648,7 @@ dependencies = [
  "helio-lens-api",
  "helio-pass-postprocess",
  "helio-scene-join",
+ "naga",
  "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -14374,13 +14376,18 @@ name = "post_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
  "helio-feature-api",
  "helio-lens-api",
  "helio-pass-post-volumes",
  "helio-pass-postprocess",
  "helio-scene-join",
  "helio_component",
+ "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
