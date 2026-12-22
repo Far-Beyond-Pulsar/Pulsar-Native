@@ -54,7 +54,7 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use gpui_resolver::lazy_builder;
+pub(crate) use gpui_resolver::{lazy_builder, lazy_probe};
 pub(in crate::app::layout) use snapshot::{LivePanel, LiveSnapshot};
 pub(in crate::app::layout) use window::{resolve_layout, PopoutPlan, ResolvedLayout};
 
