@@ -62,9 +62,20 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
 /// The picture `state` settles on from `position`, looking along -Z, as rows
 /// of [`SIDE`] pixels. Assets load off the frame and are waited for.
 pub fn picture(
+    gpu: &(wgpu::Device, wgpu::Queue),
+    state: &LevelEditorState,
+    position: [f64; 3],
+) -> Vec<[u8; 4]> {
+    debug_picture(gpu, state, position, 0, 16)
+}
+
+/// [`picture`] in the debug view `mode`, after `frames` frames.
+pub fn debug_picture(
     (device, queue): &(wgpu::Device, wgpu::Queue),
     state: &LevelEditorState,
     position: [f64; 3],
+    mode: u32,
+    frames: usize,
 ) -> Vec<[u8; 4]> {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("picture"),
@@ -91,7 +102,8 @@ pub fn picture(
     renderer
         .editor_mailbox()
         .set_render_pipeline(Some(pipeline));
-    for _ in 0..16 {
+    renderer.editor_mailbox().set_viewport_debug_mode(mode);
+    for _ in 0..frames {
         renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
         let _ = renderer.render_frame(device, queue, &view, SIDE, SIDE, FORMAT);
         let loaded = state
