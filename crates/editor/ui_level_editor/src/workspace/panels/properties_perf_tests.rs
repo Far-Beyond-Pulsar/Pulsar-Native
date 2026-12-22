@@ -742,14 +742,17 @@ fn sculpt_stamps_do_not_rebuild_the_properties_section(cx: &mut TestAppContext) 
         edit_terrain(&|terrain| {
             terrain
                 .edits
-                .push(installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushEdit {
+                .push(
+                    0,
+                    installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushEdit {
                     center: [f64::from(x), 0.0, 0.0],
                     radius: 1.0,
                     shape: installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushShape::Sphere,
                     op: installed_plugins::voxel_plugin::voxel_component::data::VoxelBrushOp::Remove,
                     material: 0,
                     height: Default::default(),
-                });
+                },
+                );
             terrain.source_revision += 1;
         });
     }
