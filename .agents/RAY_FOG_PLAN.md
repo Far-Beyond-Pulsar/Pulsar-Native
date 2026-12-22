@@ -495,6 +495,7 @@ are constants shared with the shader: 8 global rows, 64 volumes, 8 volumes per p
 | `resolution` | quarter | quarter, third, half |
 | `steps` | 16 | 8, 12, 16, 24, 32 (a component's own count replaces it) |
 | `max_distance` | 120 m | 20-500 m, a cap over every component |
+| `sun_maps` | off | ray tier: also read the sun's shadow maps (#17 below) |
 | `local_lights` | on | point and spot lights light local volumes |
 | `temporal_blend` | 0.1 | 0.03-0.5 |
 | `flutter` | 0.1 | 0-0.3, a slow noise that dims the sun's shafts |
@@ -551,7 +552,7 @@ as lit: looking up under a canopy, a straight-edged region of unshadowed fog, on
 decides. The reader now says how far it samples (`ShadowAtlasDemand::media_reader`, a `MediaReach` set each
 frame), which floors the last split only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
 distance is past the farthest surface, cascade 3 is coarser and draws more casters. The froxel fog
-(`volumetric_fog.wgsl`) had the same hole and now asks too (see below). The ray tier reads no sun cascade.
+(`volumetric_fog.wgsl`) had the same hole and now asks too (see below). The ray tier reads no sun cascade unless `ray_fog.sun_maps` is on (see below).
 Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shadow-matrix`).
 
 ### Fixes after "as built" (2026-12-18; written from code, not built or run)
@@ -596,6 +597,38 @@ grid past the project's distance (only the GPU resolves that range).
 **One lookup (#15).** `volumetric_fog.wgsl` reads the maps through `shadow_visibility.wgsl`
 (`shadow_map_offset_point`, its froxel-sized slide in metres; `shadow_map_face`; `shadow_map_lit`). Its glass
 tint stays its own.
+
+### Stored foliage on the ray tier: `ray_fog.sun_maps` (Plugin_Fog#17; written from code, not built or run)
+
+On a ray-query device the march asks the TLAS and the terrain occlusion pages, and stored foliage is in
+neither, so it makes no shafts. The sun's shadow faces do hold stored plants (their impostor atlases, every
+face, `stored_sun_shadows`). With `ray_fog.sun_maps` on (**default off**) a sun sample the rays leave lit is
+also compared against those maps (`march_rt_source`, the atlas tier's own lookup), and the pass demands the
+atlas, the sun's maps and their reach to `ray_fog.max_distance`. Entity trees past cascade 1 are still cut by
+the rays, so the 80 m limit of the maps does not limit them.
+
+**Cost, not measured.**
+
+- Memory: the whole shadow atlas, up to the shadow memory budget (160 MiB by default), and the stored plants'
+  face rows, grown to the busiest face up to `foliage.stored_shadow_row_budget_mb` (256 MiB by default).
+- GPU, march: per lit sun sample one matrix read and a comparison against each of the two atlases. At quarter
+  resolution and 16 steps that is up to 3.4 M samples a frame at 690x305 (section 2 models 0.1-0.2 ms).
+- GPU, shadow passes: the atlas system runs for every shadow-casting light, not the sun alone. Faces are cached
+  and redrawn when the sun, a cascade window or a caster moves, within the per-frame shadow budgets. This is
+  likely the larger part: the probe case's wall-clock frame went from 4.24 to 28.2 ms between two builds that
+  differed by the atlas on the ray tier, among other things (#16 above).
+
+**Not covered.** It adds nothing where stored plants are kept out of the maps: with the surfaces' sun on maps
+(`sun_mode`), with `stored_shadows` or `stored_traced_in_maps` off, and on devices without ray queries while
+`stored_traced_shadows` is on (that tier's fog reads the maps already). Lamps get no stored plants (sun faces
+only). Plants without a ready atlas and Clade near plants cast nothing.
+
+**Alternatives not taken.** Stored plants in the TLAS costs an instance record and build work per plant.
+Querying the impostor tracer from mid-air marches an atlas per sample, millions a frame. The canopy cover grid
+has no leaf gaps, so it makes no shafts.
+
+To measure (forest level, one view up under a crown): `RayFog` and shadow pass GPU times and video memory with
+the setting off and on, `ray_fog.taps`, and `StoredShadowSource::last_faces`.
 
 ## Sources (technique references; not fetched beyond the search listings unless noted)
 
