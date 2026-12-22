@@ -8340,6 +8340,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio_tests"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-pass-light-tree",
+ "helio-pass-reference",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
