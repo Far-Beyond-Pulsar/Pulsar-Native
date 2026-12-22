@@ -593,7 +593,7 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
   replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
 - **Previous frame:** the row's previous transform is the lean at `t - dt`. A ground-conforming row keeps the change
   of the lean in the field that holds the ground (`instance_prev_model`).
-- **Setting:** `foliage.stored_sway` (default 1, 0 off). No wind or 0: rows are kept and unchanged.
+- **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
 - **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
   bounds sphere that keys the hand-over stays upright.
 - **Does not sway:** shadow casters (`stored_shadow`, traced sun), the ray scene, far points (under a few pixels),
