@@ -340,6 +340,7 @@ fn program() -> &'static vm::Program {{
 }}
 
 #[allow(clippy::all, dead_code)]
+#[deny(clippy::disallowed_methods)]
 mod class {{
 {class_source}}}
 "#

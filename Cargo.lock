@@ -21463,10 +21463,12 @@ dependencies = [
 name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
+ "anyhow",
  "engine_backend",
  "engine_fs",
  "gpui-ce",
  "helio_component",
+ "image",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
