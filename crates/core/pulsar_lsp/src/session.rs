@@ -29,6 +29,8 @@ pub enum ServerStatus {
         message: String,
     },
     Ready,
+    /// Running, but it says it cannot do its whole job: why.
+    Degraded(String),
     Error(String),
     /// The server, or the runtime it needs, is not installed: the message says
     /// what is missing and what to do. The footer offers the spec's install
@@ -40,13 +42,16 @@ pub enum ServerStatus {
 impl ServerStatus {
     /// Whether a process is alive (starting, working or ready).
     pub fn is_running(&self) -> bool {
-        matches!(self, Self::Starting | Self::Indexing { .. } | Self::Ready)
+        matches!(self, Self::Starting) || self.is_initialized()
     }
 
     /// Whether the server has answered `initialize` (so it can take documents
     /// and requests).
     pub fn is_initialized(&self) -> bool {
-        matches!(self, Self::Indexing { .. } | Self::Ready)
+        matches!(
+            self,
+            Self::Indexing { .. } | Self::Ready | Self::Degraded(_)
+        )
     }
 }
 
@@ -98,6 +103,8 @@ pub struct Session {
     progress_seen: bool,
     last_emit: Option<Instant>,
     last_emitted: Option<f32>,
+    /// What the server last said is wrong with it.
+    problem: Option<String>,
 }
 
 impl Session {
@@ -111,6 +118,7 @@ impl Session {
             progress_seen: false,
             last_emit: None,
             last_emitted: None,
+            problem: None,
         }
     }
 
@@ -129,6 +137,7 @@ impl Session {
         self.progress_seen = false;
         self.last_emit = None;
         self.last_emitted = None;
+        self.problem = None;
     }
 
     fn set_status(&mut self, status: ServerStatus, out: &mut Vec<ServerEvent>) {
@@ -192,7 +201,11 @@ impl Session {
         self.flush_progress(out);
         let first = !self.ever_ready;
         self.ever_ready = true;
-        self.set_status(ServerStatus::Ready, out);
+        let resting = match &self.problem {
+            Some(problem) => ServerStatus::Degraded(problem.clone()),
+            None => ServerStatus::Ready,
+        };
+        self.set_status(resting, out);
         if first {
             out.push(ServerEvent::Ready);
         }
@@ -269,8 +282,13 @@ impl Session {
     pub fn signal(&mut self, signal: ServerSignal) -> Vec<ServerEvent> {
         let mut out = Vec::new();
         match signal {
-            ServerSignal::Ready => {
-                if self.initialized_at.is_some() && self.spec.readiness == ReadinessRule::Signal {
+            ServerSignal::Status { ready, problem } => {
+                self.problem = problem;
+                let settled = self.ever_ready && self.tokens.is_empty();
+                if self.initialized_at.is_some()
+                    && self.spec.readiness == ReadinessRule::Signal
+                    && (ready || settled)
+                {
                     self.become_ready(&mut out);
                 }
             }
@@ -420,6 +438,13 @@ mod tests {
         s.progress(token, ProgressKind::End, None, None, None, now)
     }
 
+    fn ready(problem: Option<&str>) -> ServerSignal {
+        ServerSignal::Status {
+            ready: true,
+            problem: problem.map(str::to_string),
+        }
+    }
+
     fn has_ready(events: &[ServerEvent]) -> bool {
         events.contains(&ServerEvent::Ready)
     }
@@ -462,7 +487,7 @@ mod tests {
         began(&mut s, "a", t0);
         assert!(!has_ready(&ended(&mut s, "a", t0)));
         assert!(matches!(s.status(), ServerStatus::Indexing { .. }));
-        assert!(has_ready(&s.signal(ServerSignal::Ready)));
+        assert!(has_ready(&s.signal(ready(None))));
         assert_eq!(s.status(), &ServerStatus::Ready);
     }
 
@@ -485,11 +510,24 @@ mod tests {
         let t0 = Instant::now();
         s.starting();
         s.initialized(t0);
-        s.signal(ServerSignal::Ready);
+        s.signal(ready(None));
         began(&mut s, "check", t0);
         assert!(matches!(s.status(), ServerStatus::Indexing { .. }));
         let events = ended(&mut s, "check", t0);
         assert!(!has_ready(&events));
+        assert_eq!(s.status(), &ServerStatus::Ready);
+    }
+
+    #[test]
+    fn a_reported_problem_shows_until_the_server_withdraws_it() {
+        let mut s = Session::new(spec_with(ReadinessRule::Signal, Duration::from_secs(60)));
+        s.starting();
+        s.initialized(Instant::now());
+        s.signal(ready(Some("the workspace did not load")));
+        let degraded = ServerStatus::Degraded("the workspace did not load".into());
+        assert_eq!(s.status(), &degraded);
+        assert!(s.status().is_initialized(), "it still answers requests");
+        s.signal(ready(None));
         assert_eq!(s.status(), &ServerStatus::Ready);
     }
 

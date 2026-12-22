@@ -1140,3 +1140,33 @@ Known before building: the unverified download checksum (row 7) is fixed in P5; 
   seen at use sites, not in the locale files.
 - Tests and non-`.rs` files (docs, `.toml`) were not scanned for `graph_save.json` /
   `class.ts` beyond the production references listed in section 2.
+
+## Editor completion and server status, as built (2026-12-20)
+
+The popup is the Mockaco editor's (`mockaco-gpui`, `native/lsp.rs`); the host
+wiring is `plugins/vendor/code_editor/.../text_editor/lsp.rs`.
+
+- An answer to a completion request is used while the caret is still in the
+  word it was asked for. Before, any answer older than the last keystroke was
+  dropped, so the menu only opened when the typist paused longer than the
+  server took. One request is in flight at a time; typing narrows the shown
+  list at once and asks again when the answer arrives (servers mark long lists
+  incomplete).
+- Automatic triggers are `.`, `::`, a number never starts one, and the server's
+  registered characters except whitespace. A menu opened by a space, comma or
+  brace took the next Enter.
+- Signature help (`textDocument/signatureHelp`) opens on `(` and `,`, follows
+  the caret, and shows above the line. rust-analyzer adds parentheses only
+  (`callable.snippets: add_parentheses`): the editor has no Tab between
+  placeholders.
+- A server reports `Degraded(problem)` when it says it cannot do its whole job
+  (rust-analyzer's `serverStatus.health`); the footer shows "Limited". A server
+  that exits after serving is started again after 2 s, at most 3 times in 5
+  minutes. The editor repaints its status line on every server event.
+- The Rust server's `prepare_workspace` generates the project's crates
+  (`pulsar_project::sync`) when it starts and when a file it has not seen is
+  opened, so a project that was never played has completion.
+
+Not built: semantic tokens, inlay hints, document highlight, rename preview,
+a Tab stop between snippet placeholders. Not verified: the editor itself (no
+run), and any real rust-analyzer or typescript-language-server session.
