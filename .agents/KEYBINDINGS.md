@@ -31,9 +31,10 @@ contexts are normalised on load (`ctrl-k` and `Ctrl-k` are one spelling).
 
 ## Startup
 
-`PulsarApp::restore_layout_now` calls `apply_project_keybindings` once the
-plugins are loaded, so every default binding (the editor's and the plugins')
-already exists. Applying is idempotent and a rebuild, never an append, so
+`PulsarApp::restore_layout` reads the file with `read_project_keybindings` in
+its task and binds it (`ProjectKeybindings::bind`) once the plugins are
+loaded, so every default binding (the editor's and the plugins') already
+exists. Applying is idempotent and a rebuild, never an append, so
 windows and project switches can call it again.
 
 ## How overrides reach the keymap (`utils/registry.rs`)
@@ -57,7 +58,7 @@ Ctrl+A). Removed defaults go to a `RemovedDefaults` global so a later rebuild
 | `utils/overrides.rs` | Pure: `Override`, `Entry`, `effective`, `add_binding` / `remove_binding` / `reset_action`, clash and shadow detection, `compact` (drops overrides that change nothing, so remove + re-add leaves the file as it was) |
 | `utils/file.rs` | Load / save the file |
 | `utils/registry.rs` | GPUI bridge: read the keymap and action registry, `apply`, name humanising |
-| `utils/store.rs` | `KeybindingStore` global (current project, overrides, warnings), `apply_project_keybindings` |
+| `utils/store.rs` | `KeybindingStore` global (current project, overrides, warnings), `read_project_keybindings`, `apply_project_keybindings` |
 | `utils/view_model.rs` | One entry per action with its live bindings; search and filters |
 | `screen.rs`, `components/`, `handlers/` | The window: toolbar, virtualized list, recorder dialog, status bar |
 

@@ -300,6 +300,36 @@ session's modules.
   `game.pak` is deleted by the next pack), and the asset registry's
   `PakLocation` (the table of contents is the one record of where bytes are).
 
+## As built: skipping the Rust build (#2469)
+
+Build and Build & Run (not Publish) start no Cargo process for a platform's Rust
+build when nothing it reads has changed: `pulsar_project::native` decides,
+`ui_build/src/runner/reuse.rs` drives it. The stamp is
+`<project>/.pulsar/build/stamps/<target>-<debug|release>.json` (one file per
+pair), deleted before Cargo runs and written after it succeeds. The log (target
+`build`) says `Cargo is not run`, or `Running Cargo: <what differs>`.
+
+Compared: the command and its variables; `rustc -vV`; the editor executable and
+plugin libraries; the variables Cargo and its tools read (by name prefix, plus
+every `rerun-if-env-changed` and `env!`); every `.rs` and `Cargo.toml` under
+`src/` (generated Rust beside classes excluded), `scripts/`, `platforms/`,
+`.pulsar/build/`, `.pulsar/sdk/` and each local package compiled (every file of
+a package with a build script); the dep-info of local packages (a shared
+library's files are in that of the program that links it); build scripts'
+`rerun-if-changed`, in Cargo's older (`<out>/../output`) and newer
+(`<out>/../run/stdout`) build folder layout; `.pulsar/project/`, `.pulsar/plugin/`, `Pulsar.toml`, root
+`Cargo.toml`, both lockfiles, the content key, `rust-toolchain(.toml)` and Cargo
+config files; and the size and time of the built programs and libraries.
+
+Cargo runs when anything differs or cannot be read, when a file changed while
+it ran, for other targets than this machine's, with `Update` or `Clean` steps,
+with `--config`/`-Z` arguments, on a remote project, and when a config file
+uses `include`. Registry and git dependencies are taken as the lockfiles pin
+them: an unlocked package of the entry build (`scenedb_impl`,
+`profiling_impl`) is no longer re-resolved on every build. A `Clean` step
+forces a build. Not built: the binary describing itself (section 3), the
+incremental cook, PIE states.
+
 ## 9. Issues log
 
 - The cook still reads every source and holds the cooked content in memory

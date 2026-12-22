@@ -37,8 +37,9 @@ const _: () = helio_frame_api::selection::OBJECT_REMOTE_SELECTED
     .assert_producer::<ObjectRemoteSelected>("object_remote_selected");
 
 /// Where this engine's object rows live: the instance owner links
-/// (`ComponentOwner`), entity generations, object visibility (`Visibility`'s
-/// derived `ObjectHidden`) and transforms (`Transform`'s derived
+/// (`ComponentOwner`), entity generations, the objects not shown (the
+/// `NotShown` marker's derived `ObjectHidden`: hidden, or under a hidden
+/// parent) and transforms (`Transform`'s derived
 /// `TransformRow`: the f64 position as an f32 pair).
 fn object_keys() -> (BufferKey, BufferKey, BufferKey, BufferKey) {
     (
@@ -314,24 +315,22 @@ pub fn ensure_gpu_mirror(
     // SceneDB owns residency budgets and tier configuration. The bridge only
     // installs project settings while constructing the shared store.
     {
-        let streaming = |key: &str| -> Option<engine_state::settings::ConfigValue> {
-            engine_state::settings::global_config()
-                .get(engine_state::settings::NS_PROJECT, "streaming", key)
-                .ok()
-        };
-        let int_of = |value: Option<engine_state::settings::ConfigValue>| match value {
-            Some(engine_state::settings::ConfigValue::Int(value)) => Some(value),
-            _ => None,
-        };
         // Rebuildable asset data (decoded images) is held in SceneDB's budgeted
         // residency cache, so CPU memory follows this budget, not the number of
         // assets in the project. Dropped data is decoded again on demand.
-        let cpu_cache_bytes = int_of(streaming("cpu_cache_mb"))
-            .unwrap_or(1024)
-            .clamp(64, 65_536) as usize
-            * 1024
-            * 1024;
+        // On a phone it is also held to the device's share of memory, as the
+        // texture budget is (`helio_component::device_memory`).
+        let cpu_cache_bytes = helio_component::device_memory::cpu_cache_bytes(cpu_cache_mb());
         pulsar_scenedb::set_residency_budget(cpu_cache_bytes);
+        if let Some(total) = helio_component::device_memory::shared_memory_bytes() {
+            tracing::info!(
+                device_mib = total >> 20,
+                texture_budget_mib =
+                    helio_component::texture_policy::current().texture_vram_budget_mb,
+                asset_cache_mib = cpu_cache_bytes >> 20,
+                "Asset budgets for this device's memory"
+            );
+        }
         // The tier engine is configured with no materializations and the engine
         // never promotes a pool range or a column row through it, so it has no
         // video memory to bound here: textures are bounded by
@@ -386,6 +385,33 @@ pub fn ensure_gpu_mirror(
 
     tracing::info!("SceneDB GPU mirror attached for Helio 3.0");
     mirror
+}
+
+/// `streaming.cpu_cache_mb` as the project set it.
+fn cpu_cache_mb() -> u64 {
+    match engine_state::settings::global_config().get(
+        engine_state::settings::NS_PROJECT,
+        "streaming",
+        "cpu_cache_mb",
+    ) {
+        Ok(engine_state::settings::ConfigValue::Int(mb)) => mb.clamp(64, 65_536) as u64,
+        _ => 1024,
+    }
+}
+
+/// The system is short of memory (a phone's low-memory callback): halve the
+/// asset budgets and drop the asset payloads nothing references.
+pub fn respond_to_low_memory(world: &mut pulsar_scenedb::World) {
+    helio_component::device_memory::report_low_memory();
+    let cache = helio_component::device_memory::cpu_cache_bytes(cpu_cache_mb());
+    pulsar_scenedb::set_residency_budget(cache);
+    let dropped = world.evict_unreferenced_assets();
+    tracing::warn!(
+        dropped,
+        texture_budget_mib = helio_component::texture_policy::current().texture_vram_budget_mb,
+        asset_cache_mib = cache >> 20,
+        "Low memory: asset budgets lowered"
+    );
 }
 
 /// Point SceneDB's derived-data cache at the project's cache folder and keep it

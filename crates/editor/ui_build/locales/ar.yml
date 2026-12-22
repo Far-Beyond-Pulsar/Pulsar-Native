@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "استخدام هذه التهيئة لز�
 Build.Configurator.Active: "نشطة"
 Build.Configurator.Duplicate: "تكرار"
 Build.Configurator.Delete: "حذف"
-Build.Configurator.ConfirmDelete: "انقر مرة أخرى للحذف"
 
 # General section
 Build.General.Title: "عام"

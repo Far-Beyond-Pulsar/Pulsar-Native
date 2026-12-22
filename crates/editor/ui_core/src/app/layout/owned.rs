@@ -34,7 +34,6 @@
 //! unit tested; [`live_owned`] is the GPUI part.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{App, Entity, EntityId};
@@ -142,11 +141,6 @@ pub(super) fn rank_in_order<K: PartialEq>(keys: &[K]) -> Vec<usize> {
 /// the place of another.
 pub(super) fn pick<T>(items: &[T], matches: impl Fn(&T) -> bool, nth: usize) -> Option<&T> {
     items.iter().filter(|item| matches(item)).nth(nth)
-}
-
-/// Whether `owner` (a path as recorded) names a file or folder that exists.
-pub(super) fn owner_exists(owner: &str) -> bool {
-    engine_fs::virtual_fs::exists(Path::new(owner)).unwrap_or(false)
 }
 
 /// The leaves of `tree` with an owner marker, in tree order.

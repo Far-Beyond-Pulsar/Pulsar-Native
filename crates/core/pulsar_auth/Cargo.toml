@@ -5,8 +5,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
-anyhow.workspace = true
 serde = { workspace = true, features = ["derive"] }
+
+# Signing in and the credential store (src/native.rs): a web build has only the types.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+anyhow.workspace = true
 serde_json.workspace = true
 directories.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls-no-provider"] }

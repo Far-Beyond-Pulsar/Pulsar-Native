@@ -1,4 +1,4 @@
-# Impostor coverage hull plan (2026-12-11, measured on the CPU, nothing built)
+# Impostor coverage hull plan (2026-12-11, measured on the CPU; hull built, off by default, not yet timed)
 
 Question: how many `ImpostorGBuffer` fragments would a proxy tighter than the mesh box save? Answer, measured on the
 forest's own atlases: **the per-view silhouette hull that was proposed saves 11 to 21% of the box's fragments, under the
@@ -6,7 +6,67 @@ forest's own atlases: **the per-view silhouette hull that was proposed saves 11 
 about 37% against the far rectangle; that clears the bar narrowly and is an upper bound. A per-fragment coarse occupancy
 early-out has a much higher bound (55 to 67% of launched fragments can be known to miss) and should be tried first.
 
-Not built, not run on a GPU. Everything below is area arithmetic on real atlases, plus estimates marked as such.
+The early-out (next section), step 0 and the hull ("As built: the near hull") are built; none has been timed on a GPU.
+The numbers below are area arithmetic on real atlases, plus estimates marked as such.
+
+## As built: the occupancy early-out (Plugin_Meshes #63)
+
+The early-out this plan recommends first is in `pulsar.meshes` and on by default; the hull is not built.
+
+- **What.** 32 x 32 tiles a view a level, one bit each, and per tile row a depth range for every 8 columns
+  (`impostor_tiles.wgsl`, `tiles.rs`). Built once per resident atlas on the GPU from the texture the sampler reads, so no
+  atlas is baked again and block compressed atlases need no decoding of our own.
+- **How it rejects.** `impostor_occupied_span` (`impostor_march.wgsl`) clips the ray to the occupied tiles and their
+  depths, row by row; an empty span ends the ray with no depth sample (counted as `meshes.impostor.out_tiles`). The
+  G-buffer, shadow, traced and compute paths march through it.
+- **Streaming.** Each resolution is its own atlas with its own occupancy; until it is built nothing is skipped.
+- **Settings.** `impostors.skip_empty_tiles` ("Skip Empty Parts") and `impostors.march_range_clamp` ("Search Only Filled
+  Parts"). Both off is the march without the early-out.
+- **Proof.** `helio-pass-impostor` `tests/tiles.rs` and `meshes_component`
+  `a_compressed_atlas_s_occupancy_loses_no_hit_at_any_streamed_resolution`.
+- **It does not change how many fragments are launched**, only what a missing one costs.
+
+Not measured on a GPU: the `ImpostorGBuffer` time with and without it. Check, on a forest view with the camera still,
+debug view off: GPU time of `ImpostorGBuffer` (and `ImpostorGBufferLate`), alternating at least 20 times between the
+defaults and both settings off. Then with debug view 142 (march steps), for the two states: `meshes.impostor.fragments`
+(expected unchanged), `meshes.impostor.march_steps` (expected lower) and `meshes.impostor.out_tiles`.
+
+## As built: the near hull (Plugin_Meshes#62)
+
+Setting `impostors.near_hull` ("Tight Near Outline"), off by default, rebuilds the graph. G-buffer only: shadow casters,
+traced shadows and the compute march are unchanged; the debug program draws it too, so its fragment counter measures it.
+
+**What it still gains after the early-out.** The early-out made a miss cheap (no depth sample), so the hull can only save
+the launch of a fragment, its ray and its tile loop. It never removes a march that found something. The earlier estimate
+of 0.5 to 1.4 ms was made before the early-out and no longer holds. Expect well under that, and possibly a loss where
+the pass is bound by vertices (many small near instances). Only the GPU A/B below decides.
+
+- **Build** (`impostor_hull_build.wgsl`, `hull.rs`): on the GPU, once per resident atlas and resolution, one atlas a
+  frame, from the depth map as the march reads it, so nothing is baked again. Per level 0 to 2 and view, the
+  13-direction supports of every texel a march can hit (`[depth - 0.012 R, depth]` over the texel square); per level,
+  square block of 2, 3 or 4 views and corner cell, the union clipped to the box, and its polytope's vertices (48 at
+  most). Supports are widened by 0.004 R.
+- **Draw** (`impostor_hull_proxy.wgsl`, `vs_hull`): the vertex stage takes the level as the fragment will, bounds the
+  views the instance's pixels can pick (exact over the box of view directions: the mapping is linear-fractional per
+  orthant), and draws the polytope's outline as a 14-sided screen polygon facing the eye, a pixel wide of it, at its
+  nearest depth. 36 vertices, the box's count, so no indirect draw changed.
+- **Draws the box instead** when: hulls not built yet; level 3 or coarser, or on the edge of two levels; more than 4
+  views a side (very near); the eye inside the box or over a seam or pole of the mapping; the box touches the near
+  plane; a flat plant (`flat_below_size`).
+- **Memory** per atlas and resolution: `4 (1 + 145 x 9 x grid^2)` bytes: 0.75 MB at grid 12, 1.34 MB at grid 16.
+  Nothing is allocated with the setting off. Not counted in the atlas budget.
+- **Proof.** `helio-pass-impostor` `tests/gbuffer_proxy.rs` `the_near_hull_draws_what_the_box_draws`: every G-buffer
+  target and the depth byte for byte against the box, near to far, placed and mirrored instances, both mappings, two
+  atlas resolutions, an orthographic camera.
+- **Trade-offs.** 36 vertices an instance each project up to 48 points (the box projects one). A block of views is
+  larger than the exact set of picked views, so it saves less than the plan's DOP rows. The polygon is flat at the
+  nearest depth, so early depth may reject differently from the box's faces.
+
+**GPU timing check (not run).** 4090, forest views walk, canopy and aerial, 3440x1440, camera still, debug view off:
+GPU time of `ImpostorGBuffer`, `ImpostorGBufferLate` and `ImpostorCull`, alternating at least 20 times between the
+setting off and on, through the MCP stats. Then with debug view 142, both states: `meshes.impostor.fragments` (expected
+lower), `meshes.impostor.march_steps` and pixels (expected equal). The build frames are in `ImpostorCull`: read that
+pass while a level loads. Report fragments and GPU time together.
 
 ## What was measured, and how
 
@@ -120,12 +180,21 @@ third to a half of that.
    depth rule holds: every hit lies behind the polytope's front face because the polytope contains the shell.
    An atlas without the section uses `vs_main`.
 5. **Bit identity.** The hull is a superset of the covered texels with 1 texel for the bilinear read, `2 * 2^level` for the
-   level marched, and 0.03 radius of depth (the march's own pads), so a pixel's march meets the same surface. One real
-   source of difference: `impostor_pixel` builds the ray from `in.local`, the interpolated proxy point, so a different proxy
-   rounds the direction differently. Step 0 (before any hull) is to build origin and direction from the pixel (`in.clip.xy`
-   unprojected, in mesh space): then the rays, seeds (`in.clip.xy`, frame, instance) and march do not depend on the proxy
-   and the G-buffer is byte identical between box and hull. That step changes today's output once, by rounding, and should
-   land alone with its own reference refresh.
+   level marched, and 0.03 radius of depth (the march's own pads), so a pixel's march meets the same surface. The ray does
+   not depend on the proxy (step 0, as built below), so the G-buffer is byte identical between box and hull.
+
+## As built: step 0, the ray from the pixel (2026-12-22, Plugin_Meshes#64)
+
+`impostor_ray(inst, pixel, key)` (`impostor_ray.wgsl`) makes origin and direction from the camera and the pixel centre, in
+mesh space, from the projection's own terms (so its jitter and an eye's off-centre terms are the rasteriser's). It is the
+one ray of the raster drawer, its debug views, the compute march and its resolve; the separate `impostor_pixel_through` and
+the proxy point varying are gone. An orthographic ray starts four radii before the mesh, so a far camera plane loses no
+precision. The proxy now only says which pixels march. Today's output changes once, by rounding.
+
+Tests (`tests/gbuffer_proxy.rs`): the box, rectangle and hexagon proxies draw the same G-buffer byte for byte, and the ray
+is checked against one worked out in double precision for perspective, jittered, off-centre and orthographic cameras, with
+a turned, unevenly scaled and mirrored instance. Shadow casters still march from the box's interpolated point
+(`impostor_shadow.wgsl`): their seed is the light-plane texel of that point.
 
 ## Verification plan
 

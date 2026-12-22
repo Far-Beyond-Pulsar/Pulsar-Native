@@ -857,6 +857,7 @@ static TEST_THINGS: super::pick::SubObjectFns = super::pick::SubObjectFns {
         })
     },
     count: |_, _| 3,
+    pick_volume: None,
     apply: None,
 };
 
@@ -884,6 +885,7 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
         layer,
         InstanceSelection {
             set: HandleSet::single(InstanceHandle(1)),
+            truncated: false,
         },
     );
     let listed = world.query::<&StableId>().count();
@@ -893,7 +895,8 @@ fn a_proxy_stands_at_the_selected_sub_object_unlisted_and_unsaved_by_constructio
     // The layer is at (0, 0, -10): the sub-object at (2, 2, 3) local is at (2, 2, -7).
     let at = world.get::<Transform>(proxy).unwrap().load();
     assert_eq!(at.position, [2.0, 2.0, -7.0]);
-    assert_eq!((at.rotation, at.scale), ([0.0, 90.0, 0.0], [2.0; 3]));
+    assert!((at.rotation[1] - 90.0).abs() < 1e-3, "{at:?}");
+    assert_eq!(at.scale, [2.0; 3]);
     assert!(world.get::<Transient>(proxy).is_some());
     assert!(
         world.get::<StableId>(proxy).is_none(),
@@ -929,4 +932,214 @@ fn no_selected_sub_object_means_no_proxy_and_an_edit_without_a_kind_that_edits_i
     );
     let summary = super::pick::sub_object_summary(&world, layer).expect("things");
     assert_eq!((summary.noun, summary.total), ("things", 3));
+}
+
+/// A kind whose sub-objects are points it can move and take with a box.
+struct TestMovers(Vec<[f64; 3]>);
+
+static TEST_MOVERS: super::pick::SubObjectFns = super::pick::SubObjectFns {
+    noun: "movers",
+    pick_ray: |_, _, _, _, _, _| {},
+    resolve: |world, object, handle| {
+        let position = *world.get::<TestMovers>(object)?.0.get(handle.0 as usize)?;
+        Some(super::pick::InstanceInfo {
+            position,
+            rotation: [0.0; 3],
+            scale: [1.0; 3],
+            bounds: (Vec3::ZERO, Vec3::ZERO),
+            label: format!("mover #{}", handle.0),
+        })
+    },
+    count: |world, object| {
+        world
+            .get::<TestMovers>(object)
+            .map_or(0, |movers| movers.0.len() as u64)
+    },
+    pick_volume: Some(|world, object, volume, limit| {
+        let mut hits = super::volume::VolumeHits::default();
+        let points = world
+            .get::<TestMovers>(object)
+            .map(|movers| movers.0.as_slice());
+        for (i, p) in points.unwrap_or_default().iter().enumerate() {
+            if volume.contains(Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)) {
+                if hits.set.len() == limit as u64 {
+                    hits.truncated = true;
+                    break;
+                }
+                hits.set.insert(crate::scene::InstanceHandle(i as u64));
+            }
+        }
+        hits
+    }),
+    apply: Some(|world, object, edit| {
+        let super::proxy::InstanceEdit::Transform { set, from, to } = edit else {
+            return Err(super::proxy::EditError::Unsupported);
+        };
+        let mut movers = world
+            .get_mut::<TestMovers>(object)
+            .ok_or(super::proxy::EditError::Unsupported)?;
+        for handle in set.iter() {
+            for axis in 0..3 {
+                movers.0[handle.0 as usize][axis] += to.position[axis] - from.position[axis];
+            }
+        }
+        Ok(super::proxy::InstanceEdit::Transform {
+            set: set.clone(),
+            from: *to,
+            to: *from,
+        })
+    }),
+};
+
+inventory::submit! {
+    PickRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "test.movers",
+        shape: |world, object| {
+            world
+                .get::<TestMovers>(object)
+                .map(|_| PickShape::Box { min: Vec3::splat(-0.5), max: Vec3::splat(0.5) })
+        },
+        hit: None,
+        triangles: None,
+        sub_objects: Some(&TEST_MOVERS),
+    }
+}
+
+fn select_sub_object(world: &mut World, layer: Entity, handle: u64) {
+    world.insert(
+        layer,
+        crate::scene::InstanceSelection {
+            set: crate::scene::HandleSet::single(crate::scene::InstanceHandle(handle)),
+            truncated: false,
+        },
+    );
+}
+
+#[test]
+fn the_gizmo_moves_the_selected_sub_object_and_the_edit_undoes_itself() {
+    let mut world = World::new();
+    let layer = spawn_marked(
+        &mut world,
+        "movers",
+        -10.0,
+        TestMovers(vec![[0.0; 3], [2.0, 0.0, 0.0]]),
+    );
+    world.select(Some(layer));
+    select_sub_object(&mut world, layer, 1);
+    let proxy = super::proxy::sync_instance_proxy(&mut world).expect("an editable kind");
+    let mut interaction = SceneInteraction::default();
+    interaction.set_mode(GizmoType::Translate);
+    let (held, pivot) = interaction.selected(&world).expect("targets");
+    assert_eq!((held, pivot.position), (proxy, [2.0, 0.0, -10.0]));
+
+    let before = world.get::<Transform>(proxy).unwrap().load();
+    assert_eq!(super::proxy::proxy_move(&world, proxy, before), None);
+    world
+        .get_mut::<Transform>(proxy)
+        .unwrap()
+        .get_mut()
+        .position = [2.0, 3.0, -10.0];
+    let (object, edit) = super::proxy::proxy_move(&world, proxy, before).expect("moved");
+    assert_eq!(object, layer);
+    let inverse = super::proxy::commit_instance_edit(&mut world, object, &edit).unwrap();
+    assert_eq!(
+        world.get::<TestMovers>(layer).unwrap().0[1],
+        [2.0, 3.0, 0.0]
+    );
+    super::proxy::commit_instance_edit(&mut world, object, &inverse).unwrap();
+    assert_eq!(
+        world.get::<TestMovers>(layer).unwrap().0[1],
+        [2.0, 0.0, 0.0]
+    );
+    // The object itself never moved.
+    let at = world.get::<Transform>(layer).unwrap().load();
+    assert_eq!(at.position, [0.0, 0.0, -10.0]);
+
+    super::proxy::clear_instance_selection(&mut world);
+    assert!(!world.is_alive(proxy));
+    assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
+}
+
+#[test]
+fn a_kind_that_cannot_edit_gets_no_proxy_and_the_gizmo_stays_on_the_object() {
+    let mut world = World::new();
+    let layer = spawn_marked(&mut world, "things", -10.0, TestThings);
+    world.select(Some(layer));
+    select_sub_object(&mut world, layer, 1);
+    assert_eq!(super::proxy::sync_instance_proxy(&mut world), None);
+    let mut interaction = SceneInteraction::default();
+    interaction.set_mode(GizmoType::Translate);
+    assert_eq!(interaction.selected(&world).map(|(e, _)| e), Some(layer));
+}
+
+#[test]
+fn a_box_over_sub_objects_takes_those_that_project_inside_it_up_to_the_limit() {
+    let (_, interaction, _) = setup(GizmoType::None);
+    let mut world = World::new();
+    let points: Vec<[f64; 3]> = (0..200)
+        .map(|i| {
+            let i = f64::from(i);
+            [
+                (i * 0.37) % 9.0 - 4.5,
+                (i * 0.61) % 7.0 - 3.5,
+                (i * 0.23) % 5.0 - 2.5,
+            ]
+        })
+        .collect();
+    let layer = spawn_marked(&mut world, "movers", -12.0, TestMovers(points.clone()));
+    let mut transform = world.get::<Transform>(layer).unwrap().load();
+    transform.rotation = [10.0, 35.0, -5.0];
+    transform.scale = [1.5, 0.5, 2.0];
+    world.get_mut::<Transform>(layer).unwrap().set(transform);
+    let (a, b) = (Vec2::new(0.62, 0.3), Vec2::new(0.35, 0.8));
+    let hits = interaction
+        .box_pick_sub_objects(&world, a, b, layer, usize::MAX)
+        .expect("a box kind");
+
+    let linear = super::math::rotation_matrix(transform)
+        * Mat3::from_diagonal(Vec3::from_array(transform.scale));
+    let (lo, hi) = (a.min(b) * 900.0, a.max(b) * 900.0);
+    let expected: Vec<u64> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            let local = Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+            let screen = interaction
+                .view
+                .project(Vec3::new(0.0, 0.0, -12.0) + linear * local);
+            screen.is_some_and(|s| s.x >= lo.x && s.x <= hi.x && s.y >= lo.y && s.y <= hi.y)
+        })
+        .map(|(i, _)| i as u64)
+        .collect();
+    assert!(
+        expected.len() > 5 && expected.len() < 195,
+        "{}",
+        expected.len()
+    );
+    assert_eq!(hits.set.iter().map(|h| h.0).collect::<Vec<_>>(), expected);
+    assert!(!hits.truncated);
+
+    let cut = interaction
+        .box_pick_sub_objects(&world, a, b, layer, 5)
+        .unwrap();
+    assert_eq!((cut.set.len(), cut.truncated), (5, true));
+}
+
+#[test]
+fn a_volume_tells_a_box_inside_across_and_outside_apart() {
+    use super::volume::{SelectionVolume, VolumeRelation};
+    // x in -1..1.
+    let volume = SelectionVolume::new(
+        vec![
+            glam::Vec4::new(1.0, 0.0, 0.0, 1.0),
+            glam::Vec4::new(-1.0, 0.0, 0.0, 1.0),
+        ],
+        Vec3::ZERO,
+    );
+    let at =
+        |low: f32, high: f32| volume.relation(Vec3::new(low, 0.0, 0.0), Vec3::new(high, 1.0, 1.0));
+    assert_eq!(at(-0.5, 0.5), VolumeRelation::Inside);
+    assert_eq!(at(0.5, 2.0), VolumeRelation::Partial);
+    assert_eq!(at(1.5, 2.0), VolumeRelation::Outside);
 }

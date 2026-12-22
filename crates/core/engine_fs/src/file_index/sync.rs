@@ -95,6 +95,7 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::reconcile");
         let mut connection = self.connection.lock();
         let tx = connection.transaction()?;
+        let linked = asset_ids::count(&tx)?;
         tx.execute_batch(
             "CREATE TEMP TABLE IF NOT EXISTS incoming_files (
                 path TEXT PRIMARY KEY NOT NULL
@@ -119,7 +120,11 @@ impl ProjectFileIndex {
             "DELETE FROM files WHERE path NOT IN (SELECT path FROM incoming_files)",
             [],
         )?;
+        let unlinked = asset_ids::count(&tx)? != linked;
         tx.commit()?;
+        if unlinked {
+            asset_links_changed();
+        }
         Ok(())
     }
 
@@ -181,6 +186,7 @@ impl ProjectFileIndex {
 
         let mut connection = self.connection.lock();
         let tx = connection.transaction()?;
+        let linked = asset_ids::count(&tx)?;
         {
             let mut delete = tx.prepare("DELETE FROM files WHERE path = ?1")?;
             for path in &stale {
@@ -191,11 +197,15 @@ impl ProjectFileIndex {
                 row.upsert(&mut upsert)?;
             }
         }
+        let unlinked = asset_ids::count(&tx)? != linked;
         tx.commit()?;
         // Lock order is manifest, then connection: see `move_path`.
         drop(connection);
         for path in stale {
             self.remove_durable_asset_ids(path)?;
+        }
+        if unlinked {
+            asset_links_changed();
         }
         Ok(())
     }

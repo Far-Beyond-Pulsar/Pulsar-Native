@@ -1,6 +1,9 @@
 //! What a finding says.
 
+use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Which tab of the Problems panel a finding belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -98,6 +101,51 @@ pub enum Action {
     },
     /// Open an editor window by its registered name (`"TasksWindow"`).
     OpenWindow { name: &'static str },
+    /// Something only the publisher knows how to do.
+    Run(Callback),
+}
+
+/// What [`Action::Run`] calls, on the UI thread. It must only hand the work
+/// over (send on a channel), not do it. Two are equal when their `id`s are, so
+/// the id says everything the closure does: a republish with the same id keeps
+/// the closure published first.
+#[derive(Clone)]
+pub struct Callback {
+    id: String,
+    run: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Callback {
+    pub fn new(id: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            id: id.into(),
+            run: Arc::new(run),
+        }
+    }
+
+    pub fn run(&self) {
+        (self.run)()
+    }
+}
+
+impl fmt::Debug for Callback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Callback").field(&self.id).finish()
+    }
+}
+
+impl PartialEq for Callback {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Callback {}
+
+impl Hash for Callback {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
 }
 
 /// A labelled [`Action`].

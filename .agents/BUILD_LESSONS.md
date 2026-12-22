@@ -174,9 +174,12 @@ None of these showed on Windows x86_64:
   with `/EXPORT` directives, macOS needs `-Wl,-exported_symbol,_name` (done in each library's `build.rs`).
   System frameworks a dependency names (`IOSurface`) are not carried into a dylib link; name them on the library.
 - **Linux** compiled a Windows-only crate (`windows-future`) because the hack listed it for every platform.
+- **32-bit Linux** links with lld (`.cargo/config.toml`): GNU ld refuses the version script the shared
+  libraries add to rustc's. The `cross` image has neither lld nor the target's system libraries; the release's
+  `pre-build` installs both and must fail when it cannot (a `|| true` there hid a half-installed image).
 - **32-bit** `usize` overflowed in `1 << 36` (parking-lot layout fingerprint); use `u64` for fingerprints.
-- **Windows i686** cannot be built at all: `mach-dxcompiler-rs` (wgpu's DX12 shader compiler) ships no 32-bit
-  binaries. The library and plugin matrices have five platforms.
+- **Windows i686** does not build: `mach-dxcompiler-rs` (wgpu's static DX12 shader compiler) ships no 32-bit
+  binaries, and our wgpu fork's `wgpu-hal` still depends on it there (it excludes aarch64 only). The library and plugin matrices have five platforms.
 - **`-D warnings`** is part of every crate's hash and turned a deprecated `i64::max_value()` into a failed Unix
   release. The setup action sets it by default; release builds set `rustflags: ""` so the SDK and its consumers
   agree.
@@ -197,11 +200,13 @@ None of these showed on Windows x86_64:
 - **A derived-data cache smaller than one scene thrashes.** The 4 GiB cooked-texture default was below the 11 GiB
   a large scene cooks, so each launch evicted, then recompressed on the CPU (minutes, UI blocked). Default is now
   32 GiB.
-- **ONNX Runtime has no Intel macOS build**, so a plugin using it (`mocap`) lists `macos-x86_64` in the release
-  workflow's `optional_platforms` input. `code_editor` lists both macOS targets until `mockaco_language` can link
-  the tree-sitter grammar entry point (`_tree_sitter_rust`) on macOS: exporting `_tree_sitter_*` from `ui_dylib`
-  (0.1.2) did not make it resolve; the cause is unconfirmed and needs a macOS machine (`nm -gU` on the released
-  dylib will show whether the symbol is exported at all).
+- **ONNX Runtime has no build for Intel macOS or 32-bit x86 and ARM**, and the linked editor holds every
+  plugin, so one plugin's prebuilt native library decides which platforms the editor releases for. `mocap`
+  declares `ort` in a target table and builds without body tracking there. A new dependency on a prebuilt
+  binary needs the same check: `cargo tree --target <triple> -p pulsar_engine --features link-plugins -i <crate>`. `code_editor` lists both macOS targets until a released `ui_dylib` gives
+  `mockaco_language` the grammar entry point `_tree_sitter_rust`. Exporting the pattern `_tree_sitter_*` (0.1.2)
+  did not; `ui_dylib`'s `build.rs` now names it (`-u` and `-exported_symbol`). Unconfirmed until a macOS release of
+  the library and then of the plugin; why the pattern failed is unknown (`nm -gU` on the 0.1.2 dylib would show).
 
 Build and run each platform's real pipeline early, on one library, before launching all of them; each failure
 cost one cycle (about 45 minutes) and the pipelines are identical per library.

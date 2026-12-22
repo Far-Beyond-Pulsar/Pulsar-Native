@@ -5,6 +5,7 @@
 //! and render-graph assets (`pipelines`).
 
 use helio_feature_api::FeatureSet;
+use pulsar_settings::overrides::{SettingOverride, SettingRef};
 
 /// A plugin's features and how they read the project's settings.
 pub struct RenderFeatureRegistration {
@@ -162,9 +163,10 @@ pub fn disabled_feature_nodes() -> Vec<(String, &'static str)> {
 /// that darkens the indirect light of creases finer than the indirect diffuse
 /// resolves) and every registered plugin's feature settings.
 pub fn configure(config: helio::RendererConfig) -> helio::RendererConfig {
-    let config = config.with_ambient_occlusion(&super::project_settings::resolved(
+    let occlusion = helio_presets::AoSettings::from_settings(&super::project_settings::resolved(
         &helio::helio_settings::AMBIENT_OCCLUSION,
     ));
+    let config = config.with_feature(occlusion);
     pulsar_plugins::registered::<RenderFeatureRegistration>()
         .fold(config, |config, registration| {
             (registration.configure)(config)
@@ -221,6 +223,12 @@ pub struct ViewFieldOfViewRegistration {
     /// a frame of `aspect` (width over height); `None`: the view keeps its
     /// own.
     pub field_of_view: fn(&pulsar_scenedb::World, u32, f32) -> Option<f32>,
+    /// The object, or component instance, whose optics set view `view_id`'s
+    /// field of view; `None`: nothing does.
+    pub source: fn(&pulsar_scenedb::World, u32) -> Option<pulsar_scenedb::Entity>,
+    /// The setting the field of view takes the place of in an editor
+    /// viewport.
+    pub overrides: SettingRef,
 }
 
 impl pulsar_plugins::Contribution for ViewFieldOfViewRegistration {
@@ -257,6 +265,58 @@ pub fn view_optics_field_of_view(
             set_by: Some(registration.name),
         })
     })
+}
+
+/// The setting a plugin's optics replace in view `view_id`, naming the object
+/// that does it: `None` when `drawn` is the view's own field of view.
+pub fn view_field_of_view_override(
+    world: &pulsar_scenedb::World,
+    view_id: u32,
+    drawn: DrawnFieldOfView,
+) -> Option<SettingOverride> {
+    let set_by = drawn.set_by?;
+    let registration = pulsar_plugins::registered::<ViewFieldOfViewRegistration>()
+        .find(|registration| registration.name == set_by)?;
+    let source = (registration.source)(world, view_id)?;
+    let object = pulsar_scene_model::attachments::object_of(world, source);
+    Some(SettingOverride {
+        setting: registration.overrides,
+        object: world
+            .get::<pulsar_scene_model::Name>(object)
+            .map_or_else(|| "an unnamed object".to_owned(), |name| name.0.clone()),
+        value: format!("{:.1}°", drawn.radians.to_degrees()),
+    })
+}
+
+/// The resolutions the renderer draws at, and the upscaling preset that sets
+/// the share between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawnResolution {
+    /// Width and height the scene is rendered at.
+    pub internal: [u32; 2],
+    /// Width and height of the picture presented.
+    pub output: [u32; 2],
+    /// The preset in effect, by its `tsr_quality` setting value (`off` when
+    /// frames are not upscaled temporally): under "Automatic", the one the
+    /// scene's content and the size chose.
+    pub upscaling: &'static str,
+}
+
+impl DrawnResolution {
+    pub(super) fn of(config: &helio::RendererConfig) -> Self {
+        let size = config.render_size();
+        Self {
+            internal: size.internal,
+            output: size.output,
+            upscaling: match config.tsr_quality {
+                None => "off",
+                Some(helio::TsrQuality::Performance) => "performance",
+                Some(helio::TsrQuality::Balanced) => "balanced",
+                Some(helio::TsrQuality::Quality) => "quality",
+                Some(helio::TsrQuality::Native) => "native",
+            },
+        }
+    }
 }
 
 /// The vertical field of view a perspective frame drew with, and what set it.

@@ -53,6 +53,11 @@ fn runtime_json(runtime: &RuntimePerformance) -> Value {
         "cpu_ms_last": round(runtime.last_frame_cpu_ms),
         "gpu_ms": runtime.gpu_ms.map(round),
         "gpu_memory_mb": runtime.gpu_memory_bytes.map(|b| round(b as f64 / 1_048_576.0)),
+        "internal_width": runtime.resolution.map(|r| r.internal[0]),
+        "internal_height": runtime.resolution.map(|r| r.internal[1]),
+        "output_width": runtime.resolution.map(|r| r.output[0]),
+        "output_height": runtime.resolution.map(|r| r.output[1]),
+        "upscaling": runtime.resolution.map(|r| r.upscaling),
     })
 }
 
@@ -217,6 +222,13 @@ fn line(runtime: &RuntimePerformance) -> String {
             bytes as f64 / 1_048_576.0
         ));
     }
+    if let Some(resolution) = runtime.resolution {
+        let ([width, height], [out_width, out_height]) = (resolution.internal, resolution.output);
+        text.push_str(&format!(
+            "  resolution   {width}x{height} drawn, {out_width}x{out_height} output, upscaling {}\n",
+            resolution.upscaling
+        ));
+    }
     for (name, ms) in &runtime.passes {
         text.push_str(&format!(
             "  pass {name:<34}{ms:.2} ms
@@ -272,6 +284,7 @@ pulsar_plugins::inventory::submit! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_backend::subsystems::render::DrawnResolution;
 
     #[test]
     fn window_defaults_and_clamps() {
@@ -300,6 +313,11 @@ mod tests {
             mean_frame_cpu_ms: None,
             gpu_ms: None,
             gpu_memory_bytes: None,
+            resolution: Some(DrawnResolution {
+                internal: [1440, 810],
+                output: [1920, 1080],
+                upscaling: "quality",
+            }),
             passes: vec![("GBuffer".into(), 1.25)],
             stats: vec![("draw_calls".into(), 42)],
             warnings: Vec::new(),
@@ -308,6 +326,12 @@ mod tests {
         assert!(text.contains("fps          n/a"), "{text}");
         assert!(text.contains("draw_calls"), "{text}");
         assert!(text.contains("pass GBuffer"), "{text}");
+        assert!(
+            text.contains("1440x810 drawn, 1920x1080 output, upscaling quality"),
+            "{text}"
+        );
+        assert_eq!(runtime_json(&runtime)["internal_width"], 1440);
+        assert_eq!(runtime_json(&runtime)["upscaling"], "quality");
         assert!(runtime_json(&runtime)["gpu_ms"].is_null());
         let locks = SceneLocks {
             totals: SceneLockTotals::default(),

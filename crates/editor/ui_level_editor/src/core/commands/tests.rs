@@ -68,6 +68,73 @@ mod undo_redo_tests {
         assert!(!state.scene.can_redo());
     }
 
+    /// Hiding a parent hides what is under it, through reparenting and undo,
+    /// and every object keeps its own flag.
+    #[test]
+    fn a_hidden_parent_hides_its_children_through_undo() {
+        use engine_backend::scene::SceneWorldExt as _;
+
+        fn add(state: &mut LevelEditorState, name: &str) -> String {
+            execute_command(
+                state,
+                SceneCommand::AddObject {
+                    data: object(name),
+                    parent_id: None,
+                },
+            )
+            .affected_ids[0]
+                .clone()
+        }
+        fn shown(state: &LevelEditorState, id: &str) -> bool {
+            let world = state.scene.world();
+            let entity = world.entity_for(id).expect("object");
+            world.is_shown(entity)
+        }
+        fn flag(state: &LevelEditorState, id: &str) -> bool {
+            crate::scene_edit::objects::get_object_visibility(&state.scene.world(), id)
+                .expect("object")
+                .0
+        }
+
+        let mut state = LevelEditorState::new();
+        let parent = add(&mut state, "Parent");
+        let child = add(&mut state, "Child");
+        execute_command(
+            &mut state,
+            SceneCommand::SetVisibility {
+                id: parent.clone(),
+                visible: Some(false),
+                locked: None,
+            },
+        );
+        assert!(shown(&state, &child), "not under it yet");
+
+        execute_command(
+            &mut state,
+            SceneCommand::ReparentObject {
+                id: child.clone(),
+                new_parent_id: Some(parent.clone()),
+            },
+        );
+        assert!(!shown(&state, &child));
+        assert!(flag(&state, &child), "its own flag is kept");
+
+        assert!(state.scene.undo());
+        assert!(shown(&state, &child), "the reparent undone");
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &child));
+
+        // Undo the reparent and the hiding: everything is shown.
+        assert!(state.scene.undo());
+        assert!(state.scene.undo());
+        assert!(shown(&state, &parent));
+        assert!(shown(&state, &child));
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &parent));
+        assert!(state.scene.redo());
+        assert!(!shown(&state, &child));
+    }
+
     fn object_count(state: &LevelEditorState) -> usize {
         crate::scene_edit::objects::get_all_objects(&state.scene.world()).len()
     }
@@ -1090,5 +1157,321 @@ mod undo_redo_tests {
         );
         assert!(state.scene.redo());
         assert_eq!(position(&state), [4.0, 0.0, 0.0]);
+    }
+
+    /// A test kind with one sub-object per point, which it can move.
+    struct UiMovers(Vec<[f64; 3]>);
+
+    static UI_MOVERS: engine_backend::subsystems::render::helio_renderer::SubObjectFns =
+        engine_backend::subsystems::render::helio_renderer::SubObjectFns {
+            noun: "movers",
+            pick_ray: |_, _, _, _, _, _| {},
+            resolve: |world, object, handle| {
+                let position = *world.get::<UiMovers>(object)?.0.get(handle.0 as usize)?;
+                Some(
+                    engine_backend::subsystems::render::helio_renderer::InstanceInfo {
+                        position,
+                        rotation: [0.0; 3],
+                        scale: [1.0; 3],
+                        bounds: Default::default(),
+                        label: String::new(),
+                    },
+                )
+            },
+            count: |world, object| {
+                world
+                    .get::<UiMovers>(object)
+                    .map_or(0, |movers| movers.0.len() as u64)
+            },
+            pick_volume: None,
+            apply: Some(|world, object, edit| {
+                use engine_backend::subsystems::render::helio_renderer::{EditError, InstanceEdit};
+                let InstanceEdit::Transform { set, from, to } = edit else {
+                    return Err(EditError::Unsupported);
+                };
+                let mut movers = world
+                    .get_mut::<UiMovers>(object)
+                    .ok_or(EditError::Unsupported)?;
+                for handle in set.iter() {
+                    for axis in 0..3 {
+                        movers.0[handle.0 as usize][axis] +=
+                            to.position[axis] - from.position[axis];
+                    }
+                }
+                Ok(InstanceEdit::Transform {
+                    set: set.clone(),
+                    from: *to,
+                    to: *from,
+                })
+            }),
+        };
+
+    inventory::submit! {
+        engine_backend::subsystems::render::helio_renderer::PickRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.ui_movers",
+            shape: |_, _| None,
+            hit: None,
+            triangles: None,
+            sub_objects: Some(&UI_MOVERS),
+        }
+    }
+
+    /// A drag of the selection proxy is one undo step that edits the sub-object, not an object.
+    #[test]
+    fn a_dragged_sub_object_is_one_undo_step_that_redoes() {
+        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection, SceneWorldExt};
+        use engine_backend::subsystems::render::helio_renderer::sync_instance_proxy;
+        use plugin_editor_api::undo::lock;
+        let mut state = LevelEditorState::new();
+        let id = execute_command(
+            &mut state,
+            SceneCommand::AddObject {
+                data: object("Layer"),
+                parent_id: None,
+            },
+        )
+        .affected_ids[0]
+            .clone();
+        let layer = state.scene.world().entity_for(&id).expect("the layer");
+        let (proxy, before) = {
+            let mut world = state.scene.world_mut();
+            world.insert(layer, UiMovers(vec![[1.0, 0.0, 0.0]]));
+            world.select(Some(layer));
+            world.insert(
+                layer,
+                InstanceSelection {
+                    set: HandleSet::single(InstanceHandle(0)),
+                    truncated: false,
+                },
+            );
+            let proxy = sync_instance_proxy(&mut world).expect("a proxy");
+            let before = world
+                .get::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .load();
+            // What the renderer does while dragging.
+            world
+                .get_mut::<engine_backend::scene::Transform>(proxy)
+                .unwrap()
+                .get_mut()
+                .position = [1.0, 5.0, 0.0];
+            (proxy, before)
+        };
+        let point =
+            |state: &LevelEditorState| state.scene.world().get::<UiMovers>(layer).unwrap().0[0];
+
+        assert!(state.scene.record_gizmo_drag(&[(proxy, before)]));
+        assert_eq!(point(&state), [1.0, 5.0, 0.0]);
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Move")
+        );
+        assert!(state.scene.undo());
+        assert_eq!(point(&state), [1.0, 0.0, 0.0]);
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Add"),
+            "the move was one step"
+        );
+        assert!(state.scene.redo());
+        assert_eq!(point(&state), [1.0, 5.0, 0.0]);
+        assert!(state.scene.undo());
+        assert_eq!(point(&state), [1.0, 0.0, 0.0]);
+
+        // Selecting something else drops the sub-object selection.
+        state.scene.select_object(None);
+        assert!(state.scene.sub_object_selection().is_none());
+        assert!(state
+            .scene
+            .world()
+            .get::<InstanceSelection>(layer)
+            .is_none());
+    }
+
+    /// A level with one object holding movers (which cannot be deleted), one selected.
+    fn layer_with_a_selected_mover() -> (LevelEditorState, String) {
+        use engine_backend::scene::SceneWorldExt;
+        let mut state = LevelEditorState::new();
+        let id = execute_command(
+            &mut state,
+            SceneCommand::AddObject {
+                data: object("Forest"),
+                parent_id: None,
+            },
+        )
+        .affected_ids[0]
+            .clone();
+        state.scene.select_object(Some(id.clone()));
+        {
+            let mut world = state.scene.world_mut();
+            let layer = world.entity_for(&id).expect("the layer");
+            world.insert(layer, UiMovers(vec![[0.0; 3]]));
+            select_first(&mut world, layer);
+        }
+        (state, id)
+    }
+
+    fn select_first(world: &mut pulsar_scenedb::World, layer: pulsar_scenedb::Entity) {
+        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection};
+        world.insert(
+            layer,
+            InstanceSelection {
+                set: HandleSet::single(InstanceHandle(0)),
+                truncated: false,
+            },
+        );
+    }
+
+    fn exists(state: &LevelEditorState, id: &str) -> bool {
+        crate::scene_edit::objects::get_object(&state.scene.world(), id).is_some()
+    }
+
+    /// The Delete key, the Edit and viewport menus, the radial menu and the VR menu all run
+    /// `delete_selection`.
+    #[test]
+    fn delete_with_sub_objects_selected_leaves_the_object_and_says_why() {
+        let (mut state, id) = layer_with_a_selected_mover();
+        assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 0);
+        assert!(exists(&state, &id));
+        let notice = state.scene.pending_notice.take().expect("a notice");
+        assert!(
+            notice.contains("movers") && notice.contains("hierarchy"),
+            "{notice}"
+        );
+        assert!(
+            state.scene.sub_object_selection().is_some(),
+            "still selected"
+        );
+    }
+
+    #[test]
+    fn the_hierarchy_header_button_leaves_an_object_with_sub_objects_selected() {
+        let (mut state, id) = layer_with_a_selected_mover();
+        crate::ui::hierarchy::delete_primary(&mut state);
+        assert!(exists(&state, &id));
+        assert!(state.scene.pending_notice.is_some());
+    }
+
+    /// Duplicate (menus, keys, VR) would copy the whole layer.
+    #[test]
+    fn duplicate_with_sub_objects_selected_copies_nothing() {
+        let (mut state, _) = layer_with_a_selected_mover();
+        assert!(crate::ui::hierarchy::duplicate_selection(&mut state).is_empty());
+        assert_eq!(object_count(&state), 1);
+        assert!(state.scene.pending_notice.is_some());
+    }
+
+    #[test]
+    fn a_click_on_the_row_means_the_object_and_delete_then_removes_it() {
+        let (mut state, id) = layer_with_a_selected_mover();
+        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default());
+        assert!(state.scene.sub_object_selection().is_none());
+        assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 1);
+        assert!(!exists(&state, &id));
+        assert!(state.scene.pending_notice.is_none());
+    }
+
+    /// What `level_editor_delete_objects` (MCP and AI) and a row's own Delete run: the command
+    /// names the object, so it is deleted.
+    #[test]
+    fn a_delete_that_names_the_object_removes_it_whatever_is_selected_inside() {
+        let (mut state, id) = layer_with_a_selected_mover();
+        assert!(execute_command(&mut state, SceneCommand::RemoveObject { id: id.clone() }).changed);
+        assert!(!exists(&state, &id));
+    }
+
+    /// A test kind that can delete: whether each sub-object is there.
+    struct UiDeletables(Vec<bool>);
+
+    static UI_DELETABLES: engine_backend::subsystems::render::helio_renderer::SubObjectFns =
+        engine_backend::subsystems::render::helio_renderer::SubObjectFns {
+            noun: "deletables",
+            pick_ray: |_, _, _, _, _, _| {},
+            resolve: |_, _, _| None,
+            count: |world, object| {
+                world
+                    .get::<UiDeletables>(object)
+                    .map_or(0, |things| things.0.len() as u64)
+            },
+            pick_volume: None,
+            apply: Some(|world, object, edit| {
+                use engine_backend::subsystems::render::helio_renderer::{EditError, InstanceEdit};
+                let (set, there) = match edit {
+                    InstanceEdit::Delete { set } => (set, false),
+                    InstanceEdit::Restore { set } => (set, true),
+                    InstanceEdit::Transform { .. } => return Err(EditError::Unsupported),
+                };
+                let mut things = world
+                    .get_mut::<UiDeletables>(object)
+                    .ok_or(EditError::Unsupported)?;
+                for handle in set.iter() {
+                    things.0[handle.0 as usize] = there;
+                }
+                let set = set.clone();
+                Ok(if there {
+                    InstanceEdit::Delete { set }
+                } else {
+                    InstanceEdit::Restore { set }
+                })
+            }),
+        };
+
+    inventory::submit! {
+        engine_backend::subsystems::render::helio_renderer::PickRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            name: "test.ui_deletables",
+            shape: |_, _| None,
+            hit: None,
+            triangles: None,
+            sub_objects: Some(&UI_DELETABLES),
+        }
+    }
+
+    #[test]
+    fn delete_removes_the_sub_objects_of_a_kind_that_can_as_one_undo_step() {
+        use engine_backend::scene::SceneWorldExt;
+        use plugin_editor_api::undo::lock;
+        let mut state = LevelEditorState::new();
+        let id = execute_command(
+            &mut state,
+            SceneCommand::AddObject {
+                data: object("Layer"),
+                parent_id: None,
+            },
+        )
+        .affected_ids[0]
+            .clone();
+        state.scene.select_object(Some(id.clone()));
+        let layer = {
+            let mut world = state.scene.world_mut();
+            let layer = world.entity_for(&id).expect("the layer");
+            world.insert(layer, UiDeletables(vec![true, true]));
+            select_first(&mut world, layer);
+            layer
+        };
+        let there = |state: &LevelEditorState| {
+            state
+                .scene
+                .world()
+                .get::<UiDeletables>(layer)
+                .unwrap()
+                .0
+                .clone()
+        };
+
+        assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 1);
+        assert!(exists(&state, &id));
+        assert_eq!(there(&state), [false, true]);
+        assert!(state.scene.sub_object_selection().is_none());
+        assert_eq!(
+            lock(state.scene.history()).undo_label().as_deref(),
+            Some("Delete")
+        );
+        assert!(state.scene.undo());
+        assert_eq!(there(&state), [true, true]);
+        assert_eq!(state.scene.sub_object_selection(), Some((1, false)));
+        assert!(state.scene.redo());
+        assert_eq!(there(&state), [false, true]);
     }
 }

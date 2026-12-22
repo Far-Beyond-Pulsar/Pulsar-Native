@@ -7,7 +7,9 @@
 //! need no window or GPU.
 
 use crate::utils::memory_report::fmt_bytes;
+use helio_component::texture_groups::Override;
 use helio_component::texture_report::{ReportUse, TextureRow, TextureSnapshot};
+use helio_component::texture_tiles::TileStats;
 use pulsar_settings::editor::memory_explorer::TexturesView;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
@@ -255,6 +257,89 @@ pub fn fmt_demand_age(row: &TextureRow) -> String {
         .map_or_else(|| "-".into(), |d| fmt_age_ms(d.age_ms))
 }
 
+/// One change to a texture's entry in the project's overrides file; `None`
+/// takes the value from the rule or group again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryChange {
+    Group(Option<&'static str>),
+    MaxSize(Option<u32>),
+    MinResident(Option<u32>),
+    MipBias(Option<u32>),
+    CoarseSize(Option<u32>),
+}
+
+impl EntryChange {
+    pub fn apply(&self, entry: &mut Override) {
+        match *self {
+            Self::Group(value) => entry.group = value.map(str::to_string),
+            Self::MaxSize(value) => entry.max_size = value,
+            Self::MinResident(value) => entry.min_resident_mip_size = value,
+            Self::MipBias(value) => entry.mip_bias = value,
+            Self::CoarseSize(value) => entry.coarse_size = value,
+        }
+    }
+}
+
+/// The values offered for a number of the entry: inherit, the `usual` ones,
+/// and the one the file holds when it is not one of them.
+pub fn value_choices(usual: &[u32], current: Option<u32>) -> Vec<Option<u32>> {
+    let mut values = usual.to_vec();
+    values.extend(current);
+    values.sort_unstable();
+    values.dedup();
+    std::iter::once(None)
+        .chain(values.into_iter().map(Some))
+        .collect()
+}
+
+/// The tiled textures' readout, label and value, for the view and the report. Empty with no tiled
+/// texture and no request. The counts since start are sums over the pools.
+pub fn tile_summary(tiles: &TileStats) -> Vec<(&'static str, String)> {
+    if tiles.textures == 0 && tiles.requests == 0 {
+        return Vec::new();
+    }
+    vec![
+        ("Tiled textures", tiles.textures.to_string()),
+        (
+            "Tile pages used / capacity",
+            format!(
+                "{} / {} ({} pinned, {})",
+                tiles.pages_used,
+                tiles.pages_capacity,
+                tiles.pages_pinned,
+                fmt_bytes(tiles.video_bytes)
+            ),
+        ),
+        (
+            "Tiles wanted / reads in flight",
+            format!("{} / {}", tiles.tiles_wanted, tiles.reads_in_flight),
+        ),
+        (
+            "Tile requests",
+            format!(
+                "{} ({} already resident, {} named no tile)",
+                tiles.requests, tiles.requests_resident, tiles.requests_ignored
+            ),
+        ),
+        (
+            "Tile reads",
+            format!(
+                "{} ({}), {} failed",
+                tiles.tiles_read,
+                fmt_bytes(tiles.bytes_read),
+                tiles.read_failures
+            ),
+        ),
+        (
+            "Tile pages written / replaced",
+            format!(
+                "{} / {} ({} waits for a page)",
+                tiles.pages_written, tiles.pages_replaced, tiles.blocked
+            ),
+        ),
+    ]
+}
+
 /// The exported report's textures section.
 pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
     let totals = &snapshot.totals;
@@ -311,6 +396,9 @@ pub fn render_section(snapshot: &TextureSnapshot, limit: usize) -> String {
             "| demand | {} textures have one; {} are resident finer than demanded |",
             totals.with_demand, over
         );
+    }
+    for (label, value) in tile_summary(&snapshot.tiles) {
+        let _ = writeln!(out, "| {} | {value} |", label.to_lowercase());
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "| resident by use | bytes |\n|---|---:|");
@@ -652,7 +740,36 @@ mod tests {
             totals.resident_by_use[row.usage.index()] += row.resident_bytes;
             totals.with_demand += usize::from(row.demand.is_some());
         }
-        TextureSnapshot { rows, totals }
+        TextureSnapshot {
+            rows,
+            totals,
+            ..TextureSnapshot::default()
+        }
+    }
+
+    #[test]
+    fn the_report_section_has_the_tile_readouts_only_with_tiled_textures() {
+        let mut snapshot = snapshot_of(sample());
+        assert!(!render_section(&snapshot, REPORT_ROWS).contains("| tiled textures |"));
+        snapshot.tiles = TileStats {
+            textures: 2,
+            pages_used: 7,
+            pages_capacity: 56,
+            pages_pinned: 2,
+            requests: 40,
+            requests_resident: 30,
+            tiles_read: 9,
+            ..TileStats::default()
+        };
+        let section = render_section(&snapshot, REPORT_ROWS);
+        for expected in [
+            "| tiled textures | 2 |",
+            "| tile pages used / capacity | 7 / 56 (2 pinned, ",
+            "| tile requests | 40 (30 already resident, 0 named no tile) |",
+            "| tile reads | 9 (",
+        ] {
+            assert!(section.contains(expected), "{expected}: {section}");
+        }
     }
 
     #[test]
@@ -707,6 +824,27 @@ mod tests {
         assert!(section.contains("a\\|b.png"));
         assert!(section.contains("| demand | not reported"));
         assert!(section.contains("| none | - |"), "{section}");
+    }
+
+    #[test]
+    fn a_change_sets_one_value_of_an_entry_and_the_choices_keep_the_files_own() {
+        let mut entry = Override {
+            max_size: Some(1000),
+            ..Override::default()
+        };
+        EntryChange::MipBias(Some(2)).apply(&mut entry);
+        EntryChange::Group(Some("normal")).apply(&mut entry);
+        assert_eq!(
+            (entry.max_size, entry.mip_bias, entry.group.as_deref()),
+            (Some(1000), Some(2), Some("normal"))
+        );
+        EntryChange::MaxSize(None).apply(&mut entry);
+        assert_eq!(entry.max_size, None);
+        assert_eq!(
+            value_choices(&[0, 512, 2048], Some(1000)),
+            [None, Some(0), Some(512), Some(1000), Some(2048)]
+        );
+        assert_eq!(value_choices(&[0, 1], Some(1)), [None, Some(0), Some(1)]);
     }
 
     #[test]

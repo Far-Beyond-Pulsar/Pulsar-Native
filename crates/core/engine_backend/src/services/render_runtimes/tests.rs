@@ -450,3 +450,52 @@ fn the_scheduler_draws_an_offscreen_runtime_and_stop_frees_its_renderer() {
     }
     assert!(handle.frames() > drawn, "resumed: built again and drawing");
 }
+
+/// The policy's first row, through the scheduler: a hidden tab and a minimized
+/// window draw nothing, and draw again when shown.
+#[test]
+fn a_hidden_or_minimized_runtime_draws_nothing_until_shown() {
+    let Some(target) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let target = Arc::new(target);
+    let handle = global().create(
+        description("unit: asleep", UpdateMode::WhenVisible),
+        renderer(),
+    );
+    handle.set_output(target.clone());
+    eventually("it draws", || handle.frames() > 0);
+    // Takes the last frame (an output holding one draws nothing anyway) and
+    // gives the renderer a reason to draw.
+    let poke = || {
+        let _ = target.take_image();
+        handle.reset_history();
+    };
+    let minimized = Presence {
+        focused: false,
+        minimized: true,
+    };
+    let sleeps: [(&dyn Fn(), &dyn Fn()); 2] = [
+        (&|| handle.set_visible(false), &|| handle.set_visible(true)),
+        (&|| handle.set_presence(minimized), &|| {
+            handle.set_presence(Presence::default())
+        }),
+    ];
+    for (sleep, wake) in sleeps {
+        sleep();
+        // A frame under way may still land.
+        std::thread::sleep(Duration::from_millis(200));
+        let drawn = handle.frames();
+        for _ in 0..30 {
+            poke();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(handle.frames(), drawn, "it drew while asleep");
+        wake();
+        eventually("it draws again", || {
+            poke();
+            handle.frames() > drawn
+        });
+    }
+}

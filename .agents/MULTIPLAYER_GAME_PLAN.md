@@ -1,6 +1,7 @@
 # Multiplayer in a game: plan
 
-Status: design; M1 (transport for games) and M3 are built, see "As built" (section 13). Everything else
+Status: design; M1 (transport for games), M3 and the replication for many players are built, see "As built"
+(sections 13 and 14). Everything else
 is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
@@ -16,9 +17,9 @@ every rule is written once.
 
 | Piece | Where | State |
 |---|---|---|
-| Delta replication: quantised lanes, acked baselines, no retransmit queue | `pulsar_state_sync` | built, tested on a simulated link |
-| Interest management, per-peer byte budget, tick snapshots, prediction and reconciliation, reliable fields | `pulsar_state_sync` (`session`, `interest`, `predict`, `tick_interp`, `fields`) | built, **not wired into anything** |
-| Seams for shared SceneDB access (capture, apply, parallel fan-out) | `pulsar_state_sync::shared` | built, adapters only in a test |
+| Replication to many players: segments per grid cell, encoded once, acked baselines, interest, byte budgets | `pulsar_state_sync::cells` | built, used by the game (section 14) |
+| Interpolation by tick | `pulsar_state_sync::TickInterp` | built, used by the game's client |
+| Prediction and reconciliation | `pulsar_state_sync::Predictor` | built, **not wired into anything** |
 | Fixed-step tick loop, headless run of a game | `pulsar_game` (`tick.rs`, `standalone.rs --headless --frames N`) | built |
 | Session kinds (`Editor`, `PlayInEditor`, `Standalone`, `Headless`), session roles | `pulsar_component_lifecycle`, `ScriptDriver::start_roles` | built, no network role |
 | Play settings: Standalone / ListenServer / DedicatedServer / Client, players, tick rate, latency, loss | `engine_state::playback::MultiplayerSettings`, toolbar panel | UI and file only; **only the instance count is used** |
@@ -62,8 +63,8 @@ aim_yaw: f32,
 
 - The attribute is read by the class derive and registered through reflection, the same registry the editor's
   per-field collaboration policy uses. The vocabulary for conditions follows SceneDB's replication types.
-- It maps onto `pulsar_state_sync`: numeric fields become lanes in a `GroupSpec` (schema, quantisation,
-  `Reliable` or `Lossy`), everything else becomes a `fields` entry.
+- It maps onto `pulsar_state_sync::cells`: numeric fields become lanes of a segment kind (schema, quantisation);
+  everything else goes as reliable messages, encoded once per object.
 - `Transform` replicates for an entity marked replicated, with its own quantisation.
 - **Remote calls**: `#[remote(server)]`, `#[remote(owner)]`, `#[remote(all)]` on a method, reliable or not. A
   call to the server is validated there (the caller must own the target; rate limited; arguments bounded).
@@ -99,13 +100,11 @@ Chosen per replicated class, with a project default. A class pays only for the m
 
 ## 5. Interest: what each player is told about
 
-`InterestMap` and `PeerInterest` already do radius with hysteresis, nearest-N, owner boost, distance priority and
-always/never sets. To add:
+Built: a player gets whole cells of the grid around its camera (enter radius, exit margin, most objects), near
+ones more often than far ones, the most overdue first within a byte budget (section 14). To add:
 
 - a viewer per player, taken from the camera the server knows about;
 - per-class policy (always relevant, owner only, cull distance);
-- a spatial grid: evaluation is O(entities) per peer today (measured in the crate at about 2.5 ms per peer for
-  100,000 entities), so large worlds need it;
 - the client keeps level objects it lost interest in, frozen; spawned ones are removed.
 
 ## 6. Transport and joining
@@ -165,7 +164,7 @@ Each ends with a gate that runs without a person.
 | M5 | Possession, inputs, prediction, reconciliation | at 100 ms and 5% loss the predicted pawn's error converges to zero; a forged input cannot move another player's pawn |
 | M6 | Listen server, play panel, latency simulation | Build & Run with 1 host and 3 clients, windows |
 | M7 | Join codes and NAT through the relay | two machines on different networks |
-| M8 | Scale: interest grid, budget tuning, bot benchmark, lag compensation, predict on touch and island | stated tick time and bytes per player at 16, 64 and 128 bots |
+| M8 | Scale: ~~interest grid, bot benchmark~~ (built), lag compensation, predict on touch and island | stated tick time and bytes per player: `MULTIPLAYER_LOAD_TEST.md` |
 
 M2 can run beside M1. It is the largest and riskiest piece, because it touches every plugin.
 
@@ -232,7 +231,7 @@ Per class (not project wide): prediction mode, relevance (always, owner only, ra
 | Most entities per player, 0 none | 0 | M3 |
 | Interest update rate (Hz) | 10 | M3 |
 | Distance priority falloff; owner boost | on; 2x | M3 |
-| Spatial grid cell (m) | 32 | M8 |
+| Cell size (m) | 50 | built |
 
 ### Smoothing and prediction
 
@@ -304,7 +303,7 @@ All confirmed.
 
 ## 12. Unverified
 
-- `pulsar_state_sync`'s game layer has only met a simulated link with independent loss.
+- `pulsar_state_sync::cells` has only met simulated and loopback links with independent loss, not a real network.
 - How much of `engine_backend` and the plugins really builds without the renderer. Start M2 with a spike.
 - Client and server physics matching closely enough for prediction.
 - Android and Quest as clients.
@@ -322,11 +321,14 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 - `NetRole` (`has_authority()`); a client spawns no game mode.
 - `TickLoop::replicate(entity)` marks an object. Spawn, despawn and the stored transform replicate;
   level objects are matched by stable id. Interest is by distance from the camera the client reports.
-- A client writes the server's transform over its own every tick. No prediction or interpolation yet.
+- A client writes the server's transform over its own every tick, about 3 sends in the past (`net::shown`). No
+  prediction yet.
 - Settings: `project.multiplayer` (port, timeout, players, send rate, budget, burst, radius, margin,
-  most objects, position step). Rotation and scale steps are fixed.
+  most objects, cell size, position step). Rotation and scale steps are fixed.
 - Gate: `pulsar_game/tests/multiplayer.rs` (100 objects, two clients and a late joiner, in one process
   over loopback; packet loss is covered by the `pulsar_net` tests).
+
+**How much it takes**: `tools/net_bots` measures it ([MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)).
 
 **Limits, for later phases**
 
@@ -339,3 +341,39 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 - Components and variables do not replicate, so a plain object spawned from nothing has no mesh on the
   client: only class instances and level objects look right (M4).
 - `--listen` has no listen-and-dedicated distinction and the play panel does not use it (M2, M6).
+
+## 14. Replication for many players, as built (2026-12-22)
+
+Built for servers with hundreds of players: no shared copy of the world, lock-free segments per grid cell, and a cost
+per player that depends on what is near it. The core is `pulsar_state_sync::cells`, which knows no world, socket or
+clock; `pulsar_game::net` connects it.
+
+```
+game thread                         arena                      network thread, and its helpers
+read what changed        ->   segments of 8 objects,     ->    per player: what is in range and due
+publish the segments          32 versions each                 per segment: one block for each baseline in use
+send orders (channel)                                          per player: copy its blocks, seal, send
+```
+
+- **Segments.** The objects of a cell (50 m) are in segments of 8 slots. An object that crosses into another cell
+  changes segment, a little past the edge so that one standing on it does not go back and forth. Positions are whole
+  steps from the cell's corner, so they are as exact 100 km away as at the origin.
+- **Publishing takes no lock.** Every segment has a ring of its last 32 versions, each tagged with the tick it is
+  from. A reader that is overtaken while it copies notices and does not use what it read. A segment in which nothing
+  changed gets no new version and costs nothing further.
+- **The game never waits for the network.** `net::server` runs in the tick: it reads the transforms and publishes.
+  `net::delivery` is a thread of its own. When it is slower than the game, it leaves out the ticks it was overtaken by.
+- **Encoded once.** A block says how a segment differs from a version the client has. Players who have the same
+  version get the same bytes, so in a crowd the cost of encoding does not grow with the number of players.
+- **Rates by distance.** A segment in the nearest third of the radius is due in every send, then in every second, then
+  in every fourth. Within a player's byte budget the most overdue go first, so nothing starves.
+- **Lost datagrams are not repeated.** A client acknowledges which datagrams came; the next block builds on what it
+  has. Something that has come to rest is sent again once its datagram must be lost.
+- **Reliable messages** say which objects exist (`Spawn`, encoded once per object), which left and which objects of
+  the level were destroyed. An object is made on the client when both its introduction and its state are there.
+- **Bounds.** 2^17 segments, 32 versions of each, 64 datagrams in flight per player, 4,096 players, 4,096 destroyed
+  level objects remembered for those who join later.
+
+**Not built**: velocity in the blocks (a steadily moving object still changes every send), a repeat time for reliable
+messages that follows the round trip (it is fixed at 100 ms), congestion control, many datagrams per system call,
+replicated fields other than the transform, and more than one server for one world.

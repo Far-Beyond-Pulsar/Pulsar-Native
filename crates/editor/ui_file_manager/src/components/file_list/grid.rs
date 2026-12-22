@@ -167,6 +167,7 @@ pub(super) fn render_grid_item(
     } else {
         vec![item.path.clone()]
     };
+    let menu_selection = paths.clone();
     let dd = DraggedFile {
         paths,
         is_folder: item.is_folder,
@@ -370,6 +371,7 @@ pub(super) fn render_grid_item(
                                     hc,
                                     cls,
                                     import.clone(),
+                                    menu_selection.clone(),
                                 )(m, w, cx)
                             }
                         })

@@ -21,6 +21,7 @@ use gpui::{
     Styled, Subscription, UniformListScrollHandle, Window,
 };
 use ui::{
+    confirm::ConfirmHost,
     h_flex,
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
@@ -37,6 +38,8 @@ const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
     temp_files: temp_files::TempFiles,
+    /// The window's one question at a time.
+    pub(crate) confirm: ConfirmHost,
     pub(crate) ai_connections: Option<gpui::AnyView>,
     pub(crate) kind: WindowKind,
     pub(crate) project_path: Option<PathBuf>,
@@ -91,6 +94,8 @@ pub struct SettingsScreen {
     pub(crate) restart_required: bool,
     /// A renderer is still rebuilding for a changed setting, and what notices.
     rebuilding: bool,
+    /// `pulsar_settings::overrides::generation()` the notes were drawn at.
+    overrides_generation: u64,
     _rebuild_watch: Option<ui_common::ui_tick::UiTick>,
     _subscriptions: Vec<Subscription>,
 }
@@ -140,7 +145,11 @@ impl SettingsScreen {
         let rebuild_watch = (kind == WindowKind::Project).then(|| {
             ui_common::ui_tick::every(std::time::Duration::from_millis(300), cx, |this, cx| {
                 let now = pulsar_settings::project::rendering::rebuilding();
-                if std::mem::replace(&mut this.rebuilding, now) != now {
+                let overrides = pulsar_settings::overrides::generation();
+                let rebuilt = std::mem::replace(&mut this.rebuilding, now) != now;
+                let overridden =
+                    std::mem::replace(&mut this.overrides_generation, overrides) != overrides;
+                if rebuilt || overridden {
                     cx.notify();
                 }
             })
@@ -157,6 +166,7 @@ impl SettingsScreen {
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
+            confirm: ConfirmHost::new(cx),
             kind,
             project_path,
             game,
@@ -186,6 +196,7 @@ impl SettingsScreen {
             has_pending_changes: false,
             restart_required: false,
             rebuilding: false,
+            overrides_generation: pulsar_settings::overrides::generation(),
             _rebuild_watch: rebuild_watch,
             _subscriptions: vec![search_subscription],
         };
@@ -231,8 +242,10 @@ impl SettingsScreen {
 }
 
 impl Focusable for SettingsScreen {
-    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -259,7 +272,7 @@ impl Render for SettingsScreen {
         }
 
         let theme = cx.theme().clone();
-        v_flex()
+        let screen = v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
             .bg(theme.background)
@@ -288,7 +301,8 @@ impl Render for SettingsScreen {
                             .h_full()
                             .child(self.render_content(window, cx)),
                     ),
-            )
+            );
+        self.confirm.wrap(screen)
     }
 }
 

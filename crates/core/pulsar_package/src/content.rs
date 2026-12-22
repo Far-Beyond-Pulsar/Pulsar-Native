@@ -6,13 +6,15 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use asset_preparation::Placed;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
 
+use crate::asset_ids::IdTable;
 use crate::{
-    compile, cook, default_engine_assets, project_settings, saved_settings, PackageError,
-    PackageOptions, PackageReport,
+    compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
+    PackageError, PackageOptions, PackageReport,
 };
 
 /// Every asset the dependency walk cooked, by asset id, with its source file.
@@ -25,6 +27,7 @@ pub(crate) fn cook_content(
     project: &Path,
     options: &PackageOptions,
     report: &mut PackageReport,
+    release: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
@@ -34,20 +37,46 @@ pub(crate) fn cook_content(
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
     // 1. Scripts.
-    let compiled = compile_scripts(project, &settings, options, report)?;
+    let compiled = compile_scripts(project, &settings, options, report, release)?;
     let registry = ClassRegistry::scan(project);
 
     // 2. Cook.
     let engine_assets = options.engine_assets.clone().or_else(default_engine_assets);
+    // Which file carries each asset id, before anything naming one is cooked.
+    let readers: Vec<_> = pulsar_plugins::registered::<pulsar_content::AssetIdReader>().collect();
+    let (mut file_extensions, mut folder_extensions) = (BTreeSet::new(), BTreeSet::new());
+    for file_type in &file_types {
+        let extension = file_type.extension.to_ascii_lowercase();
+        match file_type.structure {
+            // A level's `id` names the level itself, which ships as a level.
+            _ if extension == "level" => {}
+            plugin_editor_api::file_types::FileStructure::Standalone => {
+                file_extensions.insert(extension);
+            }
+            plugin_editor_api::file_types::FileStructure::FolderBased { .. } => {
+                folder_extensions.insert(extension);
+            }
+        }
+    }
+    let ids = IdTable::collect(
+        project,
+        &readers,
+        &file_extensions,
+        &folder_extensions,
+        &mut report.warnings,
+    );
     let mut cook = Cook {
         project,
         options,
         report,
-        resolver: cook::AssetResolver::new(project, engine_assets),
+        resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
         input_mappings: Vec::new(),
+        placed: Vec::new(),
+        shown_levels: Vec::new(),
+        shipped_ids: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_class_index_and_scripting(&registry)?;
@@ -79,6 +108,9 @@ pub(crate) fn cook_content(
     let mut cooked_assets = BTreeMap::new();
     // A preparation that failed earlier in this session is tried again.
     asset_preparation::retry_failed();
+    // Before the walk: what a placed component needs is written beside (or
+    // into) the assets the walk then gathers.
+    prepare_placed(project, &cook.placed, cancelled)?;
     collect_asset_dependencies(
         project,
         options.optimization,
@@ -97,6 +129,7 @@ pub(crate) fn cook_content(
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_bytes)?;
+    cook.add_asset_ids(&cooked_assets);
     cook.finish(registry_out, asset_bytes)
 }
 
@@ -118,8 +151,10 @@ fn compile_scripts(
     settings: &ProjectSettings,
     options: &PackageOptions,
     report: &mut PackageReport,
+    release: bool,
 ) -> Result<compile::CompileOutput, PackageError> {
-    let compiled = compile::compile_project(project, settings, options.optimization);
+    let compiled =
+        project_natives::compile_scripts(project, settings, options.optimization, release)?;
     if compiled.has_errors() {
         return Err(PackageError::Scripts(compiled.problems));
     }
@@ -173,6 +208,12 @@ struct Cook<'a> {
     selected_pipelines: BTreeMap<String, PathBuf>,
     /// The `world_settings.player_input_mapping` values of the cooked levels.
     input_mappings: Vec<String>,
+    /// The components the cooked levels and classes place.
+    placed: Vec<Placed>,
+    /// Levels those components show, still to be cooked.
+    shown_levels: Vec<String>,
+    /// `(content path, kind, id)` of every shipped file that carries an id.
+    shipped_ids: Vec<(String, String, String)>,
 }
 
 impl Cook<'_> {
@@ -239,6 +280,13 @@ impl Cook<'_> {
             &format!("{dir}/prefab.json"),
         );
         cook::relativize_project_paths(&mut value, self.project);
+        // A class can be spawned as the game runs, placed in a level or not.
+        let placed = prefab
+            .components
+            .iter()
+            .map(|c| cook::component(&c.class_name, &c.data))
+            .collect();
+        self.take_placed(placed, &format!("{dir}/prefab.json"));
         self.files.insert(
             format!("{dir}/{}", pulsar_class::PREFAB_FILE),
             json_bytes(&value),
@@ -405,19 +453,75 @@ impl Cook<'_> {
                 .warnings
                 .push("no startup level: the game starts with no level".into()),
         }
-        for rel in &levels {
-            self.cook_level(registry, rel)?;
+        // Listed levels first, then every level they (or the classes) show,
+        // at any depth.
+        let mut pending: VecDeque<(String, bool)> =
+            levels.into_iter().map(|rel| (rel, true)).collect();
+        let mut cooked = BTreeSet::new();
+        loop {
+            pending.extend(self.shown_levels.drain(..).map(|rel| (rel, false)));
+            let Some((rel, listed)) = pending.pop_front() else {
+                return Ok(());
+            };
+            if cooked.insert(rel.clone()) {
+                self.cook_level(registry, &rel, listed)?;
+            }
         }
-        Ok(())
     }
 
-    fn cook_level(&mut self, registry: &ClassRegistry, rel: &str) -> Result<(), PackageError> {
+    /// Keep what a level or a class places for preparation, and queue the
+    /// levels it shows: the game loads them from its content.
+    fn take_placed(&mut self, placed: Vec<Placed>, context: &str) {
+        for component in &placed {
+            if component.class_name != helio_component::SUBLEVEL_DISPLAY_CLASS_NAME {
+                continue;
+            }
+            let level = component
+                .data
+                .get("level")
+                .and_then(serde_json::Value::as_str);
+            let Some(level) = level.map(str::trim).filter(|level| !level.is_empty()) else {
+                continue;
+            };
+            match self.shown_level(level) {
+                Some(rel) => self.shown_levels.push(rel),
+                None => self.report.warnings.push(format!(
+                    "{context}: shown level `{level}` not found in the project; not shipped"
+                )),
+            }
+        }
+        self.placed.extend(placed);
+    }
+
+    /// The project-relative path of the level file a display names.
+    fn shown_level(&self, level: &str) -> Option<String> {
+        let path = Path::new(level);
+        let relative = if path.is_absolute() {
+            path.strip_prefix(self.project)
+                .ok()?
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            level.to_owned()
+        };
+        let rel = pulsar_content::normalize_rel(&relative.replace('\\', "/"))?;
+        virtual_fs::is_file(&self.project.join(&rel)).then_some(rel)
+    }
+
+    /// Cook one level. `listed` is false for one that ships only because it is
+    /// shown: its world settings (pipeline, input mapping) do not apply.
+    fn cook_level(
+        &mut self,
+        registry: &ClassRegistry,
+        rel: &str,
+        listed: bool,
+    ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
         let bytes =
             virtual_fs::read_file(&path).map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         let level_text = std::str::from_utf8(&bytes)
             .map_err(|e| PackageError::Cook(format!("{rel}: level is not UTF-8: {e}")))?;
-        if let Some(pipeline) = selected_pipeline_for_cook(level_text)? {
+        if let Some(pipeline) = selected_pipeline_for_cook(level_text)?.filter(|_| listed) {
             self.selected_pipelines
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
@@ -439,12 +543,14 @@ impl Cook<'_> {
         if let Some(mapping) = cooked
             .pointer("/world_settings/player_input_mapping")
             .and_then(serde_json::Value::as_str)
+            .filter(|_| listed)
         {
             let mapping = mapping.trim();
             if !mapping.is_empty() {
                 self.input_mappings.push(mapping.to_owned());
             }
         }
+        self.take_placed(level_report.placed, &rel);
         self.files.insert(rel.clone(), json_bytes(&cooked));
         self.report.levels.push(rel);
         Ok(())
@@ -480,12 +586,11 @@ impl Cook<'_> {
                 module_actions.push((class.entry.name.as_str(), name.to_owned()));
             }
         }
-        let deps = cook::input_dependencies(
-            self.project,
-            &self.resolver,
-            &self.input_mappings,
-            &module_actions,
-        );
+        // Levels name mappings; components and assets may name either by id.
+        let mut referenced = self.input_mappings.clone();
+        referenced.extend(self.assets.input_refs.iter().cloned());
+        let deps =
+            cook::input_dependencies(self.project, &self.resolver, &referenced, &module_actions);
         for (context, value) in &deps.unresolved {
             self.report
                 .warnings
@@ -497,8 +602,53 @@ impl Cook<'_> {
             let bytes = as_shipped(&mut self.report.warnings, rel, bytes);
             registry_out.insert(cook::asset_record(rel, source, self.project, &bytes));
             asset_bytes.insert(rel.clone(), bytes);
+            self.add_ids_of(rel, &cook::canonical(source));
         }
         Ok(())
+    }
+
+    fn add_ids_of(&mut self, shipped: &str, source: &Path) {
+        for (kind, id) in self.resolver.ids().ids_of(source) {
+            self.shipped_ids
+                .push((shipped.to_owned(), kind.to_owned(), id.to_owned()));
+        }
+    }
+
+    /// The id table the game's file index reads: the ids of the files that
+    /// ship, at the paths they ship at. Scripts may name any of them by id as
+    /// the game runs, so it holds those referenced by path too.
+    fn add_asset_ids(&mut self, cooked_assets: &CookedAssets) {
+        for (content_id, (source, output)) in cooked_assets {
+            if self.resolver.ids().ids_of(source).next().is_none() {
+                continue;
+            }
+            let outputs: Vec<String> = output
+                .files
+                .iter()
+                .filter_map(|f| pulsar_content::normalize_rel(&f.path.to_string_lossy()))
+                .collect();
+            // A folder asset keeps its id on the folder its files ship in.
+            let shipped = if outputs.contains(content_id) || virtual_fs::is_dir(source) {
+                content_id.clone()
+            } else if let [only] = outputs.as_slice() {
+                only.clone()
+            } else {
+                self.report.warnings.push(format!(
+                    "asset {content_id}: cooked into several files; the game cannot find it by id"
+                ));
+                continue;
+            };
+            self.add_ids_of(&shipped, source);
+        }
+        if !self.shipped_ids.is_empty() {
+            let table = engine_fs::asset_id_manifest(
+                self.shipped_ids
+                    .iter()
+                    .map(|(path, kind, id)| (path.as_str(), kind.as_str(), id.as_str())),
+            );
+            self.files
+                .insert(engine_fs::ASSET_ID_MANIFEST.into(), table);
+        }
     }
 
     /// The files the project's settings name ship as the levels' assets do.
@@ -700,6 +850,72 @@ fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> 
 /// Follow each asset type's direct references until the reachable asset set is
 /// exhausted. The queue and visited ids make arbitrarily deep graphs and
 /// cycles safe without a recursion limit.
+/// Preparation asked for ahead of the walk that waits for it, so that two jobs
+/// can run at once. What is never waited for is given up.
+struct Requested<K: PartialEq>(Vec<(K, asset_preparation::Ticket)>);
+
+impl<K: PartialEq> Requested<K> {
+    /// The preparation of each of `items`, if two jobs may run at once.
+    fn ahead(items: impl Iterator<Item = (K, asset_preparation::Ticket)>) -> Self {
+        if asset_preparation::jobs_at_once() > 1 {
+            Self(items.collect())
+        } else {
+            Self(Vec::new())
+        }
+    }
+
+    fn take(&mut self, key: &K) -> Option<asset_preparation::Ticket> {
+        let at = self.0.iter().position(|(other, _)| other == key)?;
+        Some(self.0.swap_remove(at).1)
+    }
+}
+
+impl<K: PartialEq> Drop for Requested<K> {
+    fn drop(&mut self) {
+        for (_, ticket) in &self.0 {
+            ticket.cancel();
+        }
+    }
+}
+
+/// Make what placed components need that their assets' own settings do not
+/// ask for (a representation turned on for an instance, other materials).
+fn prepare_placed(
+    project: &Path,
+    placed: &[Placed],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), PackageError> {
+    let mut asked = BTreeSet::new();
+    let unique: Vec<&Placed> = placed
+        .iter()
+        .filter(|c| asked.insert((c.class_name.clone(), c.data.to_string())))
+        .collect();
+    if cancelled() {
+        return Err(PackageError::Cancelled);
+    }
+    // The person building waits for all of it.
+    let ask =
+        |component: &Placed| asset_preparation::prepare_placed(project, component.clone()).asked();
+    let mut requested = Requested::ahead(unique.iter().enumerate().map(|(i, c)| (i, ask(c))));
+    for (index, component) in unique.iter().enumerate() {
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
+        requested
+            .take(&index)
+            .unwrap_or_else(|| ask(component))
+            .wait_unless(cancelled)
+            .ok_or(PackageError::Cancelled)?
+            .map_err(|error| {
+                PackageError::Cook(format!(
+                    "a placed {} could not be prepared: {error}",
+                    component.class_name
+                ))
+            })?;
+    }
+    Ok(())
+}
+
 fn collect_asset_dependencies(
     project: &Path,
     optimization: plugin_editor_api::CookOptimization,
@@ -709,6 +925,15 @@ fn collect_asset_dependencies(
     cooked_assets: &mut CookedAssets,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
+    // With two jobs allowed, the assets known now are all asked for at once;
+    // those found by the walk are asked for as it reaches them.
+    let known = assets.assets.values().filter(|_| !cancelled());
+    let mut requested = Requested::ahead(known.map(|source| {
+        (
+            source.clone(),
+            asset_preparation::prepare_asset(project, source).asked(),
+        )
+    }));
     collect_asset_dependencies_with(resolver, assets, |id, source| {
         if cancelled() {
             return Err(PackageError::Cancelled);
@@ -724,7 +949,9 @@ fn collect_asset_dependencies(
         // What has to be made from this asset ships with it, and a game makes
         // nothing. The editor prepares assets as it uses them; this makes what
         // it never did, before the cook gathers the files.
-        asset_preparation::prepare_asset(project, source)
+        requested
+            .take(&source.to_path_buf())
+            .unwrap_or_else(|| asset_preparation::prepare_asset(project, source).asked())
             .wait_unless(cancelled)
             .ok_or(PackageError::Cancelled)?
             .map_err(|error| {
@@ -737,10 +964,67 @@ fn collect_asset_dependencies(
                 "asset {id}: its registered cook handler emitted no files"
             )));
         }
-        let dependencies = output.dependencies.clone();
+        let mut dependencies = output.dependencies.clone();
+        dependencies.extend(id_dependencies(resolver, source, &output));
         cooked_assets.insert(id.to_owned(), (source.to_path_buf(), output));
         Ok(dependencies)
     })
+}
+
+/// The assets one asset needs by id: what its reader lists (a binary file's
+/// references, and paths named beside an id), and every string of its cooked
+/// JSON that is some asset's id, but for those its reader marks editor-only.
+fn id_dependencies(
+    resolver: &cook::AssetResolver,
+    source: &Path,
+    output: &plugin_editor_api::file_types::CookOutput,
+) -> Vec<String> {
+    let references = resolver.ids().references_of(source);
+    let mut found = BTreeSet::new();
+    for file in &output.files {
+        if !matches!(
+            file.bytes.iter().find(|b| !b.is_ascii_whitespace()),
+            Some(b'{' | b'[')
+        ) {
+            continue;
+        }
+        if let Ok(value) = serde_json::from_slice(&file.bytes) {
+            collect_ids(&value, resolver, &mut found);
+        }
+    }
+    if let Some(references) = references {
+        found.retain(|id| {
+            !references
+                .editor_only
+                .contains(&crate::asset_ids::normalize(id))
+        });
+        found.extend(references.needs.iter().filter_map(|ways| {
+            ways.iter()
+                .find(|way| resolver.resolve(way).is_some())
+                .or_else(|| ways.first())
+                .cloned()
+        }));
+    }
+    found.into_iter().collect()
+}
+
+fn collect_ids(
+    value: &serde_json::Value,
+    resolver: &cook::AssetResolver,
+    found: &mut BTreeSet<String>,
+) {
+    match value {
+        serde_json::Value::String(text) if resolver.ids().is_id(text) => {
+            found.insert(text.clone());
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().for_each(|v| collect_ids(v, resolver, found))
+        }
+        serde_json::Value::Object(map) => {
+            map.values().for_each(|v| collect_ids(v, resolver, found))
+        }
+        _ => {}
+    }
 }
 
 fn collect_asset_dependencies_with(
@@ -762,6 +1046,9 @@ fn collect_asset_dependencies_with(
 
         for dependency in dependencies {
             match resolver.resolve(&dependency) {
+                Some((_, dependency_source)) if cook::is_input_file(&dependency_source) => {
+                    assets.input_refs.push(dependency);
+                }
                 Some((dependency_id, dependency_source)) => {
                     if let std::collections::btree_map::Entry::Vacant(entry) =
                         assets.assets.entry(dependency_id.clone())
@@ -930,6 +1217,102 @@ mod asset_dependency_tests {
         assert_eq!(bytes, b"{\"schema_version\": 3}");
     }
 
+    const GADGET: &str = "0d6b1c52-7a1f-4a43-9a0e-3f1f6f0f2a11";
+    const WIDGET: &str = "5f0c2a44-91c7-4a8e-9a53-2f4d6b1e8c10";
+    const BUNDLE: &str = "9c3e7b21-2d4a-4f0b-8e6c-1a5d7f9b3c42";
+
+    fn read_gadget(bytes: &[u8]) -> Result<pulsar_content::FileAssetId, String> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        Ok(pulsar_content::FileAssetId {
+            id: text("id"),
+            references: vec![vec![text("needs")]],
+            editor_only: vec![text("preview")],
+        })
+    }
+
+    /// #2458: a level links assets by id. The cook finds the file carrying
+    /// it (in the file itself, or in the project's id table), ships it and
+    /// what it names, and leaves the id in the level.
+    #[test]
+    fn assets_linked_by_id_ship_with_what_they_name() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |rel: &str, text: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        // Its own id, read by a plugin's reader; it names a bundle, and
+        // another asset only an editor looks at.
+        const PREVIEW: &str = "1e8a4d70-6b25-4c19-8f3d-0a7c2e9b5d64";
+        write(
+            "things/a.gadget",
+            &format!(r#"{{"id":"{GADGET}","needs":"{BUNDLE}","preview":"{PREVIEW}"}}"#),
+        );
+        write("things/d.widget", "p");
+        const NOTE: &str = "2b9f5e81-4c36-4d7a-a1b8-6e0d3c5f7a29";
+        write("things/e.note", &format!(r#"{{"id":"{NOTE}"}}"#));
+        // No reader: ids from the project's table, and its JSON names one.
+        write("things/b.bundle", &format!(r#"{{"parts":["{WIDGET}"]}}"#));
+        write("things/c.widget", "w");
+        write(
+            engine_fs::ASSET_ID_MANIFEST,
+            std::str::from_utf8(&engine_fs::asset_id_manifest([
+                ("things/b.bundle", "bundle", BUNDLE),
+                ("things/c.widget", "widget", WIDGET),
+                ("things/d.widget", "widget", PREVIEW),
+            ]))
+            .unwrap(),
+        );
+        let reader = pulsar_content::AssetIdReader {
+            origin: pulsar_plugins::engine_origin!(),
+            kind: "gadget",
+            extension: "gadget",
+            read: read_gadget,
+        };
+        let mut warnings = Vec::new();
+        let ids = IdTable::collect(
+            root,
+            &[&reader],
+            &BTreeSet::from(["note".to_owned()]),
+            &BTreeSet::new(),
+            &mut warnings,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let resolver = cook::AssetResolver::new(root, None).with_ids(ids);
+
+        let mut assets = cook::AssetSet::default();
+        let mut level = serde_json::json!({ "thing": GADGET, "note": NOTE });
+        cook::rewrite_assets(&mut level, &resolver, &mut assets, "main.level");
+        assert_eq!(level["thing"], GADGET, "the link stays an id");
+
+        collect_asset_dependencies_with(&resolver, &mut assets, |id, source| {
+            let output = plugin_editor_api::file_types::CookOutput::single(
+                plugin_editor_api::file_types::CookedFile {
+                    path: id.into(),
+                    bytes: std::fs::read(source).unwrap(),
+                },
+            );
+            Ok(id_dependencies(&resolver, source, &output))
+        })
+        .unwrap();
+        let shipped: Vec<&str> = assets.assets.keys().map(String::as_str).collect();
+        assert_eq!(
+            shipped,
+            [
+                "assets/things/a.gadget",
+                "assets/things/b.bundle",
+                "assets/things/c.widget",
+                "assets/things/e.note"
+            ]
+        );
+        assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
+    }
+
     #[test]
     fn saved_project_settings_ship_and_nothing_else_of_dot_pulsar() {
         let _lock = PROCESS_LOCK.lock().unwrap();
@@ -959,6 +1342,72 @@ mod asset_dependency_tests {
             ]
         );
         assert_eq!(files[1].1, b"sky_rays = 8");
+    }
+
+    #[test]
+    fn levels_shown_by_a_packaged_level_ship_with_their_components() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        let levels = project.path().join("levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        let shows = |level: &str| {
+            serde_json::json!({ "objects": [{ "id": "o", "component_instances": [
+                { "class_name": "SubLevelDisplayComponent",
+                  "data": { "enabled": true, "level": level } },
+            ] }] })
+            .to_string()
+        };
+        std::fs::write(levels.join("main.level"), shows("levels/room.level")).unwrap();
+        // Shows the level that shows it, and one that is not there.
+        std::fs::write(levels.join("room.level"), shows("./levels/closet.level")).unwrap();
+        std::fs::write(levels.join("closet.level"), shows("levels/room.level")).unwrap();
+        std::fs::write(levels.join("lost.level"), shows("levels/gone.level")).unwrap();
+
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = Cook {
+            project: project.path(),
+            options: &options,
+            report: &mut report,
+            resolver: cook::AssetResolver::new(project.path(), None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
+        };
+        let listed = [
+            "levels/main.level".to_owned(),
+            "levels/lost.level".to_owned(),
+        ];
+        cook.cook_levels(
+            &ClassRegistry::scan(project.path()),
+            &Startup::None,
+            &listed,
+        )
+        .unwrap();
+        assert_eq!(cook.placed.len(), 4);
+        assert_eq!(
+            cook.files.keys().collect::<Vec<_>>(),
+            [
+                "levels/closet.level",
+                "levels/lost.level",
+                "levels/main.level",
+                "levels/room.level"
+            ]
+        );
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("levels/gone.level")),
+            "{:?}",
+            report.warnings
+        );
     }
 
     #[test]

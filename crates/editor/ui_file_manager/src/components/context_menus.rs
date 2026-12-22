@@ -323,6 +323,7 @@ pub fn item_context_menu(
     has_clipboard: bool,
     is_class: bool,
     import: Option<asset_import::FileImportState>,
+    selection: Vec<PathBuf>,
 ) -> impl Fn(
     ui::popup_menu::PopupMenu,
     &mut Window,
@@ -391,6 +392,14 @@ pub fn item_context_menu(
             .separator();
 
         menu = import_items(menu, &path_for_submenu, import.as_ref());
+        menu = crate::utils::export::export_items(menu, &path_for_submenu);
+        menu = crate::utils::asset_switches::switch_items(
+            menu,
+            &path_for_submenu,
+            &selection,
+            window,
+            cx,
+        );
 
         menu = menu
             .menu_with_icon(

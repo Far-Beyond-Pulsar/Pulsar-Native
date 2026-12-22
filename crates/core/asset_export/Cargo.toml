@@ -1,0 +1,22 @@
+[package]
+name = "asset_export"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Writing native assets as standard files: the Exporter registration a plugin declares a format through, the surface readers that describe an asset's surface for an exporter, and the export task."
+
+[dependencies]
+engine_fs = { workspace = true }
+editor_task_queue = { workspace = true }
+# The neutral surface description (`SourceSurface`), shared with import.
+plugin_editor_api = { workspace = true }
+# Exporters are plugins' registrations, gated by their origin.
+pulsar_plugins = { workspace = true }
+inventory = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

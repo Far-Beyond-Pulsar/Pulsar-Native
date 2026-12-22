@@ -52,7 +52,7 @@ fn main() {
             .unwrap_or_else(|e| panic!("fixture `{}`: {e}", module.name));
         let _ = writeln!(
             out,
-            "#[allow(clippy::all, dead_code)]\npub mod {id} {{\n{source}\n}}\n"
+            "#[allow(clippy::all, dead_code)]\n#[deny(clippy::disallowed_methods)]\npub mod {id} {{\n{source}\n}}\n"
         );
         let _ = writeln!(
             arms,

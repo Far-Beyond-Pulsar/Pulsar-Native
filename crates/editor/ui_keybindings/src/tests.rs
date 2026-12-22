@@ -181,10 +181,15 @@ fn taking_a_shortcut_from_another_action_is_one_edit(cx: &mut TestAppContext) {
         assert!(window.entries[beta].customized);
     });
 
-    view.update_in(&mut cx, |window, _, cx| handlers::reset_all(window, cx));
-    // The first click only arms the button.
+    view.update_in(&mut cx, |view, window, cx| {
+        handlers::reset_all(view, window, cx)
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear());
+    // Nothing is reset until the question is answered.
     cx.update(|_, cx| assert_eq!(press(cx, "ctrl-b"), vec!["kbwin::Alpha"]));
-    view.update_in(&mut cx, |window, _, cx| handlers::reset_all(window, cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(press(cx, "ctrl-b"), vec!["kbwin::Beta"]));
 }
 

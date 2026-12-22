@@ -1089,8 +1089,9 @@ impl PulsarApp {
         if !open.panel.closable(cx) {
             return;
         }
+        // With unsaved changes, the group asks first.
         open.tabs.update(cx, |tabs, cx| {
-            tabs.remove_panel(open.panel.clone(), window, cx)
+            tabs.close_panels(vec![open.panel.clone()], window, cx)
         });
         self.refresh_open_editor_snapshot(cx);
         cx.notify();

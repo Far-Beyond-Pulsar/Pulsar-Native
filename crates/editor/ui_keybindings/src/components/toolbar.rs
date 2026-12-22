@@ -18,7 +18,6 @@ impl KeybindingsWindow {
     pub(crate) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let filter = self.filter;
-        let armed = self.confirm_reset_all;
         let has_changes = self.count(Filter::Customized) > 0;
 
         h_flex()
@@ -68,16 +67,12 @@ impl KeybindingsWindow {
             .child({
                 let button = Button::new("reset-all-keybindings")
                     .icon(IconName::Undo)
-                    .label(if armed {
-                        "Click again to reset all"
-                    } else {
-                        "Reset all"
-                    })
+                    .label("Reset all")
                     .small()
-                    .on_click(cx.listener(|this, _, _, cx| handlers::reset_all(this, cx)));
-                if armed {
-                    button.danger().into_any_element()
-                } else if has_changes {
+                    .on_click(
+                        cx.listener(|this, _, window, cx| handlers::reset_all(this, window, cx)),
+                    );
+                if has_changes {
                     button.ghost().into_any_element()
                 } else {
                     button.ghost().opacity(0.4).into_any_element()

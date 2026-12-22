@@ -17,7 +17,7 @@ use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::ortho_camera;
 use super::scene_renderer::{
     ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection, FrameView, PreparedFrame,
-    SceneRenderer, SceneRendererOptions,
+    SceneRenderer, SceneRendererOptions, ViewWindow,
 };
 type GizmoMode = GizmoType;
 
@@ -487,6 +487,7 @@ pub struct HelioEditorMailbox {
     pending_deselect: Arc<AtomicBool>,
     viewport_bloom: Arc<AtomicBool>,
     viewport_realtime: Arc<AtomicBool>,
+    viewport_grid: Arc<AtomicBool>,
     viewport_debug_mode: Arc<AtomicU32>,
     view_kind: Arc<AtomicU8>,
     camera_sync_locked: Arc<AtomicBool>,
@@ -500,6 +501,7 @@ pub struct HelioEditorMailbox {
     static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
     requested_pipeline: super::pipelines::RequestedPipeline,
+    requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -563,6 +565,14 @@ impl HelioEditorMailbox {
         }
     }
 
+    /// Draw only a window of a view ([`ViewWindow`]) from the next frame, which this wakes; `None` draws the target's
+    /// own view.
+    pub fn set_view_window(&self, window: Option<ViewWindow>) {
+        if let Ok(mut requested) = self.requested_view_window.lock() {
+            *requested = window;
+        }
+    }
+
     /// The latest Static/Stationary drag the render thread saw, if the UI
     /// has not taken it yet.
     pub fn take_static_drag_warning(&self) -> Option<StaticDragWarning> {
@@ -609,6 +619,12 @@ impl HelioEditorMailbox {
     /// is frozen. See [`HelioRenderer::set_viewport_realtime`].
     pub fn set_viewport_realtime(&self, realtime: bool) {
         self.viewport_realtime.store(realtime, Ordering::Release);
+    }
+
+    /// The toolbar's grid toggle: whether the viewport draws the ground grid
+    /// and the guide grid of a flat world.
+    pub fn set_viewport_grid(&self, shown: bool) {
+        self.viewport_grid.store(shown, Ordering::Release);
     }
 
     /// The toolbar's view mode: the debug mode the viewport's graph renders
@@ -756,6 +772,8 @@ pub struct HelioRenderer {
     pub viewport_bloom: Arc<AtomicBool>,
     /// The toolbar's Realtime toggle; see [`Self::set_viewport_realtime`].
     viewport_realtime: Arc<AtomicBool>,
+    /// The toolbar's grid toggle; see [`HelioEditorMailbox::set_viewport_grid`].
+    viewport_grid: Arc<AtomicBool>,
     /// What the editor leaves out of a capture's frames; see [`CaptureView`].
     capture_view: CaptureView,
     /// The toolbar's view mode: the debug mode the graph renders (0 lit).
@@ -821,6 +839,11 @@ pub struct HelioRenderer {
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
+    /// The window of a wider view the host asked for ([`HelioEditorMailbox::set_view_window`]), the one drawn now
+    /// and whether it changed since the last frame.
+    requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
+    view_window: Option<ViewWindow>,
+    view_window_changed: bool,
     /// Where the viewport's render pipeline builds ([`PipelineBuildMode`]):
     /// blocking unless the host shows the status screen meanwhile.
     pipeline_build: super::scene_renderer::PipelineBuildMode,
@@ -855,6 +878,9 @@ pub struct HelioRenderer {
     /// renderer, and the scene's GPU copy, on it.
     device_loss: Option<crate::services::device_loss::DeviceLoss>,
     reported_device_loss: bool,
+    /// The last renderer's device was lost: the next one built leaves
+    /// breadcrumbs ([`SceneRenderer::step_after_device_loss`]).
+    lost_last_device: bool,
 
     // ── Metrics ──
     pub metrics: Arc<Mutex<RenderMetrics>>,
@@ -1044,6 +1070,7 @@ impl HelioRenderer {
             // Matches the toolbar's default until the UI reports its state.
             viewport_bloom: Arc::new(AtomicBool::new(true)),
             viewport_realtime: Arc::new(AtomicBool::new(true)),
+            viewport_grid: Arc::new(AtomicBool::new(true)),
             capture_view: CaptureView::default(),
             viewport_debug_mode: Arc::new(AtomicU32::new(0)),
             view_kind: Arc::new(AtomicU8::new(ViewKind::Perspective.to_u8())),
@@ -1071,10 +1098,14 @@ impl HelioRenderer {
             reset_taa_next_frame: false,
             device_loss: None,
             reported_device_loss: false,
+            lost_last_device: false,
             inner: None,
             applied_graph_settings: None,
             graph_settings_cache: ProjectGraphSettingsCache::new(),
             requested_pipeline: Default::default(),
+            requested_view_window: Default::default(),
+            view_window: None,
+            view_window_changed: false,
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             construct_pump: None,
             applied_pipeline: None,
@@ -1241,6 +1272,15 @@ impl HelioRenderer {
     /// `SceneRenderer::health`); `None` before the renderer is built.
     pub fn health(&self) -> Option<(helio::PipelineStatus, Option<String>)> {
         self.inner.as_ref().map(|inner| inner.scene.health())
+    }
+
+    /// The setting the plugins' optics replace in the newest frame (see
+    /// `SceneRenderer::field_of_view_override`).
+    pub fn field_of_view_override(&self) -> Option<pulsar_settings::overrides::SettingOverride> {
+        let inner = self.inner.as_ref()?;
+        inner
+            .scene
+            .field_of_view_override(self.drawn_field_of_view?)
     }
 
     /// Whether the newest frame ran with GPU pass stepping on (see
@@ -1412,6 +1452,18 @@ impl HelioRenderer {
         let drag_x = input.mouse_delta_x + input.pan_delta_x;
         let drag_y = input.mouse_delta_y + input.pan_delta_y;
         self.cam.position += ((-right * drag_x + up * drag_y) * units_per_pixel).as_dvec3();
+    }
+
+    /// Hand the renderer the toolbar's grid toggle and the gizmo's translation
+    /// snap step, which guide grids draw. Returns whether either changed.
+    fn apply_editor_grid(&mut self) -> bool {
+        let Some(inner) = self.inner.as_mut() else {
+            return false;
+        };
+        inner.scene.renderer.set_editor_grid(
+            self.viewport_grid.load(Ordering::Acquire),
+            super::interaction::location_snap(),
+        )
     }
 
     /// Hand the graph the view mode the toolbar chose. Returns whether it
@@ -1610,6 +1662,7 @@ impl HelioRenderer {
             pending_deselect: self.pending_deselect.clone(),
             viewport_bloom: self.viewport_bloom.clone(),
             viewport_realtime: self.viewport_realtime.clone(),
+            viewport_grid: self.viewport_grid.clone(),
             viewport_debug_mode: self.viewport_debug_mode.clone(),
             view_kind: self.view_kind.clone(),
             camera_sync_locked: self.camera_sync_locked.clone(),
@@ -1621,6 +1674,7 @@ impl HelioRenderer {
             static_drag_warning: self.static_drag_warning.clone(),
             edits: self.edits.clone(),
             requested_pipeline: self.requested_pipeline.clone(),
+            requested_view_window: self.requested_view_window.clone(),
         }
     }
 
@@ -1694,7 +1748,11 @@ impl HelioRenderer {
     }
 
     pub fn deselect(&mut self) {
-        self.scene_store.write_traced().world.select(None);
+        {
+            let mut scene = self.scene_store.write_traced();
+            scene.world.select(None);
+            super::clear_instance_selection(&mut scene.world);
+        }
         if let Some(inner) = &mut self.inner {
             inner.interaction.cancel_drag();
         }
@@ -1714,6 +1772,13 @@ impl HelioRenderer {
             .map(|inner| inner.scene.renderer.frame_stats().latest())
     }
 
+    /// What the renderer draws at now; `None` before it is built.
+    pub fn drawn_resolution(&self) -> Option<super::DrawnResolution> {
+        self.inner
+            .as_ref()
+            .map(|inner| super::DrawnResolution::of(&inner.scene.renderer.renderer_config()))
+    }
+
     /// How long a frame should take: the output's refresh interval (`None`:
     /// unpaced). Passes that stream work in size it against this
     /// (`helio::Renderer::set_frame_budget`).
@@ -1729,16 +1794,7 @@ impl HelioRenderer {
                 .and_then(|id| scene.world.entity_for(id));
             scene.world.select(entity);
             // Selecting an object drops the sub-objects selected inside the last one.
-            let stale: Vec<_> = scene
-                .world
-                .query::<&crate::scene::InstanceSelection>()
-                .map(|(held_by, _)| held_by)
-                .collect();
-            for held_by in stale {
-                scene
-                    .world
-                    .remove::<crate::scene::InstanceSelection>(held_by);
-            }
+            super::clear_instance_selection(&mut scene.world);
             scene_db_id.is_none() || entity.is_some()
         };
         if let Some(inner) = &mut self.inner {
@@ -1846,6 +1902,18 @@ impl HelioRenderer {
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
+        // A proxy stands where its sub-object was when last synced: an edit of the object's
+        // transform since then would leave the handles behind it.
+        let holds_sub_objects = self
+            .scene_store
+            .read_traced()
+            .world
+            .query::<&crate::scene::InstanceSelection>()
+            .next()
+            .is_some();
+        if holds_sub_objects {
+            super::sync_instance_proxy(&mut self.scene_store.write_traced().world);
+        }
         let Some(inner) = &mut self.inner else { return };
         let store = self.scene_store.read_traced();
         if inner
@@ -1873,8 +1941,10 @@ impl HelioRenderer {
                     entity,
                     crate::scene::InstanceSelection {
                         set: crate::scene::HandleSet::single(handle),
+                        truncated: false,
                     },
                 );
+                super::sync_instance_proxy(&mut scene.world);
             }
         }
     }
@@ -1966,6 +2036,11 @@ impl HelioRenderer {
     /// replacing the selection. A box under a few pixels was a Shift-click:
     /// it adds the object under the pointer to the selection (as the new
     /// primary), or takes it out if it was already selected.
+    ///
+    /// With sub-objects of the one selected object already selected (a click
+    /// on a layer's plant), a box takes that object's sub-objects instead, up
+    /// to [`super::MAX_BOX_SUB_OBJECTS`]; a box that holds none of them selects
+    /// objects as usual.
     pub fn handle_box_select(&mut self, from: [f32; 2], to: [f32; 2]) {
         const CLICK_PIXELS: f32 = 4.0;
         self.configure_gizmo_view();
@@ -1995,10 +2070,34 @@ impl HelioRenderer {
                 selection.push(hit);
             }
             world.select_all(&selection);
+            super::clear_instance_selection(world);
             return;
+        }
+        if let &[only] = world.selection().as_slice() {
+            if world.get::<crate::scene::InstanceSelection>(only).is_some() {
+                let hits = inner.interaction.box_pick_sub_objects(
+                    world,
+                    from,
+                    to,
+                    only,
+                    super::MAX_BOX_SUB_OBJECTS,
+                );
+                if let Some(hits) = hits.filter(|hits| !hits.set.is_empty()) {
+                    world.insert(
+                        only,
+                        crate::scene::InstanceSelection {
+                            set: hits.set,
+                            truncated: hits.truncated,
+                        },
+                    );
+                    super::sync_instance_proxy(world);
+                    return;
+                }
+            }
         }
         let picked = inner.interaction.box_pick(world, from, to);
         world.select_all(&picked);
+        super::clear_instance_selection(world);
     }
     fn configure_gizmo_view(&mut self) {
         let (forward, _, up) = self.camera_basis();

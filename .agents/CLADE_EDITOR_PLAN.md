@@ -26,6 +26,13 @@ owner turned down as "UI for the sake of UI". What went with them is listed unde
 - **Viewport**: two real renders, the original mesh and the Clade, with one camera. Drag turns the tree, the arrows
   turn it an eighth, the wheel comes closer; the right and middle buttons fly and pan as in the level editor; F
   frames it. Difference is a picture (`Picture::Difference`) of the nearest of eight sides.
+- **Wipe**: the original left of a draggable divider (3% to 97% of the width), the Clade right of it, one camera. Each
+  half draws only the strip it is seen in: its surface is that side of the view rounded up to an eighth, flush with
+  its own edge, and the renderer draws that window of the whole picture (`HelioEditorMailbox::set_view_window`,
+  `ViewWindow`: `Camera::with_pixel_crop` on the live view). At the opening divider the two cost one view. A divider
+  moving inside its strip changes nothing in either renderer; a step past it resizes that half, whose temporal
+  history starts over. A held divider only grows strips; letting go shrinks them. Screen-space effects and the sun's
+  cascades are fitted to each strip, not to the whole view, so they can differ slightly near the divider.
 - **Distance strip**: what the Clade draws from 10, 25, 60 and 150 m against the original. Picking one makes the
   Clade draw as it does from there while the camera stays close.
 - **Atlas**: the whole tree at every distance, every block at every detail level, every piece. One virtual list.
@@ -80,12 +87,17 @@ The editor no longer writes it. A layer beside a source is still read by the coo
 at most 16 MiB, holding placement edits by key (the prototype's content hash and the transform on a 0.1 mm / 1e-4
 grid), per-plant overrides and material overrides. An edit whose placement is gone is logged, never dropped silently.
 
+The layer is part of the cook's key, and the composed plant stores that key and the `section` overrides, so a changed
+layer composes the plant again and a packaged game draws the sections without the layer. A material override's
+`alpha_cutoff` and `two_sided` are stored in the `.clade` but change nothing drawn: a composed plant draws with the
+mesh section's material (the cook warns in its task log).
+
 ## Not here any more
 
 | Went | Still possible |
 |---|---|
 | Moving, turning, scaling, adding, deleting and re-seeding placements, with undo and shared editing | no; existing layers still cook |
-| Per-plant level bias, twig cap, thinning size, exponents; material overrides | only in the `.plantedit` file |
+| Per-plant level bias, twig cap, thinning size, twig width, exponents; material overrides | only in the `.plantedit` file |
 | Trying Clade settings for a session, writing them to the project | Project Settings, Clade |
 | Forced level, thinning off | the project's `clade.force_level` |
 | Debug views of pieces, levels, ranks and enlargement | the level viewport's debug views |

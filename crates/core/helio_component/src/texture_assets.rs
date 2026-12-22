@@ -449,7 +449,8 @@ pub fn register_texture_assets() {
 /// source whether or not the file exists. `None` for an empty path.
 pub fn texture_source(path: &str) -> Option<String> {
     let path = path.trim();
-    if path.is_empty() {
+    // A live texture is no file: nothing loads it (`crate::live_textures`).
+    if path.is_empty() || crate::live_textures::name_of(path).is_some() {
         return None;
     }
     let mut full = std::path::PathBuf::from(path);
@@ -4254,9 +4255,17 @@ mod shared_upload_tests {
             );
             assert_eq!(report.wanted, 3);
         }
-        crate::texture_tiles::advance(&scene);
         {
-            let device = tile_device.lock().unwrap();
+            // The loader thread reads them; wait for it, then write them.
+            let mut device = tile_device.lock().unwrap();
+            device.advance_and_wait(
+                scene.queue(),
+                pulsar_scenedb::gpu::UploadBudget {
+                    bytes: usize::MAX,
+                    time: None,
+                },
+                crate::texture_tiles::clock_ms(),
+            );
             assert!(
                 device.is_resident(id, 0, 0)
                     && device.is_resident(id, 0, 3)

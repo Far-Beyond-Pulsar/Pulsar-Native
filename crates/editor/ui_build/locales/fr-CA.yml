@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "Utiliser cette configuration pour le bouto
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Dupliquer"
 Build.Configurator.Delete: "Supprimer"
-Build.Configurator.ConfirmDelete: "Cliquez à nouveau pour supprimer"
 
 # General section
 Build.General.Title: "Général"

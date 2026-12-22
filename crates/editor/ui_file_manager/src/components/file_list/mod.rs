@@ -83,6 +83,8 @@ pub struct FileManagerDrawer {
     pub(crate) thumbnail_cache_root: std::path::PathBuf,
     pub(crate) show_deleted_files: bool,
     pub(crate) selected_deleted_commit: Option<String>,
+    /// The switch changes made here, for Ctrl+Z.
+    pub(crate) switch_history: plugin_editor_api::History<plugin_editor_api::SwitchEdit>,
     pub(crate) deleted_files: Vec<crate::utils::git_integration::DeletedFileEntry>,
     pub(crate) recent_commits: Vec<crate::utils::git_integration::CommitInfo>,
     pub(crate) commit_picker: gpui::Entity<crate::components::commit_picker::CommitPicker>,
@@ -188,7 +190,7 @@ impl FileManagerDrawer {
         let operations = FileOperations::new();
         let mut fs_metadata = FsMetadataManager::new();
         if let Some(ref p) = project_path {
-            fs_metadata.load_from_project_root(p);
+            crate::handlers::load_folder_colors(&mut fs_metadata, p, cx);
         }
         let folder_tree = if picking {
             None
@@ -270,6 +272,7 @@ impl FileManagerDrawer {
                 }),
             show_deleted_files: false,
             selected_deleted_commit: None,
+            switch_history: Default::default(),
             deleted_files: Vec::new(),
             recent_commits: Vec::new(),
             commit_picker,
@@ -482,6 +485,20 @@ impl FileManagerDrawer {
             }))
             .on_action(cx.listener(|this, a: &ReimportSource, w, cx| {
                 crate::utils::import_state::handle_reimport_source(this, a, w, cx)
+            }))
+            .on_action(
+                cx.listener(|this, a: &crate::utils::actions::SetAssetSwitch, w, cx| {
+                    crate::utils::asset_switches::handle_set_asset_switch(this, a, w, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &plugin_editor_api::Undo, w, cx| {
+                crate::utils::asset_switches::handle_undo(this, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &plugin_editor_api::Redo, w, cx| {
+                crate::utils::asset_switches::handle_redo(this, w, cx)
+            }))
+            .on_action(cx.listener(|this, a: &ExportAsset, w, cx| {
+                crate::utils::export::handle_export_asset(this, a, w, cx)
             }))
             .on_action(cx.listener(|this, a: &ImportSource, w, cx| {
                 crate::utils::import_state::handle_import_source(this, a, w, cx)

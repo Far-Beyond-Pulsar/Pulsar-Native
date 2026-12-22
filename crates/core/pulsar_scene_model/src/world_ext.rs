@@ -156,6 +156,9 @@ pub trait SceneWorldExt {
     fn stable_id_of(&self, entity: Entity) -> Option<&str>;
 
     // ── Hierarchy ───────────────────────────────────────────────────────
+    /// Whether `entity` and every parent of it is visible
+    /// ([`crate::shown::is_shown`]).
+    fn is_shown(&self, entity: Entity) -> bool;
     fn parent_of(&self, entity: Entity) -> Option<Entity>;
     /// Ordered children of `parent`, or the root objects for `None`.
     fn children_of(&self, parent: Option<Entity>) -> Vec<Entity>;
@@ -203,6 +206,10 @@ impl SceneWorldExt for World {
 
     fn stable_id_of(&self, entity: Entity) -> Option<&str> {
         self.get::<StableId>(entity).map(|id| id.0.as_str())
+    }
+
+    fn is_shown(&self, entity: Entity) -> bool {
+        crate::shown::is_shown(self, entity)
     }
 
     fn parent_of(&self, entity: Entity) -> Option<Entity> {

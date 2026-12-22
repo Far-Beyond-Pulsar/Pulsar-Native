@@ -86,7 +86,7 @@ impl SettingsScreen {
             .is_some_and(|(_, page)| page.id == "editor:ai");
         if ai_page && self.ai_connections.is_none() {
             if let Some(factory) = cx.try_global::<crate::AiConnectionsFactory>().copied() {
-                self.ai_connections = Some((factory.0)(window, cx));
+                self.ai_connections = Some((factory.0)(self.confirm.clone(), window, cx));
             }
         }
         let temp_files = self
@@ -192,6 +192,7 @@ impl SettingsScreen {
             .into();
         let changed = crate::handlers::is_changed(self, &id);
         let given = crate::utils::store::given_by(&id);
+        let overridden = pulsar_settings::overrides::of(&id.namespace, &id.owner, &id.key);
         let unit = pulsar_settings::project::unit_of(&info.tags).map(|unit| format!("In {unit}."));
         let prompt_editor = id.namespace == pulsar_settings::editor::NS
             && id.owner == pulsar_settings::editor::ai::OWNER
@@ -238,6 +239,12 @@ impl SettingsScreen {
                     .into_iter()
                     .flatten()
                     .map(|note| div().text_xs().text_color(theme.muted_foreground).child(note)))
+                    .children(overridden.into_iter().map(|by| {
+                        div().text_xs().text_color(theme.warning).child(format!(
+                            "Overridden by {}: the viewport draws {}, so this value has no effect.",
+                            by.object, by.value
+                        ))
+                    }))
                     .when(restart, |this| {
                         this.child(
                             div()

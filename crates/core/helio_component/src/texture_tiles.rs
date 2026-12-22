@@ -1,4 +1,4 @@
-//! Tiled residency, the policy half: which             let same = self.textures.get(&base).is_some_and(|texture| texture.layout == layout && texture.revision == revision);s take the tiled path, what a tile's bytes
+//! Tiled residency, the policy half: which textures take the tiled path, what a tile's bytes
 //! are, and how requests for tiles become reads, uploads and replacements.
 //!
 //! The storage is SceneDB's ([`pulsar_scenedb::gpu::tile_pool`]: one atlas of pages and one table
@@ -36,20 +36,24 @@
 //!
 //! [`TileDevice::request_tiles`] says which `(mip, tile)` of a texture a view wants (E2 feeds it
 //! from the GPU; until then tests and tools do). It only notes them. [`TileDevice::advance`], once
-//! a frame under the texture upload budget, reads the wanted tiles that are not resident (coarser
-//! levels first, so a missing tile has a parent to fall back on), hands them to the pool, which
-//! replaces its least recently used page once it has been unrequested for the hold time, writes
-//! what the budget allows and makes each page visible only once its texels are there.
+//! a frame, sends the wanted tiles that are not resident (coarser levels first, so a missing tile
+//! has a parent to fall back on) to the tile loader thread (`texture_tile_loader`), takes the reads
+//! it has finished, gives them to the pool, which replaces its least recently used page once it
+//! has been unrequested for the hold time, writes what the upload budget allows and makes each
+//! page visible only once its texels are there. No tile is read on the thread that calls it.
+//!
+//! What is read and not yet given to the pool is bounded by [`TILE_BYTES_IN_FLIGHT`] (and
+//! [`TAIL_READS_IN_FLIGHT`] tails, whose pages are taken when their texture is registered), so a
+//! slow disk or a full pool holds a fixed amount of memory.
 //!
 //! # Not done here
 //!
-//! The reads happen on the thread that calls [`TileDevice::advance`], bounded by the same time
-//! budget as the writes; a loader-thread prefetch is the next step (E2's issue log). A
-//! page-table texture that outgrows the store's slot field (a store with more than 4095 physical
+//! A page-table texture that outgrows the store's slot field (a store with more than 4095 physical
 //! slots in use when the first tiled texture arrives) refuses the texture.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::time::{Duration, Instant};
 
 use pulsar_scenedb::gpu::texture_entry::TILED_BASE_UNIT;
 use pulsar_scenedb::gpu::tile_pool::{
@@ -60,6 +64,15 @@ use pulsar_scenedb::gpu::{GpuMirrorHandle, TextureError, TextureStore, UploadBud
 use pulsar_settings::project::StreamingPolicy;
 
 use crate::cooked_texture::{CookFormat, CookedLayout, CookedTexture};
+use crate::texture_tile_loader::{self, Done, Outbox, Page, Request, Ticket};
+
+/// Bytes of tile pages that may be read, or being read, and not yet given to a pool.
+const TILE_BYTES_IN_FLIGHT: usize = 4 << 20;
+/// Tails (micro pages) that may be read at once. Their pages are already taken, so they are not
+/// held back by the tiles.
+const TAIL_READS_IN_FLIGHT: usize = 64;
+/// Reads of a texture's tail that may fail before it is given up.
+const TAIL_READ_ATTEMPTS: u8 = 3;
 
 /// Whether a texture of `width` by `height` takes the tiled path: see the module.
 ///
@@ -435,6 +448,9 @@ struct TiledTexture {
     revision: u64,
     /// The handle it has in each store showing it.
     handles: Vec<(Weak<RwLock<TextureStore>>, u32)>,
+    /// Tells it from a later texture at the same base, whose reads it must not take.
+    serial: u64,
+    tail_failures: u8,
 }
 
 impl TiledTexture {
@@ -487,13 +503,91 @@ pub struct RequestReport {
 /// What one [`TileDevice::advance`] did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AdvanceReport {
+    /// Pages the loader finished since the last call (tiles and tails).
     pub tiles_read: usize,
     pub bytes_read: usize,
-    /// Wanted tiles the pool could not take yet (every page pinned, being written or inside the hold).
+    /// Read tiles the pool could not take yet (every page pinned, being written or inside the hold).
     pub blocked: usize,
-    /// Tiles read that failed (the source could not be read): counted, logged once, retried.
+    /// Reads that failed (the source could not be read): counted, logged once, asked again if still
+    /// wanted.
     pub failed: usize,
     pub pool: PoolReport,
+}
+
+impl AdvanceReport {
+    fn add(&mut self, other: AdvanceReport) {
+        self.tiles_read += other.tiles_read;
+        self.bytes_read += other.bytes_read;
+        self.blocked += other.blocked;
+        self.failed += other.failed;
+        self.pool.pages_written += other.pool.pages_written;
+        self.pool.bytes_written += other.pool.bytes_written;
+        self.pool.table_bytes_written += other.pool.table_bytes_written;
+        self.pool.pages_pending = other.pool.pages_pending;
+    }
+}
+
+/// What the tiled textures of one device, or of all ([`stats`]), hold and have asked for: the
+/// Memory Explorer's readout. The `requests` and everything after count since the pool was made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TileStats {
+    pub textures: u64,
+    pub pages_capacity: u64,
+    pub pages_used: u64,
+    pub pages_pinned: u64,
+    /// The atlas and the page table.
+    pub video_bytes: u64,
+    /// Tiles asked for and not resident yet, including those being read.
+    pub tiles_wanted: u64,
+    /// Pages read, or being read, and not yet given to the pool.
+    pub reads_in_flight: u64,
+    /// Tile requests from the views (resident ones included).
+    pub requests: u64,
+    /// Requests whose tile was already resident.
+    pub requests_resident: u64,
+    /// Requests that named no tile.
+    pub requests_ignored: u64,
+    pub tiles_read: u64,
+    pub bytes_read: u64,
+    pub read_failures: u64,
+    /// Times a read tile waited because no page could be had.
+    pub blocked: u64,
+    pub pages_written: u64,
+    pub pages_replaced: u64,
+}
+
+impl TileStats {
+    /// Adds `other`'s counts to these.
+    pub fn add(&mut self, other: &TileStats) {
+        self.textures += other.textures;
+        self.pages_capacity += other.pages_capacity;
+        self.pages_used += other.pages_used;
+        self.pages_pinned += other.pages_pinned;
+        self.video_bytes += other.video_bytes;
+        self.tiles_wanted += other.tiles_wanted;
+        self.reads_in_flight += other.reads_in_flight;
+        self.requests += other.requests;
+        self.requests_resident += other.requests_resident;
+        self.requests_ignored += other.requests_ignored;
+        self.tiles_read += other.tiles_read;
+        self.bytes_read += other.bytes_read;
+        self.read_failures += other.read_failures;
+        self.blocked += other.blocked;
+        self.pages_written += other.pages_written;
+        self.pages_replaced += other.pages_replaced;
+    }
+}
+
+/// The counts of [`TileStats`] the pool does not keep.
+#[derive(Clone, Copy, Default)]
+struct Counters {
+    requests: u64,
+    requests_resident: u64,
+    requests_ignored: u64,
+    tiles_read: u64,
+    bytes_read: u64,
+    read_failures: u64,
+    blocked: u64,
 }
 
 /// One device's tiled residency: the pool, the textures in it and the stores it is shown in.
@@ -511,6 +605,18 @@ pub struct TileDevice {
     last_advance_ms: Option<u64>,
     /// The end, in table words, of the highest block ever given to a texture (never goes down).
     table_end: u32,
+    /// Where the loader puts this device's finished reads.
+    outbox: Arc<Outbox>,
+    /// The words with a read in flight or read and not yet placed: the serial and page of each.
+    held: HashMap<u32, (u64, Page)>,
+    /// Reads sent and not yet collected from the outbox.
+    outstanding: usize,
+    /// Collected reads waiting for the pool.
+    ready: Vec<(Ticket, Result<Vec<u8>, String>)>,
+    /// Textures (by base) whose tail has a page and no read sent.
+    tail_wanted: VecDeque<u32>,
+    next_serial: u64,
+    counters: Counters,
 }
 
 /// How many wanted tiles are kept at most: past it the oldest requests are dropped (a view that
@@ -544,7 +650,37 @@ impl TileDevice {
             hold_ms: policy.tiled_hold_ms,
             last_advance_ms: None,
             table_end: 0,
+            outbox: Arc::default(),
+            held: HashMap::new(),
+            outstanding: 0,
+            ready: Vec::new(),
+            tail_wanted: VecDeque::new(),
+            next_serial: 0,
+            counters: Counters::default(),
         })
+    }
+
+    /// This device's counts.
+    pub fn stats(&self) -> TileStats {
+        let pool = self.pool.stats();
+        TileStats {
+            textures: self.textures.len() as u64,
+            pages_capacity: u64::from(self.pool.capacity()),
+            pages_used: u64::from(self.pool.pages_used()),
+            pages_pinned: u64::from(self.pool.pages_pinned()),
+            video_bytes: self.pool.video_bytes(),
+            tiles_wanted: self.wanted.len() as u64,
+            reads_in_flight: self.held.len() as u64,
+            requests: self.counters.requests,
+            requests_resident: self.counters.requests_resident,
+            requests_ignored: self.counters.requests_ignored,
+            tiles_read: self.counters.tiles_read,
+            bytes_read: self.counters.bytes_read,
+            read_failures: self.counters.read_failures,
+            blocked: self.counters.blocked,
+            pages_written: pool.pages_written,
+            pages_replaced: pool.pages_replaced,
+        }
     }
 
     pub fn pool(&self) -> &TilePool {
@@ -576,6 +712,25 @@ impl TileDevice {
     pub fn is_resident(&self, texture: TiledId, mip: u32, tile: u32) -> bool {
         self.tile_word(texture, mip, tile)
             .is_some_and(|(word, ..)| self.pool.page_of(word).is_some())
+    }
+
+    /// Whether the page-table word `word` (what a read's feedback names a tile by) holds a tile
+    /// that is resident now.
+    pub fn is_word_resident(&self, word: u32) -> bool {
+        word < self.table_end && self.pool.page_of(word).is_some()
+    }
+
+    /// Whether any texture still waits for its smallest levels: until then it reads white, and
+    /// records no tile it wants. A texture whose tail could not be read stays blank and is not
+    /// waited for.
+    pub fn tails_pending(&self) -> bool {
+        self.textures.values().any(|texture| {
+            texture.tail_failures < TAIL_READ_ATTEMPTS
+                && self
+                    .pool
+                    .page_of(texture.word(texture.layout.micro_word()))
+                    .is_none()
+        })
     }
 
     /// The layout of `texture`.
@@ -654,10 +809,11 @@ impl TileDevice {
 
     // ----- textures -------------------------------------------------------
 
-    /// Registers the texture `key` made from `source` in `store`: a block of the table, the
-    /// micro page requested (pinned), and an id in the store that reads the tiles. Returns the
-    /// handle a row holds, and the texture's id for [`Self::request_tiles`]. The texture reads white
-    /// until its micro page is written (the next [`Self::advance`]), as an unfinished upload does.
+    /// Registers the texture `key` made from `source` in `store`: a block of the table, a pinned
+    /// page for the tail (so a full pool refuses the texture here), and an id in the store that
+    /// reads the tiles. Returns the handle a row holds, and the texture's id for
+    /// [`Self::request_tiles`]. The texture reads white until the loader has read its tail and an
+    /// [`Self::advance`] has written it, as an unfinished upload does.
     ///
     /// The same key registered again for the same store is the same handle; for another store the
     /// same texture gets another handle (an id of that store) over the same pages. A source of
@@ -727,18 +883,14 @@ impl TileDevice {
         let end = first + layout.words.next_multiple_of(TILED_BASE_UNIT);
         self.table_end = self.table_end.max(end);
         self.pool.write_words(first + 1, &layout.directory()[1..]);
-        let micro = micro_page(source.reader(), block, &layout)?;
-        match self
+        if let Err(error) = self
             .pool
-            .request_page(first + layout.micro_word(), micro, true, now_ms)
+            .reserve_page(first + layout.micro_word(), true, now_ms)
         {
-            Ok(_) => {}
-            Err(error) => {
-                self.pool.free_block(base, layout.words);
-                return Err(format!(
-                    "the page pool has no room for the texture's tail ({error:?})"
-                ));
-            }
+            self.pool.free_block(base, layout.words);
+            return Err(format!(
+                "the page pool has no room for the texture's tail ({error:?})"
+            ));
         }
         // The header last: a reader that sees it sees a whole directory.
         self.pool
@@ -763,6 +915,7 @@ impl TileDevice {
         };
         self.keys.insert(key, base);
         self.order.insert(base);
+        self.next_serial += 1;
         self.textures.insert(
             base,
             TiledTexture {
@@ -773,8 +926,11 @@ impl TileDevice {
                 key,
                 revision,
                 handles: vec![(Arc::downgrade(store), handle)],
+                serial: self.next_serial,
+                tail_failures: 0,
             },
         );
+        self.tail_wanted.push_back(base);
         // A table that grew for the new block is shown to the stores before they read it.
         self.sync_tables();
         Ok((handle, TiledId(base)))
@@ -797,6 +953,7 @@ impl TileDevice {
         self.pool
             .free_block(texture.base_units, texture.layout.words);
         self.wanted.retain(|_, wanted| wanted.id.0 != base);
+        self.tail_wanted.retain(|&waiting| waiting != base);
     }
 
     /// Frees the texture registered under `key`.
@@ -845,6 +1002,7 @@ impl TileDevice {
             };
             self.note_tile(&mut report, word, texture, mip, tx, ty, now_ms);
         }
+        self.count_requests(&report);
         self.trim_wanted();
         report
     }
@@ -869,6 +1027,7 @@ impl TileDevice {
             };
             self.note_tile(&mut report, word, TiledId(base), mip, tx, ty, now_ms);
         }
+        self.count_requests(&report);
         self.trim_wanted();
         report
     }
@@ -907,6 +1066,12 @@ impl TileDevice {
         }
     }
 
+    fn count_requests(&mut self, report: &RequestReport) {
+        self.counters.requests += (report.wanted + report.resident) as u64;
+        self.counters.requests_resident += report.resident as u64;
+        self.counters.requests_ignored += report.ignored as u64;
+    }
+
     fn trim_wanted(&mut self) {
         if self.wanted.len() > WANTED_LIMIT {
             let mut by_age: Vec<(u64, u32)> = self
@@ -923,9 +1088,10 @@ impl TileDevice {
 
     // ----- the frame ------------------------------------------------------
 
-    /// Reads the wanted tiles that are not resident, coarser levels first, for as long as
-    /// `budget` allows (at least one), gives them to the pool, writes what the budget allows and
-    /// flushes the table. Once per frame, with the texture upload budget.
+    /// Takes the reads the loader finished, gives them to the pool within the upload `budget`,
+    /// writes what it allows and flushes the table, then sends the loader the wanted tiles that
+    /// are not resident (coarser levels first). Once per frame, with the texture upload budget.
+    /// Nothing is read or waited for here.
     pub fn advance(
         &mut self,
         queue: &wgpu::Queue,
@@ -933,15 +1099,213 @@ impl TileDevice {
         now_ms: u64,
     ) -> AdvanceReport {
         profiling::profile_scope!("TileDevice::advance");
-        let started = std::time::Instant::now();
         let mut report = AdvanceReport::default();
         // A request nobody renewed for four holds (and a second) is not wanted any more.
-        let patience = (self.pool_hold_ms() * 4).max(1000);
+        let patience = (self.hold_ms * 4).max(1000);
         self.wanted
             .retain(|_, wanted| wanted.last_request + patience >= now_ms);
+        self.collect(&mut report);
+        self.place(budget, &mut report);
+        report.pool = self.pool.advance(queue, budget);
+        self.sync_tables();
+        self.sweep();
+        self.send_reads();
+        report
+    }
+
+    /// [`Self::advance`] until every read it sent has come back and been offered to the pool: for
+    /// tests and tools, which have no frames to wait across.
+    pub fn advance_and_wait(
+        &mut self,
+        queue: &wgpu::Queue,
+        budget: UploadBudget,
+        now_ms: u64,
+    ) -> AdvanceReport {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut total = self.advance(queue, budget, now_ms);
+        while self.outstanding > 0 && Instant::now() < deadline {
+            self.outbox.wait_for(self.outstanding, deadline);
+            total.add(self.advance(queue, budget, now_ms));
+        }
+        total
+    }
+
+    fn collect(&mut self, report: &mut AdvanceReport) {
+        for Done { ticket, bytes } in self.outbox.take() {
+            self.outstanding = self.outstanding.saturating_sub(1);
+            match bytes {
+                // Dropped unread: the tile stays wanted; a tail is queued again.
+                None => {
+                    self.release_hold(&ticket);
+                    if ticket.page == Page::Micro && self.is_current(&ticket) {
+                        self.tail_wanted.push_back(ticket.base);
+                    }
+                }
+                Some(bytes) => {
+                    if let Ok(bytes) = &bytes {
+                        report.tiles_read += 1;
+                        report.bytes_read += bytes.len();
+                        self.counters.tiles_read += 1;
+                        self.counters.bytes_read += bytes.len() as u64;
+                    }
+                    self.ready.push((ticket, bytes));
+                }
+            }
+        }
+    }
+
+    /// Whether the texture that asked for `ticket` is still the one at its base.
+    fn is_current(&self, ticket: &Ticket) -> bool {
+        self.textures
+            .get(&ticket.base)
+            .is_some_and(|texture| texture.serial == ticket.serial)
+    }
+
+    /// Forgets that `ticket`'s word has a read, unless a later texture's read holds it now.
+    fn release_hold(&mut self, ticket: &Ticket) {
+        if self
+            .held
+            .get(&ticket.word)
+            .is_some_and(|&(serial, _)| serial == ticket.serial)
+        {
+            self.held.remove(&ticket.word);
+        }
+    }
+
+    fn read_failed(&mut self, error: &str, report: &mut AdvanceReport) {
+        report.failed += 1;
+        self.counters.read_failures += 1;
+        if !self.failure_logged {
+            self.failure_logged = true;
+            tracing::warn!("a texture tile could not be read: {error}");
+        }
+    }
+
+    /// Gives the collected reads to the pool: tails first, then coarser tiles. Tiles go in only
+    /// while the pool has less than a budget's worth of pages still to write, so a page is not
+    /// taken from another tile long before its replacement's texels can be written.
+    fn place(&mut self, budget: UploadBudget, report: &mut AdvanceReport) {
+        let page_bytes = self.pool.page_bytes();
+        let mut ready = std::mem::take(&mut self.ready);
+        ready.sort_by_key(|(ticket, _)| match ticket.page {
+            Page::Micro => (0, std::cmp::Reverse(0)),
+            Page::Tile { mip, .. } => (1, std::cmp::Reverse(mip)),
+        });
+        let mut pool_full = false;
+        for (ticket, bytes) in ready {
+            if !self.is_current(&ticket) {
+                self.release_hold(&ticket);
+                continue;
+            }
+            if ticket.page == Page::Micro {
+                self.release_hold(&ticket);
+                self.place_tail(ticket, bytes, report);
+                continue;
+            }
+            // A request that expired while the tile was read is not placed.
+            let Some(last_request) = self.wanted.get(&ticket.word).map(|w| w.last_request) else {
+                self.release_hold(&ticket);
+                continue;
+            };
+            let bytes = match bytes {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    self.read_failed(&error, report);
+                    self.wanted.remove(&ticket.word);
+                    self.release_hold(&ticket);
+                    continue;
+                }
+            };
+            let pending = self.pool.pages_pending();
+            if pool_full || (pending > 0 && (pending + 1) * page_bytes > budget.bytes) {
+                self.ready.push((ticket, Ok(bytes)));
+                continue;
+            }
+            match self.pool.reserve_page(ticket.word, false, last_request) {
+                Ok(reserved) => {
+                    if matches!(reserved, PageRequest::Queued { .. }) {
+                        if let Err(error) = self.pool.fill_page(ticket.word, bytes) {
+                            self.pool.cancel_reservation(ticket.word);
+                            self.read_failed(&format!("{error:?}"), report);
+                        }
+                    }
+                    self.wanted.remove(&ticket.word);
+                    self.release_hold(&ticket);
+                }
+                Err(TilePoolError::PagesFull) => {
+                    // No page can be had until one's hold ends: keep the bytes.
+                    report.blocked += 1;
+                    self.counters.blocked += 1;
+                    pool_full = true;
+                    self.ready.push((ticket, Ok(bytes)));
+                }
+                Err(error) => {
+                    self.read_failed(&format!("{error:?}"), report);
+                    self.wanted.remove(&ticket.word);
+                    self.release_hold(&ticket);
+                }
+            }
+        }
+    }
+
+    fn place_tail(
+        &mut self,
+        ticket: Ticket,
+        bytes: Result<Vec<u8>, String>,
+        report: &mut AdvanceReport,
+    ) {
+        let filled = bytes.and_then(|bytes| {
+            self.pool
+                .fill_page(ticket.word, bytes)
+                .map_err(|error| format!("{error:?}"))
+        });
+        let Err(error) = filled else {
+            return;
+        };
+        self.read_failed(&error, report);
+        let Some(texture) = self.textures.get_mut(&ticket.base) else {
+            return;
+        };
+        texture.tail_failures += 1;
+        if texture.tail_failures < TAIL_READ_ATTEMPTS {
+            self.tail_wanted.push_back(ticket.base);
+        } else {
+            // The texture stays white; its page goes back to the pool.
+            self.pool.cancel_reservation(ticket.word);
+            tracing::warn!("a tiled texture's smallest levels could not be read; it stays blank");
+        }
+    }
+
+    /// Sends the loader the tails, then the wanted tiles, up to the in-flight bounds.
+    fn send_reads(&mut self) {
+        let mut tails = self
+            .held
+            .values()
+            .filter(|(_, page)| *page == Page::Micro)
+            .count();
+        while tails < TAIL_READS_IN_FLIGHT {
+            let Some(base) = self.tail_wanted.pop_front() else {
+                break;
+            };
+            let Some(texture) = self.textures.get(&base) else {
+                continue;
+            };
+            let word = base * TILED_BASE_UNIT + texture.layout.micro_word();
+            self.send_read(base, word, Page::Micro);
+            tails += 1;
+        }
+        let limit = (TILE_BYTES_IN_FLIGHT / self.pool.page_bytes()).max(1);
+        let room = limit.saturating_sub(self.held.len() - tails);
+        if room == 0 || self.wanted.is_empty() {
+            return;
+        }
+        let pool = &self.pool;
+        self.wanted
+            .retain(|&word, _| pool.page_of(word).is_none() && !pool.is_queued(word));
         let mut order: Vec<(u32, Wanted)> = self
             .wanted
             .iter()
+            .filter(|(word, _)| !self.held.contains_key(word))
             .map(|(&word, &wanted)| (word, wanted))
             .collect();
         // Coarse first: a tile's parent is resident before it is, so it never reads past a hole;
@@ -953,73 +1317,36 @@ impl TileDevice {
                 *word,
             )
         });
-        for (word, wanted) in order {
-            if report.tiles_read > 0
-                && (report.bytes_read >= budget.bytes
-                    || budget.time.is_some_and(|limit| started.elapsed() >= limit))
-            {
-                break;
-            }
-            let Some(texture) = self.textures.get(&wanted.id.0) else {
-                self.wanted.remove(&word);
-                continue;
+        for (word, wanted) in order.into_iter().take(room) {
+            let page = Page::Tile {
+                mip: wanted.mip,
+                tx: wanted.tx,
+                ty: wanted.ty,
             };
-            if self.pool.page_of(word).is_some() || self.pool.is_queued(word) {
-                self.wanted.remove(&word);
-                continue;
-            }
-            match tile_page(
-                texture.source.reader(),
-                texture.block,
-                &texture.layout,
-                wanted.mip,
-                wanted.tx,
-                wanted.ty,
-            ) {
-                Ok(bytes) => {
-                    report.tiles_read += 1;
-                    report.bytes_read += bytes.len();
-                    match self
-                        .pool
-                        .request_page(word, bytes, false, wanted.last_request)
-                    {
-                        Ok(
-                            PageRequest::Queued { .. }
-                            | PageRequest::Resident
-                            | PageRequest::AlreadyQueued,
-                        ) => {
-                            self.wanted.remove(&word);
-                        }
-                        Err(TilePoolError::PagesFull) => {
-                            // No page can be had until one's hold ends: ask again next frame.
-                            report.blocked += 1;
-                            break;
-                        }
-                        Err(error) => {
-                            report.failed += 1;
-                            self.wanted.remove(&word);
-                            tracing::warn!("a tile could not be given a page: {error:?}");
-                        }
-                    }
-                }
-                Err(error) => {
-                    report.failed += 1;
-                    if !self.failure_logged {
-                        self.failure_logged = true;
-                        tracing::warn!("a texture tile could not be read: {error}");
-                    }
-                    self.wanted.remove(&word);
-                }
-            }
+            self.send_read(wanted.id.0, word, page);
         }
-        report.pool = self.pool.advance(queue, budget);
-        self.sync_tables();
-        self.sweep();
-        report
     }
 
-    fn pool_hold_ms(&self) -> u64 {
-        self.hold_ms
+    fn send_read(&mut self, base: u32, word: u32, page: Page) {
+        let Some(texture) = self.textures.get(&base) else {
+            self.wanted.remove(&word);
+            return;
+        };
+        let request = Request {
+            source: texture.source.clone(),
+            block: texture.block,
+            layout: texture.layout.clone(),
+            ticket: Ticket {
+                word,
+                base,
+                serial: texture.serial,
+                page,
+            },
+            outbox: Some(self.outbox.clone()),
+        };
+        self.held.insert(word, (texture.serial, page));
+        self.outstanding += 1;
+        texture_tile_loader::submit(request);
     }
 
     /// Frees the textures no store holds any more.
@@ -1087,8 +1414,36 @@ pub fn device_for(mirror: &GpuMirrorHandle) -> Result<Arc<Mutex<TileDevice>>, St
     Ok(device)
 }
 
-/// Once a frame, for the scene of `mirror`: reads and writes the wanted tiles within the upload
-/// budget. Free when the device has no tiled texture.
+/// The tiled textures of every device in this copy of the crate, summed: all zeros with none.
+pub fn stats() -> TileStats {
+    let pools: Vec<_> = match devices().lock() {
+        Ok(table) => table.values().cloned().collect(),
+        Err(_) => Vec::new(),
+    };
+    let mut total = TileStats::default();
+    for device in pools {
+        if let Ok(device) = device.lock() {
+            total.add(&device.stats());
+        }
+    }
+    total
+}
+
+/// Whether any device has tile reads out or pages still to write: frames are needed for them to
+/// arrive, so a viewport must not go idle.
+pub fn loading() -> bool {
+    let Ok(table) = devices().lock() else {
+        return false;
+    };
+    table.values().any(|device| {
+        device
+            .lock()
+            .is_ok_and(|device| device.outstanding > 0 || device.pool.pages_pending() > 0)
+    })
+}
+
+/// Once a frame, for the scene of `mirror`: places the finished tile reads, writes them within the
+/// upload budget and sends the loader the next ones. Free when the device has no tiled texture.
 pub fn advance(mirror: &GpuMirrorHandle) {
     let address = device_address(mirror);
     let device = match devices().lock() {
@@ -1112,7 +1467,11 @@ pub fn advance(mirror: &GpuMirrorHandle) {
         return;
     };
     device.apply_policy(&policy);
-    if device.texture_count() == 0 && device.wanted_count() == 0 {
+    if device.texture_count() == 0
+        && device.wanted_count() == 0
+        && device.outstanding == 0
+        && device.ready.is_empty()
+    {
         return;
     }
     let now = clock_ms();
@@ -1139,6 +1498,39 @@ pub fn submit_requests(mirror: &GpuMirrorHandle, words: &[u32]) -> RequestReport
         return RequestReport::default();
     };
     device.request_words(words, clock_ms())
+}
+
+/// Which of the page-table words `words` of `mirror`'s device name a tile that is resident now
+/// ([`TileDevice::is_word_resident`]): what a reader that must not read a coarser parent (an
+/// offline bake) checks.
+pub fn resident_words(
+    mirror: &GpuMirrorHandle,
+    words: impl IntoIterator<Item = u32>,
+) -> std::collections::HashSet<u32> {
+    with_device(mirror, |device| {
+        words
+            .into_iter()
+            .filter(|&word| device.is_word_resident(word))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Whether a tiled texture of `mirror`'s device still waits for its smallest levels
+/// ([`TileDevice::tails_pending`]). False with no tiled texture.
+pub fn tails_pending(mirror: &GpuMirrorHandle) -> bool {
+    with_device(mirror, |device| device.tails_pending()).unwrap_or(false)
+}
+
+/// `read` of the tiling of `mirror`'s device, if it has one.
+fn with_device<T>(mirror: &GpuMirrorHandle, read: impl FnOnce(&TileDevice) -> T) -> Option<T> {
+    let device = devices()
+        .lock()
+        .ok()?
+        .get(&device_address(mirror))
+        .cloned()?;
+    let device = device.lock().ok()?;
+    Some(read(&device))
 }
 
 /// How many page-table words of `mirror's` device a tile request bitmap has to cover now (0 with no tiled

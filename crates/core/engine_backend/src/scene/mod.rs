@@ -63,6 +63,8 @@ pub mod sublevel_display;
 #[cfg(feature = "render")]
 pub mod sublevels;
 pub mod texture_resize;
+// Relinking components when the file index changes what carries an asset id.
+pub mod asset_links;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;
@@ -70,9 +72,9 @@ pub mod texture_demand_feedback;
 #[cfg(feature = "render")]
 pub use helio_bridge::{
     ensure_gpu_mirror, environment_join, first_fixed_in_group, hierarchy_resolve,
-    hierarchy_resolve_keys, object_join_context, row_join_keys, scene_join, ObjectJoinContext,
-    ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer, SpaceProducerRegistration,
-    SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
+    hierarchy_resolve_keys, object_join_context, respond_to_low_memory, row_join_keys, scene_join,
+    ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer,
+    SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
 };
 #[cfg(feature = "render")]
 pub mod editor_postprocess;
@@ -93,8 +95,8 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 }
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
-    pivots, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId,
-    ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
+    pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
+    ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
     SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
@@ -148,7 +150,13 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
 /// upload by every render loop (the editor viewport's, and the game's
 /// windowed and embedded ones), and at the end of every game tick, which
 /// also covers headless runs. See [`frame_asset_budget`].
+///
+/// Components are relinked here first when asset links changed
+/// ([`asset_links`]), so what they now name loads in the same call.
 pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
+    if asset_links::take_change(shared) {
+        game_hooks::relink_assets(&mut shared.write_traced().world);
+    }
     let resized;
     {
         let scene = shared.read_traced();

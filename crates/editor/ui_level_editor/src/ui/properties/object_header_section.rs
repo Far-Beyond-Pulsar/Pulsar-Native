@@ -166,19 +166,19 @@ impl ObjectHeaderSection {
         let scene = self.scene_db.read_traced();
         let world = &scene.world;
         let entity = world.entity_for(&self.object_id)?;
-        let selected = world
-            .get::<engine_backend::scene::InstanceSelection>(entity)?
-            .set
-            .len();
+        let selection = world.get::<engine_backend::scene::InstanceSelection>(entity)?;
+        let (selected, truncated) = (selection.set.len(), selection.truncated);
         if selected == 0 {
             return None;
         }
         let summary =
             engine_backend::subsystems::render::helio_renderer::sub_object_summary(world, entity)?;
-        Some(format!(
-            "{selected} of {} {} selected",
-            summary.total, summary.noun
-        ))
+        let row = format!("{selected} of {} {} selected", summary.total, summary.noun);
+        Some(if truncated {
+            format!("{row} (limit reached: the box held more, the nearest were taken)")
+        } else {
+            row
+        })
     }
 }
 

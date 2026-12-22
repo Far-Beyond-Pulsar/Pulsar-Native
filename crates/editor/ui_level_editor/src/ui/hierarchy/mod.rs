@@ -91,7 +91,12 @@ fn visible_order(state: &LevelEditorState) -> Vec<String> {
 
 /// Row click with the held modifiers: plain selects one row, ctrl/cmd toggles
 /// a row in the selection, shift selects the range from the anchor.
-fn apply_row_selection(state: &mut LevelEditorState, id: &str, modifiers: &Modifiers) {
+pub(crate) fn apply_row_selection(state: &mut LevelEditorState, id: &str, modifiers: &Modifiers) {
+    // A click on a row means the object, also when it is already selected with sub-objects
+    // selected inside it (a viewport click on one of them).
+    engine_backend::subsystems::render::helio_renderer::clear_instance_selection(
+        &mut state.scene.world_mut(),
+    );
     let primary = state.scene.selected_object();
     if modifiers.shift {
         let order = visible_order(state);
@@ -246,8 +251,14 @@ pub(crate) fn move_selection_to(state: &mut LevelEditorState, folder: Option<Str
 
 /// Delete every selected object (with what is inside it). Returns how many
 /// were removed.
+///
+/// With sub-objects selected inside the selected object (a layer's plants), Delete is for them,
+/// never for the object ([`crate::state::SceneDomain::delete_selected_sub_objects`]).
 pub(crate) fn delete_selection(state: &mut LevelEditorState) -> usize {
     use crate::commands::{execute_command, SceneCommand};
+    if let Some(deleted) = state.scene.delete_selected_sub_objects() {
+        return usize::from(deleted);
+    }
     let mut removed = 0;
     for id in selection_roots(state) {
         if execute_command(state, SceneCommand::RemoveObject { id }).changed {
@@ -261,6 +272,9 @@ pub(crate) fn delete_selection(state: &mut LevelEditorState) -> usize {
 /// primary). Returns the copies.
 pub(crate) fn duplicate_selection(state: &mut LevelEditorState) -> Vec<String> {
     use crate::commands::{execute_command, SceneCommand};
+    if state.scene.refuse_duplicate_of_sub_objects() {
+        return Vec::new();
+    }
     let mut copies = Vec::new();
     for id in selection_roots(state) {
         let copy = execute_command(
@@ -280,6 +294,18 @@ pub(crate) fn duplicate_selection(state: &mut LevelEditorState) -> Vec<String> {
         state.scene.select_objects(&copies);
     }
     copies
+}
+
+/// The hierarchy header's trash button: deletes the primary selection, or what is selected
+/// inside it, as [`delete_selection`] does.
+pub(crate) fn delete_primary(state: &mut LevelEditorState) {
+    use crate::commands::{execute_command, SceneCommand};
+    if state.scene.delete_selected_sub_objects().is_some() {
+        return;
+    }
+    if let Some(id) = state.scene.selected_object() {
+        execute_command(state, SceneCommand::RemoveObject { id });
+    }
 }
 
 /// Every folder in the level as `(id, path)`, sorted by path, for a
@@ -437,6 +463,10 @@ impl HierarchyItem for SceneObjectItem {
     where
         V: Render,
     {
+        // A row not shown in the viewport is dimmed.
+        if !self.object.visible || self.object.hidden_by_parent {
+            return cx.theme().muted_foreground;
+        }
         match self.class_role {
             ClassRole::Root => return cx.theme().primary,
             ClassRole::Owned | ClassRole::Instanced => return cx.theme().muted_foreground,
@@ -477,6 +507,7 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_id = self.object.id.clone();
         let visibility_state = self.state_arc.clone();
         let is_visible = self.object.visible;
+        let hidden_by_parent = self.object.hidden_by_parent;
 
         let duplicate_id = self.object.id.clone();
         let duplicate_state = self.state_arc.clone();
@@ -486,12 +517,14 @@ impl HierarchyItem for SceneObjectItem {
         let visibility_button = Button::new(format!("scene-visibility-{}", visibility_id))
             .ghost()
             .xsmall()
-            .icon(if is_visible {
+            .icon(if is_visible && !hidden_by_parent {
                 IconName::Eye
             } else {
                 IconName::EyeOff
             })
-            .tooltip(if is_visible {
+            .tooltip(if hidden_by_parent {
+                "Hidden by a parent (click to hide this object itself too)"
+            } else if is_visible {
                 "Hide object"
             } else {
                 "Show object"
@@ -966,13 +999,7 @@ impl HierarchyPanel {
                     .ghost()
                     .xsmall()
                     .tooltip(t!("LevelEditor.Hierarchy.DeleteSelected"))
-                    .on_click(move |_, _, _| {
-                        use crate::commands::{execute_command, SceneCommand};
-                        if let Some(id) = state_clone.read().scene.selected_object() {
-                            let mut state = state_clone.write();
-                            execute_command(&mut state, SceneCommand::RemoveObject { id });
-                        }
-                    })
+                    .on_click(move |_, _, _| delete_primary(&mut state_clone.write()))
                     .into_any_element()
             },
         ];

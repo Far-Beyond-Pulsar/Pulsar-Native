@@ -26,6 +26,7 @@ mod session;
 mod state;
 mod status_bar;
 mod tab_management;
+mod unsaved;
 mod window_management;
 
 use gpui::{App, AppContext, Context, DismissEvent, Focusable, Window};

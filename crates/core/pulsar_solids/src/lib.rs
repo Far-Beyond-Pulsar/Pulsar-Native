@@ -1,0 +1,358 @@
+//! What is solid in a scene.
+//!
+//! A simulation that rests on or runs around solid things needs two answers:
+//! where a patch of space is solid, and where that changed. Whoever owns
+//! solid things gives them through a [`SolidSource`], which its plugin's root
+//! registers with a [`SolidsRegistration`]. The reader asks every source
+//! ([`sources`]) and joins what they say, so it names no kind.
+//!
+//! The answer is a set of vertical columns, each with the height intervals
+//! that are solid. Intervals from several sources add up, and what is left
+//! is open space: a cave, a room, the sky ([`SolidColumns::open`]).
+//!
+//! A source is shared with the reader's thread and answers there. It never
+//! needs the scene, a renderer or the frame's thread.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use glam::DVec3;
+use pulsar_scenedb::World;
+
+/// A rectangle of vertical columns, sampled at their centres. Lengths are
+/// metres in the world's frame, +Y up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnArea {
+    /// The lowest x and z.
+    pub min: [f64; 2],
+    /// The width of a column.
+    pub cell: f64,
+    /// Columns along x and z.
+    pub size: [u32; 2],
+}
+
+impl ColumnArea {
+    pub fn len(&self) -> usize {
+        self.size[0] as usize * self.size[1] as usize
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every column's index and the x and z of its centre, x fastest.
+    pub fn centres(&self) -> impl Iterator<Item = (usize, [f64; 2])> {
+        let Self { min, cell, size } = *self;
+        (0..size[1]).flat_map(move |j| {
+            (0..size[0]).map(move |i| {
+                let index = j as usize * size[0] as usize + i as usize;
+                let centre = [i, j].map(|v| (f64::from(v) + 0.5) * cell);
+                (index, [min[0] + centre[0], min[1] + centre[1]])
+            })
+        })
+    }
+}
+
+/// The solid height intervals of an area's columns.
+#[derive(Clone, Debug, Default)]
+pub struct SolidColumns {
+    /// Column, bottom, top.
+    solids: Vec<(u32, f64, f64)>,
+    /// Column, height.
+    sheets: Vec<(u32, f64)>,
+}
+
+/// Metres of solid under a sheet that has open space below it.
+pub const SHEET: f64 = 0.1;
+
+impl SolidColumns {
+    pub fn clear(&mut self) {
+        self.solids.clear();
+        self.sheets.clear();
+    }
+
+    /// Whether nothing is solid in any column.
+    pub fn is_empty(&self) -> bool {
+        self.solids.is_empty() && self.sheets.is_empty()
+    }
+
+    /// `column` is solid from `bottom` (may be -infinity) up to `top`.
+    pub fn add(&mut self, column: usize, bottom: f64, top: f64) {
+        if bottom < top {
+            self.solids.push((column as u32, bottom, top));
+        }
+    }
+
+    /// `column` has a surface at `height` with no known underside: a
+    /// triangle mesh that encloses nothing. It is the ground, solid all the
+    /// way down, unless something else is solid under it. Then it is
+    /// [`SHEET`] thick: a bridge, an awning.
+    pub fn add_sheet(&mut self, column: usize, height: f64) {
+        self.sheets.push((column as u32, height));
+    }
+
+    fn settle_sheets(&mut self) {
+        if self.sheets.is_empty() {
+            return;
+        }
+        let order =
+            |a: &(u32, f64, f64), b: &(u32, f64, f64)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
+        self.solids.sort_unstable_by(order);
+        self.sheets
+            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let solids = self.solids.len();
+        let mut last = None;
+        for (column, height) in self.sheets.drain(..) {
+            let first = self.solids[..solids].partition_point(|solid| solid.0 < column);
+            let lowest = self.solids[..solids]
+                .get(first)
+                .filter(|solid| solid.0 == column);
+            let on_something = last == Some(column) || lowest.is_some_and(|solid| solid.1 < height);
+            let bottom = if on_something {
+                height - SHEET
+            } else {
+                f64::NEG_INFINITY
+            };
+            self.solids.push((column, bottom, height));
+            last = Some(column);
+        }
+    }
+
+    /// The open intervals of the first `columns` columns, in order: `visit`
+    /// is given each column's, lowest first. The lowest starts at the first
+    /// solid's top, since space with nothing below it holds nothing. The
+    /// highest ends at infinity.
+    pub fn open(&mut self, columns: usize, mut visit: impl FnMut(&[[f64; 2]])) {
+        self.settle_sheets();
+        self.solids
+            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut solids = self.solids.iter().peekable();
+        let mut open = Vec::new();
+        for column in 0..columns as u32 {
+            open.clear();
+            let mut top: Option<f64> = None;
+            while let Some(&(_, bottom, solid_top)) = solids.next_if(|solid| solid.0 == column) {
+                if let Some(top) = top.filter(|&top| top < bottom) {
+                    open.push([top, bottom]);
+                }
+                top = Some(top.map_or(solid_top, |top| top.max(solid_top)));
+            }
+            if let Some(top) = top.filter(|&top| top < f64::INFINITY) {
+                open.push([top, f64::INFINITY]);
+            }
+            visit(&open);
+        }
+    }
+}
+
+/// A box in the world's frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub min: DVec3,
+    pub max: DVec3,
+}
+
+impl Region {
+    pub const EVERYWHERE: Self = Self {
+        min: DVec3::NEG_INFINITY,
+        max: DVec3::INFINITY,
+    };
+
+    /// The box around `centre`, `half` each way.
+    pub fn around(centre: DVec3, half: DVec3) -> Self {
+        Self {
+            min: centre - half,
+            max: centre + half,
+        }
+    }
+}
+
+/// Some solid things: one terrain, or everything one kind placed.
+pub trait SolidSource: Send + Sync {
+    /// Adds what is solid in each column of `area`. False when the source
+    /// does not know yet, because that place is still loading; a change
+    /// ([`Self::changes`]) follows once it does.
+    fn columns(&self, area: &ColumnArea, out: &mut SolidColumns) -> bool;
+
+    /// Adds the regions that changed since `cursor`, and returns the cursor
+    /// to ask with next time. The first cursor is 0, and everything changed
+    /// since. A source that forgot what happened since `cursor` answers
+    /// [`Region::EVERYWHERE`].
+    fn changes(&self, cursor: u64, out: &mut Vec<Region>) -> u64;
+}
+
+/// The last changes of a source, for its [`SolidSource::changes`].
+#[derive(Debug, Default)]
+pub struct ChangeLog {
+    /// How many changes there have been.
+    count: u64,
+    recent: VecDeque<Region>,
+}
+
+impl ChangeLog {
+    /// Changes kept. A reader that falls further behind reads everything
+    /// again.
+    pub const KEPT: usize = 1024;
+
+    pub fn push(&mut self, region: Region) {
+        if self.recent.len() == Self::KEPT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(region);
+        self.count += 1;
+    }
+
+    /// [`SolidSource::changes`]. Cursors are one past the change count, so 0
+    /// means never read.
+    pub fn since(&self, cursor: u64, out: &mut Vec<Region>) -> u64 {
+        let missed = cursor
+            .checked_sub(1)
+            .and_then(|seen| self.count.checked_sub(seen));
+        match missed {
+            Some(missed) if missed <= self.recent.len() as u64 => {
+                out.extend(self.recent.iter().skip(self.recent.len() - missed as usize));
+            }
+            _ => out.push(Region::EVERYWHERE),
+        }
+        self.count + 1
+    }
+}
+
+/// A source in a scene.
+#[derive(Clone)]
+pub struct PlacedSource {
+    /// The same for as long as the source is in the scene, and unlike any
+    /// other's of its registration. When one goes, what it held is no longer
+    /// solid.
+    pub id: u64,
+    pub source: Arc<dyn SolidSource>,
+}
+
+/// A plugin's solid things.
+pub struct SolidsRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id within the plugin.
+    pub name: &'static str,
+    /// Adds the scene's sources. Asked every frame, so it only hands over
+    /// what is already there.
+    pub sources: fn(&World, &mut Vec<PlacedSource>),
+}
+
+impl pulsar_plugins::Contribution for SolidsRegistration {
+    const CATEGORY: &'static str = "scene.solids";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SolidsRegistration);
+
+/// Every source in the scene, with the name of its registration.
+pub fn sources(world: &World) -> Vec<(&'static str, PlacedSource)> {
+    let mut placed = Vec::new();
+    let mut all = Vec::new();
+    for registration in pulsar_plugins::registered::<SolidsRegistration>() {
+        (registration.sources)(world, &mut placed);
+        all.extend(placed.drain(..).map(|source| (registration.name, source)));
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEEP: f64 = f64::NEG_INFINITY;
+    const SKY: f64 = f64::INFINITY;
+
+    fn open(columns: usize, solids: &[(usize, f64, f64)]) -> Vec<Vec<[f64; 2]>> {
+        let mut out = SolidColumns::default();
+        for &(column, bottom, top) in solids {
+            out.add(column, bottom, top);
+        }
+        let mut open = Vec::new();
+        out.open(columns, |spans| open.push(spans.to_vec()));
+        open
+    }
+
+    #[test]
+    fn open_space_is_what_no_source_fills() {
+        // Ground with a cave, a slab from another source, given out of order.
+        let spans = open(1, &[(0, 6.0, 7.0), (0, 2.0, 4.0), (0, DEEP, 1.0)]);
+        assert_eq!(spans, [vec![[1.0, 2.0], [4.0, 6.0], [7.0, SKY]]]);
+    }
+
+    #[test]
+    fn overlapping_and_touching_solids_are_one() {
+        let spans = open(1, &[(0, DEEP, 3.0), (0, 1.0, 2.0), (0, 3.0, 5.0)]);
+        assert_eq!(spans, [vec![[5.0, SKY]]]);
+    }
+
+    #[test]
+    fn a_column_without_ground_holds_nothing() {
+        let spans = open(3, &[(1, DEEP, 0.0), (2, DEEP, SKY)]);
+        assert_eq!(spans, [vec![], vec![[0.0, SKY]], vec![]]);
+    }
+
+    #[test]
+    fn the_lowest_sheet_is_the_ground_and_others_are_thin() {
+        let mut out = SolidColumns::default();
+        // A bridge over ground, a bridge over a box, and ground alone.
+        out.add_sheet(0, 5.0);
+        out.add_sheet(0, 1.0);
+        out.add_sheet(1, 5.0);
+        out.add(1, 0.0, 2.0);
+        out.add_sheet(2, 5.0);
+        let mut open = Vec::new();
+        out.open(3, |spans| open.push(spans.to_vec()));
+        let bridge = |over: f64| vec![[over, 5.0 - SHEET], [5.0, SKY]];
+        assert_eq!(open, [bridge(1.0), bridge(2.0), vec![[5.0, SKY]]]);
+    }
+
+    #[test]
+    fn centres_run_along_x_first() {
+        let area = ColumnArea {
+            min: [10.0, -2.0],
+            cell: 0.5,
+            size: [2, 2],
+        };
+        let centres: Vec<_> = area.centres().collect();
+        assert_eq!(
+            centres,
+            [
+                (0, [10.25, -1.75]),
+                (1, [10.75, -1.75]),
+                (2, [10.25, -1.25]),
+                (3, [10.75, -1.25])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reader_gets_each_change_once() {
+        let region = |x: f64| Region::around(DVec3::new(x, 0.0, 0.0), DVec3::ONE);
+        let mut log = ChangeLog::default();
+        let mut out = Vec::new();
+        let cursor = log.since(0, &mut out);
+        assert_eq!(std::mem::take(&mut out), [Region::EVERYWHERE]);
+        log.push(region(1.0));
+        log.push(region(2.0));
+        let cursor = log.since(cursor, &mut out);
+        assert_eq!(std::mem::take(&mut out), [region(1.0), region(2.0)]);
+        assert_eq!(log.since(cursor, &mut out), cursor);
+        assert!(out.is_empty());
+        // Too far behind: everything.
+        for x in 0..=ChangeLog::KEPT {
+            log.push(region(x as f64));
+        }
+        log.since(cursor, &mut out);
+        assert_eq!(out, [Region::EVERYWHERE]);
+    }
+}

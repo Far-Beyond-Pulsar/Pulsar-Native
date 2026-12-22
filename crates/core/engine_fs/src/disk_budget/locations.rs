@@ -169,7 +169,7 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
     settings("keybindings.json"),
     // Per-tool agent chat approval rules (`agent_chat_tools::policy`): allow/deny lists rewritten in place on each "always allow".
     settings("agent_permissions.json"),
-    // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person writes; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
+    // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person or the Memory Explorer writes, one entry per texture; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
     settings("layout.json"),
     settings("flamegraph_layout.json"),
@@ -190,6 +190,8 @@ pub const USER_LOCATIONS: &[Location] = &[
     settings("configs"),
     settings(".themes_cache.json"),
     settings("themes.lock.json"),
+    // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).
+    settings("project_plugin_trust.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),

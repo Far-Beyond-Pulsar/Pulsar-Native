@@ -8,5 +8,3 @@
 # stale once its pin has landed upstream. Add lines only with an upstream PR
 # (or a note why there is none), never to wave a new PR through.
 
-
-plugins/vendor/voxel 64135a719e8edc5d24677d27e172b04ee5473f1c Plugin_Voxel branch claude/project-thread-tptayg (phases 2 to 6 of the voxel terrain) lands it; re-pin to its main, then delete this line
