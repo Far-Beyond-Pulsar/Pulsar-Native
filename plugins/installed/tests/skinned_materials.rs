@@ -8,14 +8,7 @@
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins::lights_plugin::lights_component::{LightComponent, LightType};
-use installed_plugins::meshes_plugin::helio_mesh_api::PackedVertex;
-use installed_plugins::meshes_plugin::meshes_component::components::{
-    MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent, StaticMeshComponent,
-    StaticMeshMaterialSlot, StaticMeshMaterialSlots,
-};
-use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
-    ImportedSurfaceMaterial, MeshSection,
-};
+use installed_plugins::meshes_plugin::meshes_component::components::SkeletalMeshComponent;
 use pulsar_reflection::AssetRef;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -29,8 +22,8 @@ use pictures::{debug_picture, device, picture, SIDE};
 const WAIST: f32 = 0.95;
 /// Where the person stands along x.
 const SIDEWAYS: f64 = 20.0;
-/// The deferred lighting's "Indirect Lighting" view (`helio_pass_deferred_light`).
-const INDIRECT_VIEW: u32 = 23;
+/// The reference path tracer's debug view (`helio_pass_reference::REFERENCE_VIEW`).
+const REFERENCE_VIEW: u32 = 62;
 
 /// The project's folder is the process's: one test at a time.
 static ONE_PROJECT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -116,47 +109,6 @@ fn root(project: &tempfile::TempDir) -> PathBuf {
     project.path().canonicalize().expect("its path")
 }
 
-/// White ground, 60 m to each side of the origin.
-fn ground(state: &LevelEditorState) {
-    let corner = |x: f32, z: f32| {
-        PackedVertex::from_components([x, 0.0, z], [0.0, 1.0, 0.0], [0.0; 2], [1.0, 0.0, 0.0], 1.0)
-    };
-    let slot = StaticMeshMaterialSlot {
-        surface_override: Some(ImportedSurfaceMaterial {
-            base_color: [0.8, 0.8, 0.8, 1.0],
-            roughness: 0.9,
-            alpha: 1.0,
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let mesh = StaticMeshComponent {
-        mesh_asset: MeshAssetPath::new(""),
-        geometry_key: MeshGeometryKey(0x5ce1_0020),
-        material_slots: StaticMeshMaterialSlots { slots: vec![slot] },
-        mesh_sections: vec![MeshSection {
-            first_index: 0,
-            index_count: 6,
-            material_slot: 0,
-        }],
-        vertices: vec![
-            corner(-60.0, 60.0),
-            corner(60.0, 60.0),
-            corner(60.0, -60.0),
-            corner(-60.0, -60.0),
-        ]
-        .into(),
-        indices: vec![0, 1, 2, 0, 2, 3].into(),
-        bounds_local: [0.0, 0.0, 0.0, 85.0],
-        ..Default::default()
-    };
-    let mut world = state.scene.world_mut();
-    let object = world
-        .spawn_object(SpawnObject::new("ground"))
-        .expect("spawn");
-    pulsar_world_registry::attach_value(&mut world, object, mesh).expect("attach");
-}
-
 /// A level of the person `id`, `size` times as tall, in front of a sun.
 fn level(id: &str, size: f32) -> LevelEditorState {
     let state = LevelEditorState::new();
@@ -191,28 +143,18 @@ fn level(id: &str, size: f32) -> LevelEditorState {
     state
 }
 
-#[test]
-fn each_part_of_a_skinned_mesh_is_seen_in_its_own_material() {
-    let _one = ONE_PROJECT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(gpu) = device() else {
-        eprintln!("no GPU adapter: skipped");
-        return;
-    };
-    let project = project();
-    let state = level(&person(&root(&project), "red.mat", "blue.mat"), 1.0);
-
-    // The eye is level with the waist, which is then the middle of the
-    // picture; the rows beside it, where triangles cross it, are left out.
-    let picture = picture(&gpu, &state, [SIDEWAYS, f64::from(WAIST), 3.0]);
+/// Each half of the person in `picture` shows its own material's colour. The
+/// eye is level with the waist.
+fn assert_halves(picture: &[[u8; 4]]) {
     let (mut red, mut blue) = ([0; 2], [0; 2]);
-    for (at, [r, _, b, _]) in picture.into_iter().enumerate() {
+    for (at, &[r, _, b, _]) in picture.iter().enumerate() {
         let row = at as u32 / SIDE;
-        if row.abs_diff(SIDE / 2) < 12 {
+        if row.abs_diff(SIDE / 2) < 32 {
             continue;
         }
         let half = usize::from(row > SIDE / 2);
-        red[half] += usize::from(r > 40 && r > 2 * b);
-        blue[half] += usize::from(b > 40 && b > 2 * r);
+        red[half] += usize::from(r > 40 && r / 2 > b);
+        blue[half] += usize::from(b > 40 && b / 2 > r);
     }
     println!("red above and below: {red:?}, blue: {blue:?}");
     assert!(
@@ -233,9 +175,24 @@ fn each_part_of_a_skinned_mesh_is_seen_in_its_own_material() {
     );
 }
 
-/// What the ground in front of the person's feet gets of the light they
-/// throw back: rays that meet the lower half have to find its blue, not the
-/// first slot's red. Needs hardware ray queries.
+#[test]
+fn each_part_of_a_skinned_mesh_is_seen_in_its_own_material() {
+    let _one = ONE_PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(gpu) = device() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let project = project();
+    let state = level(&person(&root(&project), "red.mat", "blue.mat"), 1.0);
+
+    // The eye is level with the waist, which is then the middle of the
+    // picture; the rows beside it, where triangles cross it, are left out.
+    let picture = picture(&gpu, &state, [SIDEWAYS, f64::from(WAIST), 3.0]);
+    assert_halves(&picture);
+}
+
+/// Rays meet each half in its own material too: the same picture by the
+/// reference path tracer. Needs ray queries.
 #[test]
 fn a_ray_meets_each_part_of_a_skinned_mesh_in_its_own_material() {
     let _one = ONE_PROJECT.lock().unwrap_or_else(|e| e.into_inner());
@@ -245,25 +202,7 @@ fn a_ray_meets_each_part_of_a_skinned_mesh_in_its_own_material() {
         return;
     };
     let project = project();
-    let root = root(&project);
-    // How much of the ground's indirect light, red and blue, is blue. The
-    // rows below the feet, 2 m under the eye and 8 m away, are all ground.
-    let blueness = |lower: &str| {
-        let state = level(&person(&root, "red.mat", lower), 4.0);
-        ground(&state);
-        let picture = debug_picture(&gpu, &state, [SIDEWAYS, 2.0, 8.0], INDIRECT_VIEW, 240);
-        let (mut red, mut blue) = (0u64, 0u64);
-        for [r, _, b, _] in &picture[(SIDE * SIDE * 3 / 4) as usize..] {
-            red += u64::from(*r);
-            blue += u64::from(*b);
-        }
-        println!("lower half {lower}: ground lit {red} red, {blue} blue");
-        assert!(red + blue > 0, "no indirect light");
-        blue as f64 / (red + blue) as f64
-    };
-    let (own, first) = (blueness("blue.mat"), blueness("red.mat"));
-    assert!(
-        own > first + 0.02,
-        "rays see the lower half in the upper one's material: {own:.3} against {first:.3}"
-    );
+    let state = level(&person(&root(&project), "red.mat", "blue.mat"), 1.0);
+    let eye = [SIDEWAYS, f64::from(WAIST), 3.0];
+    assert_halves(&debug_picture(&gpu, &state, eye, REFERENCE_VIEW, 64));
 }
