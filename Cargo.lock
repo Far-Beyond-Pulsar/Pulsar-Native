@@ -9968,6 +9968,7 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "helio-settings",
+ "naga",
  "plugin_editor_api",
  "pulsar_plugins",
  "pulsar_reflection",
