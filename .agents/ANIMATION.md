@@ -697,7 +697,7 @@ content stays until the link is written or the level loads again.
 shown pose does not name (every joint, with no animator), composed as the animator composes it
 (`RuntimeSkeleton::to_mesh_space`), so an armature root's scale and turn apply either way (#2463).
 The mesh's loader reads the skeleton with the `.skmesh`, on its worker, without the animation
-plugin; the bounds are those of the rest-posed LOD 0. A skeleton indexed after the mesh loaded
+plugin; the bounds follow the pose (below). A skeleton indexed after the mesh loaded
 is found by `relink_skeletal_meshes`, and a changed `.skeleton` file reloads the meshes resting
 on it (`skeleton_file_changed`, an `AssetChangedRegistration`). That file update is published by
 the animation plugin's watcher kind: with it disabled an edit applies at the next load. A mesh
@@ -714,8 +714,21 @@ so adding or removing an animator during play swaps the rigs through the mesh's 
 A driven bone keeps its held scale.
 The mesh holds what it showed when a rig first drove it: the skeleton's rest pose, or the last
 pose of a removed animator, which the new ragdoll starts from. Removing the rig shows it again.
-As with an animated ragdoll, a physics component in the level starts the simulation, and the
-mesh's bounds do not follow the bodies.
+As with an animated ragdoll, a physics component in the level starts the simulation.
+
+A rig's matrices carry no scale, so under an animator too a driven bone keeps the pose's
+scale (`runtime::pose::keep_scale`).
+
+### A skinned mesh's bounds follow its pose
+
+`SkeletalMeshComponent::bounds_local` is a sphere around the posed mesh, not the stored one
+(Plugin_Meshes#103). The loader finds, once per mesh, a sphere around the vertices each joint
+influences (`skeletal_mesh_component/bounds.rs`); a skinned vertex is a weighted mean of its
+joints' matrices applied to it, so those spheres carried by the palette hold every vertex, and
+the sphere around them is the bound. It is computed only when the palette changes, at a cost of
+the mesh's joints. Every consumer reads this one field: the object rows (camera, occlusion and
+shadow culls), the skin cache, the ray-traced scene (`RayScene::rebound`), and picking and
+focus, where a ray that reaches the bounds is tested against the posed triangles.
 
 ### Not covered / limits
 
