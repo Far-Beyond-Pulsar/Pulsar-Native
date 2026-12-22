@@ -34,6 +34,11 @@ that loss is not yet confirmed.
 | 11 | `plugins/vendor/lights/feature/hlfs/shaders/light_grid.wgsl:168`, `plugins/vendor/lights/feature/deferred/shaders/remapped_tiles.wgsl:63` | `live_light_count()` and `active_lights[0]`, strided by 256 and `LANES` lanes | low to medium |
 | 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl:60` | `draw.instance_count` per draw, one thread | medium |
 
+Ray query loops (`while rayQueryProceed`) are bounded by the acceleration structure, not by the list above.
+Ray fog's (`ray_fog_rays.wgsl`, #2453) caps its candidates at `RAY_FOG_CANDIDATES` (32) and counts the cut
+rays (`ray_fog.rays_cut`); `sun_rays.wgsl`, `mesh_rays.wgsl` and `ray_ground.wgsl` cap alpha tests at most,
+not candidates.
+
 ## Doubts (read, not a finding)
 - `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
   spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_IDLE_SPIN_MAX` are generated from
