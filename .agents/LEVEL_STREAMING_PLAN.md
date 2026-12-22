@@ -55,9 +55,9 @@ A class declares itself in its plugin:
 ```
 
 `reach(&dyn Any) -> Option<f32>` is how far the component matters around its
-object, in the object's own units: a mesh's bounding radius (read from the
-`.mesh` header, no geometry), a point light's range. `None` keeps the object in
-the world: a directional light, a mesh whose size is not known.
+object, in the object's own units: a mesh's bounding radius (stated in a v5 `.mesh`
+header, read once from the vertices of an older file), a point light's range. `None`
+keeps the object in the world: a directional light, a mesh that is not a native `.mesh`.
 
 The unit is a whole subtree. It streams when all of this holds:
 
@@ -158,6 +158,8 @@ of 16 km is 65,536, about 0.1 ms per search. A tree over cells is later work.
 - **Why an object stays** is in the log when a level is split: how many objects each class
   that does not stream kept in the world. That is where to look when a level streams less
   than expected.
+- **A level saved before 2.2** (world-space transforms) loads whole and logs a warning that
+  names the remedy: saving it in the editor writes the current version.
 - **The viewer is reported while nothing loads too.** `scene::set_asset_focus` and
   `set_asset_view` used to write only while asset work was pending, so a settled scene kept
   a stale position. They now also write once the viewer moved 1 m.
