@@ -59,13 +59,13 @@ pub(super) fn coins(game: &TickLoop, id: &str) -> i32 {
     vaults(&game.scene_store.read().world, id)[0].1.coins
 }
 
-fn despawn(game: &TickLoop, id: &str) {
+pub(super) fn despawn(game: &TickLoop, id: &str) {
     let mut store = game.scene_store.write();
     let object = entity(&store.world, id);
     store.world.despawn_tree(object);
 }
 
-fn ids<'s>(ids: impl IntoIterator<Item = &'s String>) -> Vec<&'s str> {
+pub(super) fn ids<'s>(ids: impl IntoIterator<Item = &'s String>) -> Vec<&'s str> {
     ids.into_iter().map(String::as_str).collect()
 }
 

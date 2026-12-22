@@ -14,6 +14,7 @@ use engine_backend::subsystems::render::helio_renderer::pipelines;
 use super::{level_name, prepare, Incoming, Prepared, Request, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
 use crate::save::restore::Restore;
+use crate::save::sublevels;
 use crate::tick::TickLoop;
 
 /// What the tick does after a stage took its turn.
@@ -120,11 +121,9 @@ impl TickLoop {
             Ok(HydrationProgress::Done(extras)) => {
                 incoming.editor_camera = extras.editor_camera;
                 if let Some(saved) = &incoming.saved {
-                    let restore = Restore::begin(
-                        &mut self.scene_store.write_traced().world,
-                        Arc::clone(&saved.save),
-                        false,
-                    );
+                    let world = &mut self.scene_store.write_traced().world;
+                    sublevels::show(world, &saved.sublevels);
+                    let restore = Restore::begin(world, Arc::clone(&saved.save), false);
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;
                 }
@@ -258,6 +257,7 @@ impl TickLoop {
                 "The level streams"
             );
         }
+        self.pace_sublevels(true);
         self.levels.streaming = cells.map(LevelStreaming::new);
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         pipelines::set_level_pipeline(pipeline);
@@ -291,7 +291,8 @@ impl TickLoop {
                 engine_backend::scene::sublevel_display::sync_level_instances(&mut store.world);
                 engine_backend::scene::resolve_level_assets(&mut store.world);
             } else {
-                // Displays of other levels are requested from workers.
+                // Displays of other levels are requested from workers, and the
+                // ticks to come show them.
                 engine_backend::scene::sublevel_display::sync_level_instances_deferred(
                     &mut store.world,
                 );

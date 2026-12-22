@@ -358,7 +358,7 @@ The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.m
 
 | Node | Native | Pins |
 |---|---|---|
-| Load Level | `game::load_level` | `level` (string; the pin editor is the `.level` picker, `pin_type.level = LevelPath`) |
+| Load Level | `game::load_level` | `level` (string; the pin editor is the `.level` picker, `pin_type.level = LevelPath`). A level the player left is as they left it; the current one restarts (`.agents/SAVE_GAMES.md`) |
 | Set Input Mode | `game::set_input_mode` | `mode` (`Game` or `UI`; a dropdown, `pin_type.mode = InputModeName`) |
 | Quit Game | `game::quit` | |
 | Get Game Instance | `game::instance` | result: the game instance's entity (null without one) |

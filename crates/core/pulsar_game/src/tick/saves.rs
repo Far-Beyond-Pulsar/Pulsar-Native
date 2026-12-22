@@ -24,7 +24,6 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_events::builtin::{GameLoaded, GameSaved};
@@ -83,8 +82,9 @@ fn compare(
     source: Option<PathBuf>,
     capture: Capture,
 ) -> Result<SaveData, String> {
-    let (_, file) = read_level(content, level, source)
+    let (_, mut file) = read_level(content, level, source)
         .map_err(|error| format!("its level could not be read: {error}"))?;
+    capture.sublevels.add_to(&mut file, &capture)?;
     Ok(encode::encode(capture, level, &file))
 }
 
@@ -145,22 +145,24 @@ impl SaveFlow {
     }
 
     /// Bring parts of the level in and out of `world` with `step`: what it does
-    /// is not a change of play's.
-    pub(super) fn around_streaming(
+    /// is not a change of play's. `is_out` says of an object's id that its part
+    /// is out afterwards.
+    pub(super) fn around_streaming<S>(
         &mut self,
         world: &mut World,
-        streaming: &mut LevelStreaming,
-        step: impl FnOnce(&mut World, &mut LevelStreaming),
+        parts: &mut S,
+        step: impl FnOnce(&mut World, &mut S),
+        is_out: impl Fn(&World, &S, &str) -> bool,
     ) {
         if let Some(tracker) = &mut self.tracker {
             tracker.follow(world);
         }
-        step(world, streaming);
+        step(world, parts);
         if let Some(tracker) = &mut self.tracker {
             // Nothing of the session streams.
             let savable = Savable::new(world, HashSet::new());
             tracker.follow_streaming(world, &|object| savable.is(object), &|id| {
-                streaming.is_streamed_out(id)
+                is_out(world, parts, id)
             });
         }
     }

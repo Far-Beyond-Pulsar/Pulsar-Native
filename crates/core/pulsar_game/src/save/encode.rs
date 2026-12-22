@@ -263,7 +263,7 @@ fn encode_component(
 }
 
 /// Turn what the tick captured into a save of the level `name`, whose file is
-/// `level`.
+/// `level`, its sublevels' objects included.
 pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) -> SaveData {
     profiling::profile_scope!("save::encode");
     let file: HashMap<&str, &SceneObject> = level
@@ -323,7 +323,8 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         .map(|(id, state)| (id.clone(), state.encode(&name_of)))
         .filter(|(_, state)| !state.variables.is_empty())
         .collect();
-    SaveData {
+    let ids = capture.scripts.into_iter().map(|(id, _)| id).collect();
+    let mut save = SaveData {
         level: name.to_owned(),
         // JSON has no number for the others.
         viewed_from: capture
@@ -334,8 +335,10 @@ pub(crate) fn encode(capture: Capture, name: &str, level: &PreparedLevelFile) ->
         destroyed,
         objects,
         scripts,
-        left: Vec::new(),
-    }
+        ..SaveData::default()
+    };
+    save.sublevels = capture.sublevels.named_by(&save, &ids);
+    save
 }
 
 fn encode_object(
@@ -368,7 +371,7 @@ fn encode_object(
     }));
 
     let in_file = file.get(object.id.as_str());
-    let home = home_of(object, class, in_file.copied());
+    let home = home_of(object, class, in_file.copied(), baseline.level);
     let parent = object
         .parent
         .clone()
@@ -398,6 +401,7 @@ fn home_of(
     object: &CapturedObject,
     class: Option<&ObjectClass>,
     in_file: Option<&SceneObject>,
+    level: &PreparedLevelFile,
 ) -> Option<Home> {
     if let Some(file) = in_file {
         return Some(Home {
@@ -405,8 +409,7 @@ fn home_of(
                 .parent
                 .clone()
                 .map_or(ParentState::None, ParentState::Object),
-            // Under a parent, an old file's transform is in world space.
-            transform: file.parent.is_none().then(|| TransformState {
+            transform: level.has_local_transform(file).then(|| TransformState {
                 position: file.world_position(),
                 rotation: file.world_rotation(),
                 scale: file.world_scale(),

@@ -12,6 +12,7 @@
 //! | [`capture`] | the changed objects, cloned on the tick |
 //! | [`encode`] | the clones against the level file, on a worker |
 //! | [`restore`] | the patch applied to a level file and its world |
+//! | [`sublevels`] | the levels shown inside the one that is saved |
 //! | [`natives`] | the `save::` functions scripts call |
 //! | [`session`] | what the running game knows of its saves (the natives read it) |
 //!
@@ -26,6 +27,7 @@ pub(crate) mod natives;
 pub(crate) mod restore;
 pub(crate) mod session;
 pub mod store;
+pub(crate) mod sublevels;
 pub(crate) mod track;
 
 #[cfg(test)]

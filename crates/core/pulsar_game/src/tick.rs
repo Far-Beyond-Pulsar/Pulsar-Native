@@ -401,6 +401,10 @@ impl TickLoop {
             return;
         }
         self.paused = paused;
+        if self.levels.has_level() {
+            // While nothing ticks, the renderer shows what the editor changes.
+            self.pace_sublevels(!paused);
+        }
         if !paused {
             self.pending_steps = 0;
             // The paused wall time is not game time.
@@ -535,6 +539,7 @@ impl TickLoop {
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
         self.stream_level();
+        self.sync_sublevels();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
@@ -859,6 +864,7 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::end_session");
         self.end_net();
         self.cancel_level_requests();
+        self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);
         let game_instance = self.scripts.as_ref().and_then(|driver| {

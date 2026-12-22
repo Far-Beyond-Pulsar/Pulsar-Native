@@ -59,6 +59,7 @@ use super::TickLoop;
 use crate::game_control::LevelEvent;
 use crate::save::format::SaveData;
 use crate::save::restore::{patch_level, Restore};
+use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 
 mod stages;
@@ -87,6 +88,18 @@ pub(super) struct SavedLevel {
     /// The saved game it comes from; `None`: the player left it earlier.
     pub(super) game: Option<SlotInfo>,
     pub(super) save: Arc<SaveData>,
+    /// The sublevels it speaks of.
+    sublevels: Vec<Sublevel>,
+}
+
+impl SavedLevel {
+    fn new(game: Option<SlotInfo>, save: Arc<SaveData>) -> Self {
+        Self {
+            game,
+            save,
+            sublevels: Vec::new(),
+        }
+    }
 }
 
 /// What the prepare worker hands back.
@@ -247,19 +260,13 @@ fn prepare(
     profiling::profile_scope!("level-prepare");
     let root = content.root().to_path_buf();
     let mut others = Vec::new();
-    let (level, saved) = match request {
-        Request::Level(level) => (
-            level.clone(),
-            left.map(|save| SavedLevel { game: None, save }),
-        ),
+    let (level, mut saved) = match request {
+        Request::Level(level) => (level.clone(), left.map(|save| SavedLevel::new(None, save))),
         Request::SavedGame(slot) => {
             let store = saves.ok_or("the game has no place for saves")?;
             let (info, mut save) = store.read(slot).map_err(|e| e.to_string())?;
             others = std::mem::take(&mut save.left);
-            let saved = SavedLevel {
-                game: Some(info),
-                save: Arc::new(save),
-            };
+            let saved = SavedLevel::new(Some(info), Arc::new(save));
             (saved.save.level.clone(), Some(saved))
         }
     };
@@ -269,7 +276,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     let (path, mut prepared) = read_level(content, &level, source)?;
-    if let Some(saved) = &saved {
+    if let Some(saved) = &mut saved {
+        saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
         patch_level(&mut prepared, &saved.save);
     }
     prepared.validate().map_err(|e| e.to_string())?;
@@ -378,6 +386,7 @@ impl TickLoop {
     pub fn adopt_open_level(&mut self, level: &str) {
         self.levels.current = Some(level.to_owned());
         self.levels.active = true;
+        self.pace_sublevels(!self.paused);
         if let Some(driver) = &self.scripts {
             driver
                 .lock()

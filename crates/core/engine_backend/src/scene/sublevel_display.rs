@@ -15,16 +15,20 @@
 //! Run it whenever displays may have changed: after a load, after an edit (the
 //! editor's command executor does), and from the game's tick. It is idempotent
 //! and [`needs_level_instance_sync`] is a cheap read-only check.
+//!
+//! In a game, only the game's tick does it ([`set_game_paced`]): a sublevel
+//! comes and goes between two ticks, never while a level is still loading, and
+//! a saved game knows it from what play did.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use helio_component::components::SubLevelDisplayComponent;
 use pulsar_scene_model::attachments::enabled_components;
 use pulsar_scene_model::frames::{sync_spaces, SpaceDefiner};
-use pulsar_scene_model::level_instances::{clear_members, mark_member};
+use pulsar_scene_model::level_instances::{clear_members, mark_member, LevelInstanceMember};
 use pulsar_scene_model::world_ext::SceneWorldExt;
 use pulsar_scene_model::Parent;
 use pulsar_scenedb::{Entity, World};
@@ -193,8 +197,27 @@ pub fn needs_level_instance_sync(world: &World) -> bool {
     })
 }
 
+/// Whether a running game says when displays bring their levels in.
+#[derive(Default)]
+struct GamePaced(AtomicBool);
+
+/// A game runs in `world` and syncs its displays itself (`true`), or no longer
+/// does.
+pub fn set_game_paced(world: &World, paced: bool) {
+    world
+        .extension::<GamePaced>()
+        .0
+        .store(paced, Ordering::Relaxed);
+}
+
+/// Whether a renderer that draws `world` has to sync its displays: there is
+/// something to do ([`needs_level_instance_sync`]) and no game that does it.
+pub fn renderer_must_sync(world: &World) -> bool {
+    needs_level_instance_sync(world) && !world.extension::<GamePaced>().0.load(Ordering::Relaxed)
+}
+
 /// The path of a level file named by a display: project-relative, or absolute.
-fn resolve(level: &str) -> Option<PathBuf> {
+pub fn resolve(level: &str) -> Option<PathBuf> {
     let path = Path::new(level);
     if path.is_absolute() {
         return Some(path.to_path_buf());
@@ -269,18 +292,8 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
             world.insert(owner, state(false));
             continue;
         };
-        let prefix = format!("{}/", world.stable_id_of(owner).unwrap_or("instance"));
-        let applied = fetched.and_then(|prepared| {
-            RuntimeLevel::apply_prepared_under(&prepared, world, owner, &prefix)
-                .map_err(|error| error.to_string())
-        });
-        match applied {
-            Ok(spawned) => {
-                for entity in spawned {
-                    mark_member(world, owner, entity);
-                }
-                world.insert(owner, state(true));
-            }
+        match fetched {
+            Ok(prepared) => show(world, owner, level, &prepared),
             Err(error) => {
                 tracing::warn!(level = %level, "sublevel display could not load its level: {error}");
                 world.insert(owner, state(false));
@@ -288,6 +301,72 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
         }
     }
     changed
+}
+
+/// What precedes the ids of the objects the display on `owner` shows.
+pub fn member_prefix(owner: &str) -> String {
+    format!("{owner}/")
+}
+
+/// Bring `prepared`, the file of `level`, in under `owner`, whose display shows
+/// nothing yet. A sync with nothing else to show then leaves it as it is. The
+/// caller brings the spaces up to date (`frames::sync_spaces`).
+pub fn show(world: &mut World, owner: Entity, level: &str, prepared: &PreparedLevelFile) {
+    let prefix = member_prefix(world.stable_id_of(owner).unwrap_or("instance"));
+    let applied = RuntimeLevel::apply_prepared_under(prepared, world, owner, &prefix);
+    let loaded = applied.is_ok();
+    match applied {
+        Ok(spawned) => {
+            for entity in spawned {
+                mark_member(world, owner, entity);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(level = %level, "sublevel display could not load its level: {error}");
+        }
+    }
+    world.insert(
+        owner,
+        LevelInstanceState {
+            level: level.to_owned(),
+            loaded,
+        },
+    );
+}
+
+/// Whether `object` belongs to a level shown from its file, whose objects a
+/// load brings back under the same ids; not to one made in memory, or in one.
+pub fn is_from_file(world: &World, object: Entity) -> bool {
+    let root_of = |object| world.get::<LevelInstanceMember>(object).map(|m| m.root);
+    let Some(mut root) = root_of(object) else {
+        return false;
+    };
+    loop {
+        let shown = world
+            .get::<LevelInstanceState>(root)
+            .is_some_and(|state| state.loaded);
+        if !shown {
+            return false;
+        }
+        match root_of(root) {
+            Some(outer) => root = outer,
+            None => return true,
+        }
+    }
+}
+
+/// The levels displays show now: each display's object id, and its level.
+pub fn shown(world: &World) -> Vec<(String, String)> {
+    world
+        .query::<&LevelInstanceState>()
+        .filter(|(_, state)| state.loaded)
+        .filter(|(owner, _)| {
+            world.get::<LevelInstanceMember>(*owner).is_none() || is_from_file(world, *owner)
+        })
+        .filter_map(|(owner, state)| {
+            Some((world.stable_id_of(owner)?.to_owned(), state.level.clone()))
+        })
+        .collect()
 }
 
 static APPLIED: AtomicU64 = AtomicU64::new(0);
@@ -465,6 +544,56 @@ mod tests {
         }
         assert_eq!(members_of(&world, shown).len(), 2);
         assert!(!needs_level_instance_sync(&world));
+    }
+
+    /// While a game says when, a renderer that draws its world leaves the
+    /// displays alone.
+    #[test]
+    fn a_renderer_leaves_the_displays_of_a_game_to_it() {
+        let mut world = World::new();
+        assert!(!renderer_must_sync(&world), "nothing to show");
+        display_on(&mut world, "door", "no/such.level", [0.0; 3]);
+        assert!(renderer_must_sync(&world));
+        set_game_paced(&world, true);
+        assert!(!renderer_must_sync(&world));
+        assert!(needs_level_instance_sync(&world), "the game sees it");
+        set_game_paced(&world, false);
+        assert!(renderer_must_sync(&world));
+    }
+
+    #[test]
+    fn what_a_file_brings_back_is_told_from_what_was_made_in_memory() {
+        use pulsar_scene_model::level_instances::{create_level_instance, spawn_in_level_instance};
+        let dir = tempfile::tempdir().unwrap();
+        let level = write_level(dir.path(), "room.level", "");
+        let mut world = World::new();
+        let door = display_on(&mut world, "door", &level, [0.0; 3]);
+        let memory = create_level_instance(&mut world, "temporary").unwrap();
+        // A display in an instance made in memory: nothing brings the display
+        // back, nor what it shows.
+        let inner = spawn_in_level_instance(&mut world, memory, SpawnObject::new("inner")).unwrap();
+        pulsar_world_registry::attach_value(
+            &mut world,
+            inner,
+            SubLevelDisplayComponent {
+                level: level.as_str().into(),
+                ..SubLevelDisplayComponent::default()
+            },
+        )
+        .unwrap();
+        sync_level_instances(&mut world);
+
+        let id = |entity| world.stable_id_of(entity).unwrap().to_owned();
+        let member = |owner: Entity| {
+            world
+                .entity_for(&format!("{}lamp", member_prefix(&id(owner))))
+                .expect("the level is shown")
+        };
+        assert!(is_from_file(&world, member(door)));
+        assert!(!is_from_file(&world, door), "it is of the outer level");
+        assert!(!is_from_file(&world, inner));
+        assert!(!is_from_file(&world, member(inner)));
+        assert_eq!(shown(&world), [(id(door), level.clone())]);
     }
 
     #[test]

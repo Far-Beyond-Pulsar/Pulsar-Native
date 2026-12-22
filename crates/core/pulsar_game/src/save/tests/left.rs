@@ -5,7 +5,7 @@ use super::streaming::{coins, go_to, present, streaming_project};
 use super::*;
 
 /// Another level, with one object.
-fn write_other_level(root: &Path) {
+pub(super) fn write_other_level(root: &Path) {
     let box_ = json!({
         "id": "box", "name": "Box", "object_type": "Empty", "parent": null,
         "visible": true, "locked": false, "props": {},
@@ -21,13 +21,13 @@ fn write_other_level(root: &Path) {
 }
 
 /// Load `level` as a script does, and play its first tick.
-fn enter(game: &mut TickLoop, level: &str) {
+pub(super) fn enter(game: &mut TickLoop, level: &str) {
     game.request_level(level);
     game.process_level_requests().unwrap();
     game.tick_once();
 }
 
-fn world_of(game: &TickLoop) -> std::collections::BTreeMap<String, serde_json::Value> {
+pub(super) fn world_of(game: &TickLoop) -> std::collections::BTreeMap<String, serde_json::Value> {
     describe(&game.scene_store.read().world)
 }
 
@@ -132,7 +132,7 @@ fn leaving_and_going_back_across_ticks() {
     change_everything(&game);
     let left = world_of(&game);
     game.set_blocking_level_loads(false);
-    let mut go = |game: &mut TickLoop, level: &str| {
+    let go = |game: &mut TickLoop, level: &str| {
         game.request_level(level);
         let mut ticks = 0;
         while game.level_load_pending() {
