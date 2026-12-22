@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::EditorCameraState;
+use engine_state::settings::ConfigValue;
 use installed_plugins::lights_plugin::lights_component::LightType;
 use installed_plugins::meshes_plugin::meshes_component::components::{
     MeshAssetPath, MeshGeometryKey, StaticMeshComponent, StaticMeshMaterialSlot,
@@ -240,31 +241,33 @@ pub fn camera(radii: f32) -> EditorCameraState {
 
 /// A project setting of the impostors for as long as this lives; dropping it
 /// restores the shipped value (the settings are the process's).
-pub struct ImpostorSetting(&'static str, bool);
+pub struct ImpostorSetting(&'static str, ConfigValue);
 
 impl ImpostorSetting {
-    pub fn set(key: &'static str, value: bool, shipped: bool) -> Self {
+    pub fn set(
+        key: &'static str,
+        value: impl Into<ConfigValue>,
+        shipped: impl Into<ConfigValue>,
+    ) -> Self {
         static REGISTERED: std::sync::Once = std::sync::Once::new();
         REGISTERED
             .call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
+        Self::write(key, value.into());
+        Self(key, shipped.into())
+    }
+
+    fn write(key: &str, value: ConfigValue) {
         engine_state::settings::global_config()
             .owner_handle(engine_state::settings::NS_PROJECT, "impostors")
             .expect("the impostor settings")
-            .set(key, engine_state::settings::ConfigValue::Bool(value))
+            .set(key, value)
             .expect("set");
-        Self(key, shipped)
     }
 }
 
 impl Drop for ImpostorSetting {
     fn drop(&mut self) {
-        Self::set(self.0, self.1, self.1).forget();
-    }
-}
-
-impl ImpostorSetting {
-    fn forget(self) {
-        std::mem::forget(self);
+        Self::write(self.0, self.1.clone());
     }
 }
 
