@@ -13,6 +13,8 @@ pub mod attachments;
 mod child_index;
 pub mod components;
 pub mod frames;
+#[cfg(feature = "gpu")]
+pub mod gpu_rows;
 pub mod hierarchy_transform;
 mod id_index;
 pub mod instance;
@@ -35,11 +37,14 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent,
-    RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
+    Name, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform,
     TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
+#[cfg(feature = "gpu")]
+pub use gpu_rows::{
+    ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,
+};
 pub use instance::{ComponentInstance, EditorObjectId};
 pub use level_instances::{LevelInstanceMember, LevelInstanceRoot};
 pub use partitions::ContentSpace;

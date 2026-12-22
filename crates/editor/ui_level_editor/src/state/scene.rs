@@ -143,8 +143,8 @@ struct InstanceUndo {
     /// The locale key of the step's name.
     label: &'static str,
     object_id: String,
-    inverse: engine_backend::subsystems::render::helio_renderer::InstanceEdit,
-    redo: Option<engine_backend::subsystems::render::helio_renderer::InstanceEdit>,
+    inverse: engine_backend::scene::pick::InstanceEdit,
+    redo: Option<engine_backend::scene::pick::InstanceEdit>,
 }
 
 impl InstanceUndo {
@@ -152,10 +152,10 @@ impl InstanceUndo {
     fn apply(
         &self,
         scene: &mut SceneDomain,
-        edit: &engine_backend::subsystems::render::helio_renderer::InstanceEdit,
-    ) -> Option<engine_backend::subsystems::render::helio_renderer::InstanceEdit> {
+        edit: &engine_backend::scene::pick::InstanceEdit,
+    ) -> Option<engine_backend::scene::pick::InstanceEdit> {
         use engine_backend::scene::SceneWorldExt;
-        use engine_backend::subsystems::render::helio_renderer::{
+        use engine_backend::scene::pick::{
             commit_instance_edit, sync_instance_proxy,
         };
         let mut world = scene.world_mut();
@@ -454,7 +454,7 @@ impl SceneDomain {
             let world = self.world();
             moved.iter().copied().find(|(entity, _)| {
                 world
-                    .get::<engine_backend::subsystems::render::helio_renderer::InstanceProxy>(
+                    .get::<engine_backend::scene::pick::InstanceProxy>(
                         *entity,
                     )
                     .is_some()
@@ -525,7 +525,7 @@ impl SceneDomain {
         proxy: Entity,
         before: engine_backend::scene::TransformValue,
     ) -> bool {
-        use engine_backend::subsystems::render::helio_renderer::{
+        use engine_backend::scene::pick::{
             commit_instance_edit, proxy_move, sync_instance_proxy,
         };
         let shared = self.collab.is_some();
@@ -575,7 +575,7 @@ impl SceneDomain {
                 .is_some_and(|selection| !selection.set.is_empty())
         })?;
         let noun =
-            engine_backend::subsystems::render::helio_renderer::sub_object_summary(&world, object)
+            engine_backend::scene::pick::sub_object_summary(&world, object)
                 .map_or("parts", |summary| summary.noun);
         Some((object, noun))
     }
@@ -584,7 +584,7 @@ impl SceneDomain {
     /// nothing happens and [`Self::pending_notice`] says why. `None` without such a selection
     /// (the command is for the objects); otherwise whether anything was deleted.
     pub fn delete_selected_sub_objects(&mut self) -> Option<bool> {
-        use engine_backend::subsystems::render::helio_renderer::{
+        use engine_backend::scene::pick::{
             commit_instance_edit, sync_instance_proxy, InstanceEdit,
         };
         let (object, noun) = self.live_sub_selection()?;
@@ -753,7 +753,7 @@ impl SceneDomain {
         match restored {
             Ok(()) => {
                 // A restored object may stand elsewhere than its sub-objects' proxy.
-                engine_backend::subsystems::render::helio_renderer::sync_instance_proxy(
+                engine_backend::scene::pick::sync_instance_proxy(
                     &mut self.world_mut(),
                 );
                 // Displays that came back (or went) show (or drop) their levels.

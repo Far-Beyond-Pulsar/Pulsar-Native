@@ -49,16 +49,16 @@ pulsar_scene_model = { workspace = true }
 pulsar_script_object_model = { workspace = true }
 
 # Windowed rendering (Helio + winit + wgpu)
-helio   = { workspace = true }
-winit   = { workspace = true }
-wgpu    = { workspace = true }
+helio   = { workspace = true, optional = true }
+winit   = { workspace = true, optional = true }
+wgpu    = { workspace = true, optional = true }
 glam    = { workspace = true }
-pollster = "1.0"
+pollster = { version = "1.0", optional = true }
 # Shared-world store locking (same crate engine_backend's RwLock<SceneDb> uses)
 parking_lot = { workspace = true }
 # The entry points a Play-in-Editor library exports (export_pie_runtime_attach!).
 parking_lot_core = "0.9"
-helio-core = { workspace = true }
+helio-core = { workspace = true, optional = true }
 
 # Scene loading + settings
 pulsar_scene    = { workspace = true }
@@ -83,10 +83,9 @@ pulsar_traits   = { workspace = true }
 # One-world play-mode scene state (Pulsar-Native#637): RuntimeLevel hydration
 # into SceneDb plus the GPU mirror the renderer reads.
 # Slim feature set on purpose -- a game runtime must not pull editor-ui/gpui,
-# networking, or PIE-host machinery; `render` brings helio/wgpu (already direct
-# deps above) for the GPU seam. Direct path dep because the workspace table
+# networking, or PIE-host machinery; `client` adds `render`, its GPU seam. Direct path dep because the workspace table
 # doesn't allow members to opt out of default features.
-engine_backend  = { path = "../engine_backend", default-features = false, features = ["render"] }
+engine_backend  = { path = "../engine_backend", default-features = false }
 
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
@@ -95,7 +94,7 @@ helio_component = { workspace = true }
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
-winit = { workspace = true, features = ["android-native-activity"] }
+winit = { workspace = true, optional = true, features = ["android-native-activity"] }
 # The game's log, written to Android's (`src/android.rs`).
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
@@ -104,7 +103,7 @@ tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the
 # `Send + Sync` places it uses natively.
-wgpu = { workspace = true, features = ["fragile-send-sync-non-atomic-wasm"] }
+wgpu = { workspace = true, optional = true, features = ["fragile-send-sync-non-atomic-wasm"] }
 
 [lints]
 workspace = true
@@ -131,6 +130,17 @@ pulsar_platforms = { workspace = true }
 pulsar_script_codegen = { workspace = true }
 
 [features]
+default = ["client"]
+# The window, the renderer, the free camera and the Play-in-Editor host. A
+# dedicated server leaves it out and has no wgpu, Helio or winit.
+client = [
+    "dep:helio",
+    "dep:helio-core",
+    "dep:pollster",
+    "dep:wgpu",
+    "dep:winit",
+    "engine_backend/render",
+]
 # Sampling heap profiler used as the global allocator, for leak hunting.
 # Off by default; see `alloc_profile`.
 alloc-profile = []

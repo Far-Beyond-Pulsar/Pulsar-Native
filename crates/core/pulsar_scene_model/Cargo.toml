@@ -13,16 +13,13 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
-# `#[derive(SceneStore)]` output names `::wgpu` directly.
-wgpu = { workspace = true }
 # The derive output also names `::pulsar_reflection` (packed GPU views are Reflectable).
 pulsar_reflection = { workspace = true }
 
 [features]
-# `pulsar_scenedb_derive` wraps its GPU-column output in `#[cfg(feature = "gpu")]`,
-# which is evaluated against the crate that DERIVES (this one), not pulsar_scenedb.
-default = ["gpu"]
-gpu = []
+# The GPU rows of the scene's own components, and SceneDB's mirror they are in: what
+# draws a scene asks for it (`engine_backend/render`), and a server has neither.
+gpu = ["pulsar_scenedb/gpu"]
 
 [lints]
 workspace = true

@@ -331,7 +331,7 @@ fn set_selection(world: &mut World, entities: &[Entity]) {
     let changed = world.selection() != entities;
     world.select_all(entities);
     if changed {
-        engine_backend::subsystems::render::helio_renderer::clear_instance_selection(world);
+        engine_backend::scene::pick::clear_instance_selection(world);
     }
 }
 

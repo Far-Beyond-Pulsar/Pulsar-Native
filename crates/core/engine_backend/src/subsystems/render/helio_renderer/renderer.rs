@@ -548,7 +548,7 @@ pub enum ViewportEdit {
 pub struct StaticDragWarning {
     pub object_id: String,
     pub object_name: String,
-    pub movability: helio::Movability,
+    pub movability: helio_component::components::ObjectMovability,
 }
 
 impl HelioEditorMailbox {

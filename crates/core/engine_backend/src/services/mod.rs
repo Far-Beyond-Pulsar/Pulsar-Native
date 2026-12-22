@@ -6,6 +6,7 @@
 
 #[cfg(feature = "render")]
 pub mod device_loss;
+#[cfg(feature = "render")]
 pub mod gpu_clock;
 #[cfg(feature = "render")]
 pub mod gpu_renderer;
@@ -15,12 +16,15 @@ pub mod pie_blit;
 #[cfg(feature = "pie")]
 pub mod pie_host;
 pub mod scene_directory;
-pub mod vram;
-pub mod vram_capture;
-// What a renderer reports to the Problems panel (`pulsar_findings`).
 #[cfg(feature = "render")]
 pub mod render_runtimes;
+// What a renderer reports to the Problems panel (`pulsar_findings`).
+#[cfg(feature = "render")]
 pub mod renderer_findings;
+#[cfg(feature = "render")]
+pub mod vram;
+#[cfg(feature = "render")]
+pub mod vram_capture;
 
 #[cfg(feature = "render")]
 pub use gpu_renderer::GpuRenderer;

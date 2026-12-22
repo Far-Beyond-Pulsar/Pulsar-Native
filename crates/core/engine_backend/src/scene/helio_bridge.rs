@@ -683,7 +683,10 @@ impl SpaceSync {
 pub fn first_fixed_in_group(
     world: &pulsar_scenedb::World,
     entity: pulsar_scenedb::Entity,
-) -> Option<(pulsar_scenedb::Entity, helio::Movability)> {
+) -> Option<(
+    pulsar_scenedb::Entity,
+    helio_component::components::ObjectMovability,
+)> {
     use pulsar_scene_model::frames::{frame_above, SpaceSlot};
     use pulsar_scene_model::SceneWorldExt as _;
     let fixed = |candidate| {
