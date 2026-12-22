@@ -208,11 +208,7 @@ pub fn record(
             .packages
             .get(package_id)
             .ok_or_else(|| format!("no package for the build script of {package_id}"))?;
-        let output = out_dir
-            .parent()
-            .map(|dir| dir.join("output"))
-            .ok_or_else(|| format!("{}: no folder above it", out_dir.display()))?;
-        let text = read_text(&output)?;
+        let text = read_text(&build_script_output(out_dir)?)?;
         for line in text.lines() {
             let Some(directive) = line
                 .strip_prefix("cargo::")
@@ -239,6 +235,7 @@ pub fn record(
         }
     }
 
+    let mut linked = Vec::new();
     for artifact in &products.artifacts {
         let package = &products.packages[&artifact.package_id];
         let mut found = false;
@@ -271,6 +268,32 @@ pub fn record(
             }
         }
         if !found && package.local && !artifact.build_script {
+            linked.push(artifact);
+        }
+    }
+    // A shared library is put beside the program that links it, its dep-info
+    // is not. The program's names the library's files; what else the library
+    // read is in the one left where it was compiled.
+    let folders = if linked.is_empty() {
+        BTreeSet::new()
+    } else {
+        products.compile_folders()?
+    };
+    for artifact in linked {
+        let mut found = false;
+        for candidate in dep_info_files(&artifact.files) {
+            for file in candidate
+                .file_name()
+                .into_iter()
+                .flat_map(|name| folders.iter().map(move |folder| folder.join(name)))
+            {
+                if virtual_fs::is_file(&file) {
+                    found = true;
+                    env_names.extend(parse_dep_info(&read_text(&file)?).1);
+                }
+            }
+        }
+        if !found || !named.contains(&artifact.source) {
             return Err(format!(
                 "Cargo left no dep-info for {}",
                 artifact.package_id
@@ -295,7 +318,12 @@ pub fn record(
             if *path == lockfile || made_by_build(path) {
                 continue;
             }
-            let same = match then.get(path) {
+            // A file can be found one way before the build and another after.
+            let was = then
+                .get(path)
+                .or_else(|| before.walked.get(path))
+                .or_else(|| before.named.get(path));
+            let same = match was {
                 Some(was) => same_content(was, state),
                 None => state
                     .as_ref()
@@ -673,6 +701,8 @@ struct Package {
 struct Artifact {
     package_id: String,
     build_script: bool,
+    /// The crate's root file.
+    source: PathBuf,
     files: Vec<PathBuf>,
 }
 
@@ -728,6 +758,10 @@ impl Products {
                     products.artifacts.push(Artifact {
                         package_id,
                         build_script,
+                        source: message["target"]["src_path"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .into(),
                         files,
                     });
                 }
@@ -750,6 +784,35 @@ impl Products {
         self.build_scripts.iter().map(|(_, dir)| dir.as_path())
     }
 
+    /// The folders crates were compiled in: `deps`, or in Cargo's newer layout
+    /// one `build/<package>/<hash>/out` each.
+    fn compile_folders(&self) -> Result<BTreeSet<PathBuf>, String> {
+        let mut folders = BTreeSet::new();
+        let mut packages = BTreeSet::new();
+        for file in self.artifacts.iter().flat_map(|artifact| &artifact.files) {
+            let Some(folder) = file.parent() else {
+                continue;
+            };
+            if folder.ends_with("deps") {
+                folders.insert(folder.to_path_buf());
+            } else if folder.ends_with("out") {
+                packages.extend(folder.ancestors().nth(3));
+            }
+        }
+        let list = |dir: &Path| {
+            virtual_fs::list_dir(dir)
+                .map(|entries| entries.into_iter().filter(|entry| entry.is_dir))
+                .map_err(|e| format!("{}: {e}", dir.display()))
+        };
+        for build in packages {
+            for package in list(build)? {
+                let package = build.join(&package.name);
+                folders.extend(list(&package)?.map(|hash| package.join(hash.name).join("out")));
+            }
+        }
+        Ok(folders)
+    }
+
     /// The programs and shared libraries, which a run or a package takes.
     fn outputs(&self) -> impl Iterator<Item = PathBuf> + '_ {
         self.artifacts
@@ -763,6 +826,18 @@ impl Products {
             })
             .cloned()
     }
+}
+
+/// The file with what the build script of `out_dir` printed: `output` beside
+/// that folder, or `run/stdout` in Cargo's newer layout of the build folder.
+fn build_script_output(out_dir: &Path) -> Result<PathBuf, String> {
+    let above = out_dir
+        .parent()
+        .ok_or_else(|| format!("{}: no folder above it", out_dir.display()))?;
+    [above.join("run").join("stdout"), above.join("output")]
+        .into_iter()
+        .find(|file| virtual_fs::is_file(file))
+        .ok_or_else(|| format!("{}: nothing its build script printed", above.display()))
 }
 
 /// Where the dep-info of an artifact's files would be: beside an uplifted

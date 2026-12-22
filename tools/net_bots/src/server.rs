@@ -35,13 +35,15 @@ pub enum Said {
 pub struct Parts {
     /// This tool moving the objects: what gameplay would do.
     pub objects: f64,
-    pub receive: f64,
     pub capture: f64,
-    pub interest: f64,
-    pub state: f64,
-    pub reliable: f64,
     /// The rest of the engine's tick.
     pub engine: f64,
+    /// From here on it is the network thread's time.
+    pub receive: f64,
+    pub interest: f64,
+    pub encode: f64,
+    pub state: f64,
+    pub reliable: f64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -54,6 +56,9 @@ pub struct Measured {
     pub tick_p50: f64,
     pub tick_p99: f64,
     pub tick_max: f64,
+    /// Milliseconds of the network thread for one send.
+    pub send_p50: f64,
+    pub send_p99: f64,
     pub parts: Parts,
     /// Processor time over wall time: 1 is one core busy.
     pub cores: f64,
@@ -199,6 +204,7 @@ struct Measuring {
     cpu: Duration,
     before: ServerStats,
     ticks: Vec<f64>,
+    sends: Vec<f64>,
     parts: Parts,
 }
 
@@ -209,6 +215,7 @@ impl Measuring {
             cpu: usage().1,
             before: game.server_stats().unwrap_or_default(),
             ticks: Vec::new(),
+            sends: Vec::new(),
             parts: Parts::default(),
         }
     }
@@ -217,13 +224,15 @@ impl Measuring {
         let ms = |time: Duration| time.as_secs_f64() * 1e3;
         let times = game.server_stats().unwrap_or_default().times;
         self.ticks.push(ms(objects + tick));
+        self.sends.push(ms(times.network()));
         self.parts.objects += ms(objects);
-        self.parts.receive += ms(times.receive);
         self.parts.capture += ms(times.capture);
+        self.parts.engine += ms(tick.saturating_sub(times.capture));
+        self.parts.receive += ms(times.receive);
         self.parts.interest += ms(times.interest);
+        self.parts.encode += ms(times.encode);
         self.parts.state += ms(times.state);
         self.parts.reliable += ms(times.reliable);
-        self.parts.engine += ms(tick.saturating_sub(times.total()));
     }
 
     fn finish(mut self, game: &TickLoop, memory_empty: f64) -> Measured {
@@ -236,6 +245,7 @@ impl Measuring {
             &mut self.parts.receive,
             &mut self.parts.capture,
             &mut self.parts.interest,
+            &mut self.parts.encode,
             &mut self.parts.state,
             &mut self.parts.reliable,
             &mut self.parts.engine,
@@ -249,6 +259,8 @@ impl Measuring {
             tick_p50: percentile(&mut self.ticks, 0.5),
             tick_p99: percentile(&mut self.ticks, 0.99),
             tick_max: percentile(&mut self.ticks, 1.0),
+            send_p50: percentile(&mut self.sends, 0.5),
+            send_p99: percentile(&mut self.sends, 0.99),
             parts: self.parts,
             cores: cpu.saturating_sub(self.cpu).as_secs_f64() / seconds,
             sent: after.traffic.sent - self.before.traffic.sent,

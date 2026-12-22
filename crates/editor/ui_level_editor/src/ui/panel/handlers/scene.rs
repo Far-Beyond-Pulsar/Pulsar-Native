@@ -1,12 +1,47 @@
 use super::*;
+use rust_i18n::t;
+use ui::confirm::Confirmation;
 
 impl LevelEditorPanel {
+    /// Run `replace`, which loads another scene, first asking when this one
+    /// has unsaved changes.
+    fn replacing_scene(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        replace: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let name = {
+            let state = self.shared_state.read();
+            state.scene.has_unsaved_changes.then(|| {
+                state
+                    .scene
+                    .current_scene
+                    .as_ref()
+                    .and_then(|path| path.file_name())
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| t!("LevelEditor.UntitledLevel").to_string())
+            })
+        };
+        let Some(name) = name else {
+            replace(self, window, cx);
+            return;
+        };
+        let what = Confirmation::discard_unsaved(&[name.into()]);
+        self.confirm.ask(what, window, cx, replace);
+        cx.notify();
+    }
+
     pub(in crate::ui::panel) fn on_open_scene(
         &mut self,
         _: &OpenScene,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.replacing_scene(window, cx, |panel, _, cx| panel.pick_scene(cx));
+    }
+
+    fn pick_scene(&mut self, cx: &mut Context<Self>) {
         use ui_common::file_picker::{pick, Options, Scope, Selection};
         let scope = engine_state::get_project_path()
             .map(|path| Scope::Sandboxed(path.into()))
@@ -38,9 +73,13 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_new_scene(
         &mut self,
         _: &NewScene,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.replacing_scene(window, cx, |panel, _, cx| panel.new_scene(cx));
+    }
+
+    fn new_scene(&mut self, cx: &mut Context<Self>) {
         let embedded = engine_state::EngineContext::global().and_then(|ctx| {
             ctx.store
                 .get_or_init::<engine_state::NewProjectContent>()

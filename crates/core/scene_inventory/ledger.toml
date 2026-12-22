@@ -114,7 +114,7 @@ buffers = ["object_hidden"]
 clears_on_remove = true
 releases_var_len = false
 registered = true
-writer = "Visibility's GPU registration (hidden = !visible) on every insert, write, removal and replay"
+writer = "NotShown's GPU registration on every insert, removal and replay"
 owner = "pulsar_scene_model::components"
 disposition = "keep: object visibility for the scene join (Phase 2)"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
@@ -122,15 +122,15 @@ test = "plugins/installed/tests/render_acceptance.rs"
 status = "verified"
 
 [[schema]]
-type = "Visibility"
-path = "pulsar_scene_model::components::Visibility"
+type = "NotShown"
+path = "pulsar_scene_model::components::NotShown"
 buffers = []
 clears_on_remove = true
 releases_var_len = false
 registered = false
-writer = "editor and scripts; its GPU registration derives ObjectHidden"
+writer = "pulsar_scene_model::shown::publish, from Visibility and Parent; its GPU registration derives ObjectHidden"
 owner = "pulsar_scene_model::components"
-disposition = "keep: authored object visibility; hiding an object hides its mesh and light instances through the join (Phase 2)"
+disposition = "keep: marks an object that is hidden or has a hidden parent; the joins skip its instances"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"
 status = "verified"
@@ -321,7 +321,7 @@ status = "verified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/helio_component/src/static_move_watch.rs"
-count = 2
+count = 1
 owner = "helio_component::static_move_watch"
 disposition = "keep: independent Transform cursor for the play-mode static-move warning (diagnostic observer)"
 target_contract = "Phase 5; 04-state-notifications.md"
@@ -492,7 +492,7 @@ status = "unverified"
 key = "object_hidden"
 producers = ["ObjectHidden"]
 consumers = ["engine_backend"]
-owner = "pulsar_scene_model::components (Visibility's derived row)"
+owner = "pulsar_scene_model::components (NotShown's derived row)"
 disposition = "keep: an object's hidden flag; the scene join skips instances of hidden objects"
 target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
 test = "plugins/installed/tests/render_acceptance.rs"
@@ -857,7 +857,7 @@ status = "unverified"
 [[buffer]]
 key = "directional_lights"
 producers = []
-consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
+consumers = ["helio-pass-impostor", "helio-pass-light-cull", "helio-pass-light-direct", "helio-pass-shadow-matrix", "helio-pass-sky", "helio-pass-water-sim"]
 owner = "lights plugin (the light join publishes it; contract helio_light_api::DIRECTIONAL_LIGHTS_ROW)"
 disposition = "keep: the directional lights, published by the lights' join and read through its contract const since p22 (was a string key the scan did not see)"
 target_contract = "Phase 3; .agents/PLUGIN_API_REFACTOR_PLAN.md section 14"
@@ -1057,9 +1057,195 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/pulsar_scene_model/src/id_index.rs"
-count = 2
+count = 1
 owner = "crates/core/pulsar_scene_model/src/id_index.rs"
 disposition = "keep: the id index's change cursor over scene ids (.agents/ECS.md)"
 target_contract = ".agents/ECS.md"
 test = "none: no named test covers this site"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/camera_ground.rs"
+count = 4
+owner = "engine_backend::subsystems::render::helio_renderer::camera_ground"
+disposition = "keep: cursors that say when the set of objects reporting ground under the camera may have changed"
+target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_game/src/tick.rs"
+count = 1
+owner = "pulsar_game::tick"
+disposition = "keep: not a cursor of its own; the tick calls the save change tracker's method named read_changes (its cursors are tick/saves.rs and save/track.rs)"
+target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/child_index.rs"
+count = 3
+owner = "pulsar_scene_model::child_index"
+disposition = "keep: the children index follows the journals of the components the hierarchy is made of"
+target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/journal_follower.rs"
+count = 1
+owner = "pulsar_scene_model::journal_follower"
+disposition = "keep: the shared reader of the derived indexes' cursors, with the rescan on overflow"
+target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_world_registry/src/component_lifecycle/live.rs"
+count = 1
+owner = "pulsar_world_registry::component_lifecycle"
+disposition = "keep: the live instances of a class, followed through the journals instead of a scan each frame"
+target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/editor/ui_level_editor/src/core/collab/watch.rs"
+count = 4
+owner = "ui_level_editor::core::collab::watch"
+disposition = "keep: finds the edits a shared editing session did not record, from the journals, on the net thread"
+target_contract = ".agents/MULTIUSER_EDITING_PLAN.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "record-attach"
+file = "crates/editor/ui_level_editor/src/core/scene_edit/collab.rs"
+count = 1
+owner = "ui_level_editor::core::scene_edit::collab"
+disposition = "keep: a remote edit that replaces an object's component list attaches its records"
+target_contract = ".agents/MULTIUSER_EDITING_PLAN.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[schema]]
+type = "RemoteSelected"
+path = "pulsar_scene_model::components::RemoteSelected"
+buffers = []
+clears_on_remove = true
+releases_var_len = false
+registered = false
+writer = "none: the authored marker has no column of its own; its registration derives the object's ObjectRemoteSelected row, and removal clears it"
+owner = "pulsar_scene_model::components"
+disposition = "keep: another participant's selection is ordinary world state; the renderer sees only the derived row"
+target_contract = "Phase 2; 03-gpu-reflection-and-rendering.md"
+test = "crates/editor/ui_level_editor/src/core/scene_edit/tests/collab.rs"
+status = "unverified"
+
+# -- Buffers more than one plugin reads or writes (#2312) --
+
+[[buffer]]
+key = "impostor_mean"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: the impostor atlas mean colour, read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "impostor_ready"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "helio_component::impostor_host (ImpostorReadyPublisher scene derivation output); helio_component::virtual_geometry_instances (reader)"
+disposition = "keep: per-atlas readiness rows (atlas identity, slot) sorted by identity; an instance is drawn from its impostor only once the atlas is resident"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "plugins/installed/tests/impostor_acceptance.rs"
+status = "verified"
+
+[[buffer]]
+key = "material_graph_textures"
+producers = []
+consumers = ["helio-mats", "helio-pass-materials", "meshes_component"]
+owner = "plugins/vendor/materials"
+disposition = "keep: the material graph's texture list, read by helio-mats, the materials pass and meshes_component (.agents/MATERIAL_IMPORT.md)"
+target_contract = ".agents/MATERIAL_IMPORT.md"
+test = "none: no named test covers this row yet"
+status = "unverified"
+
+[[buffer]]
+key = "owned_composed"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "owned_composed_parts"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "owned_geometry"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "owned_geometry_sections"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "owned_placements"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "plugins/vendor/meshes/component"
+disposition = "keep: an impostor-owned geometry buffer read by meshes_component and the foliage place pass (.agents/MESH_IMPOSTOR_PLAN.md)"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers these rows yet"
+status = "unverified"
+
+[[buffer]]
+key = "impostor_thumbs"
+producers = []
+consumers = ["helio-pass-foliage-place", "meshes_component"]
+owner = "helio_mesh_api::impostor_mean (contract IMPOSTOR_THUMBS)"
+disposition = "keep: one thumbnail per impostor view row, published with the means"
+target_contract = ".agents/MESH_IMPOSTOR_PLAN.md"
+test = "none: no named test covers this row yet"
+status = "unverified"
+
+[[pass]]
+crate = "helio-pass-light-tree"
+in_default_graph = true
+reads = []
+owner = "helio-pass-light-tree"
+disposition = "keep: the frame's light tree over every light kind's records (helio_frame_api::rays::light_samples); over frame contracts alone, reads no scene buffer"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree/tests/light_tree_gpu.rs"
 status = "unverified"

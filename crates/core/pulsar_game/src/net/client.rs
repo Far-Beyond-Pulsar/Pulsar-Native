@@ -9,7 +9,8 @@ use pulsar_scenedb::{Entity, World};
 
 use super::protocol::ServerMessage;
 use super::remote::Remote;
-use super::{lanes_of, session_config, transform_of, Lanes};
+use super::shown::Shown;
+use super::{lanes_of, transform_of, Lanes};
 use crate::tick::TickLoop;
 
 struct Mirrored {
@@ -18,16 +19,28 @@ struct Mirrored {
     created: bool,
 }
 
+/// An object the server introduced whose state is not here yet.
+struct Expected {
+    stable_id: String,
+    name: String,
+    class: String,
+}
+
 pub(super) struct Client {
     remote: Remote,
+    expected: HashMap<u32, Expected>,
     objects: HashMap<u32, Mirrored>,
+    /// Since this side joined.
+    shown: Option<Shown>,
 }
 
 impl Client {
     pub fn new(connection: pulsar_net::game::Client) -> Self {
         Self {
             remote: Remote::new(connection),
+            expected: HashMap::new(),
             objects: HashMap::new(),
+            shown: None,
         }
     }
 
@@ -52,11 +65,14 @@ impl Client {
     fn spawn(
         game: &mut TickLoop,
         world: &mut World,
-        stable_id: String,
-        name: String,
-        class: &str,
+        object: Expected,
         lanes: &Lanes,
     ) -> Option<Mirrored> {
+        let Expected {
+            stable_id,
+            name,
+            class,
+        } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Mirrored {
                 entity,
@@ -70,7 +86,7 @@ impl Client {
                 driver.spawn_mirrored(
                     world,
                     entity,
-                    class,
+                    &class,
                     stable_id,
                     [lanes[0], lanes[1], lanes[2]],
                 );
@@ -99,46 +115,34 @@ impl Client {
                 break;
             };
             match message {
-                ServerMessage::Level { level } => {
-                    // The load replaces the world's objects.
-                    self.objects.clear();
-                    self.remote.states.clear();
-                    if game.current_level() != Some(level.as_str()) {
-                        game.request_level(level);
-                    }
-                }
+                ServerMessage::Level { level, .. } => self.change_level(game, level),
                 ServerMessage::Spawn {
                     net,
-                    tick,
                     stable_id,
                     name,
                     class,
-                    lanes,
                 } => {
-                    if self.objects.contains_key(&net) {
-                        continue;
-                    }
-                    let mut store = store.write_traced();
-                    if let Some(object) =
-                        Self::spawn(game, &mut store.world, stable_id, name, &class, &lanes)
-                    {
-                        self.objects.insert(net, object);
-                        self.remote.start_from(net, tick, lanes);
-                    }
+                    self.remote.follow(net);
+                    let object = Expected {
+                        stable_id,
+                        name,
+                        class,
+                    };
+                    self.expected.insert(net, object);
                 }
-                ServerMessage::Hide { net } => {
-                    self.remote.states.remove(&net);
-                    if let Some(object) = self.objects.remove(&net) {
-                        if object.created {
+                ServerMessage::Left { objects, .. } => {
+                    for net in objects {
+                        self.remote.unfollow(net);
+                        self.expected.remove(&net);
+                        if let Some(shown) = &mut self.shown {
+                            shown.forget(net);
+                        }
+                        if let Some(object) = self.objects.remove(&net).filter(|o| o.created) {
                             Self::remove(game, &mut store.write_traced().world, object.entity);
                         }
                     }
                 }
-                ServerMessage::Despawn { net, stable_id } => {
-                    if let Some(net) = net {
-                        self.remote.states.remove(&net);
-                        self.objects.remove(&net);
-                    }
+                ServerMessage::Destroyed { stable_id } => {
                     let mut store = store.write_traced();
                     if let Some(entity) = store.world.entity_for(&stable_id) {
                         Self::remove(game, &mut store.world, entity);
@@ -153,14 +157,66 @@ impl Client {
         }
     }
 
+    /// Every mirrored object is gone; the load of `level` replaces the world.
+    fn change_level(&mut self, game: &mut TickLoop, level: Option<String>) {
+        self.expected.clear();
+        self.shown = None;
+        self.remote.unfollow_all();
+        let objects = std::mem::take(&mut self.objects);
+        match level {
+            Some(level) if game.current_level() != Some(level.as_str()) => {
+                game.request_level(level);
+            }
+            Some(_) => {}
+            None => {
+                let store = game.scene_store.clone();
+                let mut store = store.write_traced();
+                for object in objects.into_values().filter(|o| o.created) {
+                    Self::remove(game, &mut store.world, object.entity);
+                }
+            }
+        }
+    }
+
+    /// Make the expected objects whose state has arrived.
+    fn spawn_arrived(&mut self, game: &mut TickLoop) {
+        let remote = &self.remote;
+        let arrived: Vec<_> = self
+            .expected
+            .extract_if(|net, _| remote.state(*net).is_some())
+            .collect();
+        if arrived.is_empty() {
+            return;
+        }
+        let store = game.scene_store.clone();
+        let mut store = store.write_traced();
+        for (net, object) in arrived {
+            let Some((_, lanes)) = self.remote.state(net) else {
+                continue;
+            };
+            if let Some(object) = Self::spawn(game, &mut store.world, object, lanes) {
+                self.objects.insert(net, object);
+            }
+        }
+    }
+
     /// The server's state wins: write it wherever the local world differs.
-    fn enforce(&self, world: &mut World) {
-        let Some(step) = self.remote.position_step() else {
+    fn enforce(&mut self, world: &mut World, now: u64) {
+        let Some(rules) = self.remote.rules() else {
             return;
         };
-        let schema = session_config(step).groups.remove(0).schema;
+        let schema = &rules.schema;
+        let shown = self
+            .shown
+            .get_or_insert_with(|| Shown::new(schema.clone(), rules.send_hz));
+        for net in self.objects.keys() {
+            if let Some((tick, lanes)) = self.remote.state(*net) {
+                shown.hear(*net, *tick, lanes);
+            }
+        }
+        shown.advance(now);
         for (net, object) in &self.objects {
-            let Some((_, lanes)) = self.remote.states.get(net) else {
+            let Some(lanes) = shown.place(*net) else {
                 continue;
             };
             let Some(local) = world
@@ -172,22 +228,18 @@ impl Client {
             let local = lanes_of(&local);
             if (0..9).any(|i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i])) {
                 if let Some(mut transform) = world.get_mut::<Transform>(object.entity) {
-                    *transform.get_mut() = transform_of(lanes);
+                    *transform.get_mut() = transform_of(&lanes);
                 }
             }
         }
     }
 
-    fn report_view(&mut self, game: &TickLoop, now: u64) {
-        if !self.remote.view_due(now) {
-            return;
-        }
+    fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
         let camera =
             crate::camera_selection::select_world_camera(&store, game.view_targets().local());
         if let Some(camera) = camera {
-            self.remote
-                .report_view(camera.position.to_array().map(|v| v as f32));
+            self.remote.look_from(camera.position.to_array());
         }
     }
 
@@ -196,9 +248,10 @@ impl Client {
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
-                self.enforce(&mut game.scene_store.write_traced().world);
+                self.spawn_arrived(game);
+                self.enforce(&mut game.scene_store.write_traced().world, now);
             }
-            self.report_view(game, now);
+            self.look(game);
         }
         self.remote.send(now);
     }

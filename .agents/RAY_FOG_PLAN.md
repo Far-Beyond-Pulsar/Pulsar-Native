@@ -318,7 +318,7 @@ mean and p99 radiance of the added term against the stored reference, the cap hi
 **Debug views** (the fog category): scatter alone, shadow provider, taps used, cap hits, volumes per pixel.
 The history-confidence and wisp-density views are dropped. **Stats** (`ray_fog.*`): `pixels`, `grid_pixels`,
 `taps`, `taps_cut`, `cap_hits`, `rays_cut`, `volumes`, `volumes_dropped`, `volume_rows_full`,
-`provider_maps`, `provider_rays`; the pass's GPU time is the renderer's own pass timing.
+`provider_maps`, `provider_rays`, `nonfinite`; the pass's GPU time is the renderer's own pass timing.
 
 **Tooling:** the settings and stats ride the generic surfaces (project settings window, the MCP stats and
 settings tools in `.agents/MCP.md`), so the engine MCP needs no tool of its own and a session reads pass
@@ -525,7 +525,7 @@ There is no extinction (D3): nothing behind the fog is dimmed.
 
 **Debug views** 400-404: Scatter, Shadow Provider, Taps Used, Cap Hits, Volumes. Stats: `ray_fog.pixels`,
 `taps`, `taps_cut`, `cap_hits`, `grid_pixels`, `rays_cut`, `volumes`, `volumes_dropped`, `volume_rows_full`,
-`provider_maps`, `provider_rays`.
+`provider_maps`, `provider_rays`, `nonfinite`.
 
 **Regression cases** (`plugins/vendor/fog/regression/cases.toml`; `ray_fog_probe` at 640x360). All six were
 blessed with 3 runs each, every run giving the same value:
@@ -578,6 +578,13 @@ Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shad
   it to 0). `helio-core` now follows every pass's `publish_alias` declarations transitively
   (`resource_lifetime.rs`, `published_names`), and both composites declare theirs. A pass that publishes its
   input as its output must declare it.
+- **Nothing non-finite reaches the history (#14; written from code, not built or run).** The march tests its
+  sums, caps and result by their exponent bits (`v == v` may be folded away). A pixel that fails adds nothing and
+  is counted (`ray_fog.nonfinite`, a Problems panel line); a finite result past a half-float texel is stored as
+  65504; a large sum goes through the knee instead of being dropped at 60000. The temporal step reads a
+  non-finite current texel as 0 and rejects a non-finite history tap (`feature/ray/tests/bad_inputs.rs`).
+  The composite only adds, so ray fog cannot darken a pixel: a black frame with it on is its input being lost
+  (the alias fault above), or the frame not being submitted (a GPU validation error or lost device in the log).
 - **Wind.** The row join copies the level's global wind (the foliage api's `WIND_SOURCES_BUFFER`) into one
   row, `ray_fog_wind` (zero without a wind or without the foliage plugin); the march reads it, turns it into
   each volume's axes and adds `wind_follow` of it to the authored drift. `wisp_speed` scales the authored

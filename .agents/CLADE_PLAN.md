@@ -847,9 +847,17 @@ default (off).
 - **Output** (decided with Plugin_PlantSpecies#5 and #14): two files under one name in the project, and no other route.
   - `<species>_<variant>.plantsrc`, the instanced source: the cook's input and what the Clade editor opens.
   - `<species>_<variant>.mesh`, the whole plant written out with one material slot a source material (plain
-    colours), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
+    colours; the textured materials below are assigned to its empty slots), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
     plants update and keep the materials assigned on them. Over 20 million triangles is refused (about 1.8 GB).
-  - No glTF, no PNG textures and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
+  - `<name>_textures/`: the generated maps as PNG (Plugin_PlantSpecies#4). The materials are made from them by the
+    materials plugin's import companion, called with a neutral surface description, so the two plugins stay
+    apart. The `.plantsrc` names no albedo and keeps the calibrated colour as `base_color` (the cook reads no
+    texture), which is each colour map's mean.
+  - As built, not used by the engine yet: the leaf's underside maps (a material has one set for both sides) and
+    the transmission map (a material's `transmission` is one number, the species'). The bark tiles, so nothing
+    changes with height (pine's upper flakes, birch's dark base). The colours are from published values, not yet
+    calibrated against the reference stations.
+  - No glTF and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
     instance list a sidecar would, the `.mesh` needs no import step, and one source format cannot drift from a
     second one. A glTF export for other tools can be added later as an export of the `.plantsrc`.
 - **Skeleton growth, two models chosen per species:**
@@ -1588,7 +1596,8 @@ twig meshes, so only its bark thins; its gain is the bark split.
   A still view resolves it (the gate). Moving, 17 to 20% more frame-to-frame change than full geometry has from its
   jitter, at the distance where the plant is about to dissolve into its impostor. To hold that down on the GPU,
   pixels drawn by thinned pieces must widen the temporal pass's clip box as other stochastic surfaces do (the TSR's
-  `tsr_stochastic` mask, read when the graph's TSR node has `stochastic_mask` on). Not built (GPU side).
+  `tsr_stochastic` mask, read when the graph's TSR node has `stochastic_mask` on). Not built; the per-pixel
+  dither below is the lever that was built instead.
 - **Why the remaining factor is leaves near the plant:** at 25% beech's 168 k leaves are 1.75 px each and keep their
   10-triangle level at 0.5 px error; thinning harder (`min_part_px` 3 or 4) fails at 50% (10/16, 0/16), and a coarser
   leaf level fails everywhere. What is left is the plan's screen-bound argument: past a few triangles a pixel the
@@ -2837,7 +2846,7 @@ coverage per tier; (c) fix where (a) or (b) points, generic; the opaque bins tak
 per-row cull flag read in the vertex stage, collapsing a back-facing triangle of a one-sided row), or the pipeline
 culls nothing and the fragment tests, as the masked bin does.
 
-#### Item 5: a Clade cull mode, `clade.cull` (design, not built, 2026-12-11)
+#### Item 5: a Clade cull mode, `clade.cull` (design 2026-12-11; built 2026-12-22, see "As built" below)
 
 User, 2026-12-11: culling should not take that long, and it should be disablable, since single parts were not culled
 before. Measured: Clade on costs about 1 ms in `VgCullEarlyFoliage` at the walk station and 0.86-1.13 ms at every
@@ -2879,14 +2888,83 @@ against it, with no deferral and no late phase. Its cost is one phase plus the H
   `full`'s cut with every visibility test passing; GPU (DX12 flags-empty): `plant` and `frustum` emit a superset of
   `full`'s clusters and the same cut levels.
 
+Open in this slice: the ray-traced dense backend and portals (below); the stochastic mask (e); the A/B (g).
+
+**Caps, as built (Plugin_Meshes #54).** `MAX_COMPOSED_PLANTS` and `clade.max_composed_rows` are gone. What bounds the
+composed plants, and what a scene past a bound shows:
+
+| Bound | Past it | Reported |
+|---|---|---|
+| The cluster budget (`cs_clade`) | The nearest plants are Clades; the rest are listed far: their impostor, or nothing where they have no atlas | Warning from the stored cull |
+| The device's buffer binding limit on the object rows (`row_limits`) | The buffers stop there and the cluster budget is lowered until the rows fit (`CladeRowBudget`), nearest first as above | The same warning, naming the limit |
+| Compose jobs, while the buffer grows | The plant draws as its proxy; without a resident proxy it is dropped for those frames | No (frames) |
+| Instance and object rows, while the buffers grow | Placements are dropped, in list order, until the read-back grows the buffers (a few frames) | No (frames) |
+| `MAX_PLACEMENTS_PER_PLANT` (65,536) | The plant's remaining placements are not drawn | Warning from the expansion |
+
+**Portals (not built).** Composed instances exist only in `VgRun::FOLIAGE`, which is not drawn through chains. The
+portal run walks the scene's instance BVH, which never holds a composed instance, so the skip in
+`vg_portal_instances.wgsl` is not reached. What is missing is stored plants through portals at all (no stored pass
+reads a chain). Design: a chained foliage run (`VgRun` with registry instances, remaps and composed parts), fed by a
+second stored cull and expansion per live chain against the chain's volume. Cost: one more cell and plant cull and
+one more expansion for every live chain, instance and object-row buffers per chain budget (240 B a row), and remap
+words (4 B an instance); nothing while no portal is live. It should follow the stored cull's budget, shared across
+chains, not add one.
+
+**Ray-traced dense backend (not built).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
+so a composed placement is its whole prototype: no thinning and no enlargement of survivors. The differences show
+only on dense tiles that take this tier. Options: (a) leave composed instances to the compute tier (send a tile with
+a composed cluster there): no memory, the compute tier's cost on those tiles; the smallest. (b) A structure per
+thinning share step (for example 4 steps): matches the shares in steps, 4 times the prototypes' structure memory and
+builds. (c) One structure per part: matches exactly, one top-level instance per part (hundreds per placement), too
+many for a near field. Plugin_Meshes #89 (open) removes `vg-dense`; decide this after it.
+**As built (2026-12-22, Plugin_Meshes #52; not compiled, not run, not measured).**
+- Setting `clade.cull` (Clade group, advanced, live): "Every Twig and Leaf" (`full`), "Off Screen Only"
+  (`frustum`), "Whole Trees Only" (`plant`). **Default `full`**, which is what ran before; the design's "cheapest
+  matching mode" waits for the A/B. It reaches the foliage run alone (`helio_vg_format::VgCullScope`,
+  `VgRuntimeSettings::foliage_cull`, `VgCullConfig::scope`); every other run tests everything.
+- `frustum`: the traversal gets no pyramid and one phase, and the run's two Hi-Z passes leave the graph
+  (`VgHizPass::while_wanted`; they clear their views on leaving).
+- `plant`: a second traversal pipeline with the override `VGC_PLANT_ONLY` (not a parameter flag, so the full
+  pipeline is unchanged), compiled off the frame when first chosen; frames are `full` until it is ready. A composed
+  instance is tested whole, against the sphere of its object row times 1.41422 plus 8 px, then its hierarchy items
+  and clusters skip cone, frustum and depth. Error test, thinning and ordinary (non-composed) instances are as
+  before. The foliage plugin's placement test is unchanged.
+- Same picture: a narrower scope emits more, so it is replaced by `full` when a bin or the queue at its limit
+  overflows, when the overdraw valve acts (new counter `stats_ext::VALVE_ACTED`), when the cut is already coarsened
+  (`budget_scale > 1`) or when counters are off. The first two stick until another mode is chosen or the renderer is
+  rebuilt; a warning and a Problems finding say so (`VgCullCore::fell_back`). The read-back is a few frames late, so
+  those frames can differ from `full`. In a view dense enough for the valve, both narrow modes therefore do nothing.
+- Not built: the CPU twin in `reference.rs`. Tests: GPU ones in `gpu_cull.rs` (every visible piece and the same cut
+  across views, occluder, fallback), unit tests in `core.rs`, the override's validation in `shader_validation.rs`.
+
 Open in this slice: the ray-traced dense backend places whole instances (a composed instance goes in unthinned and
 not enlarged); portals skip composed instances; `clade.max_composed_rows` (the compose jobs are capped at
-`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the stochastic mask (e); the A/B (g).
+`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the A/B (g). The stochastic mask (e) is the per-pixel
+dither ("Thinned leaf dither" below).
+
+#### Thinned leaf dither (Plugin_Meshes#53, built, off by default)
+
+- **What.** `clade.thinned_dither` (factor `k`, 1 to 8, default 1: off). The cull and the VG rasters draw
+  `min(1, k d)` of a piece's prototypes instead of `d` (`d` = `thinning::thin_density`, the one survival
+  number of `thin`), and keep each pixel of them with probability `d / min(1, k d)`
+  (`vg_composed_keep` / `composed::part_keep`). Enlargement is unchanged, so the expected covered area is the
+  undithered one's, spread over up to `k` times as many pieces at partial coverage.
+- **Mask.** The hand-over's (`mesh_dissolve_keeps_geometry`, `representation.wgsl`), keyed by a hash of the
+  part's rank: it moves with the frame only while the view is jittered, so without a temporal resolve it is a
+  still screen door. No new bindings; the factor is in bits 8..16 of `ComposedHeader::flags` (sixteenths).
+- **Who draws what.** Hardware, software and tile rasters take the wider set and test the keep word per pixel.
+  The dense tier keeps every pixel and draws the undithered set (`vg_composed_place`). Composed plants cast no
+  shadow from this path (proxies and rays place them whole), so shadows are unchanged; motion vectors are the
+  surface's as before.
+- **Cost.** Off: one header read a triangle of a composed cluster. On: up to `k` times the thinned pieces in
+  cull, raster and triangles.
+- **Not verified.** Shimmer share against classic on the still pose set, dolly pops past the hand-over, GPU
+  cost, and whether the cooked enlargement exponents (measured with static survivors) still hold at `k` > 1.
 
 #### M2, what is not built
 
 - Phase 3 (GPU): the composed instance fetch in the classic drawer, the cull/layout/fill passes, the foliage
-  NEAR_PARTS class, cross-fade, shadows, wind, the stochastic mask for thinned pixels; so no in-editor A/B and no
+  NEAR_PARTS class, cross-fade, shadows, wind; so no in-editor A/B and no
   measurement of gate (b) (+1.0 ms at `switch_pixels` 200).
 - Phase 4 (species into the bench level).
 - The `.mesh` route into the cook (needs the USD composition in Solid3D, M0 revision 4).
@@ -3050,7 +3128,7 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
 - **Forced level** (setting `clade.force_level`, `ComposedHeader::forced_level`): 0 by error; n draws level n - 1 of every
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
-- Not built: Plant Overdraw (id 120), `clade.cull`/`VGC_FLAG_PLANT_ONLY`.
+- Not built: Plant Overdraw (id 120). (`clade.cull` was built later, Item 5's "As built".)
 
 ### Crown sky occlusion (2026-12-21, written, not yet built or run)
 
@@ -3062,9 +3140,38 @@ being what the leaves around a point scatter to it. The impostor's bake uses the
   over the sphere through the whole plant (the bake's weights, reach and BVH). A linear function of position is fitted
   to each placement's points and to the plant's (for the proxy), a point weighing by how much of it is seen from outside,
   as an atlas's texels do. Cut-out leaves count as whole triangles (the cook reads no textures).
-- **File:** `.cladevg` version 5: one word a placement (occlusion at the sphere's centre, unorm8, and its gradient over the
+- **Part occlusion (Plugin_Meshes#48, not yet built or run):** the word and the plane hold the whole hidden share,
+  `1 - parts x crown_sky_light(sky hidden)`, what the impostor bakes. `parts` is 8 cosine-weighted rays a side of a
+  point, to the bake's default reach (`helio_impostor_bake::REFERENCE_OCCLUSION_RANGE`, 0.15 radii), each side weighed
+  by how much it is seen. The cook does not read the project's `bake_occlusion_range`.
+- **File:** `.cladevg` version 6: one word a placement (hidden share at the sphere's centre, unorm8, and its gradient over the
   radius, 3 x snorm8, mesh space), 4 floats for the proxy. 0 is open.
 - **Rows:** `OwnedPlacement::sky` (was padding), `OwnedComposedRow::proxy_sky` (row 36 to 52 bytes). `stored_vg.wgsl` writes the
   occlusion as a plane of the asset's space, four half floats in the fourth words of `normal_mat`'s first two columns.
-- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao`. Not covered: a type that is not composed,
+- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao` by what is left (1 - hidden). Not covered: a type that is not composed,
   and the classic near drawer.
+
+#### Lighting inputs by form (Plugin_Meshes#48, read from the code 2026-12-22)
+
+What each form of one plant writes to the G-buffer. "Classic" is `gbuffer.wgsl`, the stored near drawer included.
+
+| Input | Classic | Clade (`vg_shade`) | Impostor | Far points |
+|---|---|---|---|---|
+| Colour | material graph, plant tint | the same | mean of the texel's samples, tint | the view's thumb, tint |
+| Normal | leaf normal, mapped | the same | mean of the leaf normals turned to the view; `spread` shortens it for the sun unless drawn | the thumb's mean; view's mean spread |
+| Occlusion | material | material x (1 - hidden) | material x part rays x crown sky | the thumb of the impostor's |
+| Transmission | row's share x colour, one leaf's cosine | the same | baked share x colour, broad lobe `(1 - cos) / 2` | the view's mean share, broad lobe |
+| Roughness | material, widened by specular AA | the same | baked mean; below 0.5 a Fresnel sheen replaces the lobe | the view's mean, the same sheen |
+| F0, metallic | material | the same | `mix(0.04, colour, metallic)`: the material's F0 is not baked | the same, metallic 0 |
+| Two-sided flip | back face of a double-sided material | the same rule | back hit flips, single-sided backs are passed | the bake's |
+| Emission | material | the same | baked | none |
+
+Fixed under #48: the bake kept no material occlusion (atlas bake revision 6), and Clade lacked the part occlusion.
+
+Still different, each needing a measured decision:
+
+- **Classic has no crown or part occlusion.** A mesh that is not a composed plant has no prepared value for it.
+- **Crown transmission.** For leaves facing every way with the sun behind the crown, the broad lobe passes about twice
+  what the mean of one-leaf cosines does. Marking Clade's enlarged pieces broad (3.7) would switch per piece and needs
+  the band harness to set and to check for popping; the crown-normal blend needs the same. Neither is built.
+- **F0** of a specular-workflow material, and emission in far points.

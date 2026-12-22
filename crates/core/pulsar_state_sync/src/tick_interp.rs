@@ -16,9 +16,9 @@
 //! it and is dropped.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 use std::sync::Arc;
 
-use crate::wire::StateKey;
 use crate::Schema;
 
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +58,7 @@ struct Track {
     shown: Option<Box<[f64]>>,
 }
 
-pub struct TickInterp<K: StateKey> {
+pub struct TickInterp<K: Clone + Eq + Hash> {
     schema: Arc<Schema>,
     cfg: TickInterpConfig,
     tracks: HashMap<K, Track>,
@@ -70,7 +70,7 @@ pub struct TickInterp<K: StateKey> {
     pub dropped_old: u64,
 }
 
-impl<K: StateKey> TickInterp<K> {
+impl<K: Clone + Eq + Hash> TickInterp<K> {
     pub fn new(schema: Arc<Schema>, cfg: TickInterpConfig) -> Self {
         TickInterp {
             schema,
@@ -202,6 +202,9 @@ impl<K: StateKey> TickInterp<K> {
         for k in done {
             self.tracks.remove(&k);
         }
+        // With nothing in motion the clock has nothing to keep to: the next
+        // sample sets it.
+        self.started = !self.tracks.is_empty();
         written
     }
 }

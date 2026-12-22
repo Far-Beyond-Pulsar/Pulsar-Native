@@ -265,9 +265,7 @@ impl SceneInteraction {
     fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
         let movable = |entity: Entity| {
-            world
-                .get::<Visibility>(entity)
-                .is_some_and(|v| v.visible && !v.locked)
+            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
         };
         // Sub-objects selected inside the one selected object are what moves: their proxy.
         if let &[only] = selection.as_slice() {

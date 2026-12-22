@@ -25,13 +25,14 @@ const MAGIC: &[u8; 4] = b"PSH1";
 const RELIABLE: u8 = 0;
 const STATE: u8 = 1;
 /// Handshakes in progress at once.
-const MAX_PENDING: usize = 64;
+const MAX_PENDING: usize = 1024;
 /// Connections at once, whatever the game asks for.
-const MAX_PEERS: usize = 256;
+pub const MAX_PEERS: usize = 4096;
 const PENDING_US: u64 = 5_000_000;
 const RETRY_US: u64 = 200_000;
 const KEEPALIVE_US: u64 = 500_000;
-const MAX_READS: usize = 512;
+/// Datagrams read in one poll, so that a flood does not hold up the rest.
+const MAX_READS: usize = 8192;
 
 /// A non-blocking UDP socket bound to `addr`.
 pub fn bind(addr: SocketAddr) -> io::Result<UdpSocket> {
@@ -105,9 +106,11 @@ impl Link {
     }
 
     fn flush(&mut self, io: &mut dyn Datagrams, now_us: u64) {
-        let mut segment = Vec::new();
-        while self.reliable.write(now_us, MAX_STATE, &mut segment) {
-            self.put(io, RELIABLE, &segment, now_us);
+        if !self.reliable.is_quiet() {
+            let mut segment = Vec::new();
+            while self.reliable.write(now_us, MAX_STATE, &mut segment) {
+                self.put(io, RELIABLE, &segment, now_us);
+            }
         }
         if now_us >= self.spoke_us + KEEPALIVE_US {
             if let Some(datagram) = self.lane.seal_probe() {
@@ -199,12 +202,44 @@ struct Peer {
     proof: Vec<u8>,
 }
 
+/// One of a [`Host`]'s sockets, to send with from one thread.
+pub struct Socket(Metered);
+
+/// One connection's sending side, apart from the others.
+pub struct Outlet<'a> {
+    peer: u32,
+    link: &'a mut Link,
+}
+
+impl Outlet<'_> {
+    /// Whose connection it is.
+    pub fn peer(&self) -> u32 {
+        self.peer
+    }
+
+    /// Send a state datagram (at most [`MAX_STATE`] bytes) now.
+    pub fn send_state(&mut self, socket: &mut Socket, payload: &[u8], now_us: u64) {
+        self.link.put(&mut socket.0, STATE, payload, now_us);
+    }
+
+    /// Send queued reliable messages, repeats and a keepalive, as
+    /// [`Host::flush`] does for everyone.
+    pub fn flush(&mut self, socket: &mut Socket, now_us: u64) {
+        self.link.flush(&mut socket.0, now_us);
+    }
+}
+
 /// The listening end.
 pub struct Host {
-    io: Metered,
+    /// The socket it reads, then more handles on it ([`Host::split`]).
+    sockets: Vec<Socket>,
     roster: Roster,
     pending: HashMap<SocketAddr, Pending>,
     peers: HashMap<u32, Peer>,
+    /// The peer of each session, by the id its datagrams carry.
+    sessions: HashMap<[u8; 8], u32>,
+    /// The peer that joined from each address.
+    joined_from: HashMap<SocketAddr, u32>,
     next_peer: u32,
     timeout_us: u64,
 }
@@ -213,13 +248,15 @@ impl Host {
     /// Listen on `io` for clients holding `password` (`None`: anyone).
     pub fn new(io: Box<dyn Datagrams>, password: Option<&str>, timeout_us: u64) -> Self {
         Self {
-            io: Metered {
+            sockets: vec![Socket(Metered {
                 io,
                 traffic: Traffic::default(),
-            },
+            })],
             roster: Roster::new(Some(password.unwrap_or(OPEN_SECRET))),
             pending: HashMap::new(),
             peers: HashMap::new(),
+            sessions: HashMap::new(),
+            joined_from: HashMap::new(),
             next_peer: 1,
             timeout_us,
         }
@@ -227,7 +264,32 @@ impl Host {
 
     /// What the socket carried so far.
     pub fn traffic(&self) -> Traffic {
-        self.io.traffic
+        let mut total = self.sockets[0].0.traffic;
+        for Socket(socket) in &self.sockets[1..] {
+            total.sent += socket.traffic.sent;
+            total.sent_bytes += socket.traffic.sent_bytes;
+            total.refused += socket.traffic.refused;
+        }
+        total
+    }
+
+    /// Every connection's sending side and up to `threads` sockets, at least
+    /// one, so that many threads can send state at once.
+    pub fn split(&mut self, threads: usize) -> (Vec<Outlet<'_>>, &mut [Socket]) {
+        while self.sockets.len() < threads {
+            let Some(io) = self.sockets[0].0.io.another() else {
+                break;
+            };
+            self.sockets.push(Socket(Metered {
+                io,
+                traffic: Traffic::default(),
+            }));
+        }
+        let outlets = self.peers.iter_mut().map(|(&peer, p)| Outlet {
+            peer,
+            link: &mut p.link,
+        });
+        (outlets.collect(), &mut self.sockets)
     }
 
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
@@ -241,34 +303,39 @@ impl Host {
     /// Send a state datagram (at most [`MAX_STATE`] bytes) now.
     pub fn send_state(&mut self, peer: u32, payload: &[u8], now_us: u64) {
         if let Some(p) = self.peers.get_mut(&peer) {
-            p.link.put(&mut self.io, STATE, payload, now_us);
+            p.link.put(&mut self.sockets[0].0, STATE, payload, now_us);
         }
     }
 
     /// Forget `peer`, after sending what is queued for it.
     pub fn disconnect(&mut self, peer: u32, now_us: u64) {
         if let Some(mut p) = self.peers.remove(&peer) {
-            p.link.flush(&mut self.io, now_us);
+            p.link.flush(&mut self.sockets[0].0, now_us);
+            self.sessions.remove(&p.link.lane.sid());
+            self.joined_from.retain(|_, id| *id != peer);
         }
     }
 
     /// Send queued reliable messages, repeats and keepalives.
     pub fn flush(&mut self, now_us: u64) {
         for peer in self.peers.values_mut() {
-            peer.link.flush(&mut self.io, now_us);
+            peer.link.flush(&mut self.sockets[0].0, now_us);
         }
     }
 
     /// Read what arrived.
     pub fn poll(&mut self, now_us: u64, events: &mut Vec<Event>) {
         let Host {
-            io,
+            sockets,
             roster,
             pending,
             peers,
+            sessions,
+            joined_from,
             next_peer,
             timeout_us,
         } = self;
+        let io = &mut sockets[0].0;
         pending.retain(|_, p| now_us < p.since_us + PENDING_US);
         drain(io, |io, datagram, from| {
             if let Some((step, message)) = handshake_step(datagram) {
@@ -303,15 +370,12 @@ impl Host {
                         let _ = io.send_to(&handshake_datagram(4, &proof), from);
                         let id = *next_peer;
                         *next_peer += 1;
-                        peers.insert(
-                            id,
-                            Peer {
-                                link: Link::new(&established, from, now_us),
-                                proof,
-                            },
-                        );
+                        let link = Link::new(&established, from, now_us);
+                        sessions.insert(link.lane.sid(), id);
+                        joined_from.insert(from, id);
+                        peers.insert(id, Peer { link, proof });
                         events.push(Event::Connected(id));
-                    } else if let Some(p) = peers.values().find(|p| p.link.addr == from) {
+                    } else if let Some(p) = joined_from.get(&from).and_then(|id| peers.get(id)) {
                         let _ = io.send_to(&handshake_datagram(4, &p.proof), from);
                     }
                 }
@@ -320,7 +384,10 @@ impl Host {
             let Some(sid) = UdpLane::sid_of(datagram) else {
                 return;
             };
-            let Some((&id, peer)) = peers.iter_mut().find(|(_, p)| p.link.lane.sid() == sid) else {
+            let Some(&id) = sessions.get(&sid) else {
+                return;
+            };
+            let Some(peer) = peers.get_mut(&id) else {
                 return;
             };
             let (mut messages, mut state) = (Vec::new(), Vec::new());
@@ -333,6 +400,8 @@ impl Host {
             let alive = now_us < p.link.heard_us + *timeout_us;
             if !alive {
                 events.push(Event::Disconnected(id));
+                sessions.remove(&p.link.lane.sid());
+                joined_from.retain(|_, joined| *joined != id);
             }
             alive
         });
@@ -525,6 +594,59 @@ mod tests {
             })
             .collect();
         assert_eq!(got, (0..50).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn many_threads_send_state_at_once() {
+        const CLIENTS: u32 = 40;
+        let host_io = bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let server = host_io.local_addr().unwrap();
+        let mut host = Host::new(Box::new(host_io), None, 10_000_000);
+        let mut clients: Vec<Client> = (0..CLIENTS)
+            .map(|_| {
+                let io = bind(([127, 0, 0, 1], 0).into()).unwrap();
+                Client::new(Box::new(io), server, None, 10_000_000).unwrap()
+            })
+            .collect();
+        let started = Instant::now();
+        let (mut events, mut got) = (Vec::new(), vec![0; CLIENTS as usize]);
+        while got.iter().any(|&count| count < 20) {
+            assert!(started.elapsed().as_secs() < 20, "{got:?}");
+            let now = started.elapsed().as_micros() as u64;
+            host.poll(now, &mut events);
+            host.flush(now);
+            let (mut outlets, sockets) = host.split(4);
+            assert_eq!(sockets.len(), 4);
+            let share = outlets.len().div_ceil(4).max(1);
+            std::thread::scope(|scope| {
+                for (outlets, socket) in outlets.chunks_mut(share).zip(sockets) {
+                    scope.spawn(move || {
+                        for outlet in outlets {
+                            let peer = outlet.peer().to_be_bytes();
+                            outlet.send_state(socket, &peer, now);
+                        }
+                    });
+                }
+            });
+            for (client, got) in clients.iter_mut().zip(&mut got) {
+                let mut events = Vec::new();
+                client.poll(now, &mut events);
+                client.flush(now);
+                let states = events.iter().filter(|e| matches!(e, Event::State(..)));
+                *got += states.count();
+            }
+        }
+        assert!(host.traffic().sent >= u64::from(CLIENTS) * 20);
+        // A client that says it is done is not found again.
+        let peers = events.iter().filter_map(|event| match event {
+            Event::Connected(peer) => Some(*peer),
+            _ => None,
+        });
+        for peer in peers.collect::<Vec<_>>() {
+            host.disconnect(peer, 0);
+        }
+        assert!(host.split(1).0.is_empty());
+        assert!(host.sessions.is_empty() && host.joined_from.is_empty());
     }
 
     #[test]

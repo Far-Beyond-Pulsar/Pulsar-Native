@@ -67,6 +67,11 @@ impl Reliable {
         self.unacked.is_empty()
     }
 
+    /// Whether there is nothing to say: all was acknowledged, both ways.
+    pub fn is_quiet(&self) -> bool {
+        self.unacked.is_empty() && !self.ack_owed
+    }
+
     /// The next segment to put on the wire, at most `max` bytes, into `out`.
     /// Call until it returns `false`.
     pub fn write(&mut self, now_us: u64, max: usize, out: &mut Vec<u8>) -> bool {

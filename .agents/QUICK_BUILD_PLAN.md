@@ -314,8 +314,10 @@ plugin libraries; the variables Cargo and its tools read (by name prefix, plus
 every `rerun-if-env-changed` and `env!`); every `.rs` and `Cargo.toml` under
 `src/` (generated Rust beside classes excluded), `scripts/`, `platforms/`,
 `.pulsar/build/`, `.pulsar/sdk/` and each local package compiled (every file of
-a package with a build script); the dep-info of local packages; build scripts'
-`rerun-if-changed`; `.pulsar/project/`, `.pulsar/plugin/`, `Pulsar.toml`, root
+a package with a build script); the dep-info of local packages (a shared
+library's files are in that of the program that links it); build scripts'
+`rerun-if-changed`, in Cargo's older (`<out>/../output`) and newer
+(`<out>/../run/stdout`) build folder layout; `.pulsar/project/`, `.pulsar/plugin/`, `Pulsar.toml`, root
 `Cargo.toml`, both lockfiles, the content key, `rust-toolchain(.toml)` and Cargo
 config files; and the size and time of the built programs and libraries.
 
