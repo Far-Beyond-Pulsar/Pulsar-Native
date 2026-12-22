@@ -63,8 +63,8 @@ pub const RETIRED_PATTERNS: &[(&str, &str)] = &[
 ];
 
 /// The only files that decode a JSON component record into a live
-/// component (`json-hydrate`, `record-attach`): the level-file, migration and
-/// record-tool boundary. Live edits, history, class instantiation and
+/// component (`json-hydrate`, `record-attach`): the level-file, saved-game,
+/// migration and record-tool boundary. Live edits, history, class instantiation and
 /// scripts use typed values.
 pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
     (
@@ -78,6 +78,10 @@ pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
     (
         "crates/core/pulsar_class/src/world.rs",
         "attach_components: a record-boundary helper (level-load tests); instantiation clones typed template values",
+    ),
+    (
+        "crates/core/pulsar_game/src/save/restore.rs",
+        "saved game load: a component added in play is a record in the save",
     ),
     (
         "crates/core/pulsar_world_registry/src/instances.rs",

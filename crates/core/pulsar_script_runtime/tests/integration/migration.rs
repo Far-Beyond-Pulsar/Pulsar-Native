@@ -621,7 +621,7 @@ fn entity_variables_are_saved_by_name() {
     ];
     rt.load_class(class("Unit", 0, variables, vec![])).unwrap();
     let mut world = World::new();
-    let [ann, bo, secret] = [(); 3].map(|_| world.spawn((0u32,)).unwrap());
+    let [ann, bo, secret] = [(); 3].map(|_| world.spawn());
     rt.spawn("a", "Unit", None, &[]).unwrap();
     for (name, value) in [
         ("friend", Value::Entity(ann)),
@@ -654,7 +654,7 @@ fn entity_variables_are_saved_by_name() {
     );
 
     let mut other = World::new();
-    let [_, _, _, new_bo, new_ann, bound] = [(); 6].map(|_| other.spawn((0u32,)).unwrap());
+    let [_, _, _, new_bo, new_ann, bound] = [(); 6].map(|_| other.spawn());
     rt.spawn("b", "Unit", None, &[]).unwrap();
     rt.set_variable("b", "secret", Value::Entity(bound))
         .unwrap();

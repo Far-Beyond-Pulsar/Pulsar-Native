@@ -36,15 +36,14 @@
 //! one frame, with `DontDestroyOnLoad` objects surviving.
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::{
-    attachments, EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
-    StableId,
+    EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
 };
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use pulsar_content::ContentRoot;
@@ -255,34 +254,24 @@ fn prepare(
     })
 }
 
-/// Every scene object of `world`, parents before children, except the trees
-/// of `keep`. One pass over the world: asking each object for its children
-/// ([`SceneWorldExt::children_of`]) looks at every object every time.
-fn level_objects(world: &World, keep: &HashSet<Entity>) -> Vec<Entity> {
-    let mut children: HashMap<Entity, Vec<Entity>> = HashMap::new();
-    let mut objects = Vec::new();
-    for (object, _) in world.query::<&StableId>() {
-        if keep.contains(&object) {
+/// Every scene object of `world`, by root tree, except the trees of `keep`.
+fn level_trees(world: &World, keep: &HashSet<Entity>) -> (Vec<Entity>, HashSet<Entity>) {
+    let roots: Vec<Entity> = world
+        .children_of(None)
+        .into_iter()
+        .filter(|root| !keep.contains(root))
+        // A native script actor's owner is the game code's, not the level's.
+        .filter(|root| world.get::<crate::scripts::ScriptTag>(*root).is_none())
+        .collect();
+    let mut objects = HashSet::new();
+    let mut next: Vec<Entity> = roots.clone();
+    while let Some(object) = next.pop() {
+        if keep.contains(&object) || !objects.insert(object) {
             continue;
         }
-        match world.parent_of(object) {
-            Some(parent) => children.entry(parent).or_default().push(object),
-            // A native script actor's owner is the game code's, not the
-            // level's.
-            None if world.get::<crate::scripts::ScriptTag>(object).is_none() => {
-                objects.push(object);
-            }
-            None => {}
-        }
+        next.extend(world.children_of(Some(object)));
     }
-    let mut next = 0;
-    while next < objects.len() {
-        if let Some(children) = children.remove(&objects[next]) {
-            objects.extend(children);
-        }
-        next += 1;
-    }
-    objects
+    (roots, objects)
 }
 
 impl TickLoop {
@@ -445,17 +434,15 @@ impl TickLoop {
             }
             keep = driver.game_instance_objects(world);
         }
-        let objects = level_objects(world, &keep);
-        let ending: HashSet<Entity> = objects.iter().copied().collect();
+        let (roots, objects) = level_trees(world, &keep);
         let ended = self
             .component_runtime
-            .end_owned(world, &self.events, &|owner| ending.contains(&owner));
+            .end_owned(world, &self.events, &|owner| objects.contains(&owner));
         // What the ends queued leaves the world's outboxes before the owners go.
         pulsar_world_registry::flush_component_events(world, &self.events);
-        for &object in objects.iter().rev() {
-            if world.is_alive(object) {
-                attachments::detach_all(world, object);
-                world.despawn(object);
+        for root in roots {
+            if world.is_alive(root) {
+                world.despawn_tree(root);
             }
         }
         pulsar_world_registry::process_component_removals_mut(
