@@ -8,16 +8,25 @@
 //! version moved on), so a save written by an older version of a class
 //! loads into a newer one.
 //!
-//! Entity and component references are process-local handles and are never
-//! saved: those variables keep whatever the host bound them to. This is the
-//! codec a save/load system builds on; it is not a save system.
+//! Entity and component references are process-local handles.
+//! [`ScriptRuntime::save_state`] leaves those variables out, and they keep
+//! whatever the host bound them to. A host that can name entities (saved
+//! games, by StableId) saves entity variables too:
+//! [`ScriptRuntime::capture_state`] clones an instance's values, which is
+//! cheap, and [`CapturedState::encode`] writes them on any thread;
+//! [`ScriptRuntime::restore_state_with`] resolves the names again. Component
+//! references are never saved. This is the codec a save/load system builds
+//! on; it is not a save system.
 
-use pulsar_scenedb::World;
-use pulsar_script_vm::{Type, TypeRegistry, Value, Variable};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use pulsar_scenedb::{Entity, World};
+use pulsar_script_vm::{Module, Type, TypeRegistry, Value, Variable};
 use serde::{Deserialize, Serialize};
 
 use crate::reload::carry_state;
-use crate::{value_from_json, ChangeKind, RuntimeError, ScriptRuntime, VariableChange};
+use crate::{value_from_json_with, ChangeKind, RuntimeError, ScriptRuntime, VariableChange};
 
 /// One instance's saved variables. See the module docs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -52,7 +61,16 @@ pub struct RestoreReport {
 /// A script value as JSON, for saving. `Err` for handles that are only
 /// meaningful inside one process.
 pub fn value_to_json(value: &Value) -> Result<serde_json::Value, String> {
+    value_to_json_with(value, &|_| Err("an entity cannot be saved".to_owned()))
+}
+
+/// [`value_to_json`], with `entity_name` writing the entities.
+fn value_to_json_with(
+    value: &Value,
+    entity_name: &dyn Fn(Entity) -> Result<serde_json::Value, String>,
+) -> Result<serde_json::Value, String> {
     use serde_json::Value as J;
+    let value_to_json = |value: &Value| value_to_json_with(value, entity_name);
     match value {
         Value::Bool(b) => Ok(J::Bool(*b)),
         Value::Int(i) => Ok(J::from(*i)),
@@ -71,12 +89,12 @@ pub fn value_to_json(value: &Value) -> Result<serde_json::Value, String> {
         }
         Value::List(items) => items
             .iter()
-            .map(value_to_json)
+            .map(&value_to_json)
             .collect::<Result<_, _>>()
             .map(J::Array),
         Value::Tuple(items) => items
             .iter()
-            .map(value_to_json)
+            .map(&value_to_json)
             .collect::<Result<_, _>>()
             .map(J::Array),
         // Entries as `[key, value]` pairs, in key order: keys need not be strings.
@@ -90,17 +108,130 @@ pub fn value_to_json(value: &Value) -> Result<serde_json::Value, String> {
             })
             .collect::<Result<_, String>>()
             .map(J::Array),
+        Value::Entity(entity) => entity_name(*entity),
         other => Err(format!("a {} cannot be saved", other.kind())),
     }
 }
 
 fn is_persistable(ty: &Type) -> bool {
+    can_save(ty, false)
+}
+
+/// Whether values of `ty` can be saved, `entities` included or not.
+fn can_save(ty: &Type, entities: bool) -> bool {
     match ty {
-        Type::Unit | Type::Entity | Type::Component(_) => false,
-        Type::List(element) => is_persistable(element),
-        Type::Map(key, value) => is_persistable(key) && is_persistable(value),
-        Type::Tuple(items) => items.iter().all(is_persistable),
+        Type::Entity => entities,
+        Type::Unit | Type::Component(_) => false,
+        Type::List(element) => can_save(element, entities),
+        Type::Map(key, value) => can_save(key, entities) && can_save(value, entities),
+        Type::Tuple(items) => items.iter().all(|item| can_save(item, entities)),
         _ => true,
+    }
+}
+
+fn each_entity(value: &Value, visit: &mut dyn FnMut(Entity)) {
+    match value {
+        Value::Entity(entity) => visit(*entity),
+        Value::List(items) => items.iter().for_each(|item| each_entity(item, visit)),
+        Value::Tuple(items) => items.iter().for_each(|item| each_entity(item, visit)),
+        // A key is never an entity (`MapKey`).
+        Value::Map(entries) => entries.values().for_each(|item| each_entity(item, visit)),
+        _ => {}
+    }
+}
+
+impl SavedState {
+    /// Whether every variable can be told from the others by name and by id.
+    fn check_identities(&self) -> Result<(), String> {
+        let (mut names, mut ids) = (HashSet::new(), HashSet::new());
+        for variable in &self.variables {
+            if !names.insert(variable.name.as_str()) {
+                return Err(format!("the save has `{}` twice", variable.name));
+            }
+            if let Some(id) = &variable.id {
+                if id.is_empty() || !ids.insert(id.as_str()) {
+                    return Err(format!(
+                        "the save has an empty or repeated variable id (`{}`)",
+                        variable.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether it has a value for `variable`, by id or else by name.
+    fn holds(&self, variable: &Variable) -> bool {
+        self.variables.iter().any(|v| match (&v.id, &variable.id) {
+            (Some(saved), Some(current)) => saved == current,
+            _ => v.name == variable.name,
+        })
+    }
+}
+
+/// What a saved entity reference becomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntityName {
+    /// It is found again under this name.
+    Named(String),
+    /// It refers to nothing (never set, or the object is gone).
+    Nothing,
+    /// It refers to something the save does not hold: the variable is left
+    /// out, and keeps what the loading game gives it.
+    NotSaved,
+}
+
+/// One instance's variables as they were, cloned but not encoded. Holds no
+/// world, so it can be encoded on another thread.
+pub struct CapturedState {
+    module: Arc<Module>,
+    /// Parallel to the module's variables; `None` for a type never saved.
+    values: Vec<Option<Value>>,
+}
+
+impl CapturedState {
+    /// Visit every entity the values refer to.
+    pub fn each_entity(&self, visit: &mut dyn FnMut(Entity)) {
+        for value in self.values.iter().flatten() {
+            each_entity(value, visit);
+        }
+    }
+
+    /// Encode the values, naming entities with `name`. A value that cannot be
+    /// encoded is reported and left out; the rest are still saved.
+    pub fn encode(&self, name: &dyn Fn(Entity) -> EntityName) -> SavedState {
+        let mut variables = Vec::new();
+        for (variable, value) in self.module.variables.iter().zip(&self.values) {
+            let Some(value) = value else { continue };
+            let not_saved = std::cell::Cell::new(false);
+            let encoded = value_to_json_with(value, &|entity| match name(entity) {
+                EntityName::Named(name) => Ok(serde_json::Value::String(name)),
+                EntityName::Nothing => Ok(serde_json::Value::Null),
+                EntityName::NotSaved => {
+                    not_saved.set(true);
+                    Err("it refers to an object that is not saved".to_owned())
+                }
+            });
+            match encoded {
+                Ok(value) => variables.push(SavedVariable {
+                    id: variable.id.clone(),
+                    name: variable.name.clone(),
+                    ty: variable.ty.clone(),
+                    value,
+                }),
+                Err(_) if not_saved.get() => {}
+                Err(reason) => tracing::warn!(
+                    class = %self.module.name,
+                    variable = %variable.name,
+                    "Script variable not saved: {reason}"
+                ),
+            }
+        }
+        SavedState {
+            class: self.module.name.clone(),
+            class_version: self.module.class_version,
+            variables,
+        }
     }
 }
 
@@ -143,6 +274,25 @@ impl ScriptRuntime {
         })
     }
 
+    /// Clone an instance's variables, entity references included, for
+    /// [`CapturedState::encode`]. `None` when there is no such instance.
+    pub fn capture_state(&self, object_id: &str) -> Option<CapturedState> {
+        let instance = self.instances.get(object_id)?;
+        let program = &self.classes.get(&instance.class)?.program;
+        let module = Arc::clone(program.module());
+        let values = module
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(index, variable)| {
+                can_save(&variable.ty, true)
+                    .then(|| program.var(&instance.state, index).cloned())
+                    .flatten()
+            })
+            .collect();
+        Some(CapturedState { module, values })
+    }
+
     /// Load `saved` into an instance of the same class, migrating it to the
     /// class's current version. Conflicting identities in `saved` (a
     /// repeated id or name) are refused rather than guessed at.
@@ -150,6 +300,18 @@ impl ScriptRuntime {
         &mut self,
         object_id: &str,
         saved: &SavedState,
+    ) -> Result<RestoreReport, RuntimeError> {
+        self.restore_state_with(object_id, saved, &|_| None)
+    }
+
+    /// [`restore_state`](Self::restore_state), finding the entities `saved`
+    /// names with `entity_for`. An entity or component variable `saved` does
+    /// not have keeps its current value.
+    pub fn restore_state_with(
+        &mut self,
+        object_id: &str,
+        saved: &SavedState,
+        entity_for: &dyn Fn(&str) -> Option<Entity>,
     ) -> Result<RestoreReport, RuntimeError> {
         let bad = |reason: String| RuntimeError::State {
             object_id: object_id.to_owned(),
@@ -170,23 +332,7 @@ impl ScriptRuntime {
             .get(&instance.class)
             .ok_or_else(|| RuntimeError::UnknownClass(instance.class.clone()))?;
 
-        let (mut names, mut ids) = (
-            std::collections::HashSet::new(),
-            std::collections::HashSet::new(),
-        );
-        for variable in &saved.variables {
-            if !names.insert(variable.name.as_str()) {
-                return Err(bad(format!("the save has `{}` twice", variable.name)));
-            }
-            if let Some(id) = &variable.id {
-                if id.is_empty() || !ids.insert(id.as_str()) {
-                    return Err(bad(format!(
-                        "the save has an empty or repeated variable id (`{}`)",
-                        variable.name
-                    )));
-                }
-            }
-        }
+        saved.check_identities().map_err(bad)?;
 
         let mut report = RestoreReport::default();
         let old_vars: Vec<Variable> = saved
@@ -202,13 +348,15 @@ impl ScriptRuntime {
         let old_values: Vec<Option<Value>> = saved
             .variables
             .iter()
-            .map(|v| match value_from_json(&v.value, &v.ty) {
-                Ok(value) => Some(value),
-                Err(reason) => {
-                    report.unreadable.push((v.name.clone(), reason));
-                    None
-                }
-            })
+            .map(
+                |v| match value_from_json_with(&v.value, &v.ty, entity_for) {
+                    Ok(value) => Some(value),
+                    Err(reason) => {
+                        report.unreadable.push((v.name.clone(), reason));
+                        None
+                    }
+                },
+            )
             .collect();
 
         let mut carried = carry_state(
@@ -219,10 +367,10 @@ impl ScriptRuntime {
             &old_values,
             &mut World::new(),
         )?;
-        // Handles are not saved: they keep what the host bound.
+        // Handles the save does not hold keep what the host bound.
         let program = &class.program;
         for (index, variable) in program.module().variables.iter().enumerate() {
-            if !is_persistable(&variable.ty) {
+            if !is_persistable(&variable.ty) && !saved.holds(variable) {
                 if let Some(current) = program.var(&instance.state, index) {
                     let _ = program.set_var(&mut carried.state, index, current.clone());
                 }
@@ -249,6 +397,7 @@ impl ScriptRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value_from_json;
 
     /// NaN and the infinities have no JSON number; they must still save
     /// and load as themselves, alone and inside a collection.

@@ -153,7 +153,12 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
     }
 
     let gitignore = read(&f.project.join(".gitignore"));
-    for line in ["/target/", "/.pulsar/sdk/", "/.pulsar/build/"] {
+    for line in [
+        "/target/",
+        "/.pulsar/sdk/",
+        "/.pulsar/build/",
+        "/.pulsar/saves/",
+    ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }
 
