@@ -325,7 +325,9 @@ pub struct InputEvent {
 pub type FnAbiVersion = unsafe extern "C" fn() -> u64;
 /// `extern "C" fn(*mut EngineContext) -> u32` — `1` on success, `0` on failure.
 pub type FnInit = unsafe extern "C" fn(*mut EngineContext) -> u32;
-/// `extern "C" fn(delta_seconds: f32)` — advance + render one frame.
+/// `extern "C" fn(delta_seconds: f32)` — advance to now (the game keeps its
+/// own clock: none, one or several fixed steps) + render one frame, unless
+/// [`control::SET_DRAWING`] turned drawing off.
 pub type FnTick = unsafe extern "C" fn(f32);
 /// `extern "C" fn(width: u32, height: u32)` — resize the offscreen target.
 pub type FnResize = unsafe extern "C" fn(u32, u32);
@@ -369,6 +371,10 @@ pub mod control {
     /// Returns 1 once the game asked to quit (`game::quit`): the host stops
     /// Play.
     pub const QUIT_REQUESTED: u32 = 6;
+    /// Whether a tick also draws: `arg` 0 while nothing shows the game (the
+    /// simulation goes on), 1 to draw again. Returns 1. A game that does not
+    /// know it returns 0 and keeps drawing.
+    pub const SET_DRAWING: u32 = 7;
 }
 
 /// Optional: `extern "C" fn(out, capacity) -> len` — the script

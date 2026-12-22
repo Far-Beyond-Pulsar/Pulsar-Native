@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
@@ -38,6 +39,7 @@ impl TickLoop {
                     incoming,
                     hydration,
                 } => self.hydrate(incoming, hydration),
+                Stage::Surroundings { incoming } => self.hydrate_surroundings(incoming),
                 Stage::Restoring { incoming, restore } => self.restore(incoming, restore),
             };
             match turn {
@@ -110,6 +112,10 @@ impl TickLoop {
             }
             Ok(HydrationProgress::Done(extras)) => {
                 incoming.editor_camera = extras.editor_camera;
+                if self.levels.streaming.is_some() {
+                    self.levels.stage = Stage::Surroundings { incoming };
+                    return Turn::Next;
+                }
                 if let Some(saved) = &incoming.saved {
                     let restore = Restore::begin(
                         &mut self.scene_store.write_traced().world,
@@ -123,6 +129,7 @@ impl TickLoop {
             Err(error) => {
                 // The old level is gone already (what validation cannot see
                 // failed): the game runs with what loaded.
+                self.levels.streaming = None;
                 let error = error.to_string();
                 if let Some(saved) = incoming.saved.take() {
                     self.game_not_loaded(saved.info.slot, error.clone());
@@ -132,6 +139,16 @@ impl TickLoop {
         }
         self.finish_level(incoming);
         Turn::Play
+    }
+
+    fn hydrate_surroundings(&mut self, incoming: Incoming) -> Turn {
+        if self.stream_surroundings(incoming.editor_camera) {
+            self.finish_level(incoming);
+            Turn::Play
+        } else {
+            self.levels.stage = Stage::Surroundings { incoming };
+            Turn::Hold
+        }
     }
 
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
@@ -166,9 +183,10 @@ impl TickLoop {
         }
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
+        let streams = self.net.is_none() && self.net_launch.is_none();
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
-            let _ = send.send(prepare(&content, &request, &sources, saves));
+            let _ = send.send(prepare(&content, &request, &sources, saves, streams));
         } else {
             let wanted = request.clone();
             let spawned = editor_task_queue::spawn_thread(
@@ -178,7 +196,7 @@ impl TickLoop {
                 )
                 .owner("pulsar_game"),
                 move || {
-                    let _ = send.send(prepare(&content, &wanted, &sources, saves));
+                    let _ = send.send(prepare(&content, &wanted, &sources, saves, streams));
                 },
             );
             if let Err(error) = spawned {
@@ -194,6 +212,7 @@ impl TickLoop {
             level,
             saved,
             prepared,
+            cells,
             roles,
             pipeline,
         } = prepared;
@@ -217,6 +236,14 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .hold_level_roles();
         }
+        if let Some(cells) = &cells {
+            tracing::info!(
+                cells = cells.len(),
+                objects = cells.objects(),
+                "The level streams"
+            );
+        }
+        self.levels.streaming = cells.map(LevelStreaming::new);
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         pipelines::set_level_pipeline(pipeline);
         self.control.publish_level(LevelEvent::Begun {

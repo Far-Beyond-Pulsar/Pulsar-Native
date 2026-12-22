@@ -1,0 +1,114 @@
+//! When a host-driven game's fixed steps are due.
+//!
+//! The editor calls an embedded game once per frame it paints, and from a
+//! timer while it paints none, so the calls come at any rate: the display's,
+//! a few a second, irregularly. One step per call would make game time run at
+//! the rate of the calls. The pacer says how many steps the wall clock owes
+//! instead, as [`TickLoop::run_blocking`](crate::tick::TickLoop::run_blocking)
+//! does for a loop with a thread of its own.
+
+use std::time::{Duration, Instant};
+
+/// The most wall time one call makes up for. A longer gap (the machine slept,
+/// the host's thread was blocked) is not game time beyond this.
+const MAX_CATCH_UP: Duration = Duration::from_millis(250);
+
+/// Step `k` is due at `first + k * step`.
+#[derive(Debug, Default)]
+pub(crate) struct StepPacer {
+    /// When the next step is due; `None`: at the next call.
+    due: Option<Instant>,
+}
+
+impl StepPacer {
+    /// Whether a step is due at `now`; if so it is counted as run. Call it
+    /// with the same `now` until it says no.
+    ///
+    /// A step counts as due a quarter step early: calls at the step's own rate
+    /// (a 60 Hz display) jitter around the due times, and would otherwise
+    /// alternate between no step and two.
+    pub(crate) fn step_due(&mut self, step: Duration, now: Instant) -> bool {
+        let mut due = self.due.unwrap_or(now);
+        if now + step / 4 < due {
+            return false;
+        }
+        if now.saturating_duration_since(due) > MAX_CATCH_UP {
+            due = now - MAX_CATCH_UP;
+        }
+        self.due = Some(due + step);
+        true
+    }
+
+    /// Forget what is owed: the next call runs one step and counts from there.
+    pub(crate) fn restart(&mut self) {
+        self.due = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STEP: Duration = Duration::from_micros(16_667);
+
+    fn steps_at(pacer: &mut StepPacer, now: Instant) -> u32 {
+        let mut steps = 0;
+        while pacer.step_due(STEP, now) {
+            steps += 1;
+        }
+        steps
+    }
+
+    /// Ten seconds of calls `hz` times a second.
+    fn steps_in_ten_seconds(hz: u32) -> u32 {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        (0..hz * 10)
+            .map(|call| steps_at(&mut pacer, start + Duration::from_secs(1) * call / hz))
+            .sum()
+    }
+
+    #[test]
+    fn game_time_does_not_depend_on_how_often_the_host_calls() {
+        for hz in [8, 20, 60, 144] {
+            let steps = steps_in_ten_seconds(hz);
+            assert!((590..=602).contains(&steps), "{hz} Hz ran {steps} steps");
+        }
+    }
+
+    #[test]
+    fn jittered_calls_at_the_step_rate_run_one_step_each() {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        assert_eq!(steps_at(&mut pacer, start), 1);
+        for call in 1..100u32 {
+            let at = start + STEP * call;
+            let at = if call % 2 == 0 {
+                at + Duration::from_millis(2)
+            } else {
+                at - Duration::from_millis(2)
+            };
+            assert_eq!(steps_at(&mut pacer, at), 1, "call {call}");
+        }
+    }
+
+    #[test]
+    fn a_long_gap_is_bounded() {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        steps_at(&mut pacer, start);
+        let back = start + Duration::from_secs(36);
+        let steps = steps_at(&mut pacer, back);
+        assert!((14..=17).contains(&steps), "{steps} steps after the gap");
+        assert_eq!(steps_at(&mut pacer, back + STEP), 1, "and then as before");
+    }
+
+    #[test]
+    fn a_restart_owes_nothing() {
+        let start = Instant::now();
+        let mut pacer = StepPacer::default();
+        steps_at(&mut pacer, start);
+        pacer.restart();
+        assert_eq!(steps_at(&mut pacer, start + Duration::from_millis(200)), 1);
+    }
+}

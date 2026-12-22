@@ -9,8 +9,26 @@ const HYDRATION_SLICE: std::time::Duration = std::time::Duration::from_millis(8)
 impl LevelEditorPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let panel = Self::new_internal(window, cx);
+        // The tab is the default level's from the start: opening that file
+        // before the first frame, while it is prepared or while it is loaded
+        // must find this tab.
+        panel
+            .shared_state
+            .write()
+            .scene
+            .begin_opening(Self::default_level_path());
         Self::spawn_level_load(window, cx);
         panel
+    }
+
+    /// `<project>/scene/default.level`; `None` when no project is open.
+    fn default_level_path() -> Option<std::path::PathBuf> {
+        let project = engine_state::get_project_path()?;
+        Some(
+            std::path::PathBuf::from(project)
+                .join("scene")
+                .join("default.level"),
+        )
     }
 
     /// Defers opening the default level until the editor window has painted its
@@ -28,12 +46,9 @@ impl LevelEditorPanel {
     /// `<project>/scene/default.level` in the background and start normal scene
     /// hydration once the file exists.
     pub(super) fn begin_default_level_load(&self, cx: &mut Context<Self>) {
-        let Some(project_str) = engine_state::get_project_path() else {
+        let Some(default_path) = Self::default_level_path() else {
             return;
         };
-        let default_path = std::path::PathBuf::from(&project_str)
-            .join("scene")
-            .join("default.level");
         let scene_db = self.shared_state.read().scene.shared_scene();
         let camera_state = self.current_editor_camera_state();
         let starter = engine_state::EngineContext::global()
@@ -47,6 +62,7 @@ impl LevelEditorPanel {
 
         cx.spawn(async move |this, cx| {
             let prepare_path = default_path.clone();
+            let requested = default_path;
             let result = cx
                 .background_executor()
                 .spawn(async move {
@@ -85,6 +101,11 @@ impl LevelEditorPanel {
                     Ok(path) => panel.begin_scene_load(path, cx),
                     Err(error) => {
                         tracing::warn!("Could not prepare default level: {error}");
+                        panel
+                            .shared_state
+                            .write()
+                            .scene
+                            .finish_opening(Some(requested.as_path()));
                         cx.notify();
                     }
                 });
@@ -128,7 +149,11 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) {
         let state_arc = self.shared_state.clone();
-        let scene_db = { state_arc.read().scene.shared_scene() };
+        let scene_db = {
+            let mut state = state_arc.write();
+            state.scene.begin_opening(path.clone());
+            state.scene.shared_scene()
+        };
         let loading = state_arc.read().editor_loading.begin("Loading scene…");
         cx.notify();
         let loading_state = state_arc.clone();
@@ -244,6 +269,7 @@ impl LevelEditorPanel {
 
             cx.update(|cx| {
                 let _ = this.update(cx, |panel, cx| {
+                    let requested = path.clone();
                     match result {
                         Ok((editor_state, world_settings)) => {
                             panel.apply_editor_camera_state(editor_state.camera.as_ref());
@@ -265,6 +291,10 @@ impl LevelEditorPanel {
                         }
                         Err(error) => tracing::error!("Open scene failed: {}", error),
                     }
+                    state_arc
+                        .write()
+                        .scene
+                        .finish_opening(requested.as_deref());
                     cx.notify();
                 });
             });

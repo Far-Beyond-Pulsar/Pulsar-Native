@@ -459,6 +459,7 @@ read-fonts-0_41_0 = { package = "read-fonts", version = "=0.41.0", default-featu
 reborrow = { version = "=0.5.5", default-features = false, features = ["default"] }
 ref-cast = { version = "=1.0.27", default-features = false, features = [] }
 ref-cast-impl = { version = "=1.0.27", default-features = false, features = [] }
+reflection_dylib = { path = "../../crates/external/pulsar-reflection/crates/reflection_dylib", default-features = false, features = ["gpui"] }
 regex = { version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 regex-automata = { version = "=0.4.18", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 regex-syntax = { version = "=0.8.11", default-features = false, features = ["default", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
@@ -1590,6 +1591,7 @@ read-fonts-0_41_0 = { package = "read-fonts", version = "=0.41.0", default-featu
 reborrow = { version = "=0.5.5", default-features = false, features = ["default"] }
 ref-cast = { version = "=1.0.27", default-features = false, features = [] }
 ref-cast-impl = { version = "=1.0.27", default-features = false, features = [] }
+reflection_dylib = { path = "../../crates/external/pulsar-reflection/crates/reflection_dylib", default-features = false, features = ["gpui"] }
 regex = { version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 regex-automata = { version = "=0.4.18", default-features = false, features = ["alloc", "default", "dfa", "dfa-build", "dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "nfa-backtrack", "nfa-pikevm", "nfa-thompson", "perf", "perf-inline", "perf-literal", "perf-literal-multisubstring", "perf-literal-substring", "std", "syntax", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment", "unicode-word-boundary"] }
 regex-syntax = { version = "=0.8.11", default-features = false, features = ["default", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }

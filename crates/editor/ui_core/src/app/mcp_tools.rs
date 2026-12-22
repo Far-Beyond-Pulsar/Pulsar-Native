@@ -51,6 +51,22 @@ fn show_file(
             .ok_or_else(|| "the editor window is not ready".to_owned())?;
         (target.tabs.clone(), target.dock.clone())
     };
+    show_file_in(&tabs, &dock, path, project, window, cx)
+}
+
+/// [`show_file`] in the window whose center tab area is `tabs`, inside `dock`:
+/// the one way every tool opens a file, so none adds a second editor.
+pub(super) fn show_file_in(
+    tabs: &Entity<TabPanel>,
+    dock: &Entity<DockArea>,
+    path: &Path,
+    project: Option<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<bool, String> {
+    // The chat tools pass canonical paths, which on Windows carry a `\\?\`
+    // prefix no tab's path has.
+    let path = &plugin_editor_api::strip_verbatim(path.to_path_buf());
     let items = dock.read(cx).items().clone();
     if super::tab_management::activate_editor_for_path(&items, path, window, cx) {
         return Ok(true);
@@ -271,5 +287,20 @@ mod tests {
         assert_eq!(shown, Ok(true));
         assert_eq!(tab_files(&tabs, cx), before);
         assert_eq!(active_file(&tabs, cx).as_deref(), Some(canyon.as_path()));
+
+        // So does its canonical path, as the chat tools send it.
+        #[cfg(windows)]
+        {
+            let canonical = PathBuf::from(format!(r"\\?\{}", arena.display()));
+            let shown = cx
+                .update_window(window, |_, window, cx| {
+                    show_file(&canonical, None, window, cx)
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(shown, Ok(true));
+            assert_eq!(tab_files(&tabs, cx), before);
+            assert_eq!(active_file(&tabs, cx).as_deref(), Some(arena.as_path()));
+        }
     }
 }

@@ -527,6 +527,13 @@ impl SyncStatusStore {
         }
     }
 
+    /// Whether the project's files are this machine's to add to: outside a
+    /// session and for the authority. A participant's own writes are its
+    /// copy's, and two machines that append to one file part it.
+    pub fn owns_files(&self) -> bool {
+        !self.is_active() || self.inner.read().authority
+    }
+
     pub fn is_active(&self) -> bool {
         self.active.load(Ordering::Acquire)
     }

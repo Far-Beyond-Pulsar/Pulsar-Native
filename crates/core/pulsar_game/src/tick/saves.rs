@@ -262,6 +262,9 @@ impl TickLoop {
         if !self.net_role().has_authority() {
             return Err("only the server saves a game".into());
         }
+        if self.level_streaming().is_some() {
+            return Err("saving a streaming level is not supported yet".into());
+        }
         check_slot(slot).map_err(|error| error.to_string())?;
         let store = self.save_store().ok_or("no game content is installed")?;
         let content = self
