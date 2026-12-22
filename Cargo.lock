@@ -13347,6 +13347,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_reflection",
+ "rust-i18n",
  "serde_json",
  "tempfile",
  "tracing",
