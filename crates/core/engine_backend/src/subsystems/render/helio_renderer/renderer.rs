@@ -933,6 +933,41 @@ struct HelioInner {
 
 use super::project_settings::{ProjectGraphSettings, ProjectGraphSettingsCache};
 
+/// Put the payloads a renderer was showing back ahead of the queued ones, so a
+/// newer publish or withdrawal of a key still wins.
+fn keep_view_payloads(
+    pending: &mut Vec<(&'static str, Option<ViewPayload>)>,
+    shown: Vec<(&'static str, ViewPayload)>,
+) {
+    pending.splice(
+        0..0,
+        shown.into_iter().map(|(key, payload)| (key, Some(payload))),
+    );
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    #[test]
+    fn released_payloads_are_shown_again_and_newer_changes_win() {
+        let payload: ViewPayload = Arc::new(7_u32);
+        let mut pending: Vec<(&'static str, Option<ViewPayload>)> = vec![("markers", None)];
+        keep_view_payloads(
+            &mut pending,
+            vec![("markers", payload.clone()), ("portals", payload)],
+        );
+        let order: Vec<_> = pending
+            .iter()
+            .map(|(key, payload)| (*key, payload.is_some()))
+            .collect();
+        assert_eq!(
+            order,
+            [("markers", true), ("portals", true), ("markers", false)]
+        );
+    }
+}
+
 impl HelioInner {
     /// Hand the queued per-view payloads to the scene; true when there were any.
     fn apply_view_payloads(&mut self, payloads: Vec<(&'static str, Option<ViewPayload>)>) -> bool {
@@ -1504,7 +1539,17 @@ impl HelioRenderer {
     /// scene, camera and settings stay; the next
     /// [`prepare_for_render`](Self::prepare_for_render) builds it again.
     pub fn release_gpu_resources(&mut self) {
-        self.inner = None;
+        if let Some(mut inner) = self.inner.take() {
+            // What the editor set once and does not send again: the next build
+            // takes it from the pending commands, as if newly queued.
+            if let Ok(mut pending) = self.pending_gizmo_mode.lock() {
+                pending.get_or_insert(inner.interaction.mode());
+            }
+            if let Ok(mut pending) = self.pending_view_payloads.lock() {
+                keep_view_payloads(&mut pending, inner.scene.take_view_payloads());
+            }
+        }
+        self.gizmo_dirty = true;
         // Each also holds the device or something on it.
         self.stand_in = None;
         self.blit = None;

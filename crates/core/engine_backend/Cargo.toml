@@ -138,8 +138,8 @@ pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image"
 shader-hot-reload = ["helio?/shader-hot-reload"]
 
 [target.'cfg(windows)'.dependencies]
-# `services::gpu_clock` reads a DX12 queue's clock calibration.
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12"] }
+# `services::gpu_clock` reads a DX12 queue's clock calibration; `services::vram` the OS's video memory budget.
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
 winapi = { workspace = true, features = ["winuser"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

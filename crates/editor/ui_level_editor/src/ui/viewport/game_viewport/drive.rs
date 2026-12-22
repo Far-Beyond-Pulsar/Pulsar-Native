@@ -96,6 +96,8 @@ impl GameViewport {
             // The game has shut down: now restore the editor world.
             crate::ui::panel::pie::finish_stop(&mut state, true);
         });
+        // The game's renderer is gone: the freed viewports build again.
+        self.play_claim = None;
     }
 
     /// A start that arrived after a Stop (the build outran it, or the
@@ -158,6 +160,11 @@ impl GameViewport {
         if let Some(mut old) = self.game.take() {
             old.stop();
         }
+        // Before the game builds its renderer. A reload keeps the claim.
+        if self.play_claim.is_none() {
+            self.play_claim = engine_backend::services::render_runtimes::global()
+                .claim_for_play(surface.device());
+        }
 
         let started = match &req.library {
             Some(library) => self.load_library(surface, &req, library, w, h),
@@ -181,6 +188,7 @@ impl GameViewport {
             }
             Err(e) => {
                 tracing::error!("PiE load failed: {e}");
+                self.play_claim = None;
                 // On a failed reload the previous game is already gone;
                 // surface why instead of leaving a dead viewport silent.
                 let mut st = self.shared_state.write();

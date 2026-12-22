@@ -450,3 +450,42 @@ fn the_scheduler_draws_an_offscreen_runtime_and_stop_frees_its_renderer() {
     }
     assert!(handle.frames() > drawn, "resumed: built again and drawing");
 }
+
+/// A running game's claim frees the hidden viewport's renderer and leaves the
+/// visible one drawing; ending it builds the hidden one again.
+#[test]
+fn a_play_claim_frees_hidden_renderers_and_restores_them_after() {
+    let (Some(hidden_output), Some(shown_output)) =
+        (OffscreenTarget::new(32, 32), OffscreenTarget::new(32, 32))
+    else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let device = hidden_output.device();
+    let hidden = global().create(
+        description("unit: hidden in play", UpdateMode::WhenVisible),
+        renderer(),
+    );
+    let shown = global().create(
+        description("unit: beside play", UpdateMode::WhenVisible),
+        renderer(),
+    );
+    hidden.set_output(Arc::new(hidden_output));
+    shown.set_output(Arc::new(shown_output));
+    eventually("both draw", || hidden.frames() > 0 && shown.frames() > 0);
+    hidden.set_visible(false);
+
+    let claim = global()
+        .claim_for_play_as(ReleaseDuringPlay::Always, &device)
+        .expect("always releases");
+    eventually("the hidden renderer is freed", || {
+        hidden.state() == RuntimeState::Stopped && !is_built(hidden.renderer())
+    });
+    assert!(is_built(shown.renderer()), "a visible viewport is kept");
+    assert_eq!(shown.state(), RuntimeState::Running);
+
+    drop(claim);
+    eventually("the hidden renderer is built again", || {
+        is_built(hidden.renderer()) && hidden.state() == RuntimeState::Running
+    });
+}

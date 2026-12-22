@@ -1,6 +1,6 @@
 //! The service: the registry of runtimes, the engine device, and the
 //! scheduler thread's lifecycle.
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -28,6 +28,8 @@ pub struct RenderRuntimes {
     pub(super) retired: parking_lot::Mutex<Vec<SharedRenderer>>,
     /// A running headset session's claim (`headset`).
     pub(super) headset: parking_lot::Mutex<Option<super::headset::Claim<super::Picture>>>,
+    /// Games running that asked the hidden renderers to be freed (`play`).
+    pub(super) play: AtomicUsize,
     /// Held while a renderer draws a frame ([`Self::drawing`]).
     drawing: parking_lot::Mutex<()>,
     /// A renderer build is running. Builds go one at a time: each compiles
@@ -52,6 +54,7 @@ pub fn global() -> &'static RenderRuntimes {
         retired: parking_lot::Mutex::new(Vec::new()),
         drawing: parking_lot::Mutex::new(()),
         headset: parking_lot::Mutex::new(None),
+        play: AtomicUsize::new(0),
         building: AtomicBool::new(false),
     })
 }
