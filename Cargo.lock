@@ -13748,6 +13748,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_level_editor",
 ]
 
 [[package]]

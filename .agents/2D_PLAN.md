@@ -248,7 +248,7 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
   (`scenedb_impl.dll` cannot be built with this package selection, same as the sprites lib tests). `cargo check`
   and the registration test pass.
 - Not built: joints, kinematic bodies, events, sensors reporting, shapes beyond box/circle, an editor
-  gizmo for colliders, collision layers, settings (gravity is a constant: issue I-9).
+  gizmo for colliders, collision layers. Gravity is a World Settings field (issue I-9).
 
 ### 2D lighting (`pulsar.light2d`, `plugins/vendor/light2d`) — built, compiled, never rendered
 
@@ -274,7 +274,7 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 ### Issues added
 | # | Issue | State |
 |---|---|---|
-| I-9 | Physics 2D gravity is a constant; needs a World Settings field | open |
+| I-9 | Physics 2D gravity is a constant; needs a World Settings field | fixed: World Settings, "Physics 2D", Gravity X and Y (`gravity2d_x`, `gravity2d_y`; default 0, -9.81). Not run |
 | I-10 | No editor registrations for physics 2D (collider gizmo, create entries) | open |
 | I-11 | `just arch`, `installed_plugins` and `plugin_pass_lists` tests were not run (no python, debug link limit) | open |
 | I-8 | 2D lighting: built (above). Remaining: ambient and exposure are constants (`AMBIENT`, `EXPOSURE`) and should be per level; scene texture is fixed 320x180 (soft, pixel-blocky light at high zoom: needs a quality setting); no shadow-softness or light layers; sprites cannot be unlit per sprite | open |
