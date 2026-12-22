@@ -1260,10 +1260,6 @@ mod undo_redo_tests {
         crate::scene_edit::objects::get_object(&state.scene.world(), id).is_some()
     }
 
-    fn object_count(state: &LevelEditorState) -> usize {
-        crate::scene_edit::objects::get_all_objects(&state.scene.world()).len()
-    }
-
     /// The Delete key, the Edit and viewport menus, the radial menu and the VR menu all run
     /// `delete_selection`.
     #[test]
