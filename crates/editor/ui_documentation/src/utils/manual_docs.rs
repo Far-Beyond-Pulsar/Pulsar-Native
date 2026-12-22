@@ -235,6 +235,12 @@ impl ManualDocsState {
     pub fn is_dirty(&self) -> bool {
         self.selected_file.is_some() && self.current_markdown != self.saved_markdown
     }
+
+    /// The open file's name when it has unsaved edits.
+    pub fn unsaved_file_name(&self) -> Option<String> {
+        let path = self.selected_file.as_ref().filter(|_| self.is_dirty())?;
+        Some(path.file_name()?.to_string_lossy().into_owned())
+    }
 }
 
 /// Collect markdown files and directories under `path` (sorted by name, hidden

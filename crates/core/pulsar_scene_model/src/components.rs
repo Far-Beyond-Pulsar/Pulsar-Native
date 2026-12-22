@@ -154,7 +154,8 @@ impl Default for TransformValue {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Name(pub String);
 
-/// Editor visibility/lock flags.
+/// An object's own visibility/lock flags. A hidden object hides everything
+/// under it: whether it is shown is [`crate::shown::is_shown`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Visibility {
     pub visible: bool,
@@ -170,10 +171,15 @@ impl Default for Visibility {
     }
 }
 
-/// [`Visibility`]'s GPU row: 1 when the object is hidden. Keyed by the
-/// object entity, so an object without a `Visibility` (a zero row) draws.
-/// Derived from the authored value by its own SceneDB GPU registration, on
-/// every write, removal and replay.
+/// Set on an object that is not shown: it or a parent of it is hidden.
+/// Derived from [`Visibility`] and [`Parent`] by [`crate::shown::publish`],
+/// never authored or saved. Holds the value of its GPU row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotShown(pub u32);
+
+/// [`NotShown`]'s GPU row: 1 when the object is not shown, so an object
+/// without the marker (a zero row) draws. Derived from the marker on every
+/// insert, removal and replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, pulsar_scenedb::SceneStore)]
 #[gpu(layout = packed, buffer = "object_hidden")]
 #[repr(C)]
@@ -188,12 +194,10 @@ fn object_hidden_dispatch(
     data: *const (),
     is_new_insert: bool,
 ) {
-    // SAFETY: SceneDB reaches this only through `Visibility`'s own
-    // `ComponentId`, with a pointer to a live `Visibility`.
-    let visibility = unsafe { &*(data as *const Visibility) };
-    let row_value = ObjectHidden {
-        hidden: u32::from(!visibility.visible),
-    };
+    // SAFETY: SceneDB reaches this only through `NotShown`'s own
+    // `ComponentId`, with a pointer to a live `NotShown`.
+    let marker = unsafe { &*(data as *const NotShown) };
+    let row_value = ObjectHidden { hidden: marker.0 };
     pulsar_scenedb::gpu::write_derived_row(mirror, row, &row_value, is_new_insert);
 }
 
@@ -203,14 +207,14 @@ fn object_hidden_clear(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, row: u32) 
 
 pulsar_scenedb::pulsar_reflection::inventory::submit! {
     pulsar_scenedb::gpu::GpuMirrorRegistration {
-        component_id: pulsar_scenedb::component_id::<Visibility>,
+        component_id: pulsar_scenedb::component_id::<NotShown>,
         dispatch: object_hidden_dispatch,
     }
 }
 
 pulsar_scenedb::pulsar_reflection::inventory::submit! {
     pulsar_scenedb::gpu::GpuClearRegistration {
-        component_id: pulsar_scenedb::component_id::<Visibility>,
+        component_id: pulsar_scenedb::component_id::<NotShown>,
         clear: object_hidden_clear,
     }
 }

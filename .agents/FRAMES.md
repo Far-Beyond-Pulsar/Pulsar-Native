@@ -39,7 +39,8 @@ grouping work.
   `Parent`**, or to the world when it has none. A flat scene is unchanged.
 - `ObjectParent` (`components.rs`): a derived packed GPU row (`object_parent`,
   one `u32` per entity: parent entity index + 1, 0 = none), derived from
-  `Parent` the same way `ObjectHidden` is derived from `Visibility`.
+  `Parent` (`ObjectHidden` is derived the same way, from the `NotShown`
+  marker).
 - `HierarchyResolve` (`helio-default-passes/src/hierarchy_resolve.rs`, shader
   `shaders/hierarchy_resolve.wgsl`): a `SceneDerivation` installed **before**
   the scene and environment joins. Per object it walks the parent chain
