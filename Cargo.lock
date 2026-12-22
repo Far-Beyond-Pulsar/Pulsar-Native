@@ -19399,6 +19399,7 @@ dependencies = [
  "image",
  "parking_lot 0.12.5",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
  "scenedb_api",
@@ -19413,7 +19414,11 @@ name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "gpui-ce",
  "helio_component",
+ "parking_lot 0.12.5",
+ "pulsar_scene_model",
+ "scenedb_api",
  "serde_json",
  "sprites_component",
  "ui",

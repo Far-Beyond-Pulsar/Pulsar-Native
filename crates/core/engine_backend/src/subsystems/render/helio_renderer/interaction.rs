@@ -38,6 +38,11 @@ static LOCATION_SNAP: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ROTATION_SNAP: AtomicU32 = AtomicU32::new(15.0f32.to_bits());
 static SCALE_SNAP: AtomicU32 = AtomicU32::new(0.1f32.to_bits());
 
+/// The translation snap step in world units.
+pub(super) fn location_snap() -> f32 {
+    f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed))
+}
+
 pub(super) fn set_snap_settings(location: f32, rotation: f32, scale: f32) {
     if location.is_finite() && location > 0.0 {
         LOCATION_SNAP.store(location.to_bits(), Ordering::Relaxed);
