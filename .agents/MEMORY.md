@@ -132,7 +132,9 @@ Five views, because no single tool covers a process whose "RAM" is half VRAM:
   and the starting sort and filters are editor settings (`editor.memory_explorer`).
   Code: `ui_log_viewer/src/utils/texture_view.rs` (order, filters, report text),
   `components/panels/memory_explorer.rs`. It does not use the Owners service: that
-  view has byte columns only and does not virtualise.
+  view has byte columns only and does not virtualise. Clicking a row edits that texture's own entry of
+  `.pulsar/texture_groups.json` (group, max size, smallest mip, bias, first version): one value per click, saved through
+  `engine_fs` in a task and applied live (`texture_groups::save_override_entry`).
 - **Process**: `VirtualQuery` over the address space. `PAGE_WRITECOMBINE` regions
   are GPU-visible memory (VRAM windows, upload heaps), never ordinary heap. A
   256 MB write-combined block is a `gpu-allocator` device block; 64 MB is a host block.
