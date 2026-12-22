@@ -26,7 +26,9 @@ log = the build's output, shown live in the Build Dashboard):
    the game binary will be.
 3. **Build** `cargo build` of the package the target platform made around the project ("Entry points"
    below; `CARGO_TARGET_DIR` and `.cargo/config.toml` are honoured: the output folder is Cargo's own
-   answer).
+   answer). Skipped, with no Cargo process, when nothing it reads has changed since the last build of
+   this machine's target (`.agents/QUICK_BUILD_PLAN.md`, "As built: skipping the Rust build"); the log
+   names what made it run.
 4. **Run**: the platform plugin starts the game, watches it and collects what it says, wherever it
    runs; the engine starts no game itself. `ship` is given a `LaunchRequest` (arguments, variables,
    copies, a `GameOutput` sink) and answers `ShipOutcome::Running` with a `RunningGame`, a future that
