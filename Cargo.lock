@@ -21472,6 +21472,7 @@ dependencies = [
 name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "gpui-ce",
