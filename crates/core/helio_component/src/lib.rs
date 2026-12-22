@@ -14,6 +14,7 @@ pub mod components;
 pub mod cooked_texture;
 pub mod device_memory;
 pub mod image_files;
+pub mod live_textures;
 mod motion_gate;
 pub mod skinning;
 mod static_move_watch;
