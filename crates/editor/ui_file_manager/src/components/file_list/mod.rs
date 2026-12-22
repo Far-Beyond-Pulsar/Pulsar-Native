@@ -188,7 +188,7 @@ impl FileManagerDrawer {
         let operations = FileOperations::new();
         let mut fs_metadata = FsMetadataManager::new();
         if let Some(ref p) = project_path {
-            fs_metadata.load_from_project_root(p);
+            crate::handlers::load_folder_colors(&mut fs_metadata, p, cx);
         }
         let folder_tree = if picking {
             None

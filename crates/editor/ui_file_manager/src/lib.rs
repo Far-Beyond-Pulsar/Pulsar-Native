@@ -14,7 +14,7 @@ pub mod utils;
 
 pub use components::sync_badge::sync_badge;
 pub use components::FileManagerDrawer;
-pub use preload::{store_preloaded_tree, take_preloaded_tree};
+pub use preload::{preload_folder_metadata, store_preloaded_tree, take_preloaded_tree};
 pub use screen::FileManagerWindow;
 pub use utils::sync_badge::{Badge, SyncBadge, SyncBadges};
 pub use utils::{DockFileManagerEvent, FileSelected, FolderNode, PopoutFileManagerEvent};

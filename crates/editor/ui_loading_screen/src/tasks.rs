@@ -350,6 +350,7 @@ fn task_scan_folder_tree(project: &Path) -> TaskResult {
     let tree = FolderNode::from_path(project);
     let count = tree.as_ref().map(count_tree_nodes).unwrap_or(0);
     store_preloaded_tree(tree);
+    ui_file_manager::preload_folder_metadata(project);
     TaskResult {
         elapsed: t.elapsed(),
         detail: Some(format!("{count} folders")),
