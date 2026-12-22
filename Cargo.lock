@@ -10393,6 +10393,7 @@ dependencies = [
  "helio",
  "helio-core",
  "helio-feature-api",
+ "helio-frame-api",
  "helio-mats",
  "helio-pass-materials",
  "helio_component",
@@ -10727,10 +10728,13 @@ dependencies = [
 name = "meshes_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
  "gpui-ce",
  "helio-clade-build",
+ "helio-mats",
  "helio-mesh-api",
  "helio-snapshot",
+ "helio_component",
  "image",
  "meshes_component",
  "pulsar_scene_model",
