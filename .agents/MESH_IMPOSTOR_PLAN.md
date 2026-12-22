@@ -1030,6 +1030,9 @@ CPU tracer, then by a compute tracer (D9). The choices:
   0..8, visibility count 8..16, weights in 16ths 16..32). The option joins the
   stored identity only when above 0, so atlases baked without it keep theirs and
   every atlas bakes again once with it.
+- Material occlusion (Plugin_Meshes#48, bake revision 6): a texel's occlusion also holds the material's own
+  (`SurfaceData::ao`, what the near drawers write to the G-buffer), carried beside the emission's blue in the
+  bake result and in the sample's `covered` word: no new buffer or map.
 - `impostor_materials` (`component`) maps slots to material rows and programs
   and accepts a batch only when every texture level it read was resident both
   when it was sent and when it came back. Otherwise it asks the residency for
