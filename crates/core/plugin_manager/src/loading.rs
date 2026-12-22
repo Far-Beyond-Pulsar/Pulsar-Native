@@ -12,7 +12,7 @@
 
 use crate::attach::{
     attach_engine_state, attach_event_bus, attach_helio, attach_parking_lot, attach_plugins,
-    attach_profiler, attach_settings, attach_world_runtime, read_manifest,
+    attach_profiler, attach_settings, attach_sync_status, attach_world_runtime, read_manifest,
 };
 use crate::permanent_library::PinnedLibrary;
 use crate::{
@@ -590,6 +590,14 @@ impl PluginManager {
                 "Plugin at {:?} predates the shared engine context; its project path stays unset",
                 path
             ),
+        }
+
+        // Writes made inside the library obey a shared session's edit lock.
+        if attach_sync_status(library) == Some(false) {
+            tracing::error!(
+                "Plugin at {:?} refused the host sync store; its writes ignore a session's edit lock",
+                path
+            );
         }
 
         // Bind the plugin's settings handles to the editor's database, so

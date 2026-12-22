@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 gpui-ce.workspace = true
 engine_fs = { workspace = true }
-ui = { workspace = true }
+ui = { workspace = true, features = ["collab"] }
 ui_common = { workspace = true }
 window_manager = { workspace = true }
 inventory.workspace = true

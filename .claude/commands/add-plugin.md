@@ -93,7 +93,7 @@ A game links the root without `editor`; the editor links it with.
 
 1. Add the plugin as a submodule at `plugins/vendor/<dir>` (`.gitmodules`) and create its repository.
 2. Root `Cargo.toml`: its crates in `[workspace] members` and `<kind>_plugin = { path = "plugins/vendor/<dir>" }` (and its other crates) in `[workspace.dependencies]`, as the fog entries.
-3. Regenerate the installed set: `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set` rewrites the generated block in `plugins/installed/Cargo.toml` from the descriptors. Do not edit that block by hand.
+3. Regenerate the installed set: `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::` rewrites the generated block in `plugins/installed/Cargo.toml` from the descriptors. Do not edit that block by hand.
 4. A plugin that ships scene data adds `ledger.toml` (checked by `cargo test -p scene_inventory`).
 
 ## Step 4: tests

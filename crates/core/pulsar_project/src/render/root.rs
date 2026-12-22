@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{CLASS_DEPENDENCIES, GLUE_DEPENDENCIES, MANIFEST_HEADER};
+use super::{engine_dependencies, MANIFEST_HEADER};
 use crate::model::ProjectModel;
 use crate::paths;
 use crate::sdk::SdkIndex;
@@ -25,11 +25,11 @@ pub(crate) struct RootManifest {
 
 impl RootManifest {
     pub(crate) fn new(model: &ProjectModel, index: &SdkIndex) -> Self {
-        let named_by_game: Vec<&str> = GLUE_DEPENDENCIES
-            .iter()
-            .chain(CLASS_DEPENDENCIES)
-            .map(|(name, _)| *name)
+        let engine: Vec<&str> = engine_dependencies().collect();
+        let named_by_game: Vec<&str> = engine
+            .into_iter()
             .chain(model.plugin_roots.iter().map(String::as_str))
+            .chain(model.component_crates.iter().map(String::as_str))
             .collect();
 
         let mut dependencies = BTreeMap::new();
@@ -57,7 +57,10 @@ impl RootManifest {
             }
         }
 
-        let mut members = vec![paths::GAME_DIR.to_owned()];
+        let mut members = vec![paths::GAME_DIR.to_owned(), paths::PLAY_DIR.to_owned()];
+        if model.code.is_some() {
+            members.push(paths::CODE_DIR.to_owned());
+        }
         members.extend(
             model
                 .scripts
@@ -83,6 +86,8 @@ impl RootManifest {
             .section(&["workspace"])
             .str("resolver", "2")
             .entry("members", &strings(&self.members))
+            // A plain `cargo build` builds the game, not the Play library.
+            .entry("default-members", &strings(&[paths::GAME_DIR.to_owned()]))
             .entry("exclude", &strings(&[paths::SDK_DIR.to_owned()]));
 
         doc.section(&["workspace", "dependencies"]);

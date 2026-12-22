@@ -13,15 +13,15 @@ this file is the map of how the pieces fit together in Pulsar-Native.
 |---|---|
 | `helio-lens-optics` | CPU lens tracer and baker (`Prescription`, `LensBake`); example lenses in `data/*.json` |
 | `helio-pass-lens` | `LensPass`, `lens.wgsl`, the row types (`LensComponent`, `LensElementComponent`), `PrescriptionBank`, masks, the CPU twin of the ray map (`ray_map`), the bundled resources (`bundled`) |
-| `helio-component` (`components/camera_lens_component.rs`) | the authored `CameraLensComponent` / `LensElementProps` / presets, and `camera_lens_view_overscan` |
+| `lens_component` (`plugins/vendor/lens/component`) | the authored `CameraLensComponent` / `LensElementProps` / presets, `camera_lens_view_fov` and `camera_lens_view_overscan` |
+| `lens_plugin` (`plugins/vendor/lens/src/runtime.rs`) | registers the component, rows, features, `ViewFieldOfViewRegistration` and `ViewOverscanRegistration` |
 | `helio-default-passes` | places the pass and asks for the bundled resources |
 | `helio` (`camera.rs`) | `Camera::with_overscan` |
-| `engine_backend`, `pulsar_game` | register the GPU columns (`helio_bridge`) and apply the overscan to the frame camera |
+| `engine_backend` (`helio_renderer/scene_renderer.rs`) | `SceneRenderer::prepare_frame` applies the registered field of view, then the overscan, to the frame camera |
 
-Rule of the architecture: component types and their logic live in Helio.
-`engine_backend` and the game hosts only call two Helio-side entry points (the
-GPU column registration and `camera_lens_view_overscan`, both flagged as legacy
-debt in place) and never match on a lens type.
+Rule of the architecture: the lens is a plugin. `engine_backend` and the game
+hosts reach it only through kind-free registrations (`ViewFieldOfViewRegistration`,
+`ViewOverscanRegistration` in `render_features.rs`) and never name a lens type.
 
 ## Graph placement
 
@@ -109,8 +109,8 @@ under the same keys instead.
 ## Which view a frame renders as
 
 Every host builds its frame through `SceneRenderer::prepare_frame`, which takes the
-`helio::Camera` default (`view_id` 0) and calls `camera_lens_view_overscan` with
-`camera.view_id`. So the editor viewport, play-in-editor and the standalone game
+`helio::Camera` default (`view_id` 0) and asks the registrations for the field of
+view and the overscan of `camera.view_id`. So the editor viewport, play-in-editor and the standalone game
 window all render as **view 0**; XR eyes are 1 and 2. Consequences for play:
 
 - A `CameraLensComponent` or `CameraPostProcessComponent` with `view_id` 0 applies in
@@ -126,12 +126,49 @@ window all render as **view 0**; XR eyes are 1 and 2. Consequences for play:
 authored viewpoint of the game's frame, see "Camera and view target" in
 `TRAITS.md`. It carries no GPU row and none of the lens's fields.
 
+## Field of view
+
+An enabled lens sets its view's field of view like a physical camera: the sensor
+width spans the image width at the focal length, so the vertical field of view is
+`2 atan(sensor_width / (2 focal aspect))` (50 mm on 36 x 24 mm: 39.6 degrees
+across, 27.0 up at 3:2, 22.9 up at 16:9). That is the field of view the lens's ray
+map, focus field and flare are computed for, so the image and the optics agree.
+
+1. `camera_lens_view_fov(&world, view_id, aspect) -> Option<f32>` (`lens_component`)
+   finds the view's lens as the overscan does (lowest enabled row of the view) and
+   returns the vertical field of view in radians, from
+   `helio_pass_lens::ray_map::field_of_view_y`: the preset-resolved focal length,
+   or a full-frame `Prescription` element's effective focal length (from the bundled
+   ray maps, `bundled_rays`), with the ray map's clamps. On a world with a GPU mirror
+   it is cached with the overscan per lens row and aspect and re-derived on edits;
+   without one it is computed from the component.
+2. `None` when the view has no enabled lens (instance or lens switch off) or the
+   lens's `drive_field_of_view` is off (default on; levels saved before it load
+   with it on). The camera then keeps its own field of view.
+3. `SceneRenderer::prepare_frame` asks `render_features::view_field_of_view` (the
+   plugin's `ViewFieldOfViewRegistration`) for perspective frames, rebuilds the
+   projection with it, and only then widens it by the overscan.
+   `PreparedFrame::fov_y` reports the field of view drawn (before overscan).
+4. The editor viewport records it (`HelioRenderer::drawn_fov_y`, from
+   `PreparedFrame::fov_y`, else `rendering.camera_fov_y_degrees`): selection
+   picking, the gizmo, ground placement (`GpuRenderer::editor_fov_y`) and tool modes
+   (`CameraFrame::fov`, which the spline tool now projects with) use it.
+
+Not wired: play-in-editor (`pulsar_game/src/embed.rs`) and the standalone game
+(`pulsar_game/src/windowed_app.rs`) render through the same `prepare_frame`, so
+their frames get the lens's field of view, but `pulsar_game`'s own camera state
+(`RenderCamera::fov_y` in `window.rs`, `FreeCamera::fov_y`, the
+`CameraComponent::fov_y_deg` scripts read) still reports the camera's own field of
+view, not the one drawn; nothing there reads `PreparedFrame::fov_y` yet. A project
+`PrescriptionBank` other than the bundled lenses is not seen by the CPU field of
+view (the same limit as the overscan). Orthographic and XR eye frames ignore it.
+
 ## Overscan
 
 A lens whose ray map looks past the frame (fisheye, barrel distortion) needs the
 camera to render a wider view or the corners clamp to the edge pixel.
 
-1. `camera_lens_view_overscan(&world, view_id, aspect)` (helio-component) finds the
+1. `camera_lens_view_overscan(&world, view_id, aspect)` (`lens_component`) finds the
    view's lens, derives the pass rows, and computes `ray_map::applied_overscan`
    (the CPU twin of the GPU's reach, including `Prescription` elements through the
    bundled ray maps; capped at 2; 1 when the lens stays inside the frame, is off,
@@ -139,11 +176,12 @@ camera to render a wider view or the corners clamp to the edge pixel.
    (`LensComponent::overscan`) and returns it. The lens's reach depends on the
    aspect, so the row is rewritten when the aspect changes.
 2. The host widens the frame camera: `camera.with_overscan(factor)` scales the
-   projection's `x`/`y` rows by `1 / factor`. The editor viewport
-   (`engine_backend` `helio_renderer/scene_renderer.rs`), play-in-editor
-   (`pulsar_game/src/embed.rs`) and the standalone game
-   (`pulsar_game/src/windowed_app.rs`) each call both once per frame, before the
-   mirror flush. The voxel chunk pass draws with that widened frame camera.
+   projection's `x`/`y` rows by `1 / factor`. `SceneRenderer::prepare_frame`
+   (`engine_backend` `helio_renderer/scene_renderer.rs`) does both once per frame,
+   before the mirror flush, for every host that renders through it (the editor
+   viewport, play-in-editor `pulsar_game/src/embed.rs`, the standalone game
+   `pulsar_game/src/windowed_app.rs`). The voxel chunk pass draws with that widened
+   frame camera.
 3. The pass treats its input as the frame widened by the row's factor
    (`frame_uv` / `image_uv` in `lens.wgsl`): the composite samples the map's
    result at `s / R`, and every scene-space quantity (regions, focus field, pupil,
@@ -175,8 +213,8 @@ cd crates/renderer/helio
 cargo test -p helio-pass-lens -p helio-lens-optics -p helio-pass-flare
 cargo test -p helio camera::tests
 cd ../../..
-cargo test -p helio_component --lib
-cargo test -p engine_backend --test camera_lens_rows --test environment_join_rows
+cargo test -p helio-pass-lens field_of_view
+cargo test -p lens_component -p lens_plugin
 cargo test -p ui_level_editor --test render_acceptance -- --test-threads=1
 ```
 

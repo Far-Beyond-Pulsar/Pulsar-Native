@@ -3,7 +3,7 @@
 //! map-order dependence, no machine paths), so the output is the same on
 //! every machine and golden-testable.
 
-mod game;
+pub(crate) mod game;
 pub mod lock;
 mod root;
 
@@ -16,18 +16,38 @@ use crate::sdk::SdkIndex;
 /// Project-relative path (forward slashes) → content.
 pub type FileSet = BTreeMap<String, Vec<u8>>;
 
-/// The engine crates the game crate's glue depends on (beyond plugin roots
-/// and scripts crates), with the features it needs.
-pub(crate) const GLUE_DEPENDENCIES: &[(&str, &[&str])] = &[
+/// The engine crates the game crate's glue depends on (beyond plugin roots and
+/// scripts crates), with the features it needs.
+pub(crate) const GAME_DEPENDENCIES: &[(&str, &[&str])] = &[
     ("pulsar_game", &[]),
-    ("pulsar_pie_abi", &[]),
     ("tracing", &[]),
     // `main.rs`: `tracing_subscriber::fmt().with_env_filter(..)`.
     ("tracing-subscriber", &["env-filter", "fmt"]),
 ];
 
-/// What the Rust generated for classes names, besides the glue's
-/// (`pulsar_script_codegen::actor` and the `EngineClass` derive's output).
+/// The engine crates the Play-In-Editor library depends on.
+pub(crate) const PLAY_DEPENDENCIES: &[(&str, &[&str])] =
+    &[("pulsar_game", &[]), ("pulsar_pie_abi", &[])];
+
+/// The engine crates the crate of `src/` depends on, besides
+/// [`CLASS_DEPENDENCIES`].
+pub(crate) const CODE_DEPENDENCIES: &[(&str, &[&str])] = &[("pulsar_game", &[]), ("tracing", &[])];
+
+/// Every engine crate a generated crate names.
+pub(crate) fn engine_dependencies() -> impl Iterator<Item = &'static str> {
+    [
+        GAME_DEPENDENCIES,
+        PLAY_DEPENDENCIES,
+        CODE_DEPENDENCIES,
+        CLASS_DEPENDENCIES,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|(name, _)| *name)
+}
+
+/// What the Rust of a class names (`#[pulsar::class]`,
+/// `pulsar_script_codegen::actor`, the `EngineClass` derive's output).
 pub(crate) const CLASS_DEPENDENCIES: &[(&str, &[&str])] = &[
     ("engine_class_derive", &[]),
     ("inventory", &[]),

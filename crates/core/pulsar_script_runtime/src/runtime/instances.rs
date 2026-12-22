@@ -56,6 +56,7 @@ impl ScriptRuntime {
         self.instances.insert(
             object_id.clone(),
             ScriptInstance {
+                begun: false,
                 class: class.to_owned(),
                 state,
                 entity,
@@ -135,13 +136,13 @@ impl ScriptRuntime {
         if !self.instances.contains_key(object_id) {
             return Err(RuntimeError::UnknownInstance(object_id.to_owned()));
         }
-        let begun = !self.pending_begin_play.iter().any(|id| id == object_id);
+        let begun = self.has_begun(object_id);
         let result = if begun {
             self.run_lifecycle(object_id, END_PLAY, world)
         } else {
             Ok(())
         };
-        self.instances.remove(object_id);
+        self.instances.shift_remove(object_id);
         self.order.retain(|id| id != object_id);
         self.pending_begin_play.retain(|id| id != object_id);
         result

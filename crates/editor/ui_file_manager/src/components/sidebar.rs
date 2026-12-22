@@ -14,6 +14,12 @@ pub fn render_folder_tree(
     w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
+    let query = d.search_query.trim().to_lowercase();
+    let visible_tree = d
+        .folder_tree
+        .as_ref()
+        .and_then(|tree| tree.filtered(&query));
+    let no_matches = d.folder_tree.is_some() && visible_tree.is_none();
     v_flex()
         .size_full()
         .bg(cx.theme().sidebar)
@@ -82,12 +88,16 @@ pub fn render_folder_tree(
                         ),
                 )
                 .child(
-                    div().w_full().child(
-                        TextInput::new(&d.folder_search_state).w_full().prefix(
-                            Icon::new(IconName::Search)
-                                .size_3()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                    // The field itself takes the row: `w_full` in a wrapper here collapses it to its icon.
+                    h_flex().w_full().child(
+                        TextInput::new(&d.folder_search_state)
+                            .flex_1()
+                            .min_w_0()
+                            .prefix(
+                                Icon::new(IconName::Search)
+                                    .size_3()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     ),
                 ),
         )
@@ -95,7 +105,7 @@ pub fn render_folder_tree(
             div()
                 .flex_1()
                 .overflow_hidden()
-                .when_some(d.folder_tree.clone(), |this, tree| {
+                .when_some(visible_tree, |this, tree| {
                     this.child(
                         v_flex()
                             .size_full()
@@ -103,6 +113,15 @@ pub fn render_folder_tree(
                             .gap_px()
                             .scrollable(gpui::Axis::Vertical)
                             .child(render_folder_node(d, &tree, 0, w, cx)),
+                    )
+                })
+                .when(no_matches, |this| {
+                    this.child(
+                        div()
+                            .p_4()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("No matching folders"),
                     )
                 })
                 .when(d.folder_tree.is_none(), |this| {
@@ -198,6 +217,10 @@ pub fn render_folder_node(
     } else {
         cx.theme().muted_foreground
     };
+    let sync = d
+        .sync_badges
+        .badge(&node.path, true)
+        .map(|badge| crate::components::sync_badge::sync_badge(&badge, &node.path, true, cx));
     let mut item = h_flex()
         .id(SharedString::from(format!("folder-{}", p.display())))
         .w_full()
@@ -267,8 +290,8 @@ pub fn render_folder_node(
             )
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                cx.listener(move |d, _: &MouseDownEvent, _w, cx| {
-                    crate::handlers::handle_folder_select(d, p.clone(), cx)
+                cx.listener(move |d, _: &MouseDownEvent, _window, cx| {
+                    crate::handlers::handle_folder_select(d, p.clone(), cx);
                 }),
             )
             .child(if has {
@@ -327,7 +350,8 @@ pub fn render_folder_node(
                     .overflow_hidden()
                     .text_ellipsis()
                     .child(node.name.clone()),
-            ),
+            )
+            .children(sync),
         )
         .children(if exp {
             node.children

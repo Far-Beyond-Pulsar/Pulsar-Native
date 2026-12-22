@@ -84,6 +84,7 @@ pub use ui::OpenSettings;
 pub mod appdata; // App data and resource directory management
 pub mod args; // Command-line argument parsing
 pub mod assets; // Asset embedding and management
+mod compositor;
 pub mod consts; // Engine constants (name, version, authors, etc.)
 mod dev_bootstrap;
 pub mod discord; // Discord Rich Presence integration
@@ -210,6 +211,7 @@ fn main() {
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
+    let skip_notice = parsed.skip_compatibility_notice;
 
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed.clone());
@@ -228,6 +230,7 @@ fn main() {
     profiling::profile_scope!("Engine::EventLoop");
 
     // create and run GPUI application
+    compositor::configure();
     let (gpui_app, renderer_backends) = startup::build_gpui_application();
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
@@ -261,7 +264,7 @@ fn main() {
             t_gpui.elapsed().as_millis()
         );
 
-        startup::open_startup_project(uri_path, project_path, &hardware_profile, cx);
+        startup::open_startup_project(uri_path, project_path, &hardware_profile, skip_notice, cx);
 
         // The UI thread's beat: a timer on its own executor, so it only fires
         // when the thread is free. When it stops, the task queue records a

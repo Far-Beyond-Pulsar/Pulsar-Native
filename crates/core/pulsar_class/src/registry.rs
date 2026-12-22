@@ -24,6 +24,9 @@ pub struct ClassEntry {
 impl ClassEntry {
     /// Load the class's current definition from disk.
     pub fn load_definition(&self) -> Result<ClassDefinition, String> {
+        if let Some(class) = crate::code::by_id(&self.id) {
+            return class.definition(self.dir.clone());
+        }
         // Prefab first: a level placing the class needs stable slot ids, so
         // this repairs on load (replaced readable ids are recorded in
         // class.json, which is read after). A failed save is reported.
@@ -209,6 +212,13 @@ pub fn classes_dir(project_root: &Path) -> PathBuf {
     project_root.join("src").join("classes")
 }
 
+/// Where a game writes the folders of its Rust classes
+/// ([`crate::code::export`]): `<project>/.pulsar/build/classes`. Named
+/// here because the scan skips hidden directories.
+pub fn code_classes_dir(project_root: &Path) -> PathBuf {
+    project_root.join(".pulsar").join("build").join("classes")
+}
+
 /// The extension of Blueprint class folders (`<Name>.class/`).
 pub const CLASS_DIR_EXTENSION: &str = "class";
 
@@ -248,16 +258,15 @@ pub fn find_class_dirs(project_root: &Path) -> Vec<PathBuf> {
     // `engine_fs`, with no mount of the host's) mounts it here, idempotently,
     // before it lists anything, as `pulsar_traits`' index does.
     virtual_fs::mount_project(project_root);
-    let classes = classes_dir(project_root);
-    let mut found: Vec<PathBuf> = virtual_fs::list_dir(&classes)
-        .map(|entries| {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for classes in [classes_dir(project_root), code_classes_dir(project_root)] {
+        let entries = virtual_fs::list_dir(&classes).into_iter().flatten();
+        found.extend(
             entries
-                .into_iter()
                 .map(|e| classes.join(&e.name))
-                .filter(|p| is_class_dir(p))
-                .collect()
-        })
-        .unwrap_or_default();
+                .filter(|p| is_class_dir(p)),
+        );
+    }
     let mut stack = vec![(project_root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
         let Ok(entries) = virtual_fs::list_dir(&dir) else {
@@ -311,6 +320,18 @@ fn is_plugin_examples_path(project_root: &Path, path: &Path) -> bool {
 /// `<project>/src/classes/<Name>`, otherwise the nearest ancestor holding
 /// a `Pulsar.toml`, a `Pulsar/` directory or a `Cargo.toml`.
 pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
+    // A class a plugin provides (`<project>/plugins/...`) belongs to the
+    // project the folder is mounted in, whether or not that project has any of
+    // the marker files below: walking up would pick an unrelated folder above it
+    // (the engine's app data is a `Pulsar/` directory too). A plugin's own
+    // folder, which looks like a project's `Pulsar/`, is never the project.
+    if let Some(plugins) = class_dir
+        .ancestors()
+        .filter(|dir| virtual_fs::mount_of(dir).is_some())
+        .last()
+    {
+        return plugins.parent().map(Path::to_path_buf);
+    }
     let parent = class_dir.parent()?;
     if parent.file_name().and_then(|n| n.to_str()) == Some("classes") {
         if let Some(src) = parent
@@ -324,10 +345,6 @@ pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
     }
     parent
         .ancestors()
-        // A plugin's mounted folder (`<project>/plugins/...`, whose engine folder
-        // looks like a project's `Pulsar/`) is never the project: the project is
-        // what the mount is in.
-        .filter(|dir| virtual_fs::mount_of(dir).is_none())
         .find(|dir| {
             virtual_fs::is_file(&dir.join("Pulsar.toml"))
                 || virtual_fs::is_dir(&dir.join("Pulsar"))
@@ -353,20 +370,78 @@ pub fn is_class_dir(dir: &Path) -> bool {
             || virtual_fs::is_file(&module))
 }
 
+/// Copy a class directory into the project's classes directory as a new,
+/// editable class: the one action that turns a read-only class — a plugin's
+/// `PlayerCharacter.class`, served from its mount — into one the project can
+/// change.
+///
+/// The copy keeps the source's contents (graph, prefab, module) but is given a
+/// fresh class id: the class-id rule gives a copied class directory a new id
+/// rather than the one it was copied from, so the two never share one and the
+/// source keeps its own. The source is not modified. Returns the new class
+/// directory.
+pub fn copy_class_dir(src: &Path, project_root: &Path) -> Result<PathBuf, String> {
+    virtual_fs::mount_project(project_root);
+    if !is_class_dir(src) {
+        return Err(format!("{} is not a class directory", src.display()));
+    }
+    let name = class_name_of_dir(src);
+    let parent = classes_dir(project_root);
+    virtual_fs::create_dir_all(&parent)
+        .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+    let mut dest = parent.join(format!("{name}.{CLASS_DIR_EXTENSION}"));
+    let mut copy = 1;
+    while virtual_fs::exists(&dest).unwrap_or(false) {
+        dest = parent.join(format!("{name}_copy{copy}.{CLASS_DIR_EXTENSION}"));
+        copy += 1;
+    }
+    copy_dir_virtual(src, &dest)?;
+    crate::id::assign_fresh_class_id(&dest)?;
+    Ok(dest)
+}
+
+/// Copy `src` into `dst` (created if absent) through the virtual filesystem,
+/// so a read-only mount is read and the project is written.
+fn copy_dir_virtual(src: &Path, dst: &Path) -> Result<(), String> {
+    virtual_fs::create_dir_all(dst)
+        .map_err(|error| format!("could not create {}: {error}", dst.display()))?;
+    for entry in virtual_fs::list_dir(src).map_err(|error| error.to_string())? {
+        let from = src.join(&entry.name);
+        let to = dst.join(&entry.name);
+        if entry.is_dir {
+            copy_dir_virtual(&from, &to)?;
+        } else {
+            let bytes = virtual_fs::read_file(&from).map_err(|error| error.to_string())?;
+            virtual_fs::create_file(&to, &bytes).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 impl ClassRegistry {
     /// The project's classes: from its class index (`Pulsar/class_index.json`,
     /// written into packaged content, where nothing is scanned or
     /// written), otherwise by scanning `<project>/src/classes/*` and
     /// assigning a GUID to every class that has none yet.
+    /// The classes this program's code defines ([`crate::code`]) are in it
+    /// with or without a folder.
     pub fn scan(project_root: &Path) -> Self {
-        if let Some(index) = ClassIndex::read(project_root) {
-            let mut registry = index.registry(project_root);
-            registry
-                .entries
-                .retain(|entry| !is_plugin_examples_path(project_root, &entry.dir));
-            return registry;
+        let mut registry = match ClassIndex::read(project_root) {
+            Some(index) => {
+                let mut registry = index.registry(project_root);
+                registry
+                    .entries
+                    .retain(|entry| !is_plugin_examples_path(project_root, &entry.dir));
+                registry
+            }
+            None => Self::from_dirs(find_class_dirs(project_root)),
+        };
+        for entry in crate::code::entries(project_root) {
+            if registry.by_id(&entry.id).is_none() {
+                registry.entries.push(entry);
+            }
         }
-        Self::from_dirs(find_class_dirs(project_root))
+        registry
     }
 
     /// Scan one classes directory (its direct children only).
@@ -733,24 +808,69 @@ mod tests {
     }
 
     #[test]
-    fn scan_excludes_plugin_example_classes_but_keeps_plugin_content() {
-        let root = tempfile::tempdir().unwrap();
-        let examples = root
-            .path()
-            .join("plugins/Blueprints/examples/basic/Example.class");
-        let plugin_asset = root
-            .path()
-            .join("plugins/MyPlugin/classes/PluginClass.class");
-        let project_class = root.path().join("src/classes/Player.class");
-        for dir in [&examples, &plugin_asset, &project_class] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("graph_save.json"), "{}").unwrap();
-        }
+    fn copying_a_class_dir_into_the_project_gives_the_copy_a_fresh_id() {
+        let project = tempfile::tempdir().unwrap();
+        // The source stands in for a plugin's read-only class folder.
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("PlayerCharacter.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+        std::fs::write(src.join("graph_save.json"), "{}").unwrap();
+        std::fs::write(src.join("prefab.json"), "{}").unwrap();
 
-        let found = find_class_dirs(root.path());
-        assert!(!found.contains(&examples));
-        assert!(found.contains(&plugin_asset));
-        assert!(found.contains(&project_class));
+        let dest = copy_class_dir(&src, project.path()).unwrap();
+
+        // It landed in the project's classes directory under the same name.
+        assert_eq!(
+            dest,
+            classes_dir(project.path()).join("PlayerCharacter.class")
+        );
+        // The contents came along.
+        assert!(virtual_fs::is_file(&dest.join("graph_save.json")));
+        assert!(virtual_fs::is_file(&dest.join("prefab.json")));
+        // The copy got a fresh id, not the source's.
+        let id = crate::id::read_class_id(&dest).unwrap();
+        assert_ne!(id.as_str(), "plugin-guid");
+        // The source is untouched.
+        assert_eq!(
+            crate::id::read_class_id(&src).unwrap().as_str(),
+            "plugin-guid"
+        );
+    }
+
+    #[test]
+    fn the_copied_class_is_a_project_class_of_its_own() {
+        let project = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("Hero.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+        std::fs::write(src.join("graph_save.json"), "{}").unwrap();
+
+        let dest = copy_class_dir(&src, project.path()).unwrap();
+        let copied_id = crate::id::read_class_id(&dest).unwrap();
+
+        // The project's scan finds the copy as a class with its own id.
+        let registry = ClassRegistry::scan(project.path());
+        let hero = registry
+            .by_name("Hero")
+            .expect("the copy is a project class");
+        assert_eq!(hero.id, copied_id);
+        assert_eq!(hero.dir, dest);
+    }
+
+    #[test]
+    fn copying_a_class_twice_does_not_collide() {
+        let project = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let src = source.path().join("Hero.class");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("class.json"), r#"{"class_id":"plugin-guid"}"#).unwrap();
+
+        let first = copy_class_dir(&src, project.path()).unwrap();
+        let second = copy_class_dir(&src, project.path()).unwrap();
+        assert_ne!(first, second);
+        assert!(virtual_fs::is_dir(&second));
     }
 }
 

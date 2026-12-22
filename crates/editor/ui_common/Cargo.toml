@@ -50,7 +50,14 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 # `on_enum_select` fields. `gpui-ce`/`ui` are already unconditional deps of
 # this crate above.
 pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
+# The shared reflection library then takes GPUI from the UI libraries. Asked for by editor crates only:
+# a game links reflection without the UI framework.
+reflection_dylib = { workspace = true, features = ["gpui"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
+
+[dev-dependencies]
+# Headless tests of the shared UI tick (`ui_tick`).
+gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

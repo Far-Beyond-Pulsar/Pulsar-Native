@@ -52,6 +52,22 @@ state, and a node errors by name when what it needs has not been built
   **SceneDB buffers** (`scenedb.<key>`, titled `SceneDB::GPU::<key>`) are one node
   per buffer. A pass that consumes one has an input for it.
 
+## Editor-only nodes
+
+A node that draws what only an editor shows is registered `.editor_only()`
+(`NodeDescriptor::editor_only`): the VR editor's overlay (`vr_overlay`), the selection
+outline, the editor grid (`debug_draw_scene`) and the portal openings checkerboard. Every
+node of an editor-only draw phase (`Phase::editor_only`: the selection mask) is one too, so
+a plugin's drawer there needs no mark of its own.
+
+The editor's graphs and the shipped files keep these nodes. **A packaged game's graphs do
+not**: the packager passes every `.rendergraph` it ships (plugin snapshot, selected
+pipelines, cooked assets) through `pipelines::pipeline_for_game`
+(`helio_graph_asset::without_editor_only`), which removes them, joins the flow chain over
+each, and rewires what read something they wrote to what they read or to the last earlier
+writer. A graph it changes ships with its sections expanded. So a game need not register an
+editor's node, and does not pay for the passes it would not see.
+
 ## Plugin nodes
 
 A plugin's pass is a node of its feature, not a registry call of its own. The
@@ -87,23 +103,27 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 
 | Plugin | Node (kind) | Title | Default placement |
 |---|---|---|---|
-| lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 |
-| lights | `light_cull` | Lighting: Tile Light Binning | `Visibility` 100 (nothing under light-field) |
-| lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point |
-| lights | `hlfs` | Lighting: HLFS | `lighting.model.light_field` point |
+| lights | `shadow_matrix` | Shadows: Light Matrices | before `ShadowCasters`, -100 (conditional on `shadow_atlas_needed` / `ShadowAtlasDemand`) |
+| lights | `shadow_atlas` | Shadows: Atlas | opens `Phase::ShadowCasters`, 0 (owns depth & transmittance atlases; conditional) |
+| lights | `shadow_atlas_retire` | Shadows: Retire Atlas | `Phase::ShadowCasters` drawer, 100 (publishes serviced matrices & view-depth splits) |
+| lights | `light_cull` | Lighting: Z-Binned Light List | `Visibility` 100 (256 logarithmic Z-bins + per-tile light bitmasks) |
+| lights | `lights_direct` | Lighting: Direct (ReSTIR DI + Infinite) | `LightingInputs` 1 (primary view; ReSTIR DI in `Resampled` quality + `DirectInfinite` visibility) |
+| lights | `deferred_light` | Lighting: Deferred | `lighting.model.deferred` point (composites denoised direct + infinite visibility, or analytic loop) |
 | lights | `billboard` | Overlay: Billboards | `Overlay` drawer 50 |
 | sky | `atmosphere` | Sky: Atmosphere Tables | `Prepare` 0 |
 | sky | `cloud_trace` | Sky: Cloud Trace | `LightingInputs` 10 |
 | sky | `atmosphere_composite` | Sky: Composite | `Lighting` 0 |
 | fog | `volumetric_fog` | Fog: Volumetric | `Media` 0 |
 | fog | `fog_composite` | Fog: Composite | `Media` 10 |
+| fog | `ray_fog` | Fog: Ray Fog | `Media` 20 (built only when enabled; demands `ShadowAtlasDemand`) |
 | water | `water_transmission` | Water: Caustics | `LightingInputs` 20 (nothing when lighting runs first) |
 | water | `water_sim` | Water: Simulate + Draw | `Overlay` drawer 30 |
 | water | `water_reactivity` | Water: TSR Reactivity | `Transparent` drawer 50 (nothing without a reactive mask) |
 | foliage | `foliage_place` | Foliage: Place Blades | before `GBuffer`, 0 |
 | foliage | `foliage_boxes` | Foliage: Expand Boxes | before `GBuffer`, 5 (takes what placement made) |
 | foliage | `foliage_gbuffer` | Foliage: Draw to GBuffer | `GBuffer` drawer 20 (takes what placement made) |
-| particles | `corona` | Overlay: Light Coronas | `Overlay` drawer 10 |
+| particles | `corona` | Particles | `Transparent` drawer 60 |
+| particles | `corona_feedback` | Feedback: Particle Textures | `Feedback` 60 |
 
 The water plugin requests its planar reflection as a mirrored capture through
 `ViewContext::render_view` (`reflection_capture.rs`). The capture uses the frame's
@@ -122,13 +142,13 @@ and `enabled` off bypasses them, probed flow pins, disabled plugin => absent).
 | meshes | `helio.pass.object_batch` | Scene: Object Batches | slot Prepare, -100 |
 | meshes | `helio.pass.indirect_dispatch` | Culling: Prepare Dispatch | slot Visibility, -10 |
 | meshes | `helio.pass.occlusion_cull` | Culling: Frustum + Occlusion | slot Visibility, 10 (needs the Hi-Z node, the spine's) |
-| meshes | `helio.pass.shadow_dirty` | Shadows: Find Stale Faces | before phase ShadowCasters (needs the lights' dirty flags) |
-| meshes | `helio.pass.shadow` | Shadows: Render Atlas | opens phase ShadowCasters |
+| meshes | `helio.pass.shadow_dirty` | Shadows: Find Stale Faces | before phase ShadowCasters (when lights built the shadow atlas) |
+| meshes | `helio.pass.shadow` | Shadows: Draw Mesh Casters | phase ShadowCasters drawer, 0 (draws into lights' shadow atlas; builds nothing when atlas absent) |
 | meshes | `helio.pass.gbuffer` | Geometry: GBuffer | opens phase GBuffer |
 | meshes | `helio.pass.forward_lit` | Geometry: Forward Lit | opens phase Forward (builds only where no G-buffer phase runs) |
 | meshes | `helio.pass.virtual_geometry` | Geometry: Virtual Geometry | phase GBuffer drawer, 30 |
-| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer; weighted blended OIT accumulation |
-| meshes | `helio.pass.transparent_composite` | Transparency: Composite | resolves accumulation/revealage into the advancing scene colour |
+| meshes | `helio.pass.transparent` | Transparency: Accumulate | phase Transparent drawer: the transparent meshes' back faces (depth, the glass thickness), then weighted blended OIT with coloured transmittance and refraction (radiance, transmittance, refraction targets); materials shaded with their own template and graph |
+| meshes | `helio.pass.transparent_composite` | Transparency: Composite | the opaque scene behind, refracted and blurred behind rough glass (blur levels made only while the scene has glass), times the transmittance, plus the layers' radiance, into the advancing scene colour. Settings: group `transparency` (refraction, blur levels, opaque glass sun shadows) |
 | meshes | `helio.pass.mesh_selection_select` | Selection: Selected Meshes | before phase SelectionMask (editor only) |
 | meshes | `helio.pass.mesh_selection_mask` | Selection: Mesh Mask | phase SelectionMask drawer, 0 (editor only) |
 | decals | `helio.pass.decal` | Geometry: Decals | phase GBuffer drawer, 100 |
@@ -167,10 +187,12 @@ Splines draw through the debug lines (no pass of their own). Tests:
 | voxel | `helio.pass.voxel_feedback` | Feedback: Voxel Textures (texture demand of the terrain on screen, one pixel of each 4x4 block) | slot Feedback, 30 |
 | kernel (spine) | `gbuffer_clear`, `background`, `hiz`, `unlit`, `tsr`, `post_process` | Scene: Clear G-Buffer, Scene: Clear Background, Culling: Depth Pyramid (Hi-Z), Lighting: Unlit, Anti-Aliasing: TSR, Post: Tone Map + Grade | as the preset places them |
 | kernel (spine) | no node: `HistoryReprojection`, `HistoryPixels` (`helio-pass-history`) | the frame's pixel history (`helio_frame_api::history`) | added by the first reader of a graph where it asks (`history::request`: TSR the reprojection, the denoiser where a pixel was); a graph without a reader schedules neither |
+| kernel (spine) | no node: `FrameSampling` (`helio-spine` `sampling`) | the frame's sampling masks (`helio_frame_api::sampling`: spatiotemporal blue noise, `//!use frame_sampling`; the frame's hash is `//!use frame_hash`, a snippet with no pass) | added by the first reader of a graph where it asks (`sampling::request`); a graph without a reader schedules none, and a reader in a graph without the spine fails to build |
 | kernel | no node: `Denoise` (`helio-pass-denoise`, feature `helio.denoise`) | the frame's denoiser (`helio_frame_api::denoise`) | added after a producer's passes by `denoise::filter`; without a producer nothing is scheduled |
 | kernel | `ssr`, `ssr_composite`, `planar_reflection`, `fxaa`, `buffer_view`, `perf_overlay`, `debug_draw_scene`, `debug_draw` | feature crates / `helio-presets` `RendererNodes` | see their features |
 | kernel | `helio.pass.debug_overlay` | Output: Debug Overlay | none: no shipped pipeline draws it; place it after the display slot's nodes |
 | kernel | `helio.pass.selection_mask_clear`, `helio.pass.selection_outline` | Selection: Clear Mask, Output: Selection Outline | opens phase SelectionMask; slot Display, 5 (editor only) |
+| kernel | `helio.pass.editor_markers` | Output: Editor Markers | slot Display, 6 (editor only) |
 
 ### The selection outline
 
@@ -202,6 +224,62 @@ entity, so a click writes the rows of the objects whose selection changed and no
   (`a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_selection`),
   `plugins/vendor/meshes/feature/gbuffer/tests/selection_shaders.rs`, and
   `helio-pass-selection-outline`'s shader test.
+
+### The editor markers
+
+What an editor shows inside the scene that is not scene content: a presence avatar. In a shared
+editing session each other participant's viewport camera is one (their position, yaw and pitch,
+colour and name). `helio-pass-editor-markers` (feature `helio.editor_markers`, node
+`editor_markers`, slot Display 6, editor only) draws them over the final image; it knows no
+editor, session or participant.
+
+- **Contract.** `helio_frame_api::editor_markers`: the host publishes an `Arc<EditorMarkers>`
+  (a `Vec<EditorMarker { id, position: [f64; 3], yaw, pitch, color: 0x00RRGGBB, label }>`) as a
+  **view payload** under `EDITOR_MARKERS`, the same seam as the portals' editor labels. A
+  marker is not an entity and not a scene buffer: it costs the scene nothing and a game never
+  has one. Yaw is about +Y with 0 looking down -Z, pitch up from the horizon, as
+  `EditorCameraState`. Bounds: `MAX_MARKERS` = 32 (the nearest win), `MAX_LABEL_CHARS` = 32
+  (printable ASCII; anything else draws as `?`, the engine font is ASCII).
+- **Host call.** `GpuRenderer::set_editor_markers(&[EditorMarker])` (also
+  `HelioEditorMailbox::set_editor_markers`): replaces the set, an empty slice withdraws it, a set
+  equal to the one shown publishes nothing (so it may be called every UI frame; a change wakes
+  one frame). `EditorMarker` is re-exported as `engine_backend::subsystems::render::EditorMarker`.
+- **The avatar** is four parts in the participant's colour, 0.34 m per local unit (grown so the
+  head is never under a 22 px radius):
+  1. **The head**: a translucent hologram head (skull, jaw, nose, eye sockets, ears, neck) as a
+     signed distance field sphere-traced inside its bounding quad: an exact silhouette, a true
+     depth per pixel, frost white drawn toward the colour, a fresnel rim and a wire grid (rings
+     and meridians) from the object-space position. Four taps and a one-pixel fringe cover the
+     edge on an image with no anti-aliasing after it.
+  2. **The view plane**: a 16:9 rectangle, 3 x 1.69 units (about 1 m wide), 3.4 units (1.2 m)
+     in front of the head: a translucent fill, a faint grid and scanlines, a 2 px border.
+     Intersected analytically per pixel; its footprint on the plane sets the edge, so no taps.
+  3. **The laser**: from the plane's centre along the look direction, 20 units (about 7 m), a
+     thin core and soft glow, fading out. The vertex stage marches it against the scene's depth
+     (24 samples, a 5 step bisection) and ends it, with a dot and ring, where the scene stops it.
+     A laser that starts behind geometry is drawn dimmed in full.
+  4. **The tag**: the name above the head, constant pixel size, glowing text in the colour (the
+     engine's one font: the atlas `helio_pass_debug_overlay::create_font_texture`, one font texel
+     to two pixels; the pass owns one 8 KB copy) with a dark halo and no pill.
+- **Occlusion.** The scene's depth is read in the shader: a head sample, plane pixel or laser
+  pixel behind it is drawn at 0.4 alpha, a tag whose anchor lies behind it at 0.6, not hidden (as
+  the selection outline).
+- **Order.** One draw per part per marker, markers far to near; within a marker the head, plane
+  and laser order by which side the eye is on (from the front: head, plane, laser; from behind the
+  reverse), then the tag.
+- **Cost.** Four instanced quads per marker; the head's trace runs only on pixels inside its
+  bounding quad, the plane's and the laser's quads are a few arithmetic operations a pixel, and
+  the plane's quad covers only its projected rectangle. Nothing records outside the editor
+  (`set_editor_mode`; the node is editor only, so a packaged game's graphs lose it) or while no
+  marker is published. It uploads only a change (at most 32 x 96 bytes) and writes nothing to
+  disk. GPU time: the test prints the pass's time for eight avatars (see the test below).
+- **Not built:** orthographic views (the size floor assumes a perspective projection);
+  non-ASCII names; a frustum outline.
+- Tests: `plugins/installed/tests/render_acceptance.rs`
+  (`another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn`;
+  dumps `editor_markers_*.png` (3x) with `RENDER_ACCEPTANCE_DUMP_DIR`),
+  `plugins/installed/tests/editor_markers.rs` (the program validates, the row is the program's
+  struct, the node is editor only).
 
 Voxel is one `ChunkPass` (residency, generation, G-buffer, the cut ray streams walk, sun pages are inside
 it), so it is one node. The debug overlay node takes the host's `DebugOverlayState` as the
@@ -273,6 +351,21 @@ Frame Start is warned, and a graph needs exactly one On Frame Start and one Outp
 Nodes that only supply data (host inputs, SceneDB buffers, resources) have no flow
 pins and sit outside the chain.
 
+**CPU cost settings** (`rendering`, "CPU Frame" page; none changes the image): `encode_workers` (8) and
+`finish_segment_budget_us` (100) size the threads finishing encoder segments; `fold_host_submits` sends what host
+parts record with the frame's submission (`Renderer::submit_with_frame`); `skip_unchanged_work` keeps resolved
+project settings and host-part state while nothing changed; `frames_in_flight` (2; 3 adds a frame of latency).
+
+**Upscaling** (`rendering`, "Upscaling" page): `upscale_texture_sharpening` (1) adds that much of
+`log2(render scale)` to the level material and impostor textures are read at (`UpscaleOptions`,
+`camera.view_info.x`; a material entry point sets `scene_texture_footprint` from it, a compute one scales its
+own UV gradients); `upscale_history_frames` (64), `upscale_moving_history_frames` (4) and
+`upscale_filter_width` (0.4) are TSR's history lengths and reconstruction sigma.
+
+**Async compute**: not used. The wgpu fork creates one D3D12 queue (direct), so there is no second queue to
+overlap on; adding one needs queue, fence and resource-state support in the fork. The graph submits its compute
+command buffers ahead of the graphics ones.
+
 ## The default deferred graph
 
 `deferred_graph_asset(registry)` is On Frame Start, every pass in execution order,
@@ -323,7 +416,9 @@ It serves them through an `engine_fs::FileProvider` at
 | `Deferred.rendergraph` | deferred model; TSR when the project enables it, FXAA otherwise (the anti-aliasing node) | `helio.deferred` (the old engine default), `helio.deferred_graph` |
 | `DeferredFxaa.rendergraph` | deferred model with FXAA | `helio.fxaa` |
 | `Forward.rendergraph` | forward model, no G-buffer | `helio.forward_opaque`, `helio.forward_only` |
-| `<label>.rendergraph` | each pipeline a registered lighting model brings (the lights' `HLFS.rendergraph`, `HLFS_FXAA.rendergraph`) | the model pipeline's id (`helio.hlfs`, ...) |
+| `<label>.rendergraph` | each pipeline a registered lighting model brings (none today) | the model pipeline's id |
+
+The light-field model's pipelines (`helio.hlfs`, `helio.fxaa_hlfs`, the files `HLFS` and `HLFS_FXAA`) were deleted with HLFS in r6; their ids and files migrate to `Deferred` and `DeferredFxaa`.
 
 - **Made for the enabled plugins.** Each file is `helio_presets::graphs::graph_asset`
   over the node registry of the plugins the project enables, so it names every pass
@@ -506,8 +601,8 @@ coordinate level loading, thumbnails, and viewport input (issue 1419).
 
 A built-in preset chooses a lighting model by id (`Preset::Deferred` is
 `deferred`, `Preset::Forward` is `forward`, a model's own pipeline is
-`Preset::Model(..)`, e.g. HLFS as `helio_light_host::HLFS`). The lights plugin
-registers those models. When no installed plugin registered the chosen id (the
+`Preset::Model(..)`). The lights plugin registers the deferred and forward
+models. When no installed plugin registered the chosen id (the
 lights plugin is disabled), `resolve_model` falls back to the spine's `unlit`
 model: its `UnlitPass` draws albedo + emissive over the background, so Forward
 and Deferred show their surfaces unlit instead of black or broken. Forward
@@ -573,7 +668,7 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - `render_bps::model::registry()` keeps its first snapshot of the node registry for the
   process, so the editor's palette does not follow a plugin set that changes after it
   opens (the engine's `graph_node_registry` does).
-- Forward, HLFS and simple pipelines are still legacy builders; their passes are not
+- Forward and simple pipelines are still legacy builders; their passes are not
   all nodes yet (`forward_lit` is).
 - Pass construction still hands buffers between passes through `find_pass`. Making
   them resources the graph owns and sizes from the pins is the next step.
@@ -607,3 +702,11 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 - **Pin tooltip**: hovering a pin shows `Presenter::pin_tooltip` (default: name and type;
   render graphs: kind, persistence, resource, who binds it).
 
+
+## The Canvas slot and the 2D pipeline
+
+`Slot::Canvas` (before `Display`) is where a 2D world is drawn straight into the frame image. Only the
+`Canvas2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
+draws a canvas. The sprites plugin's `helio.pass.sprite2d_world` node ("Canvas: 2D World") is its content:
+cull and batch passes over the `sprite2d_instances` rows, following the frame's orthographic camera. A `.level2d`
+file selects this pipeline. Design, issues and what is unverified: `.agents/2D_PLAN.md`.

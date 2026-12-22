@@ -9,14 +9,14 @@
 
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
 use crate::world_settings_data::WorldSettingsData;
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
 use engine_backend::scene::{SceneWorldExt as _, SharedScene};
-use parking_lot::{
-    MappedRwLockReadGuard, MappedRwLockWriteGuard, RwLock, RwLockReadGuard, RwLockWriteGuard,
-};
+use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Undo/redo history depth cap. Each entry is a full
@@ -76,6 +76,9 @@ pub struct SceneDomain {
     pub class_updates: u64,
     /// Currently open scene file path.
     pub current_scene: Option<PathBuf>,
+    /// The level file being loaded, until it is the current one or its load
+    /// failed (see [`Self::begin_opening`]).
+    opening: Option<PathBuf>,
     /// Whether the scene has unsaved changes.
     pub has_unsaved_changes: bool,
     /// Monotonic revision counter — bumped on every mutation so pollers
@@ -100,6 +103,13 @@ pub struct SceneDomain {
     /// owner at a time, `.agents/COMPONENT_LIFECYCLE_PLAN.md` 2.4) and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
+    /// The shared editing session over this scene, while one is open
+    /// (`core::collab`). Local edits are recorded into it, remote ones
+    /// arrive through [`Self::pump_collab`], and undo/redo become the
+    /// participant's own.
+    pub collab: Option<Arc<parking_lot::Mutex<crate::core::collab::LevelCollab>>>,
+    /// The level held open in the project session (`core::collab::session`).
+    pub shared_level: crate::core::collab::session::SharedLevel,
 }
 
 /// One undoable change to a level.
@@ -141,12 +151,15 @@ impl Default for SceneDomain {
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
+            opening: None,
             has_unsaved_changes: false,
             revision: 0,
             pending_selection_sync: false,
             history: new_history(),
             undo_service: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
+            collab: None,
+            shared_level: Default::default(),
         }
     }
 }
@@ -167,12 +180,15 @@ impl SceneDomain {
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
+            opening: self.opening.clone(),
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             pending_selection_sync: self.pending_selection_sync,
             history: new_history(),
             undo_service: self.undo_service.clone(),
             construct_pump: self.construct_pump.clone(),
+            collab: self.collab.clone(),
+            shared_level: Default::default(),
         }
     }
 
@@ -187,19 +203,25 @@ impl SceneDomain {
     /// deadlock. A plain `read()` queues behind a waiting writer (the render
     /// thread writes the scene every frame), the writer waits for the first
     /// guard, and the UI thread then waits for the writer for good.
-    pub fn world(&self) -> MappedRwLockReadGuard<'_, World> {
-        RwLockReadGuard::map(self.scene.read_recursive(), |scene| &scene.world)
+    #[track_caller]
+    pub fn world(&self) -> WorldReadGuard<'_> {
+        WorldReadGuard(self.scene.read_recursive_at(std::panic::Location::caller()))
     }
 
     /// Write access to the scene's `World`. Same locking rule as [`Self::world`].
-    pub fn world_mut(&self) -> MappedRwLockWriteGuard<'_, World> {
-        RwLockWriteGuard::map(self.scene.write(), |scene| &mut scene.world)
+    #[track_caller]
+    pub fn world_mut(&self) -> WorldWriteGuard<'_> {
+        WorldWriteGuard(self.scene.write_at(std::panic::Location::caller()))
     }
 
     /// Monotonic count of every mutation the world has recorded -- what panel
     /// frame pumps compare to notice the scene changed.
+    #[track_caller]
     pub fn world_revision(&self) -> u64 {
-        self.scene.read().world.revision()
+        self.scene
+            .read_at(std::panic::Location::caller())
+            .world
+            .revision()
     }
 
     /// The shared scene handle, for consumers that must hold the same world the
@@ -281,6 +303,14 @@ impl SceneDomain {
     /// starts from that level's own history instead, so an undo never
     /// applies another level's edits.
     pub fn set_current_scene(&mut self, path: Option<PathBuf>, keep_history: bool) {
+        // Another level replaces the one the session shares: leave it rather
+        // than send the new level over the old one's edits.
+        if !keep_history && self.collab.is_some() {
+            tracing::warn!(
+                "a level was opened while a shared session was open; the session was left"
+            );
+            self.stop_collab();
+        }
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
@@ -288,6 +318,29 @@ impl SceneDomain {
         if let (Some(service), Some(path)) = (&self.undo_service, &self.current_scene) {
             service.adopt(&DocumentId::for_path(path), &self.history);
         }
+    }
+
+    /// A load of the level at `path` was requested (`None`: a new level).
+    /// [`Self::current_scene`] follows only when the load is done, minutes
+    /// later for a large level; until then [`Self::tab_file`] answers for it.
+    pub fn begin_opening(&mut self, path: Option<PathBuf>) {
+        self.opening = path;
+    }
+
+    /// The load of `path` ended, loaded or not. A later request for another
+    /// level stays.
+    pub fn finish_opening(&mut self, path: Option<&Path>) {
+        if self.opening.as_deref() == path {
+            self.opening = None;
+        }
+    }
+
+    /// The file the editor's tab stands for: the level being loaded, else the
+    /// open one. Opening a file looks for its tab by this, so a level that is
+    /// still loading gets its tab activated, not a second editor (a second
+    /// scene, renderer and viewport).
+    pub fn tab_file(&self) -> Option<&Path> {
+        self.opening.as_deref().or(self.current_scene.as_deref())
     }
 
     /// Use the host's undo histories from now on, keeping the edits made
@@ -337,17 +390,18 @@ impl SceneDomain {
     /// the same way as any edit) and as they are now.
     pub fn record_gizmo_drag(
         &mut self,
-        moved: &[(Entity, engine_backend::scene::Transform)],
+        moved: &[(Entity, engine_backend::scene::TransformValue)],
     ) -> bool {
-        use engine_backend::scene::Transform;
+        use engine_backend::scene::{Transform, TransformValue};
+        let shared_pair: Option<(crate::core::collab::Capture, crate::core::collab::Capture)>;
         let (pre, post) = {
             let mut world = self.world_mut();
             // (entity, id, before, now) for each object that actually moved.
-            let changed: Vec<(Entity, String, Transform, Transform)> = moved
+            let changed: Vec<(Entity, String, TransformValue, TransformValue)> = moved
                 .iter()
                 .filter_map(|&(entity, before)| {
                     let id = world.stable_id_of(entity)?.to_string();
-                    let now = world.get::<Transform>(entity).copied()?;
+                    let now = world.get::<Transform>(entity).map(|t| t.load())?;
                     (now != before).then_some((entity, id, before, now))
                 })
                 .collect();
@@ -355,16 +409,26 @@ impl SceneDomain {
                 return false;
             }
             let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
+            let shared_post = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
             let post = scene_edit::history::capture_history_subset(&world, &ids);
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
-                    *transform = *before;
+                    transform.set(*before);
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
+            shared_pair = shared_post.map(|post| {
+                (
+                    self.collab
+                        .as_ref()
+                        .map(|s| s.lock().capture(&world, &ids))
+                        .unwrap_or_default(),
+                    post,
+                )
+            });
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
-                    *transform = *now;
+                    transform.set(*now);
                 }
             }
             (pre, post)
@@ -374,6 +438,11 @@ impl SceneDomain {
             post,
             Some(scene_edit::history::UndoLabel::Key("LevelEditor.Undo.Move")),
         );
+        if let (Some(session), Some((before, after))) = (&self.collab, shared_pair) {
+            if let Err(error) = session.lock().record(&before, &after) {
+                tracing::warn!("a shared move was not accepted: {error:?}");
+            }
+        }
         true
     }
 
@@ -386,11 +455,17 @@ impl SceneDomain {
     }
 
     pub fn can_undo(&self) -> bool {
-        lock(&self.history).can_undo()
+        match &self.collab {
+            Some(session) => session.lock().can_undo(),
+            None => lock(&self.history).can_undo(),
+        }
     }
 
     pub fn can_redo(&self) -> bool {
-        lock(&self.history).can_redo()
+        match &self.collab {
+            Some(session) => session.lock().can_redo(),
+            None => lock(&self.history).can_redo(),
+        }
     }
 
     /// Undo the last edit, scene command or plugin edit, in the order they
@@ -399,6 +474,12 @@ impl SceneDomain {
     /// leaves to the caller since it has no `cx` to notify with here). An
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
+        if let Some(session) = self.collab.clone() {
+            // In a shared session undo is this participant's own: it takes back
+            // their last edit and leaves other people's edits to the object alone.
+            let stepped = session.lock().undo();
+            return self.after_collab_step(stepped, "undo");
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
@@ -423,6 +504,10 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
+        if let Some(session) = self.collab.clone() {
+            let stepped = session.lock().redo();
+            return self.after_collab_step(stepped, "redo");
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
@@ -557,6 +642,36 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    #[test]
+    fn a_level_has_its_tab_from_the_request_to_open_it() {
+        let (first, second) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        assert_eq!(scene.tab_file(), None);
+
+        scene.begin_opening(Some(first.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(first), "still loading");
+        assert_eq!(scene.current_scene, None, "not the open level yet");
+        scene.set_current_scene(Some(first.to_path_buf()), false);
+        scene.finish_opening(Some(first));
+        assert_eq!(scene.tab_file(), Some(first), "loaded");
+
+        // A failed load leaves the tab with the level it still shows.
+        scene.begin_opening(Some(second.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(second));
+        scene.finish_opening(Some(second));
+        assert_eq!(scene.tab_file(), Some(first));
+    }
+
+    #[test]
+    fn a_load_that_ends_late_leaves_the_newer_request_alone() {
+        let (first, second) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        scene.begin_opening(Some(first.to_path_buf()));
+        scene.begin_opening(Some(second.to_path_buf()));
+        scene.finish_opening(Some(first));
+        assert_eq!(scene.tab_file(), Some(second));
+    }
+
     /// A `world()` guard held while a writer waits must not stop a second
     /// `world()` on the same thread (the AI tools do this: a helper such as
     /// `require_object` takes its own read under the caller's). With a plain
@@ -590,5 +705,98 @@ mod tests {
         );
         reader.join().unwrap();
         writer.join().unwrap();
+    }
+}
+
+// ── Shared editing ─────────────────────────────────────────────────────────
+
+impl SceneDomain {
+    /// Open a shared editing session over this scene. Local history is not
+    /// used while it is open (undo is the participant's own, see
+    /// [`Self::undo`]).
+    pub fn start_collab(
+        &mut self,
+        mut session: crate::core::collab::LevelCollab,
+    ) -> Result<(), String> {
+        // The session runs on its own thread; the editor drains it when it is woken.
+        session.set_wake(Arc::new(|| {
+            let _ = crate::core::collab::wake_channel().0.try_send(());
+        }));
+        session
+            .spawn()
+            .map_err(|e| format!("could not start the shared editing thread: {e}"))?;
+        self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+        Ok(())
+    }
+
+    /// Leave the session. The scene stays as it is.
+    pub fn stop_collab(&mut self) {
+        if let Some(session) = self.collab.take() {
+            session.lock().close();
+        }
+        self.history = new_history();
+    }
+
+    /// The scene as a collaboration backend.
+    pub fn live_scene(&self) -> scene_edit::collab::LiveScene {
+        scene_edit::collab::LiveScene::new(Arc::clone(&self.scene))
+    }
+
+    /// What the net thread has for the editor: flags and results, taken
+    /// without waiting for anything (the session runs on its own thread and
+    /// applies remote edits, interpolates drags and marks selections in the
+    /// world itself). `None` when no session is open or the handle is busy.
+    pub fn pump_collab(&mut self, selection: &[ObjectId]) -> Option<crate::core::collab::Pump> {
+        profiling::profile_scope!("collab::ui::apply_remote");
+        let session = self.collab.clone()?;
+        let mut session = session.try_lock()?;
+        session.sync_selection(selection);
+        let pump = session.pump();
+        drop(session);
+        if pump.remote_changed {
+            self.bump_revision(true);
+            if !pump.moves_only {
+                self.pending_selection_sync = true;
+                self.construct_pump.request_rescan();
+            }
+        }
+        Some(pump)
+    }
+
+    /// The objects an edit of `ids` may change, before it runs (`None` when
+    /// no session is open).
+    pub(crate) fn collab_capture(&self, ids: &[ObjectId]) -> Option<crate::core::collab::Capture> {
+        let session = self.collab.as_ref()?;
+        Some(session.lock().capture(&self.world(), ids))
+    }
+
+    /// Tell the session what an edit did, given its [`Self::collab_capture`].
+    pub(crate) fn collab_record(
+        &self,
+        before: Option<crate::core::collab::Capture>,
+        ids: &[ObjectId],
+    ) {
+        let (Some(session), Some(before)) = (&self.collab, before) else {
+            return;
+        };
+        let mut session = session.lock();
+        let after = session.capture(&self.world(), ids);
+        if let Err(error) = session.record(&before, &after) {
+            tracing::warn!("a shared edit was not accepted: {error:?}");
+        }
+    }
+
+    fn after_collab_step(&mut self, stepped: Result<bool, collab::LocalError>, what: &str) -> bool {
+        match stepped {
+            Ok(true) => {
+                self.pending_selection_sync = true;
+                true
+            }
+            Ok(false) => false,
+            Err(error) => {
+                tracing::warn!("shared {what} was not accepted: {error:?}");
+                false
+            }
+        }
     }
 }

@@ -38,10 +38,70 @@ enum Entry {
 }
 
 impl NavSidebar {
+    /// Expand the asset's ancestors, select its row and scroll it into view.
+    pub(crate) fn reveal_in_content(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let Some(root) = self.drawer.read(cx).folder_tree().map(content_root) else {
+            return false;
+        };
+        let Ok(relative) = path.strip_prefix(&root.path) else {
+            return false;
+        };
+        if relative.as_os_str().is_empty() {
+            return false;
+        }
+        if relative.components().next().is_some_and(|first| {
+            first
+                .as_os_str()
+                .to_str()
+                .is_some_and(|name| super::model::SKIPPED_FOLDERS.contains(&name))
+        }) {
+            return false;
+        }
+        let root_path = root.path.clone();
+        for parent in path
+            .ancestors()
+            .skip(1)
+            .take_while(|parent| *parent != root_path)
+        {
+            if !self.model.folder_expanded(parent) {
+                self.model.toggle_folder(parent);
+            }
+        }
+        self.refresh_content_list(cx);
+        let index = self.content_list.index_of(path);
+        // Folders not read yet: the row is scrolled to when they arrive.
+        if index.is_none() && !self.drawer.read(cx).tree_listings_pending() {
+            return false;
+        }
+        if self.model.panes.is_collapsed(PaneKind::Content) {
+            self.model.panes.toggle(PaneKind::Content);
+        }
+        self.model.section = super::model::SidebarSection::Files;
+        self.selected = Some(path.to_path_buf());
+        match index {
+            Some(index) => self.scroll_to_content_row(index),
+            None => self.pending_content_reveal = Some(path.to_path_buf()),
+        }
+        self.close_task = None;
+        self.hover.open();
+        cx.notify();
+        true
+    }
+
+    fn scroll_to_content_row(&self, index: usize) {
+        let root = usize::from(self.content_root_row.is_some());
+        self.pane_view(PaneKind::Content)
+            .scroll
+            .scroll_to_item(index + root, gpui::ScrollStrategy::Nearest);
+    }
+
     /// Rebuild the content tree's rows when a folder was expanded or
     /// collapsed, or the project's files changed. Otherwise the rows built
     /// last time are kept, so drawing the tree costs nothing per change of
     /// hover or selection.
+    ///
+    /// No folder is read here: ones not read yet list no files until the
+    /// drawer's task delivers them, which changes its revision.
     fn refresh_content_list(&mut self, cx: &mut Context<Self>) {
         let drawer = self.drawer.read(cx);
         let key = (self.model.folder_revision(), drawer.content_revision());
@@ -59,11 +119,20 @@ impl NavSidebar {
         });
         self.content_list = std::rc::Rc::new(match tree {
             Some(root) => {
-                ContentList::build(&self.model, root, &|folder| drawer.files_in_shared(folder))
+                ContentList::build(&self.model, root, &|folder| drawer.tree_listing(folder))
             }
             None => ContentList::default(),
         });
         self.content_key = Some(key);
+        self.drawer
+            .update(cx, |drawer, cx| drawer.load_tree_listings(cx));
+        if let Some(path) = self.pending_content_reveal.take() {
+            if let Some(index) = self.content_list.index_of(&path) {
+                self.scroll_to_content_row(index);
+            } else if self.drawer.read(cx).tree_listings_pending() {
+                self.pending_content_reveal = Some(path);
+            }
+        }
     }
 
     /// The project's content as a windowed list: the root folder, then every
@@ -74,6 +143,9 @@ impl NavSidebar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.refresh_content_list(cx);
+        if let Some(badges) = &self.sync_badges {
+            badges.begin_frame();
+        }
         let root = usize::from(self.content_root_row.is_some());
         // An empty tree gets one row saying so.
         let count = root + self.content_list.len().max(1);
@@ -124,7 +196,8 @@ impl NavSidebar {
 
     /// The icon at a row's end that shows it in the bottom file drawer: a
     /// file revealed in its folder, a folder's own assets. It shows while the
-    /// row is hovered or selected.
+    /// row is hovered or selected. With the unified sidebar on there is no
+    /// file drawer, so the button does not exist.
     fn reveal_button(
         &self,
         path: &Path,
@@ -133,6 +206,9 @@ impl NavSidebar {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if super::enabled() {
+            return div().into_any_element();
+        }
         let path = path.to_path_buf();
         let selector = format!("nav-reveal-{name}");
         let (icon, tooltip) = match entry {
@@ -238,6 +314,7 @@ impl NavSidebar {
             }),
         })
         .child(self.render_name(&row.path, &row.name))
+        .children(self.sync_badge(&row.path, true, cx))
         .child(self.reveal_button(&row.path, &row.name, entry, selected, cx))
         .on_click(
             cx.listener(move |sidebar, event: &gpui::ClickEvent, window, cx| {
@@ -245,7 +322,7 @@ impl NavSidebar {
                     // The first click already expanded or collapsed it.
                     if is_asset {
                         sidebar.open_file(path.clone(), window, cx);
-                    } else {
+                    } else if !super::enabled() {
                         sidebar.open_in_drawer(path.clone(), cx);
                     }
                 } else if is_root {
@@ -286,6 +363,7 @@ impl NavSidebar {
                 .text_color(file.color.unwrap_or(theme.muted_foreground)),
         )
         .child(self.render_name(&file.path, &file.name))
+        .children(self.sync_badge(&file.path, false, cx))
         .child(self.reveal_button(&file.path, &file.name, Entry::File, selected, cx))
         .on_click(
             cx.listener(move |sidebar, event: &gpui::ClickEvent, window, cx| {
@@ -298,6 +376,12 @@ impl NavSidebar {
         )
         .context_menu(self.entry_menu(file.path.clone(), Entry::File, false, cx))
         .into_any_element()
+    }
+
+    /// A row's shared-session badge; nothing outside a session.
+    fn sync_badge(&self, path: &Path, folder: bool, cx: &gpui::App) -> Option<AnyElement> {
+        let badge = self.sync_badges.as_ref()?.badge(path, folder)?;
+        Some(ui_file_manager::sync_badge(&badge, path, folder, cx))
     }
 
     /// A row's name, or its text field while it is being renamed.
@@ -344,19 +428,23 @@ impl NavSidebar {
                 }
             };
 
+            // With the unified sidebar on there is no file drawer to reveal
+            // or open in, so those entries do not exist.
+            let drawer = !super::enabled();
             match entry {
                 Entry::File => {
-                    menu = menu
-                        .menu_handler_with_icon(
-                            "Open",
-                            Icon::new(IconName::BookOpen),
-                            act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
-                        )
-                        .menu_handler_with_icon(
+                    menu = menu.menu_handler_with_icon(
+                        "Open",
+                        Icon::new(IconName::BookOpen),
+                        act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
+                    );
+                    if drawer {
+                        menu = menu.menu_handler_with_icon(
                             "Reveal in file drawer",
                             Icon::new(IconName::FolderOpen),
                             act(|s, p, _, cx| s.reveal_in_drawer(p, cx), path.clone()),
                         );
+                    }
                 }
                 Entry::Root | Entry::Folder => {
                     if asset {
@@ -366,11 +454,13 @@ impl NavSidebar {
                             act(|s, p, w, cx| s.open_file(p, w, cx), path.clone()),
                         );
                     }
-                    menu = menu.menu_handler_with_icon(
-                        "Open in file drawer",
-                        Icon::new(IconName::FolderOpen),
-                        act(|s, p, _, cx| s.open_in_drawer(p, cx), path.clone()),
-                    );
+                    if drawer {
+                        menu = menu.menu_handler_with_icon(
+                            "Open in file drawer",
+                            Icon::new(IconName::FolderOpen),
+                            act(|s, p, _, cx| s.open_in_drawer(p, cx), path.clone()),
+                        );
+                    }
                 }
             }
             menu = menu.separator();

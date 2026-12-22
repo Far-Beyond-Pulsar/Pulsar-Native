@@ -823,11 +823,11 @@ mod tests {
         let id = AssetId::declare(TEXTURE_ASSET_KIND, "report-test/pending.png");
         let (coarse_scene, _a) = scene(&ctx, 8);
         let (fine_scene, _b) = scene(&ctx, 8);
-        crate::texture_detail::set_detail_bias(2);
+        crate::texture_assets::pin_detail_bias(2);
         resident_slot_staged(id, 1, &image, TextureUse::Color, &coarse_scene).expect("staged");
-        crate::texture_detail::set_detail_bias(0);
+        crate::texture_assets::pin_detail_bias(0);
         resident_slot_staged(id, 1, &image, TextureUse::Color, &fine_scene).expect("staged");
-        crate::texture_detail::set_detail_bias(0);
+        crate::texture_assets::pin_detail_bias(0);
 
         let seen = snapshot_with(&|_, _| None);
         let row = find(&seen, id, ReportUse::Color).expect("a row");
@@ -849,13 +849,13 @@ mod tests {
         let _detail = crate::texture_detail::TEST_LOCK
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        crate::texture_detail::set_detail_bias(2);
+        crate::texture_assets::pin_detail_bias(2);
         let totals = snapshot().totals;
         assert_eq!(totals.bias, 2);
         assert_eq!(
             totals.budget_bytes,
             crate::texture_detail::vram_budget_bytes()
         );
-        crate::texture_detail::set_detail_bias(0);
+        crate::texture_assets::pin_detail_bias(0);
     }
 }

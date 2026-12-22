@@ -21,6 +21,7 @@ use pulsar_scenedb::gpu::{EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, Sce
 use installed_plugins as _;
 
 const DEFERRED: &str = "plugins/Default Pipelines/default/Deferred.rendergraph";
+const DEFERRED_FXAA: &str = "plugins/Default Pipelines/default/DeferredFxaa.rendergraph";
 
 /// The process's project and plugin set are global: one test at a time.
 static PROJECT: Mutex<()> = Mutex::new(());
@@ -81,7 +82,7 @@ fn the_shipped_pipelines_are_the_plugins_files_and_old_levels_run_them() {
         .into_iter()
         .map(|pipeline| pipeline.id)
         .collect();
-    for stem in ["Deferred", "DeferredFxaa", "Forward", "HLFS", "HLFS_FXAA"] {
+    for stem in ["Deferred", "DeferredFxaa", "Forward"] {
         let id = format!("plugins/Default Pipelines/default/{stem}.rendergraph");
         assert!(listed.contains(&id), "{id} in {listed:?}");
     }
@@ -98,10 +99,26 @@ fn the_shipped_pipelines_are_the_plugins_files_and_old_levels_run_them() {
             "{level}"
         );
     }
-    assert_eq!(
-        pipelines::migrate_pipeline_id("helio.hlfs".into()),
-        "plugins/Default Pipelines/default/HLFS.rendergraph"
-    );
+    // The deleted light-field (HLFS) pipelines, by their old built-in ids and
+    // by the files that served them, run the deferred files.
+    for (old, now) in [
+        ("helio.hlfs", DEFERRED),
+        ("helio.fxaa_hlfs", DEFERRED_FXAA),
+        (
+            "plugins/Default Pipelines/default/HLFS.rendergraph",
+            DEFERRED,
+        ),
+        (
+            "plugins/Default Pipelines/default/HLFS_FXAA.rendergraph",
+            DEFERRED_FXAA,
+        ),
+        (
+            "plugins/pulsar.default_pipelines/HLFS.rendergraph",
+            DEFERRED,
+        ),
+    ] {
+        assert_eq!(pipelines::migrate_pipeline_id(old.into()), now, "{old}");
+    }
     assert_eq!(
         pipelines::migrate_pipeline_id("plugins/Default Pipelines/Deferred.rendergraph".into()),
         DEFERRED,
@@ -575,7 +592,8 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
         .map(|info| info.id)
         .filter(|id| id.starts_with("plugins/Default Pipelines/default/"))
         .collect();
-    assert!(shipped.len() >= 4, "{shipped:?}");
+    // Deferred, DeferredFxaa and Forward, and any pipeline a model brings.
+    assert!(shipped.len() >= 3, "{shipped:?}");
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("opaque output target"),
         size: wgpu::Extent3d {
@@ -695,4 +713,112 @@ fn listers_that_meet_the_folder_being_made_wait_for_all_its_files() {
         pipelines::pipeline_state(Some(DEFERRED)),
         pipelines::PipelineState::Assigned { .. }
     ));
+}
+
+/// A debug view's id selects it in every pass of a graph, so two views that
+/// share one both switch on: across the shipped pipelines, with the traced
+/// impostor shadows in, no id names two views.
+#[test]
+fn every_debug_view_id_is_one_view() {
+    use engine_backend::subsystems::render::{
+        DeviceOwner, FrameProjection, FrameView, SceneRenderer, SceneRendererOptions,
+    };
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let _project = open_project("# a test project\n");
+    let Some((device, queue)) = device() else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: debug view ids");
+        return;
+    };
+    const SIZE: u32 = 64;
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let impostors = global_config()
+        .owner_handle(NS_PROJECT, "impostors")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "impostors")
+        })
+        .expect("the impostor settings are registered");
+    impostors.set("traced_shadows", true).unwrap();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("debug view target"),
+        size: wgpu::Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let eye = glam::Vec3::new(0.0, 2.0, 5.0);
+    let camera = FrameView {
+        coordinate_space: None,
+        eye: eye.as_dvec3(),
+        forward: (-eye).normalize(),
+        up: glam::Vec3::Y,
+        aspect: 1.0,
+        projection: FrameProjection::Perspective {
+            fov_y: std::f32::consts::FRAC_PI_4,
+            near: 0.1,
+            far: 100.0,
+        },
+        crop: None,
+    };
+    let mut named = std::collections::BTreeMap::<u32, (String, String)>::new();
+    let mut clashes = Vec::new();
+    for info in pipelines::list_pipelines()
+        .into_iter()
+        .filter(|info| info.id.starts_with("plugins/Default Pipelines/default/"))
+    {
+        let scene = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+        let mut renderer = SceneRenderer::new(
+            Arc::clone(&device),
+            Arc::clone(&queue),
+            &scene,
+            SIZE,
+            SIZE,
+            format,
+            SceneRendererOptions {
+                pipeline: Some(info.id.clone()),
+                ..SceneRendererOptions::game(DeviceOwner::Renderer, false)
+            },
+        );
+        for _ in 0..3 {
+            renderer.step_scene(&mut scene.write());
+            let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+            renderer.render(&frame.camera, &view).expect("render");
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+        for found in renderer.renderer.available_debug_views() {
+            let (name, pipeline) = named
+                .entry(found.debug_mode)
+                .or_insert_with(|| (found.name.to_owned(), info.id.clone()));
+            if name != found.name {
+                clashes.push(format!(
+                    "{}: `{name}` ({pipeline}) and `{}` ({})",
+                    found.debug_mode, found.name, info.id
+                ));
+            }
+        }
+    }
+    impostors.set("traced_shadows", false).unwrap();
+    for (mode, (name, _)) in &named {
+        eprintln!("debug view {mode:3}: {name}");
+    }
+    assert!(
+        clashes.is_empty(),
+        "ids that name two views:\n{}",
+        clashes.join("\n")
+    );
+    for mode in (72..=75).chain(140..=157) {
+        assert!(
+            named.contains_key(&mode),
+            "mesh impostor view {mode} is missing"
+        );
+    }
 }

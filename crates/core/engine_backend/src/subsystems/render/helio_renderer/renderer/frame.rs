@@ -1,6 +1,7 @@
 //! One editor frame: input and camera updates, then the draw.
 
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Called each GPUI frame from the viewport.
@@ -24,6 +25,14 @@ impl HelioRenderer {
             },
             crop: None,
         })
+    }
+
+    /// Frames the passes' temporal histories (the resolve, stochastic draws) need to settle on a
+    /// still view: what a capture draws before the frame it keeps.
+    pub fn capture_settling_frames(&self) -> u32 {
+        self.inner
+            .as_ref()
+            .map_or(0, |inner| inner.scene.renderer.settling_frames())
     }
 
     /// Draw one crop of a larger output while keeping scene time fixed.
@@ -222,7 +231,7 @@ impl HelioRenderer {
                 let (origin, direction) = self.pointer_ray(norm_x, norm_y);
                 if direction != DVec3::ZERO {
                     (tool.0)(
-                        &mut self.scene_store.write().world,
+                        &mut self.scene_store.write_traced().world,
                         origin,
                         direction,
                         start,
@@ -349,7 +358,10 @@ impl HelioRenderer {
         // an inspector launched this process. After the GPU flush above.
         {
             profiling::profile_scope!("helio_publish_inspector_snapshot");
-            self.scene_store.read().world.publish_inspector_snapshot();
+            self.scene_store
+                .read_traced()
+                .world
+                .publish_inspector_snapshot();
         }
         phases.mark("inspector");
 
@@ -422,7 +434,7 @@ impl HelioRenderer {
         let realtime = crop.is_none() && self.viewport_realtime.load(Ordering::Acquire);
         let (scene_revision, animated) = {
             profiling::profile_scope!("helio_scene_store_read (revision)");
-            let store = self.scene_store.read();
+            let store = self.scene_store.read_traced();
             // Re-checked only when the revision changed.
             let animated = realtime && self.animated_content.live(&store.world);
             (store.world.revision(), animated)
@@ -458,7 +470,6 @@ impl HelioRenderer {
             || changes.view_kind
             || changes.camera_synced
             || crop.is_some()
-            || self.keep_rendering
             || self.reset_taa_next_frame;
         // Realtime animation (wind, particles, shader-graph `time`) is
         // activity too, but not the user's or the scene's: the frame policy
@@ -523,13 +534,13 @@ impl HelioRenderer {
         self.temporal_settling
             .observe_activity(inner.scene.renderer.settling_frames(), temporal_activity);
         let settling = self.temporal_settling.needs_frame();
-        let is_idle = !temporal_activity && !settling;
+        let is_idle = !temporal_activity && !settling && !self.keep_rendering;
         // The temporal resolve keeps settling for as long as anything animates,
         // so it says nothing of its own: a frame is the user's while something
         // they did or the scene did drives it, and for a moment after (the
         // resolve converging on the new picture).
         let now = Instant::now();
-        if driven {
+        if driven || self.keep_rendering {
             self.last_driven = Some(now);
         }
         let converging = self

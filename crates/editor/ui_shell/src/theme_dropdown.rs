@@ -1,21 +1,26 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::FluentBuilder as _, px, App, AppContext as _, Context, DismissEvent, Entity,
-    FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    div, point, prelude::FluentBuilder as _, px, App, AppContext as _, Context, DismissEvent,
+    Entity, FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement,
     Styled as _, Window,
 };
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{
     h_flex,
-    input::{InputState, TextInput},
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, Theme, ThemeConfig, ThemeRegistry,
+    input::{InputEvent, InputState, TextInput},
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, ThemeConfig, ThemeMode, ThemeRegistry,
 };
 
 // ── ThemePicker ───────────────────────────────────────────────────────────────
 
+type ThemeSelection = Box<dyn Fn(&str, &mut App)>;
+
 pub struct ThemePicker {
+    mode: ThemeMode,
+    selected: SharedString,
+    on_select: ThemeSelection,
     focus_handle: FocusHandle,
     search_input: Entity<InputState>,
     scroll_handle: ScrollHandle,
@@ -23,9 +28,28 @@ pub struct ThemePicker {
 }
 
 impl ThemePicker {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        mode: ThemeMode,
+        selected: SharedString,
+        on_select: impl Fn(&str, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search themes…"));
+        cx.subscribe(
+            &search_input,
+            |this: &mut Self, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.scroll_handle.set_offset(point(px(0.), px(0.)));
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         Self {
+            mode,
+            selected,
+            on_select: Box::new(on_select),
             focus_handle: cx.focus_handle(),
             search_input,
             scroll_handle: ScrollHandle::new(),
@@ -115,13 +139,13 @@ impl Render for ThemePicker {
         let query = self.search_input.read(cx).value().to_string();
         let query_lower = query.to_lowercase();
 
-        let current_name = cx.theme().theme_name().clone();
+        let current_name = self.selected.clone();
 
         // Collect matching themes.
         let themes: Vec<Rc<ThemeConfig>> = ThemeRegistry::global(cx)
             .sorted_themes()
             .into_iter()
-            .filter(|t| query_lower.is_empty() || t.name.to_lowercase().contains(&query_lower))
+            .filter(|t| t.mode == self.mode && t.name.to_lowercase().contains(&query_lower))
             .cloned()
             .collect();
 
@@ -210,15 +234,9 @@ impl Render for ThemePicker {
                                     .hover(|s| s.bg(hover_bg))
                                     .on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(move |_this, _, _, cx| {
-                                            if let Some(cfg) = ThemeRegistry::global(cx)
-                                                .themes()
-                                                .get(&name_for_click)
-                                                .cloned()
-                                            {
-                                                Theme::global_mut(cx).apply_config(&cfg);
-                                                cx.refresh_windows();
-                                            }
+                                        cx.listener(move |this, _, _, cx| {
+                                            (this.on_select)(name_for_click.as_ref(), cx);
+                                            cx.emit(DismissEvent);
                                         }),
                                     )
                                     // Swatch

@@ -8,7 +8,7 @@
 
 use engine_backend::scene::{
     Name, ObjectType, RenderProps, SceneWorldExt, SpawnObject, StableId,
-    Transform as WorldTransform, Visibility as WorldVisibility,
+    Transform as WorldTransform, TransformValue, Visibility as WorldVisibility,
 };
 use pulsar_scenedb::{Entity, World};
 
@@ -22,9 +22,19 @@ use super::{find_script_path, ComponentInstance, ObjectId, SceneObjectData, Tran
 /// / `scene_path`. `props` are the object's own render props only: component
 /// values are read from their instances, never copied into them.
 pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObjectData {
+    scene_object_data(world, entity, &world.children_of(Some(entity)))
+}
+
+/// [`entity_to_scene_object_data`] with the children given: a caller that does
+/// not want them passes none.
+pub(super) fn scene_object_data(
+    world: &World,
+    entity: Entity,
+    children: &[Entity],
+) -> SceneObjectData {
     let transform = world
         .get::<WorldTransform>(entity)
-        .copied()
+        .map(|t| t.load())
         .unwrap_or_default();
     let visibility = world
         .get::<WorldVisibility>(entity)
@@ -47,11 +57,7 @@ pub fn entity_to_scene_object_data(world: &World, entity: Entity) -> SceneObject
         visible: visibility.visible,
         locked: visibility.locked,
         parent: world.parent_of(entity).and_then(id_of),
-        children: world
-            .children_of(Some(entity))
-            .into_iter()
-            .filter_map(id_of)
-            .collect(),
+        children: children.iter().copied().filter_map(id_of).collect(),
         scene_path: scene_path(world, entity),
         props: render_props.props,
         component_instances: None,
@@ -78,21 +84,16 @@ fn scene_path(world: &World, entity: Entity) -> String {
     parts.join("/")
 }
 
-pub(super) fn collect_dfs(world: &World, parent: Option<Entity>, out: &mut Vec<SceneObjectData>) {
-    for entity in world.children_of(parent) {
-        out.push(entity_to_scene_object_data(world, entity));
-        collect_dfs(world, Some(entity), out);
-    }
-}
-
 // ── Queries ────────────────────────────────────────────────────────────────
 
 /// All objects in depth-first order.
 pub fn get_all_objects(world: &World) -> Vec<SceneObjectData> {
     profiling::profile_scope!("scene_edit::get_all_objects");
-    let mut out = Vec::new();
-    collect_dfs(world, None, &mut out);
-    out
+    world
+        .descendants_of(None)
+        .into_iter()
+        .map(|entity| entity_to_scene_object_data(world, entity))
+        .collect()
 }
 
 /// Root-level objects (no parent).
@@ -107,61 +108,25 @@ pub fn get_root_objects(world: &World) -> Vec<SceneObjectData> {
 /// Minimal hierarchy projection: component-backed object rows plus root ids.
 /// This is intentionally not a history snapshot and does not merge expensive
 /// component metadata; hierarchy editing reads those details on demand.
-///
-/// One pass over the world: the parent → ordered-children map is built from a
-/// single `StableId` query, then walked depth-first. (`children_of` scans every
-/// object, so calling it per object made this O(n²) -- seconds on a large level,
-/// paid on every selection change since selecting bumps the world revision.)
 pub fn get_hierarchy_projection(world: &World) -> (Vec<HierarchyObjectProjection>, Vec<ObjectId>) {
-    use engine_backend::scene::{Parent, SiblingIndex};
     use std::collections::HashMap;
 
     profiling::profile_scope!("scene_edit::get_hierarchy_projection");
 
-    let mut children: HashMap<Option<Entity>, Vec<(SiblingIndex, Entity)>> = HashMap::new();
-    let mut ids: HashMap<Entity, &str> = HashMap::new();
-    for (entity, stable_id) in world.query::<&StableId>() {
-        ids.insert(entity, stable_id.0.as_str());
-        let parent = world.get::<Parent>(entity).map(|parent| parent.0);
-        let order = world
-            .get::<SiblingIndex>(entity)
-            .copied()
-            .unwrap_or_default();
-        children.entry(parent).or_default().push((order, entity));
-    }
-    // Same order as `children_of`.
-    let children: HashMap<Option<Entity>, Vec<Entity>> = children
-        .into_iter()
-        .map(|(parent, mut kids)| {
-            kids.sort_by_key(|(order, entity)| (*order, entity.bits()));
-            (parent, kids.into_iter().map(|(_, entity)| entity).collect())
-        })
+    let ids: HashMap<Entity, &str> = world
+        .query::<&StableId>()
+        .map(|(entity, stable_id)| (entity, stable_id.0.as_str()))
         .collect();
 
     let icons = crate::extend::object_icon_registrations();
-    let mut objects = Vec::with_capacity(ids.len());
-    let mut stack: Vec<Entity> = children
-        .get(&None)
-        .map(|roots| roots.iter().rev().copied().collect())
-        .unwrap_or_default();
-    while let Some(entity) = stack.pop() {
-        let kids = children.get(&Some(entity));
-        objects.push(hierarchy_row(
-            world,
-            entity,
-            &ids,
-            kids.map(Vec::as_slice).unwrap_or(&[]),
-            &icons,
-        ));
-        if let Some(kids) = kids {
-            stack.extend(kids.iter().rev().copied());
-        }
-    }
-
-    let root_ids = children
-        .get(&None)
+    let objects = world
+        .descendants_of(None)
         .into_iter()
-        .flatten()
+        .map(|entity| hierarchy_row(world, entity, &ids, &icons))
+        .collect();
+    let root_ids = world
+        .children_of(None)
+        .iter()
         .filter_map(|entity| ids.get(entity).map(|id| id.to_string()))
         .collect();
     (objects, root_ids)
@@ -262,7 +227,6 @@ fn hierarchy_row(
     world: &World,
     entity: Entity,
     ids: &std::collections::HashMap<Entity, &str>,
-    children: &[Entity],
     icons: &[&'static crate::extend::ObjectIconRegistration],
 ) -> HierarchyObjectProjection {
     let visibility = world
@@ -285,7 +249,11 @@ fn hierarchy_row(
             .copied()
             .unwrap_or(ObjectType::Empty),
         visible: visibility.visible,
-        children: children.iter().filter_map(id_of).collect(),
+        children: world
+            .children_of(Some(entity))
+            .iter()
+            .filter_map(id_of)
+            .collect(),
         icon_asset,
         kind_icon: crate::extend::object_icon_with(icons, world, entity),
     }
@@ -306,7 +274,7 @@ pub fn root_count(world: &World) -> usize {
 /// Just the object's transform.
 pub fn get_object_transform(world: &World, id: &str) -> Option<Transform> {
     let entity = world.entity_for(id)?;
-    world.get::<WorldTransform>(entity).copied().map(Into::into)
+    world.get::<WorldTransform>(entity).map(|t| t.load().into())
 }
 
 /// Just the object's name.
@@ -563,17 +531,17 @@ pub fn remove_object(world: &mut World, id: &str) -> bool {
     true
 }
 
-/// Remove every object. Despawn is recursive, so one pass over all ids is enough.
+/// Remove every object. Each one is despawned on its own, so one whose parent
+/// is gone goes too.
 pub fn clear(world: &mut World) {
     profiling::profile_scope!("scene_edit::clear");
-    let ids: Vec<ObjectId> = world
+    let objects: Vec<Entity> = world
         .query::<&StableId>()
-        .map(|(_, id)| id.0.clone())
+        .map(|(entity, _)| entity)
         .collect();
-    for id in ids {
-        if let Some(entity) = world.entity_for(&id) {
-            world.despawn_tree(entity);
-        }
+    for entity in objects {
+        engine_backend::scene::attachments::detach_all(world, entity);
+        world.despawn(entity);
     }
     tracing::info!("Scene cleared – ready for new level");
 }
@@ -592,7 +560,7 @@ pub fn update_object(world: &mut World, obj: SceneObjectData) -> bool {
             return false;
         }
     };
-    world.insert(entity, WorldTransform::from(&transform));
+    world.insert(entity, WorldTransform::new((&transform).into()));
     world.insert(entity, Name(obj.name));
     world.insert(
         entity,
@@ -648,46 +616,80 @@ pub fn set_locked(world: &mut World, id: &str, locked: bool) -> bool {
 /// whole-object round trip and no component re-hydration. `None` fields are left
 /// unchanged; returns `false` if nothing actually changed or the object doesn't
 /// exist.
+///
+/// A shared write: a scene read lock is enough, so it runs beside a frame.
 pub fn set_transform(
-    world: &mut World,
+    world: &World,
     id: &str,
     position: Option<[f64; 3]>,
     rotation: Option<[f32; 3]>,
     scale: Option<[f32; 3]>,
 ) -> bool {
+    move_object(world, id, position, rotation, scale)
+        .written
+        .is_some()
+}
+
+/// What [`move_object`] wrote.
+#[derive(Default)]
+pub struct Moved {
+    /// The object and the transform it now has; `None` when nothing changed.
+    pub written: Option<(Entity, TransformValue)>,
+    /// Generated children of a class root, laid out again after it.
+    pub children: Vec<ObjectId>,
+}
+
+/// [`set_transform`], saying what it wrote.
+pub fn move_object(
+    world: &World,
+    id: &str,
+    position: Option<[f64; 3]>,
+    rotation: Option<[f32; 3]>,
+    scale: Option<[f32; 3]>,
+) -> Moved {
     profiling::profile_scope!("scene_edit::set_transform");
     let scale = match validate_transform_fields(position, rotation, scale) {
         Ok(scale) => scale,
         Err(reason) => {
             tracing::error!(object = %id, "rejected transform: {reason}");
-            return false;
+            return Moved::default();
         }
     };
     let Some(entity) = world.entity_for(id) else {
-        return false;
+        return Moved::default();
     };
-    let Some(mut transform) = world.get_mut::<WorldTransform>(entity) else {
-        return false;
+    let Some(current) = world.get::<WorldTransform>(entity).map(|t| t.load()) else {
+        return Moved::default();
     };
-    let mut changed = false;
-    if let Some(p) = position.filter(|p| transform.position != *p) {
-        transform.position = p;
-        changed = true;
+    let position = position.filter(|p| current.position != *p);
+    let rotation = rotation.filter(|r| current.rotation != *r);
+    let scale = scale.filter(|s| current.scale != *s);
+    if position.is_none() && rotation.is_none() && scale.is_none() {
+        return Moved::default();
     }
-    if let Some(r) = rotation.filter(|r| transform.rotation != *r) {
-        transform.rotation = r;
-        changed = true;
-    }
-    if let Some(s) = scale.filter(|s| transform.scale != *s) {
-        transform.scale = s;
-        changed = true;
-    }
-    drop(transform);
-    if changed {
+    // Only the fields named are written, so a concurrent writer of another
+    // field keeps its value.
+    let written = world
+        .shared_view()
+        .update::<WorldTransform>(entity, |transform| {
+            if let Some(p) = position {
+                transform.position = p;
+            }
+            if let Some(r) = rotation {
+                transform.rotation = r;
+            }
+            if let Some(s) = scale {
+                transform.scale = s;
+            }
+        });
+    let Ok(written) = written else {
+        return Moved::default();
+    };
+    Moved {
+        written: Some((entity, written)),
         // A class instance's generated children follow their root.
-        super::classes::relayout_children(world, id);
+        children: super::classes::relayout_children(world, id),
     }
-    changed
 }
 
 // ── Transform validation ───────────────────────────────────────────────────

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use crate::providers::{FsEntry, FsMetadata, FsProvider, ManifestEntry};
+use crate::sync::gate;
 
 use super::*;
 
@@ -24,6 +25,15 @@ impl MountedFs {
     pub fn base(&self) -> &Arc<dyn FsProvider> {
         &self.base
     }
+}
+
+/// A write to a path the session shares must be allowed first and reported
+/// after ([`crate::sync`]).
+fn gated(path: &Path, write: impl FnOnce() -> Result<()>) -> Result<()> {
+    gate::check(path)?;
+    write()?;
+    gate::written(path);
+    Ok(())
 }
 
 fn has_folders() -> bool {
@@ -57,35 +67,50 @@ impl FsProvider for MountedFs {
 
     fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         refuse(path)?;
-        self.base.write_file(path, content)
+        gated(path, || {
+            // In a session a save is atomic, so nobody reads half of it.
+            if gate::shared(path).is_some() && !self.base.is_remote() {
+                self.base.write_file_atomically(path, content)
+            } else {
+                self.base.write_file(path, content)
+            }
+        })
     }
 
     fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
         refuse(path)?;
-        self.base.write_file_atomically(path, content)
+        gated(path, || self.base.write_file_atomically(path, content))
     }
 
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         refuse(path)?;
-        self.base.create_file(path, content)
+        gated(path, || self.base.create_file(path, content))
     }
 
     fn create_executable_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         refuse(path)?;
-        self.base.create_executable_file(path, content)
+        gated(path, || self.base.create_executable_file(path, content))
     }
 
     fn append_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         refuse(path)?;
-        self.base.append_file(path, content)
+        gated(path, || self.base.append_file(path, content))
     }
 
     fn copy(&self, from: &Path, to: &Path) -> Result<()> {
         refuse(to)?;
-        match locate(from) {
+        gated(to, || match locate(from) {
             Located::Outside | Located::ProjectRoot => self.base.copy(from, to),
             _ => self.base.write_file(to, &self.read_file(from)?),
-        }
+        })
+    }
+
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        refuse(to)?;
+        gated(to, || match locate(from) {
+            Located::Outside | Located::ProjectRoot => self.base.link(from, to),
+            _ => self.base.write_file(to, &self.read_file(from)?),
+        })
     }
 
     fn open_read(&self, path: &Path) -> Result<Box<dyn crate::providers::ReadSeek>> {
@@ -95,20 +120,38 @@ impl FsProvider for MountedFs {
         }
     }
 
+    fn open_read_streams(&self, path: &Path) -> bool {
+        match locate(path) {
+            Located::Outside | Located::ProjectRoot => self.base.open_read_streams(path),
+            _ => false,
+        }
+    }
+
     fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn std::io::Write + Send>>> {
         refuse(path)?;
+        gate::check(path)?;
+        // Writers of a shared file go through `virtual_fs::open_write`, which
+        // stages them; anything else is buffered and written whole.
+        if gate::shared(path).is_some() {
+            return Ok(None);
+        }
         self.base.open_write_stream(path)
     }
 
     fn delete_path(&self, path: &Path) -> Result<()> {
         refuse(path)?;
-        self.base.delete_path(path)
+        gated(path, || self.base.delete_path(path))
     }
 
     fn rename(&self, from: &Path, to: &Path) -> Result<()> {
         refuse(from)?;
         refuse(to)?;
-        self.base.rename(from, to)
+        gate::check(from)?;
+        gate::check(to)?;
+        self.base.rename(from, to)?;
+        gate::written(from);
+        gate::written(to);
+        Ok(())
     }
 
     fn list_dir(&self, path: &Path) -> Result<Vec<FsEntry>> {
@@ -156,7 +199,12 @@ impl FsProvider for MountedFs {
                 Ok(())
             }
             Located::PluginsFolder | Located::Folder { .. } => refuse(path),
-            _ => self.base.create_dir_all(path),
+            _ => {
+                if self.base.exists(path)? {
+                    return self.base.create_dir_all(path);
+                }
+                gated(path, || self.base.create_dir_all(path))
+            }
         }
     }
 

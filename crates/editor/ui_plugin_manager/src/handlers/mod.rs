@@ -12,3 +12,14 @@ pub fn on_refresh(
 ) {
     this.refresh(cx);
 }
+
+/// The narrow layout's back bar: return from an entry's details to the list.
+pub fn on_close_detail(
+    this: &mut PluginManagerWindow,
+    _: &ClickEvent,
+    _window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) {
+    this.detail_open = false;
+    cx.notify();
+}

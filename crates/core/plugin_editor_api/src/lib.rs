@@ -192,6 +192,8 @@ pub use ui::dock::{Panel, PanelView};
 /// The `export_plugin!` macro references `$crate::JsonValue`.
 pub use serde_json::Value as JsonValue;
 
+/// `export_plugin!` binds a library's copy of the sync store to the host's.
+pub use engine_fs;
 /// `export_plugin!` binds a library's copy of the engine state to the host's engine context.
 pub use engine_state;
 /// `export_plugin_build!` exports the library's Helio attach through it.

@@ -89,6 +89,7 @@ pub fn init(cx: &mut gpui::App) {
         gpui::KeyBinding::new::<ToggleFileManager>("ctrl-space", ToggleFileManager {}, None),
         gpui::KeyBinding::new::<GoBack>("alt-left", GoBack {}, None),
         gpui::KeyBinding::new::<GoForward>("alt-right", GoForward {}, None),
+        gpui::KeyBinding::new("ctrl-,", Preferences, None),
         gpui::KeyBinding::new::<ShowShortcuts>("ctrl-k ctrl-s", ShowShortcuts {}, None),
     ]);
 
@@ -99,11 +100,26 @@ pub fn init(cx: &mut gpui::App) {
 
     // File-browser shortcuts (Ctrl/Cmd + C/X/V/A), scoped to the file manager focus.
     ui_file_manager::init(cx);
+    graphy_gpui::background::install(
+        |cx| {
+            ui_common::code_background::image_for(ui_common::code_background::Target::Blueprint, cx)
+        },
+        cx,
+    );
+    ui_common::code_background::entity_for(ui_common::code_background::Target::Blueprint, cx);
 
     // Parameterised windows (non-`()` Params) are not auto-registered by the
     // `#[register_window]` macro — register their name-openers so
     // `WindowRegistry::open("…")` keeps working for menus and embedders.
     ui_settings::ProjectSettingsWindow::init(cx);
+    ui_settings::register_ai_connections(app::agent_chat_panel::build_ai_connections, cx);
+    // The level kinds plugins bring are levels for the default-level picker too.
+    ui_settings::set_level_extensions(|| {
+        ui_level_editor::extend::level_kinds()
+            .into_iter()
+            .map(|kind| kind.extension.to_owned())
+            .collect()
+    });
     // The optional tools the editor binary links (git, the flamegraph, ...):
     // their windows and background work (`ui_common::editor_tools`).
     ui_common::editor_tools::init_editor_tools(cx);

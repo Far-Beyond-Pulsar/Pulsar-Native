@@ -7,7 +7,7 @@ use pulsar_reflection::{
 };
 use std::path::PathBuf;
 use ui::button::{Button, ButtonVariants as _};
-use ui::{popover::Popover, Sizable};
+use ui::Sizable;
 
 struct TextureSrcEditor {
     label: String,
@@ -112,22 +112,18 @@ impl Render for TextureSrcEditor {
                 .to_owned()
         };
         let picker = self.picker.clone();
-        let control = Popover::<AssetPicker>::new(format!(
-            "texture-asset-picker-{}-{}",
-            self.id_prefix, self.prop_name
-        ))
-        .anchor(Corner::BottomLeft)
-        .trigger(
+        let control = AssetPicker::control(
+            picker.clone(),
+            format!("texture-asset-picker-{}-{}", self.id_prefix, self.prop_name),
+            Corner::BottomLeft,
             Button::new(format!(
                 "texture-asset-picker-btn-{}-{}",
                 self.id_prefix, self.prop_name
             ))
-            .label(display)
             .xsmall()
-            .ghost()
-            .dropdown_caret(true),
-        )
-        .content(move |_window, _cx| picker.clone());
+            .ghost(),
+            display,
+        );
         pulsar_reflection::prims::style::property_row(&self.label, control, cx)
     }
 }

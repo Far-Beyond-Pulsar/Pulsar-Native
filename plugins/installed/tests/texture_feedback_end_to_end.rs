@@ -10,8 +10,10 @@
 //!
 //! It needs a project with textured meshes: `FEEDBACK_PROJECT` and
 //! `FEEDBACK_LEVEL` (a level file), else the voxel reference project's Coin
-//! Town level when it is on this machine, else it skips. `FEEDBACK_SECONDS`
-//! (default 40) is how long it runs. It also prints the frame times
+//! Town level when it is on this machine, else it skips. It runs for at least
+//! `FEEDBACK_SECONDS` (default 40), and on until the level's textures have
+//! stopped arriving (the reference level streams about 8 GiB, which takes
+//! longer than that; demand trims them once they are in). It also prints the frame times
 //! (`FEEDBACK_FRAMES median ... mean ...`), which an A/B between builds
 //! compares (`FEEDBACK_OFF=1` runs it with the feedback passes off, `texture_feedback.enabled`).
 
@@ -136,7 +138,12 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
     let mut times: Vec<f32> = Vec::new();
     let mut peak_resident = 0u64;
     let mut peak_native = 0u64;
-    while start.elapsed() < Duration::from_secs(seconds) {
+    // When the textures last grew past their peak: the level is still loading
+    // while they do.
+    let mut grew = Instant::now();
+    while start.elapsed() < Duration::from_secs(seconds)
+        || (grew.elapsed() < Duration::from_secs(20) && start.elapsed() < Duration::from_secs(600))
+    {
         let frame_start = Instant::now();
         renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
         renderer.render_frame(&device, &queue, &view, SIZE, SIZE, FORMAT);
@@ -144,7 +151,10 @@ fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
         times.push(frame_start.elapsed().as_secs_f32() * 1000.0);
         let now = totals();
         peak_resident = peak_resident.max(now.resident_bytes);
-        peak_native = peak_native.max(now.native_bytes);
+        if now.native_bytes > peak_native {
+            peak_native = now.native_bytes;
+            grew = Instant::now();
+        }
         if last_report.elapsed() > Duration::from_secs(5) {
             last_report = Instant::now();
             eprintln!(

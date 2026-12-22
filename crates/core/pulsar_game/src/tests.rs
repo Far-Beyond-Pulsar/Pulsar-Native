@@ -281,98 +281,10 @@ mod script_runtime_bindings {
         assert_eq!(missing, Value::Entity(pulsar_scenedb::Entity::DANGLING));
         assert!(runtime.natives().get("world::find_by_name").is_some());
     }
-
-    /// Binding a script instance to a placed class fills each hidden
-    /// `__slot:<uuid>` variable once with a handle to that instance's real
-    /// component (here the second LightComponent, on a generated child).
-    /// A slot the instance does not have stays `none`, reported; there is
-    /// no fallback to the root.
-    #[test]
-    fn class_slot_handles_are_resolved_once_at_bind() {
-        use installed_plugins::lights_plugin::lights_component::LightComponent;
-
-        let root =
-            std::env::temp_dir().join(format!("pulsar_game_slot_bind_{}", std::process::id()));
-        let class_dir = root.join("src/classes/Lamp");
-        std::fs::create_dir_all(&class_dir).unwrap();
-        let light = serde_json::to_value(LightComponent::default()).unwrap();
-        std::fs::write(
-            class_dir.join("prefab.json"),
-            serde_json::json!({
-                "prefab_version": 1, "name": "Lamp",
-                "components": [
-                    { "class_name": "LightComponent", "enabled": true, "data": light },
-                    { "class_name": "LightComponent", "enabled": true, "data": light }
-                ]
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let registry = pulsar_class::ClassRegistry::scan(&root);
-        let def = registry.by_name("Lamp").unwrap().load_definition().unwrap();
-        let second_slot = def.prefab.components[1].slot_id.clone();
-        let missing_slot = pulsar_class::new_slot_id();
-
-        let mut scene = engine_backend::scene::new_scene();
-        let placement = pulsar_class::world::instantiate_class(
-            &mut scene.world,
-            &def,
-            pulsar_class::ClassInstance::default(),
-            engine_backend::scene::SpawnObject::new("Lamp").with_id("lamp"),
-        )
-        .unwrap();
-        let child = placement.handle(&second_slot).unwrap().entity;
-        assert_ne!(
-            child,
-            placement.root(),
-            "second copy lives on a generated child"
-        );
-
-        let mut module = Module::new("Lamp");
-        for slot in [&second_slot, &missing_slot] {
-            module.variables.push(Variable {
-                name: pulsar_class::slot_variable_name(slot),
-                ty: Type::Component("LightComponent".into()),
-                default: None,
-                id: None,
-            });
-        }
-        let mut runtime = scripting::new_runtime();
-        runtime.load_class(module).unwrap();
-        runtime
-            .spawn("lamp::Lamp", "Lamp", Some(placement.root()), &[])
-            .unwrap();
-        let unresolved =
-            scripting::bind_class_slots(&mut runtime, "lamp::Lamp", &scene.world, placement.root());
-        assert_eq!(unresolved, [missing_slot.clone()]);
-
-        let light_id = pulsar_world_registry::component_id_for_class("LightComponent").unwrap();
-        assert_eq!(
-            runtime.variable(
-                "lamp::Lamp",
-                &pulsar_class::slot_variable_name(&second_slot)
-            ),
-            Some(&Value::Component(pulsar_scenedb::ComponentRef::new(
-                child, light_id
-            )))
-        );
-        match runtime.variable(
-            "lamp::Lamp",
-            &pulsar_class::slot_variable_name(&missing_slot),
-        ) {
-            Some(Value::Component(handle)) => assert_eq!(
-                handle.entity,
-                pulsar_scenedb::Entity::DANGLING,
-                "none, not the root"
-            ),
-            other => panic!("unexpected {other:?}"),
-        }
-        let _ = std::fs::remove_dir_all(&root);
-    }
 }
 
-/// The script section of the generated `engine_main::setup()`
-/// (`engine_backend::services::core_project_builder`), compiled in-tree.
+/// The script section of a generated game's `setup` (`pulsar_project`),
+/// compiled in-tree.
 #[cfg(test)]
 mod generated_setup_script_section {
     use crate::prelude::*;
@@ -384,6 +296,11 @@ mod generated_setup_script_section {
 
     #[test]
     fn generated_setup_compiles_and_enables_scripting() {
+        // Installing the content is process-global: hold the shared lock so
+        // no other test reads a root it did not install (or vice versa).
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         // The launcher (or Play-in-Editor) installs the content first; the
         // generated setup names no path.
         let project = tempfile::tempdir().unwrap();

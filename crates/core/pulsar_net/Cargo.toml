@@ -1,0 +1,17 @@
+[package]
+name = "pulsar_net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Networking shared by the editor session and games: PSK handshake and AEAD records, framed TCP with a UDP lane, and the UDP game transport (reliable and unreliable channels, link simulator). No editor, no engine, no async, no threads."
+
+[lib]
+doctest = false
+
+[dependencies]
+# Handshake, AEAD and randomness; no primitive is implemented here.
+ring = "0.17"
+parking_lot = { workspace = true }
+
+[lints]
+workspace = true

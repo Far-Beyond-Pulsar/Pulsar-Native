@@ -70,11 +70,11 @@
 //! are public to mix them (`ActorTable { tick: ActorTable::of_world::<W>().tick,
 //! ..ActorTable::of::<T>() }`).
 //!
-//! How others do it: Unreal's `UActorComponent::BeginPlay/TickComponent/
+//! How others do it: another engine's `UActorComponent::BeginPlay/TickComponent/
 //! EndPlay` and `OnRegister`; Unity's `Awake/Start/Update/OnDestroy`;
-//! Godot's `_ready/_process/_exit_tree`. Ours keeps Unreal's names and makes
+//! Godot's `_ready/_process/_exit_tree`. Ours keeps another engine's names and makes
 //! the world-less form the default, since the borrow checker is the guard
-//! Unreal's discipline is not.
+//! another engine's discipline is not.
 
 mod session;
 
@@ -214,10 +214,16 @@ pub struct ActorTable {
     /// The Rust type's name: a deterministic order, never an id.
     pub type_name: &'static str,
     /// Push the class's instance entities that are enabled
-    /// ([`Actor::enabled`]).
-    pub instances: fn(&mut World, &mut Vec<Entity>),
+    /// ([`Actor::enabled`]). A scan: the framework calls it when it has nothing
+    /// to continue from, not every frame.
+    pub instances: fn(&World, &mut Vec<Entity>),
+    /// Whether the entity is one of [`Self::instances`], without the scan.
+    pub is_instance: fn(&World, Entity) -> bool,
     pub construct: Option<InstanceFn>,
     pub begin_play: Option<InstanceFn>,
+    /// Runs for every live instance, every frame. A class that does nothing
+    /// in it sets `None`, and then costs nothing in a frame that changed
+    /// none of its instances.
     pub tick: Option<TickFn>,
     /// Entity-only end ([`Actor::end_play`]).
     pub end_play: Option<EndFn>,
@@ -236,13 +242,16 @@ pub struct ActorTable {
 impl ActorTable {
     /// Every event through [`Actor`].
     pub fn of<T: Actor>() -> Self {
-        fn instances<T: Actor>(world: &mut World, out: &mut Vec<Entity>) {
+        fn instances<T: Actor>(world: &World, out: &mut Vec<Entity>) {
             out.extend(
                 world
                     .query::<&T>()
                     .filter(|(_, component)| component.enabled())
                     .map(|(entity, _)| entity),
             );
+        }
+        fn is_instance<T: Actor>(world: &World, entity: Entity) -> bool {
+            world.get::<T>(entity).is_some_and(T::enabled)
         }
         fn construct<T: Actor>(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
             if let Some(mut component) = world.get_mut::<T>(instance) {
@@ -263,6 +272,7 @@ impl ActorTable {
             component_type: component_id::<T>,
             type_name: std::any::type_name::<T>(),
             instances: instances::<T>,
+            is_instance: is_instance::<T>,
             construct: Some(construct::<T>),
             begin_play: Some(begin_play::<T>),
             tick: Some(tick::<T>),
@@ -275,7 +285,7 @@ impl ActorTable {
 
     /// Every event through [`WorldActor`].
     pub fn of_world<T: WorldActor>() -> Self {
-        fn instances<T: WorldActor>(world: &mut World, out: &mut Vec<Entity>) {
+        fn instances<T: WorldActor>(world: &World, out: &mut Vec<Entity>) {
             out.extend(
                 world
                     .query::<&T>()
@@ -283,10 +293,14 @@ impl ActorTable {
                     .map(|(entity, _)| entity),
             );
         }
+        fn is_instance<T: WorldActor>(world: &World, entity: Entity) -> bool {
+            world.get::<T>(entity).is_some_and(T::enabled)
+        }
         Self {
             component_type: component_id::<T>,
             type_name: std::any::type_name::<T>(),
             instances: instances::<T>,
+            is_instance: is_instance::<T>,
             construct: Some(T::construct),
             begin_play: Some(T::begin_play),
             tick: Some(T::tick),

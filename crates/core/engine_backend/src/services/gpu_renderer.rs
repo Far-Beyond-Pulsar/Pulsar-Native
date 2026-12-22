@@ -8,7 +8,7 @@
 //! cannot hold up a surface reconfiguration.
 
 use crate::subsystems::render::{
-    EditorCameraState, FrameCrop, HelioRenderer, RenderMetrics, RenderSpikeLogConfig,
+    EditorCameraState, EditorMarker, FrameCrop, HelioRenderer, RenderMetrics, RenderSpikeLogConfig,
 };
 use parking_lot::RwLock;
 use std::sync::Arc;
@@ -114,6 +114,13 @@ pub struct RendererDetails {
     pub frame_stats: Option<Arc<helio::StatsSnapshot>>,
     /// Active render-graph warnings published for editor diagnostics panels.
     pub warnings: Vec<String>,
+    /// GPU pass stepping is on (`gpu_pass_stepping`): every pass waits for
+    /// the GPU, so the frame time is far above what its passes add up to.
+    pub pass_stepping: bool,
+    /// The field of view the newest frame drew with and what set it: the
+    /// project setting, or a plugin's optics that override it. `None` for an
+    /// orthographic view.
+    pub field_of_view: Option<crate::subsystems::render::DrawnFieldOfView>,
 }
 
 /// The renderer's statistics, for diagnostics overlays.
@@ -269,6 +276,14 @@ impl GpuRenderer {
         self.render_frame_to_surface_inner(device, queue, view, width, height, format, Some(crop))
     }
 
+    /// Frames a capture draws before the one it keeps, so temporal histories settle
+    /// (see `HelioRenderer::capture_settling_frames`).
+    pub fn capture_settling_frames(&self) -> u32 {
+        self.helio_renderer
+            .as_ref()
+            .map_or(0, |r| r.capture_settling_frames())
+    }
+
     #[allow(clippy::too_many_arguments)] // render_frame_to_surface's and render_capture_tile's shared body
     fn render_frame_to_surface_inner(
         &mut self,
@@ -352,6 +367,14 @@ impl GpuRenderer {
                         .map(str::to_owned)
                         .collect()
                 }),
+            pass_stepping: self
+                .helio_renderer
+                .as_ref()
+                .is_some_and(|renderer| renderer.pass_stepping()),
+            field_of_view: self
+                .helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.drawn_field_of_view()),
         };
         let health = self
             .helio_renderer
@@ -362,6 +385,7 @@ impl GpuRenderer {
             &details.warnings,
             self.frame_budget_ms,
             health.as_ref(),
+            details.pass_stepping,
         );
         self.stats_feed.publish_details(details);
     }
@@ -408,7 +432,7 @@ impl GpuRenderer {
     }
 
     /// Whether the next [`prepare_for_render`](Self::prepare_for_render) builds
-    /// a graph (the first, a new pipeline, changed graph settings).
+    /// a graph on the calling thread (the first, a new pipeline).
     pub fn needs_build(&mut self) -> bool {
         self.helio_renderer
             .as_mut()
@@ -431,6 +455,16 @@ impl GpuRenderer {
             .as_ref()
             .map(|r| r.is_initialized())
             .unwrap_or(false)
+    }
+
+    /// The scene renderer's host part of type `T` (a plugin's), read through `f`, once the renderer is built.
+    /// Kind-neutral: the engine names no plugin; a plugin's editor asks for its own part (a runtime handle it
+    /// clones out, its counters).
+    pub fn with_host_part<T: crate::subsystems::render::helio_renderer::RenderHostPart, R>(
+        &self,
+        f: impl FnOnce(&T) -> R,
+    ) -> Option<R> {
+        self.helio_renderer.as_ref()?.host_part::<T>().map(f)
     }
 
     pub fn get_render_metrics(&self) -> Option<RenderMetrics> {
@@ -511,6 +545,12 @@ impl GpuRenderer {
             .map(|r| r.editor_camera_state())
     }
 
+    /// The vertical field of view the viewport draws with, radians (`rendering.camera_fov_y_degrees`, or the
+    /// one the view's lens sets).
+    pub fn editor_fov_y(&self) -> Option<f32> {
+        self.helio_renderer.as_ref().map(|r| r.drawn_fov_y())
+    }
+
     /// Resolve a normalized viewport pixel to the editor ground plane.
     pub fn editor_placement_position(
         &self,
@@ -521,6 +561,24 @@ impl GpuRenderer {
         self.helio_renderer
             .as_ref()
             .and_then(|renderer| renderer.editor_placement_position(norm_x, norm_y, ignore_id))
+    }
+
+    /// Show `markers` in the viewport, inside the scene: a camera model and a
+    /// name tag each (`HelioEditorMailbox::set_editor_markers`). The feed for
+    /// other participants' cameras in a shared editing session; cheap to call
+    /// every frame, it publishes only a change.
+    pub fn set_editor_markers(&self, markers: &[EditorMarker]) {
+        if let Some(renderer) = self.helio_renderer.as_ref() {
+            renderer.editor_mailbox().set_editor_markers(markers);
+        }
+    }
+
+    /// Where a world-space point is in the viewport, as normalized
+    /// coordinates (`HelioRenderer::project_world_point`).
+    pub fn project_world_point(&self, point: [f64; 3]) -> Option<[f32; 2]> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.project_world_point(point.into()))
     }
 
     /// The point of the first object under a normalized viewport pixel, and

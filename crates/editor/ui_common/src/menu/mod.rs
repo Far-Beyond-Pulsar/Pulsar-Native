@@ -4,39 +4,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext, ClickEvent,
-    Context, Corner, Entity, FocusHandle, InteractiveElement as _, IntoElement, Menu, MenuItem,
-    MouseButton, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
+    actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext, Context, Entity,
+    InteractiveElement as _, IntoElement, Menu, MenuItem, MouseButton, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window,
 };
 use ui::{
     badge::Badge,
     button::{Button, ButtonVariants as _},
     locale,
     menu::AppMenuBar,
-    popup_menu::PopupMenuExt as _,
-    scroll::ScrollbarShow,
-    ActiveTheme as _, ContextModal as _, IconName, PixelsExt, Sizable as _, Theme, ThemeMode,
-    TitleBar,
+    ActiveTheme as _, ContextModal as _, IconName, Sizable as _, TitleBar,
 };
 
 use crate::profile_dropdown::ProfileDropdownEvent;
-
-// Define UI preference actions
-#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
-#[action(namespace = ui, no_json)]
-pub struct SelectFont(pub i32);
-
-#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
-#[action(namespace = ui, no_json)]
-pub struct SelectLocale(pub String);
-
-#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
-#[action(namespace = ui, no_json)]
-pub struct SelectRadius(pub i32);
-
-#[derive(gpui::Action, Clone, PartialEq, Eq, serde::Deserialize)]
-#[action(namespace = ui, no_json)]
-pub struct SelectScrollbarShow(pub ScrollbarShow);
 
 /// Create a new asset of the registered file type `file_type_id`, as the
 /// file manager's New submenu does: in the type's creation directory, else
@@ -426,9 +406,6 @@ pub enum AppTitleBarEvent {
 
 pub struct AppTitleBar {
     app_menu_bar: Entity<AppMenuBar>,
-    locale_picker: Entity<crate::locale_picker::LocalePicker>,
-    font_size_selector: Entity<FontSizeSelector>,
-    theme_picker: Entity<crate::theme_dropdown::ThemePicker>,
     title: SharedString,
     asset_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
     last_locale: String,
@@ -461,9 +438,6 @@ impl AppTitleBar {
         init_app_menus_with_file_types(title_str.clone(), &asset_file_types, cx);
 
         let app_menu_bar = new_menu_bar(window, cx);
-        let locale_picker = cx.new(|cx| crate::locale_picker::LocalePicker::new(window, cx));
-        let font_size_selector = cx.new(|cx| FontSizeSelector::new(window, cx));
-        let theme_picker = cx.new(|cx| crate::theme_dropdown::ThemePicker::new(window, cx));
         let profile_dropdown = cx.new(|cx| {
             crate::profile_dropdown::ProfileDropdown::with_menu_items(
                 crate::editor_tools::account_menu_entries,
@@ -554,9 +528,6 @@ impl AppTitleBar {
 
         Self {
             app_menu_bar,
-            locale_picker,
-            font_size_selector,
-            theme_picker,
             title: title_str,
             asset_file_types,
             last_locale: locale().to_string(),
@@ -576,15 +547,6 @@ impl AppTitleBar {
     {
         self.child = Rc::new(move |window, cx| f(window, cx).into_any_element());
         self
-    }
-
-    fn change_color_mode(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let mode = match cx.theme().mode.is_dark() {
-            true => ThemeMode::Light,
-            false => ThemeMode::Dark,
-        };
-
-        crate::appearance::set_theme_mode(mode, cx);
     }
 }
 
@@ -647,63 +609,6 @@ impl Render for AppTitleBar {
                     .px_2()
                     .gap_2()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child({
-                        let theme_picker = self.theme_picker.clone();
-                        ui::popover::Popover::<crate::theme_dropdown::ThemePicker>::new(
-                            "theme-picker",
-                        )
-                        .anchor(Corner::TopRight)
-                        .trigger(
-                            Button::new("theme-picker-btn")
-                                .icon(IconName::Palette)
-                                .small()
-                                .ghost()
-                                .tooltip("Switch theme"),
-                        )
-                        .content(move |_, _| theme_picker.clone())
-                    })
-                    .child(
-                        Button::new("theme-mode")
-                            .map(|this| {
-                                if cx.theme().mode.is_dark() {
-                                    this.icon(IconName::Sun)
-                                } else {
-                                    this.icon(IconName::Moon)
-                                }
-                            })
-                            .small()
-                            .ghost()
-                            .tooltip("Toggle light / dark mode")
-                            .on_click(cx.listener(Self::change_color_mode)),
-                    )
-                    .child(
-                        ui::popover::Popover::<crate::locale_picker::LocalePicker>::new(
-                            "locale-picker",
-                        )
-                        .anchor(Corner::TopRight)
-                        .trigger(
-                            Button::new("locale-picker-btn")
-                                .icon(IconName::Globe)
-                                .small()
-                                .ghost()
-                                .tooltip("Change language"),
-                        )
-                        .content({
-                            let picker = self.locale_picker.clone();
-                            move |_, _| picker.clone()
-                        }),
-                    )
-                    .child(self.font_size_selector.clone())
-                    .child(
-                        Button::new("github")
-                            .icon(IconName::Git)
-                            .small()
-                            .ghost()
-                            .tooltip("Open the Pulsar GitHub repository")
-                            .on_click(|_, _, cx| {
-                                cx.open_url("https://github.com/Far-Beyond-Pulsar/Pulsar-Native")
-                            }),
-                    )
                     .child(
                         div().relative().child(
                             Badge::new().count(notifications_count).max(99).child(
@@ -730,137 +635,6 @@ impl Render for AppTitleBar {
                             .child(self.profile_dropdown.clone())
                             .child(self.child.clone()(window, cx)),
                     ),
-            )
-    }
-}
-
-struct FontSizeSelector {
-    focus_handle: FocusHandle,
-}
-
-impl FontSizeSelector {
-    pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self {
-            focus_handle: cx.focus_handle(),
-        }
-    }
-
-    fn on_select_font(
-        &mut self,
-        font_size: &SelectFont,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        Theme::global_mut(cx).font_size = px(font_size.0 as f32);
-        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
-            "appearance",
-            "font_size",
-            engine_state::ConfigValue::Int(font_size.0.into()),
-        ) {
-            tracing::warn!(%error, "Could not persist appearance font size");
-        }
-        window.refresh();
-    }
-
-    fn on_select_radius(
-        &mut self,
-        radius: &SelectRadius,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        Theme::global_mut(cx).radius = px(radius.0 as f32);
-        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
-            "appearance",
-            "radius",
-            engine_state::ConfigValue::Int(radius.0.into()),
-        ) {
-            tracing::warn!(%error, "Could not persist appearance radius");
-        }
-        window.refresh();
-    }
-
-    fn on_select_scrollbar_show(
-        &mut self,
-        show: &SelectScrollbarShow,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        Theme::global_mut(cx).scrollbar_show = show.0;
-        let value = match show.0 {
-            ui::scroll::ScrollbarShow::Scrolling => "scrolling",
-            ui::scroll::ScrollbarShow::Hover => "hover",
-            ui::scroll::ScrollbarShow::Always => "always",
-        };
-        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
-            "appearance",
-            "scrollbar_show",
-            engine_state::ConfigValue::String(value.to_owned()),
-        ) {
-            tracing::warn!(%error, "Could not persist scrollbar visibility");
-        }
-        window.refresh();
-    }
-}
-
-impl Render for FontSizeSelector {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focus_handle = self.focus_handle.clone();
-        let font_size = cx.theme().font_size.as_f32();
-        let radius = cx.theme().radius.as_f32();
-        let scroll_show = cx.theme().scrollbar_show;
-
-        div()
-            .id("font-size-selector")
-            .track_focus(&focus_handle)
-            .on_action(cx.listener(Self::on_select_font))
-            .on_action(cx.listener(Self::on_select_radius))
-            .on_action(cx.listener(Self::on_select_scrollbar_show))
-            .child(
-                Button::new("btn")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Settings2)
-                    .tooltip("Appearance & font settings")
-                    .popup_menu(move |this, _, _| {
-                        this.scrollable()
-                            .max_h(px(480.0))
-                            .label("Font Size")
-                            .menu_with_check("Large", font_size == 18.0, Box::new(SelectFont(18)))
-                            .menu_with_check("Medium", font_size == 16.0, Box::new(SelectFont(16)))
-                            .menu_with_check(
-                                "Small (default)",
-                                font_size == 14.0,
-                                Box::new(SelectFont(14)),
-                            )
-                            .separator()
-                            .label("Border Radius")
-                            .menu_with_check("8px", radius == 8.0, Box::new(SelectRadius(8)))
-                            .menu_with_check(
-                                "6px (default)",
-                                radius == 6.0,
-                                Box::new(SelectRadius(6)),
-                            )
-                            .menu_with_check("4px", radius == 4.0, Box::new(SelectRadius(4)))
-                            .menu_with_check("0px", radius == 0.0, Box::new(SelectRadius(0)))
-                            .separator()
-                            .label("Scrollbar")
-                            .menu_with_check(
-                                "Scrolling to show",
-                                scroll_show == ScrollbarShow::Scrolling,
-                                Box::new(SelectScrollbarShow(ScrollbarShow::Scrolling)),
-                            )
-                            .menu_with_check(
-                                "Hover to show",
-                                scroll_show == ScrollbarShow::Hover,
-                                Box::new(SelectScrollbarShow(ScrollbarShow::Hover)),
-                            )
-                            .menu_with_check(
-                                "Always show",
-                                scroll_show == ScrollbarShow::Always,
-                                Box::new(SelectScrollbarShow(ScrollbarShow::Always)),
-                            )
-                    })
-                    .anchor(Corner::TopRight),
             )
     }
 }

@@ -1,3 +1,10 @@
+//! Screenshots and project thumbnails, read back from the GPU.
+//!
+//! Every submit here holds the surface's submit permission, as a viewport's own
+//! frame does: a window resize or restore reconfigures the swapchain, which needs
+//! the queue idle. It is taken per submit and released before waiting on the GPU,
+//! so a long capture does not hold up the window for longer than one frame.
+
 use super::*;
 
 /// Render a high-resolution image as GPU-sized tiles, freezing scene time for
@@ -121,9 +128,37 @@ fn capture_viewport_tile(
         origin,
         tile_size,
     };
-    engine
-        .render_capture_tile(device, queue, &view, width, height, format, crop)
-        .ok_or_else(|| "Helio did not submit the screenshot tile".to_string())?;
+    // A still camera converges: the references average the frames a still view draws, and a capture
+    // is one still view. Frames drawn before the kept one give the temporal resolve its history
+    // (scene time is frozen, so they are the same picture drawn again with fresh stochastic draws).
+    // At most `SETTLING_FRAMES_IN_FLIGHT` of them are on the GPU at once, as for a viewport's own frames
+    // (`render_runtimes::in_flight`). Submitted back to back they all were (90 for the temporal resolve):
+    // each holds its command encoders until the GPU finishes it, so one capture put about a thousand
+    // encoders in flight, and wgpu keeps every encoder it made, with the driver's command memory (about
+    // 10 GB of system RAM measured, `.agents/RAM_ATTRIBUTION.md`). Waiting costs nothing: the GPU is the
+    // bottleneck of a capture either way.
+    const SETTLING_FRAMES_IN_FLIGHT: usize = 2;
+    let mut in_flight = std::collections::VecDeque::with_capacity(SETTLING_FRAMES_IN_FLIGHT + 1);
+    for _ in 0..engine.capture_settling_frames() {
+        let submission = {
+            let _permission = surface.submit_guard();
+            engine.render_capture_tile(device, queue, &view, width, height, format, crop)
+        }
+        .ok_or_else(|| "Helio did not submit a screenshot warm-up frame".to_string())?;
+        in_flight.push_back(submission);
+        if in_flight.len() > SETTLING_FRAMES_IN_FLIGHT {
+            let oldest = in_flight.pop_front();
+            let _ = device.poll(wgpu::PollType::Wait {
+                submission_index: oldest,
+                timeout: None,
+            });
+        }
+    }
+    {
+        let _permission = surface.submit_guard();
+        engine.render_capture_tile(device, queue, &view, width, height, format, crop)
+    }
+    .ok_or_else(|| "Helio did not submit the screenshot tile".to_string())?;
 
     let bytes_per_row = align_up(width.checked_mul(4).ok_or("Tile row is too wide")?, 256);
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -151,7 +186,10 @@ fn capture_viewport_tile(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit([encoder.finish()]);
+    {
+        let _permission = surface.submit_guard();
+        queue.submit([encoder.finish()]);
+    }
     let slice = staging.slice(..);
     let (tx, rx) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -207,7 +245,10 @@ pub(super) fn capture_viewport_thumbnail(
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let _ = engine.render_frame_to_surface(device, queue, &view, width, height, format);
+    {
+        let _permission = surface.submit_guard();
+        let _ = engine.render_frame_to_surface(device, queue, &view, width, height, format);
+    }
 
     let bytes_per_row = align_up(width * 4, 256);
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -236,7 +277,10 @@ pub(super) fn capture_viewport_thumbnail(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit([encoder.finish()]);
+    {
+        let _permission = surface.submit_guard();
+        queue.submit([encoder.finish()]);
+    }
 
     let slice = staging.slice(..);
     let (tx, rx) = std::sync::mpsc::channel();

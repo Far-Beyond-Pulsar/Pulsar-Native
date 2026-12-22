@@ -150,6 +150,8 @@ pub fn set_project_path(path: String) {
     // Their settings: the enabled plugins' groups register, the disabled ones'
     // withdraw, and the user and project scopes reload.
     plugin_settings::activate(Some(std::path::Path::new(&path)));
+    // A participant's copy of a multi-user project is read-only until joined.
+    engine_fs::sync::open_project(std::path::Path::new(&path));
     if let Some(ctx) = EngineContext::global() {
         let current = get_project_path();
         if current.as_deref() != Some(path.as_str()) {
@@ -201,3 +203,11 @@ pub fn get_project_path() -> Option<String> {
 }
 
 pub use ui_types_common::window_types::{WindowId, WindowRequest};
+
+/// The engine context's [`StateStore`], or without an engine (tests,
+/// standalone hosts) this binary's own. For state a contract crate shares
+/// across plugin libraries, which may not keep a `static` of its own.
+pub fn shared_store() -> &'static StateStore {
+    static OWN: std::sync::LazyLock<StateStore> = std::sync::LazyLock::new(StateStore::new);
+    EngineContext::global().map_or(&OWN, |context| &context.store)
+}

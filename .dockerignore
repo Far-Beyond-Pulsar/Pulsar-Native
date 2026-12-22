@@ -1,11 +1,15 @@
 # Keep Docker build context small for sidecar image builds.
 # These images only need workspace manifests plus Rust crate sources.
+# Cargo reads every workspace member's manifest before it builds one package, so
+# no directory that holds a member (`tools`, `plugins`, `crates`) may be listed.
 
 .git
 .github
 .vscode
 .idea
 .claude
+# Without .cargo/config.toml there is no `prefer-dynamic`: the relay is one
+# self-contained executable.
 .cargo
 
 # Build outputs and caches
@@ -24,9 +28,8 @@ libraries
 scenes
 themes
 
-# Local scripts/tooling not needed for sidecar compilation
+# Local scripts not needed for sidecar compilation
 script
-tools
 
 # Misc
 .env

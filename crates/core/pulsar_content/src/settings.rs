@@ -91,6 +91,12 @@ pub struct ProjectSettings {
     /// both survive cooking, so the string is kept as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub startup_level: Option<String>,
+    /// The levels a packaged game ships besides the startup level, which is
+    /// always shipped: the set of levels is what the packager cooks, and so
+    /// what decides which assets the package needs. Content-relative; empty
+    /// when the project ships only its startup level.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// The game instance class: a Blueprint class implementing the
     /// `pulsar.GameInstance` trait, spawned before any level loads and kept
     /// across level loads. In a project, the class folder

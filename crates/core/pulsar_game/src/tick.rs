@@ -4,6 +4,7 @@ mod phases;
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
 use crate::window::{WindowBridge, WindowCommand, WindowDescriptor, WindowHandle, WindowManager};
+use engine_backend::scene::lock::SceneLockExt as _;
 
 use parking_lot::RwLock;
 use pulsar_core::{Clock, GameTime, TaskPool, TickMode};
@@ -126,6 +127,10 @@ pub struct TickLoop {
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
+    /// The network session, when this game hosts or has joined one
+    /// (`crate::net`).
+    pub(crate) net: Option<Box<crate::net::NetSession>>,
+    pub(crate) net_launch: Option<crate::net::NetLaunch>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -207,6 +212,8 @@ const MAX_KEPT_PROBLEMS: usize = 256;
 
 /// The simulation step of one [`TickLoop::step`] in variable-timestep mode.
 const STEP_DELTA: std::time::Duration = std::time::Duration::from_micros(16_667);
+/// How often the loop looks whether the game is back from the background.
+const BACKGROUND_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
 fn new_component_event_hub() -> pulsar_events::EventHub {
     let hub = pulsar_events::EventHub::new();
@@ -272,6 +279,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -329,6 +338,8 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            net: None,
+            net_launch: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -402,6 +413,15 @@ impl TickLoop {
     pub fn step(&mut self, frames: u32) {
         if self.paused {
             self.pending_steps = self.pending_steps.saturating_add(frames);
+        }
+    }
+
+    /// The game time of one tick; `None` in variable-step mode, where a tick
+    /// takes the wall time since the last one.
+    pub(crate) fn fixed_step(&self) -> Option<std::time::Duration> {
+        match self.mode {
+            TickMode::Fixed { dt } => Some(dt),
+            TickMode::Variable { .. } => None,
         }
     }
 
@@ -481,6 +501,7 @@ impl TickLoop {
         // the world, nothing of gameplay runs.
         if self.advance_level_flow() {
             self.pump_assets();
+            self.run_net(true);
             self.close_change_window();
             if let Some(pointer) = &self.pointer {
                 pointer.end_tick();
@@ -506,6 +527,7 @@ impl TickLoop {
         self.run_script_phase(time);
         self.apply_host_requests();
         crate::latency::tick_scripts_done(latency_stamp);
+        self.stream_level();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
@@ -518,6 +540,9 @@ impl TickLoop {
         self.publish_animation_notifies();
         self.flush_after_scripts();
         self.pump_assets();
+        // Last, so the server sends this tick's result and a client's mirror
+        // of it wins over what ran here.
+        self.run_net(false);
         self.close_change_window();
 
         // What the sample took is in the world now: the frame's late look stops
@@ -583,7 +608,7 @@ impl TickLoop {
             if !self.levels.has_level() {
                 driver.hold_level_roles();
             }
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.start_game_instance(&mut store.world, class);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -618,7 +643,19 @@ impl TickLoop {
         // loop that fell far behind (a stall) starts over instead of racing to
         // catch up.
         let mut due = std::time::Instant::now();
+        let mut away = false;
         while self.running.load(Ordering::Relaxed) {
+            // Nothing is simulated in the background, and the time away is not
+            // game time.
+            if self.control.in_background() {
+                away = true;
+                std::thread::sleep(BACKGROUND_POLL);
+                continue;
+            }
+            if std::mem::take(&mut away) {
+                self.clock.skip_to_now();
+                due = std::time::Instant::now();
+            }
             // Inside its window, the moment the tick ends just before the next
             // frame reads the world; when due without a prediction.
             let now = std::time::Instant::now();
@@ -655,7 +692,7 @@ impl TickLoop {
     /// Turn on the script phase for the project at `project_root`: a script
     /// driver on a fresh runtime (every engine native), following this
     /// loop's world. Idempotent; returns the driver. The generated
-    /// `engine_main::setup()` calls this.
+    /// `game::setup()` calls this.
     pub fn enable_scripting(
         &mut self,
         project_root: impl Into<std::path::PathBuf>,
@@ -683,7 +720,7 @@ impl TickLoop {
     /// the process installed (`pulsar_content::current`, set by the
     /// standalone launcher and by Play-in-Editor), with the script limits
     /// and capability allowlist of its project settings. Idempotent. The
-    /// generated `engine_main::setup()` calls this; nothing about the
+    /// generated `game::setup()` calls this; nothing about the
     /// project's location is compiled into the game.
     pub fn enable_project_scripting(
         &mut self,
@@ -699,6 +736,13 @@ impl TickLoop {
                 content
             }
         };
+        // A project run from its sources writes its Rust classes' folders
+        // before the driver scans for classes. Packaged content has them.
+        if engine_fs::virtual_fs::is_file(&content.root().join(pulsar_plugins::PROJECT_FILE)) {
+            if let Err(error) = crate::class::export(content.root()) {
+                tracing::error!("could not write the Rust classes' folders: {error}");
+            }
+        }
         let events = self.events.clone();
         tracing::info!(content = %content.root().display(), "Script driver enabled");
         let mut driver = crate::scripting::new_content_driver(&content);
@@ -722,7 +766,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver.end_play_all(&mut store.world);
         }
         self.events.drain_queued();
@@ -739,7 +783,7 @@ impl TickLoop {
     /// owners, never a behavior from the old library.
     pub fn end_component_runtime(&mut self) {
         profiling::profile_scope!("TickLoop::end_component_runtime");
-        let mut store = self.scene_store.write();
+        let mut store = self.scene_store.write_traced();
         pulsar_world_registry::end_session(
             &mut store.world,
             &self.events,
@@ -799,6 +843,7 @@ impl TickLoop {
     /// ends the rest.
     pub fn end_session(&mut self) {
         profiling::profile_scope!("TickLoop::end_session");
+        self.end_net();
         self.cancel_level_requests();
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
@@ -813,7 +858,7 @@ impl TickLoop {
             let mut driver = driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             let report = driver.shutdown_game_instance(&mut store.world);
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
@@ -823,7 +868,7 @@ impl TickLoop {
         self.end_component_runtime();
         self.end_scripts();
         if let Some(driver) = &game_instance {
-            let mut store = self.scene_store.write();
+            let mut store = self.scene_store.write_traced();
             driver
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -887,7 +932,7 @@ impl TickLoop {
     ///         .unwrap();
     ///
     ///     let mut game = TickLoop::new(TickMode::default(), threads);
-    ///     engine_main::setup(&mut game).unwrap();
+    ///     game::setup(&mut game).unwrap();
     ///
     ///     game.run_with_windows(event_loop, WindowDescriptor {
     ///         title: "My Game".into(),
@@ -924,25 +969,53 @@ impl TickLoop {
     /// `primary_window` and starts the tick thread, which loads the level.
     /// See [`run_with_windows`](Self::run_with_windows).
     pub fn run_with_content(
-        mut self,
+        self,
         event_loop: winit::event_loop::EventLoop<WindowCommand>,
         primary_window: WindowDescriptor,
         content: pulsar_content::ContentRoot,
     ) {
+        let (mut app, running_flag) = self.into_app(
+            event_loop.create_proxy(),
+            event_loop.owned_display_handle(),
+            primary_window,
+            content,
+        );
+
+        // Main thread: drive the winit event loop (required on macOS).
+        event_loop
+            .run_app(&mut app)
+            .expect("Winit event loop error");
+
+        // The event loop has exited (all windows closed) — stop the ECS thread.
+        running_flag.store(false, Ordering::SeqCst);
+        // The tick thread ends the session (components, scripts, the physics
+        // thread) on its way out: wait for it before the process may exit.
+        app.join_ecs_thread(&running_flag);
+    }
+
+    /// The windowed session of [`run_with_content`](Self::run_with_content),
+    /// ready for an event loop whose proxy and display these are, and the flag
+    /// that stops its tick thread.
+    pub(crate) fn into_app(
+        mut self,
+        proxy: winit::event_loop::EventLoopProxy<WindowCommand>,
+        display: winit::event_loop::OwnedDisplayHandle,
+        primary_window: WindowDescriptor,
+        content: pulsar_content::ContentRoot,
+    ) -> (crate::windowed_app::PulsarApp, Arc<AtomicBool>) {
         use crate::windowed_app::PulsarApp;
 
         self.render_loop_pumps_assets = true;
 
         // Build the bridge using the event loop proxy so the ECS thread can
         // send window commands without polling.
-        let proxy = event_loop.create_proxy();
         let bridge = Arc::new(WindowBridge::new(proxy));
 
         // Inject the WindowManager so game code can reach it.
         let wm = Arc::new(WindowManager::new(Arc::clone(&bridge)));
         self.window_manager = Some(Arc::clone(&wm));
 
-        // Pre-allocate a handle for the primary window so `engine_main` can
+        // Pre-allocate a handle for the primary window so the game's setup can
         // record it before the level starts (e.g. store it in an actor).
         let primary_handle = WindowHandle::next();
         let initial_windows = vec![(primary_handle, primary_window)];
@@ -967,19 +1040,8 @@ impl TickLoop {
         // *after* all initial windows are open. The renderer shares THIS
         // loop's scene store (cloned handle) -- one world for gameplay and
         // rendering.
-        let display = event_loop.owned_display_handle();
-        let mut app = PulsarApp::new(bridge, self, initial_windows, content, display);
-
-        // Main thread: drive the winit event loop (required on macOS).
-        event_loop
-            .run_app(&mut app)
-            .expect("Winit event loop error");
-
-        // The event loop has exited (all windows closed) — stop the ECS thread.
-        running_flag.store(false, Ordering::SeqCst);
-        // The tick thread ends the session (components, scripts, the physics
-        // thread) on its way out: wait for it before the process may exit.
-        app.join_ecs_thread(&running_flag);
+        let app = PulsarApp::new(bridge, self, initial_windows, content, display);
+        (app, running_flag)
     }
 }
 

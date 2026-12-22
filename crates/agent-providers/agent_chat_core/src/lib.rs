@@ -56,6 +56,12 @@ pub struct ProviderEntry {
 
 pub trait ProviderCrate: Send + Sync {
     fn entries(&self) -> Vec<ProviderEntry>;
+
+    /// Optional square SVG artwork packaged by the plugin for this provider or template.
+    fn logo_svg(&self, _id: &str) -> Option<&'static [u8]> {
+        None
+    }
+
     fn create(&self, id: &str, config: ProviderConfig) -> anyhow::Result<Box<dyn ChatProvider>>;
 }
 
@@ -121,9 +127,13 @@ pub enum ChatRole {
 pub struct ChatMessage {
     pub role: ChatRole,
     pub content: String,
+    pub images: Vec<ChatImage>,
     pub tool_call_id: Option<String>,
     pub tool_calls: Vec<ToolCall>,
 }
+
+mod chat_image;
+pub use chat_image::ChatImage;
 
 #[derive(Clone, Debug)]
 pub struct ToolDefinition {

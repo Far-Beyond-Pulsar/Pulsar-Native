@@ -1,3 +1,5 @@
+Revised by [MULTIUSER_EDITING_PLAN.md](MULTIUSER_EDITING_PLAN.md) (2026-12-16): where the two differ, the plan wins.
+
 Status: proposed (as of 2026-11-20) - its own text says target behaviour, not shipped; client and presence UI exist but the spec's design is not verified as built
 
 # Multiuser Editing: Production Specification

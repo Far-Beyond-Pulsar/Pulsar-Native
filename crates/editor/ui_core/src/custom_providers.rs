@@ -11,6 +11,43 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
+pub(super) const CREDENTIAL_MARKER: &str = "__pulsar_os_credentials";
+
+const AI_SECRET_SERVICE: &str = "com.pulsar.editor.ai-provider";
+
+pub(super) fn load_credentials(id: &str) -> anyhow::Result<HashMap<String, String>> {
+    pulsar_secrets::load(AI_SECRET_SERVICE, id)?
+        .map(|value| {
+            serde_json::from_str(&value)
+                .map_err(|_| anyhow::anyhow!("Stored AI provider credentials are unreadable"))
+        })
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
+pub(super) fn store_credentials(id: &str, values: &HashMap<String, String>) -> anyhow::Result<()> {
+    if values.is_empty() {
+        pulsar_secrets::delete(AI_SECRET_SERVICE, id)
+    } else {
+        pulsar_secrets::store(AI_SECRET_SERVICE, id, &serde_json::to_string(values)?)
+    }
+}
+
+pub(super) fn connection_values(
+    instance: &ProviderInstanceConfig,
+) -> anyhow::Result<HashMap<String, String>> {
+    let mut values = instance.values.clone();
+    if values.remove(CREDENTIAL_MARKER).is_some() {
+        let credentials = load_credentials(&instance.id)?;
+        anyhow::ensure!(
+            !credentials.is_empty(),
+            "The saved AI provider credentials are missing from the OS credential store"
+        );
+        values.extend(credentials);
+    }
+    Ok(values)
+}
+
 const PROVIDERS_FILE: &str = "ai_providers.json";
 
 /// Template that pre-template "custom providers" (an OpenAI-compatible

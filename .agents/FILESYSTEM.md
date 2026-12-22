@@ -67,6 +67,17 @@ The free functions clone the active layer out of its lock before calling it, so
 a provider whose events call back into the VFS (the file index refreshing a
 path) cannot deadlock.
 
+## File status in a shared session
+
+`engine_fs::sync_status::store()` says, per project file, whether this machine is the authority for it, has a
+matching copy, lacks it, is transferring it, is ahead or in conflict, and who is working on it. Empty outside a
+session. `ui_file_manager` shows it; `engine_fs::sync` feeds it once a session runs a `Replica` (nothing does yet).
+
+`engine_fs::sync` is the file sync of project-wide editing sessions (`PROJECT_SESSION_PLAN.md`, section 7.2 "Engine
+API"). In a session the VFS adds two things to a write of a shared path: a participant whose copy is not synced is
+refused (`sync::is_edit_locked`), and every accepted write is atomic and queued to be sent. Outside a session both cost
+one atomic load. Sync itself writes through `LocalFsProvider` and keeps what it replaces in `.pulsar/trash/sync/`.
+
 ## Plugin folders
 
 A plugin can **provide files** into every project: content packs, templates,
@@ -221,6 +232,32 @@ libgit2's checkout), go through `engine_fs::LocalFsProvider` by name: the
 physical layer, explicitly, so a remote or P2P project's provider never
 captures them (Unreal's split between the pak-aware file API and the
 platform's physical file for saved config and logs).
+
+## Editor path picker
+
+`ui_common::file_picker::pick(title, options, cx).await` returns the selected
+paths or `None` on cancellation. Open the picker on the UI thread, then await
+the returned future in the caller's UI continuation. The File Manager uses its
+existing window, contents pane, sorting and view modes in a read-only picking
+mode. The picker sidebar groups bookmarks, locations, volumes and recent
+folders. Bookmarks are saved in File Manager preferences and the recent list
+lasts for the editor session. A sandboxed picker shows the project root and
+shortcuts within the sandbox. `engine_fs::picker` owns scoped listing and
+selection validation.
+
+- `Scope::Sandboxed(root)` browses the active project filesystem within the
+  supplied root, including virtual mounts. Local paths are checked against
+  the canonical root before navigation and again before confirmation.
+- `Scope::Unsandboxed` browses the machine through `LocalFsProvider`. Use it
+  for sources such as external imports and machine-local tools.
+- `Selection::files(["png", "jpg"])` accepts either extension, ignoring case.
+  `Selection::Files(Vec::new())` accepts all files. Use `Selection::Folders`
+  for folder selection, or `Selection::FilesAndFolders` for either.
+  Nonmatching entries stay visible and dimmed. Double-click a folder to
+  browse into it. Set `Options::multiple` to enable Ctrl/Cmd and Shift selection.
+
+The editor installs this window for GPUI's existing `prompt_for_paths` calls.
+Use the typed entry point when the caller supplies a sandbox or file filters.
 
 ## FsEvent
 

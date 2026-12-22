@@ -37,7 +37,7 @@ use crate::template::layout;
 /// fold the retired `MaterialOverrideComponent` into the mesh and turn a
 /// bare `props.mesh_asset` into a mesh component. The plugin's component
 /// crate submits one (`inventory::submit!`); this crate names no class.
-/// How others do it: Unreal's per-class `Serialize`/`PostLoad` version
+/// How others do it: another engine's per-class `Serialize`/`PostLoad` version
 /// fix-ups and core redirects, registered by the module owning the class.
 pub struct RecordMigrationRegistration {
     /// The package that submitted it (`pulsar_plugins::origin!()`): skipped

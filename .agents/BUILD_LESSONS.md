@@ -189,7 +189,9 @@ None of these showed on Windows x86_64:
   state store (`EngineContext::global().store`), reached from a library through the attached host context.
 - **A load is gated before the version gate.** Missing hash-named imports, a stale shared library beside the
   engine, a non-listed manifest entry and the layout fingerprints all refuse a plugin before or beside the API
-  version. `plugin_manager::imports::explain` now says which import is missing and what to run.
+  version. `plugin_manager::imports::explain` now says which import is missing and what to run. A game library
+  that Play-in-Editor cannot load gets the same diagnosis (`pie_host/loader.rs`, `explain_load_error`), with the
+  crates the missing symbols belong to.
 - **Splash and editor must resolve the plugin directory the same way.** The splash prewarmed `plugins/editor`
   (relative); an editor started outside the install folder loaded none. Use `InstallLayout::of_running_engine()`.
 - **A derived-data cache smaller than one scene thrashes.** The 4 GiB cooked-texture default was below the 11 GiB
@@ -222,6 +224,11 @@ cost one cycle (about 45 minutes) and the pipelines are identical per library.
 - Using timestamps or file names as compatibility checks. Compatibility is the layout fingerprint plus the API
   version the library exports; a rebuild with unchanged inputs must produce an identical hash, and when it does not
   that is the bug to find (compare compiler invocations, section 2).
+- Judging a rendered frame after a fixed number of frames. Pipelines compile off the frame, and a test binary the
+  GPU driver has not run before compiles them all from nothing: it fails on its first runs and passes later ones.
+  Wait on `helio_core::compile::in_flight()` after each frame. An old binary rerun from another target directory is
+  not a baseline either (its shader cache is as warm as its run count): compare builds of two commits, each run
+  more than once.
 
 ## 9. Diagnostics that worked
 

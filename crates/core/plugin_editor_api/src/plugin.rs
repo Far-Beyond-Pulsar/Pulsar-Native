@@ -386,6 +386,7 @@ macro_rules! export_plugin {
         // `_plugin_create`, so the project path and the engine-wide state answer here
         // (a mesh component resolves its `.mesh` file against the project).
         $crate::engine_state::export_engine_state_attach!();
+        $crate::engine_fs::export_sync_status_attach!();
 
         /// Get the plugin's version information. It builds a constant and
         /// cannot panic, so unlike the other entry points it needs no

@@ -16,7 +16,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pulsar_scene_model::Transform;
+use pulsar_scene_model::{Transform, TransformValue};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{
     Budget, Function, Host, Import, Instr, Module, NativeRegistry, Param, Program, Signature, Type,
@@ -91,10 +91,10 @@ fn world_with(count: usize) -> (World, Vec<Entity>) {
             let e = world.spawn();
             world.insert(
                 e,
-                Transform {
+                Transform::new(TransformValue {
                     position: [i as f64, 0.0, 0.0],
                     ..Default::default()
-                },
+                }),
             );
             e
         })
@@ -127,10 +127,10 @@ fn main() {
             for &e in &entities {
                 let position = world
                     .get::<Transform>(e)
-                    .map(|t| t.position)
+                    .map(|t| t.load().position)
                     .unwrap_or_default();
                 if let Some(mut t) = world.get_mut::<Transform>(e) {
-                    t.position = position;
+                    t.get_mut().position = position;
                 }
             }
             started.elapsed()

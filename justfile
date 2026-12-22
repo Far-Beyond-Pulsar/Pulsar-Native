@@ -161,9 +161,20 @@ render-regress-build *cases:
 render-regress *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/render_regress.exe") {{args}}; exit $LASTEXITCODE
 
-# Test a specific crate: just test-crate <name>
-test-crate name:
-    cargo test -p {{name}}
+# Test a specific crate together with the dynamic implementation libraries
+# (`profiling_impl`, `scenedb_impl`, `pulsar_workspace_hack`) in one unified
+# feature selection: `cargo test` alone does not build `cdylib` targets, so we
+# build `--lib` first (producing matching `scenedb_impl` / `profiling_impl`
+# shared libraries) and then run `cargo test`.
+# Extra arguments are forwarded to cargo test (e.g. `just test-crate foo -- bar`).
+test-crate name *args:
+    cargo build -p {{name}} {{impls}} --features "{{impl_features}}" --lib
+    cargo test -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
+
+# Release variant of `test-crate` (matching `render-regress-build`'s profile).
+test-crate-release name *args:
+    cargo build --release -p {{name}} {{impls}} --features "{{impl_features}}" --lib
+    cargo test --release -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
 
@@ -186,6 +197,11 @@ style *args:
 fmt:
     scripts/fmt-check.sh --fix
 
+# Lint GitHub Actions workflows, actions and Dependabot config with jactionlint.
+# Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
+jactionlint:
+    jactionlint
+
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the
 # pinned crates inside pulsar_game's own test binary.
@@ -197,7 +213,7 @@ ci-drift-probe:
 # fast probes cannot). First run compiles the whole engine dep tree; later
 # runs reuse a shared target dir.
 ci-drift-check:
-    cargo test -p pulsar_game --test generated_project_compiles -- --ignored --nocapture
+    cargo test -p pulsar_game --test integration generated_project_compiles:: -- --ignored --nocapture
 
 # ── Packaging (#926) ──────────────────────────────────────────────────────────
 # Package a project as a standalone game: `just package <project> <out>`.
@@ -207,7 +223,8 @@ package project out profile="shipping":
 # Package the smoke-test project, copy it away, run it headless and check
 # begin_play, a spawn and an event handler ran (what CI runs).
 package-smoke:
-    cargo test -p pulsar_package --no-default-features --test smoke -- --nocapture
+    cargo build -p pulsar_package {{impls}} --features "{{impl_features}}" --all-targets
+    cargo test -p pulsar_package {{impls}} --features "{{impl_features}}" --test smoke -- --nocapture
 
 # ── Submodules ───────────────────────────────────────────────────────────────
 

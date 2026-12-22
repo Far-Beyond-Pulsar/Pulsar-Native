@@ -18,6 +18,8 @@ pub const VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
 struct LayerFile {
+    #[serde(default)]
+    id: u64,
     name: String,
     visible: bool,
     locked: bool,
@@ -50,7 +52,7 @@ struct SpriteFile {
     background: Option<Rgba>,
 }
 
-fn encode_png(pixels: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
+pub(crate) fn encode_png(pixels: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     image::codecs::png::PngEncoder::new(&mut out)
         .write_image(pixels, w, h, image::ExtendedColorType::Rgba8)
@@ -58,7 +60,7 @@ fn encode_png(pixels: &[u8], w: u32, h: u32) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn decode_png(bytes: &[u8]) -> Result<RgbaImage> {
+pub(crate) fn decode_png(bytes: &[u8]) -> Result<RgbaImage> {
     image::load_from_memory(bytes)
         .map(|i| i.into_rgba8())
         .map_err(|e| SpriteError::Image(e.to_string()))
@@ -78,6 +80,7 @@ pub fn to_bytes(s: &Sprite) -> Result<Vec<u8>> {
             });
         }
         layers.push(LayerFile {
+            id: l.id,
             name: l.name.clone(),
             visible: l.visible,
             locked: l.locked,
@@ -156,6 +159,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
             });
         }
         layers.push(Layer {
+            id: l.id,
             name: l.name,
             visible: l.visible,
             locked: l.locked,
@@ -171,7 +175,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
         t.from = t.from.min(last);
         t.to = t.to.min(last).max(t.from);
     }
-    Ok(Sprite {
+    let mut sprite = Sprite {
         width: f.width,
         height: f.height,
         layers,
@@ -183,7 +187,9 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Sprite> {
         pixels_per_unit: f.pixels_per_unit,
         grid: f.grid,
         background: f.background,
-    })
+    };
+    sprite.assign_ids();
+    Ok(sprite)
 }
 
 /// One frame as a PNG.
@@ -333,7 +339,7 @@ pub fn import_sheet(bytes: &[u8], cell_w: u32, cell_h: u32) -> Result<Sprite> {
     while cels.len() > 1 && cels.last().is_some_and(Cel::is_empty) {
         cels.pop();
     }
-    s.frames = vec![Frame::default(); cels.len()];
+    s.frames = cels.iter().map(|_| Frame::default()).collect();
     s.layers[0].cels = cels.into_iter().map(Some).collect();
     s.grid = GridSettings {
         x: 0,
@@ -363,6 +369,7 @@ pub fn import_gif(bytes: &[u8]) -> Result<Sprite> {
     for f in &frames {
         let (n, d) = f.delay().numer_denom_ms();
         s.frames.push(Frame {
+            id: crate::model::new_id(),
             duration_ms: (n / d.max(1)).max(10),
         });
         s.layers[0].cels.push(Some(Cel {
@@ -454,5 +461,29 @@ mod tests {
             serde_json::from_str(&export_atlas_json(&drawn(), "a.png").unwrap()).unwrap();
         assert_eq!(doc["frames"].as_array().unwrap().len(), 2);
         assert_eq!(doc["meta"]["tags"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_file_without_ids_gets_the_same_ones_every_time() {
+        let mut s = drawn();
+        s.add_tag(0, 1);
+        let mut file: serde_json::Value = serde_json::from_slice(&to_bytes(&s).unwrap()).unwrap();
+        for list in ["layers", "frames", "tags", "slices"] {
+            for item in file[list].as_array_mut().into_iter().flatten() {
+                item.as_object_mut().unwrap().remove("id");
+            }
+        }
+        let old = serde_json::to_vec(&file).unwrap();
+        let (a, b) = (from_bytes(&old).unwrap(), from_bytes(&old).unwrap());
+        assert_eq!(a, b);
+        assert_eq!(
+            a.layers.iter().map(|l| l.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            a.frames.iter().map(|f| f.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(a.tags[0].id, 1);
     }
 }

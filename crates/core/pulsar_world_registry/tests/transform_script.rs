@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use pulsar_scene_model::motion::{ensure_can_move, MotionGate};
-use pulsar_scene_model::Transform;
+use pulsar_scene_model::{Transform, TransformValue};
 use pulsar_scenedb::{ComponentChangeKind, Entity, World};
 use pulsar_script_math::literal;
 use pulsar_script_vm::{
@@ -105,10 +105,10 @@ fn object(world: &mut World) -> Entity {
     let e = world.spawn();
     world.insert(
         e,
-        Transform {
+        Transform::new(TransformValue {
             position: [1.0, 2.0, 3.0],
             ..Default::default()
-        },
+        }),
     );
     e
 }
@@ -123,7 +123,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().position, [5.0, 6.0, 7.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [5.0, 6.0, 7.0]
+    );
 
     run(
         &call_with_vec3("translate", vec3_const(1.0, 1.0, 1.0)),
@@ -131,7 +134,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().position, [6.0, 7.0, 8.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [6.0, 7.0, 8.0]
+    );
 
     run(
         &call_with_vec3("set_rotation_degrees", vec3_const(0.0, 90.0, 0.0)),
@@ -140,7 +146,7 @@ fn scripts_move_an_object_through_transform_methods() {
     )
     .unwrap();
     assert_eq!(
-        world.get::<Transform>(e).unwrap().rotation,
+        world.get::<Transform>(e).unwrap().load().rotation,
         [0.0, 90.0, 0.0]
     );
 
@@ -150,7 +156,10 @@ fn scripts_move_an_object_through_transform_methods() {
         e,
     )
     .unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().scale, [2.0, 2.0, 2.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().scale,
+        [2.0, 2.0, 2.0]
+    );
 }
 
 #[test]
@@ -180,7 +189,10 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
         if name == "Transform::set_position" && message.contains("pinned")),
         "{err}"
     );
-    assert_eq!(world.get::<Transform>(e).unwrap().position, [1.0, 2.0, 3.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [1.0, 2.0, 3.0]
+    );
 
     // Every setter is gated, not just set_position.
     for method in ["translate", "set_rotation_degrees", "set_scale"] {
@@ -196,8 +208,8 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
         );
     }
     assert_eq!(
-        *world.get::<Transform>(e).unwrap(),
-        Transform {
+        world.get::<Transform>(e).unwrap().load(),
+        TransformValue {
             position: [1.0, 2.0, 3.0],
             ..Default::default()
         }
@@ -206,7 +218,10 @@ fn a_gated_object_cannot_be_moved_and_is_left_untouched() {
     // Removing the pin lets it move again.
     world.remove::<Pinned>(e);
     run(&program, &mut world, e).unwrap();
-    assert_eq!(world.get::<Transform>(e).unwrap().position, [5.0, 5.0, 5.0]);
+    assert_eq!(
+        world.get::<Transform>(e).unwrap().load().position,
+        [5.0, 5.0, 5.0]
+    );
 }
 
 #[test]
@@ -289,7 +304,17 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
 
     let scripted = object(&mut world);
     let typed = object(&mut world);
+    let shared = object(&mut world);
     world.flush_gpu_mirror(ctx.queue()).unwrap();
+    {
+        let mut moved = world.get::<Transform>(shared).unwrap().load();
+        moved.position = [5.0, 6.0, 7.0];
+        moved.scale = [2.0, 2.0, 2.0];
+        world
+            .shared_view()
+            .write::<Transform>(shared, moved)
+            .unwrap();
+    }
 
     run(
         &call_with_vec3("set_position", vec3_const(5.0, 6.0, 7.0)),
@@ -305,6 +330,7 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
     .unwrap();
     {
         let mut t = world.get_mut::<Transform>(typed).unwrap();
+        let t = t.get_mut();
         t.position = [5.0, 6.0, 7.0];
         t.scale = [2.0, 2.0, 2.0];
     }
@@ -315,7 +341,7 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
     let handle = store
         .resolve_buffer_handle(BufferKey::of("object_transforms"))
         .unwrap();
-    let rows = 1 + scripted.index().max(typed.index()) as u64;
+    let rows = 1 + scripted.index().max(typed.index()).max(shared.index()) as u64;
     let staging = ctx.device().create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: rows * 48,
@@ -340,6 +366,11 @@ fn a_script_write_reaches_the_gpu_row_like_a_typed_write() {
         .collect();
     let row = |e: Entity| words[e.index() as usize * 12..e.index() as usize * 12 + 12].to_vec();
     assert_eq!(row(scripted), row(typed));
+    assert_eq!(
+        row(shared),
+        row(typed),
+        "a shared write reaches the same row"
+    );
     assert_eq!(
         row(scripted),
         [5.0, 6.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0]

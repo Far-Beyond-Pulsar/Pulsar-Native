@@ -29,6 +29,14 @@ desktop preview that needs no headset.**
   editor and plugin can build on it. It lives in crates of its own; existing
   core code gains only small connections to them.
 
+## Editor Settings → VR
+
+- **Interface** controls panel and hand-dock scale, the distance used when placing a floating panel, and the view-panel slide animation. Existing floating panels keep their world anchors until repositioned.
+- **Controls** contains dominant hand and thumbstick panel scroll speed.
+- **Movement** controls horizontal speed, vertical speed, and snap-turn angle. Each movement control can be disabled by setting it to zero.
+
+Changes apply in a running session. The desktop VR preview uses the same panel placement and sizing settings. Panel scale changes the spatial size of the existing exported surface and its pointer target together.
+
 ## Panel textures
 
 `gpui::TextureExport` (`crates/ui/wgpui/src/texture_export.rs`): the renderer

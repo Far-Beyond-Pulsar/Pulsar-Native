@@ -1,3 +1,4 @@
+use pulsar_project::generated;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -7,6 +8,22 @@ use crate::components::FileManagerDrawer;
 use crate::utils::cloud_join;
 use crate::utils::types::*;
 use plugin_editor_api::FileStructure;
+
+/// What a listing leaves out unless "Show hidden files" is on: names that start
+/// with a dot, and files an asset preparer makes from an asset beside them
+/// (each declares its own: `asset_preparation::AssetPreparer::derived`).
+pub(crate) struct HiddenFiles(asset_preparation::DerivedFiles);
+
+impl HiddenFiles {
+    /// As the enabled plugins declare them now. Once a listing, not once a file.
+    pub(crate) fn current() -> Self {
+        Self(asset_preparation::derived_files())
+    }
+
+    pub(crate) fn contains(&self, name: &str, is_folder: bool) -> bool {
+        name.starts_with('.') || (!is_folder && self.0.contains(name))
+    }
+}
 
 impl FileManagerDrawer {
     pub fn start_new_file(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) {
@@ -55,8 +72,9 @@ impl FileManagerDrawer {
             return Vec::new();
         };
         let mut items = self.cached_items_for_folder(&f);
+        let hidden = HiddenFiles::current();
         items.retain(|i| {
-            if !self.show_hidden_files && i.name.starts_with('.') {
+            if !self.show_hidden_files && hidden.contains(&i.name, i.is_folder) {
                 return false;
             }
             if self.file_filter_query.is_empty() {
@@ -113,29 +131,99 @@ impl FileManagerDrawer {
 
     pub fn mark_directory_cache_dirty(&mut self) {
         self.directory_cache_dirty = true;
-        self.tree_files.get_mut().clear();
+        self.tree_files.invalidate();
         self.content_revision = self.content_revision.wrapping_add(1);
     }
 
-    pub(crate) fn cached_items_for_folder(&mut self, f: &Path) -> Vec<FileItem> {
-        let dirty = self
+    /// The listing of `f` as last read (empty before the first read arrives);
+    /// reading is [`Self::request_folder_listing`]'s, off the UI thread.
+    pub(crate) fn cached_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+        match &self.directory_cache {
+            Some((cached, items)) if cached == f => items.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What reading a folder needs, owned, so a task can do it.
+    pub(crate) fn folder_reader(&self) -> FolderReader {
+        FolderReader {
+            project_path: self.project_path.clone(),
+            registered_file_types: self.registered_file_types.clone(),
+        }
+    }
+
+    /// Start reading `folder` in a task when its listing is missing or stale
+    /// (once: a read in flight for the folder is waited for). The listing
+    /// arrives with `cx.notify()`; until then the view shows the last one of
+    /// the same folder, or none.
+    pub(crate) fn request_folder_listing(&mut self, folder: &Path, cx: &mut gpui::Context<Self>) {
+        use ui_common::in_task::InTask as _;
+        let cached = self
             .directory_cache
             .as_ref()
-            .map(|(cf, _)| cf != f)
-            .unwrap_or(true)
-            || self.directory_cache_dirty;
-        if !dirty {
-            if let Some((_, items)) = &self.directory_cache {
-                return items.clone();
-            }
+            .is_some_and(|(cached, _)| cached == folder);
+        if cached && !self.directory_cache_dirty {
+            return;
         }
-        let items = self.read_items_for_folder(f);
-        self.directory_cache = Some((f.to_path_buf(), items.clone()));
+        if self
+            .directory_load
+            .as_ref()
+            .is_some_and(|(loading, _)| loading == folder)
+        {
+            return;
+        }
+        // The cache is dirty at the moment of the read: edits during it
+        // mark it dirty again and read once more.
         self.directory_cache_dirty = false;
+        let reader = self.folder_reader();
+        let target = folder.to_path_buf();
+        let read = target.clone();
+        let task = cx.in_task(
+            editor_task_queue::TaskDescription::new(
+                "Read folder listing",
+                "file manager",
+                editor_task_queue::TaskDuration::Short,
+            ),
+            move |ctx| {
+                ctx.set_phase("Reading the folder from the file index");
+                reader.read_items_for_folder(&read)
+            },
+            move |drawer, items, cx| {
+                drawer.directory_load = None;
+                // The user moved on while it was read: that folder asks again.
+                if drawer.selected_folder.as_deref() == Some(target.as_path()) {
+                    drawer.directory_cache = Some((target, items));
+                    drawer.content_revision = drawer.content_revision.wrapping_add(1);
+                    cx.notify();
+                }
+            },
+        );
+        self.directory_load = Some((folder.to_path_buf(), task));
+    }
+}
+
+/// Reads folders for the file manager: everything a listing needs, owned.
+#[derive(Clone)]
+pub(crate) struct FolderReader {
+    project_path: Option<PathBuf>,
+    registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
+}
+
+impl FolderReader {
+    /// The folder's entries, without what the engine generates: see
+    /// [`pulsar_project::generated`].
+    pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+        let mut items = self.read_all_items(f);
+        if let Some(project) = &self.project_path {
+            items.retain(|item| {
+                !generated::is_generated_folder(project, &item.path)
+                    && (item.is_folder || !generated::is_generated_source(&item.path))
+            });
+        }
         items
     }
 
-    pub(crate) fn read_items_for_folder(&self, f: &Path) -> Vec<FileItem> {
+    fn read_all_items(&self, f: &Path) -> Vec<FileItem> {
         if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(f) {
             return self.read_remote_items(f);
         }
@@ -207,14 +295,14 @@ impl FileManagerDrawer {
     /// project has no index or it cannot answer.
     fn read_indexed_items(&self, f: &Path) -> Option<Vec<FileItem>> {
         let project_root = self.project_path.as_ref()?;
+        let relative_folder = f
+            .strip_prefix(project_root)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
         let Ok(Some(index)) = engine_fs::open_project_file_index(project_root) else {
             return None;
         };
-        let relative_folder = f
-            .strip_prefix(project_root)
-            .unwrap_or_else(|_| Path::new(""))
-            .to_string_lossy()
-            .replace('\\', "/");
         let entries = index
             .query(&engine_fs::FileIndexQuery {
                 direct_children_of: Some(relative_folder),
@@ -387,4 +475,89 @@ struct MarkerCache {
     types: usize,
     marker_paths: Arc<HashSet<String>>,
     class_dirs: Arc<HashSet<String>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::HiddenFiles;
+    use crate::components::FileManagerDrawer;
+
+    /// This crate links no plugin: a stand-in preparer that writes `.made`
+    /// files beside assets.
+    fn no_jobs(
+        _: &asset_preparation::TaskContext,
+        _: &std::path::Path,
+        _: &std::path::Path,
+    ) -> Result<Vec<asset_preparation::Job>, String> {
+        Ok(Vec::new())
+    }
+
+    inventory::submit! {
+        asset_preparation::AssetPreparer {
+            origin: concat!("engine:", env!("CARGO_PKG_NAME")),
+            id: "test.made",
+            label: "Test",
+            jobs: no_jobs,
+            derived: &["made"],
+        }
+    }
+
+    #[test]
+    fn what_a_preparer_declares_is_hidden_and_folders_are_not() {
+        let hidden = HiddenFiles::current();
+        assert!(hidden.contains(".git", true) && hidden.contains(".env", false));
+        assert!(
+            hidden.contains("rock.made", false) && hidden.contains("rock.asset.1f.MADE", false)
+        );
+        assert!(!hidden.contains("rock.asset", false) && !hidden.contains("made", false));
+        assert!(
+            !hidden.contains("rock.made", true),
+            "a folder of that name is the user's"
+        );
+    }
+
+    #[gpui::test]
+    fn derived_files_are_listed_only_with_the_hidden_ones(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        for name in ["rock.asset", "rock.made", ".secret"] {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        cx.update(|cx| {
+            cx.set_global(window_manager::WindowManager::new());
+            cx.set_global(window_manager::WindowRegistry::new());
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let mut drawer = None;
+        cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                let view = cx.new(|cx| FileManagerDrawer::new(Some(root.clone()), window, cx));
+                drawer = Some(view.clone());
+                cx.new(|cx| ui::Root::new(view.into(), window, cx))
+            })
+            .expect("window")
+        });
+        let names = cx.update(|cx| {
+            drawer.unwrap().update(cx, |drawer, _| {
+                drawer.selected_folder = Some(root.clone());
+                let items = drawer.folder_reader().read_items_for_folder(&root);
+                drawer.directory_cache = Some((root.clone(), items));
+                [false, true].map(|shown| {
+                    drawer.show_hidden_files = shown;
+                    let items = drawer.get_filtered_items();
+                    items
+                        .into_iter()
+                        .map(|i| i.name)
+                        .filter(|n| n != ".pulsar")
+                        .collect::<Vec<_>>()
+                })
+            })
+        });
+        assert_eq!(names[0], ["rock.asset"]);
+        assert_eq!(names[1], [".secret", "rock.asset", "rock.made"]);
+        assert!(root.join("rock.made").exists(), "hidden, not removed");
+    }
 }

@@ -103,6 +103,95 @@ pub fn tool_modes() -> Vec<&'static ToolModeRegistration> {
     sorted::<ToolModeRegistration>(|mode| mode.order)
 }
 
+// ── Level kinds ─────────────────────────────────────────────────────────────
+
+/// A kind of level a plugin brings, with its own file extension: the level
+/// editor opens it like a `.level` (the same objects, components, hierarchy,
+/// properties, undo and saving), looking through the view the kind names and
+/// running the pipeline the kind names when the file holds none. The 3D level
+/// is the editor's own kind; a 2D world is the sprites plugin's.
+pub struct LevelKindRegistration {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sprites.level2d"`).
+    pub id: &'static str,
+    /// The file extension, without the dot (`"level2d"`).
+    pub extension: &'static str,
+    /// What the file browser calls the file type.
+    pub display_name: &'static str,
+    /// Its icon and colour (`0xRRGGBB`).
+    pub icon: fn() -> ui::IconName,
+    pub color: u32,
+    /// The view a level of this kind opens in.
+    pub camera_mode: fn() -> crate::state::CameraMode,
+    /// The camera modes the viewport's picker offers for a level of this
+    /// kind: a 2D world is edited looking straight at its plane, so it offers
+    /// the front view only, not the 3D views.
+    pub camera_modes: fn() -> &'static [crate::state::CameraMode],
+    /// The objects a new file of this kind starts with (the level file's
+    /// `objects` array): a 2D world starts with a camera, not empty.
+    pub default_objects: fn() -> serde_json::Value,
+    /// The pipeline a level of this kind runs when its file names none: the id
+    /// a new file of the kind is written with.
+    pub render_pipeline: fn() -> String,
+}
+
+/// Every registered level kind.
+pub fn level_kinds() -> Vec<&'static LevelKindRegistration> {
+    sorted::<LevelKindRegistration>(|kind| kind.extension.len() as i32)
+}
+
+/// The level kind whose extension `path` ends with (`a.level2d`), if a
+/// plugin registered one. The editor's own `.level` and `.level.json` are no
+/// registered kind.
+pub fn level_kind_for_path(path: &std::path::Path) -> Option<&'static LevelKindRegistration> {
+    let name = path.file_name()?.to_str()?;
+    level_kinds().into_iter().find(|kind| {
+        name.len() > kind.extension.len() + 1
+            && name.ends_with(kind.extension)
+            && name[..name.len() - kind.extension.len()].ends_with('.')
+    })
+}
+
+/// The camera modes the viewport's camera picker offers for the level whose
+/// current file is `current_scene`: a registered kind offers only the modes
+/// it names (a 2D world: the front view, not the 3D views); the editor's own
+/// kind (`.level`, `.level.json`, or no file yet) offers every mode.
+pub fn offered_camera_modes(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<crate::state::CameraMode> {
+    use crate::state::CameraMode;
+    let every = [
+        CameraMode::Perspective,
+        CameraMode::Orthographic,
+        CameraMode::Top,
+        CameraMode::Front,
+        CameraMode::Side,
+    ];
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => (kind.camera_modes)().to_vec(),
+        None => every.to_vec(),
+    }
+}
+
+/// The file name the Save As dialog starts with for a level whose current
+/// file is `current_scene`: `untitled.<the kind's extension>` for a
+/// registered kind's file (a 2D level: `untitled.level2d`), `untitled.level`
+/// for the editor's own kind and for no file yet.
+pub fn save_as_default_name(current_scene: Option<&std::path::Path>) -> String {
+    match current_scene.and_then(level_kind_for_path) {
+        Some(kind) => format!("untitled.{}", kind.extension),
+        None => "untitled.level".to_string(),
+    }
+}
+
+/// Whether `name` is a file the level editor opens: a `.level`,
+/// a `.level.json` or a registered kind's.
+pub fn is_level_file_name(name: &str) -> bool {
+    name.ends_with(".level")
+        || name.ends_with(".level.json")
+        || level_kind_for_path(std::path::Path::new(name)).is_some()
+}
+
 // ── Object icons ────────────────────────────────────────────────────────────
 
 /// How the hierarchy shows an object a kind's components make (a light, a
@@ -342,19 +431,19 @@ pub fn level_component(
 
 // ── Saving and loading ──────────────────────────────────────────────────────
 
-/// Work a level save does first, on the scene it saves (the voxel worlds
-/// fold old edits into their journals and keep their drawn chunks).
+/// Work a level save does first, on the scene it saves and with the level
+/// file's path (the voxel worlds write their new edits into files beside it).
 pub struct SaveHook {
     pub origin: &'static str,
-    /// Stable id within the plugin (`"voxel.journals"`): what the plugin catalog lists it by.
+    /// Stable id within the plugin (`"voxel.edits"`): what the plugin catalog lists it by.
     pub id: &'static str,
-    pub before_save: fn(&engine_backend::scene::SharedScene),
+    pub before_save: fn(&engine_backend::scene::SharedScene, &std::path::Path),
 }
 
-/// Run every registered save hook.
-pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene) {
+/// Run every registered save hook for the level saved to `path`.
+pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene, path: &std::path::Path) {
     for hook in pulsar_plugins::registered::<SaveHook>() {
-        (hook.before_save)(scene);
+        (hook.before_save)(scene, path);
     }
 }
 
@@ -538,7 +627,7 @@ pub enum WorldSettingKind {
 /// runtime reads from the level (`pulsar_traits::WorldRoles::setting`). A
 /// disabled plugin's fields are absent and their saved values are kept.
 ///
-/// Unreal's details panel builds its rows from `AWorldSettings`' reflected
+/// another engine's details panel builds its rows from `AWorldSettings`' reflected
 /// properties by type; these are the same rows, declared by the plugin that
 /// owns the setting rather than by the World Settings class.
 pub struct WorldSettingField {
@@ -564,6 +653,7 @@ pub fn world_setting_fields() -> Vec<&'static WorldSettingField> {
 }
 
 extension_point!(
+    LevelKindRegistration: "editor.level_kind", |r| r.id, r.display_name;
     ObjectIconRegistration: "editor.object_icon", |r| r.id, r.id;
     ToolModeRegistration: "editor.tool_mode", |r| r.id, r.id;
     CreateEntry: "editor.create_entry", |r| r.id, r
@@ -590,3 +680,47 @@ pub type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
 /// the shared state, and the action that switches tool modes.
 pub use crate::ui::frame_pump::spawn_frame_pump;
 pub use crate::ui::SetToolMode;
+
+/// The extensions a level file dialog offers: the editor's own and every
+/// registered kind's.
+pub fn level_file_extensions() -> Vec<&'static str> {
+    ["level", "json"]
+        .into_iter()
+        .chain(level_kinds().into_iter().map(|kind| kind.extension))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The editor's own kind (no file, `.level`, `.level.json`) is no
+    /// registered kind: the picker offers every camera mode and Save As
+    /// defaults to `untitled.level`. A registered kind's own modes and
+    /// extension are the plugin's; the installed set's tests cover them with
+    /// the sprites plugin linked.
+    #[test]
+    fn the_unregistered_kind_offers_every_mode_and_the_level_default() {
+        let every = offered_camera_modes(None);
+        assert_eq!(every.len(), 5, "every camera mode");
+        assert!(every.contains(&crate::state::CameraMode::Perspective));
+        assert!(every.contains(&crate::state::CameraMode::Front));
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level"))).len(),
+            5
+        );
+        assert_eq!(
+            offered_camera_modes(Some(std::path::Path::new("scene.level.json"))).len(),
+            5
+        );
+        assert_eq!(save_as_default_name(None), "untitled.level");
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level"))),
+            "untitled.level"
+        );
+        assert_eq!(
+            save_as_default_name(Some(std::path::Path::new("scene.level.json"))),
+            "untitled.level"
+        );
+    }
+}

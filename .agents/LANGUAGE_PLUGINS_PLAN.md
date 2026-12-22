@@ -155,7 +155,7 @@ after P2 (section 3.4). `LS` is the `LanguageServers` service, `DS` the `Diagnos
 | Text editor: create | `text_editor.rs:169-171` (attach), `:194` (`lsp::is_rust(path)` turns on `set_language_intelligence`) | one server, `.rs` only | per-open-file `server_for(path)`; the gate is "a server claims this path" |
 | Text editor: LSP client | `text_editor/lsp.rs` (1,676 lines): attach `:63-92`; `is_rust` `:56`; status line `:97-116` (names rust-analyzer, matches `AnalyzerStatus`); events `:122-148`; `didOpen` with `"rust"` `:186`; trigger fallback `:53`; `didSave` `:248`, `didClose` `:260,272`; hover `:336`, completion `:395,419,488`, definition `:549`, references `:669`, document symbols `:699`, formatting `:868`, workspace symbols `:915`; **rust-analyzer only**: `experimental/parentModule` `:931`, `rust-analyzer/openCargoToml` `:940`, `rust-analyzer/expandMacro` `:980`, `rust-analyzer/reloadWorkspace` `:1030` | one manager, per-file diagnostics, request channel | per-file `server_for(path)`; standard requests unchanged; the four extension requests become **server commands** a language contributes (`LanguageServerSpec::commands`) and the editor's menu lists what the active server offers; per-file diagnostics from `DS` filtered to this file |
 | Builtin provider | `code_editor/src/builtin_provider.rs:167` (warns when `language_server` is `None`), file types `rs`/`js`/`ts`/`py`/`lua`/`toml`/`md` `:27,53,126`; same list in `code_editor/src/lib.rs:63-162` | | file types come from `Language` registrations (section 3.1), the code editor keeps only languages with no plugin (toml, md) |
-| Code editor example | `code_editor/examples/standalone.rs:11,48-53` | builds a manager | builds a `LanguageServers` with no specs |
+| Code editor example | `code_editor/examples/code_editor_standalone.rs:11,48-53` | builds a manager | builds a `LanguageServers` with no specs |
 | AI tools | `code_editor/src/script_editor/ai/tools.rs:230` `code_editor_get_diagnostics`; `ai/inline.rs:311` `lsp_diagnostics()` | the open view's diagnostics (from the server through the view) | `DS.for_file(path)` (all sources) |
 | Shell: construction | `ui_core/src/app/construction.rs:287-340`; `constructors.rs:13,41-72,79,114-136`; `state.rs:3,37` | create/start the manager, subscribe `on_analyzer_event`, store it in app state | construct `LanguageServers` once, `start_for_project(path)` (it starts the servers of the enabled languages); subscribe to `LanguageServersEvent` |
 | Shell: events | `ui_core/src/app/event_handlers.rs:14,24-35` (`status_summary`), `:58-90` (dispatch), `:94-112` (notifies "Rust Analyzer Ready" via `t!("Notification.Title.RustAnalyzerReady")`), `:132-175` | footer text and a success/error toast per status | one footer entry per running server, text from the language's `display_name`; toasts from the same event, titled by server |
@@ -805,7 +805,7 @@ differs from the text below:
 - **Wiring.** A plain directory in the tree, like `plugins/vendor/typescript` and `trait_editor`
   (not a submodule yet, issue 26): a member and a workspace dependency in the root `Cargo.toml`, and the
   generated block of `plugins/installed` (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins
-  --test installed_set`: `rust_plugin` optional, behind `editor`, re-exported). A default editor build
+  --test plugin_contracts installed_set::`: `rust_plugin` optional, behind `editor`, re-exported). A default editor build
   links it and a project that lists no plugins runs it. `architecture/std-fs-allowed.txt` follows
   `discovery.rs` to its new path.
 - **`pulsar_lsp` names no server.** `src/rust_analyzer/` is gone (`mod.rs` is `server.rs` of the
@@ -1140,3 +1140,33 @@ Known before building: the unverified download checksum (row 7) is fixed in P5; 
   seen at use sites, not in the locale files.
 - Tests and non-`.rs` files (docs, `.toml`) were not scanned for `graph_save.json` /
   `class.ts` beyond the production references listed in section 2.
+
+## Editor completion and server status, as built (2026-12-20)
+
+The popup is the Mockaco editor's (`mockaco-gpui`, `native/lsp.rs`); the host
+wiring is `plugins/vendor/code_editor/.../text_editor/lsp.rs`.
+
+- An answer to a completion request is used while the caret is still in the
+  word it was asked for. Before, any answer older than the last keystroke was
+  dropped, so the menu only opened when the typist paused longer than the
+  server took. One request is in flight at a time; typing narrows the shown
+  list at once and asks again when the answer arrives (servers mark long lists
+  incomplete).
+- Automatic triggers are `.`, `::`, a number never starts one, and the server's
+  registered characters except whitespace. A menu opened by a space, comma or
+  brace took the next Enter.
+- Signature help (`textDocument/signatureHelp`) opens on `(` and `,`, follows
+  the caret, and shows above the line. rust-analyzer adds parentheses only
+  (`callable.snippets: add_parentheses`): the editor has no Tab between
+  placeholders.
+- A server reports `Degraded(problem)` when it says it cannot do its whole job
+  (rust-analyzer's `serverStatus.health`); the footer shows "Limited". A server
+  that exits after serving is started again after 2 s, at most 3 times in 5
+  minutes. The editor repaints its status line on every server event.
+- The Rust server's `prepare_workspace` generates the project's crates
+  (`pulsar_project::sync`) when it starts and when a file it has not seen is
+  opened, so a project that was never played has completion.
+
+Not built: semantic tokens, inlay hints, document highlight, rename preview,
+a Tab stop between snippet placeholders. Not verified: the editor itself (no
+run), and any real rust-analyzer or typescript-language-server session.

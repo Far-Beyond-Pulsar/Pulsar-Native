@@ -207,6 +207,8 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
     let mut mirror = mirror::Mirror::new(claim, gpu, [swapchain.width, swapchain.height]);
 
     let mut bindings = Bindings::default();
+    let mut preferences =
+        pulsar_settings::editor::vr::Watch::new(engine_state::settings::global_config());
     let mut timing = Timing::default();
     let mut rig: Option<Rig> = None;
     let mut last_frame = Instant::now();
@@ -298,6 +300,7 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
                 let asked = bindings.update(controls.state, handedness);
                 // Move first, so everything this frame is where it will be
                 // seen.
+                rig.navigation = preferences.current().navigation;
                 rig.snap_turn(asked.snap_turn, rig.to_world(head_in_stage));
                 rig.fly(asked.fly, asked.rise, rig.to_world(head_in_stage), dt);
                 let head = rig.to_world(head_in_stage);
@@ -309,7 +312,10 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
                         trigger: asked.trigger,
                         grab: asked.grab,
                         scroll: asked.scroll,
-                        moving: shared::is_moving(asked.fly, asked.rise),
+                        moving: shared::is_moving(
+                            asked.fly * rig.navigation.flight_speed,
+                            asked.rise * rig.navigation.vertical_speed,
+                        ),
                         menu: asked.menu,
                         menu_stick: asked.menu_stick,
                     },

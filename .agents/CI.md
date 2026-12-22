@@ -2,13 +2,20 @@
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), workflow lint, clippy + guards + nextest on **Linux**, packaging smoke test, pin checks |
+| `ci.yml` | PR (non-draft), push to `main`, nightly, manual | fmt (Pulsar-Native's own crates, `scripts/fmt-check.sh`), clippy + guards + nextest on **Linux**, packaging smoke test, pin checks |
+| `workflow-lint.yml` | PR, push to `main`, nightly, manual | workflow lint (`jactionlint` over workflows, actions and Dependabot config) |
 | `ci.yml` (`cross-platform`, smoke on macOS/Windows) | `main`, nightly, `gh workflow run CI -f full=true` | Windows/macOS compile check and packaging smoke test; never per PR |
 | `security.yml` | PRs touching manifests; weekly | dependency review (needs the repo's Dependency graph enabled), `cargo audit` |
 | `release.yml` | push to `main` with a version bump | full release gate, then `package-engine.yml`, signing, publishing (stays a draft without the Windows x64 editor) |
 | `package-engine.yml` | called by `release.yml`; `gh workflow run "Package engine"` to try it | builds and packages the editor for every platform, and the relay (see "Release packages") |
 | `pr-release-guard.yml` | PR | blocks `[FORCE-RELEASE]` commits |
 | `plugin-release.yml` | called by each plugin repo's `release.yml` (push to its `main` with a version bump, or manual) | builds the plugin root with `--features dll` for linux x86_64, windows x86_64/i686/arm64 and macos x86_64/arm64 and attaches the libraries and `sdk-versions.json` to the tag `v<version>`; written once here, called from all 34 plugin repositories |
+
+Windows builds the release profile in `ci.yml` and `release.yml`: a debug `wgpui_dylib` passes the linker's
+65535 export limit (LNK1189), and even `cargo check` links it, for the build scripts that do. The smoke job's
+cargo steps each build, then run, one package selection that includes `scenedb_impl`, `profiling_impl` and
+`pulsar_workspace_hack`: `cargo test` does not build the implementation libraries, and another selection
+rebuilds the shared libraries under the same file names, which implementations built earlier cannot load into.
 
 Cost rules: branch pushes do not run CI (the PR does); a new push cancels the
 superseded PR run; docs-only changes and draft PRs skip CI; tests run on Linux
@@ -28,11 +35,28 @@ comment markers without an issue reference, such as `#123` or a GitHub issue
 URL. Existing unreferenced TODOs are reported too; they must be linked to
 issues before this check can pass.
 
-## Unit tests in the release gate
+## Release versions
 
-While the engine version is 0.x.y, the release's unit tests run and report but do not block: the gate
-logs a warning and publishes, and the run still shows the failed jobs. Formatting, clippy, the
-lockfile check and the audit block as always. From 1.0.0 the unit tests block too.
+The engine version (`crates/core/engine/Cargo.toml`) has no suffix. Every version below 1.0.0 is an
+alpha by policy, but it is released normally: a full release, the Latest release, the `:latest` image
+and the normal Discord post. A suffix (`0.4.0-beta.1`) is only for a declared beta: `release.yml` then
+publishes a pre-release that is not Latest, pushes no `:latest` image and posts a pre-release message.
+The Hub and the update check follow Latest.
+
+## Tests below 1.0.0
+
+While the engine version (`crates/core/engine/Cargo.toml`) is 0.x.y, no tests run: `ci.yml` skips its
+test steps (the SceneDB test gates, both nextest steps) and the packaging smoke test job, and
+`release.yml` skips the unit tests. Formatting, clippy, the guards, the compile checks, the lockfile
+check and the audit run and block as always, and `package-engine.yml` still checks that the packaged
+editor loads. From 1.0.0 all of it runs, and the unit tests block a release.
+
+Clippy in `ci.yml` uses `release.yml`'s allow list (`-A warnings` and a few named lints), so warnings
+are reported but do not fail the run; errors and deny-level lints do. `just clippy` still denies warnings,
+for local use. So that new warnings in this repository's own crates are not hidden among the submodules',
+`ci.yml` lints the libraries and binaries without `-A warnings` and counts the warnings of the crates
+outside the submodules (`scripts/clippy-warning-count.ps1`, a table in the job summary). The step fails
+when the count is above the number in `architecture/clippy-warnings.txt`, which may only go down (#2295).
 
 The whole-workspace test build links only while `tools/workspace_hack` is current: see
 `.agents/BUILD_LESSONS.md`, section 2.
@@ -42,6 +66,11 @@ The whole-workspace test build links only while `tools/workspace_hack` is curren
 The release body is the AI-written notes; if that job fails, the commit list since the previous tag if it
 fits a release body; otherwise "Release notes coming soon." (edit the release afterwards). Missing notes
 never stop a release.
+
+`.github/scripts/generate_release_notes.py` checks each response (the compare or commits call, then
+GitHub Models) before parsing it: a non-200 status, an empty body, a non-JSON content type or invalid
+JSON fails the job with the request's name, the status, the content type and the first 300 characters
+of the body.
 
 ## Release packages
 

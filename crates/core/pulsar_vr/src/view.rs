@@ -20,9 +20,14 @@ pub const SLIDE_SECONDS: f64 = 0.25;
 /// was opened: rising from below the view, then at rest, its face turned
 /// to the eyes.
 pub fn bottom(shown_for: f64) -> Pose {
+    scaled_bottom(shown_for, 1.0)
+}
+
+/// The same placement with vertical clearance scaled to match the panel size.
+pub fn scaled_bottom(shown_for: f64, scale: f64) -> Pose {
     let left = 1.0 - (shown_for / SLIDE_SECONDS).clamp(0.0, 1.0);
     // Fast at first, easing to rest.
-    let y = -DROP - SLIDE * left * left * left;
+    let y = (-DROP - SLIDE * left * left * left) * scale;
     let tilt = (y / DISTANCE).atan();
     Pose::new(DVec3::new(0.0, y, -DISTANCE), DQuat::from_rotation_x(tilt))
 }
@@ -44,8 +49,8 @@ mod tests {
 
     #[test]
     fn its_face_is_turned_to_the_eyes() {
-        for at in [0.0, 0.1, 1.0] {
-            let pose = bottom(at);
+        for (at, scale) in [(0.0, 1.0), (0.1, 0.75), (1.0, 1.75)] {
+            let pose = scaled_bottom(at, scale);
             let toward_eyes = -pose.position.normalize();
             assert!((pose.rotation * DVec3::Z).abs_diff_eq(toward_eyes, 1e-9));
         }

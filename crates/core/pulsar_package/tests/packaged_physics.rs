@@ -216,6 +216,7 @@ fn run_cooked(content_dir: &Path, frames: u64) -> Observed {
             .world
             .get::<Transform>(store.world.entity_for(id).unwrap())
             .unwrap()
+            .load()
             .position[1]
     };
     let mut seen = std::mem::take(&mut *seen.lock().unwrap());
@@ -336,4 +337,46 @@ fn a_level_that_turns_physics_off_never_starts_a_simulation() {
     assert!(!seen.running_while_running);
     assert_eq!(seen.crate_y, 5.0, "nothing moved the crate");
     assert_eq!(seen.live_threads_after, 0);
+}
+
+/// The layer table is named by a project setting alone, so no level brings it
+/// into the package; a collider's material is named by the level.
+#[test]
+fn the_projects_collision_layers_and_materials_ship_and_apply() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let rest = |layer: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let write = |file: &str, text: &str| {
+            let path = project.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let layers = json!({ "version": 1, "layers": [
+            { "name": "Default", "collides_with": ["Default"] },
+            { "name": "Ghost", "collides_with": [] },
+        ] });
+        write("rules/game.physlayers", &layers.to_string());
+        write(
+            ".pulsar/project/physics.toml",
+            "collision_layers = \"rules/game.physlayers\"\n",
+        );
+        write(
+            "rules/ball.physmat",
+            r#"{ "version": 1, "surface": "rubber" }"#,
+        );
+
+        let mut level = level(json!({}));
+        let crate_ = &mut level["objects"][1]["component_instances"][0]["data"];
+        crate_["layer"] = json!(layer);
+        crate_["physics_material"] = json!("rules/ball.physmat");
+        let content = cook(dir.path(), &level);
+        for file in ["game.physlayers", "ball.physmat"] {
+            assert!(content.join("assets/rules").join(file).is_file(), "{file}");
+        }
+        run_cooked(&content, 180).crate_y
+    };
+    let (solid, ghost) = (rest("Default"), rest("Ghost"));
+    assert!((0.9..1.1).contains(&solid), "rests on the slab: {solid}");
+    assert!(ghost < -5.0, "falls through it: {ghost}");
 }

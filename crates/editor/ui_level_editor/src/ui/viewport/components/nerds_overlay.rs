@@ -1,7 +1,8 @@
 //! Live editor and renderer diagnostics for the viewport.
 //!
-//! The overlay owns its refresh timer and is mounted as an isolated cached
-//! view. Sampling notifies only this view, so the viewport and its other
+//! The overlay is mounted as an isolated cached view and refreshed from the
+//! shared UI tick ([`ui_common::ui_tick`]); it samples frame rates on a timer
+//! of its own, which redraws nothing. A refresh notifies only this view, so the viewport and its other
 //! overlays remain untouched.
 
 use std::sync::{Arc, Mutex};
@@ -12,6 +13,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme,
 };
+use ui_common::ui_tick::{self, UiTick};
 
 use crate::{
     state::LevelEditorState,
@@ -23,10 +25,11 @@ use crate::{
 };
 
 type GpuEngine = Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>;
-/// Frame rates are measured over at least `MIN_RATE_WINDOW` (100 ms); polling
+/// Frame rates are measured over at least `MIN_RATE_WINDOW` (100 ms); sampling
 /// faster than that keeps each new rate from waiting a whole extra period.
-/// The view re-renders only when its text changes.
-const REFRESH: Duration = Duration::from_millis(50);
+const SAMPLE_REFRESH: Duration = Duration::from_millis(50);
+/// How often the text is rebuilt; the view re-renders only when it changes.
+const REFRESH: Duration = Duration::from_millis(100);
 
 pub struct NerdsOverlay {
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -35,7 +38,8 @@ pub struct NerdsOverlay {
     cursor: Cursor,
     input: Arc<InputState>,
     shown: [String; 12],
-    _tick: Task<()>,
+    _sampler: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl NerdsOverlay {
@@ -53,22 +57,25 @@ impl NerdsOverlay {
             cursor: Cursor::default(),
             input,
             shown: Default::default(),
-            _tick: Task::ready(()),
+            _sampler: Task::ready(()),
+            _tick: None,
         };
+        this.frames.sample(&mut this.stats);
         this.sample();
-        this._tick = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(REFRESH).await;
+        this._sampler = cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(SAMPLE_REFRESH).await;
             if this
-                .update(cx, |this, cx| {
-                    if this.sample() {
-                        cx.notify();
-                    }
-                })
+                .update(cx, |this, _| this.frames.sample(&mut this.stats))
                 .is_err()
             {
                 break;
             }
         });
+        this._tick = Some(ui_tick::every(REFRESH, cx, |this: &mut Self, cx| {
+            if this.sample() {
+                cx.notify();
+            }
+        }));
         this
     }
 
@@ -119,7 +126,6 @@ impl NerdsOverlay {
         next[2] = format!("{latency_ms:.2} ms");
         next[3] = camera_mode;
 
-        self.frames.sample(&mut self.stats);
         let (stats, cursor) = (&self.stats, &mut self.cursor);
         let mut value = |metric: Metric, format: fn(f64) -> String| {
             let mean = stats.mean_since(cursor, metric);

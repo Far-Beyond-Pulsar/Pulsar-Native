@@ -21,6 +21,7 @@
 pub mod alternative;
 pub mod download;
 pub mod lsp_edits;
+pub mod native;
 pub mod registry;
 pub mod script;
 pub mod settings;
@@ -30,6 +31,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use alternative::ServerAlternative;
+pub use native::{NativeLanguage, NativeRoot, NativeSources};
 pub use registry::LanguageRegistry;
 pub use script::{
     CheckContext, CompileDiagnostic, ComponentEventMetadata, CookOptimization, DiagnosticSeverity,

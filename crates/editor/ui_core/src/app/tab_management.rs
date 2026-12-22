@@ -31,6 +31,37 @@ fn class_source_file(
         .find(|source| engine_fs::virtual_fs::is_file(source) && claimed(source))
 }
 
+/// Activate the tab that already edits `target_path`, anywhere in the dock
+/// tree under `item`. `false` when no tab has that file open.
+pub(super) fn activate_editor_for_path(
+    item: &DockItem,
+    target_path: &Path,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    match item {
+        DockItem::Split { items, .. } => items
+            .iter()
+            .any(|item| activate_editor_for_path(item, target_path, window, cx)),
+        DockItem::Tabs { view, .. } => {
+            let panels = view.read(cx).all_panels();
+            if let Some(index) = panels.iter().position(|panel| {
+                panel
+                    .panel_file_path(cx)
+                    .is_some_and(|file| file == target_path)
+            }) {
+                view.update(cx, |tabs, cx| {
+                    tabs.set_active_tab(index, window, cx);
+                });
+                true
+            } else {
+                false
+            }
+        }
+        DockItem::Tiles { .. } | DockItem::Panel { .. } => false,
+    }
+}
+
 impl PulsarApp {
     pub(crate) fn refresh_open_editor_snapshot(&self, cx: &App) {
         let mut snapshot = Vec::new();
@@ -136,36 +167,8 @@ impl PulsarApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        fn find_and_activate(
-            item: &DockItem,
-            target_path: &Path,
-            window: &mut Window,
-            cx: &mut Context<PulsarApp>,
-        ) -> bool {
-            match item {
-                DockItem::Split { items, .. } => items
-                    .iter()
-                    .any(|item| find_and_activate(item, target_path, window, cx)),
-                DockItem::Tabs { view, .. } => {
-                    let panels = view.read(cx).all_panels();
-                    if let Some(index) = panels
-                        .iter()
-                        .position(|panel| panel.panel_file_path(cx).as_deref() == Some(target_path))
-                    {
-                        view.update(cx, |tabs, cx| {
-                            tabs.set_active_tab(index, window, cx);
-                        });
-                        true
-                    } else {
-                        false
-                    }
-                }
-                DockItem::Tiles { .. } | DockItem::Panel { .. } => false,
-            }
-        }
-
         let items = self.state.dock_area.read(cx).items().clone();
-        find_and_activate(&items, target_path, window, cx)
+        activate_editor_for_path(&items, target_path, window, cx)
     }
 
     /// Open a path in the appropriate editor using the plugin system.

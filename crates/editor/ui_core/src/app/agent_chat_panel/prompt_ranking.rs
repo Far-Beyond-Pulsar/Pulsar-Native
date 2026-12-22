@@ -279,6 +279,7 @@ mod tests {
         ChatMessage {
             role,
             content: content.to_string(),
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         }
@@ -319,12 +320,14 @@ mod tests {
             ChatMessage {
                 role: ChatRole::Assistant,
                 content: "tool-backed agent synthesis".to_string(),
+                images: Vec::new(),
                 tool_call_id: None,
                 tool_calls: vec![tool_call()],
             },
             ChatMessage {
                 role: ChatRole::Tool,
                 content: "{\"ok\":true}".to_string(),
+                images: Vec::new(),
                 tool_call_id: Some("call-1".to_string()),
                 tool_calls: vec![],
             },

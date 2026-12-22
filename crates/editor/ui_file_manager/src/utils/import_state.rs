@@ -360,6 +360,13 @@ mod tests {
             let path = root.join(name);
             drawer.read_with(cx, |drawer, _| drawer.import_state(&path).cloned())
         };
+        // The folder listing is read by an editor task on another thread.
+        cx.executor().allow_parking();
+        let started = std::time::Instant::now();
+        while state(&mut cx, "rock.fbx").is_none() && started.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            draw(&mut cx);
+        }
         assert_eq!(
             state(&mut cx, "rock.fbx"),
             Some(FileImportState::LinkedSource {

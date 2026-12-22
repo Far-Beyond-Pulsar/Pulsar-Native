@@ -16,6 +16,9 @@ pulsar_component_lifecycle = { workspace = true }
 # Play-In-Editor embedding ABI (host <-> embedded game dylib)
 pulsar_pie_abi = { workspace = true }
 
+# `#[pulsar::class]` (src/class.rs).
+pulsar_macros = { workspace = true }
+
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
@@ -33,6 +36,11 @@ uuid = { workspace = true, features = ["v4", "serde"] }
 # Reflection — for ComponentStore property access
 pulsar_reflection = { workspace = true }
 pulsar_world_registry = { workspace = true }
+
+# Multiplayer (src/net).
+pulsar_net = { path = "../pulsar_net" }
+pulsar_state_sync = { path = "../pulsar_state_sync" }
+pulsar_scene_model = { workspace = true }
 
 # Script object model (#654): ActorRef/ComponentRef identity types behind the
 # graph reference nodes' JSON shapes.
@@ -74,16 +82,18 @@ engine_backend  = { path = "../engine_backend", default-features = false, featur
 # Cameras, movability (`StaticMoveWatch`): the engine's shared pieces.
 helio_component = { workspace = true }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# winit's Android backend (`android-activity`) builds only with an activity
+# glue chosen. NativeActivity is part of Android itself; GameActivity would
+# need its Java library packaged with every game.
+winit = { workspace = true, features = ["android-native-activity"] }
+# The game's log, written to Android's (`src/android.rs`).
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
 [lints]
 workspace = true
 
 [dev-dependencies]
-# Every installed plugin's root crate: a few unit tests run the game with a
-# plugin's component (a light's properties from scripts, the input plugin's
-# possession), naming `installed_plugins::<module>`. The game's tests with
-# every plugin (render parity, plugin pass lists, memory over ticks) are the
-# installed set's own (`plugins/installed/tests`).
-installed_plugins = { workspace = true }
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }
 # A test language claims the Blueprint class marker in the unit tests (#2021).
@@ -96,6 +106,10 @@ tempfile = { workspace = true }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }
+# The generated-project check generates a project and builds the entry package
+# a platform makes over it.
+pulsar_project = { workspace = true }
+pulsar_platforms = { workspace = true }
 # The end-to-end generated-project check and the export drift probe
 # (src/export_probe.rs) export classes through the real generator.
 pulsar_script_codegen = { workspace = true }

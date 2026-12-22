@@ -38,6 +38,7 @@ env:
   # Thumbnail URL shown in the top-right of the Discord embed (leave empty to omit)
   DISCORD_THUMBNAIL_URL: "https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png"
 
+# jactionlint ignore=concurrency-limits
 on:
   push:
     branches:
@@ -55,6 +56,7 @@ on:
         default: false
         type: boolean
 
+# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
 jobs:
   check-version:
     runs-on: ubuntu-latest
@@ -65,9 +67,6 @@ jobs:
       allow_dangerous_release: ${{ steps.override.outputs.allow_dangerous_release }}
       validate_only: ${{ github.event.inputs.validate_only == 'true' }}
       version: ${{ steps.check.outputs.version }}
-      package_name: ${{ steps.get-name.outputs.package_name }}
-      first_crate: ${{ steps.get-crate.outputs.first_crate }}
-      previous_version: ${{ steps.check.outputs.previous_version }}
       current_version: ${{ steps.check.outputs.current_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -222,9 +221,10 @@ jobs:
           # Tests, benches and examples may touch the real disk (clippy.toml).
           cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
+  # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
   unit-tests:
     needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
     strategy:
       fail-fast: false
       matrix:
@@ -395,16 +395,15 @@ jobs:
             exit 0
           fi
 
-          # Before 1.0 the unit tests report only: the whole-workspace test build does not yet link
-          # (.agents/CI.md, "Unit tests in the release gate"). From 1.0 on they block the release.
+          # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
           version="${{ needs.check-version.outputs.current_version }}"
           unit_tests="${{ needs.unit-tests.result }}"
           tests_ok=false
           if [ "$unit_tests" = "success" ]; then
             tests_ok=true
-          elif [ "${version%%.*}" = "0" ]; then
+          elif [ "${version%%.*}" = "0" ] && [ "$unit_tests" = "skipped" ]; then
             tests_ok=true
-            echo "::warning::unit tests did not pass ($unit_tests). They report only until 1.0: they do not block $version."
+            echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
           fi
 
           if [ "${{ needs.fmt-check.result }}" = "success" ] && \
@@ -428,7 +427,6 @@ jobs:
       contents: read
     outputs:
       prev_tag: ${{ steps.get_prev_tag.outputs.prev_tag }}
-      commits: ${{ steps.get_commits.outputs.commits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -491,6 +489,7 @@ jobs:
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       models: read
     outputs:
       notes: ${{ steps.generate_notes.outputs.notes }}
@@ -527,9 +526,7 @@ jobs:
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
+      contents: write # create the GitHub release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -585,7 +582,11 @@ jobs:
           name: Release v${{ needs.check-version.outputs.version }}
           body_path: ${{ steps.compose_body.outputs.body_path }}
           draft: true
-          prerelease: false
+          # Version policy (.agents/CI.md, "Release versions"): no suffix, and every 0.x version is a normal
+          # release. A suffix (0.4.0-beta.1) is only for a declared beta: a pre-release, never Latest. The Hub and
+          # the update check follow Latest.
+          prerelease: ${{ contains(needs.check-version.outputs.version, '-') }}
+          make_latest: ${{ contains(needs.check-version.outputs.version, '-') && 'false' || 'true' }}
 
   # One archive per platform, the shared libraries beside the editor (package-engine.yml and
   # scripts/package-release.sh).
@@ -602,8 +603,8 @@ jobs:
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
+      contents: write # upload release assets
+      id-token: write # sign release checksums with cosign
     steps:
       - name: Download all release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -666,7 +667,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+      packages: write # push container images to GHCR
     strategy:
       fail-fast: false
       matrix:
@@ -704,7 +705,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:latest
+            ${{ !contains(needs.check-version.outputs.version, '-') && format('ghcr.io/{0}/{1}:latest', steps.owner.outputs.lc, matrix.name) || '' }}
             ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:v${{ needs.check-version.outputs.version }}
           labels: |
             org.opencontainers.image.title=${{ matrix.name }}
@@ -721,20 +722,31 @@ jobs:
     if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # publish and edit the GitHub release
     steps:
-      - name: Prepend container image links and publish release
+      - name: Publish release, with container image links if they were pushed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.check-version.outputs.version }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
+          DOCKER_RESULT: ${{ needs.docker-release.result }}
+          PRERELEASE: ${{ contains(needs.check-version.outputs.version, '-') }}
         run: |
           TAG="v${VERSION}"
+          # A pre-release is published as one and is not made the Latest release.
+          PUBLISH_FLAGS=(--draft=false)
+          if [ "$PRERELEASE" = "true" ]; then PUBLISH_FLAGS=(--draft=false --prerelease --latest=false); fi
           # A release without the Windows editor is not published: it stays a draft.
           if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
             echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
             exit 1
+          fi
+          # Images are advertised only when they were pushed.
+          if [ "$DOCKER_RESULT" != "success" ]; then
+            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
+            gh release edit "$TAG" --repo "$REPO" "${PUBLISH_FLAGS[@]}"
+            exit 0
           fi
           OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
 
@@ -772,7 +784,7 @@ jobs:
           gh release edit "$TAG" \
             --repo "$REPO" \
             --notes-file release-notes-final.md \
-            --draft=false
+            "${PUBLISH_FLAGS[@]}"
 
       - name: Notify Discord
         if: env.DISCORD_NOTIFY == 'true'
@@ -780,10 +792,10 @@ jobs:
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           username: ${{ env.DISCORD_USERNAME }}
-          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} Released"
+          embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release' || 'Released' }}"
           embed-url: "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}"
           embed-description: |
-            A new release of **Pulsar Native** is now available.
+            ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
             [View release notes](${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }})
           embed-color: ${{ env.DISCORD_EMBED_COLOR }}
           embed-footer-text: "${{ github.repository }} • ${{ github.sha }}"

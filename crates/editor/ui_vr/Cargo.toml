@@ -16,6 +16,7 @@ ui = { workspace = true }
 engine_backend = { workspace = true }
 # The dominant hand is an editor setting.
 engine_state = { workspace = true }
+pulsar_settings = { workspace = true }
 tracing = { workspace = true }
 helio-feature-api = { workspace = true }
 # The overlay pass joins the engine's render features as the engine's own.

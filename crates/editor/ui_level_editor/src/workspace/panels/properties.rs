@@ -91,7 +91,7 @@ impl PropertiesPanelWrapper {
             return;
         }
         self.selection_pump_started = true;
-        crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, _window, cx| {
+        crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, window, cx| {
             let selected = this.selected_object_id();
             // `None` is a meaningful selection state too: deselecting wakes
             // the panel once so `sync_sections` can remove stale content.

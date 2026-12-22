@@ -15,6 +15,7 @@ use syn::parse_macro_input;
 
 mod attrs;
 mod blueprint_node;
+mod class;
 mod derive_into_plot;
 mod exec_pins;
 mod generics;
@@ -22,6 +23,12 @@ mod icons;
 mod script_native;
 mod script_types;
 mod type_constructor;
+
+/// A class of the engine written in Rust: see `pulsar_game::class`.
+#[proc_macro_attribute]
+pub fn class(attr: TokenStream, item: TokenStream) -> TokenStream {
+    class::class(attr, item)
+}
 
 /// Derive `gpui::IntoElement` and `gpui::Element` for a type that implements `Plot`.
 #[proc_macro_derive(IntoPlot)]

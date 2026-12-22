@@ -15,20 +15,20 @@
 use glam::{DVec3, Vec3};
 use pulsar_scenedb::{component_methods, Entity, World};
 
-use crate::components::Transform;
+use crate::components::{Transform, TransformValue};
 use crate::motion::ensure_can_move;
 
 /// Write `change` to `entity`'s transform if it may move.
 fn write(
     world: &mut World,
     entity: Entity,
-    change: impl FnOnce(&mut Transform),
+    change: impl FnOnce(&mut TransformValue),
 ) -> Result<(), String> {
     ensure_can_move(world, entity)?;
     let mut transform = world
         .get_mut::<Transform>(entity)
         .ok_or_else(|| format!("{entity:?} has no Transform"))?;
-    change(&mut transform);
+    change(transform.get_mut());
     Ok(())
 }
 
@@ -37,18 +37,18 @@ impl Transform {
     /// World-space position (to f32: script vectors are f32).
     #[reflect_method(side_effect_free, category = "Transform")]
     fn position(&self) -> Vec3 {
-        DVec3::from(self.position).as_vec3()
+        DVec3::from(self.load().position).as_vec3()
     }
 
     /// Euler rotation in degrees.
     #[reflect_method(side_effect_free, category = "Transform")]
     fn rotation_degrees(&self) -> Vec3 {
-        Vec3::from(self.rotation)
+        Vec3::from(self.load().rotation)
     }
 
     #[reflect_method(side_effect_free, category = "Transform")]
     fn scale(&self) -> Vec3 {
-        Vec3::from(self.scale)
+        Vec3::from(self.load().scale)
     }
 
     /// Fails if the object is not allowed to move.

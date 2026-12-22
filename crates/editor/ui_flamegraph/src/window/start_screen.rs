@@ -85,6 +85,27 @@ pub(super) fn scan() -> (Vec<TargetInfo>, Vec<SessionFile>) {
     (targets, sessions)
 }
 
+/// What a scan's result shows on screen, to redraw only when it differs.
+pub(super) fn shown(targets: &[TargetInfo], sessions: &[SessionFile]) -> Vec<String> {
+    let targets = targets.iter().map(|t| {
+        format!(
+            "{} {} {} {} {} {:?} {} {}",
+            t.pid,
+            t.name,
+            t.kind,
+            t.project,
+            t.recording,
+            t.viewer_pid,
+            t.responsive(),
+            uptime(t.started_unix_ms),
+        )
+    });
+    let sessions = sessions
+        .iter()
+        .map(|s| format!("{} {} {}", s.path.display(), s.bytes, ago(s.modified)));
+    targets.chain(sessions).collect()
+}
+
 /// Whether a target can be recorded, and how to say so.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Availability {

@@ -1,541 +1,155 @@
+//! The window: its form fields, and a view of the project session and the relay
+//! session. Nothing here owns a connection, so closing it ends nothing.
+
+use std::time::Duration;
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::sync::RwLock;
-use ui::input::InputState;
+use ui::input::{InputEvent, InputState};
 use ui::{
     button::Button, h_flex, v_flex, ActiveTheme as _, Icon, IconName, StyledExt as _, TitleBar,
 };
 
-use crate::diff_viewer::{DiffFileEntry, DiffViewer};
-use crate::net::multiuser::{ClientMessage, MultiuserClient, PeerIdentity, PeerProfile};
-use crate::net::simple_sync::SyncDiff;
-use crate::utils::types::*;
-use engine_fs::{
-    events::{FsChangeKind, FsEventSource},
-    subscribe, virtual_fs,
-};
-use engine_state::{EngineContext, MultiuserContext, MultiuserParticipant, MultiuserStatus};
-
-use crate::components::{render_active_session, render_connection_form};
+use crate::components::{render_connection_form, render_session};
+use crate::relay::{Phase, Relay};
 
 pub struct MultiplayerWindow {
-    pub(crate) server_address_input: Entity<InputState>,
+    pub(crate) port_input: Entity<InputState>,
+    pub(crate) host_password_input: Entity<InputState>,
+    pub(crate) address_input: Entity<InputState>,
+    pub(crate) join_password_input: Entity<InputState>,
+    pub(crate) server_input: Entity<InputState>,
     pub(crate) session_id_input: Entity<InputState>,
-    pub(crate) session_password_input: Entity<InputState>,
+    pub(crate) relay_password_input: Entity<InputState>,
     pub(crate) chat_input: Entity<InputState>,
-    pub(crate) connection_status: ConnectionStatus,
-    pub(crate) active_session: Option<ActiveSession>,
-    pub(crate) client: Option<Arc<RwLock<MultiuserClient>>>,
-    pub(crate) current_peer_id: Option<String>,
-    pub(crate) current_tab: SessionTab,
-    pub(crate) chat_messages: Vec<ChatMessage>,
-    pub(crate) file_assets: Vec<FileAssetStatus>,
-    pub(crate) user_presences: Vec<UserPresence>,
-    pub(crate) focus_handle: FocusHandle,
-    pub(crate) project_root: Option<PathBuf>,
-    pub(crate) pending_file_sync: Option<(SyncDiff, String)>,
-    pub(crate) file_sync_in_progress: bool,
-    pub(crate) sync_progress_message: Option<String>,
-    pub(crate) sync_progress_percent: Option<f32>,
-    pub(crate) diff_viewer: Entity<DiffViewer>,
-    pub(crate) pending_diff_populate: Option<SyncDiff>,
-    pub(crate) pending_file_updates: Vec<(String, String)>,
-    pub(crate) fs_event_forwarder: Option<gpui::Task<()>>,
+    pub(crate) relay: Entity<Relay>,
+    /// Why the last direct host or join did not start.
+    pub(crate) direct_error: Option<String>,
+    focus_handle: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+    /// Repaints when the project session changes, whoever changed it.
+    _watch: Task<()>,
+}
+
+fn input(
+    placeholder: &'static str,
+    window: &mut Window,
+    cx: &mut Context<MultiplayerWindow>,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut state = InputState::new(window, cx);
+        state.set_placeholder(placeholder, window, cx);
+        state
+    })
+}
+
+/// Moves with everything the window shows of the project session.
+fn session_version() -> (u64, u64) {
+    let generation = project_session::current().map_or(0, |s| s.generation());
+    (project_session::changes(), generation)
 }
 
 impl MultiplayerWindow {
-    pub fn new(
-        project_path: Option<std::path::PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let server_address_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
-            state.set_placeholder("ws://localhost:8080", window, cx);
-            state
-        });
-
-        let session_id_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
-            state.set_placeholder("Enter session ID", window, cx);
-            state
-        });
-
-        let session_password_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
-            state.set_placeholder("Enter session password", window, cx);
-            state
-        });
-
-        let chat_input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx);
-            state.set_placeholder("Type a message...", window, cx);
-            state
-        });
-
-        let project_root = project_path;
-        let diff_viewer = cx.new(DiffViewer::new);
-
-        Self {
-            server_address_input,
-            session_id_input,
-            session_password_input,
-            chat_input,
-            connection_status: ConnectionStatus::Disconnected,
-            active_session: None,
-            client: None,
-            current_peer_id: None,
-            current_tab: SessionTab::Session,
-            chat_messages: Vec::new(),
-            file_assets: Vec::new(),
-            user_presences: Vec::new(),
-            focus_handle: cx.focus_handle(),
-            project_root,
-            pending_file_sync: None,
-            file_sync_in_progress: false,
-            sync_progress_message: None,
-            sync_progress_percent: None,
-            diff_viewer,
-            pending_diff_populate: None,
-            pending_file_updates: Vec::new(),
-            fs_event_forwarder: None,
-        }
-    }
-
-    pub(crate) fn join_source_preview(&mut self, cx: &mut Context<Self>) {
-        let session_id = "source-preview".to_string();
-        let local_peer = "local-preview-peer".to_string();
-        let preview_peer = "preview-teammate".to_string();
-        self.client = None;
-        self.current_peer_id = Some(local_peer.clone());
-        self.connection_status = ConnectionStatus::Connected;
-        self.active_session = Some(ActiveSession {
-            session_id: session_id.clone(),
-            join_token: "preview-only".to_string(),
-            server_address: "Local source-build preview".to_string(),
-            connected_users: vec![local_peer.clone(), preview_peer.clone()],
-        });
-        self.current_tab = SessionTab::Session;
-        self.chat_messages = vec![ChatMessage {
-            peer_id: preview_peer.clone(),
-            message: "You're in the local collaboration preview. No relay connection is used."
-                .to_string(),
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs(),
-            is_self: false,
-        }];
-        self.user_presences.clear();
-        self.update_presence_from_participants(cx);
-        if let Some(presence) = self.get_presence_mut(&preview_peer) {
-            presence.current_tab = Some("Level Editor".to_string());
-            presence.editing_file = Some("src/preview.rs".to_string());
-        }
-        self.sync_engine_multiuser_connected(
-            "local-preview",
-            &session_id,
-            &local_peer,
-            &[local_peer.clone(), preview_peer.clone()],
-        );
-        cx.notify();
-    }
-
-    pub(crate) fn sync_engine_multiuser_connecting(&self, server_url: &str, session_id: &str) {
-        let Some(ctx) = EngineContext::global() else {
-            return;
-        };
-
-        let peer_id = self
-            .current_peer_id
-            .clone()
-            .unwrap_or_else(|| "local".to_string());
-        let host_peer_id = self
-            .active_session
-            .as_ref()
-            .and_then(|s| s.connected_users.first())
-            .cloned()
-            .unwrap_or_else(|| peer_id.clone());
-
-        let mut session = MultiuserContext::new_peer_to_peer(
-            server_url.to_string(),
-            session_id.to_string(),
-            peer_id,
-            host_peer_id,
-        )
-        .with_status(MultiuserStatus::Connecting);
-
-        if let Some(active_session) = &self.active_session {
-            session = session.with_join_token(active_session.join_token.clone());
-        }
-
-        ctx.set_multiuser(session);
-        ctx.notify_multiuser_changed();
-    }
-
-    pub(crate) fn sync_engine_multiuser_connected(
-        &self,
-        server_url: &str,
-        session_id: &str,
-        our_peer_id: &str,
-        participants: &[String],
-    ) {
-        let Some(ctx) = EngineContext::global() else {
-            return;
-        };
-
-        let host_peer_id = participants
-            .first()
-            .cloned()
-            .unwrap_or_else(|| our_peer_id.to_string());
-
-        let mut session = MultiuserContext::new_peer_to_peer(
-            server_url.to_string(),
-            session_id.to_string(),
-            our_peer_id.to_string(),
-            host_peer_id,
-        )
-        .with_status(MultiuserStatus::Connected { relay_mode: None })
-        .with_participants(participants.to_vec());
-
-        if let Some(active_session) = &self.active_session {
-            session = session.with_join_token(active_session.join_token.clone());
-        }
-
-        ctx.set_multiuser(session);
-        ctx.notify_multiuser_changed();
-    }
-
-    pub(crate) fn sync_engine_multiuser_error(&self, message: String) {
-        let Some(ctx) = EngineContext::global() else {
-            return;
-        };
-
-        if !ctx.update_multiuser(|mu| {
-            mu.set_status(MultiuserStatus::Error(message.clone()));
-        }) {
-            let fallback = MultiuserContext::new_peer_to_peer(
-                "unknown".to_string(),
-                "unknown".to_string(),
-                "local".to_string(),
-                "remote".to_string(),
-            )
-            .with_status(MultiuserStatus::Error(message));
-            ctx.set_multiuser(fallback);
-        }
-        ctx.notify_multiuser_changed();
-    }
-
-    pub(crate) fn sync_engine_multiuser_disconnected(&self) {
-        if let Some(ctx) = EngineContext::global() {
-            ctx.clear_multiuser();
-            ctx.notify_multiuser_changed();
-        }
-    }
-
-    pub(crate) fn sync_engine_multiuser_profiles(&self, profiles: Vec<PeerProfile>) {
-        if let Some(ctx) = EngineContext::global() {
-            let participants = profiles
-                .into_iter()
-                .map(|profile| MultiuserParticipant {
-                    peer_id: profile.peer_id,
-                    display_name: profile.display_name,
-                    avatar_url: profile.avatar_url,
-                    github_login: profile.github_login,
-                    ping_ms: None,
-                })
-                .collect();
-            ctx.set_multiuser_participant_profiles(participants);
-            ctx.notify_multiuser_changed();
-        }
-    }
-
-    pub(crate) fn sync_engine_multiuser_latency(&self, latency_ms: Option<u32>) {
-        if let Some(ctx) = EngineContext::global() {
-            ctx.set_multiuser_latency_ms(latency_ms);
-            ctx.notify_multiuser_changed();
-        }
-    }
-
-    pub(crate) fn start_fs_event_forwarder(
-        &mut self,
-        client: Arc<RwLock<MultiuserClient>>,
-        session_id: String,
-        peer_id: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.fs_event_forwarder = Some(cx.spawn(async move |_this, _cx| {
-            let mut rx = subscribe();
-
-            while let Ok(event) = rx.recv().await {
-                if !matches!(event.source, FsEventSource::Local) {
-                    continue;
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let chat_input = input("Type a message...", window, cx);
+        let relay = Relay::global(cx);
+        let subscriptions = vec![
+            cx.observe(&relay, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&chat_input, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.send_chat(window, cx);
                 }
-
-                let kind = match event.kind {
-                    FsChangeKind::Created => "created",
-                    FsChangeKind::Modified => "modified",
-                    FsChangeKind::Deleted => "deleted",
-                }
-                .to_string();
-
-                let path = event.path.to_string_lossy().replace('\\', "/");
-                let client_guard = client.read().await;
-                let _ = client_guard
-                    .send(ClientMessage::FileChanged {
-                        session_id: session_id.clone(),
-                        peer_id: peer_id.clone(),
-                        path,
-                        kind,
-                    })
-                    .await;
-            }
-        }));
-    }
-
-    pub(crate) fn current_peer_identity(&self) -> Option<PeerIdentity> {
-        let profile = EngineContext::global()?.auth_profile()?;
-        Some(PeerIdentity {
-            display_name: profile.display_name.clone().or(Some(profile.login.clone())),
-            avatar_url: profile.avatar_url.clone(),
-            github_login: Some(profile.login),
-        })
-    }
-
-    pub(crate) fn populate_file_sync_ui(
-        &mut self,
-        diff: &SyncDiff,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut diff_files = Vec::new();
-
-        let project_root = match &self.project_root {
-            Some(root) => root.clone(),
-            None => {
-                tracing::error!("No project root available for populating file sync UI");
-                return;
-            }
-        };
-
-        for file_path in &diff.files_to_add {
-            diff_files.push(DiffFileEntry {
-                path: file_path.clone(),
-                before_content: String::new(),
-                after_content: String::new(),
-            });
-        }
-
-        for file_path in &diff.files_to_update {
-            let full_path = project_root.join(file_path);
-            let local_content = virtual_fs::read_to_string(&full_path).unwrap_or_default();
-
-            diff_files.push(DiffFileEntry {
-                path: file_path.clone(),
-                before_content: local_content,
-                after_content: String::new(),
-            });
-        }
-
-        for file_path in &diff.files_to_delete {
-            let full_path = project_root.join(file_path);
-            let local_content = virtual_fs::read_to_string(&full_path).unwrap_or_default();
-
-            diff_files.push(DiffFileEntry {
-                path: file_path.clone(),
-                before_content: local_content,
-                after_content: String::new(),
-            });
-        }
-
-        let project_root_for_editor = project_root.clone();
-        self.diff_viewer.update(cx, |viewer, cx| {
-            viewer.enter_diff_mode(diff_files, project_root_for_editor, window, cx);
-        });
-
-        tracing::debug!(
-            "Populated file sync UI with {} entries",
-            diff.files_to_add.len() + diff.files_to_update.len() + diff.files_to_delete.len()
-        );
-    }
-
-    pub(crate) fn update_file_remote_content(
-        &mut self,
-        file_path: &str,
-        content: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.diff_viewer.update(cx, |viewer, cx| {
-            viewer.update_diff_file_after_content(file_path, content.clone(), window, cx);
-            tracing::debug!("Updated remote content for {}", file_path);
-        });
-    }
-
-    pub(crate) fn queue_file_content_update(
-        &mut self,
-        file_path: String,
-        content: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending_file_updates.push((file_path, content));
-        cx.notify();
-    }
-
-    pub(crate) fn queue_diff_populate(&mut self, diff: SyncDiff, cx: &mut Context<Self>) {
-        self.pending_diff_populate = Some(diff);
-        cx.notify();
-    }
-
-    pub(crate) fn process_pending_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(diff) = self.pending_diff_populate.take() {
-            self.populate_file_sync_ui(&diff, window, cx);
-        }
-
-        let updates = std::mem::take(&mut self.pending_file_updates);
-        for (file_path, content) in updates {
-            self.update_file_remote_content(&file_path, content, window, cx);
-        }
-    }
-
-    pub(crate) fn update_presence_from_participants(&mut self, cx: &mut Context<Self>) {
-        if let Some(session) = &self.active_session {
-            for peer_id in &session.connected_users {
-                if !self.user_presences.iter().any(|p| &p.peer_id == peer_id) {
-                    self.user_presences.push(UserPresence::new(peer_id.clone()));
-                }
-            }
-
-            self.user_presences
-                .retain(|p| session.connected_users.contains(&p.peer_id));
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn get_presence_mut(&mut self, peer_id: &str) -> Option<&mut UserPresence> {
-        self.user_presences
-            .iter_mut()
-            .find(|p| p.peer_id == peer_id)
-    }
-
-    pub(crate) fn simulate_diff_for_dev(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let project_root = match &self.project_root {
-            Some(root) => root.clone(),
-            None => {
-                tracing::error!("No project path available - cannot simulate diff");
-                return;
-            }
-        };
-
-        tracing::debug!("Using project root for diff simulation: {:?}", project_root);
-
-        let test_file_patterns = vec![
-            vec!["Cargo.toml", "src/main.rs", "src/lib.rs"],
-            vec!["package.json", "src/index.js", "README.md"],
-            vec!["README.md", "Cargo.toml", ".gitignore"],
-            vec!["Cargo.toml"],
+                cx.notify();
+            }),
         ];
-
-        let mut test_files = Vec::new();
-
-        for pattern in test_file_patterns {
-            for file in &pattern {
-                let full_path = project_root.join(file);
-                if virtual_fs::is_file(&full_path) {
-                    test_files.push(file.to_string());
-                }
-            }
-
-            if !test_files.is_empty() {
-                break;
-            }
-        }
-
-        if test_files.is_empty() {
-            if let Ok(entries) = virtual_fs::list_dir(&project_root) {
-                for entry in entries.into_iter().filter(|entry| !entry.is_dir).take(3) {
-                    test_files.push(entry.name);
-                }
-            }
-        }
-
-        if test_files.is_empty() {
-            tracing::error!("No files found in project root: {:?}", project_root);
-            return;
-        }
-
-        tracing::debug!(
-            "Found {} files for diff simulation: {:?}",
-            test_files.len(),
-            test_files
-        );
-
-        let mut diff_entries = Vec::new();
-        let mut files_to_update = Vec::new();
-
-        for file_path in &test_files {
-            let full_path = project_root.join(file_path);
-            if let Ok(content) = virtual_fs::read_to_string(&full_path) {
-                let modified_content = format!(
-                    "// SIMULATED CHANGE - This line was added for diff testing\n{}",
-                    content
-                );
-
-                diff_entries.push(DiffFileEntry {
-                    path: file_path.to_string(),
-                    before_content: content,
-                    after_content: modified_content,
+        let watch = cx.spawn(async move |this, cx| {
+            let mut shown = session_version();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(300))
+                    .await;
+                let now = session_version();
+                let changed = now != shown;
+                shown = now;
+                let alive = this.update(cx, |_, cx| {
+                    if changed {
+                        cx.notify();
+                    }
                 });
-
-                files_to_update.push(file_path.to_string());
-            } else {
-                tracing::warn!("Could not read file for diff simulation: {}", file_path);
+                if alive.is_err() {
+                    break;
+                }
             }
-        }
-
-        if diff_entries.is_empty() {
-            tracing::error!("No files found for diff simulation");
-            return;
-        }
-
-        self.diff_viewer.update(cx, |viewer, cx| {
-            viewer.enter_diff_mode(diff_entries, project_root, window, cx);
         });
+        Self {
+            port_input: input("7777", window, cx),
+            host_password_input: input("Leave empty to generate one", window, cx),
+            address_input: input("192.168.1.10:7777", window, cx),
+            join_password_input: input("Session password", window, cx),
+            server_input: input("ws://localhost:8080", window, cx),
+            session_id_input: input("Session ID", window, cx),
+            relay_password_input: input("Session password", window, cx),
+            chat_input,
+            relay,
+            direct_error: None,
+            focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
+            _watch: watch,
+        }
+    }
 
-        let mock_diff = SyncDiff {
-            files_to_add: vec![],
-            files_to_update,
-            files_to_delete: vec![],
-        };
-
-        let file_count = mock_diff.files_to_update.len();
-
-        self.pending_file_sync = Some((mock_diff, "dev-mock-peer".to_string()));
-        self.current_tab = SessionTab::FileSync;
-
-        tracing::debug!(
-            "DEV: Simulated diff for testing file sync UI with {} files",
-            file_count
-        );
+    pub(crate) fn host_direct(&mut self, cx: &mut Context<Self>) {
+        let port = self.port_input.read(cx).text().to_string();
+        let password = self.host_password_input.read(cx).text().to_string();
+        self.relay.update(cx, |relay, _| relay.error = None);
+        self.direct_error = crate::session::host_direct(&port, &password).err();
         cx.notify();
     }
 
-    pub(crate) fn generate_user_color(peer_id: &str) -> Hsla {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
+    pub(crate) fn join_direct(&mut self, cx: &mut Context<Self>) {
+        let address = self.address_input.read(cx).text().to_string();
+        let password = self.join_password_input.read(cx).text().to_string();
+        self.relay.update(cx, |relay, _| relay.error = None);
+        self.direct_error = crate::session::join_direct(&address, &password).err();
+        cx.notify();
+    }
 
-        let mut hasher = DefaultHasher::new();
-        peer_id.hash(&mut hasher);
-        let hash = hasher.finish();
+    pub(crate) fn host_relay(&mut self, cx: &mut Context<Self>) {
+        self.direct_error = None;
+        let server = self.server_input.read(cx).text().to_string();
+        let server = server.trim().to_string();
+        self.relay.update(cx, |relay, cx| relay.host(server, cx));
+    }
 
-        let hue = (hash % 360) as f32 / 360.0;
-        let saturation = 0.7;
-        let lightness = 0.6;
-        let alpha = 1.0;
+    pub(crate) fn join_relay(&mut self, cx: &mut Context<Self>) {
+        self.direct_error = None;
+        let text = |input: &Entity<InputState>, cx: &App| {
+            input.read(cx).text().to_string().trim().to_string()
+        };
+        let server = text(&self.server_input, cx);
+        let session_id = text(&self.session_id_input, cx);
+        let password = text(&self.relay_password_input, cx);
+        self.relay
+            .update(cx, |relay, cx| relay.join(server, session_id, password, cx));
+    }
 
-        hsla(hue, saturation, lightness, alpha)
+    /// Leave the project session and any relay session.
+    pub(crate) fn leave(&mut self, cx: &mut Context<Self>) {
+        self.direct_error = None;
+        self.relay.update(cx, |relay, cx| relay.leave(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn send_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let message = self.chat_input.read(cx).text().to_string();
+        if message.trim().is_empty() {
+            return;
+        }
+        self.chat_input.update(cx, |state, cx| {
+            state.set_value("".to_string(), window, cx);
+        });
+        self.relay
+            .update(cx, |relay, cx| relay.send_chat(message, cx));
     }
 }
 
@@ -546,8 +160,12 @@ impl Focusable for MultiplayerWindow {
 }
 
 impl Render for MultiplayerWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.process_pending_updates(window, cx);
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let status = project_session::current().map(|session| session.status());
+        let in_relay = self.relay.read(cx).phase == Phase::Connected;
+        let connected = status
+            .as_ref()
+            .map(|s| s.people.iter().filter(|p| p.connected).count());
 
         let kick_reason = engine_state::EngineContext::global().and_then(|ctx| {
             ctx.multiuser()
@@ -560,10 +178,6 @@ impl Render for MultiplayerWindow {
                     _ => None,
                 })
         });
-
-        if self.pending_file_sync.is_some() {
-            tracing::debug!("RENDER: pending_file_sync present, FileSync tab should show it");
-        }
 
         v_flex()
             .size_full()
@@ -582,41 +196,32 @@ impl Render for MultiplayerWindow {
                         .child(
                             div()
                                 .text_xs()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .child("COLLABORATION"),
                         )
                         .child(div().flex_1())
-                        .when_some(self.active_session.as_ref(), |this, session| {
-                            this.child(
-                                h_flex()
+                        .when_some(connected, |row, count| {
+                            row.child(
+                                div()
                                     .px_2()
-                                    .py_1()
-                                    .rounded(px(6.))
-                                    .bg(cx.theme().success.opacity(0.1))
-                                    .gap_2()
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .w(px(6.))
-                                            .h(px(6.))
-                                            .rounded_full()
-                                            .bg(cx.theme().success),
-                                    )
-                                    .child(
-                                        div().text_xs().text_color(cx.theme().foreground).child(
-                                            format!("{} connected", session.connected_users.len()),
-                                        ),
-                                    ),
+                                    .text_xs()
+                                    .text_color(cx.theme().foreground)
+                                    .child(format!("{count} connected")),
                             )
                         }),
                 ),
             )
-            .child(if let Some(ref session) = self.active_session {
-                render_active_session(self, session, cx).into_any_element()
-            } else {
-                render_connection_form(self, cx).into_any_element()
-            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(if status.is_some() || in_relay {
+                        render_session(self, status.as_ref(), cx).into_any_element()
+                    } else {
+                        render_connection_form(self, cx).into_any_element()
+                    }),
+            )
             .when_some(kick_reason, |this, reason| {
                 this.child(
                     div()
@@ -690,7 +295,6 @@ impl window_manager::PulsarWindow for MultiplayerWindow {
     }
 
     fn build(_: (), window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Self> {
-        let path = engine_state::get_project_path().map(std::path::PathBuf::from);
-        cx.new(|cx| MultiplayerWindow::new(path, window, cx))
+        cx.new(|cx| MultiplayerWindow::new(window, cx))
     }
 }

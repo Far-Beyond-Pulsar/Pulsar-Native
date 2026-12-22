@@ -269,9 +269,15 @@ impl PulsarApp {
                         )
                         .child(self.drawer_body()),
                 )
-                .with_animation("slide-up", Animation::new(Duration::from_secs_f64(0.2)), {
-                    let height = self.state.chrome.drawer_height;
-                    move |this, delta| this.bottom(px(-height) + delta * px(height))
+                .map(|this| {
+                    if ui::UiAppearance::get(cx).reduced_motion {
+                        return this.into_any_element();
+                    }
+                    this.with_animation("slide-up", Animation::new(Duration::from_secs_f64(0.2)), {
+                        let height = self.state.chrome.drawer_height;
+                        move |this, delta| this.bottom(px(-height) + delta * px(height))
+                    })
+                    .into_any_element()
                 }),
         )
         .when(resizing, |this| track_drawer_resize(this, cx))
@@ -341,18 +347,27 @@ impl Render for PulsarApp {
             .track_focus(&self.state.focus_handle)
             .map(|el| Self::with_menu_actions(el, cx));
         Self::bind_app_actions(root, cx)
-            .child(self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx)))
+            .child(self.state.read_only_banner.clone())
+            .child(self.with_nav_sidebar(self.editor_area(drawer_open && !drawer_docked, cx), cx))
             .when(drawer_docked, |this| {
                 this.child(self.docked_file_drawer(cx))
             })
             .children(vr_drawer)
-            .child(
-                AnyView::from(self.state.status_bar.clone()).cached(
-                    StyleRefinement::default()
-                        .w_full()
-                        .h(px(super::status_bar::STATUS_BAR_HEIGHT))
-                        .flex_shrink_0(),
+            .when(
+                ui_common::appearance::enabled(
+                    pulsar_settings::editor::appearance::STATUS_BAR,
+                    true,
                 ),
+                |this| {
+                    this.child(
+                        AnyView::from(self.state.status_bar.clone()).cached(
+                            StyleRefinement::default()
+                                .w_full()
+                                .h(px(super::status_bar::STATUS_BAR_HEIGHT))
+                                .flex_shrink_0(),
+                        ),
+                    )
+                },
             )
             .children(command_palette)
             .children(project_switcher)

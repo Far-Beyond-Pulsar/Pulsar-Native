@@ -1,3 +1,5 @@
+mod import;
+
 use super::*;
 use agent_chat_core::ChatRole;
 use agent_chat_tools::ToolRegistry;
@@ -204,11 +206,15 @@ Read it at the start of complex tasks and update it as steps complete. \
 The list is injected into every turn so you stay oriented even after context compaction.\n\n\
 {tool_docs}\n\n\
 Plugin-provided tools are discovered dynamically via query_plugin_tools — call that first whenever you want to edit a file.\n\
-Plugin-provided tool execution should use call_plugin_tool with an explicit file_path and plugin_id for reliable, unambiguous routing."
+Plugin-provided tool execution should use call_plugin_tool with an explicit file_path and plugin_id for reliable, unambiguous routing.\n\n\
+## Tool approvals\n\
+Some tools require the user's approval before they run; an approval card appears in the chat. \
+If a tool call is denied, do not retry it — adapt your approach or ask the user."
         );
         ChatMessage {
             role: ChatRole::System,
             content,
+            images: Vec::new(),
             tool_call_id: None,
             tool_calls: vec![],
         }
@@ -216,15 +222,18 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
 
     pub(super) fn inferred_chat_title(messages: &[ChatMessage]) -> String {
         if let Some(user_message) = messages.iter().find(|m| m.role == ChatRole::User) {
-            user_message
-                .content
-                .chars()
-                .take(60)
-                .collect::<String>()
-                .trim()
-                .to_string()
+            let title = user_message.content.trim();
+            let title = if title.is_empty() {
+                user_message
+                    .images
+                    .first()
+                    .map_or("New conversation", |image| image.name.as_str())
+            } else {
+                title
+            };
+            title.chars().take(60).collect()
         } else {
-            "New Chat".to_string()
+            "New conversation".to_string()
         }
     }
 
@@ -355,9 +364,12 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                     }
                     .to_string(),
                     content: m.content.clone(),
+                    images: m.images.clone(),
                 })
                 .collect(),
             display_items: persisted_display_items,
+            next_steps: self.next_steps.cards(&self.current_chat_id).to_vec(),
+            reply_info: self.reply_info.clone(),
         };
 
         self.update_chat_history_entry(&payload, cx);
@@ -386,7 +398,9 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         let Some(path) = Self::chat_file_path(chat_id) else {
             return;
         };
+        self.cancel_next_steps(cx);
         let chat_id = chat_id.to_string();
+        self.chat_being_opened = Some(chat_id.clone());
         cx.spawn(async move |this, cx| {
             editor_task_queue::tracked(
                 TaskDescription::new("Open AI chat", "AI chat", TaskDuration::Short),
@@ -395,11 +409,16 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                         .background_executor()
                         .spawn(async move { read_chat_file(&path) })
                         .await;
-                    let Some(chat) = chat else { return };
                     cx.update(|cx| {
                         let _ = this.update(cx, |panel, cx| {
-                            if !panel.is_request_in_flight {
+                            if panel.chat_being_opened.as_deref() != Some(chat_id.as_str()) {
+                                return;
+                            }
+                            panel.chat_being_opened = None;
+                            if let Some(chat) = chat.filter(|_| !panel.is_request_in_flight) {
+                                panel.remember_chat_draft(cx);
                                 panel.apply_loaded_chat(&chat_id, chat, cx);
+                                panel.restore_chat_draft(cx);
                             }
                         });
                     });
@@ -415,7 +434,11 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         // The id the chat was opened by (a checked file name), not the one
         // written inside the file.
         self.current_chat_id = chat_id.to_string();
+        self.image_previews.borrow_mut().clear();
+        self.image_status = None;
         self.current_chat_created_at = chat.created_at;
+        self.next_steps.restore(chat_id, chat.next_steps);
+        self.reply_info = chat.reply_info;
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
 
@@ -425,6 +448,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
             .map(|m| ChatMessage {
                 role: Self::normalize_role(&m.role),
                 content: m.content,
+                images: m.images,
                 tool_call_id: None,
                 tool_calls: vec![],
             })
@@ -475,7 +499,7 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 .push(Self::default_system_message(&self.tool_registry));
         }
 
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
     }
 
@@ -483,8 +507,14 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
         if self.is_request_in_flight {
             return;
         }
+        self.cancel_next_steps(cx);
+        self.chat_being_opened = None;
+        self.remember_chat_draft(cx);
         self.current_chat_id = format!("chat-{}", Self::now_epoch_nanos());
+        self.image_previews.borrow_mut().clear();
+        self.image_status = None;
         self.current_chat_created_at = Self::now_epoch_secs();
+        self.reply_info.clear();
         self.display_item_heights.clear();
         self.streaming_display_item_ix = None;
         let system_msg = Self::default_system_message(&self.tool_registry);
@@ -494,9 +524,34 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
             is_outdated: false,
         }];
         self.messages = vec![system_msg];
+        self.restore_chat_draft(cx);
         self.save_current_chat(cx);
-        self.scroll_messages_to_bottom();
+        self.jump_to_bottom();
         cx.notify();
+    }
+
+    pub(super) fn remember_chat_draft(&mut self, cx: &App) {
+        let text = self.prompt_input.read(cx).text().to_string();
+        if text.is_empty() {
+            self.drafts.remove(&self.current_chat_id);
+        } else {
+            self.drafts.insert(self.current_chat_id.clone(), text);
+        }
+    }
+
+    pub(super) fn restore_chat_draft(&self, cx: &mut App) {
+        let value = self
+            .drafts
+            .get(&self.current_chat_id)
+            .cloned()
+            .unwrap_or_default();
+        let input = self.prompt_input.clone();
+        let window = self.parent_window_handle;
+        cx.defer(move |cx| {
+            let _ = cx.update_window(window, |_, window, cx| {
+                input.update(cx, |input, cx| input.set_value(&value, window, cx));
+            });
+        });
     }
 
     pub(super) fn bootstrap_chat_storage(&mut self, cx: &mut Context<Self>) {
@@ -549,11 +604,25 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
 
     pub(super) fn maybe_reload_chats_from_disk(&mut self, cx: &mut Context<Self>) {
         let current_root = engine_state::get_project_path().map(PathBuf::from);
-        if current_root.is_none() || self.is_request_in_flight {
+        if self.is_request_in_flight {
+            if self.afk_running()
+                && self.loaded_chat_project_root != current_root
+                && self.cancel_tx.is_some()
+            {
+                self.stop_request(cx);
+            }
             return;
         }
 
         if self.loaded_chat_project_root != current_root {
+            self.current_chat_id.clear();
+            self.messages = vec![Self::default_system_message(&self.tool_registry)];
+            self.display_items.clear();
+            self.display_item_heights.clear();
+            self.image_previews.borrow_mut().clear();
+            self.image_drafts.clear();
+            self.drafts.clear();
+            self.image_status = None;
             self.bootstrap_chat_storage(cx);
         }
     }
@@ -591,58 +660,6 @@ Plugin-provided tool execution should use call_plugin_tool with an explicit file
                 tracing::warn!("Could not export chat to {}: {error}", save_path.display());
             }
         }
-    }
-
-    // Allowed std::fs: the source is a file picked in a native open dialog on
-    // this machine, not a project file; the copy into the project uses the VFS.
-    #[allow(clippy::disallowed_methods)]
-    pub(super) fn import_chat(&mut self, cx: &mut Context<Self>) {
-        if self.is_request_in_flight {
-            return;
-        }
-        let file = rfd::FileDialog::new()
-            .add_filter("JSON Chat Files", &["json"])
-            .add_filter("All Files", &["*"])
-            .pick_file();
-
-        let Some(file_path) = file else {
-            return;
-        };
-        let raw = match std::fs::read_to_string(&file_path) {
-            Ok(raw) => raw,
-            Err(error) => {
-                tracing::warn!("Could not read {}: {error}", file_path.display());
-                return;
-            }
-        };
-        let mut chat = match serde_json::from_str::<ChatSessionFile>(&raw) {
-            Ok(chat) => chat,
-            Err(error) => {
-                tracing::warn!("{} is not a chat file: {error}", file_path.display());
-                return;
-            }
-        };
-        // The file's own id is untrusted (it would name the file written
-        // here) and may collide with an existing chat: the copy gets a fresh
-        // one.
-        chat.id = format!("chat-{}", Self::now_epoch_nanos());
-        let Some(save_path) = Self::ensure_chats_dir().and_then(|_| Self::chat_file_path(&chat.id))
-        else {
-            return;
-        };
-        let serialized = match serde_json::to_string_pretty(&chat) {
-            Ok(serialized) => serialized,
-            Err(error) => {
-                tracing::warn!("Could not serialize the imported chat: {error}");
-                return;
-            }
-        };
-        if let Err(error) = write_chat_file(&vfs::provider(), &save_path, &serialized) {
-            tracing::warn!("Could not import chat to {}: {error}", save_path.display());
-            return;
-        }
-        self.update_chat_history_entry(&chat, cx);
-        self.load_chat_session(&chat.id, cx);
     }
 }
 

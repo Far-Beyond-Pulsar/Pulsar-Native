@@ -76,6 +76,8 @@ pub struct FlamegraphWindow {
     auto_stop_secs: Option<u64>,
     /// Saved sessions of the current project, newest first.
     recent_sessions: Vec<SessionFile>,
+    /// What the last scan showed ([`start_screen::shown`]).
+    scan_shown: Vec<String>,
     /// When the target list was last refreshed.
     last_refresh: std::time::Instant,
     /// Bumped per recording, so a pending auto-stop only stops its own.
@@ -141,6 +143,7 @@ impl FlamegraphWindow {
                 kind_filter: KindFilter::All,
                 auto_stop_secs: None,
                 recent_sessions: Vec::new(),
+                scan_shown: Vec::new(),
                 last_refresh: std::time::Instant::now(),
                 recording_session: 0,
                 _refresh_targets: refresh,
@@ -168,6 +171,7 @@ impl FlamegraphWindow {
         cx: &mut Context<Self>,
     ) {
         let running = recorder::running();
+        let was_profiling = self.is_profiling;
         if self.is_profiling && running.is_none() && self.saving.is_none() {
             // A recording the MCP tools stopped is over here too.
             self.is_profiling = false;
@@ -181,10 +185,16 @@ impl FlamegraphWindow {
                 self.remote_recording = r.remote;
             }
         }
+        let shown = start_screen::shown(&targets, &sessions);
+        // While recording the screen shows live counts.
+        let changed = shown != self.scan_shown || was_profiling || self.is_profiling;
+        self.scan_shown = shown;
         self.recent_sessions = sessions;
         self.last_refresh = std::time::Instant::now();
-        self.set_targets(targets, cx);
-        cx.notify();
+        self.set_targets(targets);
+        if changed {
+            cx.notify();
+        }
     }
 
     /// Re-list targets and sessions now (the refresh button).
@@ -197,7 +207,7 @@ impl FlamegraphWindow {
         .detach();
     }
 
-    fn set_targets(&mut self, targets: Vec<TargetInfo>, cx: &mut Context<Self>) {
+    fn set_targets(&mut self, targets: Vec<TargetInfo>) {
         self.targets = targets;
         // A selected process that exited falls back to this editor.
         if let Some(pid) = self.selected_target {
@@ -205,7 +215,6 @@ impl FlamegraphWindow {
                 self.selected_target = None;
             }
         }
-        cx.notify();
     }
 
     fn selected_target(&self) -> Option<&TargetInfo> {
@@ -307,20 +316,16 @@ impl FlamegraphWindow {
     }
 
     fn open_picker(&mut self, cx: &mut Context<Self>) {
-        let directory =
-            engine_state::get_project_path().map(|p| crate::library::recordings_dir(&p));
+        use ui_common::file_picker::{pick, Options, Scope, Selection};
+        let mut options = Options::new(
+            Scope::Unsandboxed,
+            Selection::files([profiling_store::EXTENSION, crate::library::LEGACY_EXTENSION]),
+        );
+        options.start_directory =
+            engine_state::get_project_path().map(|path| crate::library::recordings_dir(&path));
+        let picked = pick("Open profiling recording", options, cx);
         cx.spawn(async move |this, cx| {
-            let mut dialog = rfd::AsyncFileDialog::new()
-                .set_title("Open profiling recording")
-                .add_filter(
-                    "Profiling recording",
-                    &[profiling_store::EXTENSION, crate::library::LEGACY_EXTENSION],
-                );
-            if let Some(directory) = directory.filter(|d| d.is_dir()) {
-                dialog = dialog.set_directory(directory);
-            }
-            if let Some(file) = dialog.pick_file().await {
-                let path = file.path().to_path_buf();
+            if let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) {
                 let _ = this.update(cx, |this, cx| this.open_recording(path, cx));
             }
         })

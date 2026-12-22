@@ -15,7 +15,7 @@
 //! for the plugins that keep their own settings there. Building it never
 //! spawns anything.
 //!
-//! How others do it: Unreal's `AGameModeBase` names its classes
+//! How others do it: another engine's `AGameModeBase` names its classes
 //! (`PlayerControllerClass`, `DefaultPawnClass`, `GameStateClass`), each a
 //! `TSubclassOf` the World Settings override per level, and a plugin adds a
 //! class slot by subclassing the game mode. Ours makes the slots data: a

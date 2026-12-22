@@ -19,12 +19,14 @@ use plugin_editor_api::{
 use sprite_format::{
     document::{Document, HistoryEvent, Tool},
     raster::Pt,
+    shared::{self, SharedCache},
     view::{View, ViewOptions},
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use ui::{
+    collab::{share_model, ModelShare, SharedModel},
     color_picker::{ColorPickerEvent, ColorPickerState},
     dock::{Panel, PanelEvent},
     h_flex,
@@ -140,6 +142,11 @@ pub struct SpriteEditor {
     /// The palette surface's place and hover.
     pub pal: crate::palette::PaletteUi,
     pub(crate) layout_task: Option<Task<()>>,
+    /// False when the file could not be read: the blank sprite standing in
+    /// for it must not reach others.
+    pub(crate) shareable: bool,
+    share: Option<ModelShare>,
+    shared_cache: RefCell<SharedCache>,
     _subs: Vec<Subscription>,
 }
 
@@ -229,6 +236,9 @@ impl SpriteEditor {
             tl: Default::default(),
             pal: Default::default(),
             layout_task: None,
+            shareable: true,
+            share: Some(share_model(SHARED_FIELDS, window, cx)),
+            shared_cache: Default::default(),
             _subs: subs,
         };
         me.sync_inputs(window, cx);
@@ -369,12 +379,9 @@ impl SpriteEditor {
 
     // ── the text fields ─────────────────────────────────────────────────────
 
-    /// Shows the document's current values in the fields.
-    pub fn sync_inputs(&mut self, window: &mut Window, cx: &mut Cx) {
+    /// Each text field with the document's value for it.
+    fn field_values(&self) -> [(Entity<InputState>, String); 10] {
         let s = &self.doc.sprite;
-        let set = |input: &Entity<InputState>, text: String, window: &mut Window, cx: &mut Cx| {
-            input.update(cx, |i, cx| i.set_value(text, window, cx));
-        };
         let layer = s
             .layers
             .get(self.doc.layer)
@@ -396,16 +403,44 @@ impl SpriteEditor {
             .map(|t| t.name.clone())
             .unwrap_or_default();
         let (w, h, g) = (s.width.to_string(), s.height.to_string(), s.grid);
-        set(&self.inputs.layer_name, layer, window, cx);
-        set(&self.inputs.frame_ms, ms, window, cx);
-        set(&self.inputs.tag_name, tag, window, cx);
-        set(&self.inputs.slice_name, slice, window, cx);
-        set(&self.inputs.canvas_w, w.clone(), window, cx);
-        set(&self.inputs.canvas_h, h.clone(), window, cx);
-        set(&self.inputs.scale_w, w, window, cx);
-        set(&self.inputs.scale_h, h, window, cx);
-        set(&self.inputs.grid_w, g.w.to_string(), window, cx);
-        set(&self.inputs.grid_h, g.h.to_string(), window, cx);
+        let i = &self.inputs;
+        [
+            (i.layer_name.clone(), layer),
+            (i.frame_ms.clone(), ms),
+            (i.tag_name.clone(), tag),
+            (i.slice_name.clone(), slice),
+            (i.canvas_w.clone(), w.clone()),
+            (i.canvas_h.clone(), h.clone()),
+            (i.scale_w.clone(), w),
+            (i.scale_h.clone(), h),
+            (i.grid_w.clone(), g.w.to_string()),
+            (i.grid_h.clone(), g.h.to_string()),
+        ]
+    }
+
+    /// Shows others' carets in the fields that edit the document directly.
+    fn bind_carets(&self, window: &mut Window, cx: &mut Cx) {
+        let Some(share) = &self.share else { return };
+        let i = &self.inputs;
+        let layer = format!("layers/@{}/name", self.doc.layer);
+        share.caret(&i.layer_name, &layer, window, cx);
+        let frame = format!("frames/@{}/duration_ms", self.doc.frame);
+        share.caret(&i.frame_ms, &frame, window, cx);
+        if let Some(tag) = self.sel_tag {
+            share.caret(&i.tag_name, &format!("tags/@{tag}/name"), window, cx);
+        }
+        if let Some(slice) = self.sel_slice {
+            share.caret(&i.slice_name, &format!("slices/@{slice}/name"), window, cx);
+        }
+        share.caret(&i.grid_w, "grid/w", window, cx);
+        share.caret(&i.grid_h, "grid/h", window, cx);
+    }
+
+    /// Shows the document's current values in the fields.
+    pub fn sync_inputs(&mut self, window: &mut Window, cx: &mut Cx) {
+        for (input, text) in self.field_values() {
+            input.update(cx, |i, cx| i.set_value(text, window, cx));
+        }
         // The color pickers follow the colors the document changed (eyedropper, swatches).
         let (fg, bg) = (color(self.doc.fg), color(self.doc.bg));
         self.fg_picker.update(cx, |p, cx| {
@@ -694,6 +729,77 @@ impl SpriteEditor {
     }
 }
 
+/// What of a sprite replicates: what the file holds.
+const SHARED_FIELDS: &[&str] = &[
+    "width",
+    "height",
+    "layers/**",
+    "frames/**",
+    "tags/**",
+    "slices/**",
+    "palette/**",
+    "pivot",
+    "pixels_per_unit",
+    "grid/**",
+    "background",
+];
+
+impl SharedModel for SpriteEditor {
+    fn shared_file(&self, _cx: &App) -> Option<std::path::PathBuf> {
+        self.doc.path.clone().filter(|_| self.shareable)
+    }
+
+    fn shared_snapshot(&self, _cx: &App) -> Option<serde_json::Value> {
+        if !self.shareable {
+            return None;
+        }
+        shared::to_shared(&self.doc.sprite, &mut self.shared_cache.borrow_mut())
+    }
+
+    fn shared_apply(&mut self, model: serde_json::Value, window: &mut Window, cx: &mut Cx) {
+        let sprite = match shared::from_shared(&model, &mut self.shared_cache.borrow_mut()) {
+            Ok(sprite) => sprite,
+            Err(e) => {
+                tracing::warn!("sprite: couldn't take a shared change: {e}");
+                return;
+            }
+        };
+        let size = (self.doc.sprite.width, self.doc.sprite.height);
+        let before = self.field_values();
+        let tag = self
+            .sel_tag
+            .and_then(|i| self.doc.sprite.tags.get(i))
+            .map(|t| t.id);
+        let slice = self
+            .sel_slice
+            .and_then(|i| self.doc.sprite.slices.get(i))
+            .map(|s| s.id);
+        self.doc.apply_shared(sprite);
+        {
+            // The host's history follows the steps the document kept.
+            let mut history = lock(&self.host);
+            history.clear();
+            for label in self.doc.undo_labels() {
+                history.push(Marker(label.to_owned()));
+                history.seal();
+            }
+        }
+        let s = &self.doc.sprite;
+        self.sel_tag = s.tags.iter().position(|t| Some(t.id) == tag);
+        self.sel_slice = s.slices.iter().position(|x| Some(x.id) == slice);
+        if (s.width, s.height) != size {
+            self.fitted = false;
+        }
+        // Only what changed, so that text being typed elsewhere stays.
+        for ((input, text), (_, old)) in self.field_values().into_iter().zip(before) {
+            if text != old {
+                input.update(cx, |i, cx| i.set_value_silent(text, window, cx));
+            }
+        }
+        cx.notify();
+    }
+}
+
 impl Panel for SpriteEditor {
     fn panel_name(&self) -> &'static str {
         "sprite_editor"
@@ -750,6 +856,7 @@ impl Render for SpriteEditor {
             self.tl_reveal();
         }
         let theme = cx.theme().clone();
+        self.bind_carets(window, cx);
 
         let edit_menu = EditorMenu::new("Edit")
             .undo_redo("Undo", "Redo", Some(self.host.clone() as _))

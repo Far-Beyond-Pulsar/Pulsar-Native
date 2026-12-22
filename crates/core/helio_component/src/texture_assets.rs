@@ -33,6 +33,9 @@ use pulsar_settings::project::streaming::DemandPrediction;
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
 pub const TEXTURE_ASSET_KIND: &str = "texture";
+/// The derived-data kind of [`LoadedTexture::is_opaque`]'s answer (one byte).
+const OPACITY_KIND: &str = "texture_opacity";
+const OPACITY_VERSION: u32 = 1;
 
 /// A decoded and cooked image: what every component showing the file is bound
 /// to.
@@ -80,12 +83,36 @@ struct Held {
 }
 
 impl LoadedTexture {
+    /// The image file this is loaded from.
+    pub fn source(&self) -> &std::path::Path {
+        &self.held.source
+    }
+
     /// Load the image file at `path`: read its size, and cook it now in the
     /// engine's preferred format as a colour (see
     /// [`set_preferred_cook_format`]). A file that cannot be decoded is an
     /// error here.
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
         decode_image_file(path)
+    }
+
+    /// Whether every texel of the image is fully opaque, so a material that cuts
+    /// out by this texture's alpha cuts nothing
+    /// ([`crate::image_files::is_opaque`]). Kept in SceneDB's derived-data cache
+    /// beside the cooked forms, so an unchanged file is looked through once. An
+    /// image that cannot be read is not known to be opaque. Reads files: for a
+    /// loader thread.
+    pub fn is_opaque(&self) -> bool {
+        let request = pulsar_scenedb::DerivedRequest {
+            kind: OPACITY_KIND,
+            source: &self.held.source,
+            settings: "",
+            version: OPACITY_VERSION,
+        };
+        pulsar_scenedb::derive_cached(&request, || {
+            crate::image_files::is_opaque(&self.held.source).map(|opaque| vec![u8::from(opaque)])
+        })
+        .is_ok_and(|answer| answer == [1])
     }
 
     /// The format to cook for a request of `format`: BC7 needs a width and
@@ -175,7 +202,7 @@ impl LoadedTexture {
             TEXTURE_ASSET_KIND,
             self.held.source.clone(),
             crate::texture_groups::cook_settings(self.held.cap, format, usage),
-            COOK_VERSION,
+            cook_version(&self.held.source, self.held.cap, usage),
             Box::new(move || this.cooked_for(format, usage).map(|_| ())),
         )?;
         Ok(Arc::new(source))
@@ -300,9 +327,9 @@ pub fn preferred_cook_format() -> CookFormat {
 
 /// The largest side, in texels, an image is decoded at when nothing says
 /// otherwise; larger images are scaled down (aspect kept) as they load. The
-/// project setting is `streaming.max_texture_size` (0 disables the cap), which
-/// the Custom texture quality preset takes for its built-in groups
-/// ([`crate::texture_groups`]).
+/// project setting is `streaming.max_texture_size` (0 disables the cap): it caps
+/// `max_size` under every texture quality preset, and is the Custom preset's
+/// fallback for the built-in groups ([`crate::texture_groups`]).
 pub const DEFAULT_MAX_TEXTURE_SIZE: u32 = 2048;
 
 /// The largest side a colour texture is decoded at now: the `color` group's
@@ -841,12 +868,12 @@ fn cook_from_source(
         kind: TEXTURE_ASSET_KIND,
         source: path,
         settings: &settings,
-        version: COOK_VERSION,
+        version: cook_version(path, cap, usage),
     };
     let cook_now = || -> Result<CookedTexture, String> {
         let (width, height, rgba) = {
             profiling::profile_scope!("Texture::decode");
-            decode_rgba(path, cap)?
+            decode_rgba(path, cap, usage)?
         };
         profiling::profile_scope!("Texture::cook (mips and compression)");
         cook_as(&rgba, width, height, format, usage)
@@ -874,7 +901,11 @@ fn cook_from_source(
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
 /// The scale-down happens before the RGBA conversion so a 4K RGB source never
 /// becomes a 64 MiB RGBA buffer on the way to a 16 MiB one.
-fn decode_rgba(path: &std::path::Path, cap: u32) -> Result<(u32, u32, Vec<u8>), String> {
+fn decode_rgba(
+    path: &std::path::Path,
+    cap: u32,
+    usage: TextureUse,
+) -> Result<(u32, u32, Vec<u8>), String> {
     let shown = path.display();
     let bytes = engine_fs::virtual_fs::read_file(path)
         .map_err(|error| format!("could not read '{shown}': {error}"))?;
@@ -890,14 +921,108 @@ fn decode_rgba(path: &std::path::Path, cap: u32) -> Result<(u32, u32, Vec<u8>), 
     // The size the file's full image scales to, whichever level was decoded.
     let (scaled_width, scaled_height) = capped_dimensions(width, height, cap);
     if (scaled_width, scaled_height) != (decoded.width(), decoded.height()) {
-        decoded = decoded.resize_exact(
-            scaled_width,
-            scaled_height,
-            image::imageops::FilterType::Triangle,
-        );
+        if usage.is_srgb() {
+            // A colour is averaged in linear light, as its mips are: a
+            // one-texel checker of two colours scales to their mean, not to
+            // the mean of their encoded bytes (which reads far too dark).
+            decoded = resize_in_linear_light(&decoded, scaled_width, scaled_height);
+        } else {
+            decoded = decoded.resize_exact(
+                scaled_width,
+                scaled_height,
+                image::imageops::FilterType::Triangle,
+            );
+        }
     }
-    let rgba = decoded.to_rgba8();
+    let rgba = decoded.into_rgba8();
     Ok((rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// `image` scaled down to `width` x `height`, each output texel the mean of
+/// the source area it covers, with the sRGB colour averaged in linear light
+/// (alpha is linear already). Besides the source and the result it holds one
+/// row of floats, so loader threads can cook large textures side by side.
+fn resize_in_linear_light(
+    image: &image::DynamicImage,
+    width: u32,
+    height: u32,
+) -> image::DynamicImage {
+    let converted;
+    let (texels, channels): (&[u8], usize) = if let Some(rgb) = image.as_rgb8() {
+        (rgb.as_raw(), 3)
+    } else if let Some(rgba) = image.as_rgba8() {
+        (rgba.as_raw(), 4)
+    } else {
+        converted = image.to_rgba8();
+        (converted.as_raw(), 4)
+    };
+    let (source_width, source_height) = (image.width() as usize, image.height() as usize);
+    let mut decode = [0.0f32; 256];
+    for (byte, value) in decode.iter_mut().enumerate() {
+        let c = byte as f32 / 255.0;
+        *value = if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        };
+    }
+    let encode = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let e = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (e * 255.0 + 0.5) as u8
+    };
+    // The source texels output texel `at` of an axis covers, with how much of
+    // each it covers.
+    let covered = |at: u32, source: usize, target: u32| {
+        let scale = source as f64 / f64::from(target);
+        let (from, to) = (f64::from(at) * scale, f64::from(at + 1) * scale);
+        (from as usize..(to.ceil() as usize).min(source))
+            .map(move |i| (i, (to.min(i as f64 + 1.0) - from.max(i as f64)) as f32))
+    };
+    let mut out = image::RgbaImage::new(width, height);
+    let mut row = vec![[0.0f32; 4]; width as usize];
+    for (y, line) in out.chunks_exact_mut(width as usize * 4).enumerate() {
+        row.fill([0.0; 4]);
+        let mut rows = 0.0;
+        for (source_y, weight_y) in covered(y as u32, source_height, height) {
+            rows += weight_y;
+            let start = source_y * source_width * channels;
+            let source = &texels[start..start + source_width * channels];
+            for (x, sum) in row.iter_mut().enumerate() {
+                for (source_x, weight_x) in covered(x as u32, source_width, width) {
+                    let texel = &source[source_x * channels..][..channels];
+                    let weight = weight_x * weight_y;
+                    for c in 0..3 {
+                        sum[c] += decode[texel[c] as usize] * weight;
+                    }
+                    let alpha = texel.get(3).map_or(1.0, |&a| f32::from(a) / 255.0);
+                    sum[3] += alpha * weight;
+                }
+            }
+        }
+        let area = rows * (source_width as f32 / width as f32);
+        for (to, sum) in line.chunks_exact_mut(4).zip(&row) {
+            for c in 0..3 {
+                to[c] = encode(sum[c] / area);
+            }
+            to[3] = ((sum[3] / area).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        }
+    }
+    image::DynamicImage::ImageRgba8(out)
+}
+
+/// The derived-data version of `path` cooked at `cap`. A colour image the cap
+/// scales down was once scaled on its encoded bytes: only those have a newer
+/// version, so every other cooked texture stays valid.
+fn cook_version(path: &std::path::Path, cap: u32, usage: TextureUse) -> u32 {
+    let scaled = usage.is_srgb()
+        && cap > 0
+        && image_dimensions(path).is_ok_and(|(width, height)| width.max(height) > cap);
+    COOK_VERSION + u32::from(scaled)
 }
 
 /// Bind the asset `view` into `bound` when it is the image `path` names: the
@@ -2264,8 +2389,21 @@ static BUDGET_APPLIED: AtomicU64 = AtomicU64::new(0);
 fn apply_budget_change() {
     let generation = crate::texture_policy::generation();
     if BUDGET_APPLIED.swap(generation, AtomicOrdering::AcqRel) != generation {
-        crate::texture_detail::rebalance(shared_textures::totals().native_bytes);
+        crate::texture_detail::rebalance(crate::texture_detail::live_native_bytes());
     }
+}
+
+/// Set the detail bias by hand, in a test. A settings change nobody has applied
+/// yet (another test's, or one restored when it ended) is applied first: left to
+/// the next reconcile, it would put the bias back where the budget wants it. A
+/// budget the test itself set afterwards is applied as it is in use. Textures an
+/// earlier test released do not count as a release either.
+#[cfg(test)]
+pub(crate) fn pin_detail_bias(bias: u32) {
+    let _ = crate::texture_policy::current();
+    apply_budget_change();
+    crate::texture_detail::note_balanced();
+    crate::texture_detail::set_detail_bias(bias);
 }
 
 /// The frame's asset-binding budget from `policy`: `streaming.asset_bind_max_per_frame`
@@ -2298,7 +2436,10 @@ fn store_is_idle_now(address: usize) -> bool {
 /// setting read. A change of the detail bias, a texture of this store waiting
 /// for a change, or a due demand timer (while a demand has textures in this
 /// store, every [`crate::texture_demand::SCAN_INTERVAL`]) makes a call do more.
-/// A store nothing pumps does not make another's calls cost more.
+/// A store nothing pumps does not make another's calls cost more. While the budget
+/// has levels dropped, the totals are also read a few times a second, so detail
+/// comes back when textures are released or another scene closes
+/// (`texture_detail::rebalance_after_release`).
 ///
 /// The budget is per call. A caller that pumps one scene once per viewport
 /// spends it once per viewport; the upload backlog limit (see
@@ -2306,6 +2447,7 @@ fn store_is_idle_now(address: usize) -> bool {
 pub fn reconcile_detail(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) -> DetailReport {
     // The tiles views asked for, whatever the whole-level textures are doing (free without any).
     crate::texture_tiles::advance(mirror);
+    crate::texture_detail::rebalance_after_release(clock_ms());
     let Some(store) = mirror.texture_store() else {
         return DetailReport::default();
     };
@@ -3050,6 +3192,26 @@ pub(crate) fn submit_predicted(
     submit_entries(mirror, entries, true)
 }
 
+/// [`crate::texture_demand::held`].
+pub(crate) fn held_texture(
+    mirror: &pulsar_scenedb::gpu::GpuMirrorHandle,
+    id: u32,
+) -> Option<crate::texture_demand::HeldTexture> {
+    let address = store_address(&mirror.texture_store()?);
+    let features = mirror.store().device_arc().features();
+    let (key, entry) = {
+        let registry = bound_registry().lock().ok()?;
+        let key = *registry.stores.get(&address)?.ids.get(&id)?;
+        (key, registry.entries.get(&key)?.clone())
+    };
+    let residency = shared_textures::residency(mirror, entry.id, key.2)?;
+    Some(crate::texture_demand::HeldTexture {
+        first_level: residency.first_level,
+        finest: wanted_level(&entry, 0, features, None),
+        allowed: wanted_level(&entry, crate::texture_detail::detail_bias(), features, None),
+    })
+}
+
 /// Set once the first time a view mode is on and no view has fed a device, so
 /// the log says that part of the mode is missing once, not per frame.
 static VIEW_MISSING_NOTED: std::sync::atomic::AtomicBool =
@@ -3397,11 +3559,57 @@ mod residency_tests {
             .unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let path = write_png(dir.path(), "big.png", 300, 150);
-        let (width, height, rgba) = decode_rgba(&path, 100).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 100, TextureUse::Color).unwrap();
         assert_eq!((width, height), (100, 50));
         assert_eq!(rgba.len(), 100 * 50 * 4);
-        let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 0, TextureUse::Color).unwrap();
         assert_eq!((width, height, rgba.len()), (300, 150, 300 * 150 * 4));
+    }
+
+    /// A one-texel checker of white and black capped to half its size is the
+    /// mean of the two in linear light (0.5, byte 188), not the mean of their
+    /// encoded bytes (byte 128, which reads 0.216 and darkens every scene).
+    #[test]
+    fn a_colour_texture_scaled_by_the_cap_keeps_its_linear_mean() {
+        let _residency = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("checker.png");
+        let mut image = image::RgbImage::new(64, 64);
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            let v = if (x + y) % 2 == 0 { 255 } else { 0 };
+            *pixel = image::Rgb([v, v, v]);
+        }
+        image.save(&path).unwrap();
+        let (width, height, rgba) = decode_rgba(&path, 16, TextureUse::Color).unwrap();
+        assert_eq!((width, height), (16, 16));
+        let linear = |byte: u8| {
+            let c = f32::from(byte) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let mean = rgba.chunks(4).map(|p| linear(p[0])).sum::<f32>() / (16.0 * 16.0);
+        assert!((mean - 0.5).abs() < 0.02, "linear mean {mean}");
+        // A ratio that is not whole keeps a flat colour (and alpha) exactly.
+        let flat = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            50,
+            30,
+            image::Rgba([188, 40, 7, 100]),
+        ));
+        let scaled = resize_in_linear_light(&flat, 17, 11).into_rgba8();
+        assert!(scaled.pixels().all(|p| p.0 == [188, 40, 7, 100]));
+        // Only a colour image the cap scales down gets a new cooked version.
+        assert_eq!(cook_version(&path, 16, TextureUse::Color), COOK_VERSION + 1);
+        assert_eq!(cook_version(&path, 16, TextureUse::Data), COOK_VERSION);
+        assert_eq!(cook_version(&path, 64, TextureUse::Color), COOK_VERSION);
+        assert_eq!(cook_version(&path, 0, TextureUse::Color), COOK_VERSION);
+        let (_, _, data) = decode_rgba(&path, 16, TextureUse::Data).unwrap();
+        let mean = data.chunks(4).map(|p| f32::from(p[0]) / 255.0).sum::<f32>() / 256.0;
+        assert!((mean - 0.5).abs() < 0.02, "data mean {mean}");
     }
 
     #[test]
@@ -3792,7 +4000,7 @@ mod shared_upload_tests {
                 (wgpu::TextureFormat::Bc5RgUnorm, MODE_NORMAL_RG)
             );
             // The default project's upload is byte for byte the BC7 cook of before.
-            let (width, height, rgba) = decode_rgba(&path, 0).unwrap();
+            let (width, height, rgba) = decode_rgba(&path, 0, TextureUse::Color).unwrap();
             let before =
                 cook_as(&rgba, width, height, CookFormat::Bc7, TextureUse::Normal).unwrap();
             let uploaded = bc7.cooked_for(CookFormat::Bc7, TextureUse::Normal).unwrap();
@@ -3928,6 +4136,21 @@ mod shared_upload_tests {
                 .expect("registered above")
         });
         let _ = global_config().owner_handle(NS_PROJECT, "streaming");
+        // The settings are the process's: put them back also when this test fails, or
+        // every later test's textures are tiled.
+        struct Restore(&'static engine_state::settings::OwnerHandle);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = self.0.set("color_residency", "whole");
+                let _ = streaming_settings().set("texture_upload_budget_ms", 1_i64);
+                let _ = crate::texture_groups::quality();
+            }
+        }
+        let _restore = Restore(groups);
+        // One frame must take all three tiles below, however loaded the machine is.
+        streaming_settings()
+            .set("texture_upload_budget_ms", 0_i64)
+            .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tiled.png");
         let mut png = image::RgbImage::new(512, 512);
@@ -4022,7 +4245,13 @@ mod shared_upload_tests {
         {
             let mut device = tile_device.lock().unwrap();
             assert_eq!(device.texture_count(), 1);
-            let report = device.request_tiles(id, &[(0, 0), (0, 3), (1, 0)], 1_000);
+            // On the tile clock, which other tests may have started long ago:
+            // `advance` drops a request that nobody renewed for a few holds.
+            let report = device.request_tiles(
+                id,
+                &[(0, 0), (0, 3), (1, 0)],
+                crate::texture_tiles::clock_ms(),
+            );
             assert_eq!(report.wanted, 3);
         }
         crate::texture_tiles::advance(&scene);
@@ -4140,7 +4369,7 @@ mod shared_upload_tests {
         let id = AssetId::of(TEXTURE_ASSET_KIND, "detail-bias-test");
         let (scene, textures) = scene(&ctx);
 
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let full = resident_slot(id, 1, &image, TextureUse::Color, &scene).unwrap();
         let (width, levels) = {
             let store = textures.read().unwrap();
@@ -4159,7 +4388,7 @@ mod shared_upload_tests {
         // Over budget: a bind asks for less detail, which a texture that has more
         // already satisfies. Dropping detail is the owner's decision, made by
         // `reconcile_detail`, never a side effect of a request.
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         assert_eq!(
             resident_slot(id, 1, &image, TextureUse::Color, &scene).unwrap(),
             full
@@ -4187,7 +4416,7 @@ mod shared_upload_tests {
 
         // Room again: the next bind asks for the full detail and the texture
         // grows in the same slot.
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let restored = resident_slot(id, 1, &image, TextureUse::Color, &scene).unwrap();
         assert_eq!(restored, full);
         let store = textures.read().unwrap();
@@ -4264,6 +4493,14 @@ mod shared_upload_tests {
         streaming_settings()
             .set("texture_vram_budget_mb", megabytes)
             .unwrap();
+        // With no budget the test sets the bias itself, so the change is taken
+        // now: left to the next reconcile, it would put the bias back. In a
+        // process of its own (nextest) that reconcile is the first to see the
+        // settings at all. A real budget is left to be applied as it is in use.
+        if megabytes == 0 {
+            let _ = crate::texture_policy::current();
+            super::apply_budget_change();
+        }
     }
 
     /// Bytes `texture` takes on the GPU: every level, in blocks.
@@ -4367,7 +4604,7 @@ mod shared_upload_tests {
 
         // Four fit: the budget is not passed yet.
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let mut slots: Vec<u32> = bound[..4]
             .iter()
             .map(|(id, image)| {
@@ -4446,7 +4683,7 @@ mod shared_upload_tests {
 
         // Room again (no limit): the detail comes back, also without a rebind.
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let back = reconcile_detail_within(&scene, UNLIMITED);
         assert_eq!((back.grown, back.remaining), (5, 0), "{back:?}");
         finish_uploads(&ctx, &textures);
@@ -4467,14 +4704,14 @@ mod shared_upload_tests {
         let (id, image) = &bound[0];
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slot = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
         finish_uploads(&ctx, &textures);
 
         // The budget (1 MiB) is passed by this texture alone: the bias moves and
         // the texture is trimmed, which needs no cooked form.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let trimmed = reconcile_detail_within(&scene, UNLIMITED);
         assert_eq!(
             (trimmed.trimmed, trimmed.waiting, trimmed.remaining),
@@ -4493,7 +4730,7 @@ mod shared_upload_tests {
         // Room again: growing needs the cooked form, whose read starts on a
         // loader thread, and nothing is waited for.
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let report = reconcile_detail_within(&scene, UNLIMITED);
         assert_eq!(
             (report.grown, report.waiting, report.remaining),
@@ -4518,7 +4755,7 @@ mod shared_upload_tests {
             1024
         );
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     /// Run [`reconcile_detail_within`] with `budget` and write the staged uploads
@@ -4571,7 +4808,7 @@ mod shared_upload_tests {
         let mut bound = images(dir.path(), "gone", 2, 256);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -4587,7 +4824,7 @@ mod shared_upload_tests {
         let dropped = bound.pop().unwrap();
         drop(dropped);
 
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let (done, _) = reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         assert_eq!(
             done.trimmed, 1,
@@ -4601,7 +4838,7 @@ mod shared_upload_tests {
         );
 
         // Growing it back needs its texels: made again from its source.
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let (done, _) = reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         assert_eq!(done.grown, 1, "{done:?}");
         assert_eq!(
@@ -4610,7 +4847,7 @@ mod shared_upload_tests {
             "rebuilt from its source, in its own slot"
         );
         drop(bound);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -4626,7 +4863,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "livelock", 7, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -4638,7 +4875,7 @@ mod shared_upload_tests {
         // The budget (1 MiB) is passed: every texture is trimmed, no cooked
         // form needed.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let (shrunk, _) = reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         assert_eq!(shrunk.trimmed, 7, "{shrunk:?}");
 
@@ -4657,7 +4894,7 @@ mod shared_upload_tests {
 
         // Room again: all seven grow, and each needs a read.
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let two = DetailBudget {
             textures: 2,
             time: None,
@@ -4671,7 +4908,7 @@ mod shared_upload_tests {
         }
         drop(store);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -4687,7 +4924,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "idle", 2, 64);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         for (id, image) in &bound {
             resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
         }
@@ -4720,12 +4957,12 @@ mod shared_upload_tests {
         );
 
         // A change of the bias ends the idle state; reconciling restores it.
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         assert!(!store_is_idle(store_address(&textures)));
         let (done, _) = reconcile_to_the_end(&ctx, &scene, &textures, UNLIMITED);
         assert_eq!(done.trimmed, 2);
         assert!(store_is_idle(store_address(&textures)));
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -4749,7 +4986,7 @@ mod shared_upload_tests {
                 .count()
         };
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
 
         let (scene, textures) = scene(&ctx);
         let address = store_address(&textures);
@@ -4793,7 +5030,7 @@ mod shared_upload_tests {
         let (scene_a, textures_a) = scene(&ctx);
         let (scene_b, textures_b) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let mut slots_a = Vec::new();
         let mut slots_b = Vec::new();
         for (id, image) in &bound {
@@ -4810,7 +5047,7 @@ mod shared_upload_tests {
 
         // The budget (1 MiB) is passed by four 512x512 textures once something binds.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let a = reconcile_detail_within(&scene_a, UNLIMITED);
         finish_uploads(&ctx, &textures_a);
         let bias = crate::texture_detail::detail_bias();
@@ -4836,7 +5073,7 @@ mod shared_upload_tests {
         }
         drop((store_a, store_b));
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     // --- Per-texture demand --------------------------------------------------
@@ -4906,7 +5143,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "demand-far", 3, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -5005,7 +5242,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "demand-flicker", 1, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let (id, image) = &bound[0];
         let slot = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
         finish_uploads(&ctx, &textures);
@@ -5055,7 +5292,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "demand-budget", 4, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -5129,7 +5366,7 @@ mod shared_upload_tests {
         );
         assert_eq!((late.applied, late.ignored_stale), (0, 1), "{late:?}");
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         finish_uploads(&ctx, &textures);
     }
 
@@ -5148,7 +5385,7 @@ mod shared_upload_tests {
         // A 1 MiB budget, which this one texture passes: the bias settles at
         // the same level each time the texture is published.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let (id, image) = &bound[0];
         let slot = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
         finish_uploads(&ctx, &textures);
@@ -5159,13 +5396,13 @@ mod shared_upload_tests {
 
         // Room again: the grow is staged and not written yet.
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         assert_eq!(reconcile_detail_within(&scene, UNLIMITED).grown, 1);
         assert!(textures.read().unwrap().staged_backlog().0 > 0);
 
         // The budget is passed again while the upload is in flight: the trim waits.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(bias);
+        pin_detail_bias(bias);
         let waiting = reconcile_detail_within(&scene, UNLIMITED);
         assert_eq!(
             (waiting.busy, waiting.trimmed, waiting.remaining),
@@ -5178,7 +5415,7 @@ mod shared_upload_tests {
         assert_eq!((done.trimmed, done.remaining), (1, 0), "{done:?}");
         assert_eq!(width_at(&textures, slot), 1024 >> bias);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -5195,7 +5432,7 @@ mod shared_upload_tests {
         let (id, image) = &bound[0];
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let with = |options| {
             resident_slot_with(
                 *id,
@@ -5510,7 +5747,7 @@ mod shared_upload_tests {
         let (scene_a, textures_a) = scene(&ctx);
         let (scene_b, textures_b) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slot_a = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene_a).unwrap();
         finish_uploads(&ctx, &textures_a);
         let slot_b = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene_b).unwrap();
@@ -5584,7 +5821,7 @@ mod shared_upload_tests {
         let (id, image) = &bound[0];
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slot = resident_slot_staged(*id, 1, image, TextureUse::Color, &scene).unwrap();
         finish_uploads(&ctx, &textures);
 
@@ -5629,7 +5866,7 @@ mod shared_upload_tests {
         let (pumped, pumped_textures) = scene(&ctx);
         let (never, never_textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         for (id, image) in &bound {
             resident_slot_staged(*id, 1, image, TextureUse::Color, &pumped).unwrap();
             resident_slot_staged(*id, 1, image, TextureUse::Color, &never).unwrap();
@@ -5638,7 +5875,7 @@ mod shared_upload_tests {
         finish_uploads(&ctx, &never_textures);
 
         // The bias moves; one scene is pumped, the other is a preview that never is.
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let (done, _) = reconcile_to_the_end(&ctx, &pumped, &pumped_textures, UNLIMITED);
         assert_eq!(done.trimmed, 2);
         assert!(
@@ -5649,7 +5886,7 @@ mod shared_upload_tests {
             !store_is_idle(store_address(&never_textures)),
             "the store nobody pumps still has its work, which costs the others nothing"
         );
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -5664,7 +5901,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "busyhead", 3, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -5688,7 +5925,7 @@ mod shared_upload_tests {
         // One texture is trimmed and grown again, its upload left in flight.
         assert_eq!(reconcile_detail_within(&scene, one).trimmed, 1);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         assert_eq!(reconcile_detail_within(&scene, one).grown, 1);
         assert!(textures.read().unwrap().staged_backlog().0 >= 1);
 
@@ -5696,7 +5933,7 @@ mod shared_upload_tests {
         // With a budget of one a call, two calls trim both whatever order the busy
         // one is met in, because a busy texture costs no budget.
         set_budget_mb(1);
-        crate::texture_detail::set_detail_bias(bias);
+        pin_detail_bias(bias);
         let (first, second) = (
             reconcile_detail_within(&scene, one),
             reconcile_detail_within(&scene, one),
@@ -5708,8 +5945,8 @@ mod shared_upload_tests {
             assert_eq!(width_at(&textures, slot), 512 >> bias);
         }
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -5725,7 +5962,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "report-demand", 2, 256);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -5750,7 +5987,7 @@ mod shared_upload_tests {
         );
         assert_eq!(of(bound[1].0), None, "no view named it");
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     // --- Slot use, exhaustion and giving back the memory of the unseen ------
@@ -5985,7 +6222,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "predict-live", 2, 1024);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let _margin = Setting::set("texture_demand_margin_levels", 0_i64);
         let _off = Setting::set("texture_demand_prediction", "off");
         let _lead = Setting::set("texture_demand_predict_lead_ms", 1_000_i64);
@@ -6083,7 +6320,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "policy-live", 2, 512);
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         // The margin starts where it was; the tests below change it live.
         let _margin = Setting::set("texture_demand_margin_levels", 0_i64);
         let slots: Vec<u32> = bound
@@ -6187,7 +6424,7 @@ mod shared_upload_tests {
         }
         assert_eq!(width_at(&textures, held), 128, "demand is back on");
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -6203,7 +6440,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "budget-live", 6, 1024);
         let (scene, textures) = scene_with(&ctx, 20);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -6248,6 +6485,70 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, slots[0]), 1024);
     }
 
+    /// A level goes, by closing its scene or by releasing its assets, and nothing
+    /// binds or publishes afterwards: the scene that stays gets its detail back.
+    #[test]
+    fn the_detail_comes_back_when_a_level_unloads_with_nothing_bound_after() {
+        let _detail = crate::texture_detail::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(ctx) = context() else {
+            eprintln!("no GPU adapter; skipping");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let level = images(dir.path(), "unload-level", 5, 512);
+        let kept = images(dir.path(), "unload-kept", 1, 256);
+        let (kept_scene, kept_textures) = scene(&ctx);
+        set_budget_mb(0);
+        pin_detail_bias(0);
+        let slot =
+            resident_slot_staged(kept[0].0, 1, &kept[0].1, TextureUse::Color, &kept_scene).unwrap();
+        finish_uploads(&ctx, &kept_textures);
+        set_budget_mb(1);
+
+        for closes_scene in [true, false] {
+            let (level_scene, level_textures) = scene(&ctx);
+            for (id, image) in &level {
+                resident_slot_staged(*id, 1, image, TextureUse::Color, &level_scene).unwrap();
+            }
+            finish_uploads(&ctx, &level_textures);
+            reconcile_to_the_end(&ctx, &kept_scene, &kept_textures, UNLIMITED);
+            assert!(
+                crate::texture_detail::detail_bias() >= 1,
+                "five 512x512 textures pass a 1 MiB budget"
+            );
+            assert_eq!(width_at(&kept_textures, slot), 128);
+
+            // Kept to the end of the round when only the assets are released.
+            let mut open = Some((level_scene, level_textures));
+            if closes_scene {
+                open = None;
+            } else if let Some((level_scene, _)) = &open {
+                for (id, _) in &level {
+                    assert_eq!(shared_textures::release(level_scene, *id), 1);
+                }
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while width_at(&kept_textures, slot) != 256 && std::time::Instant::now() < deadline {
+                reconcile_detail(&kept_scene);
+                finish_uploads(&ctx, &kept_textures);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(
+                (
+                    crate::texture_detail::detail_bias(),
+                    width_at(&kept_textures, slot)
+                ),
+                (0, 256),
+                "closes_scene: {closes_scene}"
+            );
+            drop(open);
+        }
+        set_budget_mb(0);
+        pin_detail_bias(0);
+    }
+
     #[test]
     fn an_unseen_variant_gives_its_memory_back_under_pressure_and_binds_again_at_its_last_level() {
         let _detail = crate::texture_detail::TEST_LOCK
@@ -6262,7 +6563,7 @@ mod shared_upload_tests {
         let bound = images(dir.path(), "evict", 12, 512);
         let (scene, textures) = scene_with(&ctx, 20);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let slots: Vec<u32> = bound
             .iter()
             .map(|(id, image)| {
@@ -6391,7 +6692,7 @@ mod shared_upload_tests {
         assert_eq!(store.slots_in_use(), 3);
         drop(store);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     // A group a plugin would register: no size limit.
@@ -6430,7 +6731,7 @@ mod shared_upload_tests {
         let source = texture_source_for_file(&path);
         let (scene, textures) = scene_with(&ctx, 8);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
         let cursor = crate::texture_groups::StaleCursor::new();
 
         // The first component wants it as data: the data group's size (2048 here).
@@ -6488,7 +6789,7 @@ mod shared_upload_tests {
         assert_eq!((entry.cap, entry.width), (0, 2300));
         drop(registry);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]
@@ -6582,7 +6883,7 @@ mod shared_upload_tests {
         };
         let (scene, textures) = scene(&ctx);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
 
         // Two textures in two groups: the floor is 256 texels for one, 64 for the other.
         // These values are the test's own, not the registry's, and `refresh_group_values`
@@ -6630,7 +6931,7 @@ mod shared_upload_tests {
 
         // The bias of a group is on top of the budget's: 512 texels, one level
         // for the group and one for the budget, is 128.
-        crate::texture_detail::set_detail_bias(1);
+        pin_detail_bias(1);
         let biased = decode_in_group(&save("bias.png"), group(0, 64, 1));
         let plain = decode_in_group(&save("plain.png"), group(0, 64, 0));
         let slot_biased = resident_slot_staged(
@@ -6653,7 +6954,7 @@ mod shared_upload_tests {
         assert_eq!(width_at(&textures, slot_biased), 128);
         assert_eq!(width_at(&textures, slot_plain), 256);
         set_budget_mb(0);
-        crate::texture_detail::set_detail_bias(0);
+        pin_detail_bias(0);
     }
 
     #[test]

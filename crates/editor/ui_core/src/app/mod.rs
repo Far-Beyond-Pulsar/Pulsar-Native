@@ -1,6 +1,6 @@
 //! Core application module
 
-mod agent_chat_panel;
+pub(crate) mod agent_chat_panel;
 mod chrome;
 mod command_palette_setup;
 mod construction;
@@ -22,6 +22,7 @@ mod plugin_startup;
 mod radial_menu;
 mod render;
 mod script_problems;
+mod session;
 mod state;
 mod status_bar;
 mod tab_management;
@@ -295,4 +296,16 @@ impl PulsarApp {
             tracing::warn!("⚠️  Cannot update Discord presence: EngineState not available");
         }
     }
+}
+
+/// Taken by every test that sets the process's engine context, open project or
+/// editor settings: they are one per process, and the tests run in parallel.
+#[cfg(test)]
+pub(crate) static ENGINE_GLOBALS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn engine_globals() -> std::sync::MutexGuard<'static, ()> {
+    ENGINE_GLOBALS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

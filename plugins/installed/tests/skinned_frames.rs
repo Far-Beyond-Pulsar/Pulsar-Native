@@ -72,6 +72,7 @@ fn surface(color: [f32; 3], roughness: f32) -> ImportedSurfaceMaterial {
         emissive: [0.0; 3],
         emissive_intensity: 0.0,
         alpha: 1.0,
+        ..Default::default()
     }
 }
 
@@ -215,6 +216,7 @@ fn scene() -> Scene {
             world
                 .get_mut::<engine_backend::scene::Transform>(object)
                 .unwrap()
+                .get_mut()
                 .position = position;
             object
         };
@@ -261,6 +263,7 @@ fn scene() -> Scene {
         world
             .get_mut::<engine_backend::scene::Transform>(sun)
             .unwrap()
+            .get_mut()
             .rotation = [-40.0, 35.0, 0.0];
     }
     Scene {

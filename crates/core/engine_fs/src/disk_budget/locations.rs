@@ -69,17 +69,63 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         "cache",
         Policy::LimitedByOwner(
             "files.db: its write-ahead log is capped (`journal_size_limit`); derived/: \
-             streaming.derived_cache_mb, pruned when the project opens; stale *.tmp files: the sweep",
+             streaming.derived_cache_mb, pruned when the project opens; impostor/: trimmed by the meshes' \
+             impostor store after a bake; clade/: trimmed by the meshes' clade store after a cook; clade_preview/: trimmed by the \
+             Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
+             transfers (removed when unused for a week); stale *.tmp files: the sweep",
         ),
     ),
+    at(
+        "sync",
+        Policy::LimitedByOwner(
+            "engine_fs::sync: one state file per project joined, rewritten in place; merge bases \
+             trimmed to 512 MiB after each sync",
+        ),
+    ),
+    // What a session sync replaced or deleted. `trash` as a whole is the user's.
+    at("trash/sync", Policy::Capped(crate::sync::TRASH_BUDGET)),
     at("thumbnails", capped(256 * MIB, 20_000, 0, HOUR)),
     at("crash-reports", capped(64 * MIB, 50, 5, HOUR)),
     at("tab_previews", capped(64 * MIB, 1_000, 0, HOUR)),
     // Nothing starts the memory tracker's database today; it only adds rows.
     at("memory", capped(256 * MIB, 10, 0, HOUR)),
-    at("profiling", Policy::UserData { warn_bytes: 2 * GIB }),
-    at("screenshots", Policy::UserData { warn_bytes: 512 * MIB }),
-    at("chats", Policy::UserData { warn_bytes: 256 * MIB }),
+    at(
+        "profiling",
+        Policy::UserData {
+            warn_bytes: 2 * GIB,
+        },
+    ),
+    at(
+        "screenshots",
+        Policy::UserData {
+            warn_bytes: 512 * MIB,
+        },
+    ),
+    at(
+        "ai_scratch",
+        Policy::UserData {
+            warn_bytes: 256 * MIB,
+        },
+    ),
+    at(
+        "ai_memories",
+        Policy::UserData {
+            warn_bytes: 64 * MIB,
+        },
+    ),
+    at(
+        "chats",
+        Policy::UserData {
+            warn_bytes: 256 * MIB,
+        },
+    ),
+    // Project prompt templates are authored data, like the saved chats.
+    at(
+        "commands",
+        Policy::UserData {
+            warn_bytes: 16 * MIB,
+        },
+    ),
     at("models", Policy::UserData { warn_bytes: GIB }),
     at(
         "thumbnail.png",
@@ -90,20 +136,32 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         Policy::DoesNotAccumulate("a path the MCP bridge checks; no file is made there"),
     ),
     at("trash", Policy::UserData { warn_bytes: GIB }),
-    at("plugins", Policy::UserData { warn_bytes: 2 * GIB }),
+    // A publisher's upload scripts, logs and chunk cache, a folder each: all
+    // made again by the next publish.
+    at("publish", capped(4 * GIB, 16, 1, DAY)),
+    at(
+        "plugins",
+        Policy::UserData {
+            warn_bytes: 2 * GIB,
+        },
+    ),
     at(
         "sdk",
         Policy::DoesNotAccumulate("a mirror of the engine SDK; a sync removes anything else"),
     ),
     at(
         "build",
-        Policy::DoesNotAccumulate("the generated game crate, rewritten by each generation"),
+        Policy::DoesNotAccumulate(
+            "the generated crates and class folders, rewritten by each generation and run",
+        ),
     ),
     settings("project"),
     settings("plugin"),
     settings("build_configurations.toml"),
     settings("multiplayer_settings.toml"),
     settings("keybindings.json"),
+    // Per-tool agent chat approval rules (`agent_chat_tools::policy`): allow/deny lists rewritten in place on each "always allow".
+    settings("agent_permissions.json"),
     // Per-texture quality overrides (`helio_component::texture_groups`): rules and entries a person writes; larger than `streaming.texture_overrides_max_kb` (default 1 MiB) is ignored.
     settings("texture_groups.json"),
     settings("layout.json"),

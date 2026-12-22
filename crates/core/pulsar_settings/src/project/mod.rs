@@ -1,7 +1,9 @@
-//! Project settings: the graphics, rendering, simulation and streaming groups. `register_all` adds them
-//! to a `ConfigManager`.
+//! Project settings: the graphics, renderer device, rendering, simulation, streaming and multiplayer groups.
+//! `register_all` adds them to a `ConfigManager`.
 
 pub mod graphics;
+pub mod multiplayer;
+pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
 pub mod simulation;
@@ -42,6 +44,8 @@ pulsar_plugins::registration!(ProjectSettingsRegistration);
 pub fn register_all(cfg: &'static ConfigManager) {
     graphics::register(cfg);
     rendering::register(cfg);
+    multiplayer::register(cfg);
+    renderer_device::register(cfg);
     simulation::register(cfg);
     streaming::register(cfg);
     for registration in pulsar_plugins::registered::<ProjectSettingsRegistration>() {
@@ -94,6 +98,22 @@ pub fn owner_origin(owner: &str) -> Option<&'static str> {
 /// (`enabled_when:mode=a|b`). The settings window shows the value as text
 /// otherwise. A setting with no such tag is always editable.
 pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
+
+/// A tag on a setting few people need: a settings window keeps it apart from
+/// the page's other settings.
+pub const TAG_ADVANCED: &str = "advanced";
+
+/// A tag on a setting whose change shows only after some seconds (the renderer
+/// is rebuilt while the old one keeps drawing).
+pub const TAG_TAKES_A_MOMENT: &str = "takes_a_moment";
+
+/// A tag that says what a number counts: `unit:display pixels`.
+pub const UNIT_PREFIX: &str = "unit:";
+
+/// The unit `tags` name ([`UNIT_PREFIX`]).
+pub fn unit_of(tags: &[String]) -> Option<&str> {
+    tags.iter().find_map(|tag| tag.strip_prefix(UNIT_PREFIX))
+}
 
 /// Whether a setting with `tags` is editable now: every
 /// [`ENABLED_WHEN_PREFIX`] tag names a sibling key whose current value (text,

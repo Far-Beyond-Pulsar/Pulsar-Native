@@ -45,6 +45,13 @@ It reads source text. It does not see a folder name held in a constant, a path
 built another way, a file written outside these two roots, or a file that is
 rewritten ever larger. Review has to catch those.
 
+## Session sync
+
+`engine_fs::sync` declares `.pulsar/sync/` (agreed versions, rewritten in place; merge bases trimmed to 512 MiB),
+`.pulsar/cache/sync/` (hash cache; partial transfers removed after a week unused) and `.pulsar/trash/sync/` (what a
+sync replaced or deleted: `sync::TRASH_BUDGET`, 4 GiB or 32 runs, the newest run and anything under an hour old
+always kept). The rest of `.pulsar/trash/` is the user's and is never trimmed.
+
 ## Logs
 
 A run's log is at most three 24 MB segments: `engine.log` (newest),
@@ -67,3 +74,48 @@ A watcher must not wake on what the engine writes
   32768) is enforced only when a project opens, so a session can pass it.
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
+
+## Generated files beside assets
+
+Impostor atlases (`meshes_component::impostor_store`) are written beside the `.mesh` they belong to: one file a mesh and a
+set of materials (`tree.mesh.impostor`, `tree.mesh.<variant>.impostor`). They ship with the mesh. Each is rewritten in place
+when the mesh, its materials or the bake settings change, so they never accumulate (`DoesNotAccumulate` in kind; the gate does
+not see `assets/`). One file's size is bounded by the bake settings: the 12x12 views at most `bake_max_resolution` (448)
+texels a side. With the texel-size default (`bake_texel_cm` 5.5) a 20 m tree's file is about 440 MB raw, about 2.2 times a
+fixed 256 frame. A mesh whose folder cannot be written keeps its atlas in `.pulsar/cache/impostor/` instead, capped by
+`impostor_store::CACHE` (16 GB, 1 024 files, enforced after each save).
+Cook reports (`.cladereport`, `helio_clade_build::report`, written by `clade_prepare` through `Store::report` beside the
+`.clade`) are rewritten in place with the cook, so they never accumulate; each is bounded by
+`report::MAX_REPORT_BYTES` (16 MiB: `encode` truncates past it and sets the truncated flag). A report whose folder cannot be
+written goes to `.pulsar/cache/clade/` under the same `clade_store::CACHE`. A stored plant that loads keeps the report
+it already has. The plant's edit layer (`.plantedit`, `helio_clade_build::layer`) is written by the Clade editor beside
+the source, rewritten in place (`*.tmp`, then a rename), and refused above `layer::MAX_EDIT_BYTES` (16 MiB) on read and write.
+
+Instanced plant sources (`.plantsrc`, `helio_clade_format::source`: a plant's pieces and the transforms that place
+them, the Clade cook's input) are the user's assets, written beside the model they come from or by the species
+generator, through `*.tmp` and a rename. They are never deleted by a budget; each file is bounded by
+`helio_clade_format::source::MAX_SOURCE_BYTES` (512 MiB): encoding and decoding refuse a larger one. A composed
+52 M-triangle beech is 6.3 MB.
+
+Cooked Clade (`.clade`, `helio_clade_format::cooked`, written by the meshes' `clade_prepare` through
+`meshes_component::clade_store`) are written beside their source (`beech_B.plantsrc` -> `beech_B.clade`) and ship
+with it. Each is rewritten in place when the source, the cook revision or the cook options change, so they never
+accumulate (`DoesNotAccumulate` in kind); each file is bounded by `helio_clade_format::cooked::MAX_ASSET_BYTES`
+(256 MiB), refused on encode and decode (beech_B: 9.2 MB). A source whose folder cannot be written keeps its cooked
+file in `.pulsar/cache/clade/`, capped by `clade_store::CACHE` (8 GiB, 1 024 files, enforced after each save).
+A mesh with no plant source beside it gets one derived from the mesh (`clade_store::source_for`, `derive`;
+`.agents/CLADE_PERF_PLAN.md`, "As built, P6"). Everything derived is in the same `.pulsar/cache/clade/`, under the
+same cap, since it can be made again from the mesh: at most five files a mesh under one name (the hash of the mesh's
+path in the project): the source (`.plantsrc`, bounded by `MAX_SOURCE_BYTES`), its stamp (`.cladederived`, a few lines
+of text, at most 16 KiB), the cooked plant, the composed plant and the cook report, each rewritten in place. A
+derived cook that fails the fidelity gate leaves only its stamp (the reason). `Store::save` enforces the cap for any
+file it writes into that folder.
+The Clade editor's viewport writes two files of a few KB a half in `.pulsar/cache/clade_preview/` (a one-plant layer and
+the level that names it), named by the plant, rewritten in place and held to 4 MiB and 64 files (`preview::CACHE`)
+after each write. Its layout is one file under 200 bytes, `configs/clade_editor_view.json`, rewritten in place.
+The Clade editor's pictures of whole trees (`clade_editor::pictures`: the plant at a distance, its original mesh, their
+difference) are files of `.pulsar/thumbnails/` (`clade-<hash>.png`, a few hundred KB each at most), under that folder's
+own budget (256 MB, 20 000 entries): at most 38 pictures a plant and size, named by a hash of the plant's bytes, its
+textures and its original, so a changed plant writes new ones and the sweep takes the old. Pictures of parts are drawn
+faster than a file is read and are never written. The drawer's own thumbnail of a `.clade` or `.plantsrc`
+(`clade_editor::thumbnail`, 128 px) is one more file of the shared thumbnail service there, under the same budget.

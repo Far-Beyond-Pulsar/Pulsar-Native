@@ -15,6 +15,7 @@
 //! knows none: a plugin's kind registers its source rows and its join
 //! ([`SceneRowsRegistration`]), and the spaces it puts in the frame's table
 //! ([`SpaceProducerRegistration`]).
+use crate::scene::lock::SceneLockExt as _;
 use std::sync::Arc;
 
 use helio_core::ENTITY_GENERATIONS_KEY;
@@ -25,11 +26,15 @@ use pulsar_scenedb::gpu::{
 };
 
 use pulsar_scene_model::attachments::ComponentOwner;
-use pulsar_scene_model::{ObjectFrame, ObjectHidden, ObjectParent, ObjectSelected, TransformRow};
+use pulsar_scene_model::{
+    ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,
+};
 
 // The selection rows are what the renderer's selection outline reads.
 const _: () = helio_frame_api::selection::OBJECT_SELECTED
     .assert_producer::<ObjectSelected>("object_selected");
+const _: () = helio_frame_api::selection::OBJECT_REMOTE_SELECTED
+    .assert_producer::<ObjectRemoteSelected>("object_remote_selected");
 
 /// Where this engine's object rows live: the instance owner links
 /// (`ComponentOwner`), entity generations, object visibility (`Visibility`'s
@@ -37,7 +42,7 @@ const _: () = helio_frame_api::selection::OBJECT_SELECTED
 /// `TransformRow`: the f64 position as an f32 pair).
 fn object_keys() -> (BufferKey, BufferKey, BufferKey, BufferKey) {
     (
-        BufferKey::of("component_owners"),
+        helio_scene_join::COMPONENT_OWNERS_KEY,
         ENTITY_GENERATIONS_KEY,
         BufferKey::of("object_hidden"),
         BufferKey::of("object_transforms"),
@@ -122,6 +127,21 @@ pub fn object_join_context(editor: bool) -> ObjectJoinContext {
         transforms,
         editor,
     }
+}
+
+static EDITOR_ICONS_HIDDEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Hide (or show again) the editor's icons, such as the lights', for the frames
+/// drawn from now on: a capture hides them with the other editor overlays.
+pub fn set_editor_icons_visible(visible: bool) {
+    EDITOR_ICONS_HIDDEN.store(!visible, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the editor's icons are drawn now (false while a capture hides them):
+/// the icon pass asks every frame.
+pub fn editor_icons_visible() -> bool {
+    !EDITOR_ICONS_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Every enabled plugin's object join, in order.
@@ -279,6 +299,8 @@ pub fn ensure_gpu_mirror(
     ObjectHidden::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
     // Which objects are selected, for the editor's selection outline.
     ObjectSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    // Which objects other participants of a shared session have selected, and in what color.
+    ObjectRemoteSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
     // Each object's parent, for the hierarchy resolve (transforms are parent-relative).
     ObjectParent::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
     // Which objects are rigid frames, and their slot in the coordinate-space table.
@@ -598,22 +620,22 @@ impl SpaceSync {
         // A display's level file is read by a worker (never here, on the frame
         // thread): this applies it once it has arrived.
         let needs_sync = {
-            let world = &scene.read().world;
+            let world = &scene.read_traced().world;
             crate::scene::sublevel_display::needs_level_instance_sync(world)
                 || pulsar_scene_model::frames::needs_space_sync(world)
         };
         if needs_sync {
-            let mut scene = scene.write();
+            let mut scene = scene.write_traced();
             crate::scene::sublevel_display::sync_level_instances_deferred(&mut scene.world);
             pulsar_scene_model::frames::sync_spaces(&mut scene.world);
         }
         let mut table = SpaceTable::new(pulsar_scene_model::frames::frame_table(
-            &scene.read().world,
+            &scene.read_traced().world,
             origin,
         ));
         // Every other producer takes its slots from the same table.
         {
-            let world = &scene.read().world;
+            let world = &scene.read_traced().world;
             for producer in &mut self.producers {
                 producer.apply(world, origin, &mut table, payloads);
             }
@@ -638,6 +660,7 @@ pub fn first_fixed_in_group(
     entity: pulsar_scenedb::Entity,
 ) -> Option<(pulsar_scenedb::Entity, helio::Movability)> {
     use pulsar_scene_model::frames::{frame_above, SpaceSlot};
+    use pulsar_scene_model::SceneWorldExt as _;
     let fixed = |candidate| {
         let movability = helio_component::components::object_movability(world, candidate)?;
         (!movability.can_move()).then_some((candidate, movability))
@@ -649,7 +672,8 @@ pub fn first_fixed_in_group(
         return None;
     }
     let space = frame_above(world, entity);
-    pulsar_scene_model::hierarchy_transform::descendants_of(world, entity)
+    world
+        .descendants_of(Some(entity))
         .into_iter()
         .filter(|descendant| frame_above(world, *descendant) == space)
         .find_map(fixed)

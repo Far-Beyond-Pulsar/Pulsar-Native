@@ -147,7 +147,7 @@ impl LevelEditorPanel {
             profiling::profile_scope!("LevelEditorPanel::tab_decoration (state busy: last copy)");
             return self.decoration.lock().clone();
         };
-        let file = state.scene.current_scene.clone();
+        let file = state.scene.tab_file().map(ToOwned::to_owned);
         let unsaved = state.scene.has_unsaved_changes;
         drop(state);
         let mut cached = self.decoration.lock();
@@ -360,7 +360,7 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_top_view))
             .on_action(cx.listener(Self::on_front_view))
             .on_action(cx.listener(Self::on_side_view))
-            // Unreal-style tool shortcuts; camera navigation owns keys during capture.
+            // Conventional tool shortcuts; camera navigation owns keys during capture.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // Ignore repeats so releasing RMB while a movement key is still
                 // held cannot unexpectedly switch tools.
@@ -456,11 +456,18 @@ impl Render for LevelEditorPanel {
                         // Move selected object up in hierarchy
                         let selected = this.shared_state.read().scene.selected_object();
                         if let Some(id) = selected {
-                            let state = this.shared_state.write();
-                            crate::scene_edit::objects::move_object_up(
-                                &mut state.scene.world_mut(),
+                            let mut state = this.shared_state.write();
+                            let neighbor = crate::core::commands::object::sibling_neighbor(
+                                &state.scene.world(),
                                 &id,
+                                true,
                             );
+                            if let Some(other) = neighbor {
+                                crate::core::commands::execute_command(
+                                    &mut state,
+                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
+                                );
+                            }
                             cx.notify();
                         }
                     }
@@ -468,11 +475,18 @@ impl Render for LevelEditorPanel {
                         // Move selected object down in hierarchy
                         let selected = this.shared_state.read().scene.selected_object();
                         if let Some(id) = selected {
-                            let state = this.shared_state.write();
-                            crate::scene_edit::objects::move_object_down(
-                                &mut state.scene.world_mut(),
+                            let mut state = this.shared_state.write();
+                            let neighbor = crate::core::commands::object::sibling_neighbor(
+                                &state.scene.world(),
                                 &id,
+                                false,
                             );
+                            if let Some(other) = neighbor {
+                                crate::core::commands::execute_command(
+                                    &mut state,
+                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
+                                );
+                            }
                             cx.notify();
                         }
                     }

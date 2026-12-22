@@ -1,11 +1,9 @@
 //! The editor's VR preferences (`editor.vr` settings), which Editor Settings
 //! also shows.
 
-use engine_state::settings::{global_config, NS_EDITOR};
+use engine_state::settings::global_config;
+use pulsar_settings::editor::vr::{DOMINANT_HAND, NS, OWNER};
 use pulsar_vr::Handedness;
-
-const OWNER: &str = "vr";
-const DOMINANT_HAND: &str = "dominant_hand";
 
 fn name(handedness: Handedness) -> &'static str {
     match handedness {
@@ -25,7 +23,7 @@ fn named(value: &str) -> Handedness {
 /// The chosen dominant hand; right where nothing is set.
 pub fn handedness() -> Handedness {
     global_config()
-        .get(NS_EDITOR, OWNER, DOMINANT_HAND)
+        .get(NS, OWNER, DOMINANT_HAND)
         .ok()
         .and_then(|value| value.as_str().ok().map(named))
         .unwrap_or_default()

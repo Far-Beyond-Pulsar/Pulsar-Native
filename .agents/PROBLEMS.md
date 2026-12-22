@@ -57,11 +57,14 @@ pulsar_findings::publish("My source", vec![
 
 | Source | Where | What |
 |---|---|---|
-| Renderer | `engine_backend/src/services/renderer_findings.rs`, from `GpuRenderer::publish_details` | Every `WARNING:` line a render pass reports in `RenderPass::diagnostics` (Performance), debounced. The GPU frame staying over its frame budget, naming the most expensive pass (Performance). A pipeline that does not build, and a rejected shader edit (Project) |
+| Renderer | `engine_backend/src/services/renderer_findings.rs`, from `GpuRenderer::publish_details` | Every `WARNING:` line a render pass reports in `RenderPass::diagnostics` (Performance), debounced. The GPU frame staying over its frame budget, naming the most expensive pass (Performance). GPU pass stepping (`gpu_pass_stepping`) left on, listed exactly while it is on, with an action that opens the Rendering settings (Performance). A pipeline that does not build, and a rejected shader edit (Project) |
 | Streaming | `ui_core/src/app/findings/performance.rs` | Textures drawn below full detail to fit the texture VRAM budget. An asset cache that keeps rebuilding what it evicted |
 | Texture slots | `helio_component/src/texture_slots.rs`, a `FindingSource` with the engine's origin, collected about once a second | A scene's texture table at 90 percent (Warning) and each image that got no slot (Error, subject the image, with its attempts): the count is kept as binds are refused (no log per attempt; one log line when the table becomes full), the last 8 images are named |
 | Plugins | `ui_core/src/app/findings/project.rs` | The project's plugin resolution problems and the plugin catalog's problems |
 | Editor tasks | `ui_core/src/app/findings/editor.rs` | Stalled tasks, recent failed tasks, UI freezes and slow UI work |
+| Virtual geometry | `meshes_component::virtual_geometry_host`: a mesh whose virtual geometry could not be built (Performance) |
+| Mesh and foliage settings | `meshes_component::settings_findings`, `foliage_component::settings_findings` | Settings that contradict each other (Project): Mesh Impostors off with a hand-over chosen, Clade or Full Trees Up Close off while a foliage layer asks for it, a thinning or occlusion setting that reaches nothing. Published when the settings change |
+| Clade | `meshes_component::clade_store` (`report_derivation`) | A mesh whose derived Clade was refused (Project, Error): the plant source derived from the mesh could not be made, or its cook did not match the mesh at the fidelity gate's cameras. The detail carries the gate's numbers and the stage that lost the picture. Nothing is stored in its place; listed until that mesh derives, and said again in a later session from the stamp beside the derived source |
 | A plugin's own check | `pulsar_findings::FindingSource { origin, id, label, collect }` from its root `build` | Whatever the plugin knows. The editor runs `collect` on a worker about once a second while the plugin is enabled |
 
 A render pass that wants to report something only needs a `WARNING:` line in

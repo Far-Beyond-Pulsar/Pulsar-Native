@@ -34,15 +34,19 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use pulsar_scenedb::{Entity, World};
-use pulsar_script_vm::{Access, Budget, Completion, Continuation, Host, Type, Value, Vm, Wake};
+use pulsar_script_vm::{
+    Access, Budget, Completion, Continuation, EventSink, Host, Type, Value, Vm, Wake,
+};
+use rayon::prelude::*;
 
 use crate::class::{Class, ScriptInstance};
 use crate::latent::park;
+use crate::runtime::dispatch::Invocation;
 use crate::{RuntimeError, ScriptRuntime};
 
-/// Fewer read-only instances than this run on the calling thread: spawning
-/// workers costs more than it saves.
-pub const DEFAULT_PARALLEL_THRESHOLD: usize = 32;
+/// Fewer read-only instances than this run on the calling thread: dispatching
+/// work to the pool costs more than it saves.
+pub const DEFAULT_PARALLEL_THRESHOLD: usize = 1024;
 
 /// What the last script phase did, for finding out whether the phase is a
 /// problem before optimizing it further.
@@ -73,27 +77,6 @@ struct ReadContext<'a> {
 }
 
 impl ScriptRuntime {
-    /// Instances that run in the read stage, in spawn order: begun, of a
-    /// read-access class, and not being debugged.
-    fn read_stage_ids(&self) -> Vec<String> {
-        self.order
-            .iter()
-            .filter(|id| !self.pending_begin_play.contains(id))
-            .filter(|id| {
-                let Some(instance) = self.instances.get(*id) else {
-                    return false;
-                };
-                instance.paused.is_empty()
-                    && instance.debugger.breakpoints().next().is_none()
-                    && self
-                        .classes
-                        .get(&instance.class)
-                        .is_some_and(|c| c.program.access() == Access::Read)
-            })
-            .cloned()
-            .collect()
-    }
-
     /// Start a tick: advance game time by `delta_time`. Call once per tick,
     /// before the two stages ([`tick_all`](Self::tick_all) does).
     pub fn begin_tick(&mut self, delta_time: f64) {
@@ -106,12 +89,7 @@ impl ScriptRuntime {
     /// the caller needs a read lock (or nothing, if it owns the world).
     pub fn run_read_stage(&mut self, world: &World, delta_time: f64) -> Vec<RuntimeError> {
         let started = Instant::now();
-        let ids = self.read_stage_ids();
-        let mut batch: Vec<(String, ScriptInstance)> = ids
-            .iter()
-            .filter_map(|id| self.instances.remove(id).map(|i| (id.clone(), i)))
-            .collect();
-        let threads = self.worker_count(batch.len());
+        let threshold = self.parallel_threshold;
         let context = ReadContext {
             classes: &self.classes,
             class_budgets: &self.class_budgets,
@@ -121,34 +99,63 @@ impl ScriptRuntime {
             max_depth: self.vm.max_depth,
             checked_arithmetic: self.vm.checked_arithmetic,
         };
-        let mut errors: Vec<Vec<RuntimeError>> = (0..batch.len()).map(|_| Vec::new()).collect();
-        if threads <= 1 {
+        // IndexMap keeps instances in spawn order; borrow each one in place.
+        let mut last_class = None;
+        let mut batch: Vec<_> = self
+            .instances
+            .iter_mut()
+            .filter(|(_, instance)| {
+                read_eligible(
+                    lookup_class(context.classes, &mut last_class, &instance.class),
+                    instance,
+                )
+            })
+            .collect();
+        let ran = batch.len();
+        let threads = worker_count(ran, threshold);
+        let (errors, used_threads) = if threads <= 1 {
             let mut vm = new_vm(&context);
-            for ((id, instance), errors) in batch.iter_mut().zip(&mut errors) {
-                *errors = run_instance(&context, &mut vm, id, instance, delta_time);
+            let mut errors = Vec::new();
+            let mut last_class = None;
+            for (id, instance) in batch {
+                let class = lookup_class(context.classes, &mut last_class, &instance.class)
+                    .expect("linked reader");
+                errors.extend(run_instance(
+                    &context, &mut vm, id, instance, class, delta_time,
+                ));
             }
+            (errors, 1)
         } else {
             let chunk = batch.len().div_ceil(threads);
-            std::thread::scope(|scope| {
-                for (instances, errors) in batch.chunks_mut(chunk).zip(errors.chunks_mut(chunk)) {
-                    let context = &context;
-                    scope.spawn(move || {
-                        let mut vm = new_vm(context);
-                        for ((id, instance), errors) in instances.iter_mut().zip(errors) {
-                            *errors = run_instance(context, &mut vm, id, instance, delta_time);
-                        }
-                    });
-                }
-            });
-        }
-        let ran = batch.len();
-        for (id, instance) in batch {
-            self.instances.insert(id, instance);
-        }
+            let chunks: Vec<_> = batch
+                .par_chunks_mut(chunk)
+                .map(|instances| {
+                    let mut vm = new_vm(&context);
+                    let mut errors = Vec::new();
+                    let mut last_class = None;
+                    for (id, instance) in instances {
+                        let class = lookup_class(context.classes, &mut last_class, &instance.class)
+                            .expect("linked reader");
+                        errors.extend(run_instance(
+                            &context, &mut vm, id, instance, class, delta_time,
+                        ));
+                    }
+                    (rayon::current_thread_index(), errors)
+                })
+                .collect();
+            let used = chunks
+                .iter()
+                .map(|(thread, _)| *thread)
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            (
+                chunks.into_iter().flat_map(|(_, errors)| errors).collect(),
+                used,
+            )
+        };
         self.phase_stats.read_instances = ran;
-        self.phase_stats.read_threads = threads.max(1);
+        self.phase_stats.read_threads = used_threads;
         self.phase_stats.read_time = started.elapsed();
-        let errors: Vec<RuntimeError> = errors.into_iter().flatten().collect();
         for error in &errors {
             tracing::warn!("{error}");
         }
@@ -160,32 +167,69 @@ impl ScriptRuntime {
     /// that failed are reported here too.
     pub fn run_write_stage(&mut self, world: &mut World, delta_time: f64) -> Vec<RuntimeError> {
         let started = Instant::now();
-        let read: std::collections::HashSet<String> = self.read_stage_ids().into_iter().collect();
-        let ids: Vec<String> = self
-            .order
+        let mut last_class = None;
+        let indices: Vec<usize> = self
+            .instances
             .iter()
-            .filter(|id| !self.pending_begin_play.contains(id) && !read.contains(*id))
-            .cloned()
+            .enumerate()
+            .filter_map(|(index, (_, instance))| {
+                (instance.begun
+                    && !read_eligible(
+                        lookup_class(&self.classes, &mut last_class, &instance.class),
+                        instance,
+                    ))
+                .then_some(index)
+            })
             .collect();
         let mut errors: Vec<RuntimeError> = std::mem::take(&mut self.deferred_errors);
-        errors.extend(
-            ids.iter()
-                .flat_map(|id| self.fire_timers(id, delta_time, world)),
-        );
-        errors.extend(ids.iter().flat_map(|id| self.resume_due(id, world)));
-        errors.extend(ids.iter().filter_map(|id| {
-            let func = self
-                .instances
-                .get(id)
-                .and_then(|i| self.classes.get(&i.class))
-                .and_then(|c| c.entries.tick)?;
-            self.call(id, func, &[Value::Float(delta_time)], world)
-                .err()
-        }));
+        // Preserve the stage ordering: all timers, all due calls, all ticks.
+        // Only instances with pending latent work need the id-based paths.
+        for &index in &indices {
+            let (id, instance) = self.instances.get_index(index).expect("live writer");
+            if !instance.latent.timers().is_empty() {
+                let id = id.clone();
+                errors.extend(self.fire_timers(&id, delta_time, world));
+            }
+        }
+        for &index in &indices {
+            let (id, instance) = self.instances.get_index(index).expect("live writer");
+            if !instance.waiting.is_empty() || !instance.blocked.is_empty() {
+                let id = id.clone();
+                errors.extend(self.resume_due(&id, world));
+            }
+        }
+        let mut invocation = Invocation {
+            vm: &mut self.vm,
+            debug_events: &mut self.debug_events,
+            events: self.events.as_deref().map(|e| e as &dyn EventSink),
+            time: self.time,
+            budgets: &self.class_budgets,
+            default_budget: self.budget,
+        };
+        let mut last_class = None;
+        for &index in &indices {
+            let (id, instance) = self.instances.get_index_mut(index).expect("live writer");
+            if let Some(class) = lookup_class(&self.classes, &mut last_class, &instance.class) {
+                if let Some(func) = class.entries.tick {
+                    errors.extend(
+                        invocation
+                            .call(
+                                id,
+                                instance,
+                                class,
+                                func,
+                                &[Value::Float(delta_time)],
+                                world,
+                            )
+                            .err(),
+                    );
+                }
+            }
+        }
         for error in &errors {
             tracing::warn!("{error}");
         }
-        self.phase_stats.write_instances = ids.len();
+        self.phase_stats.write_instances = indices.len();
         self.phase_stats.write_time = started.elapsed();
         errors
     }
@@ -200,16 +244,33 @@ impl ScriptRuntime {
     pub fn set_parallel_threshold(&mut self, instances: usize) {
         self.parallel_threshold = instances;
     }
+}
 
-    /// Threads for `instances` read-only instances: one per
-    /// `parallel_threshold` of them, at most the machine's parallelism.
-    fn worker_count(&self, instances: usize) -> usize {
-        if instances < self.parallel_threshold.max(2) {
-            return 1;
-        }
-        let machine = std::thread::available_parallelism().map_or(1, usize::from);
-        (instances / self.parallel_threshold.max(1)).clamp(1, machine)
+/// Instances of the same class commonly occupy adjacent rows. Resolve the
+/// class once per such run, without retaining a cache across phase boundaries.
+fn lookup_class<'a>(
+    classes: &'a HashMap<String, Class>,
+    last: &mut Option<&'a Class>,
+    name: &str,
+) -> Option<&'a Class> {
+    if last.is_none_or(|class| class.program.module().name != name) {
+        *last = classes.get(name);
     }
+    *last
+}
+
+fn read_eligible(class: Option<&Class>, instance: &ScriptInstance) -> bool {
+    instance.begun
+        && instance.paused.is_empty()
+        && instance.debugger.is_idle()
+        && class.is_some_and(|class| class.program.access() == Access::Read)
+}
+
+fn worker_count(instances: usize, threshold: usize) -> usize {
+    if instances < threshold.max(2) {
+        return 1;
+    }
+    (instances / threshold.max(1)).clamp(1, rayon::current_num_threads())
 }
 
 fn new_vm(context: &ReadContext<'_>) -> Vm {
@@ -227,11 +288,9 @@ fn run_instance(
     vm: &mut Vm,
     object_id: &str,
     instance: &mut ScriptInstance,
+    class: &Class,
     delta_time: f64,
 ) -> Vec<RuntimeError> {
-    let Some(class) = context.classes.get(&instance.class) else {
-        return Vec::new();
-    };
     let mut errors = Vec::new();
     let run = |instance: &mut ScriptInstance,
                outcome: Result<Completion, pulsar_script_vm::ScriptError>,

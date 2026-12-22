@@ -289,6 +289,10 @@ impl ScriptDriver {
         now: bool,
         report: &mut DriverReport,
     ) -> Option<Entity> {
+        // The server alone runs the game mode.
+        if !self.authority && role == GAME_MODE_ROLE {
+            return None;
+        }
         let label = pulsar_traits::roles::role(role).map_or(role, |r| r.label);
         let Some(binding) = roles.usable(role) else {
             if roles.get(role).is_none() {
@@ -573,7 +577,7 @@ impl ScriptDriver {
     /// camera may fly again.
     /// Nothing is possessed afterwards. The seam for a later "possess another
     /// pawn".
-    pub(crate) fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
+    pub fn end_possession(&mut self, world: &mut World, report: &mut DriverReport) {
         let Some(possessed) = self.possessed.take() else {
             return;
         };
@@ -678,6 +682,16 @@ impl ScriptDriver {
             if !world.is_alive(character) {
                 tracing::warn!("The player character was not spawned; possession skipped");
                 self.pending_possession = None;
+            } else if let Some(tracked) = self.tracked.get(&character) {
+                // Alive and known, but nothing runs for it: the class has no
+                // compiled script, or its module failed to load (logged where
+                // it failed). Say possession waits on that, once, instead of
+                // waiting in silence.
+                let message = format!(
+                    "The player character's class '{}' has no running script; possession waits for it",
+                    tracked.class_name
+                );
+                self.note_once(report, message);
             }
             return;
         }

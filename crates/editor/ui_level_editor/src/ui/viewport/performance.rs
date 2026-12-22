@@ -5,20 +5,22 @@
 //! measured between frame timestamps ([`RateMeter`]), so they are exact and
 //! move every sample. The overlay's sections then read it at their own pace
 //! (see `components/performance_overlay`): the text sections at 10 Hz and the
-//! charts at 4 Hz.
+//! charts at 5 Hz.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_backend::services::gpu_renderer::{RenderTally, RendererStats, RendererStatsFeed};
+use engine_backend::subsystems::render::DrawnFieldOfView;
 use gpui::SharedString;
 
 /// How often the text sections (headline, rendering, input) refresh.
 pub const TEXT_REFRESH: Duration = Duration::from_millis(100);
 
-/// How often the charts take a sample and redraw.
-pub const CHART_REFRESH: Duration = Duration::from_millis(250);
+/// How often the charts take a sample and redraw: a multiple of
+/// [`TEXT_REFRESH`], so both happen in the same redraw.
+pub const CHART_REFRESH: Duration = Duration::from_millis(200);
 
 /// Samples a chart keeps. Up to here its history grows; after that it rolls.
 pub const HISTORY_CAPACITY: usize = 1000;
@@ -64,6 +66,24 @@ struct Totals {
 #[derive(Default)]
 pub struct LiveStats {
     totals: [Totals; Metric::COUNT],
+    /// The renderer's newest details say GPU pass stepping is on: its frame
+    /// rate and GPU time measure the stepping, not the scene.
+    pub pass_stepping: bool,
+    /// The field of view the renderer's newest details report, and what set it.
+    pub field_of_view: Option<DrawnFieldOfView>,
+}
+
+/// A field of view as the overlay shows it, with what set it: `45.0° (project)`
+/// for the project setting, else the plugin's part of the registration's name
+/// (`optics` of `optics.field_of_view`), which overrides the setting.
+pub fn field_of_view_text(drawn: Option<DrawnFieldOfView>) -> String {
+    let Some(drawn) = drawn else {
+        return "—".to_owned();
+    };
+    let source = drawn.set_by.map_or("project", |name| {
+        name.split_once('.').map_or(name, |(plugin, _)| plugin)
+    });
+    format!("{:.1}° ({source})", drawn.radians.to_degrees())
 }
 
 /// One reader's position in [`LiveStats`].
@@ -401,6 +421,8 @@ impl FrameSampler {
             None => {}
         }
         if let Some(details) = renderer.details {
+            stats.pass_stepping = details.pass_stepping;
+            stats.field_of_view = details.field_of_view;
             if let Some(gpu_ms) = details.profiler.as_ref().and_then(|p| p.total_gpu_ms) {
                 stats.record(Metric::GpuMs, f64::from(gpu_ms));
             }
@@ -451,6 +473,23 @@ impl EngineFrameSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn the_field_of_view_says_what_set_it() {
+        let drawn = |degrees: f32, set_by| {
+            field_of_view_text(Some(DrawnFieldOfView {
+                radians: degrees.to_radians(),
+                set_by,
+            }))
+        };
+        assert_eq!(drawn(45.0, None), "45.0° (project)");
+        assert_eq!(
+            drawn(27.0, Some("optics.field_of_view")),
+            "27.0° (optics)",
+            "a plugin that overrides the setting is named"
+        );
+        assert_eq!(field_of_view_text(None), "—", "an orthographic view");
+    }
 
     #[::core::prelude::v1::test]
     fn readers_each_get_the_mean_since_they_last_looked() {

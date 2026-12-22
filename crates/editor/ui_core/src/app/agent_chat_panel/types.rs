@@ -33,6 +33,19 @@ pub struct ToolCallDisplay {
     /// Unix-epoch milliseconds when the result arrived. `None` while running.
     #[serde(default)]
     pub finished_at_ms: Option<u64>,
+    /// Set while the call waits on its approval card; the row then reads
+    /// "waiting for approval" instead of "running".
+    #[serde(default)]
+    pub awaiting_approval: bool,
+}
+
+/// The user's decision on a tool approval. Persisted so a reopened transcript
+/// keeps showing what happened to each gated call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolApprovalDecision {
+    Approved,
+    AlwaysAllowed,
+    Denied,
 }
 
 /// A single step/invocation within a `DisplayItem::SubagentInvocation`.
@@ -87,6 +100,20 @@ pub enum DisplayItem {
         /// Set when the last call in the group finishes.
         #[serde(default)]
         finished_at_ms: Option<u64>,
+    },
+    /// A mutating tool call waiting for the user's approval before it runs.
+    /// `decision` is `None` while pending; a card loaded from disk with no
+    /// decision and no request in flight renders as "no longer waiting" rather
+    /// than offering dead buttons.
+    AssistantImage { image: agent_chat_core::ChatImage },
+    ToolApproval {
+        id: String,
+        name: String,
+        args_preview: String,
+        risk_label: String,
+        #[serde(default)]
+        decision: Option<ToolApprovalDecision>,
+        started_at_ms: u64,
     },
     /// Shown when old messages were dropped to fit the context window.
     CompactionSummary {
@@ -157,6 +184,7 @@ pub enum ProviderKind {
 pub struct ModelDefinition {
     pub id: &'static str,
     pub label: &'static str,
+    pub supports_tools: bool,
     /// Maximum context window in tokens. 0 means unknown.
     pub context_tokens: u32,
     /// Cheaper model in the same provider used for context compaction summaries.
@@ -166,6 +194,7 @@ pub struct ModelDefinition {
 
 #[derive(Clone, Debug)]
 pub struct ProviderDefinition {
+    pub(super) logo: Option<Arc<gpui::Image>>,
     pub id: &'static str,
     pub label: &'static str,
     pub kind: ProviderKind,
@@ -178,6 +207,8 @@ pub struct ProviderDefinition {
 pub struct PersistedChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<agent_chat_core::ChatImage>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -193,6 +224,18 @@ pub struct ChatSessionFile {
     /// (falls back to reconstructing from `messages`).
     #[serde(default)]
     pub display_items: Vec<DisplayItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_steps: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub reply_info: std::collections::HashMap<usize, ReplyInfo>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ReplyInfo {
+    pub model: String,
+    pub elapsed_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Clone, Debug)]

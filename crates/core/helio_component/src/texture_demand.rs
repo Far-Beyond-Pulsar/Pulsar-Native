@@ -148,6 +148,27 @@ pub fn submit_predicted(
     crate::texture_assets::submit_predicted(mirror, entries)
 }
 
+/// What a texture of a scene holds, against what it may hold: what a reader
+/// that needs a level before it can go on (an offline bake) waits on, asking
+/// for it with [`submit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldTexture {
+    /// The finest level in video memory, in the texture's whole chain (0 the
+    /// finest); `None` while it holds none.
+    pub first_level: Option<u32>,
+    /// The finest level the texture's own settings (its group, its component's
+    /// size limit) ever let it hold.
+    pub finest: u32,
+    /// The finest level the project's streaming budget lets it hold now.
+    pub allowed: u32,
+}
+
+/// The texture `id` ([`DemandEntry::id`]) of `mirror`'s texture store; `None`
+/// for one no asset is bound to, which no streaming moves.
+pub fn held(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, id: u32) -> Option<HeldTexture> {
+    crate::texture_assets::held_texture(mirror, id)
+}
+
 /// A frame of feedback arrived for `mirror`'s device, whether or not it named
 /// any texture. [`submit`] counts as one, so a consumer that calls it every
 /// delivered frame (also with no entries) need not call this.

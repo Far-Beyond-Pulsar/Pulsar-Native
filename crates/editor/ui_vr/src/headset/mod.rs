@@ -39,9 +39,6 @@ use clicks::Clicks;
 use grab::{GrabStep, RayGrab};
 use reconnect::{Reconnect, Retries, Wait};
 
-/// How fast the dominant stick scrolls a panel pushed all the way, pixels a
-/// second.
-const SCROLL_SPEED: f32 = 900.0;
 /// How often a held stick steps through the dock's previews.
 const STEP_EVERY: Duration = Duration::from_millis(280);
 
@@ -399,7 +396,7 @@ impl Headset {
         &mut self,
         push: f64,
         target: PointerTarget,
-        dt: f32,
+        scroll_pixels: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -418,7 +415,7 @@ impl Headset {
                 cx.notify();
             }
         } else {
-            let delta = ScrollDelta::Pixels(point(px(0.0), px(push as f32 * SCROLL_SPEED * dt)));
+            let delta = ScrollDelta::Pixels(point(px(0.0), px(push as f32 * scroll_pixels)));
             self.forwarder
                 .scroll(&self.workspace, (panel, uv), delta, window, cx);
         }
@@ -456,7 +453,7 @@ impl Headset {
             menu_stick,
         } = tracking;
         let dominant = self.handedness.dominant();
-        self.workspace.sync(head, self.handedness.off_hand(), cx);
+        let preferences = self.workspace.sync(head, self.handedness.off_hand(), cx);
         let ray = hands.get(dominant).map(|pose| pose.ray());
         let actions = self.quick_actions.clone();
         let chosen = self
@@ -507,7 +504,13 @@ impl Headset {
             result.target
         };
         let on_panel = matches!(target, PointerTarget::Panel { .. });
-        self.scroll(scroll, target, dt, window, cx);
+        self.scroll(
+            scroll,
+            target,
+            dt * preferences.panel_scroll_speed as f32,
+            window,
+            cx,
+        );
 
         // The trigger away from panels selects what the ray hits; over empty
         // space that clears the selection. Not while flying.

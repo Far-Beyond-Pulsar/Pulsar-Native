@@ -472,6 +472,22 @@ pub fn graph_node_registry() -> helio_graph_asset::NodeRegistry {
     set.registry.clone()
 }
 
+/// The render-graph asset `bytes` as a game ships it: without the editor-only
+/// nodes (the VR editor's panels, the selection outline, editor grids), which
+/// a game does not have. `None` when it has none and ships as it is.
+pub fn pipeline_for_game(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("invalid render graph: {e}"))?;
+    let asset = helio_graph_asset::GraphAsset::from_json(text)?;
+    // The asset records the pins its wires were made from, so this need not
+    // wait for the pin probe.
+    helio_graph_asset::without_editor_only(&asset, &current_node_registry())
+        .map(|shipped| shipped.map(|shipped| (shipped.to_json() + "\n").into_bytes()))
+        .map_err(|diagnostics| {
+            let reasons: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+            reasons.join("; ")
+        })
+}
+
 /// What loading a project's render graphs found.
 #[derive(Debug, Default)]
 pub struct ProjectGraphReport {
@@ -839,6 +855,44 @@ pub fn fallback_pipeline() -> Option<String> {
         .map(|fallback| (fallback.id)())
 }
 
+/// The pipeline a plugin that ships pipelines offers for a role a kind of
+/// content needs (`"world2d"`: a 2D world's), by the role's name. The engine
+/// names no role: the plugin that needs one asks for it
+/// ([`pipeline_for_role`]), the plugin that ships pipelines answers.
+pub struct RolePipeline {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// What the pipeline is for (a plugin-agreed name, `"world2d"`).
+    pub role: &'static str,
+    /// The pipeline's id (a project-relative `.rendergraph` path).
+    pub id: fn() -> String,
+}
+
+impl pulsar_plugins::Contribution for RolePipeline {
+    const CATEGORY: &'static str = "render.role_pipeline";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.role.to_owned()
+    }
+
+    fn label(&self) -> String {
+        format!("Pipeline for `{}`", self.role)
+    }
+}
+
+pulsar_plugins::registration!(RolePipeline);
+
+/// The pipeline an enabled plugin offers for `role`, if any does.
+pub fn pipeline_for_role(role: &str) -> Option<String> {
+    pulsar_plugins::registered::<RolePipeline>()
+        .find(|offered| offered.role == role)
+        .map(|offered| (offered.id)())
+}
+
 /// Shared slot a UI thread writes and the render thread reads: the pipeline
 /// the level asks for. A change rebuilds the renderer at the next frame
 /// boundary, like the project's graph settings.
@@ -860,6 +914,10 @@ impl RequestedPipeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The project pipelines are one list for the process: a test that adds to
+    /// it or clears it has it to itself.
+    static PROJECT_PIPELINES: Mutex<()> = Mutex::new(());
 
     fn dummy_factory() -> PipelineFactory {
         Arc::new(|| {
@@ -895,6 +953,7 @@ mod tests {
 
     #[test]
     fn project_pipelines_list_and_clear() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
         register_project_pipeline("a/x.rendergraph", "X", "", dummy_factory());
         let listed = list_pipelines();
         assert_eq!(
@@ -911,6 +970,7 @@ mod tests {
 
     #[test]
     fn registering_a_pipeline_again_changes_its_state_so_renderers_rebuild() {
+        let _alone = PROJECT_PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
         register_project_pipeline("rev/x.rendergraph", "X", "", dummy_factory());
         let first = pipeline_state(Some("rev/x.rendergraph"));
         register_project_pipeline("rev/x.rendergraph", "X", "", dummy_factory());

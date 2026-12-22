@@ -1,8 +1,8 @@
 //! What a renderer reports to the editor's Problems panel
 //! (`pulsar_findings`), as it publishes its details: the render passes'
-//! warnings and a GPU frame that stays over its frame budget, naming the
-//! pass that costs most (Performance); a pipeline that does not build and a
-//! rejected shader edit (Project).
+//! warnings, a GPU frame that stays over its frame budget, naming the pass
+//! that costs most, and GPU pass stepping left on (Performance); a pipeline
+//! that does not build and a rejected shader edit (Project).
 //!
 //! Each renderer publishes under its own source (several viewports render at
 //! once) and withdraws it when dropped; the panel lists a finding two
@@ -10,12 +10,15 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use pulsar_findings::{Category, Finding, Severity};
+use pulsar_findings::{Action, Category, Finding, SettingsWindow, Severity};
 
 use crate::subsystems::render::GpuProfilerData;
 
 /// The panel's name for these findings.
 const LABEL: &str = "Renderer";
+/// The renderer setting that submits and waits for every pass on its own
+/// (`helio_settings::RENDERER`).
+const PASS_STEPPING: &str = "gpu_pass_stepping";
 /// Frame budget when the output is unpaced: 60 frames a second.
 const DEFAULT_BUDGET_MS: f32 = 1000.0 / 60.0;
 /// How quickly the smoothed GPU time follows a change (per published detail,
@@ -69,13 +72,15 @@ impl Default for RendererFindings {
 impl RendererFindings {
     /// Judge the newest details and publish what changed. `budget_ms`: how
     /// long a frame may take (`None`: unpaced). `health`: whether the
-    /// pipeline built and the last rejected shader edit.
+    /// pipeline built and the last rejected shader edit. `pass_stepping`:
+    /// whether the frame ran with GPU pass stepping on.
     pub fn update(
         &mut self,
         profiler: Option<&GpuProfilerData>,
         warnings: &[String],
         budget_ms: Option<f32>,
         health: Option<&(helio::PipelineStatus, Option<String>)>,
+        pass_stepping: bool,
     ) {
         let budget = budget_ms
             .filter(|ms| *ms > 0.0)
@@ -106,6 +111,11 @@ impl RendererFindings {
             if let Some(gpu_ms) = self.gpu_ms {
                 findings.push(frame_budget(gpu_ms, budget, profiler));
             }
+        }
+        // A setting, not a measurement: listed for exactly as long as it is
+        // on, with no debounce.
+        if pass_stepping {
+            findings.push(pass_stepping_on(self.gpu_ms));
         }
         if let Some((pipeline, shader_error)) = health {
             if let helio::PipelineStatus::Invalid {
@@ -257,6 +267,42 @@ fn frame_budget(gpu_ms: f32, budget: f32, profiler: Option<&GpuProfilerData>) ->
     .metric(format!("{gpu_ms:.1} / {budget:.1} ms"))
 }
 
+/// GPU pass stepping is on: every frame pays a submit and a wait per pass.
+fn pass_stepping_on(gpu_ms: Option<f32>) -> Finding {
+    let renderer = &helio::helio_settings::RENDERER;
+    // Where the settings window shows it; the key if the group lost it.
+    let setting = renderer.setting(PASS_STEPPING).map_or_else(
+        || format!("The renderer setting {PASS_STEPPING}"),
+        |setting| {
+            format!(
+                "Project Settings > {} > {} > {}",
+                renderer.title, setting.page, setting.label
+            )
+        },
+    );
+    let finding = Finding::new(
+        "pass-stepping",
+        Category::Performance,
+        Severity::Warning,
+        "GPU pass stepping is on: every frame waits for the GPU after each pass",
+    )
+    .detail(format!(
+        "{setting} is on. The renderer submits each pass on its own and waits for it, so a frame takes far longer than its passes add up to, and the frame rate and GPU time measure the stepping, not the scene. It is a diagnostic for GPU timeouts and driver resets: turn it off unless you are chasing one."
+    ))
+    .subject(LABEL)
+    .action(
+        format!("Open {} settings", renderer.title),
+        Action::OpenSettings {
+            window: SettingsWindow::Project,
+            page: Some(renderer.title.to_string()),
+        },
+    );
+    match gpu_ms {
+        Some(ms) => finding.metric(format!("{ms:.1} ms GPU")),
+        None => finding,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,18 +328,18 @@ mod tests {
     fn the_frame_budget_finding_needs_a_sustained_overrun_and_clears_with_hysteresis() {
         let mut findings = RendererFindings::default();
         let budget = Some(10.0);
-        findings.update(Some(&profiler(8.0)), &[], budget, None);
-        findings.update(Some(&profiler(30.0)), &[], budget, None);
+        findings.update(Some(&profiler(8.0)), &[], budget, None, false);
+        findings.update(Some(&profiler(30.0)), &[], budget, None, false);
         assert!(
             findings.published.is_empty(),
             "one slow frame is not reported"
         );
         for _ in 0..30 {
-            findings.update(Some(&profiler(13.0)), &[], budget, None);
+            findings.update(Some(&profiler(13.0)), &[], budget, None, false);
         }
         assert_eq!(findings.published.len(), 1);
         for _ in 0..30 {
-            findings.update(Some(&profiler(10.0)), &[], budget, None);
+            findings.update(Some(&profiler(10.0)), &[], budget, None, false);
         }
         assert_eq!(
             findings.published.len(),
@@ -301,7 +347,7 @@ mod tests {
             "at the budget it stays (hysteresis)"
         );
         for _ in 0..30 {
-            findings.update(Some(&profiler(8.0)), &[], budget, None);
+            findings.update(Some(&profiler(8.0)), &[], budget, None, false);
         }
         assert!(
             findings.published.is_empty(),
@@ -313,21 +359,45 @@ mod tests {
     fn a_warning_is_listed_only_while_it_persists() {
         let mut findings = RendererFindings::default();
         let line = vec!["WARNING: a tile is crowded. Inspect it.".to_string()];
-        findings.update(None, &line, None, None);
-        findings.update(None, &[], None, None);
+        findings.update(None, &line, None, None, false);
+        findings.update(None, &[], None, None, false);
         assert!(
             findings.published.is_empty(),
             "a one-off warning is not listed"
         );
         for _ in 0..SUSTAINED {
-            findings.update(None, &line, None, None);
+            findings.update(None, &line, None, None, false);
         }
         assert_eq!(findings.published.len(), 1);
         for _ in 0..(SUSTAINED - 1) {
-            findings.update(None, &[], None, None);
+            findings.update(None, &[], None, None, false);
         }
         assert_eq!(findings.published.len(), 1, "a brief absence keeps it");
-        findings.update(None, &[], None, None);
+        findings.update(None, &[], None, None, false);
         assert!(findings.published.is_empty(), "gone long enough, it clears");
+    }
+
+    #[test]
+    fn pass_stepping_is_listed_exactly_while_it_is_on() {
+        let mut findings = RendererFindings::default();
+        findings.update(None, &[], None, None, false);
+        assert!(findings.published.is_empty());
+        findings.update(Some(&profiler(29.0)), &[], None, None, true);
+        assert_eq!(findings.published.len(), 1, "listed on the first frame");
+        let finding = &findings.published[0];
+        assert_eq!(finding.key, "pass-stepping");
+        assert!(
+            finding
+                .detail
+                .contains("Enable Debug Logging for GPU Driver Failures"),
+            "names the setting as the settings window shows it: {}",
+            finding.detail
+        );
+        assert!(finding.actions.iter().any(|action| matches!(
+            &action.action,
+            Action::OpenSettings { page: Some(page), .. } if page == "Rendering"
+        )));
+        findings.update(Some(&profiler(10.0)), &[], None, None, false);
+        assert!(findings.published.is_empty(), "gone as soon as it is off");
     }
 }

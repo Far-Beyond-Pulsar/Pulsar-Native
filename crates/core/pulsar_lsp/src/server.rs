@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::{select_biased, FutureExt as _};
-use gpui::{Context, Entity, EventEmitter, Task};
+use gpui::{AppContext as _, Context, Entity, EventEmitter, Task};
 use serde_json::{json, Value};
 
 use crate::diagnostics::{DiagnosticSource, DiagnosticsStore, ServerId};
@@ -50,6 +50,13 @@ use pulsar_language::Language;
 /// How long a server may spend locating, spawning and answering `initialize`
 /// before it is reported as failed (a hard cap, not a readiness heuristic).
 const START_CAP: Duration = Duration::from_secs(300);
+
+/// A server that crashes is started again this long after, up to
+/// `MAX_RESTARTS` crashes within `CRASH_WINDOW`: one that keeps crashing is
+/// left stopped with its error.
+const RESTART_DELAY: Duration = Duration::from_secs(2);
+const MAX_RESTARTS: usize = 3;
+const CRASH_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 /// How often the entity checks the readiness cap and the start cap.
 const TICK: Duration = Duration::from_secs(1);
@@ -118,6 +125,10 @@ pub struct LanguageServer {
     /// What starting is doing now ("Installing the server...").
     detail: String,
     last_activity: Instant,
+    /// When the process ended on its own, within `CRASH_WINDOW`.
+    crashes: Vec<Instant>,
+    /// Files the workspace has been prepared for since the start.
+    prepared: std::collections::HashSet<PathBuf>,
     _pump: Option<Task<()>>,
 }
 
@@ -156,6 +167,8 @@ impl LanguageServer {
             started_at: None,
             detail: String::new(),
             last_activity: Instant::now(),
+            crashes: Vec::new(),
+            prepared: Default::default(),
             _pump: None,
         }
     }
@@ -304,6 +317,7 @@ impl LanguageServer {
         self.generation += 1;
         let generation = self.generation;
         self.started_at = Some(Instant::now());
+        self.prepared.clear();
         self.detail.clear();
         let events = self.session.starting();
         for event in events {
@@ -487,11 +501,55 @@ impl LanguageServer {
                 self.child.lock().ok().and_then(|mut slot| slot.take());
                 self.connection = None;
                 if self.session.status().is_running() {
+                    let was_serving = self.is_initialized();
                     let events = self.session.exited(&how);
                     self.emit_all(events, cx);
+                    // One that never got through its handshake would only
+                    // fail the same way again.
+                    if was_serving {
+                        self.restart_after_crash(now, cx);
+                    }
                 }
             }
         }
+    }
+
+    fn restart_after_crash(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.crashes
+            .retain(|crash| now.duration_since(*crash) < CRASH_WINDOW);
+        self.crashes.push(now);
+        if self.crashes.len() > MAX_RESTARTS {
+            return;
+        }
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RESTART_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                // Unless someone stopped or started it meanwhile.
+                if this.generation == generation {
+                    this.start(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Prepares the workspace again for a file the running server has not
+    /// seen: one added since it started may need the workspace to say so.
+    pub fn prepare_for(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let Some(prepare) = self.spec.prepare_workspace else {
+            return;
+        };
+        if !self.is_initialized() || !self.prepared.insert(path.to_path_buf()) {
+            return;
+        }
+        let context = self.context();
+        cx.background_spawn(async move {
+            if let Err(error) = prepare(&context) {
+                tracing::warn!("could not prepare the workspace: {error}");
+            }
+        })
+        .detach();
     }
 
     fn kill_process(&mut self) {

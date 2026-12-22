@@ -75,7 +75,9 @@ pub fn current_working_dir(ctx: &ToolContext) -> Option<PathBuf> {
     GLOBAL_STATE.get().map(|state| state.read().cwd.clone())
 }
 
-fn workspace_root() -> Result<PathBuf> {
+/// The workspace root as the filesystem tools see it. Shared with `git_tools`,
+/// which resolves its repository from the same place.
+pub(crate) fn workspace_root() -> Result<PathBuf> {
     GLOBAL_STATE
         .get()
         .map(|state| state.read().workspace_root.clone())

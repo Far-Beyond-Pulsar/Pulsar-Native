@@ -36,7 +36,7 @@ pub const MAX_FRAMES: usize = 48;
 const TRACKER_FRAMES: usize = 4;
 /// Smallest threshold that can be set, so `record_dealloc` can ignore every
 /// smaller free without a map lookup.
-pub const MIN_THRESHOLD: usize = 1024 * 1024;
+pub const MIN_THRESHOLD: usize = 64 * 1024;
 pub const DEFAULT_THRESHOLD: usize = 16 * 1024 * 1024;
 
 static THRESHOLD: AtomicUsize = AtomicUsize::new(DEFAULT_THRESHOLD);

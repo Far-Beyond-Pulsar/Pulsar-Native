@@ -100,7 +100,7 @@ agent_chat_tools = { layer = "kernel" }
 # contribution ids, never by its words.
 meshes = ["mesh", "meshes", "static mesh", "meshlet", "vg", "virtual geometry"]
 animation = ["skeletal", "skeleton asset", "skinned", "skinning", "animator", "anim graph", "animation graph", "animation sequence", "skmesh"]
-lights = ["light component", "lights", "point light", "spot light", "light type", "ies profile", "hlfs", "reflection capture"]
+lights = ["light component", "lights", "point light", "spot light", "light type", "ies profile", "reflection capture"]
 materials = ["material", "materials"]
 sky = ["sky", "atmosphere", "volumetric cloud", "volumetric clouds", "cloud layer", "cloud layers"]
 fog = ["fog"]

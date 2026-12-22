@@ -3,11 +3,14 @@
 //! page on the right (a measured `list`, so rows of any height never overlap
 //! and a section jump lands exactly on its heading).
 
+mod background;
 mod content;
 mod fields;
 mod game;
+mod multiuser;
 mod save_bar;
 mod sidebar;
+mod temp_files;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +36,8 @@ pub use save_bar::render_save_bar;
 const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
+    temp_files: temp_files::TempFiles,
+    pub(crate) ai_connections: Option<gpui::AnyView>,
     pub(crate) kind: WindowKind,
     pub(crate) project_path: Option<PathBuf>,
     pub(crate) focus_handle: FocusHandle,
@@ -40,6 +45,7 @@ pub struct SettingsScreen {
     pub(crate) search: Entity<InputState>,
     /// The search text, lowercased.
     pub(crate) query: String,
+    clear_search_on_render: bool,
 
     /// Every page, as registered.
     pub(crate) all_pages: Vec<Page>,
@@ -50,6 +56,8 @@ pub struct SettingsScreen {
 
     /// Open tree rows, by id.
     pub(crate) expanded: BTreeSet<String>,
+    /// The pages whose advanced sections were opened, by id.
+    pub(crate) advanced_open: BTreeSet<String>,
     pub(crate) tree: Vec<TreeRow>,
     pub(crate) tree_scroll: UniformListScrollHandle,
     pub(crate) tree_scrollbar: ScrollbarState,
@@ -73,12 +81,17 @@ pub struct SettingsScreen {
     /// The Game page's keys of the project file (the project window with a
     /// project open).
     pub(crate) game: Option<crate::utils::game::GameSettings>,
+    /// The Multi user page's per-copy choices.
+    pub(crate) multiuser: Option<crate::utils::multiuser::MultiUserSettings>,
     /// The Game page's asset pickers, by key.
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
 
     pub(crate) has_pending_changes: bool,
     /// A changed setting applies only after the editor restarts.
     pub(crate) restart_required: bool,
+    /// A renderer is still rebuilding for a changed setting, and what notices.
+    rebuilding: bool,
+    _rebuild_watch: Option<ui_common::ui_tick::UiTick>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -94,6 +107,11 @@ impl SettingsScreen {
             // The enabled plugins' editor settings, also where no project has
             // been opened.
             engine_state::settings::GlobalSettings::new().sync_plugin_settings();
+            use ui_common::code_background::{entity_for, Target};
+            for target in [Target::Code, Target::Blueprint] {
+                let background = entity_for(target, cx);
+                cx.observe(&background, |_, _, cx| cx.notify()).detach();
+            }
         }
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let search_subscription = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
@@ -118,22 +136,41 @@ impl SettingsScreen {
         let mut expanded = BTreeSet::new();
         expanded.insert(PLUGINS_FOLDER.to_string());
 
+        // Only a project's settings rebuild a renderer.
+        let rebuild_watch = (kind == WindowKind::Project).then(|| {
+            ui_common::ui_tick::every(std::time::Duration::from_millis(300), cx, |this, cx| {
+                let now = pulsar_settings::project::rendering::rebuilding();
+                if std::mem::replace(&mut this.rebuilding, now) != now {
+                    cx.notify();
+                }
+            })
+        });
+
         let game = project_path
             .as_deref()
             .filter(|_| kind == WindowKind::Project)
             .map(crate::utils::game::GameSettings::load);
+        let multiuser = project_path
+            .as_deref()
+            .filter(|_| kind == WindowKind::Project)
+            .map(crate::utils::multiuser::MultiUserSettings::load);
         let mut this = Self {
+            ai_connections: None,
+            temp_files: Default::default(),
             kind,
             project_path,
             game,
+            multiuser,
             game_pickers: HashMap::new(),
             focus_handle: cx.focus_handle(),
             search,
             query: String::new(),
+            clear_search_on_render: false,
             all_pages: Vec::new(),
             pages: Vec::new(),
             plugin_generation: pulsar_plugins::generation(),
             expanded,
+            advanced_open: BTreeSet::new(),
             tree: Vec::new(),
             tree_scroll: UniformListScrollHandle::new(),
             tree_scrollbar: ScrollbarState::default(),
@@ -148,6 +185,8 @@ impl SettingsScreen {
             moved_sliders: HashSet::new(),
             has_pending_changes: false,
             restart_required: false,
+            rebuilding: false,
+            _rebuild_watch: rebuild_watch,
             _subscriptions: vec![search_subscription],
         };
         crate::handlers::rebuild(&mut this);
@@ -168,6 +207,15 @@ impl SettingsScreen {
 
     /// Show the page titled `title` (a plugin's name), opening its folder.
     pub fn show_page(&mut self, title: &str, cx: &mut Context<Self>) {
+        if !self
+            .pages
+            .iter()
+            .any(|page| page.title.eq_ignore_ascii_case(title))
+            && !self.query.is_empty()
+        {
+            self.clear_search_on_render = true;
+            crate::handlers::set_query(self, String::new());
+        }
         crate::handlers::select_page_titled(self, title);
         cx.notify();
     }
@@ -190,6 +238,10 @@ impl Focusable for SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.clear_search_on_render) {
+            self.search
+                .update(cx, |input, cx| input.set_value_silent("", window, cx));
+        }
         // A plugin enabled or disabled since: its pages come and go.
         if pulsar_plugins::generation() != self.plugin_generation {
             crate::handlers::rebuild(self);
@@ -213,6 +265,9 @@ impl Render for SettingsScreen {
             .bg(theme.background)
             .when(self.has_pending_changes, |this| {
                 this.child(render_save_bar(self.restart_required, cx))
+            })
+            .when(self.rebuilding, |this| {
+                this.child(save_bar::render_rebuilding(cx))
             })
             .child(
                 h_flex()
@@ -249,6 +304,14 @@ pub(crate) fn empty_note(text: &'static str, cx: &Context<SettingsScreen>) -> im
 impl SettingsScreen {
     /// The pages the window shows, rebuilt from the settings database.
     pub(crate) fn build_pages(&self) -> Vec<Page> {
-        model::build_pages(self.kind)
+        let mut pages = model::build_pages(self.kind);
+        if let Some(copy) = self.multiuser.as_ref() {
+            // After the Game page.
+            pages.insert(
+                1.min(pages.len()),
+                model::multiuser_page(copy.is_participant()),
+            );
+        }
+        pages
     }
 }

@@ -3,6 +3,7 @@
 //! pixels under a cursor.
 
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 use glam::Mat4;
 
 /// An eye the headset places: the view this renderer draws from while set,
@@ -61,7 +62,7 @@ impl HelioRenderer {
     /// empty space.
     pub fn editor_ray_hit(&self, origin: DVec3, direction: Vec3) -> Option<DVec3> {
         let inner = self.inner.as_ref()?;
-        let scene = self.scene_store.read();
+        let scene = self.scene_store.read_traced();
         inner
             .interaction
             .placement_point(&scene.world, origin, direction, None)
@@ -86,7 +87,7 @@ impl HelioRenderer {
 
     fn pick_along(&self, origin: DVec3, direction: Vec3) -> Option<pulsar_scenedb::Entity> {
         let inner = self.inner.as_ref()?;
-        let store = self.scene_store.read();
+        let store = self.scene_store.read_traced();
         let id = inner.interaction.pick(&store.world, origin, direction)?;
         store.world.entity_for(&id)
     }
@@ -107,7 +108,7 @@ impl HelioRenderer {
                 let hit = self.pick_along(origin, direction);
                 let id = hit.and_then(|entity| {
                     self.scene_store
-                        .read()
+                        .read_traced()
                         .world
                         .stable_id_of(entity)
                         .map(str::to_owned)
@@ -120,7 +121,7 @@ impl HelioRenderer {
                 let Some(hit) = self.pick_along(origin, direction) else {
                     return;
                 };
-                let mut store = self.scene_store.write();
+                let mut store = self.scene_store.write_traced();
                 let mut selection = store.world.selection();
                 match selection.iter().position(|entity| *entity == hit) {
                     Some(at) => {
@@ -136,12 +137,12 @@ impl HelioRenderer {
                 let Some(inner) = self.inner.as_mut() else {
                     return;
                 };
-                let mut store = self.scene_store.write();
+                let store = self.scene_store.read_traced();
                 let started = !inner.interaction.is_nudging();
                 if started && !inner.interaction.begin_nudge(&store.world) {
                     return;
                 }
-                self.gizmo_dirty |= inner.interaction.nudge_by(&mut store.world, delta);
+                self.gizmo_dirty |= inner.interaction.nudge_by(&store.world, delta);
                 if started {
                     self.warn_if_selection_is_fixed(&store.world);
                 }

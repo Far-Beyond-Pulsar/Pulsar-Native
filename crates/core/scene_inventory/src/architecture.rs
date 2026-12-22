@@ -87,6 +87,10 @@ pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
         "crates/editor/ui_level_editor/src/core/scene_edit/components.rs",
         "editor record boundary: a level's records attached at load, add from a record",
     ),
+    (
+        "crates/editor/ui_level_editor/src/core/scene_edit/collab.rs",
+        "shared editing: the session's document is JSON records, so another participant's component edit is applied from a record",
+    ),
 ];
 
 /// Source roots of the renderer: the editor's Helio bridge, the Helio
@@ -126,7 +130,7 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
     (
         "plugins/vendor/meshes/host/src/ray_tracing.rs",
         3,
-        "a standalone host's HLFS acceleration structure: one full build, then change cursors",
+        "a standalone host's ray-traced scene projection: one full build, then change cursors",
     ),
 ];
 
@@ -295,6 +299,11 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "crates/core/pulsar_world_registry/src/scene_subsystems.rs",
         1,
         "the scene subsystem inventory list, read through pulsar_plugins::registered (the plugin gate); statically linked plugins only",
+    ),
+    (
+        "crates/core/pulsar_world_registry/src/script_functions.rs",
+        1,
+        "the plugins' script functions list, read through pulsar_plugins::registered (the plugin gate)",
     ),
     (
         "crates/core/pulsar_world_registry/src/unfinished.rs",

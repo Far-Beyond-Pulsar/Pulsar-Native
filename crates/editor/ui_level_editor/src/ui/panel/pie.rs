@@ -7,6 +7,7 @@
 //! crate-name probing). Re-exported at the `panel` level so existing
 //! `crate::ui::panel::begin_pie` paths keep compiling.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{App, Window};
 use rust_i18n::t;
 use std::path::Path;
@@ -30,6 +31,14 @@ pub(crate) fn begin_pie(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if shared_state.read().scene.collab.is_some() {
+        window.push_notification(
+            Notification::error(t!("Notification.Title.PlayInEditor").to_string())
+                .message("Leave the shared session before playing: a local game would change the level for everyone."),
+            cx,
+        );
+        return;
+    }
     {
         let mut st = shared_state.write();
         // Play pressed again before the viewport processed a Stop: the
@@ -118,7 +127,7 @@ pub(crate) fn begin_pie(
             task.set_phase("Writing the scene for Play");
             let registry = crate::scene_edit::classes::project_registry();
             let snapshot = {
-                let scene = play_scene.read();
+                let scene = play_scene.read_traced();
                 crate::scene_edit::level_io::snapshot_level(
                     &scene.world,
                     &registry,
@@ -204,7 +213,8 @@ pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) 
 }
 
 /// How long a Stop waits for the viewport to shut the game down before the
-/// editor world is restored anyway (the Game tab is not being drawn).
+/// editor world is restored anyway (the Game tab is neither drawn nor driven
+/// by its timer: its GPU device was lost while it was hidden).
 pub(crate) const STOP_RESTORE_FALLBACK: std::time::Duration = std::time::Duration::from_millis(750);
 
 /// Finish a Stop: restore the editor world if the game is gone (called by
@@ -258,8 +268,7 @@ fn build_pie_dylib(
 ) -> Result<PieStartRequest, String> {
     // A project whose gameplay is scripts plays on the engine the editor
     // runs: compile its scripts and start, with no game library to build.
-    let native = engine_backend::services::native_scripts::native_gameplay(root);
-    let Some(reason) = native else {
+    if !pulsar_project::has_code(root) {
         compile_for_play(root, task)?;
         return Ok(PieStartRequest {
             library: None,
@@ -271,8 +280,8 @@ fn build_pie_dylib(
             // An in-editor game already running only needs its classes again.
             scripts_only: reload && loaded_artifact.is_none(),
         });
-    };
-    tracing::info!(%reason, "PiE: the project has native gameplay; building its game library");
+    }
+    tracing::info!("PiE: the project has code of its own; building its game library");
 
     // PiE uses the release library (faster at runtime, and matches the artifact
     // `cargo build --release` / `cargo run --release` produce).
@@ -290,54 +299,52 @@ fn build_pie_dylib(
         }
     }
 
-    // Refresh engine-owned generated files before deciding whether the last
-    // artifact is reusable. In particular, a newer engine can change the
-    // pinned game dependencies without changing any project source files.
-    engine_backend::services::ensure_core_bootstrap(root)?;
+    // Bring the generated crates up to date before deciding whether the last
+    // artifact is reusable: a newer engine changes what a game is built from
+    // without changing any project source file.
+    let project = pulsar_project::sync(root).map_err(|error| error.to_string())?;
+    let dylib_path =
+        engine_backend::services::PieHost::output_dylib_path(root, &project.lib, release);
 
-    // Fastpath — reuse the existing artifact when nothing changed. Needs the
-    // crate name, which needs a manifest; if it's missing we fall through to a
-    // full build that generates it.
-    if let Ok(crate_name) = read_crate_name(root) {
-        let dylib_path =
-            engine_backend::services::PieHost::output_dylib_path(root, &crate_name, release);
-        if artifact_exists(&dylib_path)
-            && stamp_matches(&dylib_path, &engine_stamp())
-            && !any_source_newer(root, &dylib_path)
-        {
-            // Script classes are data (their compiled modules are
-            // reloaded in place); only native sources need cargo. With the
-            // running game loaded from this very artifact, Play again only
-            // reloads the classes.
-            let scripts_only = reload && same_artifact(&dylib_path, loaded_artifact);
-            tracing::info!(
-                lib = %dylib_path.display(),
-                scripts_only,
-                "PiE fastpath: no .rs/.toml changes since last build — reusing artifact"
-            );
-            task.report_progress(0.95, "Reusing existing build");
-            return Ok(PieStartRequest {
-                library: Some(dylib_path),
-                project_root: root.to_path_buf(),
-                scene_path: scene_path.to_path_buf(),
-                level_name,
-                view,
-                reload,
-                scripts_only,
-            });
-        }
+    // Fastpath — reuse the existing artifact when nothing changed.
+    if artifact_exists(&dylib_path)
+        && stamp_matches(&dylib_path, &engine_stamp())
+        && !any_source_newer(root, &dylib_path)
+    {
+        // Script classes are data (their compiled modules are
+        // reloaded in place); only native sources need cargo. With the
+        // running game loaded from this very artifact, Play again only
+        // reloads the classes.
+        let scripts_only = reload && same_artifact(&dylib_path, loaded_artifact);
+        tracing::info!(
+            lib = %dylib_path.display(),
+            scripts_only,
+            "PiE fastpath: no .rs/.toml changes since last build — reusing artifact"
+        );
+        task.report_progress(0.95, "Reusing existing build");
+        return Ok(PieStartRequest {
+            library: Some(dylib_path),
+            project_root: root.to_path_buf(),
+            scene_path: scene_path.to_path_buf(),
+            level_name,
+            view,
+            reload,
+            scripts_only,
+        });
     }
 
-    // Slow path — the bootstrap above refreshed scaffolding; build it now.
+    // Slow path — build it now.
     if task.is_cancelled() {
         return Err("Build cancelled".into());
     }
     task.report_progress(0.25, "Compiling game library");
     let output = std::process::Command::new("cargo")
-        .arg("build")
-        .arg("--lib")
-        .arg("--release")
+        .args(["build", "--release", "--package", &project.play_package])
         .current_dir(root)
+        // The project's own, whatever the environment says: the library is
+        // looked for there, and in the engine's target directory it would
+        // overwrite the engine's shared libraries.
+        .env("CARGO_TARGET_DIR", root.join("target"))
         .output()
         .map_err(|e| format!("Failed to spawn cargo: {e}"))?;
 
@@ -350,12 +357,9 @@ fn build_pie_dylib(
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Keep the message bounded — the full log is on stderr/tracing.
         let tail: String = stderr.lines().rev().take(20).collect::<Vec<_>>().join("\n");
-        return Err(format!("cargo build --lib --release failed:\n{tail}"));
+        return Err(format!("cargo build of the game library failed:\n{tail}"));
     }
 
-    let crate_name = read_crate_name(root)?;
-    let dylib_path =
-        engine_backend::services::PieHost::output_dylib_path(root, &crate_name, release);
     if !artifact_exists(&dylib_path) {
         return Err(format!(
             "Build succeeded but library not found at {}",
@@ -540,24 +544,6 @@ fn any_source_newer(root: &Path, artifact: &Path) -> bool {
     false
 }
 
-/// Read the `[package] name` from the project's `Cargo.toml`.
-fn read_crate_name(root: &Path) -> Result<String, String> {
-    let toml = engine_fs::virtual_fs::read_to_string(&root.join("Cargo.toml"))
-        .map_err(|e| format!("Failed to read Cargo.toml: {e}"))?;
-    for line in toml.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("name") {
-            let rest = rest.trim_start();
-            if let Some(value) = rest.strip_prefix('=') {
-                let name = value.trim().trim_matches('"').trim();
-                if !name.is_empty() {
-                    return Ok(name.to_string());
-                }
-            }
-        }
-    }
-    Err("Could not find package name in Cargo.toml".to_string())
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -658,6 +644,20 @@ mod tests {
             .filter_map(|e| e.id)
             .collect();
         ids.sort();
-        assert_eq!(ids, ["door-guid", "lamp-guid"]);
+        // The third id is the Gameplay plugin's default player character
+        // (`plugins/Gameplay/classes/PlayerCharacter.class`, served from the
+        // plugin's embedded file provider; its committed class.json holds this
+        // id). Every project's registry includes it by design: `find_class_dirs`
+        // keeps plugin-owned classes outside `examples/` (the roles system
+        // spawns this character), and this test binary links every installed
+        // plugin through the `installed_plugins` dev-dependency.
+        assert_eq!(
+            ids,
+            [
+                "3f6b2c1e-7a54-4d0e-9c21-5e8a6d4b1f07",
+                "door-guid",
+                "lamp-guid"
+            ]
+        );
     }
 }

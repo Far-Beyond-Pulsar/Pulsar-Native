@@ -24,7 +24,7 @@ use pulsar_scene_model::attachments::{
     self, ComponentAttachments, ComponentInstanceId, ComponentMeta, InstanceError, NewInstance,
     UnresolvedComponent,
 };
-use pulsar_scene_model::{ClassSlot, ComponentInstance as ComponentRecord, Transform};
+use pulsar_scene_model::{ClassSlot, ComponentInstance as ComponentRecord, TransformValue};
 use pulsar_scenedb::{Entity, World};
 use serde_json::{Map, Value};
 
@@ -649,14 +649,14 @@ fn split_record(data: &Value) -> SplitRecord {
     }
 }
 
-fn transform_of(value: &Value) -> Transform {
+fn transform_of(value: &Value) -> TransformValue {
     let vec3 = |key: &str, default: [f32; 3]| {
         value
             .get(key)
             .and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok())
             .unwrap_or(default)
     };
-    Transform {
+    TransformValue {
         position: value
             .get("position")
             .and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok())
@@ -683,11 +683,18 @@ fn spec_of(record: &ComponentRecord, split: &SplitRecord, index: Option<usize>) 
 /// loader preparing a level on a worker checks it before it gives up the
 /// level it is playing.
 pub fn check_record(record: &ComponentRecord) -> Result<(), String> {
-    let Some(registration) = crate::world_component(&record.class_name) else {
-        return Ok(());
-    };
-    let split = split_record(&record.data);
-    (registration.decode)(&split.body).map(drop)
+    decode_record(record).map(drop)
+}
+
+/// A record's value as its class decodes it; `None` for a class this build does
+/// not register. Needs no world, so a loader can look into a level on any
+/// thread.
+pub fn decode_record(
+    record: &ComponentRecord,
+) -> Result<Option<Box<dyn std::any::Any + Send + Sync>>, String> {
+    crate::world_component(&record.class_name)
+        .map(|registration| (registration.decode)(&split_record(&record.data).body))
+        .transpose()
 }
 
 /// Attach one record as a live instance: the registered class decodes its
@@ -750,6 +757,31 @@ pub fn attach_records(
         }
     }
     Ok(attached)
+}
+
+/// Write `record`'s data into the existing `instance` in place: the data
+/// is decoded by the instance's class and written through the class's
+/// insert, so the instance keeps its entity and id. The record's metadata
+/// keys (`__...`) are not applied; its class must be the instance's. A record
+/// that does not decode writes nothing.
+pub fn write_record_value(
+    world: &mut World,
+    instance: Entity,
+    record: &ComponentRecord,
+) -> Result<(), AttachError> {
+    let Some(class) = attachments::meta(world, instance).map(|meta| meta.class_name.clone()) else {
+        return Err(AttachError::Instance(InstanceError::DeadOwner(instance)));
+    };
+    if class != record.class_name {
+        return Err(AttachError::UnknownClass(record.class_name.clone()));
+    }
+    let split = split_record(&record.data);
+    let Some(registration) = crate::find(&class) else {
+        return Err(AttachError::UnknownClass(class));
+    };
+    let value =
+        (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
+    set_instance_value(world, instance, InstanceValue::Value(value))
 }
 
 /// Replace all of `owner`'s instances with `records` (history restore,

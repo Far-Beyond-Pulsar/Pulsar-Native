@@ -5,7 +5,7 @@
 //! library behind a stable C ABI ([`pulsar_pie_abi`]). This module is the editor
 //! side: it loads the library, verifies the ABI version, hands the game the
 //! editor's `wgpu::Device`/`Queue`, and forwards tick/resize/input each frame.
-//! The game runs independently once initialized (Unreal-style PIE) — the editor
+//! The game runs independently once initialized (conventional PIE) — the editor
 //! only displays its frames; there is no scene writeback.
 //!
 //! ## Threading
@@ -26,8 +26,9 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::scene::lock::{SceneLockExt as _, SceneWriteGuard};
 use libloading::Library;
-use parking_lot::{RwLock, RwLockWriteGuard};
+use parking_lot::RwLock;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_pie_abi::{
     EngineContext as PieContext, FnAssetUpdated, FnControl, FnEventBus, FnEventsSnapshot, FnInput,
@@ -71,7 +72,7 @@ struct SliceGuard {
     // order, and the guard must be released while the allocation it borrows
     // from is still guaranteed alive.
     #[allow(dead_code)]
-    guard: RwLockWriteGuard<'static, pulsar_scenedb::SceneDb>,
+    guard: SceneWriteGuard<'static>,
     _keep_alive: crate::scene::SharedScene,
 }
 
@@ -100,7 +101,7 @@ impl PieWorldBridge {
         // allocation outlives every use of the borrow.
         let static_lock: &'static RwLock<pulsar_scenedb::SceneDb> =
             unsafe { &*Arc::as_ptr(&keep_alive) };
-        let mut guard = static_lock.write();
+        let mut guard = static_lock.write_traced();
         let ptr = &mut *guard as *mut pulsar_scenedb::SceneDb as *mut c_void;
         self.slice = Some(SliceGuard {
             guard,
@@ -245,7 +246,7 @@ impl PieHost {
 
         let (load_path, temp_copy) = loader::load_path_for(dylib_path)?;
         let lib =
-            Library::new(&load_path).map_err(|e| format!("Failed to load game library: {e}"))?;
+            Library::new(&load_path).map_err(|e| loader::explain_load_error(dylib_path, &e))?;
 
         loader::attach_host_runtimes(&lib)?;
         loader::check_abi_version(&lib)?;
@@ -445,6 +446,12 @@ impl PieHost {
     /// Whether the game asked to quit (`game::quit`): the host stops Play.
     pub fn quit_requested(&self) -> bool {
         self.control(pulsar_pie_abi::control::QUIT_REQUESTED, 0) == Some(1)
+    }
+
+    /// Whether a tick also draws; off while nothing shows the game. `false`
+    /// for games that do not know the command: they always draw.
+    pub fn set_drawing(&self, drawing: bool) -> bool {
+        self.control(pulsar_pie_abi::control::SET_DRAWING, u64::from(drawing)) == Some(1)
     }
 
     /// Whether the game supports pause / step.

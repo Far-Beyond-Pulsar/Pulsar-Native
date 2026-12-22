@@ -53,7 +53,7 @@ grouping work.
   buffer, because a parent's move changes rows the flush never named.
 - CPU twin: `pulsar_scene_model::hierarchy_transform` — `world_transform_of`,
   `world_matrix_of`, `set_world_transform`, `local_for_world`,
-  `reparent_keeping_world`, `descendants_of`, legacy conversion. Same Euler
+  `reparent_keeping_world`, legacy conversion. Same Euler
   convention (YXZ, degrees) as the shaders; verified GPU-vs-CPU by
   `the_gpu_composes_a_parent_chain_like_the_cpu`.
 - Editor: the gizmo works in world space and writes local values;

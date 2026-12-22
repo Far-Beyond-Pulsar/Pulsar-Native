@@ -136,6 +136,7 @@ fn crowd_mesh() -> StaticMeshComponent {
                         emissive: [0.9, 0.55, 0.2],
                         emissive_intensity: 3.0,
                         alpha: 1.0,
+                        ..Default::default()
                     },
                 ),
                 ..Default::default()
@@ -492,6 +493,64 @@ fn profile(mode: VirtualGeometryMode, tier3: bool) -> VirtualGeometrySettings {
     }
 }
 
+/// The lighting without its random samples for as long as this lives. The crowd glows, and light sampled from its own
+/// triangles puts bright specks on it that come and go in a still scene: more pixels than the two
+/// backends may differ by. Without them a still picture repeats exactly.
+struct SteadyLight;
+
+impl SteadyLight {
+    fn set() -> Self {
+        // The settings' defaults read the project.
+        let _ = shipped_pipeline();
+        register_settings();
+        Self::sampled(false);
+        Self
+    }
+
+    fn sampled(value: bool) {
+        for group in ["direct", "gi"] {
+            set_enabled(group, value);
+        }
+    }
+}
+
+impl Drop for SteadyLight {
+    fn drop(&mut self) {
+        Self::sampled(true);
+    }
+}
+
+fn register_settings() {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
+}
+
+fn set_enabled(group: &str, value: bool) {
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, group)
+        .expect("the settings group")
+        .set("enabled", engine_state::settings::ConfigValue::Bool(value))
+        .expect("set");
+}
+
+/// The project's `clade.enabled` off for as long as this lives (the settings
+/// are the process's).
+struct CladeOff;
+
+impl CladeOff {
+    fn set() -> Self {
+        register_settings();
+        set_enabled("clade", false);
+        Self
+    }
+}
+
+impl Drop for CladeOff {
+    fn drop(&mut self) {
+        set_enabled("clade", true);
+    }
+}
+
 fn setup(want_rt: bool) -> Option<Harness> {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
@@ -526,6 +585,7 @@ fn validated<T>(harness: &Harness, label: &str, f: impl FnOnce() -> T) -> T {
 #[test]
 fn dense_crowd_resolves_with_both_tier3_backends() {
     let Some(harness) = setup(true) else { return };
+    let _steady = SteadyLight::set();
     let state = scene();
     let mut renderer = HelioRenderer::new(state.scene.shared_scene());
     renderer
@@ -722,12 +782,15 @@ fn dense_crowd_resolves_with_both_tier3_backends() {
     assert_eq!(quiet_to.proxy_jobs_started, quiet_from.proxy_jobs_started);
     assert!(quiet_to.frames_nonrt > quiet_from.frames_nonrt);
     let back = forced.difference(&nonrt);
-    assert!(
-        back.color_pixels * 100 <= back.covered * 3,
+    assert_eq!(
+        back.color_pixels, 0,
         "NonRT changed between sessions: {back:?}"
     );
 
     // ── Off and ForceHwRaster never run Tier 3 at all ────────────────────
+    // With Clade on, "off" keeps the machinery in Auto for its plant runs
+    // (`virtual_geometry_runtime_settings`): off is off without it.
+    let _clade_off = CladeOff::set();
     for mode in [VirtualGeometryMode::ForceHwRaster, VirtualGeometryMode::Off] {
         installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
             &mut renderer,

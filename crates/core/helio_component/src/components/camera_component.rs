@@ -22,8 +22,8 @@ use std::cmp::Reverse;
 
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_reflection::Reflectable;
+use pulsar_scene_model::SceneWorldExt as _;
 use pulsar_scene_model::attachments;
-use pulsar_scene_model::hierarchy_transform::descendants_of;
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -346,11 +346,14 @@ pub fn camera_on_object(world: &World, root: Entity) -> Option<SelectedCamera> {
     ) {
         return Some(found);
     }
-    let below = descendants_of(world, root).into_iter().flat_map(|owner| {
-        attachments::enabled_components_of::<CameraComponent>(world, owner)
-            .into_iter()
-            .map(move |(instance, camera)| (instance, owner, camera))
-    });
+    let below = world
+        .descendants_of(Some(root))
+        .into_iter()
+        .flat_map(|owner| {
+            attachments::enabled_components_of::<CameraComponent>(world, owner)
+                .into_iter()
+                .map(move |(instance, camera)| (instance, owner, camera))
+        });
     best(below)
 }
 

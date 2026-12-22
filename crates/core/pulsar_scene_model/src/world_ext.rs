@@ -1,16 +1,28 @@
 //! Scene operations expressed directly on `pulsar_scenedb::World`.
 //!
-//! Nothing here owns state. Identity lookup, hierarchy and selection are all
+//! Nothing here owns scene data. Identity lookup, hierarchy and selection are all
 //! derived from the components in [`crate::components`], so there is no second
 //! source of truth to keep in step with the world (and nothing to rebuild when a
-//! world is swapped, undone or reloaded).
+//! world is swapped, undone or reloaded). Id and child lookups go through
+//! indexes that follow the world's own change journals (`id_index`,
+//! `child_index`).
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pulsar_scenedb::{Entity, World};
 
 use crate::components::{
-    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, Visibility,
+    Name, Parent, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformValue,
+    Visibility,
 };
 use crate::ObjectType;
+
+impl crate::id_index::Identifies for StableId {
+    type Id = String;
+    fn id(&self) -> &String {
+        &self.0
+    }
+}
 
 /// Monotonic source for [`SiblingIndex`] values and generated ids. Process
 /// wide on purpose (shared by every linked copy, through
@@ -37,7 +49,7 @@ pub struct SpawnObject {
     pub stable_id: Option<String>,
     pub name: String,
     pub parent: Option<Entity>,
-    pub transform: Transform,
+    pub transform: TransformValue,
     pub visibility: Visibility,
     pub object_type: ObjectType,
 }
@@ -48,7 +60,7 @@ impl SpawnObject {
             stable_id: None,
             name: name.into(),
             parent: None,
-            transform: Transform::default(),
+            transform: TransformValue::default(),
             visibility: Visibility::default(),
             object_type: ObjectType::Empty,
         }
@@ -69,14 +81,47 @@ impl SpawnObject {
         self
     }
 
-    pub fn with_transform(mut self, transform: Transform) -> Self {
-        self.transform = transform;
+    pub fn with_transform(mut self, transform: impl Into<TransformValue>) -> Self {
+        self.transform = transform.into();
         self
     }
 
     pub fn with_visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
+    }
+}
+
+/// A world's id prefix and the owner that set it ([`World::extension`]).
+#[derive(Default)]
+struct IdNamespace(std::sync::RwLock<(u64, String)>);
+
+static NEXT_NAMESPACE_OWNER: AtomicU64 = AtomicU64::new(1);
+
+/// A new owner for [`set_id_namespace`]; a later one outranks an earlier one.
+pub fn new_id_namespace_owner() -> u64 {
+    NEXT_NAMESPACE_OWNER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Prefix every object id `world` generates from now on with `prefix`. A
+/// shared editing session sets it to the participant's own, so two editors
+/// never mint the same id (`.agents/MULTIUSER_EDITING_PLAN.md`, section 15).
+/// It belongs to the world, so sessions on other worlds do not change it, and
+/// a session that is still closing does not override a newer `owner`.
+pub fn set_id_namespace(world: &World, owner: u64, prefix: &str) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if owner >= ns.0 {
+            *ns = (owner, prefix.to_string());
+        }
+    }
+}
+
+/// Drop the prefix `owner` set; a newer owner's stays.
+pub fn clear_id_namespace(world: &World, owner: u64) {
+    if let Ok(mut ns) = world.extension::<IdNamespace>().0.write() {
+        if ns.0 == owner {
+            ns.1.clear();
+        }
     }
 }
 
@@ -90,7 +135,13 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             Ok(id)
         }
         None => Ok(loop {
-            let candidate = format!("object_{}", next_ordinal());
+            let namespace = world.extension::<IdNamespace>();
+            let prefix = namespace
+                .0
+                .read()
+                .map(|ns| ns.1.clone())
+                .unwrap_or_default();
+            let candidate = format!("{prefix}object_{}", next_ordinal());
             if world.entity_for(&candidate).is_none() {
                 break candidate;
             }
@@ -108,6 +159,10 @@ pub trait SceneWorldExt {
     fn parent_of(&self, entity: Entity) -> Option<Entity>;
     /// Ordered children of `parent`, or the root objects for `None`.
     fn children_of(&self, parent: Option<Entity>) -> Vec<Entity>;
+    /// Every object beneath `root`, or every object for `None`, depth first:
+    /// a parent before its children, siblings in order. `root` itself is not
+    /// listed.
+    fn descendants_of(&self, root: Option<Entity>) -> Vec<Entity>;
     fn reparent(&mut self, entity: Entity, new_parent: Option<Entity>) -> Result<(), SceneError>;
     fn reorder_sibling(&mut self, entity: Entity, target: Entity) -> bool;
     fn move_sibling_up(&mut self, entity: Entity) -> bool;
@@ -143,9 +198,7 @@ pub trait SceneWorldExt {
 
 impl SceneWorldExt for World {
     fn entity_for(&self, stable_id: &str) -> Option<Entity> {
-        self.query::<&StableId>()
-            .find(|(_, id)| id.0 == stable_id)
-            .map(|(entity, _)| entity)
+        crate::id_index::find::<StableId, str>(self, stable_id)
     }
 
     fn stable_id_of(&self, entity: Entity) -> Option<&str> {
@@ -157,20 +210,11 @@ impl SceneWorldExt for World {
     }
 
     fn children_of(&self, parent: Option<Entity>) -> Vec<Entity> {
-        let mut children: Vec<(SiblingIndex, Entity)> = self
-            .query::<&StableId>()
-            .map(|(entity, _)| entity)
-            .filter(|entity| self.parent_of(*entity) == parent)
-            .map(|entity| {
-                let order = self
-                    .get::<SiblingIndex>(entity)
-                    .copied()
-                    .unwrap_or_default();
-                (order, entity)
-            })
-            .collect();
-        children.sort_by_key(|(order, entity)| (*order, entity.bits()));
-        children.into_iter().map(|(_, entity)| entity).collect()
+        crate::child_index::children_of(self, parent)
+    }
+
+    fn descendants_of(&self, root: Option<Entity>) -> Vec<Entity> {
+        crate::child_index::descendants_of(self, root)
     }
 
     fn reparent(&mut self, entity: Entity, new_parent: Option<Entity>) -> Result<(), SceneError> {
@@ -244,7 +288,7 @@ impl SceneWorldExt for World {
         let entity = self.spawn_bundle((
             StableId(stable_id),
             Name(spec.name),
-            spec.transform,
+            Transform::new(spec.transform),
             spec.visibility,
             spec.object_type,
             SiblingIndex(next_ordinal()),
@@ -263,7 +307,7 @@ impl SceneWorldExt for World {
             (
                 StableId(stable_id),
                 Name(spec.name),
-                spec.transform,
+                Transform::new(spec.transform),
                 spec.visibility,
                 spec.object_type,
                 SiblingIndex(next_ordinal()),
@@ -277,11 +321,12 @@ impl SceneWorldExt for World {
     }
 
     fn despawn_tree(&mut self, entity: Entity) {
-        for child in self.children_of(Some(entity)) {
-            self.despawn_tree(child);
+        // The tree is read once, then taken apart from its leaves up.
+        let below = self.descendants_of(Some(entity));
+        for object in below.into_iter().rev().chain([entity]) {
+            crate::attachments::detach_all(self, object);
+            self.despawn(object);
         }
-        crate::attachments::detach_all(self, entity);
-        self.despawn(entity);
     }
 
     fn select(&mut self, entity: Option<Entity>) {

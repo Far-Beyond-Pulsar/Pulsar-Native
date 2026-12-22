@@ -1,0 +1,19 @@
+[package]
+name = "asset_preparation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Preparing assets in the editor: the AssetPreparer registration through which a plugin declares what has to be made for an asset, and the one preparation thread that makes it, each job a task with its own log. Shipped games link none of it."
+
+[dependencies]
+# Each job is a task, on one registered service thread.
+editor_task_queue = { workspace = true }
+# The plugin gate: a preparer names its origin and is asked only while its
+# plugin is enabled.
+pulsar_plugins = { workspace = true }
+inventory = { workspace = true }
+parking_lot = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

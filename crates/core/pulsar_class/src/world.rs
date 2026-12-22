@@ -18,7 +18,8 @@ use std::sync::Arc;
 
 use pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_scene_model::{
-    ComponentInstance, ObjectType, SceneError, SceneWorldExt, SpawnObject, Transform, Visibility,
+    ComponentInstance, ObjectType, SceneError, SceneWorldExt, SpawnObject, TransformValue,
+    Visibility,
 };
 use pulsar_scenedb::{Entity, World};
 use serde_json::Value;
@@ -244,7 +245,7 @@ pub fn placement(world: &World, root: Entity) -> ClassPlacement {
 
 /// World transform of a component placed at `local` under `parent` (for code that
 /// needs the composed pose; stored transforms are parent-relative).
-pub fn compose(parent: &Transform, local: &LocalTransform) -> Transform {
+pub fn compose(parent: &TransformValue, local: &LocalTransform) -> TransformValue {
     use pulsar_scene_model::hierarchy_transform::{from_matrix, to_matrix};
     from_matrix(to_matrix(parent) * to_matrix(&as_transform(local)))
 }
@@ -269,18 +270,20 @@ fn local_transform_of(world: &World, entity: Entity) -> LocalTransform {
 /// Reset every generated child to its class slot's local transform. Object
 /// transforms are parent-relative, so a child follows its root on its own; this
 /// is for when a slot's local transform changed. Returns the entities reset.
-pub fn relayout_generated_children(world: &mut World, root: Entity) -> Vec<Entity> {
+/// Shared writes (as one commit): a scene read lock is enough.
+pub fn relayout_generated_children(world: &World, root: Entity) -> Vec<Entity> {
     let children = generated_children(world, root);
-    for &child in &children {
-        let local = local_transform_of(world, child);
-        world.insert(child, as_transform(&local));
-    }
+    let locals: Vec<(Entity, TransformValue)> = children
+        .iter()
+        .map(|&child| (child, as_transform(&local_transform_of(world, child))))
+        .collect();
+    pulsar_scene_model::hierarchy_transform::write_transforms(world, &locals);
     children
 }
 
 /// A slot's local transform as the child's (parent-relative) `Transform`.
-fn as_transform(local: &LocalTransform) -> Transform {
-    Transform {
+fn as_transform(local: &LocalTransform) -> TransformValue {
+    TransformValue {
         position: local.position,
         rotation: local.rotation,
         scale: local.scale,
@@ -308,7 +311,7 @@ fn attach_planned(
         enabled: component.enabled,
         class_slot: Some(pulsar_scene_model::ClassSlot {
             slot_id: component.slot_id.clone(),
-            local_transform: local.map(|local| Transform {
+            local_transform: local.map(|local| TransformValue {
                 position: local.position,
                 rotation: local.rotation,
                 scale: local.scale,

@@ -9,13 +9,16 @@
 crates/core/engine/build.rs | build script: walks the source tree for cargo rerun-if-changed
 crates/core/plugin_manager/src/imports.rs | reads plugin and shared library images from the engine's own install (and writes renamed copies) for the OS loader, which needs real paths
 crates/core/pulsar_dialog_embed/build.rs | build script: fetches and builds the pulsar-dialog helper into a cache under CARGO_HOME
+plugins/vendor/platform_android/api/src/sdk.rs | finds the Android SDK and NDK installed on this machine, outside any project
+plugins/vendor/platform_android/api/src/apk.rs | packages Cargo's output on this machine for cargo-apk: hard links, and the manifest restored from a Drop
+plugins/vendor/platform_linux/src/toolchain.rs | looks for the compilers on this machine's PATH, outside any project
+plugins/vendor/platform_windows/src/toolchain.rs | finds the compilers and SDKs installed on this machine, outside any project
 crates/editor/ui_build/src/runner/pack.rs | modification times of the plugin libraries this process loaded from the machine's own disk
 crates/editor/ui_flamegraph/src/collector.rs | the recording file the collector streams into: a large seekable file on this machine
 crates/editor/ui_flamegraph/src/export.rs | exports to a path picked in a native file dialog on this machine, streamed in bounded memory
 crates/editor/ui_flamegraph/src/library.rs | recording files (large, seekable, opened by profiling_store from real paths)
 crates/editor/ui_flamegraph/src/profile_db.rs | SQLite recordings and trace exports: files SQLite and the writers open from real paths
 crates/editor/ui_flamegraph/src/recorder.rs | the recording in progress: the file the collector streams into on this machine
-crates/editor/ui_flamegraph/src/window.rs | the starting folder of a native file dialog on this machine
 plugins/vendor/mocap/capture/build.rs | build script: downloads the pinned pose model with curl and caches it under CARGO_HOME
 crates/core/pulsar_dialog_embed/src/lib.rs | places the embedded dialog helper beside the engine's own executable, or in its per-user app data
 crates/core/pulsar_install_layout/src/lib.rs | the Hub/engine install contract: engine installs, their plugin dirs and the per-user app data, outside any project
@@ -28,8 +31,6 @@ crates/core/engine/src/logging.rs | the engine's own per-user log folder, outsid
 crates/core/engine/src/macos_permissions.rs | the engine's own prompt-state file in the user dir (cfg macos)
 crates/core/engine/src/settings/engine_settings.rs | the engine's own per-user config file, outside any project
 crates/core/engine/src/steps/settings.rs | reads the engine's own per-user config file, outside any project
-crates/core/engine_backend/build.rs | build script: reads the engine source tree
-crates/core/engine_backend/src/services/core_project_builder.rs | resolves the engine's own source checkout, not a project path
 crates/core/engine_backend/src/services/pie_host.rs | loads and removes a temp copy of the built game dylib (libloading needs a real path)
 crates/core/engine_backend/src/services/pie_host/loader.rs | copies the built game dylib to a temp file (libloading needs a real path)
 crates/core/engine_fs/src/providers/local.rs | the local provider: the one place a project's files meet the disk
@@ -66,6 +67,7 @@ crates/editor/ui_core/src/app/agent_chat_panel/chat_storage.rs | chat export/imp
 crates/editor/ui_core/src/app/menu_actions.rs | the engine's own source checkout and the bootstrap sidecar (a copy of the running exe in the OS temp dir): machine process plumbing
 crates/editor/ui_core/src/custom_providers.rs | the legacy AI provider file in the OS user config dir, outside any project
 crates/editor/ui_git_manager/src/manager.rs | diff polling needs the working file's sub-second mtime on libgit2's real checkout (FsMetadata has whole seconds)
+crates/agent-providers/agent_chat_tools/src/git_tools.rs | the chat agent's git tools: libgit2 reads `.git` from the real checkout, so staging and restoring worktree files needs real paths (local repositories only)
 crates/editor/ui_level_editor/src/ui/panel/pie.rs | cargo's output dylib and the source-vs-artifact mtime comparison at sub-second precision on the real disk
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/mod.rs | the high-res screenshot's OS temp file and its copy to a save-dialog path
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/thumbnail.rs | a PNG the `png` encoder streams into an OS temp file

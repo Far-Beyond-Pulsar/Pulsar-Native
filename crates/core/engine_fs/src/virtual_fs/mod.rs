@@ -195,6 +195,20 @@ pub fn copy(from: &Path, to: &Path) -> Result<()> {
     result
 }
 
+/// Put the file `from` at `to` as well, sharing its bytes where the file
+/// system can ([`FsProvider::link`]). `to` must not exist.
+#[track_caller]
+pub fn link(from: &Path, to: &Path) -> Result<()> {
+    editor_task_queue::blocking_call("virtual_fs::link");
+    layer().link(from, to)
+}
+
+/// Whether [`open_read`] reads `path` where it lies
+/// ([`FsProvider::open_read_streams`]).
+pub fn open_read_streams(path: &Path) -> bool {
+    layer().open_read_streams(path)
+}
+
 /// Open a file for streamed reading.
 #[track_caller]
 pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {
@@ -208,12 +222,42 @@ pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {
 pub fn open_write(path: &Path) -> Result<FsWriter> {
     editor_task_queue::blocking_call("virtual_fs::open_write");
     let layer = layer();
+    if crate::sync::gate::shared(path).is_some() && !layer.is_remote() {
+        return open_staged_write(layer, path);
+    }
     if let Some(stream) = layer.open_write_stream(path)? {
         return Ok(FsWriter::direct(stream));
     }
     let path = path.to_path_buf();
     Ok(FsWriter::buffered(move |bytes| {
         layer.write_file(&path, &bytes)
+    }))
+}
+
+/// Stream a shared file into a staging file beside it, so the save stays
+/// atomic without holding the file in memory.
+fn open_staged_write(layer: Arc<MountedFs>, path: &Path) -> Result<FsWriter> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    crate::sync::gate::check(path)?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = path.with_file_name(format!(".{name}.{}.{number}.tmp", std::process::id()));
+    let Some(stream) = layer.base().open_write_stream(&staging)? else {
+        let path = path.to_path_buf();
+        return Ok(FsWriter::buffered(move |bytes| {
+            layer.write_file(&path, &bytes)
+        }));
+    };
+    let path = path.to_path_buf();
+    Ok(FsWriter::staged(stream, move || {
+        // The copy may have been locked while the file was being written.
+        crate::sync::gate::check(&path)?;
+        layer.base().rename(&staging, &path)?;
+        crate::sync::gate::written(&path);
+        Ok(())
     }))
 }
 

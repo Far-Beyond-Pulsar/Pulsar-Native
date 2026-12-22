@@ -10,8 +10,14 @@ use tool_registry::ToolContext;
 pub type OpenFileRequest = Arc<dyn Fn(PathBuf) -> Result<(), String> + Send + Sync>;
 pub type QueryOpenEditorsRequest = Arc<dyn Fn() -> Result<Value, String> + Send + Sync>;
 pub type ActivateOpenEditorRequest = Arc<dyn Fn(usize) -> Result<(), String> + Send + Sync>;
-pub type SubagentExecutorRequest =
-    Arc<dyn Fn(SubagentLlmRequest) -> Result<SubagentLlmResponse, String> + Send + Sync>;
+/// Runs a subagent's tool-calling loop. `on_progress` is invoked from the worker
+/// thread as phases change so the chat can show live progress; it must be cheap
+/// and non-blocking (the UI drains it on its own schedule).
+pub type SubagentExecutorRequest = Arc<
+    dyn Fn(SubagentLlmRequest, &dyn Fn(SubagentProgress)) -> Result<SubagentLlmResponse, String>
+        + Send
+        + Sync,
+>;
 
 #[derive(Clone, Debug)]
 pub struct SubagentLlmRequest {
@@ -21,6 +27,15 @@ pub struct SubagentLlmRequest {
     pub model: Option<String>,
     pub instructions: Option<String>,
     pub workspace_root: PathBuf,
+}
+
+/// One observable moment of a subagent's work, streamed to the chat as it happens.
+#[derive(Clone, Debug)]
+pub struct SubagentProgress {
+    /// 1-based iteration counter within the subagent loop.
+    pub iteration: u32,
+    /// What the subagent is doing right now (e.g. "Running tool: list_files").
+    pub phase: String,
 }
 
 #[derive(Clone, Debug)]

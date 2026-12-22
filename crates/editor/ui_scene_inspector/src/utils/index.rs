@@ -6,6 +6,7 @@
 //! whole scan. A scene changing between slices can leave one scan slightly
 //! behind; the next one is right.
 
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -119,10 +120,10 @@ pub fn class_names() -> HashMap<ComponentId, &'static str> {
 pub fn scan(scene: &SharedScene) -> SceneIndex {
     let classes = class_names();
     let mut builder = Builder::default();
-    builder.index.revision = scene.read().world.revision();
+    builder.index.revision = scene.read_traced().world.revision();
     let mut cursor = (0usize, 0usize);
     loop {
-        let guard = scene.read();
+        let guard = scene.read_traced();
         if !builder.slice(&guard.world, &classes, &mut cursor, CHUNK) {
             break;
         }

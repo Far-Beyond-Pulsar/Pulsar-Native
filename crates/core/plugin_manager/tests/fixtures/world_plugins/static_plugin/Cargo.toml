@@ -14,8 +14,8 @@ doctest = false
 
 [features]
 # Built on its own with this feature, the engine crates resolve with
-# different features than the host's, so their `TypeId`s differ from the
-# host's: a plugin built outside the editor's cargo invocation.
+# different features than the host's, so the shared libraries it links are
+# not the host's and the operating system refuses to load it.
 separate-build = ["pulsar_reflection/prims-serde"]
 
 [dependencies]

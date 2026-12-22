@@ -509,6 +509,8 @@ pub struct TileDevice {
     hold_ms: u64,
     /// The tile clock at the last frame advance: one budget a millisecond, however many callers.
     last_advance_ms: Option<u64>,
+    /// The end, in table words, of the highest block ever given to a texture (never goes down).
+    table_end: u32,
 }
 
 /// How many wanted tiles are kept at most: past it the oldest requests are dropped (a view that
@@ -541,6 +543,7 @@ impl TileDevice {
             failure_logged: false,
             hold_ms: policy.tiled_hold_ms,
             last_advance_ms: None,
+            table_end: 0,
         })
     }
 
@@ -721,6 +724,8 @@ impl TileDevice {
             .alloc_block(layout.words)
             .map_err(|error| format!("the page table is full ({error:?})"))?;
         let first = base * TILED_BASE_UNIT;
+        let end = first + layout.words.next_multiple_of(TILED_BASE_UNIT);
+        self.table_end = self.table_end.max(end);
         self.pool.write_words(first + 1, &layout.directory()[1..]);
         let micro = micro_page(source.reader(), block, &layout)?;
         match self
@@ -871,7 +876,7 @@ impl TileDevice {
     /// The end, in table words, of the highest block this device ever gave a texture: the prefix of a tile
     /// request bitmap a feedback readback has to cover.
     pub fn table_words_in_use(&self) -> u32 {
-        self.pool.table_words_high_water()
+        self.table_end
     }
 
     fn note_tile(

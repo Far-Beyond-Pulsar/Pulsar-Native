@@ -24,6 +24,7 @@ use crate::utils::{
 };
 
 pub struct FileManagerDrawer {
+    pub(crate) picker: Option<crate::picker::PickerMode>,
     pub project_path: Option<PathBuf>,
     pub(crate) folder_tree: Option<FolderNode>,
     /// Bumped whenever the folder tree or the cached file listings change, so
@@ -56,9 +57,10 @@ pub struct FileManagerDrawer {
     pub(crate) file_filter_state: Entity<InputState>,
     pub(crate) directory_cache: Option<(PathBuf, Vec<FileItem>)>,
     pub(crate) directory_cache_dirty: bool,
-    /// [`Self::files_in`] listings, by folder; cleared with the directory cache.
-    pub(crate) tree_files:
-        std::cell::RefCell<std::collections::HashMap<PathBuf, std::rc::Rc<Vec<FileItem>>>>,
+    /// The folder being read for the listing, and its task (dropping it skips the result).
+    pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
+    /// The listings behind [`Self::tree_listing`].
+    pub(crate) tree_files: crate::utils::tree_listings::TreeListings,
     /// An item [`Self::reveal`] asked to scroll into view on the next render.
     pub(crate) pending_reveal: Option<PathBuf>,
     pub(crate) fs_event_listener: Option<gpui::Task<()>>,
@@ -91,6 +93,8 @@ pub struct FileManagerDrawer {
     /// on-disk `plugins/` or `pulsar/` folder the mount hides), shown above
     /// the files (`engine_fs::virtual_fs::mount_problems`).
     pub(crate) mount_problems: Vec<String>,
+    /// The shared-session badges of the rows drawn (`utils::sync_badge`).
+    pub(crate) sync_badges: crate::utils::sync_badge::SyncBadges,
 }
 
 impl FileManagerDrawer {
@@ -118,6 +122,16 @@ impl FileManagerDrawer {
     }
 
     pub fn new(project_path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_in_mode(project_path, None, window, cx)
+    }
+
+    pub(crate) fn new_in_mode(
+        project_path: Option<PathBuf>,
+        picker: Option<crate::picker::PickerMode>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let picking = picker.is_some();
         let resizable_state = ResizableState::new(cx);
         let rename_input_state = cx.new(|cx| InputState::new(window, cx));
         let folder_search_state = cx.new(|cx| InputState::new(window, cx));
@@ -176,8 +190,12 @@ impl FileManagerDrawer {
         if let Some(ref p) = project_path {
             fs_metadata.load_from_project_root(p);
         }
-        let folder_tree = crate::preload::take_preloaded_tree()
-            .or_else(|| project_path.as_ref().and_then(|p| FolderNode::from_path(p)));
+        let folder_tree = if picking {
+            None
+        } else {
+            crate::preload::take_preloaded_tree()
+                .or_else(|| project_path.as_ref().and_then(|p| FolderNode::from_path(p)))
+        };
 
         let view_mode = ViewMode::from_key(&Self::persisted_choice("view_mode", "grid"));
         let sort_by = match Self::persisted_choice("sort_by", "name").as_str() {
@@ -201,6 +219,7 @@ impl FileManagerDrawer {
             .unwrap_or(false);
 
         let mut this = Self {
+            picker,
             folder_tree,
             project_path: project_path.clone(),
             selected_folder: project_path.clone(),
@@ -226,6 +245,7 @@ impl FileManagerDrawer {
             file_filter_state,
             directory_cache: None,
             directory_cache_dirty: true,
+            directory_load: None,
             tree_files: Default::default(),
             content_revision: 0,
             pending_reveal: None,
@@ -234,7 +254,7 @@ impl FileManagerDrawer {
             folder_tree_stale: false,
             import_watch: None,
             import_states: Default::default(),
-            show_hidden_files,
+            show_hidden_files: picking || show_hidden_files,
             clipboard: None,
             registered_file_types: Vec::new(),
             grid_scroll_handle: UniformListScrollHandle::new(),
@@ -254,11 +274,17 @@ impl FileManagerDrawer {
             recent_commits: Vec::new(),
             commit_picker,
             folder_tree_hidden: false,
+            sync_badges: crate::utils::sync_badge::SyncBadges::new(cx),
             mount_problems: project_path
                 .as_deref()
                 .map(engine_fs::virtual_fs::mount_problems)
                 .unwrap_or_default(),
         };
+
+        if picking {
+            this.start_picker(window, cx);
+            return this;
+        }
 
         // File events arrive in bursts (a generated project, a checkout):
         // take every queued one, then update once. The folder tree is rebuilt
@@ -349,19 +375,39 @@ impl EventEmitter<ui_types_common::DragEvent> for FileManagerDrawer {}
 
 impl Render for FileManagerDrawer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_badges.begin_frame();
         if self.asset_drag_emitted && !cx.has_active_drag() {
             self.asset_drag_emitted = false;
             cx.emit(ui_types_common::DragEvent::AssetDragCancelled);
         }
 
-        div()
+        let picking = self.picker.is_some();
+        ui::v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
-            .key_context("FileManagerDrawer")
-            // The drawer is mounted over the editor viewport as a flyout.
-            // Let its own scrollable children handle wheel input, then stop
-            // the event here so it cannot continue into the viewport behind.
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .when(picking, |element| {
+                element.on_key_down(cx.listener(|_, event: &KeyDownEvent, window, _| {
+                    if event.keystroke.key == "escape" {
+                        window.remove_window();
+                    }
+                }))
+            })
+            .when(!picking, |element| self.manager_actions(element, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(render_content(self, window, cx)),
+            )
+            .when(picking, |element| element.child(self.picker_footer(cx)))
+    }
+}
+
+impl FileManagerDrawer {
+    fn manager_actions(&self, element: Div, cx: &mut Context<Self>) -> Div {
+        element
+            .key_context("FileManagerDrawer")
             .on_action(cx.listener(|this, _: &RefreshFileManager, _w, cx| {
                 this.refresh_folder_tree(cx);
                 this.mark_directory_cache_dirty();
@@ -406,6 +452,9 @@ impl Render for FileManagerDrawer {
             }))
             .on_action(cx.listener(|this, _: &DuplicateItem, _w, cx| {
                 crate::handlers::handle_duplicate_item(this, cx)
+            }))
+            .on_action(cx.listener(|this, a: &CopyClassToProject, _w, cx| {
+                crate::handlers::handle_copy_class_to_project(this, a, cx)
             }))
             .on_action(
                 cx.listener(|this, _: &crate::utils::actions::Copy, _w, cx| {
@@ -470,6 +519,26 @@ impl Render for FileManagerDrawer {
             .on_action(cx.listener(|this, a: &RestoreFile, _w, cx| {
                 crate::handlers::handle_restore_file(this, a, _w, cx)
             }))
+            .when(!self.sync_badges.may_edit(), |element| {
+                let warning =
+                    crate::components::sync_badge::readable(cx.theme().warning, cx.theme());
+                element.child(
+                    ui::h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .bg(warning.opacity(0.12))
+                        .child(
+                            ui::Icon::new(ui::IconName::Lock)
+                                .text_color(warning)
+                                .size_3p5(),
+                        )
+                        .child("Editing is disabled until your files are synced with the session."),
+                )
+            })
             .children(self.mount_problems.iter().map(|problem| {
                 div()
                     .w_full()
@@ -480,6 +549,5 @@ impl Render for FileManagerDrawer {
                     .text_color(cx.theme().warning)
                     .child(problem.clone())
             }))
-            .child(render_content(self, window, cx))
     }
 }

@@ -637,6 +637,18 @@ fn compress_bc5(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     bc5::compress_blocks(&surface)
 }
 
+/// One level of `rgba` (straight-alpha RGBA8, `width` x `height`) in
+/// `format`'s blocks, as the container stores a level: for a caller that
+/// builds its own mip chain (generated textures whose levels are filtered
+/// their own way). RGBA8 is returned as it is; BC5 keeps red and green.
+pub fn compress_level(rgba: &[u8], width: u32, height: u32, format: CookFormat) -> Vec<u8> {
+    match format {
+        CookFormat::Rgba8 => rgba.to_vec(),
+        CookFormat::Bc7 => compress_bc7(rgba, width, height, false),
+        CookFormat::Bc5 => compress_bc5(rgba, width, height),
+    }
+}
+
 /// Cook a colour texture: [`cook_as`] with [`TextureUse::Color`].
 pub fn cook(
     rgba: &[u8],

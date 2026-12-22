@@ -15,10 +15,13 @@ pulsar_mcp = { workspace = true }
 pulsar_class = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
-ui.workspace = true
+ui = { workspace = true, features = ["collab"] }
+# The project-wide editing session this shell takes part in.
+project_session = { workspace = true }
 
 # UI crates (all of them!)
 ui_common.workspace = true
+graphy-gpui = { path = "../../third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
 # The content drawer is a VR panel.
@@ -32,7 +35,10 @@ helio_component.workspace = true
 pulsar_scenedb.workspace = true
 ui_type_debugger.workspace = true
 ui_file_manager.workspace = true
+ui_session_sync.workspace = true
 ui_plugin_manager.workspace = true
+# The Tasks pane embedded in the unified sidebar's activity bar.
+ui_log_viewer.workspace = true
 ui_settings.workspace = true
 ui_about.workspace = true
 ui_documentation.workspace = true
@@ -69,6 +75,7 @@ smol = { workspace = true }
 futures = { workspace = true }
 rust-i18n.workspace = true
 serde_json = { workspace = true }
+pulsar_secrets = { path = "../../core/pulsar_secrets" }
 image.workspace = true
 sha2.workspace = true
 anyhow.workspace = true

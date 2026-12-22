@@ -34,6 +34,7 @@ use engine_backend::scene::{ObjectType, SceneWorldExt};
 use pulsar_scenedb::World;
 
 mod classes;
+mod collab;
 mod components;
 mod inspect;
 mod objects;
@@ -67,7 +68,7 @@ fn is_level_file(file_path: &Path) -> bool {
     file_path
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".level") || name.ends_with(".level.json"))
+        .is_some_and(crate::extend::is_level_file_name)
 }
 
 pub fn ai_tools() -> Vec<AiToolDefinition> {

@@ -4,7 +4,7 @@
 //! A viewport that draws at the display's rate whatever is happening spends
 //! the GPU on frames nobody looks at (a level viewport at 146 Hz held about 70
 //! percent of the GPU while the editor sat in the background). The policy
-//! below is what Unreal's "use less CPU when in background" and Unity's
+//! below is what another engine's "use less CPU when in background" and Unity's
 //! on-demand editor repaint do, decided once for every runtime the service
 //! draws instead of per viewport:
 //!
@@ -90,25 +90,80 @@ impl Presence {
 /// The settings the policy reads (`editor.viewport`), live.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PacingPolicy {
+    /// Whether a window that is not focused draws slower (`unfocused_fps`).
+    /// Off: it is paced like a focused one, which is what watching a second
+    /// editor beside the one being used (shared editing) needs.
+    pub reduce_unfocused: bool,
     /// Frames a second for a visible viewport of a window that is not
     /// focused. 0 pauses it until the window is focused again.
     pub unfocused_fps: f32,
     /// Frames a second when only content that moves on its own changes. 0
     /// keeps the output's pace (the viewport free-runs).
     pub ambient_fps: f32,
+    /// Seconds a tab (a [`UpdateMode::WhenVisible`](super::UpdateMode)
+    /// runtime) may stay hidden before its renderer's GPU resources are freed;
+    /// they are built again when it is shown. 0 never frees them, and then a
+    /// hidden tab still builds at once.
+    pub hidden_release_secs: f32,
 }
 
 impl Default for PacingPolicy {
     fn default() -> Self {
         Self {
+            reduce_unfocused: true,
             unfocused_fps: 8.0,
             ambient_fps: 15.0,
+            hidden_release_secs: 0.0,
         }
     }
 }
 
+/// What the scheduler does with a [`UpdateMode::WhenVisible`](super::UpdateMode)
+/// runtime before its build and frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HiddenStep {
+    /// Shown, or the policy keeps hidden tabs built: the normal path.
+    Normal,
+    /// Hidden and built: free its GPU resources now.
+    Release,
+    /// Hidden and built: free them at this instant if still hidden.
+    ReleaseAt(Instant),
+    /// Hidden and holding no GPU resources: build nothing until it is shown.
+    Skip,
+}
+
 /// How often a viewport polls for a change while it has nothing to draw.
 const IDLE_POLL: Duration = Duration::from_micros(16_667);
+
+/// A frame that took longer than this holds the one scheduler thread long
+/// enough to miss a display refresh of every other runtime.
+pub(super) const HEAVY_FRAME: Duration = Duration::from_millis(30);
+/// The longest a heavy background runtime yields to an interactive one before
+/// it draws a frame anyway (it keeps showing its last frame meanwhile).
+pub(super) const BACKGROUND_STARVE_LIMIT: Duration = Duration::from_secs(1);
+
+/// Whether a runtime that is not the one being used stands aside this pass.
+///
+/// One thread draws every runtime. A heavy runtime that is only ambient (wind,
+/// water) or in a background window, drawn while another runtime is being
+/// used (the camera moves, an edit is pending), delays that one by its whole
+/// frame: a 70 ms forest frame under a 3 ms preview that is being dragged.
+/// So a heavy runtime that is not itself interactive skips its turn while an
+/// interactive peer exists, and draws at least once every
+/// [`BACKGROUND_STARVE_LIMIT`] so it never freezes. `last_cost` is the
+/// runtime's last frame as the scheduler measured it, `since_last` the time
+/// since it drew.
+pub(super) fn yields_to_interactive(
+    last_cost: Duration,
+    is_interactive: bool,
+    interactive_peers: usize,
+    since_last: Duration,
+) -> bool {
+    !is_interactive
+        && interactive_peers > 0
+        && last_cost > HEAVY_FRAME
+        && since_last < BACKGROUND_STARVE_LIMIT
+}
 
 /// What a visible runtime does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +188,7 @@ impl PacingPolicy {
                 base.max(Duration::from_secs_f32(1.0 / fps))
             }
         };
-        if !presence.focused {
+        if !presence.focused && self.reduce_unfocused {
             return if self.unfocused_fps <= 0.0 {
                 Pace::Asleep
             } else {
@@ -144,6 +199,35 @@ impl PacingPolicy {
             FrameKind::Interactive => Pace::Every(base),
             FrameKind::Ambient => Pace::Every(at_most(self.ambient_fps)),
             FrameKind::Idle => Pace::Every(base.max(IDLE_POLL)),
+        }
+    }
+
+    /// What to do with a runtime that is (not) shown, given when it was
+    /// first seen hidden (`hidden_since` is kept by the caller; cleared once
+    /// shown) and whether its renderer holds GPU resources.
+    pub(super) fn hidden_step(
+        &self,
+        visible: bool,
+        built: bool,
+        hidden_since: &mut Option<Instant>,
+        now: Instant,
+    ) -> HiddenStep {
+        if visible {
+            *hidden_since = None;
+            return HiddenStep::Normal;
+        }
+        if self.hidden_release_secs <= 0.0 {
+            return HiddenStep::Normal;
+        }
+        if !built {
+            return HiddenStep::Skip;
+        }
+        let since = *hidden_since.get_or_insert(now);
+        let due = since + Duration::from_secs_f32(self.hidden_release_secs);
+        if now >= due {
+            HiddenStep::Release
+        } else {
+            HiddenStep::ReleaseAt(due)
         }
     }
 
@@ -158,11 +242,40 @@ impl PacingPolicy {
                 .map_or(default, |value| value.max(0.0) as f32)
         };
         let defaults = Self::default();
+        let reduce_unfocused = config
+            .get(
+                engine_state::settings::NS_EDITOR,
+                "viewport",
+                "reduce_unfocused",
+            )
+            .ok()
+            .and_then(|value| value.as_bool().ok())
+            .unwrap_or(defaults.reduce_unfocused);
         Self {
+            reduce_unfocused,
             unfocused_fps: read("unfocused_fps", defaults.unfocused_fps),
-            ambient_fps: read("ambient_fps", defaults.ambient_fps),
+            ambient_fps: ambient_fps_override()
+                .unwrap_or_else(|| read("ambient_fps", defaults.ambient_fps)),
+            hidden_release_secs: read("hidden_release_seconds", defaults.hidden_release_secs),
         }
     }
+}
+
+/// `PULSAR_VIEWPORT_AMBIENT_FPS`, read once at startup: this process's
+/// `viewport.ambient_fps` (0 free-runs), for measuring GPU time at the
+/// display's pace without changing the editor setting, which every editor on
+/// the machine shares. Never persisted; unset or invalid: the setting.
+fn ambient_fps_override() -> Option<f32> {
+    static OVERRIDE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *OVERRIDE.get_or_init(|| parse_fps(std::env::var("PULSAR_VIEWPORT_AMBIENT_FPS").ok()?.as_str()))
+}
+
+fn parse_fps(text: &str) -> Option<f32> {
+    text.trim()
+        .parse::<f32>()
+        .ok()
+        .filter(|fps| fps.is_finite())
+        .map(|fps| fps.max(0.0))
 }
 
 /// The policy now, from the settings, read at most four times a second.
@@ -205,6 +318,26 @@ mod tests {
     }
 
     #[test]
+    fn a_heavy_background_runtime_yields_to_an_interactive_peer_but_never_starves() {
+        let heavy = Duration::from_millis(70);
+        let light = Duration::from_millis(4);
+        let fresh = Duration::from_millis(100);
+        // Heavy, not interactive, a peer is being used: stands aside.
+        assert!(yields_to_interactive(heavy, false, 1, fresh));
+        // The interactive runtime itself, a light one, or no peer: draws.
+        assert!(!yields_to_interactive(heavy, true, 1, fresh));
+        assert!(!yields_to_interactive(light, false, 1, fresh));
+        assert!(!yields_to_interactive(heavy, false, 0, fresh));
+        // It still draws once a second.
+        assert!(!yields_to_interactive(
+            heavy,
+            false,
+            3,
+            BACKGROUND_STARVE_LIMIT
+        ));
+    }
+
+    #[test]
     fn a_minimized_window_draws_nothing_whatever_it_shows() {
         let policy = PacingPolicy::default();
         for kind in [FrameKind::Interactive, FrameKind::Ambient, FrameKind::Idle] {
@@ -219,6 +352,15 @@ mod tests {
             let rate = fps(policy.pace(DISPLAY, BACKGROUND, kind));
             assert!((rate - 8.0).abs() < 0.1, "{kind:?}: {rate}");
         }
+    }
+
+    #[test]
+    fn the_ambient_override_parses_a_rate_and_ignores_anything_else() {
+        assert_eq!(super::parse_fps("0"), Some(0.0));
+        assert_eq!(super::parse_fps(" 60 "), Some(60.0));
+        assert_eq!(super::parse_fps("-5"), Some(0.0));
+        assert_eq!(super::parse_fps("fast"), None);
+        assert_eq!(super::parse_fps("NaN"), None);
     }
 
     #[test]
@@ -274,6 +416,7 @@ mod tests {
         let policy = PacingPolicy {
             unfocused_fps: 60.0,
             ambient_fps: 60.0,
+            ..PacingPolicy::default()
         };
         assert_eq!(
             policy.pace(slow, BACKGROUND, FrameKind::Interactive),
@@ -282,6 +425,64 @@ mod tests {
         assert_eq!(
             policy.pace(slow, FOCUSED, FrameKind::Ambient),
             Pace::Every(slow)
+        );
+    }
+
+    #[test]
+    fn hidden_tabs_keep_their_renderer_unless_the_policy_frees_it() {
+        let now = Instant::now();
+        let mut since = None;
+        // Default: 0 seconds = never; a hidden tab builds and stays built.
+        let off = PacingPolicy::default();
+        assert_eq!(
+            off.hidden_step(false, true, &mut since, now),
+            HiddenStep::Normal
+        );
+        assert_eq!(
+            off.hidden_step(false, false, &mut since, now),
+            HiddenStep::Normal
+        );
+        assert_eq!(since, None);
+    }
+
+    #[test]
+    fn a_tab_hidden_past_the_limit_frees_and_stays_unbuilt_until_shown() {
+        let policy = PacingPolicy {
+            hidden_release_secs: 30.0,
+            ..PacingPolicy::default()
+        };
+        let t0 = Instant::now();
+        let mut since = None;
+        let due = t0 + Duration::from_secs(30);
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, t0),
+            HiddenStep::ReleaseAt(due)
+        );
+        let later = t0 + Duration::from_secs(10);
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, later),
+            HiddenStep::ReleaseAt(due)
+        );
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, due),
+            HiddenStep::Release
+        );
+        // Freed (or never built): nothing builds while it stays hidden.
+        assert_eq!(
+            policy.hidden_step(false, false, &mut since, due),
+            HiddenStep::Skip
+        );
+        // Shown: the timer resets and the normal path builds it again.
+        assert_eq!(
+            policy.hidden_step(true, false, &mut since, due),
+            HiddenStep::Normal
+        );
+        assert_eq!(since, None);
+        // Hidden again: a fresh limit, not the old one.
+        let again = due + Duration::from_secs(1);
+        assert_eq!(
+            policy.hidden_step(false, true, &mut since, again),
+            HiddenStep::ReleaseAt(again + Duration::from_secs(30))
         );
     }
 

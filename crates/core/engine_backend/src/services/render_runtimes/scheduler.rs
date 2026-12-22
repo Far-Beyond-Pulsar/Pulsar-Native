@@ -15,7 +15,7 @@ use super::{global, FrameTarget, RenderRuntimes, RuntimeState, UpdateMode};
 /// every frame was held to the next tick, so the viewport drew at 64 Hz on any
 /// display faster than that, with the render thread idle for a third of the
 /// time (a captured profile: frames exactly 15.5 to 15.6 ms apart, 9.6 ms of
-/// work in each). Unreal and Chromium raise it the same way. Since Windows 10
+/// work in each). Other engines and Chromium raise it the same way. Since Windows 10
 /// 2004 the request applies to this process only.
 struct FineTimerResolution;
 
@@ -47,8 +47,28 @@ const MIRROR_EVERY: Duration = Duration::from_millis(33);
 /// How often a runtime waiting on a headset looks again.
 const HEADSET_CHECK: Duration = Duration::from_millis(100);
 
+/// How soon a runtime whose frames are still on the GPU looks again.
+const GPU_BEHIND_CHECK: Duration = Duration::from_millis(1);
+/// How soon a heavy runtime that stood aside for an interactive one looks again.
+const YIELD_CHECK: Duration = Duration::from_millis(8);
 /// The scheduler's longest sleep when nothing is due.
 const IDLE_WAIT: Duration = Duration::from_millis(250);
+/// How soon a runtime whose renderer another thread holds (the editor UI
+/// reading the camera or feeding selections) looks again.
+const LOCKED_CHECK: Duration = Duration::from_millis(1);
+
+/// The turn of a runtime whose renderer is locked. A build in flight wakes the
+/// scheduler when it is done; anyone else holds the renderer for microseconds
+/// and wakes nobody, so treating it as idle stops the viewport for
+/// [`IDLE_WAIT`].
+fn locked_elsewhere(building: bool, now: Instant) -> Step {
+    if building {
+        return Step::Idle;
+    }
+    profiling::profile_scope!("render scheduler: renderer locked elsewhere");
+    Step::DueAt(now + LOCKED_CHECK)
+}
+
 impl RenderRuntimes {
     /// The scheduler's loop.
     pub(super) fn run(&'static self, ctx: &editor_task_queue::TaskContext) {
@@ -80,8 +100,12 @@ impl RenderRuntimes {
             self.report_memory(&mut memory, now);
             let mut next = now + IDLE_WAIT;
             let mut drew = false;
+            let interactive = runtimes
+                .iter()
+                .filter(|runtime| runtime.is_interactive())
+                .count();
             for runtime in &runtimes {
-                match self.step(runtime, now) {
+                match self.step(runtime, now, interactive) {
                     Step::Drew(at) => {
                         drew = true;
                         next = next.min(at);
@@ -96,6 +120,8 @@ impl RenderRuntimes {
     }
 
     fn sleep_until(&self, until: Instant) {
+        // Named so that a gap between frames shows what the thread was doing.
+        profiling::profile_scope!("render scheduler: idle wait");
         let (flag, condvar) = &self.wake;
         let mut woken = flag.lock().unwrap_or_else(|e| e.into_inner());
         while !*woken {
@@ -133,7 +159,9 @@ impl RenderRuntimes {
     }
 
     /// One runtime's turn in a pass.
-    fn step(&self, runtime: &Arc<Runtime>, now: Instant) -> Step {
+    /// `interactive` is how many runtimes are being used right now (this one
+    /// included when it is one).
+    fn step(&self, runtime: &Arc<Runtime>, now: Instant, interactive: usize) -> Step {
         let held = runtime
             .held
             .lock()
@@ -172,6 +200,7 @@ impl RenderRuntimes {
                 return Step::DueAt(now + HEADSET_CHECK);
             }
             crate::services::gpu_clock::forget(&output.device());
+            runtime.in_flight.reset();
             if runtime.state() != RuntimeState::Lost {
                 runtime
                     .task
@@ -195,6 +224,9 @@ impl RenderRuntimes {
         if width == 0 || height == 0 {
             return Step::Idle;
         }
+        if let Some(step) = self.hidden_step(runtime, now) {
+            return step;
+        }
         // While a headset draws, only its viewport shows anything, and that
         // is the headset's picture: nothing else draws or builds.
         let share = self.headset_share(&runtime.renderer);
@@ -207,11 +239,11 @@ impl RenderRuntimes {
             .try_lock()
             .map(|mut renderer| renderer.needs_build())
         else {
-            return Step::Idle;
+            return locked_elsewhere(runtime.building.load(Ordering::Acquire), now);
         };
         if needs_build {
-            // A first build, the one after a stop, a pipeline swap or changed
-            // graph settings compiles pipelines: a pooled task, so the other
+            // A first build, the one after a stop or a pipeline swap
+            // compiles pipelines: a pooled task, so the other
             // runtimes keep drawing (the one being rebuilt shows its last
             // frame meanwhile).
             self.build_in_background(runtime, &output);
@@ -249,11 +281,36 @@ impl RenderRuntimes {
         if let Err(at) = runtime.due(now, interval) {
             return Step::DueAt(at);
         }
+        // One thread draws every runtime: a heavy one that is not being used
+        // gives way to one that is (it still draws once a second).
+        if windowed {
+            let own = runtime.is_interactive();
+            let since = runtime
+                .last_frame
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .map_or(super::pacing::BACKGROUND_STARVE_LIMIT, |last| {
+                    now.saturating_duration_since(last)
+                });
+            let cost = Duration::from_micros(runtime.frame_us.load(Ordering::Relaxed));
+            if super::pacing::yields_to_interactive(
+                cost,
+                own,
+                interactive - usize::from(own),
+                since,
+            ) {
+                return Step::DueAt(now + YIELD_CHECK);
+            }
+        }
         if !output.ready() {
             // The consumer still holds the last frame: its waker
             // (`set_ready_waker`) wakes the scheduler when it takes it; this
             // retry only bounds an output that has none.
             return Step::DueAt(now + interval / 4);
+        }
+        if !runtime.in_flight.has_room(&output.device()) {
+            // The GPU is behind: look again shortly instead of queueing more.
+            return Step::DueAt(now + GPU_BEHIND_CHECK);
         }
         // This thread draws every runtime: one that panics (a GPU dying under
         // it, a faulty pass) must not take the others with it.
@@ -284,6 +341,74 @@ impl RenderRuntimes {
             base
         };
         Step::Drew(now + interval)
+    }
+
+    /// A hidden tab's turn when `viewport.hidden_release_seconds` is set: it
+    /// frees its renderer's GPU resources once hidden that long and builds
+    /// nothing until it is shown (the scene stays; showing it builds the
+    /// renderer again on the task pool). `None`: the normal path.
+    fn hidden_step(&self, runtime: &Arc<Runtime>, now: Instant) -> Option<Step> {
+        let windowed = runtime
+            .description
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mode
+            == UpdateMode::WhenVisible;
+        if !windowed {
+            return None;
+        }
+        let visible = runtime.visible.load(Ordering::Acquire);
+        // Another runtime that is shown may draw the same renderer.
+        let shared_with_shown = !visible
+            && self
+                .runtimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|other| {
+                    !Arc::ptr_eq(other, runtime)
+                        && Arc::ptr_eq(&other.renderer, &runtime.renderer)
+                        && other.visible.load(Ordering::Acquire)
+                });
+        if shared_with_shown {
+            return None;
+        }
+        let built = match runtime.renderer.try_lock() {
+            Ok(renderer) => renderer.is_initialized(),
+            Err(_) => return None,
+        };
+        let step = super::pacing::current().hidden_step(
+            visible,
+            built,
+            &mut runtime
+                .hidden_since
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            now,
+        );
+        match step {
+            super::pacing::HiddenStep::Normal => None,
+            super::pacing::HiddenStep::ReleaseAt(at) => {
+                // Hidden but built: it draws nothing, and wakes to free itself.
+                runtime.set_quiet(true);
+                Some(Step::DueAt(at))
+            }
+            super::pacing::HiddenStep::Release => {
+                if super::memory::free(&runtime.renderer) {
+                    runtime.set_state(RuntimeState::Stopped);
+                    runtime
+                        .task
+                        .context()
+                        .info("hidden: GPU resources freed, built again when shown");
+                    runtime.publish_details();
+                }
+                Some(Step::Idle)
+            }
+            super::pacing::HiddenStep::Skip => {
+                runtime.set_quiet(true);
+                Some(Step::Idle)
+            }
+        }
     }
 
     fn build_in_background(&self, runtime: &Arc<Runtime>, output: &Arc<dyn FrameTarget>) {
@@ -376,6 +501,7 @@ impl RenderRuntimes {
         let _span = runtime.task.context().span().entered();
         let Ok(mut renderer) = runtime.renderer.try_lock() else {
             // The owner holds it (an edit, a capture): next pass.
+            profiling::profile_scope!("render scheduler: renderer locked elsewhere");
             return;
         };
         let started = Instant::now();
@@ -410,6 +536,9 @@ impl RenderRuntimes {
             tracing::trace!(target: "render_runtimes", "draw: output acquired");
             let submitted =
                 renderer.render_frame_to_surface(&device, &queue, view, width, height, format);
+            if submitted.is_some() {
+                runtime.in_flight.submitted(&queue);
+            }
             tracing::trace!(target: "render_runtimes", "draw: rendered");
             submitted
         });

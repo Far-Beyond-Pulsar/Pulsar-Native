@@ -6,12 +6,14 @@
 //! | Section                                 | Refresh |
 //! |-----------------------------------------|---------|
 //! | Headline (UI FPS, Render FPS, Frame Time) | 10 Hz |
-//! | Rendering (draws, vertices, CPU, GPU, memory) | 10 Hz |
+//! | Rendering (draws, vertices, CPU, GPU, memory, FOV) | 10 Hz |
 //! | Input (latency)                           | 10 Hz |
-//! | Charts (FPS, frame time, latency)         | 4 Hz  |
+//! | Charts (FPS, frame time, latency)         | 5 Hz  |
 //!
+//! The sections refresh from the editor's shared tick
+//! ([`ui_common::ui_tick`]), so however many are due, the window redraws once.
 //! Each is mounted as an isolated cached view (`AnyView::cached_auto_height` +
-//! `isolated`). A section's own timer is the only thing that invalidates it, and
+//! `isolated`). Its own refresh is the only thing that invalidates it, and
 //! it refreshes in place: its ancestors do not render, lay out or prepaint, so
 //! the rest of the window is untouched. A text section only invalidates when
 //! the text it would show has changed. The overlay container itself never
@@ -20,19 +22,21 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::*;
+use gpui::{prelude::FluentBuilder as _, *};
 use ui::{
     button::{Button, ButtonVariants as _},
     chart::AreaChart,
     h_flex, v_flex, ActiveTheme, Icon, IconName, Theme,
 };
+use ui_common::ui_tick::{self, UiTick};
 
 use super::super::performance::*;
 use crate::state::LevelEditorState;
 
 // ── Shared pieces ───────────────────────────────────────────────────────────
 
-/// Run `tick` on `view` every `period` until the view is dropped. The returned
+/// Run `tick` on `view` every `period` on a timer of its own, for sampling,
+/// which never redraws (anything that does uses [`ui_tick`]). The returned
 /// task must be kept: dropping it stops the timer.
 fn every<V: 'static>(
     period: Duration,
@@ -147,7 +151,7 @@ struct HeadlineStats {
     frame_ms: f64,
     /// What is on screen; a refresh that would show the same text does nothing.
     shown: [String; 3],
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl HeadlineStats {
@@ -159,14 +163,14 @@ impl HeadlineStats {
             render_fps: 0.0,
             frame_ms: 0.0,
             shown: Default::default(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -214,13 +218,15 @@ impl Render for HeadlineStats {
     }
 }
 
-// ── Rendering: draw calls, vertices, render CPU, GPU time, GPU memory (10 Hz)────────────────────
+// ── Rendering: draw calls, vertices, render CPU, GPU time, GPU memory, field of view (10 Hz)────────────────────
 
 struct RenderingStats {
     stats: SharedStats,
     cursor: Cursor,
-    shown: [String; 5],
-    _tick: Task<()>,
+    shown: [String; 6],
+    /// GPU pass stepping is on (badged on the card).
+    pass_stepping: bool,
+    _tick: Option<UiTick>,
 }
 
 impl RenderingStats {
@@ -229,19 +235,20 @@ impl RenderingStats {
             stats,
             cursor: Cursor::default(),
             shown: Default::default(),
-            _tick: Task::ready(()),
+            pass_stepping: false,
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
     fn sample(&mut self) -> bool {
-        let text = {
+        let (text, pass_stepping) = {
             let stats = self.stats.lock();
             // A source that reports nothing shows as unknown, never as 0.
             let mut value = |metric: Metric, format: fn(f64) -> String| {
@@ -252,16 +259,19 @@ impl RenderingStats {
                     "—".to_owned()
                 }
             };
-            [
+            let text = [
                 value(Metric::DrawCalls, |v| format!("{v:.0}")),
                 value(Metric::Vertices, compact_count),
                 value(Metric::RenderCpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMs, |v| format!("{v:.2}ms")),
                 value(Metric::GpuMemoryMb, |v| format!("{v:.0}MB")),
-            ]
+                field_of_view_text(stats.field_of_view),
+            ];
+            (text, stats.pass_stepping)
         };
-        let changed = text != self.shown;
+        let changed = text != self.shown || pass_stepping != self.pass_stepping;
         self.shown = text;
+        self.pass_stepping = pass_stepping;
         changed
     }
 }
@@ -270,7 +280,22 @@ impl Render for RenderingStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         card(theme)
-            .child(card_title("Rendering", theme))
+            .child(
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .child(card_title("Rendering", theme))
+                    // Every pass waits for the GPU (Project Settings >
+                    // Rendering): the times below measure that, not the scene.
+                    .when(self.pass_stepping, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.warning)
+                                .child("Pass stepping on"),
+                        )
+                    }),
+            )
             // What was drawn: totals over every pass (Helio's named stats).
             .child(stat_line(
                 "Draw Calls",
@@ -304,6 +329,14 @@ impl Render for RenderingStats {
                 theme.foreground,
                 theme,
             ))
+            // The vertical field of view and what set it: a plugin's optics
+            // override the project setting.
+            .child(stat_line(
+                "FOV",
+                self.shown[5].clone(),
+                theme.foreground,
+                theme,
+            ))
     }
 }
 
@@ -313,7 +346,7 @@ struct InputStats {
     stats: SharedStats,
     cursor: Cursor,
     shown: String,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl InputStats {
@@ -322,14 +355,14 @@ impl InputStats {
             stats,
             cursor: Cursor::default(),
             shown: String::new(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(TEXT_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(TEXT_REFRESH, cx, |this: &mut Self, cx| {
             if this.sample() {
                 cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -367,7 +400,7 @@ struct ChartSections {
     fps: History,
     frame_time: History,
     latency: History,
-    _tick: Task<()>,
+    _tick: Option<UiTick>,
 }
 
 impl ChartSections {
@@ -378,13 +411,13 @@ impl ChartSections {
             fps: History::default(),
             frame_time: History::default(),
             latency: History::default(),
-            _tick: Task::ready(()),
+            _tick: None,
         };
         this.sample();
-        this._tick = every(CHART_REFRESH, cx, |this, cx| {
+        this._tick = Some(ui_tick::every(CHART_REFRESH, cx, |this: &mut Self, cx| {
             this.sample();
             cx.notify();
-        });
+        }));
         this
     }
 

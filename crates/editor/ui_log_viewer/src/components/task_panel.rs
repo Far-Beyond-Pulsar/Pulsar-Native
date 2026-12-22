@@ -32,6 +32,10 @@ use ui::{
 const ROW_HEIGHT: f32 = 72.0;
 const THREAD_ROW_HEIGHT: f32 = 28.0;
 const DETAIL_WIDTH: f32 = 600.0;
+/// Below this width the panel switches from side-by-side list and detail to
+/// one pane at a time (the list, then a task's detail on click) — the same
+/// rule as the Extensions viewer, wherever it is laid out.
+const NARROW_BREAKPOINT: f32 = 760.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TaskTab {
@@ -129,6 +133,16 @@ pub struct TaskQueuePanel {
     /// panel count always matches.
     split: Entity<ResizableState>,
     detail_split: Entity<ResizableState>,
+    /// Whether the panel is embedded in another surface (the editor's
+    /// sidebar) rather than crowning its own window: its title bar then
+    /// hides the window controls instead of showing them.
+    embedded: bool,
+    /// Whether the panel is laid out narrower than [`NARROW_BREAKPOINT`] px
+    /// (measured each frame from the width it is given).
+    narrow: bool,
+    /// In the narrow layout, whether a task's detail shows instead of the
+    /// list. Reset when the layout goes back to wide.
+    detail_open: bool,
     _refresh_task: Task<()>,
 }
 
@@ -155,24 +169,38 @@ impl TaskQueuePanel {
             selected: None,
             split: ResizableState::new(cx),
             detail_split: ResizableState::new(cx),
+            embedded: false,
+            narrow: false,
+            detail_open: false,
             _refresh_task: task,
         }
     }
 
+    /// The panel embedded in another surface, such as the editor's sidebar:
+    /// same queue, but its title bar hides the window controls.
+    pub fn new_embedded(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut this = Self::new(window, cx);
+        this.embedded = true;
+        this
+    }
+
     fn select(&mut self, id: TaskId, cx: &mut Context<Self>) {
-        if self.selected.as_ref().is_some_and(|(open, _)| *open == id) {
-            return;
+        if !self.selected.as_ref().is_some_and(|(open, _)| *open == id) {
+            let Some(log) = editor_task_queue::global().log(id) else {
+                return;
+            };
+            let drawer = cx.new(|cx| LogDrawer::for_task(log, cx));
+            drawer.update(cx, |drawer, cx| drawer.start_monitoring(cx));
+            if self.selected.is_none() {
+                self.split = ResizableState::new(cx);
+                self.detail_split = ResizableState::new(cx);
+            }
+            self.selected = Some((id, drawer));
         }
-        let Some(log) = editor_task_queue::global().log(id) else {
-            return;
-        };
-        let drawer = cx.new(|cx| LogDrawer::for_task(log, cx));
-        drawer.update(cx, |drawer, cx| drawer.start_monitoring(cx));
-        if self.selected.is_none() {
-            self.split = ResizableState::new(cx);
-            self.detail_split = ResizableState::new(cx);
+        // In the narrow layout a click navigates to the task's detail.
+        if self.narrow {
+            self.detail_open = true;
         }
-        self.selected = Some((id, drawer));
         cx.notify();
     }
 }
@@ -318,7 +346,13 @@ impl Render for TaskQueuePanel {
             .size_full()
             .overflow_hidden()
             .bg(cx.theme().background)
-            .child(TitleBar::new().child("Editor Tasks"))
+            .child(
+                (if self.embedded {
+                    TitleBar::new().embedded()
+                } else {
+                    TitleBar::new()
+                }).child("Editor Tasks"),
+            )
             .child(
                 v_flex()
                     .w_full()

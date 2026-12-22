@@ -29,9 +29,11 @@ pub mod asset_picker;
 pub mod asset_ref_editor;
 pub mod asset_thumbnails;
 pub mod close_hooks;
+pub mod code_background;
 pub mod command_palette;
 pub mod composite_editor;
 pub mod composite_model;
+pub mod file_picker;
 pub mod file_utils;
 pub mod frame_pump;
 pub mod generic_window;
@@ -40,7 +42,6 @@ mod input_mode_editor;
 pub mod inspector;
 pub mod inspector_model;
 mod kernel_asset_paths;
-pub mod locale_picker;
 pub mod menu;
 pub mod panel;
 pub mod popout_decorations;
@@ -55,6 +56,7 @@ pub mod text_line_editor;
 mod texture_asset_editor;
 pub mod thumbnails;
 pub mod ui_call;
+pub mod ui_tick;
 
 pub use asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 pub use inspector::{Inspector, InspectorCarry, InspectorRow};
@@ -75,7 +77,6 @@ pub mod reexports {
 
 // Re-export commonly used types
 pub use file_utils::{find_openable_files, FileInfo, FileType};
-pub use locale_picker::LocalePicker;
 pub use menu::{AppTitleBar, AppTitleBarEvent};
 pub use panel::{PanelBase, PanelEvent};
 pub use reflected_properties_panel::{

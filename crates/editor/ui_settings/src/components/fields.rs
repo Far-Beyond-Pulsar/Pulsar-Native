@@ -7,19 +7,21 @@
 //! another.
 
 use gpui::{
-    div, px, AnyElement, AppContext as _, Context, Corner, Entity, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseUpEvent, ParentElement as _, SharedString, Styled, Subscription,
-    Window,
+    div, prelude::FluentBuilder as _, px, AnyElement, AppContext as _, Context, Corner, Entity,
+    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent, ParentElement as _,
+    SharedString, Styled, Subscription, Window,
 };
 use ui::{
     button::Button,
     color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
+    dropdown::{Dropdown, DropdownEvent, DropdownItem, DropdownState, SearchableVec},
     h_flex,
     input::{InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, TextInput},
     menu::PopupMenuItem,
+    popover::Popover,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    ActiveTheme as _, Sizable as _,
+    ActiveTheme as _, IndexPath, Sizable as _, ThemeMode,
 };
 
 use engine_state::{Color, ConfigValue, FieldType, SettingInfo};
@@ -29,7 +31,31 @@ use crate::utils::model::SettingId;
 use crate::utils::store;
 
 /// The editor entity of a text, number, slider or color control.
+#[derive(Clone)]
+pub struct FontChoice {
+    label: SharedString,
+    family: String,
+}
+
+impl DropdownItem for FontChoice {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.label.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.family
+    }
+}
+
+type FontChoices = SearchableVec<FontChoice>;
+
 pub enum FieldState {
+    Font {
+        state: Entity<DropdownState<FontChoices>>,
+        _subscription: Subscription,
+    },
     Text(Entity<InputState>, Vec<Subscription>),
     Number(Entity<InputState>, Vec<Subscription>),
     Slider(Entity<SliderState>, Vec<Subscription>),
@@ -140,15 +166,21 @@ fn to_color(hsla: Hsla) -> Color {
 }
 
 /// Write `value` and mark the window changed; log a refused value.
-fn commit(
+pub(super) fn commit(
     this: &mut SettingsScreen,
     id: &SettingId,
     value: ConfigValue,
     restart: bool,
     cx: &mut Context<SettingsScreen>,
 ) -> bool {
+    // Asked before the write, which can turn the choice the setting follows to Custom.
+    let moves_others = store::moves_others(id);
     match store::write(id, value) {
         Ok(()) => {
+            if moves_others {
+                // Their controls are made again, showing the values they have now.
+                this.fields.retain(|held, _| held == id);
+            }
             crate::handlers::mark_changed(this, restart);
             crate::handlers::applied(id, cx);
             cx.notify();
@@ -168,6 +200,9 @@ impl SettingsScreen {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if info.namespace == crate::utils::multiuser::NAMESPACE {
+            return self.render_multiuser_field(&info.key, cx);
+        }
         if info.namespace == crate::utils::game::NAMESPACE {
             return self.render_game_field(&info.key, window, cx);
         }
@@ -175,6 +210,73 @@ impl SettingsScreen {
         let restart = info.requires_restart();
         let current = store::read(&id).unwrap_or_else(|| info.default_value.clone());
         let element_id = SharedString::from(format!("field-{}", id.key_string()));
+
+        use pulsar_settings::editor::{appearance, code_editor};
+        let font_default = match (id.namespace.as_str(), id.owner.as_str(), id.key.as_str()) {
+            (appearance::NS, appearance::OWNER, appearance::FONT_FAMILY) => Some("System UI Font"),
+            (code_editor::NS, code_editor::OWNER, code_editor::FONT_FAMILY) => {
+                Some("Editor Default (JetBrains Mono)")
+            }
+            _ => None,
+        };
+        if let Some(default_label) = font_default {
+            let state = self.font_state(
+                &id,
+                current.as_str().unwrap_or_default(),
+                default_label,
+                window,
+                cx,
+            );
+            return Dropdown::new(&state)
+                .small()
+                .w(px(240.0))
+                .into_any_element();
+        }
+        if id.namespace == appearance::NS && id.owner == appearance::OWNER {
+            let mode = match id.key.as_str() {
+                appearance::LIGHT_THEME => Some(ThemeMode::Light),
+                appearance::DARK_THEME => Some(ThemeMode::Dark),
+                _ => None,
+            };
+            if let Some(mode) = mode {
+                let selected = ui_common::appearance::theme_config(cx, mode).name.clone();
+                let label = selected.clone();
+                let screen = cx.entity().downgrade();
+                return Popover::<ui_common::ThemePicker>::new(element_id)
+                    .anchor(Corner::TopRight)
+                    .trigger(
+                        Button::new("choose-theme")
+                            .label(label)
+                            .dropdown_caret(true)
+                            .small(),
+                    )
+                    .content(move |window, cx| {
+                        let screen = screen.clone();
+                        let id = id.clone();
+                        let selected = selected.clone();
+                        cx.new(|cx| {
+                            ui_common::ThemePicker::new(
+                                mode,
+                                selected,
+                                move |name, cx| {
+                                    let _ = screen.update(cx, |screen, cx| {
+                                        commit(
+                                            screen,
+                                            &id,
+                                            ConfigValue::String(name.to_owned()),
+                                            restart,
+                                            cx,
+                                        );
+                                    });
+                                },
+                                window,
+                                cx,
+                            )
+                        })
+                    })
+                    .into_any_element();
+            }
+        }
 
         // A setting that is editable only while a sibling has a value (Texture
         // Quality's group keys, while the preset is Custom) shows its value
@@ -299,12 +401,27 @@ impl SettingsScreen {
             }) => {
                 let input =
                     self.text_state(&id, &current, placeholder, multiline, restart, window, cx);
+                let prompt_editor = id.namespace == pulsar_settings::editor::NS
+                    && id.owner == pulsar_settings::editor::ai::OWNER
+                    && id.key == pulsar_settings::editor::ai::SYSTEM_PROMPT;
                 TextInput::new(&input)
                     .small()
-                    .w(px(if multiline { 360.0 } else { 260.0 }))
+                    .when(prompt_editor, |field| field.flex_1().min_w_0())
+                    .when(!prompt_editor, |field| {
+                        field.w(px(if multiline { 360.0 } else { 260.0 }))
+                    })
                     .into_any_element()
             }
             Some(FieldType::PathSelector { .. }) => {
+                use pulsar_settings::editor::{editor_background as keys, NS};
+                if id.namespace == NS && id.key == keys::BACKGROUND_IMAGE {
+                    if let Some(target) = ui_common::code_background::Target::from_owner(&id.owner)
+                    {
+                        return super::background::background_image_button(
+                            element_id, id, &current, target, cx,
+                        );
+                    }
+                }
                 let input = self.text_state(&id, &current, None, false, restart, window, cx);
                 TextInput::new(&input)
                     .small()
@@ -317,6 +434,68 @@ impl SettingsScreen {
             }
             None => gpui::div().into_any_element(),
         }
+    }
+
+    fn font_state(
+        &mut self,
+        id: &SettingId,
+        current: &str,
+        default_label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DropdownState<FontChoices>> {
+        if let Some(FieldState::Font { state, .. }) = self.fields.get(id) {
+            return state.clone();
+        }
+        let mut fonts = vec![FontChoice {
+            label: default_label.into(),
+            family: String::new(),
+        }];
+        fonts.extend(
+            cx.text_system()
+                .all_font_names()
+                .into_iter()
+                .filter(|family| family != ".SystemUIFont")
+                .map(|family| FontChoice {
+                    label: family.clone().into(),
+                    family,
+                }),
+        );
+        let selected = fonts
+            .iter()
+            .position(|choice| choice.family == current)
+            .unwrap_or(0);
+        let state = cx.new(|cx| {
+            DropdownState::new(
+                SearchableVec::new(fonts),
+                Some(IndexPath::new(selected)),
+                window,
+                cx,
+            )
+        });
+        let setting = id.clone();
+        let subscription = cx.subscribe(
+            &state,
+            move |this, _, event: &DropdownEvent<FontChoices>, cx| {
+                if let DropdownEvent::Confirm(Some(family)) = event {
+                    commit(
+                        this,
+                        &setting,
+                        ConfigValue::String(family.clone()),
+                        false,
+                        cx,
+                    );
+                }
+            },
+        );
+        self.fields.insert(
+            id.clone(),
+            FieldState::Font {
+                state: state.clone(),
+                _subscription: subscription,
+            },
+        );
+        state
     }
 
     #[allow(clippy::too_many_arguments)]

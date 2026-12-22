@@ -33,8 +33,8 @@ A class is a directory containing `graph_save.json` (`src/io/save_load.rs`), eit
 (`src/features/class_dirs.rs`).
 
 The file is a `//` comment header followed by a `graphy_blueprint::BlueprintAsset` as JSON
-(`graph/src/lib.rs`): `format_version` (currently 2, see `graph/src/codec.rs`; v1 files are
-upgraded on load), `main_graph`, `subgraphs` (alias `local_macros`), `local_events`, `variables`,
+(`crates/third-party/graphy/crates/graphy-blueprint/src/lib.rs`): `format_version` (see
+`FORMAT_VERSION` in `codec.rs` beside it; v1 files are upgraded on load), `main_graph`, `subgraphs` (alias `local_macros`), `local_events`, `variables`,
 `editor_state` and `blueprint_metadata`. A component class also has a `prefab.json` sidecar.
 
 ## 2. Validation

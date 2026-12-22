@@ -3,19 +3,27 @@ mod drag_update;
 mod gizmo_draw;
 mod math;
 mod nudge;
+mod pick;
 mod picking;
+mod proxy;
 mod registrations;
 #[cfg(test)]
 mod tests;
 
-pub use registrations::{
-    content_triangles, ContentGeometryRegistration, ViewIconImageRegistration, ViewIconRegistration,
+pub use pick::{
+    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
+    PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
 };
+pub use proxy::{
+    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
+    InstanceProxy,
+};
+pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pivots::{pivot_offset_of, pivot_point};
-use crate::scene::{GizmoType, SceneWorldExt, Transform, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue, Visibility};
 use glam::{DVec3, Mat3, Mat4, Vec2, Vec3};
 use math::{
     axis_param, projected_ring_initial_angle, ray_plane_intersection, rotation_matrix,
@@ -39,6 +47,17 @@ pub(super) fn set_snap_settings(location: f32, rotation: f32, scale: f32) {
         SCALE_SNAP.store(scale.to_bits(), Ordering::Relaxed);
     }
 }
+/// The tangent of half the vertical field of view of `matrix`, a
+/// perspective times a rotation: the rotation keeps the length of the
+/// projection's y row, `1 / tan(fov_y / 2)`.
+fn tan_half_fov_y(matrix: Mat4) -> f32 {
+    let row_y = Vec3::new(matrix.x_axis.y, matrix.y_axis.y, matrix.z_axis.y).length();
+    if row_y.is_finite() && row_y > 1e-6 {
+        1.0 / row_y
+    } else {
+        std::f32::consts::FRAC_PI_8.tan()
+    }
+}
 const HANDLE_PIXELS: f32 = 112.0;
 const PICK_MARGIN: f32 = 7.0;
 #[derive(Clone, Copy, Debug)]
@@ -57,6 +76,9 @@ struct View {
     /// Half the visible world height of an orthographic view; `0` for a
     /// perspective one.
     ortho_half_height: f32,
+    /// The tangent of half the perspective's vertical field of view (a lens
+    /// may narrow or widen it), so the handles keep their size on screen.
+    tan_half_fov_y: f32,
 }
 impl Default for View {
     fn default() -> Self {
@@ -68,6 +90,7 @@ impl Default for View {
             size: Vec2::new(1600.0, 900.0),
             far: 10_000.0,
             ortho_half_height: 0.0,
+            tan_half_fov_y: std::f32::consts::FRAC_PI_8.tan(),
         }
     }
 }
@@ -101,7 +124,7 @@ impl View {
         let world_height = if self.ortho_half_height > 0.0 {
             2.0 * self.ortho_half_height
         } else {
-            2.0 * depth * std::f32::consts::FRAC_PI_8.tan()
+            2.0 * depth * self.tan_half_fov_y
         };
         (depth > 0.1 && depth < self.far).then_some(world_height * HANDLE_PIXELS / self.size.y)
     }
@@ -111,9 +134,9 @@ impl View {
 struct DragTarget {
     entity: Entity,
     /// Its transform in the world when the drag began.
-    initial: Transform,
+    initial: TransformValue,
     /// Its own (parent-relative) transform then, which undo restores.
-    initial_local: Transform,
+    initial_local: TransformValue,
     /// Its pivot, in its local space (`pivots`): what it turns and scales
     /// about.
     pivot_offset: [f32; 3],
@@ -124,12 +147,12 @@ struct DragTarget {
 struct GizmoTargets {
     /// Visible, unlocked selected objects, less any inside another of them
     /// (moving the outer one carries them). Never empty.
-    objects: Vec<(Entity, Transform)>,
+    objects: Vec<(Entity, TransformValue)>,
     /// One object: its own world transform, so the handles follow its axes,
     /// placed at its pivot. Several: the average of their pivots on world
-    /// axes at unit scale, as Unreal and Blender place a multi-object gizmo
+    /// axes at unit scale, as Other engines and Blender place a multi-object gizmo
     /// by default.
-    pivot: Transform,
+    pivot: TransformValue,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +163,7 @@ struct DragState {
     mode: GizmoType,
     /// The gizmo's pose in the world when the drag began: what the handles
     /// are laid out on ([`GizmoTargets::pivot`]).
-    initial: Transform,
+    initial: TransformValue,
     /// Whether it moves several objects about a shared pivot
     /// ([`SceneInteraction::drag_targets`]) rather than one object's own pose.
     group: bool,
@@ -195,6 +218,7 @@ impl SceneInteraction {
             size: size.max(Vec2::ONE),
             far,
             ortho_half_height: 0.0,
+            tan_half_fov_y: tan_half_fov_y(matrix),
         };
     }
     /// Mark the view set by [`Self::set_view`] as orthographic, `half_height`
@@ -212,7 +236,7 @@ impl SceneInteraction {
     }
     /// End the drag in progress, if any: each object it moved with the
     /// (parent-relative) transform it started from, for one undo step.
-    pub fn finish_drag(&mut self) -> Option<Vec<(Entity, Transform)>> {
+    pub fn finish_drag(&mut self) -> Option<Vec<(Entity, TransformValue)>> {
         self.drag.take()?;
         self.hovered = None;
         Some(
@@ -249,18 +273,18 @@ impl SceneInteraction {
             }
             false
         };
-        let objects: Vec<(Entity, Transform)> = selection
+        let objects: Vec<(Entity, TransformValue)> = selection
             .iter()
             .copied()
             .filter(|&entity| movable(entity) && !inside_selected(entity))
             .filter_map(|entity| Some((entity, world_transform_of(world, entity)?)))
             .collect();
-        let pivot_of = |entity: Entity, transform: &Transform| {
+        let pivot_of = |entity: Entity, transform: &TransformValue| {
             pivot_point(transform, pivot_offset_of(world, entity))
         };
         let pivot = match objects.as_slice() {
             [] => return None,
-            [(entity, transform)] => Transform {
+            [(entity, transform)] => TransformValue {
                 position: pivot_of(*entity, transform),
                 ..*transform
             },
@@ -268,7 +292,7 @@ impl SceneInteraction {
                 let sum = many.iter().fold(DVec3::ZERO, |sum, (entity, t)| {
                     sum + DVec3::from_array(pivot_of(*entity, t))
                 });
-                Transform {
+                TransformValue {
                     position: (sum / many.len() as f64).to_array(),
                     rotation: [0.0; 3],
                     scale: [1.0; 3],
@@ -278,7 +302,7 @@ impl SceneInteraction {
         Some(GizmoTargets { objects, pivot })
     }
     /// The primary selection and the pose the gizmo is drawn on.
-    fn selected(&self, world: &World) -> Option<(Entity, Transform)> {
+    fn selected(&self, world: &World) -> Option<(Entity, TransformValue)> {
         let targets = self.gizmo_targets(world)?;
         Some((targets.objects[0].0, targets.pivot))
     }
@@ -325,7 +349,7 @@ impl SceneInteraction {
                 .map(|v| if v < -0.0001 { -1.0 } else { 1.0 }),
         )
     }
-    fn hit(&self, t: Transform, cursor: Vec2) -> Option<Handle> {
+    fn hit(&self, t: TransformValue, cursor: Vec2) -> Option<Handle> {
         let pivot = self.view.relative(t.position);
         let length = self.view.length(pivot)?;
         let basis = rotation_matrix(t);
@@ -411,8 +435,7 @@ impl SceneInteraction {
                 initial: world_pose,
                 initial_local: world
                     .get::<Transform>(entity)
-                    .copied()
-                    .unwrap_or(world_pose),
+                    .map_or(world_pose, |t| t.load()),
                 pivot_offset: pivot_offset_of(world, entity),
             })
             .collect();

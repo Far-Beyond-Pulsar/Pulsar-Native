@@ -18,16 +18,27 @@ ui_types_common.workspace = true
 engine_fs = { workspace = true }
 # Class marker files of the enabled languages (folders shown as one file).
 pulsar_language = { workspace = true }
+# Copying a plugin's read-only class into the project as a new, editable class.
+pulsar_class = { workspace = true }
+# Which files the engine generates: the drawer does not show them.
+pulsar_project = { workspace = true }
 
 # Reflection system
 pulsar_reflection = { workspace = true }
 engine_state.workspace = true
+pulsar_settings.workspace = true
+dirs.workspace = true
 asset_import.workspace = true
+# Which files are made from an asset beside them: listed only with the hidden ones.
+asset_preparation = { workspace = true }
 parking_lot = { workspace = true }
 tracing.workspace = true
 
 # Plugin system
 plugin_editor_api = { workspace = true, features = ["editor"] }
+pulsar_plugins = { workspace = true }
+# The import tools (`mcp.rs`).
+pulsar_mcp = { workspace = true }
 
 # Utilities
 anyhow = { workspace = true }
@@ -42,6 +53,9 @@ editor_task_queue = { workspace = true }
 tokio = { workspace = true }
 notify = { workspace = true }
 rust-i18n.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 # The tests' stand-in model importer (`asset_import::ImporterRegistration`).

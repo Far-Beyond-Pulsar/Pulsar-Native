@@ -33,6 +33,10 @@ pub enum SourceImageRole {
     MetallicRoughness,
     Occlusion,
     Emissive,
+    /// How much of the light glass lets through, by texel (red channel;
+    /// glTF's `KHR_materials_transmission` texture), scaling its
+    /// specular transmission.
+    Transmission,
 }
 
 /// How a source surface maps its mesh UVs onto one of its images, as the
@@ -100,6 +104,62 @@ impl SourceImage {
     }
 }
 
+/// How a source surface covers what is behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SourceAlpha {
+    /// The base colour's alpha is not coverage.
+    #[default]
+    Opaque,
+    /// Texels whose alpha (times the factor's) is under `cutoff` are holes.
+    Mask { cutoff: f32 },
+    /// Blended by the base colour's alpha (times the factor's).
+    Blend,
+}
+
+/// The constants a source surface multiplies its images by (and uses alone
+/// where it has none), from a format that states them exactly (glTF).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceFactors {
+    /// Linear colour and alpha.
+    pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+    /// Linear emission.
+    pub emissive: [f32; 3],
+    pub alpha: SourceAlpha,
+    /// The share of light a thin two-sided surface scatters through itself (0 to
+    /// 1; leaves, paper): the material graph's `transmission`. 0 for an opaque one.
+    pub transmission: f32,
+    /// The share of light a surface lets straight through (0 to 1; glass): the
+    /// graph's `specular_transmission`, drawn refracted and tinted. 0 for an
+    /// opaque one.
+    pub specular_transmission: f32,
+    /// Glass's index of refraction (1.5 for none stated).
+    pub ior: f32,
+    /// The volume under a glass surface: its thickness in the mesh's units (0:
+    /// a thin wall) and the colour white light keeps after crossing
+    /// `attenuation_distance` of it (0: no absorption).
+    pub thickness: f32,
+    pub attenuation_color: [f32; 3],
+    pub attenuation_distance: f32,
+    /// The surface is seen from both sides (glTF `doubleSided`): drawn
+    /// without back-face culling.
+    pub double_sided: bool,
+    /// The sheen layer of a cloth (`KHR_materials_sheen`): its colour (black:
+    /// none) and roughness.
+    pub sheen_color: [f32; 3],
+    pub sheen_roughness: f32,
+    /// `KHR_materials_unlit`: the base colour is drawn as it is, lit by nothing.
+    pub unlit: bool,
+    /// `KHR_materials_specular`: the colour and weight of a dielectric's
+    /// specular (white and 1 for none).
+    pub specular_color: [f32; 3],
+    pub specular_weight: f32,
+    /// `KHR_materials_clearcoat`: the coat's strength (0: none) and roughness.
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+}
+
 /// One surface slot of an imported source (an FBX material) and the image
 /// files found for it.
 #[derive(Clone, Debug)]
@@ -108,6 +168,9 @@ pub struct SourceSurface {
     pub slot: u32,
     pub name: String,
     pub images: Vec<SourceImage>,
+    /// `None` where the format's constants are not a complete description of
+    /// the surface; its images then speak for themselves.
+    pub factors: Option<SourceFactors>,
 }
 
 /// What the host knows before the user decides, cheap to compute.

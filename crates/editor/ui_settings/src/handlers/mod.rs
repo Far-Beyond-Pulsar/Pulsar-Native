@@ -6,9 +6,9 @@ use gpui::{px, Context, ListOffset, Window};
 use ui::{notification::Notification, ContextModal as _};
 
 use crate::components::SettingsScreen;
-use crate::utils::game;
 use crate::utils::model::{self, SettingId, Target, WindowKind, PLUGINS_FOLDER};
 use crate::utils::store;
+use crate::utils::{game, multiuser};
 
 /// Rebuild every page from the settings database (the plugin set changed, or
 /// the window opened), keeping the selection when its page still exists.
@@ -43,13 +43,38 @@ pub fn refresh_tree(screen: &mut SettingsScreen) {
 
 /// The content rows of the selected page, scrolled to its top.
 fn refresh_content(screen: &mut SettingsScreen) {
+    layout_rows(screen);
+    screen.content.reset(screen.rows.len());
+}
+
+/// The rows of the selected page; its advanced sections while they were opened,
+/// or a search is on.
+fn layout_rows(screen: &mut SettingsScreen) {
     let (rows, headings) = match screen.current_page() {
-        Some((_, page)) => model::content_rows(page),
+        Some((_, page)) => {
+            let advanced = screen.advanced_open.contains(&page.id) || !screen.query.is_empty();
+            model::content_rows(page, advanced)
+        }
         None => (Vec::new(), Vec::new()),
     };
     screen.rows = rows;
     screen.headings = headings;
-    screen.content.reset(screen.rows.len());
+}
+
+/// Show the selected page's advanced sections, leaving the scroll where it is.
+pub fn open_advanced(screen: &mut SettingsScreen) {
+    let Some(id) = screen.current_page().map(|(_, page)| page.id.clone()) else {
+        return;
+    };
+    if screen.advanced_open.insert(id) && screen.query.is_empty() {
+        let shown = screen.rows.len();
+        layout_rows(screen);
+        // The rows before the one that stood for them are the same.
+        screen.content.splice(
+            shown.saturating_sub(1)..shown,
+            screen.rows.len() + 1 - shown.max(1),
+        );
+    }
 }
 
 /// The search text changed (`query` is lowercased and trimmed).
@@ -78,6 +103,12 @@ pub fn activate(screen: &mut SettingsScreen, target: Target, id: &str) {
             screen.content.scroll_to(ListOffset::default());
         }
         Target::Section(ix, section) => jump_to_section(screen, ix, section),
+        // Opens the group at its first section; the chevron closes it.
+        Target::Group(ix, first) => {
+            screen.expanded.insert(id.to_string());
+            jump_to_section(screen, ix, first);
+            refresh_tree(screen);
+        }
     }
 }
 
@@ -106,6 +137,13 @@ fn jump_to_section(screen: &mut SettingsScreen, ix: usize, section: usize) {
         .is_some_and(|page| screen.selected_page.as_deref() == Some(page.id.as_str()));
     select_page(screen, ix);
     screen.selected_section = Some(section);
+    let advanced = screen
+        .current_page()
+        .and_then(|(_, page)| page.sections.get(section))
+        .is_some_and(|section| section.advanced);
+    if advanced {
+        open_advanced(screen);
+    }
     let Some(&row) = screen.headings.get(section) else {
         return;
     };
@@ -153,9 +191,34 @@ pub fn follow_scroll(screen: &mut SettingsScreen, first: usize) -> bool {
 /// now (the appearance, applied after the current event, so every window
 /// can be refreshed).
 pub fn applied(id: &SettingId, cx: &mut gpui::App) {
-    use pulsar_settings::editor::appearance;
+    use pulsar_settings::editor::{ai, appearance, code_editor, editor_background, NS};
+    use ui_common::code_background::{self, Target};
+    if id.namespace == NS && id.owner == ai::OWNER && id.key == ai::AUTOMATIC_SUBAGENT_QUEUE {
+        cx.defer(gpui::App::refresh_windows);
+    }
     if id.namespace == appearance::NS && id.owner == appearance::OWNER {
         cx.defer(ui_common::appearance::apply);
+    }
+    if id.namespace == NS
+        && id.owner == code_editor::OWNER
+        && matches!(
+            id.key.as_str(),
+            code_editor::FONT_FAMILY | code_editor::FONT_SIZE | code_editor::EXTRA_LINE_SPACING
+        )
+    {
+        cx.defer(ui_common::appearance::apply_code_font);
+    }
+    if id.namespace == NS
+        && matches!(
+            id.key.as_str(),
+            editor_background::BACKGROUND_IMAGE
+                | editor_background::BACKGROUND_BLUR
+                | editor_background::BACKGROUND_TRANSPARENCY
+        )
+    {
+        if let Some(target) = Target::from_owner(&id.owner) {
+            cx.defer(move |cx| code_background::apply(target, cx));
+        }
     }
 }
 
@@ -173,6 +236,13 @@ pub fn reset_setting(
     requires_restart: bool,
     cx: &mut gpui::App,
 ) {
+    if id.namespace == multiuser::NAMESPACE {
+        if let Some(settings) = screen.multiuser.as_mut() {
+            settings.reset();
+            mark_changed(screen, requires_restart);
+        }
+        return;
+    }
     if id.namespace == game::NAMESPACE {
         if let Some(settings) = screen.game.as_mut() {
             settings.reset(&id.key);
@@ -185,6 +255,9 @@ pub fn reset_setting(
         Ok(()) => {
             mark_changed(screen, requires_restart);
             applied(id, cx);
+            if store::moves_others(id) {
+                screen.fields.clear();
+            }
         }
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }
@@ -193,6 +266,13 @@ pub fn reset_setting(
 
 /// Whether the setting differs from its default.
 pub fn is_changed(screen: &SettingsScreen, id: &SettingId) -> bool {
+    if id.namespace == multiuser::NAMESPACE {
+        return id.key == multiuser::SYNC_MODE
+            && screen
+                .multiuser
+                .as_ref()
+                .is_some_and(|settings| settings.is_changed());
+    }
     if id.namespace == game::NAMESPACE {
         return screen
             .game
@@ -230,6 +310,12 @@ pub fn save_pending_changes(
                 if let Err(error) = engine_state::plugin_settings::save() {
                     tracing::error!("Error saving plugin settings: {error:?}");
                     errors.push(format!("Plugin settings: {error:#}"));
+                }
+                if let Some(copy) = screen.multiuser.as_mut() {
+                    if let Err(error) = copy.save() {
+                        tracing::error!("Error saving the sync mode: {error}");
+                        errors.push(format!("Multi user settings: {error}"));
+                    }
                 }
                 if let Some(game) = screen.game.as_mut() {
                     if let Err(error) = game.save() {

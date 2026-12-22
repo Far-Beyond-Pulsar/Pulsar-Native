@@ -16,17 +16,8 @@ RUN apt-get update && apt-get install -y \
     protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy manifests first for dependency caching
-COPY Cargo.toml Cargo.lock ./
-COPY crates/core/pulsar-relay/Cargo.toml crates/core/pulsar-relay/
-COPY crates/core/pulsar-multiplayer-core/Cargo.toml crates/core/pulsar-multiplayer-core/
-RUN mkdir -p crates/core/pulsar-relay/src crates/core/pulsar-multiplayer-core/src \
-    && echo "fn main() {}" > crates/core/pulsar-relay/src/main.rs \
-    && echo "" > crates/core/pulsar-multiplayer-core/src/lib.rs \
-    && cargo build --release -p pulsar-relay --bin pulsar-relay 2>/dev/null || true \
-    && rm -rf crates/core/pulsar-relay/src crates/core/pulsar-multiplayer-core/src
-
-# Copy the rest of the workspace
+# Cargo reads every workspace member's manifest, so the whole context is copied
+# at once (see .dockerignore).
 COPY . .
 
 # Build only the relay binary

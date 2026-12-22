@@ -2,7 +2,9 @@ use gpui::{prelude::*, *};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use ui::button::{Button, ButtonVariants as _};
 use ui::dropdown::{AssetSearchableList, AssetSearchableListEvent};
+use ui::{h_flex, popover::Popover, ActiveTheme as _, Icon, IconName, Sizable as _};
 
 #[derive(Debug, Clone, Copy)]
 pub struct AssetPickedEvent;
@@ -11,8 +13,8 @@ pub struct AssetPickedEvent;
 struct AssetItem {
     /// Filename component shown as the primary title (e.g. "SM_Cube.fbx").
     display_name: String,
-    /// Full relative asset path shown as the secondary description.
-    path: String,
+    /// Full relative asset path, or no path for the Create command.
+    path: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -57,13 +59,14 @@ impl AssetQuery {
 
 pub struct AssetPicker {
     searchable_list: Entity<AssetSearchableList<AssetItem>>,
+    create_action: Option<AssetCreateAction>,
     /// Loaded thumbnails by path. Shared with the list, which reads it per visible row.
     thumbnails:
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, Arc<gpui::RenderImage>>>>,
     /// Source-of-truth item list — thumbnails are written here as they load.
     items: Vec<AssetItem>,
-    /// Tracks which paths have already had a thumbnail task spawned so we don't double-spawn.
-    thumbnail_requested: std::collections::HashSet<String>,
+    /// Records whether each thumbnail request resolved to a file.
+    thumbnail_requested: std::collections::HashMap<String, bool>,
     /// Project root — used to resolve relative project asset paths.
     project_root: Option<PathBuf>,
     /// Engine assets root — used to resolve relative builtin paths (e.g. "meshes/primitives/SM_Cube.fbx").
@@ -75,6 +78,8 @@ pub struct AssetPicker {
     _subscriptions: Vec<Subscription>,
 }
 
+type AssetCreateAction = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
 impl EventEmitter<DismissEvent> for AssetPicker {}
 impl EventEmitter<AssetPickedEvent> for AssetPicker {}
 
@@ -84,7 +89,164 @@ impl Focusable for AssetPicker {
     }
 }
 
+#[derive(IntoElement)]
+struct AssetPickerControl {
+    picker: Entity<AssetPicker>,
+    id: ElementId,
+    anchor: Corner,
+    trigger: Button,
+    label: SharedString,
+}
+
+impl RenderOnce for AssetPickerControl {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            picker,
+            id,
+            anchor,
+            trigger,
+            label,
+        } = self;
+        let state = picker.read(cx);
+        let selected = !state.selected_path.is_empty();
+        let thumbnail = state.thumbnail_for_path(&state.selected_path);
+        if selected && !state.thumbnail_requested.contains_key(&state.selected_path) {
+            let path = state.selected_path.clone();
+            picker.update(cx, |picker, cx| picker.ensure_thumbnail(path, cx));
+        }
+        let state = picker.read(cx);
+        let can_reveal = state.thumbnail_requested.get(&state.selected_path) == Some(&true);
+        let mut columns = Vec::with_capacity(3);
+        if selected {
+            columns.push(GridTrackSize::Length(px(16.).into()));
+        }
+        columns.extend([
+            GridTrackSize::Fraction(1.),
+            GridTrackSize::Length(px(12.).into()),
+        ]);
+        let mut content_row = div()
+            .grid()
+            .w_full()
+            .min_w_0()
+            .grid_template_columns(columns)
+            .items_center()
+            .gap_1();
+        if selected {
+            content_row = content_row.child(
+                div()
+                    .flex_none()
+                    .size(px(16.))
+                    .rounded_sm()
+                    .overflow_hidden()
+                    .child(match thumbnail {
+                        Some(image) => img(ImageSource::Render(image))
+                            .size_full()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
+                        None => Icon::new(IconName::Image)
+                            .size(px(16.))
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element(),
+                    }),
+            );
+        }
+        let trigger = trigger
+            .dropdown_caret(false)
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
+            .child(
+                content_row
+                    .child(div().w_full().min_w_0().truncate().child(label))
+                    .child(Icon::new(IconName::ChevronDown).size(px(12.))),
+            );
+        let content = picker.clone();
+        h_flex()
+            .id(id)
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(
+                div().flex_1().min_w_0().child(
+                    Popover::<AssetPicker>::new("picker-popover")
+                        .anchor(anchor)
+                        .trigger_style(div().w_full().style().clone())
+                        .trigger(trigger)
+                        .content(move |_, _| content.clone()),
+                ),
+            )
+            .when(can_reveal, |row| {
+                row.child(
+                    div().flex_none().child(
+                        Button::new("reveal-asset")
+                            .icon(IconName::FolderOpen)
+                            .xsmall()
+                            .ghost()
+                            .tooltip("Show in project files")
+                            .on_click(move |_, window, cx| {
+                                use plugin_editor_api::RevealAsset;
+
+                                let picker = picker.read(cx);
+                                let Some(path) = picker.resolve_path(&picker.selected_path) else {
+                                    return;
+                                };
+                                let request = RevealAsset {
+                                    path,
+                                    project_root: picker.project_root.clone(),
+                                };
+                                // Use the host's action type even when the picker
+                                // is rendered from a dynamically loaded plugin.
+                                if let Ok(params) = serde_json::to_value(request) {
+                                    if let Ok(action) =
+                                        cx.build_action(RevealAsset::name_for_type(), Some(params))
+                                    {
+                                        window.dispatch_action(action, cx);
+                                    }
+                                }
+                            }),
+                    ),
+                )
+            })
+    }
+}
+
 impl AssetPicker {
+    /// Include Create as the first result when it matches the search.
+    pub fn with_create_action(
+        mut self,
+        action: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        self.create_action = Some(std::rc::Rc::new(action));
+        self.items.insert(
+            0,
+            AssetItem {
+                display_name: "Create".into(),
+                path: None,
+            },
+        );
+        self.searchable_list
+            .update(cx, |list, cx| list.set_items(self.items.clone(), cx));
+        self
+    }
+
+    /// Build a picker trigger with a thumbnail and a separate reveal button.
+    pub fn control(
+        picker: Entity<Self>,
+        id: impl Into<ElementId>,
+        anchor: Corner,
+        trigger: Button,
+        label: impl Into<SharedString>,
+    ) -> impl IntoElement {
+        AssetPickerControl {
+            picker,
+            id: id.into(),
+            anchor,
+            trigger,
+            label: label.into(),
+        }
+    }
+
     pub fn new(
         selected_path: impl Into<String>,
         builtins: Vec<String>,
@@ -113,7 +275,10 @@ impl AssetPicker {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.clone());
-                AssetItem { display_name, path }
+                AssetItem {
+                    display_name,
+                    path: Some(path),
+                }
             })
             .collect();
 
@@ -140,20 +305,29 @@ impl AssetPicker {
                 cx,
                 items.clone(),
                 |item| item.display_name.clone(),
-                |item| item.path.clone(),
+                |item| item.path.clone().unwrap_or_default(),
             )
             .with_image_getter(move |item| {
                 image_map
                     .borrow()
-                    .get(&item.path)
+                    .get(item.path.as_deref()?)
                     .cloned()
                     .map(ImageSource::Render)
+            })
+            .with_placeholder_icon(|item| {
+                if item.path.is_none() {
+                    IconName::Plus
+                } else {
+                    IconName::Cube
+                }
             })
             // Thumbnails are only made for what is on screen: a project can hold
             // thousands of images and rendering them all at once freezes the editor.
             .with_visible_callback(move |visible, cx| {
                 for item in visible {
-                    let path = item.path.clone();
+                    let Some(path) = item.path.clone() else {
+                        continue;
+                    };
                     picker
                         .update(cx, |picker, cx| picker.ensure_thumbnail(path, cx))
                         .ok();
@@ -164,16 +338,18 @@ impl AssetPicker {
             .with_max_height(px(420.0))
         });
 
-        let subscriptions = vec![cx.subscribe(
+        let subscriptions = vec![cx.subscribe_in(
             &searchable_list,
-            |this, _, event: &AssetSearchableListEvent<AssetItem>, cx| {
+            window,
+            |this, _, event: &AssetSearchableListEvent<AssetItem>, window, cx| {
                 if let AssetSearchableListEvent::Select(item) = event {
-                    this.selected_path = item.path.clone();
-                    // Pre-warm thumbnail for the newly selected asset so the
-                    // trigger field updates immediately on next render.
-                    let path = item.path.clone();
-                    this.ensure_thumbnail(path, cx);
-                    cx.emit(AssetPickedEvent);
+                    if let Some(path) = &item.path {
+                        this.selected_path = path.clone();
+                        this.ensure_thumbnail(path.clone(), cx);
+                        cx.emit(AssetPickedEvent);
+                    } else if let Some(action) = this.create_action.clone() {
+                        window.defer(cx, move |window, cx| action(window, cx));
+                    }
                     cx.emit(DismissEvent);
                 }
             },
@@ -181,9 +357,10 @@ impl AssetPicker {
 
         let mut picker = Self {
             searchable_list,
+            create_action: None,
             thumbnails,
             items,
-            thumbnail_requested: std::collections::HashSet::new(),
+            thumbnail_requested: Default::default(),
             project_root,
             engine_assets_root,
             thumbnail_cache_root,
@@ -285,16 +462,20 @@ impl AssetPicker {
     /// Request a thumbnail for a palette tile without opening the picker.
     /// Observe this entity to redraw when the shared thumbnail service completes.
     pub fn request_thumbnail(&mut self, path: &str, cx: &mut Context<Self>) {
-        if path.is_empty() || self.thumbnail_requested.contains(path) {
+        if path.is_empty() || self.thumbnail_requested.contains_key(path) {
             return;
         }
-        if !self.items.iter().any(|item| item.path == path) {
+        if !self
+            .items
+            .iter()
+            .any(|item| item.path.as_deref() == Some(path))
+        {
             self.items.push(AssetItem {
                 display_name: Path::new(path)
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.to_string()),
-                path: path.to_string(),
+                path: Some(path.to_string()),
             });
         }
         self.ensure_thumbnail(path.to_string(), cx);
@@ -308,7 +489,9 @@ impl AssetPicker {
     /// Tries: as-is (if already absolute) → project_root/path → engine_assets_root/path.
     fn resolve_path(&self, relative: &str) -> Option<PathBuf> {
         let p = Path::new(relative);
-        if p.is_absolute() && engine_fs::virtual_fs::exists(p).unwrap_or(false) {
+        if (p.is_absolute() || engine_fs::is_cloud_path(p))
+            && engine_fs::virtual_fs::exists(p).unwrap_or(false)
+        {
             return Some(p.to_path_buf());
         }
         if let Some(root) = &self.project_root {
@@ -326,13 +509,13 @@ impl AssetPicker {
 
     /// Spawn a background thumbnail task for `path` if not already in flight.
     fn ensure_thumbnail(&mut self, path: String, cx: &mut Context<Self>) {
-        if self.thumbnail_requested.contains(&path) {
+        if self.thumbnail_requested.contains_key(&path) {
             return;
         }
-        self.thumbnail_requested.insert(path.clone());
-
-        let Some(abs_path) = self.resolve_path(&path) else {
-            // Path can't be resolved yet — skip silently.
+        let resolved = self.resolve_path(&path);
+        self.thumbnail_requested
+            .insert(path.clone(), resolved.is_some());
+        let Some(abs_path) = resolved else {
             return;
         };
 

@@ -762,11 +762,12 @@ pub(super) mod tests {
 
     #[test]
     fn sidebar_state_survives_a_write_and_older_files_read_without_it() {
-        use super::super::super::nav_sidebar::model::{SavedGroup, TabKey};
+        use super::super::super::nav_sidebar::model::{SavedGroup, SidebarSection, TabKey};
         let dir = temp("sidebar");
         let path = layout_path(&dir);
         let layout = SavedWindowLayout {
             sidebar: SavedSidebar {
+                section: SidebarSection::Tasks,
                 pinned: vec![
                     TabKey::File("Content/Hero.class".into()),
                     TabKey::Panel("Level Editor".into()),
@@ -784,6 +785,7 @@ pub(super) mod tests {
                     panes.toggle(PaneKind::Content);
                     panes
                 },
+                drawer_width: None,
             },
             ..Default::default()
         };

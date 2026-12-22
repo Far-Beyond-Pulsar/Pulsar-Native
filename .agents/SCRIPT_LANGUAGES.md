@@ -64,7 +64,8 @@ id): `store.write(&entry, language_id, source_hash, module_json)` writes the mod
 reader never sees a module with another source's record, and a `language` marker file naming the
 writer. `ModuleStore::for_class_dir(dir)` gives the entry and store of a class directory;
 `pulsar_class::modules::source_hash(files)` is the staleness key (include every file the module
-depends on, the TypeScript plugin hashes `class.ts` and `class.schema.json`). When a class fails
+depends on, the TypeScript plugin hashes `class.ts` and `class.schema.json`; `source_hash_with(files, inputs)` adds what else the
+module was compiled against, for a Blueprint the events its components' assets declare). When a class fails
 to compile, `store.remove(&entry.id)`: no module from an older source may be left to run.
 
 **One language per class**, owned by the host (`pulsar_class::language`): a class has the one
@@ -260,7 +261,7 @@ without the plugin.
   together: `languages.rs`, `typescript_language.rs`): the language is registered, its markers make
   class dirs, disabling the plugin removes the language, markers, server, settings group and the
   diagnostics of both sources. Regenerate the installed block with
-  `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+  `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 - A packager check like `pulsar_package/tests/typescript_compile.rs`: a project with a class of
   the language builds headless with the language linked.
 

@@ -82,6 +82,19 @@ impl Target {
         }
     }
 
+    /// End a frame: wait for the GPU, and for the pipelines the frame asked
+    /// to be compiled off it. A renderer draws without a pipeline until it
+    /// is built, so a count of frames says nothing about what is on them: a
+    /// binary the driver has no shader cache for takes seconds per pipeline.
+    fn finish_frame(&self) {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        while helio_core::compile::in_flight() > 0 {
+            std::thread::yield_now();
+        }
+    }
+
     fn read(&self) -> Vec<u8> {
         let row = SIZE * 4;
         let padded =
@@ -208,10 +221,7 @@ fn render_frames(
             for _ in 0..frames {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
                 renderer.render_frame(&target.device, &target.queue, &view, SIZE, SIZE, FORMAT);
-                target
-                    .device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .unwrap();
+                target.finish_frame();
             }
         }
         Runtime::Standalone | Runtime::Embedded => {
@@ -228,10 +238,7 @@ fn render_frames(
                 renderer.step_scene(&mut scene.write());
                 let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
                 renderer.render(&frame.camera, &view).expect("render");
-                target
-                    .device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .unwrap();
+                target.finish_frame();
             }
         }
     }
@@ -560,10 +567,7 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
             renderer.step_scene(&mut scene.write());
             let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
             renderer.render(&frame.camera, &view).expect("render");
-            target
-                .device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .unwrap();
+            target.finish_frame();
         }
         target.read()
     };

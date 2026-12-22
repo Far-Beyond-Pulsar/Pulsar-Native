@@ -2,7 +2,7 @@
 //!
 //! The camera shows what the last simulation tick wrote, so a mouse movement
 //! that arrives after that tick (up to a tick, a few milliseconds) is not in the
-//! picture. The standard remedy (Unreal's late camera update, the VR runtimes'
+//! picture. The standard remedy (another engine's late camera update, the VR runtimes'
 //! late-latched head pose) is to read the newest input at the last moment before
 //! the camera goes into the frame's uniforms and turn the view by it, as a
 //! rotation over the simulated pose.

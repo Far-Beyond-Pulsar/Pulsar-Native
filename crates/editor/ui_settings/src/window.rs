@@ -173,6 +173,14 @@ pub struct EditorSettingsWindow {
     screen: Entity<SettingsScreen>,
 }
 
+#[derive(Default)]
+struct OpenEditorScreen {
+    screen: Option<WeakEntity<SettingsScreen>>,
+    requested_page: Option<String>,
+}
+
+impl Global for OpenEditorScreen {}
+
 impl EditorSettingsWindow {
     /// Register the `"EditorSettingsWindow"` opener in the
     /// [`window_manager::WindowRegistry`]. Call once at startup.
@@ -183,8 +191,32 @@ impl EditorSettingsWindow {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         engine_state::register_default_settings();
-        let screen = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, None, window, cx));
+        let page = cx
+            .try_global::<OpenEditorScreen>()
+            .and_then(|state| state.requested_page.clone());
+        let screen = cx.new(|cx| SettingsScreen::new(WindowKind::Editor, None, page, window, cx));
+        cx.set_global(OpenEditorScreen {
+            screen: Some(screen.downgrade()),
+            requested_page: None,
+        });
         Self { screen }
+    }
+
+    pub fn open_page(page: &str, cx: &mut App) {
+        use ui_shell::PulsarWindowExt;
+        let screen = cx
+            .try_global::<OpenEditorScreen>()
+            .and_then(|state| state.screen.as_ref())
+            .and_then(WeakEntity::upgrade);
+        if let Some(screen) = screen {
+            screen.update(cx, |screen, cx| screen.show_page(page, cx));
+        } else {
+            cx.set_global(OpenEditorScreen {
+                screen: None,
+                requested_page: Some(page.to_owned()),
+            });
+        }
+        Self::open((), cx);
     }
 }
 

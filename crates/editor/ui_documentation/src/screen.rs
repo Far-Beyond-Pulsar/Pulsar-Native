@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use gpui::{prelude::*, *};
 use ui::{
     ActiveTheme, Root, TitleBar,
+    collab::{Shared, proto::share::ShareEvent},
     input::{InputEvent, InputState},
     resizable::{ResizableState, h_resizable, resizable_panel},
     scroll::ScrollbarState,
@@ -29,6 +30,10 @@ pub struct DocumentationWindow {
     pub(crate) new_file_name: String,
     pub(crate) new_file_input_state: Entity<InputState>,
     pub(crate) show_new_file_dialog: bool,
+
+    /// Others' edits of the shared session's texts.
+    session_texts: Option<Subscription>,
+    _disk_events: Task<()>,
 }
 
 impl DocumentationWindow {
@@ -92,7 +97,30 @@ impl DocumentationWindow {
         )
         .detach();
 
-        Self {
+        // A session may start or end while the window is open.
+        cx.observe_global_in::<Shared>(window, |this: &mut Self, window, cx| {
+            this.sync_session(window, cx)
+        })
+        .detach();
+        cx.on_release(|this, cx| this.manual_docs.unshare(cx))
+            .detach();
+        let mut events = engine_fs::subscribe();
+        let disk_events = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(event) = events.recv().await else {
+                    continue;
+                };
+                let alive = this.update_in(cx, |this, window, cx| {
+                    this.manual_docs.on_disk_event(&event, window, cx);
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let mut this = Self {
             focus_handle: cx.focus_handle(),
             current_category: DocCategory::Engine,
             sidebar_resizable_state,
@@ -104,7 +132,26 @@ impl DocumentationWindow {
             new_file_name: String::new(),
             new_file_input_state,
             show_new_file_dialog: false,
-        }
+            session_texts: None,
+            _disk_events: disk_events,
+        };
+        this.sync_session(window, cx);
+        this
+    }
+
+    fn sync_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A binding to a session that ended is dropped before rejoining.
+        self.manual_docs.unshare(cx);
+        self.session_texts = Shared::get(cx).map(|shared| {
+            cx.subscribe(&shared.signal(), |this: &mut Self, _, event, cx| {
+                if matches!(event, ShareEvent::Text { .. }) {
+                    this.manual_docs.update_preview(cx);
+                    cx.notify();
+                }
+            })
+        });
+        self.manual_docs.share(window, cx);
+        cx.notify();
     }
 }
 

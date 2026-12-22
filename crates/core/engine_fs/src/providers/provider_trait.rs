@@ -89,6 +89,11 @@ pub struct FsWriter {
 enum WriterInner {
     /// Writes straight to an open file.
     Direct(Box<dyn std::io::Write + Send>),
+    /// Writes a staging file that `commit` puts in place at the end.
+    Staged {
+        stream: Box<dyn std::io::Write + Send>,
+        commit: Box<dyn FnOnce() -> Result<()> + Send>,
+    },
     /// Collects the bytes and hands them to `commit` at the end.
     Buffered {
         bytes: Vec<u8>,
@@ -101,6 +106,19 @@ impl FsWriter {
     pub fn direct(stream: Box<dyn std::io::Write + Send>) -> Self {
         Self {
             inner: WriterInner::Direct(stream),
+        }
+    }
+
+    /// A writer into a staging file that `commit` moves into place.
+    pub fn staged(
+        stream: Box<dyn std::io::Write + Send>,
+        commit: impl FnOnce() -> Result<()> + Send + 'static,
+    ) -> Self {
+        Self {
+            inner: WriterInner::Staged {
+                stream,
+                commit: Box::new(commit),
+            },
         }
     }
 
@@ -118,6 +136,11 @@ impl FsWriter {
     pub fn finish(self) -> Result<()> {
         match self.inner {
             WriterInner::Direct(mut stream) => Ok(stream.flush()?),
+            WriterInner::Staged { mut stream, commit } => {
+                stream.flush()?;
+                drop(stream);
+                commit()
+            }
             WriterInner::Buffered { bytes, commit } => commit(bytes),
         }
     }
@@ -126,7 +149,7 @@ impl FsWriter {
 impl std::io::Write for FsWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         match &mut self.inner {
-            WriterInner::Direct(stream) => stream.write(buf),
+            WriterInner::Direct(stream) | WriterInner::Staged { stream, .. } => stream.write(buf),
             WriterInner::Buffered { bytes, .. } => {
                 bytes.extend_from_slice(buf);
                 Ok(buf.len())
@@ -136,7 +159,7 @@ impl std::io::Write for FsWriter {
 
     fn flush(&mut self) -> std::io::Result<()> {
         match &mut self.inner {
-            WriterInner::Direct(stream) => stream.flush(),
+            WriterInner::Direct(stream) | WriterInner::Staged { stream, .. } => stream.flush(),
             WriterInner::Buffered { .. } => Ok(()),
         }
     }
@@ -220,11 +243,24 @@ pub trait FsProvider: Send + Sync + 'static {
         self.write_file(to, &bytes)
     }
 
+    /// Put the file `from` at `to` as well, without a second copy of its
+    /// bytes where the provider can; changing one in place changes the other.
+    fn link(&self, from: &Path, to: &Path) -> Result<()> {
+        self.copy(from, to)
+    }
+
     /// Open a file for streamed reading (large assets, archives).
     ///
     /// The fallback reads the whole file into memory.
     fn open_read(&self, path: &Path) -> Result<Box<dyn ReadSeek>> {
         Ok(Box::new(std::io::Cursor::new(self.read_file(path)?)))
+    }
+
+    /// Whether [`Self::open_read`] of `path` reads it where it lies, a range
+    /// at a time, rather than holding the whole file in memory: what a reader
+    /// that opens a large file again for each range asks first.
+    fn open_read_streams(&self, _path: &Path) -> bool {
+        false
     }
 
     /// Open `path` (created or truncated) as a stream when the provider can

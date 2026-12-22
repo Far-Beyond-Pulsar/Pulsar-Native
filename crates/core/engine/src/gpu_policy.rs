@@ -191,17 +191,15 @@ pub fn enforce_discrete_gpu_policy_or_exit() {
         return;
     }
 
-    let preference = engine_state::settings::global_config()
-        .get(
-            engine_state::settings::NS_EDITOR,
-            "renderer",
-            "gpu_preference",
-        )
-        .ok()
-        .and_then(|value| value.as_str().ok().map(str::to_owned))
-        .unwrap_or_else(|| "high_performance".to_owned());
-    if preference == "low_power" || preference == "auto" {
-        tracing::info!(%preference, "GPU policy uses the configured non-discrete preference");
+    // The policy the editor's device is created with (`DevicePolicy::editor`):
+    // a preference other than High Performance means no prompt.
+    use engine_state::settings::GpuPreference;
+    let preference = engine_state::settings::DevicePolicy::editor().gpu;
+    if preference != GpuPreference::HighPerformance {
+        tracing::info!(
+            preference = preference.as_str(),
+            "GPU policy uses the configured non-discrete preference"
+        );
         return;
     }
 

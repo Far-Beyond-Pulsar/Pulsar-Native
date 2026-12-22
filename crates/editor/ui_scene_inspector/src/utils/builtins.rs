@@ -12,7 +12,7 @@ use pulsar_scene_model::components::RenderProps;
 use pulsar_scene_model::{
     ComponentAttachments, ComponentMeta, ComponentOwner, ContentSpace, LevelInstanceMember,
     LevelInstanceRoot, Name, ObjectType, Parent, RigidFrame, Selected, SiblingIndex, SpaceSlot,
-    StableId, Transform, UnresolvedComponent, Visibility,
+    StableId, Transform, TransformValue, UnresolvedComponent, Visibility,
 };
 use pulsar_scenedb::Entity;
 use serde_json::{json, Value};
@@ -58,6 +58,8 @@ pub fn decode(value: &dyn Any) -> Option<(FieldSet, Vec<Region>)> {
         ));
     }
     if let Some(transform) = value.downcast_ref::<Transform>() {
+        // Shared-written: read whole.
+        let transform = transform.load();
         return Some((
             set(vec![
                 field("position", "[f64; 3]", json!(transform.position)),
@@ -69,9 +71,21 @@ pub fn decode(value: &dyn Any) -> Option<(FieldSet, Vec<Region>)> {
                 field("scale", "[f32; 3]", json!(transform.scale)),
             ]),
             vec![
-                region("position", "[f64; 3]", offset_of!(Transform, position), 24),
-                region("rotation", "[f32; 3]", offset_of!(Transform, rotation), 12),
-                region("scale", "[f32; 3]", offset_of!(Transform, scale), 12),
+                region(
+                    "position",
+                    "[f64; 3]",
+                    offset_of!(TransformValue, position),
+                    24,
+                ),
+                region(
+                    "rotation",
+                    "[f32; 3]",
+                    offset_of!(TransformValue, rotation),
+                    12,
+                ),
+                region("scale", "[f32; 3]", offset_of!(TransformValue, scale), 12),
+                // The cell's write sequence, after the value.
+                region("sequence", "u64", size_of::<TransformValue>(), 8),
             ],
         ));
     }

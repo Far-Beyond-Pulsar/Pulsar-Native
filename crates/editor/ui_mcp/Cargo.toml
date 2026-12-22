@@ -8,6 +8,8 @@ description = "The editor's MCP server host: starts and stops pulsar_mcp's serve
 [dependencies]
 gpui-ce.workspace = true
 pulsar_mcp = { workspace = true }
+# The render runtimes: `show_performance` reads what they publish.
+engine_backend = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_install_layout = { workspace = true }

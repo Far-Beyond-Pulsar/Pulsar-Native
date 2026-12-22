@@ -1,7 +1,7 @@
 //! Pure geometry for the gizmo: rays against planes and boxes, screen-space
 //! triangle and ring solves, Euler rotation conversions and axis colours.
 use super::View;
-use crate::scene::Transform;
+use crate::scene::TransformValue;
 use glam::{EulerRot, Mat3, Quat, Vec2, Vec3};
 
 pub(super) fn projected_ring_angle(
@@ -135,7 +135,7 @@ pub(super) fn ray_plane_intersection(o: Vec3, d: Vec3, p: Vec3, n: Vec3) -> Opti
     let t = (p - o).dot(n) / denominator;
     (t >= 0.0 && t.is_finite()).then_some(o + d * t)
 }
-pub(super) fn rotation_quat(transform: Transform) -> Quat {
+pub(super) fn rotation_quat(transform: TransformValue) -> Quat {
     Quat::from_euler(
         EulerRot::YXZ,
         transform.rotation[1].to_radians(),
@@ -144,7 +144,7 @@ pub(super) fn rotation_quat(transform: Transform) -> Quat {
     )
 }
 
-pub(super) fn rotation_matrix(transform: Transform) -> Mat3 {
+pub(super) fn rotation_matrix(transform: TransformValue) -> Mat3 {
     Mat3::from_quat(rotation_quat(transform))
 }
 

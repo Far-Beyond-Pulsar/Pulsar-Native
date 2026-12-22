@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! presentation })`.
+//! streams, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -16,13 +16,16 @@
 //!   from Blueprints.
 //! - **gpu**: the source rows the class derives and their join
 //!   ([`SceneRowsRegistration`]).
+//! - **streams**: how far it matters around its object, when an object that
+//!   carries it may be taken out of the world while it is far away
+//!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
 //! - **presentation**: its own card, or a facade: one card and one script
 //!   component over itself and what it requires
 //!   (`pulsar_world_registry::Presentation`).
 //!
 //! How others do it: Unity's `[RequireComponent(typeof(T))]` adds the
 //! required component to the same GameObject when one is added (and keeps
-//! it from being removed); Unreal's actor classes create their default
+//! it from being removed); another engine's actor classes create their default
 //! subobjects in the constructor (`CreateDefaultSubobject`), and its
 //! components tick in tick groups with prerequisites; Bevy 0.15's required
 //! components insert defaults on the same entity. Ours attaches the
@@ -31,6 +34,7 @@
 //! identity, data and plugin: a disabled plugin's member loads unresolved
 //! with its data, the rest keep working.
 
+use crate::scene::level_streaming::{Reach, StreamingClassRegistration};
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
     Actor, ActorCx, ActorTable, ConstructInfo, ConstructReason, SessionKind, SessionScope,
@@ -55,6 +59,8 @@ pub struct ClassSpec {
     /// The source rows it derives for its plugin's passes.
     #[cfg(feature = "render")]
     pub gpu: Option<ClassRows>,
+    /// Its objects may leave the world while they are far away.
+    pub streams: Option<Reach>,
     pub presentation: Presentation,
 }
 
@@ -106,6 +112,13 @@ impl Components<'_> {
                 origin,
                 class_name,
                 table,
+            });
+        }
+        if let Some(reach) = spec.streams {
+            self.builder.add(StreamingClassRegistration {
+                origin,
+                class_name,
+                reach,
             });
         }
         #[cfg(feature = "render")]

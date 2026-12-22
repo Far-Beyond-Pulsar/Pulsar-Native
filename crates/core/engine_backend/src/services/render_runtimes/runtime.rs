@@ -17,6 +17,8 @@ pub(super) struct Runtime {
     /// The owner asked to pause or stop it (cleared by resume).
     pub(super) held: Mutex<Option<RuntimeState>>,
     pub(super) visible: AtomicBool,
+    /// When the scheduler first saw it hidden (`viewport.hidden_release_seconds`).
+    pub(super) hidden_since: Mutex<Option<Instant>>,
     /// Where its window stands ([`super::Presence`] bits): focused, minimized.
     pub(super) presence: AtomicU8,
     /// What its last frame was for ([`super::FrameKind`] bits).
@@ -33,6 +35,8 @@ pub(super) struct Runtime {
     /// its task is idle, so the missing heartbeat is no stall.
     pub(super) quiet: AtomicBool,
     pub(super) last_frame: Mutex<Option<Instant>>,
+    /// Its frames the GPU has not finished.
+    pub(super) in_flight: super::in_flight::FramesInFlight,
     /// The last frame's CPU time, in microseconds.
     pub(super) frame_us: AtomicU64,
     pub(super) frames: AtomicU64,
@@ -125,6 +129,23 @@ impl Runtime {
 
     pub(super) fn presence(&self) -> super::Presence {
         super::Presence::from_bits(self.presence.load(Ordering::Acquire))
+    }
+
+    /// Shown, in a focused window and drawing for the user or an edit: the
+    /// runtime other runtimes' heavy frames must not delay.
+    pub(super) fn is_interactive(&self) -> bool {
+        let presence = self.presence();
+        self.state() == RuntimeState::Running
+            && self.wants_frames()
+            && presence.focused
+            && !presence.minimized
+            && self.frame_kind() == super::FrameKind::Interactive
+            && self
+                .description
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .mode
+                == UpdateMode::WhenVisible
     }
 
     pub(super) fn frame_kind(&self) -> super::FrameKind {

@@ -2,6 +2,7 @@ use pulsar_config::{ConfigManager, DropdownOption, FieldType, NamespaceSchema, S
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "file_manager";
+pub const PICKER_BOOKMARKS: &str = "picker_bookmarks";
 
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("File Manager", "Project file drawer preferences")
@@ -49,6 +50,13 @@ pub fn register(cfg: &'static ConfigManager) {
                 .label("Show Hidden Files")
                 .page("File Manager")
                 .field_type(FieldType::Checkbox),
+        )
+        .setting(
+            PICKER_BOOKMARKS,
+            SchemaEntry::new(
+                "Bookmarked folders in the file picker",
+                Vec::<pulsar_config::ConfigValue>::new(),
+            ),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }

@@ -26,6 +26,12 @@
 //! | `coarse_size` | largest side of the first, small version a texture streams in as (0: load in one step) | no (the small version is its own cook of that size) |
 //! | `normal_format` | `bc7` (default) or `bc5`: the compressed format the group's normal maps are cooked in ([`NormalFormat`]); applies under every preset | the cook's format is in the key, so BC7 and BC5 cooks of one source coexist |
 //!
+//! `streaming.max_texture_size` caps `max_size` under every preset: the
+//! effective size is the smaller of the preset's and the cap, and a preset that
+//! asks for no limit (`ultra`) gets the cap. `0` there disables the cap. Under
+//! `custom` it is instead the fallback for the built-in groups' `-1` keys, and
+//! an explicit group key wins over it.
+//!
 //! # Which values a texture gets
 //!
 //! In order: the texture's own entry in `.pulsar/texture_groups.json`, the
@@ -184,6 +190,18 @@ impl GroupValues {
                 NormalFormat::Bc7
             },
         }
+    }
+}
+
+/// `size` under the `streaming.max_texture_size` cap: `cap` 0 is no cap; `size`
+/// 0 is no limit, so the cap applies.
+fn capped_max_size(size: u32, cap: u32) -> u32 {
+    if cap == 0 {
+        size
+    } else if size == 0 || size > cap {
+        cap
+    } else {
+        size
     }
 }
 
@@ -568,7 +586,8 @@ impl Quality {
             return self.legacy;
         };
         let keys = self.custom.get(group.id).copied().unwrap_or_default();
-        let mut values = match self.preset().index() {
+        let preset = self.preset();
+        let mut values = match preset.index() {
             Some(index) => group.presets[index],
             None => {
                 // Custom: the project's keys, `-1` falling back to what the
@@ -592,6 +611,14 @@ impl Quality {
         // The format is the project's choice under every preset.
         if let Some(format) = keys.normal_format {
             values.normal_format = format;
+        }
+        // `streaming.max_texture_size` caps every preset, not only the legacy
+        // fallback of Custom: the smaller of the preset's size and the cap
+        // wins, and a preset with no limit (0, ultra) gets the cap. A cap of 0
+        // is no cap. Custom keeps its own keys: its `-1` fallback already is
+        // the cap for built-in groups, and an explicit key wins over it.
+        if preset != Preset::Custom {
+            values.max_size = capped_max_size(values.max_size, self.legacy.max_size);
         }
         values
     }
@@ -1430,7 +1457,8 @@ fn describe_presets(groups: &[Group]) -> String {
     let mut text = String::from(
         "How much detail textures keep. Auto picks the preset that suits this device (low, \
          medium or high); Custom reads the values below. Values are: largest side / smallest \
-         mip kept / mip bias / first version. ",
+         mip kept / mip bias / first version. Streaming's Max Texture Size caps every preset's \
+         largest side (0 there disables the cap; Custom's -1 keys inherit it). ",
     );
     for (index, name) in ["Low", "Medium", "High", "Ultra"].into_iter().enumerate() {
         text.push_str(&format!("{name}: "));
@@ -1977,10 +2005,113 @@ mod tests {
         );
     }
 
+    /// `streaming.max_texture_size` caps every preset, auto included: the
+    /// smaller of the preset's size and the cap wins, and a preset with no
+    /// limit (ultra) gets the cap. 0 there disables the cap. Custom keeps its
+    /// keys: `-1` inherits the cap and an explicit group key wins over it.
+    #[test]
+    fn the_streaming_size_cap_clamps_every_preset_and_custom_inherits_it() {
+        let groups = [
+            ("color", TextureUse::Color),
+            ("normal", TextureUse::Normal),
+            ("data", TextureUse::Data),
+        ];
+        // Every fixed preset at caps below, between and above its sizes.
+        for cap in [256_i64, 1024, 4096] {
+            for (name, index) in [("low", 0), ("medium", 1), ("high", 2), ("ultra", 3)] {
+                let quality = quality(&[
+                    ("streaming", "max_texture_size", int(cap)),
+                    (OWNER, "preset", text(name)),
+                ]);
+                for (group, usage) in groups {
+                    let raw = preset_values(group, index);
+                    let mut expected = raw;
+                    expected.max_size = capped_max_size(raw.max_size, cap as u32);
+                    assert_eq!(
+                        resolve_plain(&quality, "a.png", usage),
+                        expected,
+                        "{name} {group}, cap {cap}"
+                    );
+                }
+            }
+        }
+        // Auto goes through the preset its tier picks, and the cap clamps that.
+        let mut auto = quality(&[
+            ("streaming", "max_texture_size", int(1024)),
+            (OWNER, "preset", text("auto")),
+        ]);
+        for (tier, index) in [
+            (PlatformTier::Low, 0),
+            (PlatformTier::Mid, 1),
+            (PlatformTier::High, 2),
+        ] {
+            auto.tier = tier;
+            for (group, usage) in groups {
+                let raw = preset_values(group, index);
+                let mut expected = raw;
+                expected.max_size = capped_max_size(raw.max_size, 1024);
+                assert_eq!(
+                    resolve_plain(&auto, "a.png", usage),
+                    expected,
+                    "{tier:?} {group}"
+                );
+            }
+        }
+        // A cap of 0 is no cap: the preset's own size stands, including ultra's
+        // no limit.
+        let no_cap = quality(&[
+            ("streaming", "max_texture_size", int(0)),
+            (OWNER, "preset", text("high")),
+        ]);
+        assert_eq!(
+            resolve_plain(&no_cap, "a.png", TextureUse::Color).max_size,
+            4096
+        );
+        let ultra = quality(&[
+            ("streaming", "max_texture_size", int(0)),
+            (OWNER, "preset", text("ultra")),
+        ]);
+        for (_, usage) in groups {
+            assert_eq!(resolve_plain(&ultra, "a.png", usage).max_size, 0);
+        }
+        // The shipped default (2048) clamps High and Ultra.
+        let shipped = quality(&[(OWNER, "preset", text("high"))]);
+        assert_eq!(
+            resolve_plain(&shipped, "a.png", TextureUse::Color).max_size,
+            2048,
+            "the default cap of 2048 clamps High's 4096"
+        );
+        // Custom: -1 inherits the cap for the built-in groups; an explicit key
+        // wins over it.
+        let inherited = quality(&[
+            ("streaming", "max_texture_size", int(1024)),
+            (OWNER, "preset", text("custom")),
+        ]);
+        assert_eq!(
+            resolve_plain(&inherited, "a.png", TextureUse::Color).max_size,
+            1024,
+            "custom inherits the cap where the group says -1"
+        );
+        let explicit = quality(&[
+            ("streaming", "max_texture_size", int(1024)),
+            (OWNER, "preset", text("custom")),
+            (OWNER, "color_max_size", int(4096)),
+        ]);
+        assert_eq!(
+            resolve_plain(&explicit, "a.png", TextureUse::Color).max_size,
+            4096,
+            "an explicit custom size wins over the cap"
+        );
+    }
+
     #[test]
     fn presets_give_every_group_their_values_and_ultra_has_no_size_limit() {
+        // With no streaming cap (0), a preset's raw values are what a texture gets.
         for (name, index) in [("low", 0), ("medium", 1), ("high", 2), ("ultra", 3)] {
-            let quality = quality(&[(OWNER, "preset", text(name))]);
+            let quality = quality(&[
+                ("streaming", "max_texture_size", int(0)),
+                (OWNER, "preset", text(name)),
+            ]);
             for (group, usage) in [
                 ("color", TextureUse::Color),
                 ("normal", TextureUse::Normal),
@@ -2008,6 +2139,7 @@ mod tests {
         );
         // A preset ignores the custom keys (they are not even editable then).
         let quality = quality(&[
+            ("streaming", "max_texture_size", int(0)),
             (OWNER, "preset", text("high")),
             (OWNER, "color_max_size", int(100)),
         ]);
@@ -2019,7 +2151,10 @@ mod tests {
 
     #[test]
     fn the_tier_only_picks_which_preset_auto_means() {
-        let mut quality = quality(&[(OWNER, "preset", text("auto"))]);
+        let mut quality = quality(&[
+            ("streaming", "max_texture_size", int(0)),
+            (OWNER, "preset", text("auto")),
+        ]);
         for (tier, preset, index) in [
             (PlatformTier::Low, Preset::Low, 0),
             (PlatformTier::Mid, Preset::Medium, 1),
@@ -2195,7 +2330,10 @@ mod tests {
         assert_eq!(both.mip_bias, 0);
 
         // No limit is the largest.
-        let ultra = self::quality(&[(OWNER, "preset", text("ultra"))]);
+        let ultra = self::quality(&[
+            ("streaming", "max_texture_size", int(0)),
+            (OWNER, "preset", text("ultra")),
+        ]);
         let any = resolve(
             &ultra,
             &Overrides::default(),

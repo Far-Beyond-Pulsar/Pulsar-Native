@@ -64,6 +64,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::float_range(0.01, 10.0)),
         )
         .setting(
+            "reduce_unfocused",
+            SchemaEntry::new(
+                "Draw a viewport slower while its window is not focused (see Unfocused Viewport FPS). Turn this off to keep every visible window at full rate, for example to watch a second editor beside the one you are using in a shared editing session. A minimized window or a hidden tab always draws nothing",
+                true,
+            )
+            .label("Reduce Frame Rate When Unfocused")
+            .page("Viewport")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
             "unfocused_fps",
             SchemaEntry::new(
                 "Frames a second a visible viewport draws while its window is not focused (0 pauses it until the window is focused again). A minimized window or a hidden tab draws nothing",
@@ -92,6 +102,21 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(1.0),
             })
             .validator(Validator::float_range(0.0, 240.0)),
+        )
+        .setting(
+            "hidden_release_seconds",
+            SchemaEntry::new(
+                "Seconds a level tab may stay hidden before its renderer's video memory is freed (the scene stays; showing the tab builds the renderer again, which takes seconds). While set, tabs that start hidden build only when shown. 0 keeps every tab's renderer built",
+                0.0_f64,
+            )
+            .label("Free Hidden Tabs After (s)")
+            .page("Viewport")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(3600.0),
+                step: Some(5.0),
+            })
+            .validator(Validator::float_range(0.0, 3600.0)),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }

@@ -3,8 +3,8 @@
 //! and whatever each plugin's passes publish.
 //!
 //! The list is whatever the frame holds, so it grows as passes contribute new
-//! stats. Like the pipeline overlay it is a view with its own timer, mounted as
-//! an isolated cached view: it polls the renderer's published stats (never the
+//! stats. Like the pipeline overlay it is a view refreshed from the shared UI
+//! tick, mounted as an isolated cached view: it polls the renderer's published stats (never the
 //! renderer) at [`REFRESH`] and re-renders in place only when a newer frame's
 //! totals arrived; its rows are a virtual list ([`super::overlay_table`]).
 
@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use gpui::*;
 use ui::ActiveTheme;
+use ui_common::ui_tick::{self, UiTick};
 
 use super::overlay_table::{footer_note, Column, OverlayTable, Row, TableScroll, CARD_WIDTH};
 use crate::ui::viewport::performance::{compact_count, RendererStatsSource};
@@ -41,7 +42,9 @@ pub struct RenderStatsOverlay {
     stats: Option<Arc<helio::StatsSnapshot>>,
     /// The stat list's scroll, kept across updates.
     scroll: TableScroll,
-    _tick: Task<()>,
+    /// The most stats listed so far; the list keeps that height.
+    most_stats: usize,
+    _tick: Option<UiTick>,
 }
 
 impl RenderStatsOverlay {
@@ -50,20 +53,15 @@ impl RenderStatsOverlay {
             source: RendererStatsSource::new(gpu_engine),
             stats: None,
             scroll: TableScroll::default(),
-            _tick: Task::ready(()),
+            most_stats: 0,
+            _tick: None,
         };
         this.poll();
-        this._tick = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(REFRESH).await;
-            let updated = this.update(cx, |this, cx| {
-                if this.poll() {
-                    cx.notify();
-                }
-            });
-            if updated.is_err() {
-                break;
+        this._tick = Some(ui_tick::every(REFRESH, cx, |this: &mut Self, cx| {
+            if this.poll() {
+                cx.notify();
             }
-        });
+        }));
         this
     }
 
@@ -141,12 +139,14 @@ impl Render for RenderStatsOverlay {
             })
             .collect();
         let count = rows.len();
+        self.most_stats = self.most_stats.max(count);
         table
             .badge(
                 format!("frame {}", stats.frame),
                 cx.theme().muted_foreground,
             )
             .rows(rows, false)
+            .min_rows(self.most_stats)
             .empty("No stats counted yet")
             .footer(footer_note(
                 format!("{count} stats · any pass may add to one by name"),

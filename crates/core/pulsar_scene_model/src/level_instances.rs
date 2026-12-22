@@ -131,12 +131,12 @@ pub fn remove_level_instance(world: &mut World, root: Entity) {
 mod tests {
     use super::*;
     use crate::frames::{frame_table, space_of, SpaceSlot};
-    use crate::Transform;
+    use crate::{Transform, TransformValue};
 
-    fn at(x: f64) -> Transform {
-        Transform {
+    fn at(x: f64) -> TransformValue {
+        TransformValue {
             position: [x, 0.0, 0.0],
-            ..Transform::default()
+            ..TransformValue::default()
         }
     }
 
@@ -172,9 +172,9 @@ mod tests {
         assert_eq!(members_of(&world, root).len(), 2);
 
         // Placing the root places the instance: one matrix, no member rewritten.
-        world.get_mut::<Transform>(root).unwrap().position = [100.0, 0.0, 0.0];
+        world.get_mut::<Transform>(root).unwrap().get_mut().position = [100.0, 0.0, 0.0];
         assert_eq!(
-            world.get::<Transform>(wall).unwrap().position,
+            world.get::<Transform>(wall).unwrap().load().position,
             [2.0, 0.0, 0.0]
         );
         let table = frame_table(&world, glam::DVec3::ZERO);

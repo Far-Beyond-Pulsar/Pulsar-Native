@@ -8,24 +8,24 @@ use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
-use pulsar_content::{
-    AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
-};
+use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
 
 use crate::{
-    compile, cook, default_engine_assets, project_settings, PackageError, PackageOptions,
-    PackageReport,
+    compile, cook, default_engine_assets, project_settings, saved_settings, PackageError,
+    PackageOptions, PackageReport,
 };
 
 /// Every asset the dependency walk cooked, by asset id, with its source file.
 type CookedAssets = BTreeMap<String, (PathBuf, plugin_editor_api::file_types::CookOutput)>;
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
-/// content holds, content-relative, with the asset registry.
+/// content holds, content-relative, with the asset registry. `cancelled` is
+/// polled while assets are prepared and between them.
 pub(crate) fn cook_content(
     project: &Path,
     options: &PackageOptions,
     report: &mut PackageReport,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
@@ -47,20 +47,38 @@ pub(crate) fn cook_content(
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
+        input_mappings: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_class_index_and_scripting(&registry)?;
+    // The project's trait index: a packaged game checks its classes against
+    // the same index the editor writes (the PlayerCharacter possession check),
+    // so the pak ships it.
+    match trait_index_file(project) {
+        Some((rel, bytes)) => {
+            cook.files.insert(rel, bytes);
+        }
+        None => cook.report.warnings.push(format!(
+            "trait index {} not found; the packaged game cannot check project classes' traits",
+            pulsar_traits::TraitIndex::RELATIVE_PATH
+        )),
+    }
     cook.add_plugin_snapshot();
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
-    cook.cook_levels(&registry, &startup)?;
+    cook.cook_levels(&registry, &startup, &settings.levels)?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
     if game_instance.is_some() || !matches!(startup, Startup::Level(_)) {
         cook.add_fallback_pipeline();
     }
 
+    let saved_settings = saved_settings::files(project)?;
+    cook.add_setting_assets(&saved_settings);
+
     let mut cooked_assets = BTreeMap::new();
+    // A preparation that failed earlier in this session is tried again.
+    asset_preparation::retry_failed();
     collect_asset_dependencies(
         project,
         options.optimization,
@@ -68,45 +86,29 @@ pub(crate) fn cook_content(
         &cook.resolver,
         &mut cook.assets,
         &mut cooked_assets,
+        cancelled,
     )?;
     cook.warn_unresolved_assets();
     // Cooked content names the game instance by its class id.
     settings.game_instance = game_instance;
     cook.add_project_settings(&mut settings, &startup);
-    cook.files.extend(engine_settings_files(project)?);
+    cook.files.extend(saved_settings);
 
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
+    cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_bytes)?;
     cook.finish(registry_out, asset_bytes)
 }
 
-/// The settings saved from the editor's Project Settings
-/// ([`ENGINE_SETTINGS_DIR`]: the renderer's, its features'), content-relative,
-/// as the game loads them.
-fn engine_settings_files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
-    let failed = |rel: &str, e: &dyn std::fmt::Display| {
-        PackageError::Cook(format!("project settings {rel}: {e}"))
-    };
-    let mut files = Vec::new();
-    let mut dirs = vec![ENGINE_SETTINGS_DIR.to_owned()];
-    while let Some(dir) = dirs.pop() {
-        let path = project.join(&dir);
-        if !virtual_fs::is_dir(&path) {
-            continue;
-        }
-        for entry in virtual_fs::list_dir(&path).map_err(|e| failed(&dir, &e))? {
-            let rel = format!("{dir}/{}", entry.name);
-            if entry.is_dir {
-                dirs.push(rel);
-            } else if entry.name.ends_with(".toml") {
-                let bytes =
-                    virtual_fs::read_file(&project.join(&rel)).map_err(|e| failed(&rel, &e))?;
-                files.push((rel, bytes));
-            }
-        }
-    }
-    files.sort_unstable();
-    Ok(files)
+/// The project's trait index, to ship into the pak: a packaged game checks
+/// its classes' traits against the same index the editor writes (the
+/// PlayerCharacter possession check reads it), so the pak ships it beside
+/// the project settings. `None` when the project has none (a failed
+/// rebuild): the game falls back to the engine's and the plugins' traits.
+fn trait_index_file(project: &Path) -> Option<(String, Vec<u8>)> {
+    let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
+    let bytes = virtual_fs::read_file(&project.join(rel)).ok()?;
+    Some((rel.to_owned(), bytes))
 }
 
 /// Compile the project's scripts; any error stops packaging, warnings go to
@@ -169,6 +171,8 @@ struct Cook<'a> {
     assets: cook::AssetSet,
     files: BTreeMap<String, Vec<u8>>,
     selected_pipelines: BTreeMap<String, PathBuf>,
+    /// The `world_settings.player_input_mapping` values of the cooked levels.
+    input_mappings: Vec<String>,
 }
 
 impl Cook<'_> {
@@ -270,6 +274,7 @@ impl Cook<'_> {
     /// on where a plugin got its files in the editor.
     fn add_plugin_snapshot(&mut self) {
         for (rel, bytes) in virtual_fs::plugin_snapshot(self.project) {
+            let bytes = as_shipped(&mut self.report.warnings, &rel, bytes);
             self.files.insert(rel, bytes);
         }
     }
@@ -359,13 +364,31 @@ impl Cook<'_> {
         }
     }
 
-    /// Levels: every `.level` file, plus the startup level.
+    /// Levels: the project's level list, plus the startup level.
     fn cook_levels(
         &mut self,
         registry: &ClassRegistry,
         startup: &Startup,
+        listed: &[String],
     ) -> Result<(), PackageError> {
-        let mut levels = cook::find_levels(self.project, &[self.options.out.clone()]);
+        // The levels the project lists (Project Settings > Game), and the
+        // startup level below: only these are cooked, so only their assets ship.
+        let mut levels = std::collections::BTreeSet::new();
+        for level in listed {
+            let Some(rel) = pulsar_content::normalize_rel(&level.replace('\\', "/")) else {
+                self.report.warnings.push(format!(
+                    "included level `{level}` is not a project path; not shipped"
+                ));
+                continue;
+            };
+            if virtual_fs::is_file(&self.project.join(&rel)) {
+                levels.insert(rel);
+            } else {
+                self.report
+                    .warnings
+                    .push(format!("included level `{rel}` not found; not shipped"));
+            }
+        }
         match startup {
             Startup::Level(startup) => {
                 if !virtual_fs::is_file(&self.project.join(startup)) {
@@ -410,9 +433,84 @@ impl Cook<'_> {
         }
         let rel = pulsar_content::normalize_rel(rel)
             .ok_or_else(|| PackageError::Cook(format!("bad level path {rel}")))?;
+        // The level's input mapping, as authored: the runtime passes it on
+        // as written and finds it in the content, so the cook ships the file
+        // it names (and the actions it and the classes name).
+        if let Some(mapping) = cooked
+            .pointer("/world_settings/player_input_mapping")
+            .and_then(serde_json::Value::as_str)
+        {
+            let mapping = mapping.trim();
+            if !mapping.is_empty() {
+                self.input_mappings.push(mapping.to_owned());
+            }
+        }
         self.files.insert(rel.clone(), json_bytes(&cooked));
         self.report.levels.push(rel);
         Ok(())
+    }
+
+    /// The project's input assets: the mappings the cooked levels name and
+    /// the actions those mappings and the classes' scripts name. They ship at
+    /// their project-relative paths, as authored: the runtime scans the
+    /// content for them, and a level's `player_input_mapping` names that path.
+    fn add_input_assets(
+        &mut self,
+        compiled: &[compile::CompiledClass],
+        registry_out: &mut AssetRegistry,
+        asset_bytes: &mut BTreeMap<String, Vec<u8>>,
+    ) -> Result<(), PackageError> {
+        // The action names the classes' scripts subscribe to: every
+        // `input::<name>.<phase>` subscription of a compiled module.
+        let mut module_actions = Vec::new();
+        for class in compiled {
+            let Some(module) = &class.module else {
+                continue;
+            };
+            for subscription in &module.subscriptions {
+                let pulsar_script_vm::EventRef::Name(name) = &subscription.event else {
+                    continue;
+                };
+                let Some(action) = name.strip_prefix("input::") else {
+                    continue;
+                };
+                let Some((name, _phase)) = action.rsplit_once('.') else {
+                    continue;
+                };
+                module_actions.push((class.entry.name.as_str(), name.to_owned()));
+            }
+        }
+        let deps = cook::input_dependencies(
+            self.project,
+            &self.resolver,
+            &self.input_mappings,
+            &module_actions,
+        );
+        for (context, value) in &deps.unresolved {
+            self.report
+                .warnings
+                .push(format!("{context}: input `{value}` not found; not shipped"));
+        }
+        for (rel, source) in &deps.files {
+            let bytes = virtual_fs::read_file(source)
+                .map_err(|e| PackageError::Cook(format!("input asset {rel}: {e}")))?;
+            let bytes = as_shipped(&mut self.report.warnings, rel, bytes);
+            registry_out.insert(cook::asset_record(rel, source, self.project, &bytes));
+            asset_bytes.insert(rel.clone(), bytes);
+        }
+        Ok(())
+    }
+
+    /// The files the project's settings name ship as the levels' assets do.
+    fn add_setting_assets(&mut self, files: &[(String, Vec<u8>)]) {
+        for (context, value) in saved_settings::named_files(files) {
+            match self.resolver.resolve(&value) {
+                Some((id, source)) => {
+                    self.assets.assets.insert(id, source);
+                }
+                None => self.assets.unresolved.push((context, value)),
+            }
+        }
     }
 
     fn warn_unresolved_assets(&mut self) {
@@ -445,7 +543,7 @@ impl Cook<'_> {
     /// The assets' cooked files, by output id, with the registry describing
     /// them.
     fn cook_assets(
-        &self,
+        &mut self,
         cooked_assets: &CookedAssets,
     ) -> Result<(AssetRegistry, BTreeMap<String, Vec<u8>>), PackageError> {
         let mut registry_out = AssetRegistry::new();
@@ -470,13 +568,13 @@ impl Cook<'_> {
                         "asset {id}: cooked output `{output_id}` collides with another asset"
                     )));
                 }
-                registry_out.insert(cook::asset_record(
+                let bytes = as_shipped(
+                    &mut self.report.warnings,
                     &output_id,
-                    source,
-                    self.project,
-                    &artifact.bytes,
-                ));
-                asset_bytes.insert(output_id, artifact.bytes.clone());
+                    artifact.bytes.clone(),
+                );
+                registry_out.insert(cook::asset_record(&output_id, source, self.project, &bytes));
+                asset_bytes.insert(output_id, bytes);
             }
         }
         Ok((registry_out, asset_bytes))
@@ -494,6 +592,7 @@ impl Cook<'_> {
         let pipelines = std::mem::take(&mut self.selected_pipelines);
         for (id, source) in &pipelines {
             let artifact_bytes = self.pipeline_bytes(file_types, id, source)?;
+            let artifact_bytes = as_shipped(&mut self.report.warnings, id, artifact_bytes);
             self.files.insert(id.clone(), artifact_bytes.clone());
             asset_bytes.insert(id.clone(), artifact_bytes.clone());
             registry_out.insert(cook::asset_record(
@@ -577,6 +676,27 @@ impl Cook<'_> {
     }
 }
 
+/// The cooked file `rel` as the game gets it: a render graph without its
+/// editor-only nodes, anything else unchanged. A graph that cannot be read
+/// ships as it is, with a warning; the game reports it if a level runs it.
+fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    use engine_backend::subsystems::render::helio_renderer::pipelines;
+    let is_graph = Path::new(rel)
+        .extension()
+        .is_some_and(|ext| ext == pipelines::RENDER_GRAPH_EXTENSION);
+    if !is_graph {
+        return bytes;
+    }
+    match pipelines::pipeline_for_game(&bytes) {
+        Ok(Some(shipped)) => shipped,
+        Ok(None) => bytes,
+        Err(error) => {
+            warnings.push(format!("render pipeline {rel}: {error}"));
+            bytes
+        }
+    }
+}
+
 /// Follow each asset type's direct references until the reachable asset set is
 /// exhausted. The queue and visited ids make arbitrarily deep graphs and
 /// cycles safe without a recursion limit.
@@ -587,8 +707,12 @@ fn collect_asset_dependencies(
     resolver: &cook::AssetResolver,
     assets: &mut cook::AssetSet,
     cooked_assets: &mut CookedAssets,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
     collect_asset_dependencies_with(resolver, assets, |id, source| {
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
         let context = plugin_editor_api::CookContext {
             project_root: project,
             source_path: source,
@@ -597,6 +721,15 @@ fn collect_asset_dependencies(
         };
         let handler = cook_handler_for_path(file_types, source)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
+        // What has to be made from this asset ships with it, and a game makes
+        // nothing. The editor prepares assets as it uses them; this makes what
+        // it never did, before the cook gathers the files.
+        asset_preparation::prepare_asset(project, source)
+            .wait_unless(cancelled)
+            .ok_or(PackageError::Cancelled)?
+            .map_err(|error| {
+                PackageError::Cook(format!("asset {id} could not be prepared: {error}"))
+            })?;
         let output = handler(&context)
             .map_err(|error| PackageError::Cook(format!("asset {id}: {error}")))?;
         if output.files.is_empty() {
@@ -780,12 +913,30 @@ mod asset_dependency_tests {
     static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
+    fn the_trait_index_ships_when_the_project_has_one() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        // A project without an index ships none (the game falls back).
+        assert!(trait_index_file(project.path()).is_none());
+
+        let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
+        let path = project.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"{\"schema_version\": 3}").unwrap();
+        let (shipped_rel, bytes) = trait_index_file(project.path()).unwrap();
+        assert_eq!(shipped_rel, ".pulsar/trait_index.json");
+        assert_eq!(bytes, b"{\"schema_version\": 3}");
+    }
+
+    #[test]
     fn saved_project_settings_ship_and_nothing_else_of_dot_pulsar() {
         let _lock = PROCESS_LOCK.lock().unwrap();
         engine_fs::virtual_fs::reset_to_local();
         engine_fs::virtual_fs::serve_packaged_folders(None);
         let project = tempfile::tempdir().unwrap();
-        assert!(engine_settings_files(project.path()).unwrap().is_empty());
+        assert!(saved_settings::files(project.path()).unwrap().is_empty());
 
         let write = |rel: &str, text: &str| {
             let path = project.path().join(rel);
@@ -798,7 +949,7 @@ mod asset_dependency_tests {
         write(".pulsar/content.key", "secret");
         write(".pulsar/plugin/rust.toml", "path = 'a'");
 
-        let files = engine_settings_files(project.path()).unwrap();
+        let files = saved_settings::files(project.path()).unwrap();
         let names: Vec<&str> = files.iter().map(|(rel, _)| rel.as_str()).collect();
         assert_eq!(
             names,
@@ -808,6 +959,40 @@ mod asset_dependency_tests {
             ]
         );
         assert_eq!(files[1].1, b"sky_rays = 8");
+    }
+
+    #[test]
+    fn a_cancelled_cook_stops_at_the_next_asset() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join("assets")).unwrap();
+        std::fs::write(project.path().join("assets/a.dep"), "a").unwrap();
+        let resolver = cook::AssetResolver::new(project.path(), None);
+        let (id, source) = resolver.resolve("assets/a.dep").unwrap();
+        let cook = |cancelled: bool| {
+            let mut assets = cook::AssetSet::default();
+            assets.assets.insert(id.clone(), source.clone());
+            let mut cooked = CookedAssets::new();
+            let result = collect_asset_dependencies(
+                project.path(),
+                plugin_editor_api::CookOptimization::Fast,
+                &[],
+                &resolver,
+                &mut assets,
+                &mut cooked,
+                &|| cancelled,
+            );
+            (result, cooked.len())
+        };
+
+        let (result, cooked) = cook(true);
+        assert!(matches!(result, Err(PackageError::Cancelled)));
+        assert_eq!(cooked, 0);
+        let (result, cooked) = cook(false);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(cooked, 1);
     }
 
     #[test]

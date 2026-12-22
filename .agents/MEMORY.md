@@ -84,7 +84,7 @@ ones), each with its default, range, reader and whether it applies live, is in
 
 | Key | Default | What |
 |---|---|---|
-| `max_texture_size` | 2048 | Largest decoded side in texels; `0` disables the cap |
+| `max_texture_size` | 2048 | Largest decoded side in texels; caps every Texture Quality preset (`0` disables the cap) |
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
 | `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup |
@@ -137,6 +137,10 @@ Five views, because no single tool covers a process whose "RAM" is half VRAM:
   are GPU-visible memory (VRAM windows, upload heaps), never ordinary heap. A
   256 MB write-combined block is a `gpu-allocator` device block; 64 MB is a host block.
 
+The same process split, with what is resident and the driver's share, is the MCP tool `memory_process`
+(`.agents/RAM_ATTRIBUTION.md`: on NVIDIA DX12 the 32 MiB write-combined resident blocks and ~15.6 MiB
+heap segments of driver objects are command-allocator memory, one share per wgpu command encoder).
+
 "Export report" writes all of it (the owners' tables and the textures section included) to
 `<project>/.pulsar/profiling/memory/memory_report_<unix>.md`.
 
@@ -168,7 +172,9 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   - *The budget sets the finest level any texture may hold.* One process-wide bias
     (`texture_detail::next_bias`) from the total *native* size of the textures against
     `streaming.texture_vram_budget_mb` (default 3072, 0 = unlimited): it rises when the total passes
-    100% and falls only below 85%, so a total that moves around the budget changes it once. The
+    100% and falls only below 85%, so a total that moves around the budget changes it once. It is
+    balanced when a texture is published, when a streaming setting changes, and, while levels are dropped, within
+    about 250 ms of textures being released or a scene closing (`texture_detail::rebalance_after_release`). The
     finest level a texture may hold is `bias + levels its max_size removes`.
   - *Demand lowers resident bytes below that, never above.* `texture_demand::submit(mirror, &[DemandEntry { id, needed_mip }])` names textures by virtual id (the low 24 bits of the handle a row holds), with the level counted in the texture's whole chain; the wanted level is
     `needed_mip - 1`, between the budget's floor and the coarse tier (the level whose longest side is
@@ -190,7 +196,8 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
     is a staged grow under the same handle (levels already resident are copied on the GPU, the new ones
     uploaded; the cooked form is read on a loader thread if it was evicted). A texture whose upload
     is in flight is left until whole. Idle cost: a few atomic loads while nothing changed and no
-    demand timer is due (every `SCAN_INTERVAL`, 500 ms, while any texture has a demand).
+    demand timer is due (every `SCAN_INTERVAL`, 500 ms, while any texture has a demand), plus one sum over the
+    shared textures every 250 ms while the budget has levels dropped.
   - *Virtual ids, a physical table (2026-12-02, `.agents/TEXTURE_STREAMING_NEXT_PLAN.md` section 17).* What a material row holds is a handle (id 24 bits, generation 8), never a position in the bound array; the id is stable while the texture is held and not scarce (`TextureStore::ids_in_use`). The bound table is `physical_capacity` slots (slot 0 the white fallback); a texture is in it only while it has video memory. Eviction (`evict_unseen`) therefore gives the *physical slot* back as well as the memory, and runs under either pressure: the texture budget, or the table `streaming.texture_slots_warn_percent` full, coldest first. A view that still names an evicted texture revives it by id (the shader writes the word `TEXTURE_DEMAND_VACANT_NAMED` for a named id with no physical slot), and it is bound again in whatever slot is free, with no row touched. The Memory Explorer and the Problems finding show physical slots in use / capacity and ids separately.
   - *Per-group anisotropy (2026-12-02, section 19 of the same plan).* `texture_quality.<group>_anisotropy` (-1 inherit, 1 to 16) is written into the texture's entry as its sampler class (`note_entry_sampler`; no texture loads again, no VRAM). `texture_sampling.anisotropy_method` (`global` default: nothing changes and nothing is read; `gradient`: one 16x sampler, the shared read limits each texture's footprint) says whether the shader follows it. `gradient` measured +63 to +83 percent on the synthetic 12-layer pass (over the 5 percent gate; the texture query for the aspect is more than half): an option, not a default.
   - *Tiled residency (2026-12-02, phase E1, section 20 of the same plan).* A group with `<group>_residency = tiled` (default `whole`), and every texture that can be on a device without binding arrays, is held as 128 texel tiles in **one pool of 136 by 136 texel pages per device** (`TilePool`, SceneDB `gpu/tile_pool.rs`; `streaming.texture_tiled_pool_mb`, 64 MB, at most one atlas: 66 MB on 8192 texel devices) plus a page-table texture (4 bytes a tile; 64 KB to start, doubling to 16 MB; none for a project with no tiled texture). The pool is **not in the VRAM budget's accounting** (`shared_textures::totals` does not count it) and is made when the first tiled texture is bound. A tiled texture costs its micro page (18.5 KB BC7: every level of 64 texels and under, pinned) plus the tiles views asked for; the whole texture's CPU cook (decode, mips, BC7) still happens at load and the cooked file is read by byte range for tiles. The Memory Explorer does not list tiled textures yet (they are not in the whole-level registry).
@@ -217,3 +224,16 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   rays, and the instance until its pages are resident). The bound is the mesh
   asset's (mesh viewer) or `project.virtual_geometry.fallback_relative_error`.
   The Owners view shows each asset's classic, fallback and page bytes.
+- **That full geometry is never uploaded** for a mesh that stores its cluster
+  data: the asset loads with its fallback and virtual-geometry instances are
+  bound to it. A renderer that cannot draw clusters swaps them back.
+- **Stored cluster data stays on disk** where the file system streams
+  (`virtual_fs::open_read_streams`): memory holds each mesh's tables, and a
+  page only while it is uploaded. A pak, remote or plugin-mounted file is
+  still held whole.
+- **Large GPU buffers grow by a quarter**, not by doubling
+  (`scenedb_api::gpu::dynamic_buffer::grown_capacity`).
+- **A bind group over a material texture table is held in a
+  `helio_core::gpu_cache::BindGroupSlot`**, not made per frame or kept in the
+  frame cache: on DX12 each takes the table's whole capacity (about 4100) of
+  the 1,000,000 shader-visible descriptors.

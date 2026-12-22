@@ -4,7 +4,7 @@
 use engine_backend::scene::SceneWorldExt;
 use std::sync::Arc;
 
-use engine_backend::scene::{ObjectType, SpawnObject, Transform};
+use engine_backend::scene::{ObjectType, SpawnObject, TransformValue};
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 
@@ -24,7 +24,7 @@ pub(super) fn discard_commands(world: &mut World, commands: Vec<WorldCommand>) {
 }
 
 impl ScriptDriver {
-    pub(crate) fn apply_commands(
+    pub fn apply_commands(
         &mut self,
         world: &mut World,
         commands: Vec<WorldCommand>,
@@ -102,9 +102,9 @@ impl ScriptDriver {
         };
         let parent = parent.filter(|p| world.is_alive(*p));
         // Parent-relative: a spawn under a parent is placed in that parent's space.
-        let transform = Transform {
+        let transform = TransformValue {
             position,
-            ..Transform::default()
+            ..TransformValue::default()
         };
         let def = &template.def;
         let stable_id = stable_id.unwrap_or_else(|| self.next_spawn_id(world, &def.name));
@@ -165,12 +165,7 @@ impl ScriptDriver {
         // Parents before children; every script on the tree ends while its
         // components are still there.
         let mut tree = vec![entity];
-        let mut next = 0;
-        while next < tree.len() {
-            let children = world.children_of(Some(tree[next]));
-            tree.extend(children);
-            next += 1;
-        }
+        tree.extend(world.descendants_of(Some(entity)));
         for &node in &tree {
             self.stop(world, node, report);
         }
@@ -184,5 +179,44 @@ impl ScriptDriver {
         }
         world.despawn_tree(entity);
         report.destroyed.push(entity);
+    }
+}
+
+/// What a multiplayer client does to mirror the server (`crate::net`).
+impl ScriptDriver {
+    /// Whether this game is the server or alone.
+    pub(crate) fn set_authority(&mut self, authority: bool) {
+        self.authority = authority;
+        if !authority {
+            // Ids of this client's own spawns never meet the server's.
+            self.spawn_serial = self.spawn_serial.max(1 << 40);
+        }
+    }
+
+    /// Build the server's instance of `class` in `entity`.
+    pub(crate) fn spawn_mirrored(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        class: &str,
+        stable_id: String,
+        position: [f64; 3],
+    ) {
+        let mut report = DriverReport::default();
+        self.spawn_instance(
+            world,
+            entity,
+            class,
+            Some(stable_id),
+            None,
+            position,
+            &mut report,
+        );
+    }
+
+    /// The server destroyed `entity`: end its scripts and remove it.
+    pub(crate) fn destroy_mirrored(&mut self, world: &mut World, entity: Entity) {
+        let mut report = DriverReport::default();
+        self.apply_destroy(world, entity, &mut report);
     }
 }

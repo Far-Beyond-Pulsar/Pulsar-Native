@@ -8,7 +8,7 @@ description = "The installed plugins: every plugin under plugins/vendor that des
 [dependencies]
 pulsar_plugins = { workspace = true }
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 ai_plugin = { workspace = true, optional = true }
 skeletal_animation_plugin = { workspace = true }
 asset_viewer_plugin = { workspace = true, optional = true }
@@ -26,15 +26,27 @@ gameplay_plugin = { workspace = true }
 gi_plugin = { workspace = true }
 input_plugin = { workspace = true }
 lens_plugin = { workspace = true }
+light2d_plugin = { workspace = true }
 lights_plugin = { workspace = true }
 materials_plugin = { workspace = true }
 plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
+neural_fluids_plugin = { workspace = true }
+neural_fog_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
+physics2d_plugin = { workspace = true }
+platform_android_plugin = { workspace = true, optional = true }
+platform_ios_plugin = { workspace = true, optional = true }
+platform_linux_plugin = { workspace = true, optional = true }
+platform_macos_plugin = { workspace = true, optional = true }
+platform_quest_plugin = { workspace = true, optional = true }
+platform_web_plugin = { workspace = true, optional = true }
+platform_windows_plugin = { workspace = true, optional = true }
 portals_plugin = { workspace = true }
 post_plugin = { workspace = true }
+publisher_steam_plugin = { workspace = true, optional = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sky_plugin = { workspace = true }
@@ -55,7 +67,7 @@ water_plugin = { workspace = true }
 default = ["editor"]
 # The editor plugins: what the editor links in addition to the runtime.
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml
-# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`.
+# by `UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`.
 editor = [
     "dep:ai_plugin",
     "skeletal_animation_plugin/editor",
@@ -74,15 +86,27 @@ editor = [
     "gi_plugin/editor",
     "input_plugin/editor",
     "lens_plugin/editor",
+    "light2d_plugin/editor",
     "lights_plugin/editor",
     "materials_plugin/editor",
     "dep:plugin_matter",
     "meshes_plugin/editor",
     "dep:mocap_plugin",
+    "neural_fluids_plugin/editor",
+    "neural_fog_plugin/editor",
     "particles_plugin/editor",
     "physics_plugin/editor",
+    "physics2d_plugin/editor",
+    "dep:platform_android_plugin",
+    "dep:platform_ios_plugin",
+    "dep:platform_linux_plugin",
+    "dep:platform_macos_plugin",
+    "dep:platform_quest_plugin",
+    "dep:platform_web_plugin",
+    "dep:platform_windows_plugin",
     "portals_plugin/editor",
     "post_plugin/editor",
+    "dep:publisher_steam_plugin",
     "dep:render_bps_plugin",
     "dep:rust_plugin",
     "sky_plugin/editor",
@@ -119,7 +143,17 @@ helio-ui-api = { workspace = true }
 helio-graph-asset = { workspace = true }
 engine_fs = { workspace = true }
 render_bps_plugin = { workspace = true }
-helio-mats = { workspace = true }
+helio-mats = { workspace = true, features = ["host-rows"] }
+helio-light-api = { workspace = true }
+# The consumers of the sun's shadow maps beside their allocator (tests/sun_map_demand.rs).
+helio-pass-deferred-light = { workspace = true }
+helio-pass-flare = { workspace = true }
+helio-pass-ray-fog = { workspace = true }
+helio-pass-transparent = { workspace = true }
+helio-pass-volumetric-fog = { workspace = true }
+helio-light-host = { workspace = true }
+helio-mesh-host = { workspace = true }
+bytemuck = { workspace = true, features = ["derive"] }
 helio_component = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
@@ -172,6 +206,9 @@ pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 pulsar_script_vm = { workspace = true }
+# The script driver with plugin components (tests/scripting_plugins.rs).
+pulsar_script_runtime = { workspace = true }
+inventory = { workspace = true }
 pulsar_std = { workspace = true }
 pulsar_class = { workspace = true }
 # The language tests (tests/languages.rs): the registry the host routes through.
@@ -183,12 +220,22 @@ pulsar-config = { workspace = true }
 ui_common = { workspace = true }
 gpui-ce = { workspace = true, features = ["test-support"] }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
 helio-frame-api = { workspace = true }
 helio-mesh-api = { workspace = true }
 helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
+# The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
+helio-pass-editor-markers = { workspace = true }
+naga = { version = "30", features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
+# The simulated fog test (tests/render_acceptance.rs) reads the simulation's
+# density texture back through the pass.
+helio-pass-neural-fog = { workspace = true }
+# The traced impostor shadow tests (tests/impostor_acceptance.rs) read the
+# sun's cached faces back.
+helio-pass-shadow = { workspace = true }
+helio-pass-shadow-matrix = { workspace = true }
 helio-pass-portal-cull = { workspace = true }
 helio-pass-foliage-place = { workspace = true }
 blueprint_compiler = { path = "../vendor/blueprint_editor/compiler" }

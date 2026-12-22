@@ -165,7 +165,21 @@ impl Render for LoadingScreen {
                 window.request_animation_frame();
             } else {
                 self.opened_editor = true;
-                update_recent_projects(&self.project_path);
+                // Reads and rewrites a file in the app data (and probes `.git`):
+                // a task, not the UI thread.
+                let recent = self.project_path.clone();
+                editor_task_queue::global().submit(
+                    editor_task_queue::TaskDescription::new(
+                        "Update recent projects",
+                        "project",
+                        editor_task_queue::TaskDuration::Short,
+                    ),
+                    move |ctx| {
+                        ctx.set_phase("Writing recent_projects.json");
+                        update_recent_projects(&recent);
+                        Ok::<(), String>(())
+                    },
+                );
                 let path = self.project_path.clone();
                 let on_complete = self.on_complete.clone();
                 let handle = window.window_handle();

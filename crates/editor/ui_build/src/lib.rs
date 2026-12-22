@@ -8,6 +8,7 @@
 //!   commands, which a worker thread runs with live progress and cancellation.
 //! - [`picker`]: the searchable dropdown behind the Play button.
 //! - [`button`]: the Play split button the global toolbar shows.
+//! - [`publisher`]: the publish split button at the toolbar's other end.
 //! - [`configurator`]: the window for creating and editing configurations.
 //! - [`dashboard`]: the window that opens with each build: its output, its
 //!   compiler processes, and CPU and memory use.
@@ -17,16 +18,21 @@ rust_i18n::i18n!("locales", fallback = "en");
 pub mod button;
 pub mod configurator;
 pub mod dashboard;
+pub mod device;
+pub mod devices;
 mod findings;
 mod mcp;
 pub mod picker;
+pub mod publisher;
 pub mod runner;
 mod text;
 
 pub use button::play_button;
 pub use configurator::BuildConfiguratorWindow;
+pub use device::{DevicePicker, device_button};
 pub use picker::BuildPicker;
-pub use runner::{cancel_build, run_configuration, stop_game};
+pub use publisher::{PublisherPicker, publish_button};
+pub use runner::{cancel_build, publish_configuration, run_configuration, stop_game};
 
 /// Load the project's build configurations. Call before showing the Build
 /// button; safe to repeat.

@@ -3,7 +3,7 @@ edition = "2021"
 name = "pulsar_engine"
 description = "A modern high-performance game engine written in Rust"
 publish = false
-version = "0.3.0"
+version = "0.3.3"
 #
 [[bin]]
 name = "pulsar_engine"
@@ -46,6 +46,7 @@ ui_loading_screen.workspace = true
 ui_log_viewer.workspace = true
 ui_mcp.workspace = true
 editor_task_queue.workspace = true
+pulsar_settings.workspace = true
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tracing = { workspace = true }

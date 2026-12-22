@@ -267,7 +267,7 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
 
 ### Component classes
 
-`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, presentation })`
+`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, presentation })`
 (`engine_backend::scene::class_spec`):
 
 - **requires**: classes placed with it. Placing it (`pulsar_world_registry::place_component`:
@@ -284,6 +284,10 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
   or `of_world::<T>()`; a registry of its own, never reflected methods ("Component lifecycle
   registrations" below, `.agents/ECS.md`).
 - **gpu**: the class's source rows and their join (a `SceneRowsRegistration`).
+- **streams**: `Some(reach)` lets a streaming level take an object that carries it out of
+  the world while it is far away; `reach` is how far the component matters around its
+  object (`None`: not known, the object stays). Leave it out for a class with state or
+  behaviour that must go on unseen (`.agents/LEVEL_STREAMING_PLAN.md`).
 - **presentation**: `Facade` shows one card in the inspector and one entry in the
   component tree over the class and its nested members (each member's properties a section
   of the card); the members stay real components of their own plugins. The script surface
@@ -311,12 +315,15 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `AssetChangeKind` | `engine_fs::watchers` | which files changed on disk are an asset update of which kind (the animation plugin's files, the materials' images) |
 | `RoleRegistration` | `pulsar_traits::roles` | a gameplay role: its trait, its World Settings key, its spawn order (`.agents/TRAITS.md`, "Roles") |
 | `TraitImplementerSource` | `pulsar_traits::sources` | a kind of trait implementer: which files it reads and what they declare, or the implementers it lists (Blueprints) |
+| `ScriptFunctionsRegistration` | `pulsar_world_registry` | functions for scripts and Blueprints that belong to no component (physics' `physics::raycast`), as `NativeFn`s under the plugin's namespace; a disabled plugin's are absent. A component's own are its `#[component_methods]` |
 | `NativeTraitImpl` (`pulsar_traits::implements!`) | `pulsar_traits::sources` | a component class implements a trait through its registered methods |
 | `WorldSettingField` | `ui_level_editor::extend` | a setting the plugin keeps in each level's `world_settings`, edited by kind in World Settings (the input mapping, gravity) |
 | `RecordMigrationRegistration::retired_fields` | `pulsar_class::records` | fields a plugin's classes retired, removed from saved data |
 | `EditorToolRegistration`, `TitleBarItemRegistration`, `AccountMenuItemRegistration`, `ProjectOpenedRegistration` | `ui_common::editor_tools` | an optional editor tool's status-bar button and Tools menu entry, title-bar item, account-menu entry and loading-screen step (the engine's tools use them with `engine_origin!()`) |
 | `Language` | `pulsar_language` | a language, once: its id and display name, file extensions, the marker files of its classes (`class_markers`: what makes a directory a class of this language), an optional `ScriptLanguage` compiler and an optional `LanguageServerSpec`. The host routes through `LanguageRegistry` (files, classes, compilers, servers) and names no language; the one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from the registration. A disabled plugin's language, markers and server are absent. Replaces `LinkedScriptLanguage`, `EditorPluginScripting` and a no-editor provider. How to write a language plugin, the `ScriptLanguage` contract and `ModuleBuilder`: `.agents/SCRIPT_LANGUAGES.md`, skill `/add-language` |
 | `AgentProviderRegistration` | `agent_chat_core` | a chat provider |
+| `PlatformSupport` | `pulsar_platforms` | a build target platform: which targets it handles, what a build of them needs, the settings Cargo needs, the package Cargo builds in place of the project's, with the platform's entry point (`prepare`, through `pulsar_platforms::entry`), packaging a finished build into what a device installs (`package`; an APK, an `.app`, a desktop folder), device discovery, and installing, starting and watching what was built (`ship`, `RunningGame`): the `platform_*` plugins (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
+| `Publisher` | `pulsar_platforms` | a store or host a build can be uploaded to, picked from the button at the right end of the editor's title bar: its id (also the owner of its project settings), the platforms it takes, what is still missing (`requirements`; the entry stays greyed until nothing is), where it would upload (`destination`, shown in the confirmation) and the upload itself (`publish`). Publishing runs the selected build configuration, which must build and pack content, then hands the packages to the publisher on an editor task with its own log. Configuration is in Project Settings > Plugins. The `publisher_*` plugins |
 | `engine_state::NewProjectContent` | the host | what a new project starts with (the editor binary's default level and its assets) |
 
 A plugin owns the closure-ledger rows of what it ships (`plugins/vendor/<dir>/ledger.toml`);
@@ -432,9 +439,24 @@ from, the repository that owns what it contains, in dependency order:
 | `wgpui_dylib` | WGPUI (`crates/ui/wgpui/dylib`) | `gpui-ce`, wgpu, zlib |
 | `ui_dylib` | WGPUI-Component (`crates/ui/wgpui-component/crates/ui_dylib`) | `ui`, tree-sitter |
 | `profiling_api` | Pulsar-Profiling (`crates/external/pulsar-profiling/crates/profiling_api`) | the profiler's public API (dependents name it `profiling`), SQLite |
-| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection` |
+| `reflection_dylib` | Pulsar-Reflection (`crates/external/pulsar-reflection/crates/reflection_dylib`) | `pulsar_reflection`; with `gpui`, on top of `ui_dylib` |
 | `scenedb_api` | SceneDB (`crates/scenedb_api`; the `shared-dylib` branch until pushed) | `pulsar_scenedb` |
 | `helio_dylib` | Helio (`crates/renderer/helio/crates/helio_dylib`) | Helio's kernel crates |
+
+**A game links no UI framework.** `reflection_dylib` always sits on `profiling_api` (both hold
+serde, once_cell and others, which must come from one library). The two UI libraries enter below `reflection_dylib` only
+through its `gpui` feature (GPUI property editors, `pulsar_reflection/prims-gpui`), which
+editor-side crates turn on: `ui_common`, `plugin_editor_api/shared-dylibs`, `helio_dylib` (it
+links `wgpui_dylib` itself) and `sdk_roots`. Never turn it on in `[workspace.dependencies]` or in
+a crate a game links: features only add up, and games inherit the workspace's. `scenedb_api` names
+no wgpu library: in the editor its `wgpu` is `wgpui_dylib`'s, reached through reflection; in a game
+it is linked into `scenedb_api`, so its manifest lists the same wgpu features. A build with no
+editor crate in it therefore makes UI-less shared libraries under the same file names: in one
+target directory, switching between such a build and the editor rebuilds `reflection_dylib` and
+everything above it, and two toolchains sharing the directory break each other (E0514; a project
+outside this repository does not pick up `rust-toolchain.toml`). A
+graph that puts wgpu in two libraries fails to compile ("only shows up once"). Check a game with
+`cargo tree --target <triple> -e normal,build -i gpui-ce`: it must match nothing.
 
 `profiling_api` is a **native module**: it holds only the public types, signatures and function
 tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a
@@ -745,7 +767,9 @@ dispatch, clear and release tables and the handle ledger (`.agents/native/scene_
 
 The UI framework is unchanged. Tests:
 `crates/core/plugin_manager/tests/world_component_plugins.rs` (fixture
-plugins, one built separately) and `plugin_loading.rs`.
+plugins: built with the host, built in another cargo invocation, and built
+with other engine features, which the operating system refuses to load) and
+`plugin_loading.rs`.
 
 ### Plugin loading
 

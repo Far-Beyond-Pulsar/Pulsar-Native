@@ -140,7 +140,7 @@ pub struct ClassSlot {
     pub slot_id: String,
     /// The slot's local transform, for a slot placed on its own generated
     /// child object.
-    pub local_transform: Option<crate::Transform>,
+    pub local_transform: Option<crate::TransformValue>,
 }
 
 /// On a component-instance entity whose class is not registered in this
@@ -262,10 +262,14 @@ pub fn is_enabled(world: &World, instance: Entity) -> bool {
 
 /// The instance with stable id `id`, if attached in this world.
 pub fn instance_by_id(world: &World, id: ComponentInstanceId) -> Option<Entity> {
-    world
-        .query::<&ComponentMeta>()
-        .find(|(_, meta)| meta.id == id)
-        .map(|(entity, _)| entity)
+    crate::id_index::find::<ComponentMeta, _>(world, &id)
+}
+
+impl crate::id_index::Identifies for ComponentMeta {
+    type Id = ComponentInstanceId;
+    fn id(&self) -> &ComponentInstanceId {
+        &self.id
+    }
 }
 
 /// Enable or disable `instance`. The value stays typed and in place either

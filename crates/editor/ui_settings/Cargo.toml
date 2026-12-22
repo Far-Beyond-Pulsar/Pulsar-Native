@@ -21,12 +21,16 @@ ui_common.workspace = true
 pulsar_content = { workspace = true }
 pulsar_traits = { workspace = true }
 engine_fs = { workspace = true }
+editor_task_queue.workspace = true
 serde_json = { workspace = true }
 # Logging
 tracing.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Screenshots of the settings pages (`components/multiuser.rs`). Test binaries only.
+gpui-ce = { workspace = true, features = ["test-support"] }
+image = { workspace = true }
 
 [lints]
 workspace = true

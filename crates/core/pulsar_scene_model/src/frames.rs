@@ -306,19 +306,17 @@ pub fn space_of(world: &World, entity: Entity) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::Transform;
+    use crate::components::{Transform, TransformValue};
     use crate::world_ext::{SceneWorldExt, SpawnObject};
 
     fn at(world: &mut World, parent: Option<Entity>, position: [f64; 3]) -> Entity {
         world
-            .spawn_object(
-                SpawnObject::new("o")
-                    .with_parent(parent)
-                    .with_transform(Transform {
-                        position,
-                        ..Transform::default()
-                    }),
-            )
+            .spawn_object(SpawnObject::new("o").with_parent(parent).with_transform(
+                TransformValue {
+                    position,
+                    ..TransformValue::default()
+                },
+            ))
             .unwrap()
     }
 
@@ -415,7 +413,7 @@ mod tests {
             return;
         };
         if let Some(mut t) = world.get_mut::<Transform>(entity) {
-            t.position[0] += placement.offset;
+            t.get_mut().position[0] += placement.offset;
         }
         world.insert(entity, TestPlacement { offset: 0.0 });
     }
@@ -445,10 +443,16 @@ mod tests {
             world.get::<SpaceSlot>(placed).unwrap().slot,
         );
         assert_ne!(slots.0, slots.1);
-        assert_eq!(world.get::<Transform>(placed).unwrap().position[0], 15.0);
+        assert_eq!(
+            world.get::<Transform>(placed).unwrap().load().position[0],
+            15.0
+        );
         assert!(!needs_space_sync(&world));
         assert!(!sync_spaces(&mut world), "idempotent");
-        assert_eq!(world.get::<Transform>(placed).unwrap().position[0], 15.0);
+        assert_eq!(
+            world.get::<Transform>(placed).unwrap().load().position[0],
+            15.0
+        );
 
         // Removing a definer's component takes its slot away.
         world.remove::<TestPlacement>(placed);

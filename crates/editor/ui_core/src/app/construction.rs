@@ -10,6 +10,7 @@ use pulsar_lsp::LanguageServers;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui::dock::{DockArea, DockItem, TabPanel};
+use ui_common::ui_tick::{self, UiTick};
 use ui_file_manager::FileManagerDrawer;
 use ui_level_editor::LevelEditorPanel;
 use ui_problems::ProblemsDrawer;
@@ -25,6 +26,7 @@ pub(super) struct Drawers {
     pub nav_sidebar: Entity<super::nav_sidebar::NavSidebar>,
     pub nav_overlay: Entity<super::nav_sidebar::NavSidebarOverlay>,
     pub status_bar: Entity<super::status_bar::StatusBar>,
+    pub read_only_banner: Entity<ui_session_sync::ReadOnlyBanner>,
     pub problems_drawer: Entity<ProblemsDrawer>,
     pub type_debugger_drawer: Entity<TypeDebuggerDrawer>,
 }
@@ -204,6 +206,10 @@ pub(super) fn build_drawers(
         let app = cx.weak_entity();
         cx.new(|_| super::status_bar::StatusBar::new(app))
     };
+    let read_only_banner = cx.new(|cx| {
+        let project = || engine_state::get_project_path().map(std::path::PathBuf::from);
+        ui_session_sync::ReadOnlyBanner::new(project, window, cx)
+    });
     let problems_drawer = cx.new(|cx| ProblemsDrawer::new(window, cx));
     let type_debugger_drawer = cx.new(|cx| TypeDebuggerDrawer::new(window, cx));
     tracing::info!("[PulsarApp] drawers: {}ms", t.elapsed().as_millis());
@@ -212,6 +218,7 @@ pub(super) fn build_drawers(
         nav_sidebar,
         nav_overlay,
         status_bar,
+        read_only_banner,
         problems_drawer,
         type_debugger_drawer,
     }
@@ -402,22 +409,30 @@ pub(super) fn spawn_multiuser_refresh(cx: &mut Context<PulsarApp>) -> Task<()> {
     })
 }
 
-/// Starts the task that repaints the task button when queue state changes.
-/// The task window owns its own refresh task while it is open. The queue is
-/// editor-only; game/runtime work is never routed through it.
-pub(super) fn spawn_task_queue_refresh(cx: &mut Context<PulsarApp>) -> Task<()> {
+/// Repaints the footer when the number of queued and running tasks its task
+/// button shows changes. The task window owns its own refresh task while it is
+/// open. The queue is editor-only; game/runtime work is never routed through
+/// it.
+pub(super) fn watch_task_queue(cx: &mut Context<PulsarApp>) -> UiTick {
     let task_queue = editor_task_queue::global().clone();
-    cx.spawn(async move |this, cx| {
-        let mut revision = task_queue.revision();
-        loop {
-            smol::Timer::after(std::time::Duration::from_millis(250)).await;
+    let mut revision = task_queue.revision();
+    ui_tick::every(
+        std::time::Duration::from_millis(200),
+        cx,
+        move |app: &mut PulsarApp, cx| {
             let next_revision = task_queue.revision();
-            if next_revision != revision {
-                revision = next_revision;
-                _ = this.update(cx, |app, cx| app.notify_status_bar(cx));
+            if next_revision == revision {
+                return;
             }
-        }
-    })
+            revision = next_revision;
+            // With the unified sidebar on the footer has no task button.
+            if !super::nav_sidebar::enabled()
+                && super::footer::active_task_count() != app.state.shown_task_count.get()
+            {
+                app.notify_status_bar(cx);
+            }
+        },
+    )
 }
 
 /// Gives the file manager drawer the file types the global plugin manager

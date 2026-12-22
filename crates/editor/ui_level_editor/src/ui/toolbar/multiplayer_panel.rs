@@ -15,7 +15,7 @@ use ui::{
     scroll::{Scrollbar, ScrollbarState},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, IconName,
 };
 
 const TICK_RATES: [u16; 4] = [20, 30, 60, 120];
@@ -164,26 +164,6 @@ const NETWORK_PRESETS: [(&str, u16, u8); 4] = [
     ("Poor", 200, 5),
 ];
 
-/// One line saying what the session will be, shown at the foot of the panel.
-pub fn describe(m: &MultiplayerSettings) -> String {
-    let conditions = match (m.latency_ms, m.packet_loss_pct) {
-        (0, 0) => "ideal network".to_string(),
-        (ms, 0) => format!("{ms} ms"),
-        (ms, loss) => format!("{ms} ms, {loss}% loss"),
-    };
-    match m.mode {
-        MultiplayerMode::Standalone => "Standalone: single player, no networking".to_string(),
-        MultiplayerMode::Client => format!("Client · {} Hz · {conditions}", m.tick_rate_hz),
-        MultiplayerMode::ListenServer | MultiplayerMode::DedicatedServer => format!(
-            "{} · {} player{} · {} Hz · {conditions}",
-            mode_label(m.mode),
-            m.players,
-            if m.players == 1 { "" } else { "s" },
-            m.tick_rate_hz,
-        ),
-    }
-}
-
 /// Colours the sections share, copied out of the theme.
 #[derive(Clone, Copy)]
 struct Palette {
@@ -193,6 +173,10 @@ struct Palette {
     muted: Hsla,
     primary: Hsla,
     hover: Hsla,
+    /// Segmented-control track (`t.secondary`).
+    track: Hsla,
+    /// Selected segment and its hover (`t.secondary_hover`).
+    track_selected: Hsla,
 }
 
 impl Palette {
@@ -205,26 +189,24 @@ impl Palette {
             muted: t.muted_foreground,
             primary: t.primary,
             hover: t.secondary,
+            track: t.secondary,
+            track_selected: t.secondary_hover,
         }
     }
 }
 
-/// A titled card. When `enabled` is false it is dimmed and `why` replaces `note`.
+/// A titled row of the body. Sections are separated by a top border instead of
+/// boxed cards; `first` skips that border.
 fn section(
     title: &'static str,
-    note: &'static str,
-    enabled: bool,
-    why: &'static str,
+    note: impl Into<SharedString>,
+    first: bool,
     p: Palette,
     content: impl IntoElement,
-) -> impl IntoElement {
-    v_flex()
+) -> Div {
+    let mut s = v_flex()
         .gap_2()
-        .p_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(p.border)
-        .bg(p.card)
+        .py(px(12.))
         .child(
             h_flex()
                 .justify_between()
@@ -235,18 +217,78 @@ fn section(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child(if enabled { note } else { why }),
-                ),
+                .child(div().text_xs().text_color(p.muted).child(note.into())),
         )
-        .child(
-            div()
-                .opacity(if enabled { 1.0 } else { 0.45 })
-                .child(content),
-        )
+        .child(content);
+    if !first {
+        s = s.border_t_1().border_color(p.border);
+    }
+    s
+}
+
+/// A segmented control: one bordered track holding equal-width options.
+fn segmented(
+    id_prefix: &str,
+    p: Palette,
+    items: Vec<(SharedString, bool)>,
+    on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
+    // Shared so each segment's click handler can hold its own reference.
+    let on_pick = std::rc::Rc::new(on_pick);
+    h_flex()
+        .gap_0p5()
+        .p(px(2.))
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .bg(p.track)
+        .children(items.into_iter().enumerate().map(|(i, (label, selected))| {
+            let on_pick = on_pick.clone();
+            let mut item = div()
+                .id(SharedString::from(format!("{id_prefix}-{i}")))
+                .flex_1()
+                .py(px(4.))
+                .rounded(px(5.))
+                .cursor_pointer();
+            item = if selected {
+                item.bg(p.track_selected)
+            } else {
+                item.hover(|s| s.bg(p.track_selected))
+            };
+            item.child(
+                div()
+                    .text_center()
+                    .text_sm()
+                    .font_weight(if selected {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { p.fg } else { p.muted })
+                    .child(label),
+            )
+            .on_click(move |_, window, cx| on_pick(i, window, cx))
+        }))
+}
+
+/// The header subtitle: what the session will be, without repeating the mode name.
+fn header_summary(m: &MultiplayerSettings) -> String {
+    let conditions = match (m.latency_ms, m.packet_loss_pct) {
+        (0, 0) => "ideal network".to_string(),
+        (ms, 0) => format!("{ms} ms"),
+        (ms, loss) => format!("{ms} ms, {loss}% loss"),
+    };
+    match m.mode {
+        MultiplayerMode::Standalone => "Single player, no networking".into(),
+        MultiplayerMode::Client => format!("{} Hz · {}", m.tick_rate_hz, conditions),
+        _ => format!(
+            "{} player{} · {} Hz · {}",
+            m.players,
+            if m.players == 1 { "" } else { "s" },
+            m.tick_rate_hz,
+            conditions,
+        ),
+    }
 }
 
 /// Label on the left, current value on the right.
@@ -305,11 +347,60 @@ impl Render for MultiplayerPanel {
         let m = playback().get().multiplayer;
         self.sync_sliders(&m, window, cx);
         let p = Palette::of(cx);
-        let count_applies = m.mode.has_player_count();
         let networked = m.mode != MultiplayerMode::Standalone;
 
-        // Net mode: a 2 x 2 grid of cards.
-        let mode_card = |mode: MultiplayerMode| {
+        // Header: the mode icon, what the session is, and Reset.
+        let header = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .px(px(12.))
+            .py(px(10.))
+            .border_b_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(26.))
+                    .h(px(26.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.hover)
+                    .child(Icon::new(mode_icon(m.mode)).size(px(14.)).text_color(p.fg)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(mode_label(m.mode)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .truncate()
+                            .child(header_summary(&m)),
+                    ),
+            )
+            .child(
+                Button::new("net-reset")
+                    .ghost()
+                    .icon(IconName::Restart)
+                    .tooltip("Back to Standalone with the default settings")
+                    .on_click(|_, _, _| {
+                        playback().update(|s| s.multiplayer = MultiplayerSettings::default())
+                    }),
+            );
+
+        // Session type: a 2 x 2 grid of tiles; the blurb shows once, for the selected mode.
+        let mode_tile = |mode: MultiplayerMode| {
             choice(
                 SharedString::from(format!("net-mode-{mode:?}")),
                 m.mode == mode,
@@ -328,13 +419,6 @@ impl Render for MultiplayerPanel {
                             .child(mode_label(mode)),
                     ),
             )
-            .child(
-                div()
-                    .pt_1()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child(mode_blurb(mode)),
-            )
         };
         let [standalone, listen, dedicated, client] = MultiplayerMode::ALL;
         let modes = v_flex()
@@ -343,71 +427,79 @@ impl Render for MultiplayerPanel {
                 h_flex()
                     .gap_2()
                     .items_stretch()
-                    .child(mode_card(standalone))
-                    .child(mode_card(listen)),
+                    .child(mode_tile(standalone))
+                    .child(mode_tile(listen)),
             )
             .child(
                 h_flex()
                     .gap_2()
                     .items_stretch()
-                    .child(mode_card(dedicated))
-                    .child(mode_card(client)),
-            );
-
-        // Session: how many players, and where they run.
-        let session = v_flex()
-            .gap_3()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .opacity(if count_applies { 1.0 } else { 0.45 })
-                    .child(value_row("Players", m.players.to_string(), p))
-                    .child(Slider::new(&self.players).disabled(!count_applies)),
+                    .child(mode_tile(dedicated))
+                    .child(mode_tile(client)),
             )
             .child(
-                h_flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        v_flex()
-                            .child(div().text_sm().child("Separate windows"))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.muted)
-                                    .child("Give each player its own window"),
-                            ),
-                    )
-                    .child(
-                        Switch::new("net-separate-windows")
-                            .checked(m.separate_windows)
-                            .on_click(|checked, _, _| edit(|m| m.separate_windows = *checked)),
-                    ),
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(mode_blurb(m.mode)),
             );
 
-        // Simulated network: presets, then the two sliders they set.
-        let presets = h_flex()
-            .gap_1()
-            .children(NETWORK_PRESETS.map(|(label, ms, loss)| {
-                Button::new(SharedString::from(format!("net-preset-{label}")))
-                    .small()
-                    .label(label)
-                    .selected((m.latency_ms, m.packet_loss_pct) == (ms, loss))
-                    .on_click(move |_, _, _| {
-                        edit(|m| {
-                            m.latency_ms = ms;
-                            m.packet_loss_pct = loss;
-                        })
-                    })
-            }));
+        // Players and windows. Hidden in Standalone; the count only applies to servers.
+        let mut session = v_flex();
+        if m.mode.has_player_count() {
+            session = session.child(
+                v_flex()
+                    .gap_1()
+                    .child(value_row("Player count", m.players.to_string(), p))
+                    .child(Slider::new(&self.players)),
+            );
+        }
+        session = session.child(
+            h_flex()
+                .justify_between()
+                .items_center()
+                .gap_3()
+                .child(
+                    v_flex()
+                        .child(div().text_sm().child("Separate windows"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child("Give each player its own window"),
+                        ),
+                )
+                .child(
+                    Switch::new("net-separate-windows")
+                        .checked(m.separate_windows)
+                        .on_click(|checked, _, _| edit(|m| m.separate_windows = *checked)),
+                ),
+        );
+
+        // Simulated network: presets as a segmented control, then the two sliders they set.
+        let preset_items: Vec<(SharedString, bool)> = NETWORK_PRESETS
+            .iter()
+            .map(|(label, ms, loss)| {
+                (
+                    SharedString::from(*label),
+                    (m.latency_ms, m.packet_loss_pct) == (*ms, *loss),
+                )
+            })
+            .collect();
         let conditions = v_flex()
             .gap_3()
-            .child(presets)
+            .child(segmented("net-preset", p, preset_items, move |i, _, _| {
+                let (_, ms, loss) = NETWORK_PRESETS[i];
+                edit(|m| {
+                    m.latency_ms = ms;
+                    m.packet_loss_pct = loss;
+                });
+            }))
             .child(
                 v_flex()
                     .gap_1()
                     .child(value_row("Latency", format!("{} ms", m.latency_ms), p))
-                    .child(Slider::new(&self.latency).disabled(!networked)),
+                    .child(Slider::new(&self.latency)),
             )
             .child(
                 v_flex()
@@ -417,67 +509,57 @@ impl Render for MultiplayerPanel {
                         format!("{}%", m.packet_loss_pct),
                         p,
                     ))
-                    .child(Slider::new(&self.packet_loss).disabled(!networked)),
+                    .child(Slider::new(&self.packet_loss)),
             );
 
         // Server tick rate.
-        let tick = h_flex().gap_2().children(TICK_RATES.map(|hz| {
-            choice(
-                SharedString::from(format!("tick-{hz}")),
-                m.tick_rate_hz == hz,
-                p,
-            )
-            .on_click(move |_, _, _| edit(|m| m.tick_rate_hz = hz))
-            .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{hz} Hz")),
-            )
-        }));
+        let tick_items: Vec<(SharedString, bool)> = TICK_RATES
+            .iter()
+            .map(|hz| {
+                (
+                    SharedString::from(format!("{hz} Hz")),
+                    m.tick_rate_hz == *hz,
+                )
+            })
+            .collect();
+        let tick = segmented("net-tick", p, tick_items, move |i, _, _| {
+            edit(|m| m.tick_rate_hz = TICK_RATES[i]);
+        });
 
-        let sections = v_flex()
-            .gap_3()
-            .p_3()
-            .child(section(
-                "Net mode",
-                "How this session joins the network",
-                true,
-                "",
-                p,
-                modes,
-            ))
-            .child(section(
-                "Session",
-                "Players and windows",
-                networked,
-                "Not used in Standalone",
-                p,
-                session,
-            ))
-            .child(section(
-                "Network conditions",
-                "Simulated on every connection",
-                networked,
-                "Not used in Standalone",
-                p,
-                conditions,
-            ))
-            .child(section(
-                "Server tick rate",
-                "Simulation steps per second",
-                networked,
-                "Not used in Standalone",
-                p,
-                tick,
-            ));
+        // Sections: divider-separated rows. Standalone hides everything but the mode.
+        let mut body = v_flex()
+            .px(px(12.))
+            .child(section("Session type", "", true, p, modes));
+        if networked {
+            body = body
+                .child(section(
+                    "Players",
+                    format!("Max {MAX_PLAYERS}"),
+                    false,
+                    p,
+                    session,
+                ))
+                .child(section(
+                    "Network conditions",
+                    "Simulated on every connection",
+                    false,
+                    p,
+                    conditions,
+                ))
+                .child(section(
+                    "Server tick rate",
+                    "Simulation steps per second",
+                    false,
+                    p,
+                    tick,
+                ));
+        }
 
         v_flex()
             .track_focus(&self.focus_handle)
-            .w(px(400.))
-            // Scrolls when the window is short; the summary below does not.
+            .w(px(380.))
+            // Scrolls when the window is short; the header does not.
+            .child(header)
             .child(
                 div()
                     .id("net-panel")
@@ -489,38 +571,9 @@ impl Render for MultiplayerPanel {
                             .max_h(px(560.))
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)
-                            .child(sections),
+                            .child(body),
                     )
                     .child(Scrollbar::vertical(&self.scroll_state, &self.scroll)),
-            )
-            .child(
-                h_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .border_t_1()
-                    .border_color(p.border)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(describe(&m)),
-                    )
-                    .child(
-                        Button::new("net-reset")
-                            .small()
-                            .ghost()
-                            .label("Reset")
-                            .tooltip("Back to Standalone with the default settings")
-                            .on_click(|_, _, _| {
-                                playback()
-                                    .update(|s| s.multiplayer = MultiplayerSettings::default())
-                            }),
-                    ),
             )
     }
 }
@@ -541,23 +594,23 @@ mod tests {
     }
 
     #[::core::prelude::v1::test]
-    fn the_summary_reads_naturally_for_each_mode() {
+    fn the_header_summary_reads_naturally_for_each_mode() {
         use MultiplayerMode::*;
         assert_eq!(
-            describe(&settings(Standalone, 4, 80, 2)),
-            "Standalone: single player, no networking"
+            header_summary(&settings(Standalone, 4, 80, 2)),
+            "Single player, no networking"
         );
         assert_eq!(
-            describe(&settings(ListenServer, 3, 0, 0)),
-            "Listen Server · 3 players · 60 Hz · ideal network"
+            header_summary(&settings(ListenServer, 3, 0, 0)),
+            "3 players · 60 Hz · ideal network"
         );
         assert_eq!(
-            describe(&settings(DedicatedServer, 1, 80, 0)),
-            "Dedicated Server · 1 player · 60 Hz · 80 ms"
+            header_summary(&settings(DedicatedServer, 1, 80, 0)),
+            "1 player · 60 Hz · 80 ms"
         );
         assert_eq!(
-            describe(&settings(Client, 2, 200, 5)),
-            "Client · 60 Hz · 200 ms, 5% loss"
+            header_summary(&settings(Client, 2, 200, 5)),
+            "60 Hz · 200 ms, 5% loss"
         );
     }
 

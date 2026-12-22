@@ -6,13 +6,17 @@ pub mod helio_renderer;
 pub mod picture_blit;
 
 pub use handle_utils::{handle_to_usize, usize_to_handle};
+/// What a host publishes to show another participant's camera in the scene
+/// (`GpuRenderer::set_editor_markers`).
+pub use helio_frame_api::editor_markers::EditorMarker;
 pub use helio_renderer::{
     altitude_speed_scale, AnimatedContentRegistration, CameraGround, CameraInput, CameraSync,
-    CaptureView, DeviceOwner, EditorCameraState, EditorLines, EditorLinesRegistration, EyeView,
-    FlyCamera, FrameCrop, FrameProjection, FrameView, GpuProfilerAvailability, GpuProfilerData,
-    HelioEditorMailbox, HelioRenderer, PadAction, PadInput, PendingPointerEvent, PipelineBuildMode,
-    PreparedFrame, RayAction, RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig,
-    SceneRenderer, SceneRendererOptions, StaticDragWarning, ToolRay, ViewKind,
+    CaptureView, DeviceOwner, DrawnFieldOfView, EditorCameraState, EditorLines,
+    EditorLinesRegistration, EyeView, FlyCamera, FrameCrop, FrameProjection, FrameView,
+    GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox, HelioRenderer, PadAction,
+    PadInput, PendingPointerEvent, PipelineBuildMode, PreparedFrame, RayAction,
+    RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
+    SceneRendererOptions, StaticDragWarning, ToolRay, ViewFieldOfViewRegistration, ViewKind,
     ViewOverscanRegistration, ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
     CAMERA_PIVOT_DISTANCE,
 };

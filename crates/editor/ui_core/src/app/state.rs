@@ -25,7 +25,9 @@ pub struct AppState {
     pub chrome: super::chrome::ChromeState,
     pub problems_drawer: Entity<ProblemsDrawer>,
     pub type_debugger_drawer: Entity<TypeDebuggerDrawer>,
-    pub task_queue_refresh_task: Option<Task<()>>,
+    pub task_queue_watch: Option<ui_common::ui_tick::UiTick>,
+    /// The task count the footer last drew.
+    pub shown_task_count: std::cell::Cell<usize>,
 
     /// Tab panels that already have preview callbacks and event handlers.
     pub preview_tab_panels: Vec<gpui::EntityId>,
@@ -70,6 +72,10 @@ pub struct AppState {
     pub layout_ready: bool,
     /// Pending debounced save; dropping it cancels the save.
     pub layout_save_task: Option<Task<()>>,
+    /// The layout file write in flight (off the UI thread), and the newest layout
+    /// saved while it ran: written when it ends, so writes keep their order.
+    pub layout_write: Option<Task<()>>,
+    pub layout_write_pending: Option<Box<dyn FnOnce() -> std::io::Result<()> + Send>>,
     /// Saved tabs this session could not rebuild (plugin not loaded); written
     /// back on every save so they are not lost. See `layout::dormant`.
     pub layout_dormant: Vec<super::layout::DormantLeaf>,
@@ -95,6 +101,8 @@ pub struct AppState {
     /// The footer, drawn as its own cached view. Background status updates
     /// notify it, not the app.
     pub status_bar: gpui::Entity<super::status_bar::StatusBar>,
+    /// Shown while this copy of a multi-user project may not be changed.
+    pub read_only_banner: gpui::Entity<ui_session_sync::ReadOnlyBanner>,
 }
 
 impl AppState {

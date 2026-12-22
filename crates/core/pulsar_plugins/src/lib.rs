@@ -47,13 +47,13 @@
 //!   (`plugin_manager::catalog`) joins them with the descriptors.
 //! - A generated game links the enabled plugins' roots, without their
 //!   `editor` feature, and nothing else
-//!   (`engine_backend::services::core_project_builder`).
+//!   (`pulsar_project`).
 //!
-//! How others do it: Unreal's `.uplugin` descriptors (modules by type,
-//! `EnabledByDefault`, plugin dependencies) and the `.uproject`'s `Plugins`
+//! How others do it: another engine's plugin descriptor files (modules by type,
+//! `EnabledByDefault`, plugin dependencies) and the `project descriptor`'s `Plugins`
 //! list; the editor loads only enabled plugins' modules and a packaged game
 //! links only theirs. Bevy's plugin groups (`DefaultPlugins.build()
-//! .disable::<T>()`) are chosen in code, per binary. Ours is Unreal's model
+//! .disable::<T>()`) are chosen in code, per binary. Ours is another engine's model
 //! with the list in data: one editor binary serves every project, and the
 //! project file, not code, says which kinds a project has.
 

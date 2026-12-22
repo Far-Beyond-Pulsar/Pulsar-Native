@@ -1,6 +1,7 @@
 //! The steps of drawing one frame: scene step, frame preparation, submission.
 
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Resize the Helio renderer in place to the new surface size.
@@ -26,7 +27,7 @@ impl HelioRenderer {
     /// Apply the deselect and gizmo-mode commands the UI queued.
     pub(super) fn apply_pending_editor_commands(&mut self, inner: &mut HelioInner) {
         if self.pending_deselect.swap(false, Ordering::AcqRel) {
-            self.scene_store.write().world.select(None);
+            self.scene_store.write_traced().world.select(None);
             inner.interaction.cancel_drag();
             self.gizmo_dirty = true;
         }
@@ -43,7 +44,10 @@ impl HelioRenderer {
     pub(super) fn publish_idle_frame(&mut self, dt: f32) {
         {
             profiling::profile_scope!("helio_idle_publish_inspector_snapshot");
-            self.scene_store.read().world.publish_inspector_snapshot();
+            self.scene_store
+                .read_traced()
+                .world
+                .publish_inspector_snapshot();
         }
         self.update_frame_metrics(dt);
     }
@@ -80,7 +84,7 @@ impl HelioRenderer {
             // edits, hierarchy) for as long as either side holds the scene.
             let mut scene_store = {
                 profiling::profile_scope!("helio_scene_store_write_lock_wait");
-                self.scene_store.write()
+                self.scene_store.write_traced()
             };
             {
                 // The plugins' editor line sets (a spline's curve) are drawn
@@ -149,7 +153,8 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        inner.scene.prepare_frame(
+        let viewport_fov_y = inner.scene.viewport_fov_y();
+        let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
                 coordinate_space: (!self.active_view.is_orthographic()
@@ -166,7 +171,7 @@ impl HelioRenderer {
                     }
                 } else {
                     FrameProjection::Perspective {
-                        fov_y: std::f32::consts::FRAC_PI_4,
+                        fov_y: viewport_fov_y,
                         near: 0.1,
                         far: 10_000.0,
                     }
@@ -174,7 +179,12 @@ impl HelioRenderer {
                 crop,
             },
             [width, height],
-        )
+        );
+        // The view's optics (a lens) may set the field of view the frame
+        // drew with; picking and the gizmo project with that one.
+        self.drawn_fov_y = prepared.fov_y.unwrap_or(viewport_fov_y);
+        self.drawn_field_of_view = prepared.field_of_view;
+        prepared
     }
 
     /// Clear last frame's debug geometry and draw the gizmo.
@@ -188,7 +198,7 @@ impl HelioRenderer {
         }
         let store = {
             profiling::profile_scope!("helio_scene_store_read_lock_wait (gizmo)");
-            self.scene_store.read()
+            self.scene_store.read_traced()
         };
         if self.capture_view.hide_gizmos {
             return;

@@ -1,0 +1,284 @@
+//! Gathering a finished desktop build into a folder that runs by itself: the
+//! program, the shared libraries it loads and the packed content.
+//!
+//! A platform whose games are programs says how its files are named
+//! ([`Naming`]) and builds its package from [`assemble`].
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use engine_fs::virtual_fs;
+use pulsar_content::CONTENT_DIR_NAME;
+
+use crate::entry::IMPLEMENTATION_LIBRARIES;
+use crate::{PackageRequest, tool};
+
+const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How a platform names the files of a build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Naming {
+    pub program_suffix: &'static str,
+    pub library_prefix: &'static str,
+    pub library_suffix: &'static str,
+    /// Whether the system finds a library whatever the case of its name.
+    pub any_case: bool,
+}
+
+impl Naming {
+    /// How the machine this runs on names them.
+    pub const HOST: Self = Self {
+        program_suffix: std::env::consts::EXE_SUFFIX,
+        library_prefix: std::env::consts::DLL_PREFIX,
+        library_suffix: std::env::consts::DLL_SUFFIX,
+        any_case: cfg!(windows),
+    };
+
+    fn key(&self, name: &str) -> String {
+        if self.any_case {
+            name.to_ascii_lowercase()
+        } else {
+            name.to_owned()
+        }
+    }
+}
+
+/// A build's program and the shared libraries it loads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub program: PathBuf,
+    pub libraries: Vec<PathBuf>,
+}
+
+/// The program of `request`'s build and what it loads: the implementation
+/// libraries, and every library of the build or of the Rust toolchain that it
+/// or one of those names.
+pub async fn program(request: &PackageRequest, naming: Naming) -> Result<Program, String> {
+    program_with(request, naming, &[]).await
+}
+
+/// [`program`], also taking what the program loads from `also`: libraries a
+/// platform carries that no build makes.
+pub async fn program_with(
+    request: &PackageRequest,
+    naming: Naming,
+    also: &[PathBuf],
+) -> Result<Program, String> {
+    let name = request
+        .game
+        .binaries
+        .first()
+        .ok_or("the build made no program")?;
+    let program = request
+        .build_dir
+        .join(format!("{name}{}", naming.program_suffix));
+    if !virtual_fs::is_file(&program) {
+        return Err(format!("The build left no {}", program.display()));
+    }
+    let mut args = vec!["--print", "target-libdir"];
+    if let Some(triple) = request.platform.triple() {
+        args.extend(["--target", triple]);
+    }
+    let rust = tool::run_in(&request.project_root, "rustc", &args, QUERY_TIMEOUT)
+        .await
+        .map_err(|error| format!("rustc: {error:?}"))?;
+    if !rust.success {
+        return Err(format!("rustc: {}", rust.stderr.trim()));
+    }
+    let mut folders = vec![
+        request.build_dir.clone(),
+        request.build_dir.join("deps"),
+        PathBuf::from(rust.stdout.trim()),
+    ];
+    folders.extend_from_slice(also);
+    let libraries = loaded(&program, &folders, naming)?;
+    Ok(Program { program, libraries })
+}
+
+/// The libraries `program` loads from `folders`, the first folder holding a name
+/// winning.
+fn loaded(program: &Path, folders: &[PathBuf], naming: Naming) -> Result<Vec<PathBuf>, String> {
+    let mut known: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for folder in folders {
+        let Ok(entries) = virtual_fs::list_dir(folder) else {
+            continue;
+        };
+        for entry in entries {
+            if !entry.is_dir && entry.name.ends_with(naming.library_suffix) {
+                known
+                    .entry(naming.key(&entry.name))
+                    .or_insert_with(|| folder.join(&entry.name));
+            }
+        }
+    }
+    let mut waiting = vec![program.to_path_buf()];
+    for name in IMPLEMENTATION_LIBRARIES {
+        let file = format!("{}{name}{}", naming.library_prefix, naming.library_suffix);
+        let found = known
+            .get(&naming.key(&file))
+            .ok_or_else(|| format!("The build left no {file}, which the game loads"))?;
+        waiting.push(found.clone());
+    }
+    let mut found: BTreeSet<PathBuf> = waiting.iter().skip(1).cloned().collect();
+    while let Some(file) = waiting.pop() {
+        let bytes =
+            virtual_fs::read_file(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        for name in named(&bytes, naming.library_suffix) {
+            if let Some(library) = known.get(&naming.key(name))
+                && found.insert(library.clone())
+            {
+                waiting.push(library.clone());
+            }
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+/// The file names ending in `suffix` written in `bytes`: a program's import
+/// table holds the name of every library it loads, in every executable format.
+fn named<'a>(bytes: &'a [u8], suffix: &str) -> BTreeSet<&'a str> {
+    let suffix = suffix.as_bytes();
+    let in_name = |byte: u8| byte.is_ascii_alphanumeric() || b"_-.+".contains(&byte);
+    let mut names = BTreeSet::new();
+    for (start, window) in bytes.windows(suffix.len()).enumerate() {
+        if !window.eq_ignore_ascii_case(suffix) {
+            continue;
+        }
+        let end = start + suffix.len();
+        let begin = bytes[..start]
+            .iter()
+            .rposition(|&byte| !in_name(byte))
+            .map_or(0, |at| at + 1);
+        if let Ok(name) = std::str::from_utf8(&bytes[begin..end]) {
+            names.insert(name);
+        }
+    }
+    names
+}
+
+/// Package `request`'s build as a folder named after the game, holding the
+/// program, its libraries and its content side by side. Gives the program in it.
+pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf, String> {
+    let found = program(&request, naming).await?;
+    let folder = request.output_dir.join(&request.game.name);
+    fresh(&folder)?;
+    let name = format!("{}{}", request.game.name, naming.program_suffix);
+    assemble(&request, &found, &name, &folder, &folder)
+}
+
+/// Put `program` (as `name`) and its libraries in `programs`, and `request`'s
+/// content, when it packed any, in `content_parent`. Gives the program's place.
+pub fn assemble(
+    request: &PackageRequest,
+    program: &Program,
+    name: &str,
+    programs: &Path,
+    content_parent: &Path,
+) -> Result<PathBuf, String> {
+    let made = programs.join(name);
+    place(&program.program, &made, false)?;
+    for library in &program.libraries {
+        let file = library.file_name().ok_or("a library without a name")?;
+        place(library, &programs.join(file), false)?;
+    }
+    if let Some(content) = &request.content_dir {
+        tree(content, &content_parent.join(CONTENT_DIR_NAME))?;
+    }
+    Ok(made)
+}
+
+/// An empty `folder`: what an earlier package left goes.
+pub fn fresh(folder: &Path) -> Result<(), String> {
+    if virtual_fs::is_dir(folder) {
+        virtual_fs::delete_path(folder).map_err(|error| {
+            format!(
+                "{} could not be replaced (is the game still running?): {error}",
+                folder.display()
+            )
+        })?;
+    }
+    virtual_fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))
+}
+
+/// `from` at `to`: a copy, or with `share` the same bytes where the disk can.
+fn place(from: &Path, to: &Path, share: bool) -> Result<(), String> {
+    let placed = if share {
+        virtual_fs::link(from, to)
+    } else {
+        virtual_fs::copy(from, to)
+    };
+    placed.map_err(|error| format!("{} to {}: {error}", from.display(), to.display()))
+}
+
+/// Everything under `from` at `to`, sharing the bytes: content is gigabytes, and
+/// a build never changes a packed file in place.
+fn tree(from: &Path, to: &Path) -> Result<(), String> {
+    virtual_fs::create_dir_all(to).map_err(|error| format!("{}: {error}", to.display()))?;
+    let entries =
+        virtual_fs::list_dir(from).map_err(|error| format!("{}: {error}", from.display()))?;
+    for entry in entries {
+        let (source, target) = (from.join(&entry.name), to.join(&entry.name));
+        if entry.is_dir {
+            tree(&source, &target)?;
+        } else {
+            place(&source, &target, true)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAMING: Naming = Naming {
+        program_suffix: "",
+        library_prefix: "lib",
+        library_suffix: ".so",
+        any_case: false,
+    };
+
+    fn write(path: &Path, text: &str) {
+        virtual_fs::write_file(path, text.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn what_a_program_names_is_followed_with_the_implementations() {
+        let folder = tempfile::tempdir().unwrap();
+        let build = folder.path().to_path_buf();
+        write(&build.join("game"), "\0libapi.so\0libc.so\0");
+        write(&build.join("libapi.so"), "\0@rpath/libstd.so\0");
+        for name in [
+            "libstd.so",
+            "libunused.so",
+            "libscenedb_impl.so",
+            "libprofiling_impl.so",
+        ] {
+            write(&build.join(name), "");
+        }
+        let found = loaded(&build.join("game"), std::slice::from_ref(&build), NAMING).unwrap();
+        let names: Vec<_> = found
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "libapi.so",
+                "libprofiling_impl.so",
+                "libscenedb_impl.so",
+                "libstd.so"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_build_without_an_implementation_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        write(&folder.path().join("game"), "");
+        let error =
+            loaded(&folder.path().join("game"), &[folder.path().into()], NAMING).unwrap_err();
+        assert!(error.contains("libscenedb_impl.so"), "{error}");
+    }
+}

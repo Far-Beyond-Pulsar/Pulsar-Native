@@ -268,6 +268,7 @@ level is **UNVERIFIED** (only `post` declares `consumes`; see surprise 5).
 | fog | lights | `helio-pass-volumetric-fog` => `helio-light-api` | light rows |
 | lens | lights | `helio-pass-flare` => `helio-light-api` | light rows |
 | lights | materials | `helio-pass-deferred-light` => `helio-mats` | material table |
+| meshes | foliage | `helio-pass-mesh-rays` => `helio-foliage-api` | foliage ground (meshes marked `foliage_ground` answer placement's ground queries by ray query) |
 | meshes | lights | `helio-asset-compat`, `helio-mesh-host`, forward-lit, gbuffer, object-batch, shadow, shadow-dirty, transparent, vg-shade => `helio-light-api` | light rows |
 | meshes | materials | asset-compat, mesh-host, passes, `meshes_component` => `helio-mats` | material table, material instance |
 | meshes | skm_editor | `meshes_component` => `skeletal_assets` | skeleton and skinning asset formats |
@@ -475,7 +476,7 @@ Write scope: `pulsar_plugins`, `plugin_editor_api`, `plugin_manager`
 3. **Descriptor.** Add `root` module to `[modules]` (parse, validate, keep
    `deny_unknown_fields`); `installing_module` becomes the root. Update the
    `installed_plugins` generator
-   (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test installed_set`)
+   (`UPDATE_INSTALLED_PLUGINS=1 cargo test -p installed_plugins --test plugin_contracts installed_set::`)
    so `installed_plugins` depends on each **root** and a new generated
    `build_all(&mut Host)` calls each enabled root's `build` in dependency order.
    `engine` drops `use installed_plugins as _` only after all 26 are migrated

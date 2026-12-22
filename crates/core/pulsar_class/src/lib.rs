@@ -28,6 +28,7 @@
 //! This crate is GPUI-free so the editor, the game runtime and command-line
 //! tools can all use it.
 
+pub mod code;
 pub mod component;
 pub mod id;
 pub mod language;
@@ -57,7 +58,7 @@ pub use prefab::{
     RepairOutcome, PREFAB_FILE,
 };
 pub use registry::{
-    class_name_of_dir, find_class_dirs, project_root_of_class_dir, strip_class_ext,
+    class_name_of_dir, copy_class_dir, find_class_dirs, project_root_of_class_dir, strip_class_ext,
     ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
     VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };

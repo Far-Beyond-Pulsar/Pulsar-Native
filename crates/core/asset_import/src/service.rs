@@ -7,9 +7,12 @@ use std::sync::Arc;
 use editor_task_queue::{TaskContext, TaskDescription, TaskDuration, TaskId};
 use engine_fs::virtual_fs;
 use parking_lot::Mutex;
+use plugin_editor_api::SourceSurface;
 
 use crate::db::{hash_file, relative_key, ImportDb, ImportRecord};
-use crate::importer::{importer_by_id, importer_for, Imported, Importer, OptionValues, Previous};
+use crate::importer::{
+    importer_by_id, importer_for, Imported, ImportedPart, Importer, OptionValues, Previous,
+};
 
 const TASK_CATEGORY: &str = "Import";
 
@@ -183,33 +186,24 @@ fn run_companions(
         return;
     }
     task.report_progress(0.7, "Running import companions");
-    // A source that became several meshes gets companions run for each, with
-    // the surfaces that mesh uses; otherwise the one mesh and all surfaces.
-    let mut outputs = Vec::new();
-    let mut assigned: Vec<(&Path, Vec<(u32, String)>)> = Vec::new();
-    if imported.parts.is_empty() {
-        let (made, assignments) = crate::companion::run_companions(
-            companions,
-            project_root,
-            source,
-            &imported.asset,
-            &imported.surfaces,
-        );
-        outputs.extend(made);
-        assigned.push((&imported.asset, assignments));
+    // Companions run once, over the source's surfaces: a surface several
+    // meshes use gets one output, which each of them is assigned.
+    let (outputs, assignments) = crate::companion::run_companions(
+        companions,
+        project_root,
+        source,
+        &imported.asset,
+        &used_surfaces(imported),
+    );
+    let assigned: Vec<(&Path, Vec<(u32, String)>)> = if imported.parts.is_empty() {
+        vec![(&imported.asset, assignments)]
     } else {
-        for part in &imported.parts {
-            let (made, assignments) = crate::companion::run_companions(
-                companions,
-                project_root,
-                source,
-                &part.asset,
-                &part.surfaces,
-            );
-            outputs.extend(made);
-            assigned.push((&part.asset, assignments));
-        }
-    }
+        imported
+            .parts
+            .iter()
+            .map(|part| (part.asset.as_path(), part_assignments(part, &assignments)))
+            .collect()
+    };
     if outputs.is_empty() {
         // Not an error, but the user asked for something and should see it
         // did not happen.
@@ -235,6 +229,35 @@ fn run_companions(
             );
         }
     }
+}
+
+/// The surfaces something draws: all of them for a single mesh, those some
+/// part's slot names otherwise.
+fn used_surfaces(imported: &Imported) -> Vec<SourceSurface> {
+    imported
+        .surfaces
+        .iter()
+        .filter(|surface| {
+            imported.parts.is_empty()
+                || imported
+                    .parts
+                    .iter()
+                    .any(|part| part.slots.contains(&Some(surface.slot)))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The `(source surface, output)` assignments as `part`'s own slots take them.
+fn part_assignments(part: &ImportedPart, assignments: &[(u32, String)]) -> Vec<(u32, String)> {
+    part.slots
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, surface)| {
+            let (_, output) = assignments.iter().find(|(s, _)| Some(*s) == *surface)?;
+            Some((slot as u32, output.clone()))
+        })
+        .collect()
 }
 
 /// Convert `sources` (project files of importable formats), one task each,

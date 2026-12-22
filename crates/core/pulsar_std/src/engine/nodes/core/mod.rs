@@ -3,7 +3,7 @@
 //! Literal/constant-value nodes for the Pulsar visual programming system.
 //!
 //! These are pure passthrough nodes that expose a single typed input as their
-//! output — the visual-editor equivalent of a literal constant (e.g. Unreal's
+//! output — the visual-editor equivalent of a literal constant (e.g. another engine's
 //! "Make Literal Int"). They exist so graphs can supply typed constant values
 //! to other nodes' input pins.
 

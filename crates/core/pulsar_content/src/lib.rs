@@ -26,6 +26,7 @@
 //!
 //! | Module | What |
 //! |--------|------|
+//! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
 //! | [`root`] | [`ContentRoot`]: where content comes from, found at startup ([`ContentRoot::discover`]) |
 //! | [`packer`] | [`ContentPacker`]: the host's cook-and-pack, for the editor's build |
@@ -34,6 +35,8 @@
 //! | [`registry`] | [`AssetRegistry`]: `Pulsar/asset_registry.json` |
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
+pub mod bundle;
+pub mod device_log;
 pub mod packer;
 pub mod pak;
 pub mod provider;

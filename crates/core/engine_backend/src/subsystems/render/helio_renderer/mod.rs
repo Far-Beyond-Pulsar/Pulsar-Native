@@ -11,8 +11,10 @@ pub mod host_parts;
 mod interaction;
 pub mod pad_control;
 pub use interaction::{
-    content_triangles, ContentGeometryRegistration, SceneInteraction, ViewIconImageRegistration,
-    ViewIconRegistration,
+    commit_instance_edit, content_triangles, describe_sub_object, despawn_instance_proxies,
+    spawn_instance_proxy, sub_object_summary, EditError, InstanceEdit, InstanceInfo, InstanceProxy,
+    PickHit, PickRegistration, PickShape, SceneInteraction, SubObjectFns, SubObjectSummary,
+    ViewIconImageRegistration, ViewIconRegistration,
 };
 pub mod pipelines;
 pub mod project_settings;
@@ -30,7 +32,8 @@ pub use fly_camera::FlyCamera;
 pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
-    EditorLines, EditorLinesRegistration, RenderFeatureRegistration, ViewOverscanRegistration,
+    DrawnFieldOfView, EditorLines, EditorLinesRegistration, RenderFeatureRegistration,
+    ViewFieldOfViewRegistration, ViewOverscanRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

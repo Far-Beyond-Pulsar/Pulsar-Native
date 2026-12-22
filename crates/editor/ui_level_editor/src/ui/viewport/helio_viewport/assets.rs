@@ -132,7 +132,7 @@ impl HelioViewport {
             id
         };
         crate::scene_edit::objects::set_transform(
-            &mut state.scene.world_mut(),
+            &state.scene.world(),
             &id,
             Some(position),
             None,
@@ -202,9 +202,12 @@ impl HelioViewport {
             .unwrap_or_else(|poison| poison.into_inner());
         let release_position = engine.editor_placement_position(norm_x, norm_y, Some(&id));
         drop(engine);
+        // The shared session saw the object where the placement started; the
+        // drop is one more edit of it.
+        let shared_before = state.scene.collab_capture(&[id.clone()]);
         if let Some(position) = release_position {
             crate::scene_edit::objects::set_transform(
-                &mut state.scene.world_mut(),
+                &state.scene.world(),
                 &id,
                 Some(position),
                 None,
@@ -220,6 +223,7 @@ impl HelioViewport {
                 "LevelEditor.Undo.Add",
             )),
         );
+        state.scene.collab_record(shared_before, &[id.clone()]);
         state.scene.bump_revision(true);
         let _ = execute_command(&mut state, SceneCommand::SelectObject { id: Some(id) });
         true

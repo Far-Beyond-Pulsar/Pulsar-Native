@@ -31,6 +31,10 @@ use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
 };
 use ui_level_editor::LevelEditorState;
 
+#[path = "common/material_graphs.rs"]
+mod material_graphs;
+use material_graphs::{connect, graph_node, save_graph, textured_graph, write_png};
+
 use glam::Vec3;
 use std::path::{Path, PathBuf};
 
@@ -84,76 +88,6 @@ fn assets() -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("ray_tier_assets");
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn write_png(path: &Path, size: u32, texel: impl Fn(u32, u32) -> [u8; 4]) {
-    let pixels: Vec<u8> = (0..size * size)
-        .flat_map(|i| texel(i % size, i / size))
-        .collect();
-    image::save_buffer(path, &pixels, size, size, image::ColorType::Rgba8).unwrap();
-}
-
-fn graph_node(id: &str, kind: &str) -> psgc::NodeInstance {
-    use psgc::*;
-    let meta = get_shader_nodes()
-        .into_iter()
-        .find(|m| m.name == kind)
-        .unwrap_or_else(|| panic!("no shader node {kind}"));
-    let mut node = NodeInstance::new(id, kind, Position { x: 0.0, y: 0.0 });
-    for p in meta.params {
-        node.inputs.push(PinInstance::new(
-            &p.name,
-            Pin::new(
-                &p.name,
-                &p.name,
-                DataType::Data(TypeInfo::new(&p.param_type)),
-                PinType::Input,
-            ),
-        ));
-    }
-    node
-}
-
-fn connect(graph: &mut psgc::GraphDescription, from: &str, to: &str, pin: &str) {
-    graph.add_connection(psgc::Connection::new(
-        from,
-        "result",
-        to,
-        pin,
-        psgc::ConnectionType::Data,
-    ));
-}
-
-fn save_graph(folder: &Path, graph: &psgc::GraphDescription) -> String {
-    std::fs::create_dir_all(folder).unwrap();
-    std::fs::write(
-        folder.join("shader_graph_save.json"),
-        serde_json::json!({ "main_graph": graph }).to_string(),
-    )
-    .unwrap();
-    folder.to_string_lossy().replace('\\', "/")
-}
-
-/// A graph whose base colour is `texture` at the mesh UV (and, `masked`,
-/// cut out by its alpha).
-fn textured_graph(folder: &Path, texture: &Path, masked: bool) -> String {
-    let mut graph = psgc::GraphDescription::new("ray tier textured");
-    graph.add_node(graph_node("output", "fragment_output"));
-    graph.add_node(graph_node("uv", "frag_uv"));
-    let mut sample = graph_node("texture", "sample_texture");
-    sample.properties.insert(
-        "texture".into(),
-        serde_json::json!(texture.to_string_lossy().replace('\\', "/")),
-    );
-    graph.add_node(sample);
-    connect(&mut graph, "uv", "texture", "uv");
-    connect(&mut graph, "texture", "output", "base_color");
-    if masked {
-        graph.add_node(graph_node("alpha", "component_a"));
-        connect(&mut graph, "texture", "alpha", "vec");
-        connect(&mut graph, "alpha", "output", "opacity_mask");
-    }
-    save_graph(folder, &graph)
 }
 
 /// A graph whose base colour is `colour`, computed by the graph.
@@ -220,6 +154,7 @@ fn mesh_box(
                 emissive: [0.0; 3],
                 emissive_intensity: 0.0,
                 alpha: 1.0,
+                ..Default::default()
             }),
             ..Default::default()
         }
@@ -228,6 +163,58 @@ fn mesh_box(
             material_asset: material.into(),
             ..Default::default()
         }
+    };
+    StaticMeshComponent {
+        mesh_asset: MeshAssetPath::new(""),
+        geometry_key: MeshGeometryKey(key),
+        material_slots: StaticMeshMaterialSlots { slots: vec![slot] },
+        mesh_sections: vec![MeshSection {
+            first_index: 0,
+            index_count: indices.len() as u32,
+            material_slot: 0,
+        }],
+        vertices: vertices.into(),
+        indices: indices.into(),
+        bounds_local: [0.0, 0.0, 0.0, radius],
+        ..Default::default()
+    }
+}
+
+/// A single-sheet upright card facing `+Z` (`u` along `+X`, `v` down `-Y`):
+/// unlike `mesh_box` (whose `-Z` back face swaps `(u, v)` to keep outward
+/// winding), a cutout card has one surface so double-sided alpha testing sees
+/// the same `(u, v)` from both the camera and the sun behind it.
+fn mesh_card(
+    key: u128,
+    centre: Vec3,
+    half_w: f32,
+    half_h: f32,
+    material: &str,
+) -> StaticMeshComponent {
+    let n = Vec3::Z;
+    let u = Vec3::X;
+    let v = Vec3::Y;
+    let vertices: Vec<PackedVertex> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .map(|(a, b)| {
+            let p = centre + u * (a * half_w) + v * (b * half_h);
+            PackedVertex::from_components(
+                p.to_array(),
+                n.to_array(),
+                [(a + 1.0) * 0.5, (1.0 - b) * 0.5],
+                u.to_array(),
+                1.0,
+            )
+        })
+        .collect();
+    let indices = vec![0u32, 1, 2, 0, 2, 3];
+    let radius = vertices
+        .iter()
+        .map(|v| Vec3::from(v.position).length())
+        .fold(0.0f32, f32::max);
+    let slot = StaticMeshMaterialSlot {
+        material_asset: material.into(),
+        ..Default::default()
     };
     StaticMeshComponent {
         mesh_asset: MeshAssetPath::new(""),
@@ -258,6 +245,7 @@ fn place(
     world
         .get_mut::<engine_backend::scene::Transform>(object)
         .unwrap()
+        .get_mut()
         .position = position;
     pulsar_world_registry::attach_value(world, object, mesh).unwrap();
 }
@@ -274,6 +262,7 @@ fn sun(world: &mut pulsar_scenedb::World, rotation: [f64; 3]) {
     world
         .get_mut::<engine_backend::scene::Transform>(object)
         .unwrap()
+        .get_mut()
         .rotation = rotation.map(|r| r as _);
 }
 
@@ -423,7 +412,7 @@ fn renderer_for(state: &LevelEditorState) -> HelioRenderer {
 // ── Tests ───────────────────────────────────────────────────────────────────
 
 /// The graphs this suite draws compile (the materials' graph compiler) and
-/// compose into the meshes' hit program (`program_source`: the drawers'
+/// compose into the meshes' hit program (`HIT_KERNEL`: the drawers'
 /// composition, lowered to explicit gradients) in both binding modes: what
 /// the hit programs compile off the frame is valid WGSL.
 #[test]
@@ -469,7 +458,12 @@ fn material_graphs_compose_into_the_hit_program() {
                 max_textures: 16,
             },
         ] {
-            let text = helio_pass_mesh_rays::surfaces::program_source(&template, &wgsl, binding);
+            let text = helio_mats::compute::kernel_source(
+                &helio_pass_mesh_rays::surfaces::HIT_KERNEL,
+                &template,
+                &wgsl,
+                binding,
+            );
             let module = wgpu::naga::front::wgsl::parse_str(&text)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
             wgpu::naga::valid::Validator::new(
@@ -644,13 +638,7 @@ fn a_cut_out_casts_the_shadow_of_its_leaves_only() {
             &mut world,
             "card",
             [0.0, 0.0, 0.0],
-            mesh_box(
-                0x7a7e_0102,
-                Vec3::new(0.0, 2.0, -1.0),
-                Vec3::new(2.0, 1.5, 0.01),
-                &card,
-                [0.5; 3],
-            ),
+            mesh_card(0x7a7e_0102, Vec3::new(0.0, 2.0, -1.0), 2.0, 1.5, &card),
         );
         // A sun from behind the card, high: its shadow falls toward the eye.
         sun(&mut world, [-50.0, 0.0, 0.0]);
@@ -753,4 +741,114 @@ fn a_deforming_static_mesh_is_refit_when_its_vertices_change_in_place() {
     let (rebuilt, instances) = counters(&renderer);
     assert_eq!(instances, 2);
     assert!(rebuilt.builds > idle.builds, "{idle:?} -> {rebuilt:?}");
+}
+
+/// A device configured with `hardware_ray_queries: false` (no env var), as a
+/// no-ray-query GPU exposes itself to Helio.
+fn device_without_ray_queries() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        ..Default::default()
+    }))
+    .ok()?;
+    let features =
+        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), false);
+    assert!(
+        !features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY),
+        "hardware_ray_queries = false must omit EXPERIMENTAL_RAY_QUERY"
+    );
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: helio::required_wgpu_limits(adapter.limits()),
+        experimental_features: helio::required_experimental_features(features),
+        ..Default::default()
+    }))
+    .ok()
+}
+
+/// Phase r6 step 10: with `hardware_ray_queries = false` (no env var), the
+/// shadow atlas + `AtlasOcclusion` tracer take over: an opaque wall shadows
+/// both the opaque ground (via `AtlasOcclusion` answering `DirectInfinite`)
+/// and a semi-transparent forward surface (via `ForwardShadows` + Z-binned
+/// `light_forward.wgsl`).
+#[test]
+fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
+    let Some((device, queue)) = device_without_ray_queries() else {
+        eprintln!("skipped no_ray_query: adapter unavailable");
+        return;
+    };
+    let frames = Frames::new(device, queue);
+    let state = LevelEditorState::new();
+    {
+        let mut world = state.scene.world_mut();
+        // Opaque ground lit by the sun through `AtlasOcclusion` + `DirectInfinite`.
+        place(
+            &mut world,
+            "ground",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0001,
+                Vec3::new(0.0, -0.5, 0.0),
+                Vec3::new(8.0, 0.5, 8.0),
+                "",
+                [0.7; 3],
+            ),
+        );
+        // Semi-transparent white forward slab on the near side (`z in [-0.2, 2.5]`).
+        let mut slab = mesh_box(
+            0x510a_0002,
+            Vec3::new(0.0, 0.08, 1.2),
+            Vec3::new(4.5, 0.02, 1.2),
+            "",
+            [0.9; 3],
+        );
+        if let Some(surface) = slab.material_slots.slots[0].surface_override.as_mut() {
+            surface.base_color[3] = 0.75;
+            surface.alpha = 0.75;
+        }
+        place(&mut world, "forward_slab", [0.0, 0.0, 0.0], slab);
+        // Opaque wall blocking the sun onto the left side (`x < 0`).
+        place(
+            &mut world,
+            "blocker",
+            [0.0, 0.0, 0.0],
+            mesh_box(
+                0x510a_0003,
+                Vec3::new(-1.5, 1.8, -1.0),
+                Vec3::new(1.5, 1.8, 0.25),
+                "",
+                [0.4; 3],
+            ),
+        );
+        sun(&mut world, [-50.0, 0.0, 0.0]);
+    }
+    let mut renderer = renderer_for(&state);
+    let lit = frames.render(&mut renderer, 32);
+    dump("no_rq_shadow", &lit);
+    // Opaque ground (z = -0.3) shadowed via `AtlasOcclusion` -> `DirectInfinite`.
+    let ground_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.0, -0.3));
+    let ground_sunlit = mean_at(&lit, Vec3::new(1.4, 0.0, -0.3));
+    // Transparent forward slab (z = 0.9) shadowed via `ForwardShadows`.
+    let slab_shadowed = mean_at(&lit, Vec3::new(-1.4, 0.1, 0.9));
+    let slab_sunlit = mean_at(&lit, Vec3::new(1.4, 0.1, 0.9));
+    eprintln!(
+        "[no_rq] ground shadowed={ground_shadowed}, sunlit={ground_sunlit}; slab shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
+    assert!(
+        ground_sunlit.length() > 0.15,
+        "[no_rq] sunlit ground unexpectedly dark: {ground_sunlit}"
+    );
+    assert!(
+        ground_shadowed.length() < ground_sunlit.length() * 0.75,
+        "[no_rq] ground did not receive AtlasOcclusion sun shadow: shadowed={ground_shadowed}, sunlit={ground_sunlit}"
+    );
+    assert!(
+        slab_sunlit.length() > 0.15,
+        "[no_rq] sunlit forward slab unexpectedly dark: {slab_sunlit}"
+    );
+    assert!(
+        slab_shadowed.length() < slab_sunlit.length() * 0.75,
+        "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
+    );
 }

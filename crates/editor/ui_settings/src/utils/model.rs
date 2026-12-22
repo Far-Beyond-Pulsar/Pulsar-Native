@@ -1,6 +1,7 @@
 //! What a settings window shows, as plain data: its pages, each page's
-//! sections, and the navigation tree over them (at most three levels: a
-//! folder, its pages, a page's sections).
+//! sections, and the navigation tree over them (a folder, its pages, a
+//! page's sections; a page with several setting groups nests each group's
+//! sections under it, so at most four levels).
 //!
 //! The Project Settings window has one page per engine owner of the
 //! `project` namespace at the top level, then a "Plugins" folder with one
@@ -58,8 +59,18 @@ impl SettingId {
 /// One heading of a page and the settings under it, in declaration order.
 #[derive(Clone, Debug)]
 pub struct Section {
+    /// The heading on the page (`<group>: <name>` when grouped).
     pub title: String,
+    /// The settings group (owner) the section belongs to, on a page that
+    /// shows several.
+    pub group: Option<String>,
+    /// The label of the section's tree row inside its group.
+    pub name: String,
     pub settings: Vec<SettingInfo>,
+    /// Every setting in it is one few people need
+    /// (`pulsar_settings::project::TAG_ADVANCED`): it stands after the page's
+    /// other sections, under "Advanced".
+    pub advanced: bool,
 }
 
 /// What the navigation tree and the content show for one entry.
@@ -89,12 +100,15 @@ pub enum Target {
     Folder,
     Page(usize),
     Section(usize, usize),
+    /// A settings group of a page: the page and the group's first section.
+    Group(usize, usize),
 }
 
 /// One visible row of the navigation tree.
 #[derive(Clone, Debug)]
 pub struct TreeRow {
-    /// Stable id: the folder's, the page's, or `<page id>#<section index>`.
+    /// Stable id: the folder's, the page's, `<page id>/<group>`, or
+    /// `<page id>#<section index>`.
     pub id: String,
     pub label: String,
     pub depth: usize,
@@ -114,7 +128,16 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
             pages
         }
         WindowKind::Project => {
-            let mut pages = vec![game_page()];
+            let mut pages = vec![
+                game_page(),
+                Page {
+                    id: "project:temp-files".into(),
+                    title: "Temp Files".into(),
+                    description: None,
+                    sections: Vec::new(),
+                    plugin: false,
+                },
+            ];
             pages.extend(owner_pages(
                 NS_PROJECT,
                 |owner| pulsar_settings::project::owner_origin(owner).is_none(),
@@ -129,6 +152,23 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
 /// The project's first page: what the game starts with. Its rows are not
 /// database settings: they are keys of the project file
 /// ([`super::game::GameSettings`]).
+pub fn multiuser_page(participant: bool) -> Page {
+    Page {
+        id: "project:multiuser".into(),
+        title: "Multi user".into(),
+        description: Some("How your copy follows a shared session. Yours alone.".into()),
+        sections: vec![Section {
+            title: "This copy".into(),
+            group: None,
+            advanced: false,
+            name: "This copy".into(),
+            settings: super::multiuser::rows(participant),
+        }],
+        plugin: false,
+    }
+}
+
+/// The project's first page: what the game starts with. Its rows are not
 fn game_page() -> Page {
     Page {
         id: "project:game".into(),
@@ -136,6 +176,9 @@ fn game_page() -> Page {
         description: Some("What the game starts with. Saved in Pulsar/project.json.".into()),
         sections: vec![Section {
             title: "Startup".into(),
+            group: None,
+            advanced: false,
+            name: "Startup".into(),
             settings: super::game::rows(),
         }],
         plugin: false,
@@ -195,8 +238,18 @@ fn humanize(owner: &str) -> String {
     }
 }
 
+/// The name the advanced sections of a page stand under.
+const ADVANCED: &str = "Advanced";
+
+fn is_advanced(info: &SettingInfo) -> bool {
+    info.tags
+        .iter()
+        .any(|tag| tag == pulsar_settings::project::TAG_ADVANCED)
+}
+
 /// The sections of the owners `(namespace, owner)`: one per schema page
-/// (in the order each first appears), settings in declaration order. With
+/// (in the order each first appears), settings in declaration order, the
+/// advanced ones last (a page that holds both kinds is two sections). With
 /// several owners, a section title that two owners share is told apart by
 /// the owner's name.
 fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
@@ -214,7 +267,8 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
         {
             let page = info.page.clone().unwrap_or_else(|| owner_name.clone());
             let page = page.rsplit(" / ").next().unwrap_or(&page).to_string();
-            let key = format!("{ns}/{owner}#{page}");
+            let advanced = is_advanced(&info);
+            let key = format!("{ns}/{owner}#{page}#{advanced}");
             match sections.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, section)) => section.settings.push(info),
                 None => sections.push((
@@ -223,15 +277,27 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
                         title: if name_owners && page != owner_name {
                             format!("{owner_name}: {page}")
                         } else {
-                            page
+                            page.clone()
                         },
+                        group: match (name_owners, advanced) {
+                            (true, true) => Some(format!("{ADVANCED}: {owner_name}")),
+                            (true, false) => Some(owner_name.clone()),
+                            (false, true) => Some(ADVANCED.to_string()),
+                            (false, false) => None,
+                        },
+                        name: page,
                         settings: vec![info],
+                        advanced,
                     },
                 )),
             }
         }
     }
-    sections.into_iter().map(|(_, section)| section).collect()
+    let (last, first): (Vec<_>, Vec<_>) = sections
+        .into_iter()
+        .map(|(_, section)| section)
+        .partition(|section| section.advanced);
+    first.into_iter().chain(last).collect()
 }
 
 /// A plugin page key to the `(namespace, owner)` groups on it.
@@ -351,8 +417,8 @@ pub fn filter_pages(pages: &[Page], query: &str) -> Vec<Page> {
                         .cloned()
                         .collect();
                     (!settings.is_empty()).then(|| Section {
-                        title: section.title.clone(),
                         settings,
+                        ..section.clone()
                     })
                 })
                 .collect();
@@ -366,11 +432,60 @@ pub fn filter_pages(pages: &[Page], query: &str) -> Vec<Page> {
 
 /// The visible tree rows over `pages`: engine pages at the top level, then
 /// the Plugins folder holding the plugin pages; a page with two or more
-/// sections lists them under it. `expanded` holds the ids of open rows;
+/// sections lists them under it, and a group with two or more of them nests
+/// those under a row of its own. `expanded` holds the ids of open rows;
 /// `force_open` opens every row (while searching).
 pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let is_open = |id: &str| force_open || expanded.contains(id);
+
+    let section_row = |ix: usize, section_ix: usize, label: &str, depth: usize| TreeRow {
+        id: format!("{}#{section_ix}", pages[ix].id),
+        label: label.to_string(),
+        depth,
+        target: Target::Section(ix, section_ix),
+        expandable: false,
+        expanded: false,
+    };
+
+    let push_sections = |rows: &mut Vec<TreeRow>, ix: usize, depth: usize| {
+        let page = &pages[ix];
+        let mut done = BTreeSet::new();
+        for (section_ix, section) in page.sections.iter().enumerate() {
+            let Some(group) = section.group.as_deref() else {
+                rows.push(section_row(ix, section_ix, &section.title, depth));
+                continue;
+            };
+            if !done.insert(group) {
+                continue;
+            }
+            let members: Vec<(usize, &Section)> = page
+                .sections
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.group.as_deref() == Some(group))
+                .collect();
+            if members.len() < 2 {
+                rows.push(section_row(ix, section_ix, &section.title, depth));
+                continue;
+            }
+            let id = format!("{}/{group}", page.id);
+            let open = is_open(&id);
+            rows.push(TreeRow {
+                id,
+                label: group.to_string(),
+                depth,
+                target: Target::Group(ix, section_ix),
+                expandable: true,
+                expanded: open,
+            });
+            if open {
+                for (member_ix, member) in members {
+                    rows.push(section_row(ix, member_ix, &member.name, depth + 1));
+                }
+            }
+        }
+    };
 
     let push_page = |rows: &mut Vec<TreeRow>, ix: usize, depth: usize| {
         let page = &pages[ix];
@@ -385,19 +500,9 @@ pub fn tree_rows(pages: &[Page], expanded: &BTreeSet<String>, force_open: bool) 
             expanded: open,
         });
         if open {
-            for (section_ix, section) in page.sections.iter().enumerate() {
-                rows.push(TreeRow {
-                    id: format!("{}#{section_ix}", page.id),
-                    label: section.title.clone(),
-                    depth: depth + 1,
-                    target: Target::Section(ix, section_ix),
-                    expandable: false,
-                    expanded: false,
-                });
-            }
+            push_sections(rows, ix, depth + 1);
         }
     };
-
     for ix in (0..pages.len()).filter(|&ix| !pages[ix].plugin) {
         push_page(&mut rows, ix, 0);
     }
@@ -430,17 +535,42 @@ pub enum ContentRow {
     SectionHeader(usize),
     /// A setting: section index, setting index within the section.
     Setting(usize, usize),
+    /// In place of a page's advanced sections while they are closed: how many
+    /// settings they hold.
+    ShowAdvanced(usize),
+}
+
+/// Whether `page` keeps its advanced sections closed until they are asked for:
+/// it has others to show first.
+pub fn closes_advanced(page: &Page) -> bool {
+    page.sections.iter().any(|s| s.advanced) && page.sections.iter().any(|s| !s.advanced)
 }
 
 /// The content rows of `page`, and for each section the row its heading is
-/// on (what a section jump scrolls to).
-pub fn content_rows(page: &Page) -> (Vec<ContentRow>, Vec<usize>) {
+/// on (what a section jump scrolls to). `advanced`: whether the advanced
+/// sections are open; closed, one row stands for them.
+pub fn content_rows(page: &Page, advanced: bool) -> (Vec<ContentRow>, Vec<usize>) {
+    let closed = !advanced && closes_advanced(page);
     let mut rows = vec![ContentRow::PageHeader];
     let mut headings = Vec::with_capacity(page.sections.len());
     for (section_ix, section) in page.sections.iter().enumerate() {
+        if closed && section.advanced {
+            // They come last: every one of them is behind the one row.
+            headings.push(rows.len());
+            continue;
+        }
         headings.push(rows.len());
         rows.push(ContentRow::SectionHeader(section_ix));
         rows.extend((0..section.settings.len()).map(|ix| ContentRow::Setting(section_ix, ix)));
+    }
+    if closed {
+        let hidden = page
+            .sections
+            .iter()
+            .filter(|s| s.advanced)
+            .map(|s| s.settings.len())
+            .sum();
+        rows.push(ContentRow::ShowAdvanced(hidden));
     }
     (rows, headings)
 }
@@ -477,6 +607,9 @@ mod tests {
                 .iter()
                 .map(|(title, keys)| Section {
                     title: (*title).into(),
+                    group: None,
+                    advanced: false,
+                    name: (*title).into(),
                     settings: keys.iter().map(|k| info(k, title)).collect(),
                 })
                 .collect(),
@@ -524,6 +657,53 @@ mod tests {
         assert!(
             !rows[7].expandable,
             "a page with one section lists none under it"
+        );
+    }
+
+    #[test]
+    fn a_group_with_several_sections_nests_them_one_level_deeper() {
+        let mut meshes = page(
+            "meshes",
+            true,
+            &[("A: One", &["a"]), ("A: Two", &["b"]), ("B: Only", &["c"])],
+        );
+        for (section, (group, name)) in
+            meshes
+                .sections
+                .iter_mut()
+                .zip([("A", "One"), ("A", "Two"), ("B", "Only")])
+        {
+            section.group = Some(group.into());
+            section.name = name.into();
+        }
+        let pages = [meshes];
+        let shape = |expanded: &[&str]| -> Vec<(usize, String)> {
+            let expanded = expanded.iter().map(|s| s.to_string()).collect();
+            tree_rows(&pages, &expanded, false)
+                .into_iter()
+                .map(|r| (r.depth, r.label))
+                .collect()
+        };
+        let row = |depth: usize, label: &str| (depth, label.to_string());
+        assert_eq!(
+            shape(&[PLUGINS_FOLDER, "meshes"]),
+            [
+                row(0, "Plugins"),
+                row(1, "meshes"),
+                row(2, "A"),
+                row(2, "B: Only")
+            ]
+        );
+        assert_eq!(
+            shape(&[PLUGINS_FOLDER, "meshes", "meshes/A"]),
+            [
+                row(0, "Plugins"),
+                row(1, "meshes"),
+                row(2, "A"),
+                row(3, "One"),
+                row(3, "Two"),
+                row(2, "B: Only"),
+            ]
         );
     }
 
@@ -627,9 +807,62 @@ mod tests {
         ));
     }
 
+    /// The upscaler's tuning is advanced: it stands last on its page, under a tree row of its own, and one row
+    /// stands for it until it is opened.
+    #[test]
+    fn advanced_settings_wait_at_the_end_of_their_page() {
+        pulsar_settings::project::rendering::register(global_config());
+        let pages = build_pages(WindowKind::Project);
+        let page = pages
+            .iter()
+            .find(|page| page.id == "project:rendering")
+            .expect("registered");
+        let first = page
+            .sections
+            .iter()
+            .position(|s| s.advanced)
+            .expect("an advanced section");
+        assert!(first > 0 && page.sections[first..].iter().all(|s| s.advanced));
+        assert!(page.sections[first..]
+            .iter()
+            .all(|s| s.group.as_deref() == Some(ADVANCED)));
+        assert!(page.sections[..first]
+            .iter()
+            .flat_map(|s| &s.settings)
+            .any(|s| s.key == "tsr_quality"));
+
+        let (closed, headings) = content_rows(page, false);
+        let hidden: usize = page.sections[first..]
+            .iter()
+            .map(|s| s.settings.len())
+            .sum();
+        assert_eq!(closed.last(), Some(&ContentRow::ShowAdvanced(hidden)));
+        assert_eq!(headings.len(), page.sections.len());
+        assert_eq!(
+            headings[first],
+            closed.len() - 1,
+            "a jump to a closed section lands on that row"
+        );
+        let (open, headings) = content_rows(page, true);
+        assert_eq!(open[headings[first]], ContentRow::SectionHeader(first));
+        assert_eq!(
+            open.len(),
+            closed.len() - 1 + hidden + (page.sections.len() - first)
+        );
+
+        // A page that is all advanced has nothing to show first: it is open.
+        let only = Page {
+            sections: page.sections[first..].to_vec(),
+            ..page.clone()
+        };
+        assert!(!content_rows(&only, false)
+            .0
+            .contains(&ContentRow::ShowAdvanced(hidden)));
+    }
+
     #[test]
     fn every_section_heading_has_a_row_to_jump_to() {
-        let (rows, headings) = content_rows(&pages()[0]);
+        let (rows, headings) = content_rows(&pages()[0], false);
         assert_eq!(headings, [1, 3]);
         assert_eq!(rows[headings[1]], ContentRow::SectionHeader(1));
         assert_eq!(rows.last(), Some(&ContentRow::Setting(1, 0)));

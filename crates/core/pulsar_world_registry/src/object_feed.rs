@@ -158,11 +158,35 @@ mod tests {
         world.insert(object, Transform::default());
         let (feed, wakes) = watch(&mut world, object);
 
-        world.get_mut::<Transform>(object).unwrap().position = [1.0, 2.0, 3.0];
+        world
+            .get_mut::<Transform>(object)
+            .unwrap()
+            .get_mut()
+            .position = [1.0, 2.0, 3.0];
         let updates = feed.take();
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
-        assert_eq!(values::<Transform>(&updates)[0].position, [1.0, 2.0, 3.0]);
+        assert_eq!(
+            values::<Transform>(&updates)[0].load().position,
+            [1.0, 2.0, 3.0]
+        );
         assert!(feed.take().is_empty());
+    }
+
+    #[test]
+    fn a_shared_transform_write_arrives_with_its_value() {
+        let mut world = World::new();
+        let object = world.spawn();
+        world.insert(object, Transform::default());
+        let (feed, wakes) = watch(&mut world, object);
+
+        let mut moved = world.get::<Transform>(object).unwrap().load();
+        moved.position = [7.0, 0.0, 0.0];
+        world
+            .shared_view()
+            .write::<Transform>(object, moved)
+            .unwrap();
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        assert_eq!(values::<Transform>(&feed.take())[0].load(), moved);
     }
 
     #[test]
@@ -202,7 +226,7 @@ mod tests {
         world.insert(object, Transform::default());
         let (feed, wakes) = watch(&mut world, object);
         feed.unsubscribe(&mut world);
-        world.get_mut::<Transform>(object).unwrap().scale = [2.0; 3];
+        world.get_mut::<Transform>(object).unwrap().get_mut().scale = [2.0; 3];
         assert_eq!(wakes.load(Ordering::SeqCst), 0);
     }
 }

@@ -122,10 +122,15 @@ impl LevelEditorPanel {
     ) {
         let state_arc = self.shared_state.clone();
         let editor_camera = self.current_editor_camera_state();
+        // The kind of the current file gives the default's extension: a 2D
+        // level saves as `untitled.level2d`, not `untitled.level`.
+        let default_name = crate::extend::save_as_default_name(
+            self.shared_state.read().scene.current_scene.as_deref(),
+        );
         let dialog = rfd::AsyncFileDialog::new()
             .set_title("Save Scene As")
-            .add_filter("Level file", &["level", "json"])
-            .set_file_name("untitled.level");
+            .add_filter("Level file", &crate::extend::level_file_extensions())
+            .set_file_name(default_name);
         cx.spawn_in(window, async move |_this, cx| {
             if let Some(handle) = dialog.save_file().await {
                 let path = handle.path().to_path_buf();

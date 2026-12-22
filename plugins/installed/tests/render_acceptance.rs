@@ -166,6 +166,24 @@ impl Frame {
         image::save_buffer(&path, &mask, side, side, image::ColorType::L8).expect("write dump");
     }
 
+    /// [`Self::dump`] enlarged `k` times with nearest sampling, to read small things in it.
+    fn dump_zoomed(&self, name: &str, k: u32) {
+        let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") else {
+            return;
+        };
+        let mut big = Vec::with_capacity(self.color.len() * (k * k) as usize);
+        for y in 0..SIZE * k {
+            for x in 0..SIZE * k {
+                let at = (((y / k) * SIZE + x / k) * 4) as usize;
+                big.extend_from_slice(&self.color[at..at + 4]);
+            }
+        }
+        let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+        image::save_buffer(&path, &big, SIZE * k, SIZE * k, image::ColorType::Rgba8)
+            .expect("write dump");
+        println!("DUMP {}", path.display());
+    }
+
     /// With `RENDER_ACCEPTANCE_DUMP_DIR` set, writes the color image as `<name>.png`.
     fn dump(&self, name: &str) {
         let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") else {
@@ -276,6 +294,28 @@ impl Harness {
             depth: bytemuck_f32(&self.read_texture(depth, wgpu::TextureAspect::DepthOnly)),
             depth_width: depth.width(),
         }
+    }
+
+    /// [`Self::frames_at_least`] of a still scene once its meshes are in: they load in the
+    /// background, on a busy machine later than any fixed number of frames, so this waits until the
+    /// frame holds geometry and three captures in a row hold the same.
+    fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
+        let start = std::time::Instant::now();
+        let mut last = self.frames_at_least(renderer, || {}, least);
+        let mut same = 0;
+        while same < 3 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(60),
+                "the scene never came to rest"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let next = self.frames_at_least(renderer, || {}, least);
+            let drawn = next.depth.iter().any(|&d| depth_differs(d, next.depth[0]));
+            let still = drawn && next.difference(&last).depth_texels == 0;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+        last
     }
 
     /// Tightly packed texels of a 4-byte-per-texel texture.
@@ -464,6 +504,7 @@ fn emissive_surface(
         emissive: [1.0, 0.5, 0.1],
         emissive_intensity: 4.0,
         alpha: 1.0,
+        ..Default::default()
     }
 }
 
@@ -1239,7 +1280,8 @@ fn every_pass_of_the_editor_graph_runs() {
         "ObjectBatch",
         "ShadowMatrix",
         "ShadowDirty",
-        "Shadow",
+        "ShadowAtlas",
+        "MeshShadow",
         "IndirectDispatch",
         "HiZBuild",
         "OcclusionCull",
@@ -1650,10 +1692,13 @@ fn mesh_and_light_variations_reach_the_frame() {
         transform(&mut state, &blocker, None, Some([0.4, 0.4, 0.4]));
         let id = add_light(&mut state, [0.0, radius * 2.5, 0.0], Kind::Point, BRIGHT);
         let mut renderer = harness.renderer(&state);
-        let shadowed = harness.frames(&mut renderer, || {});
+        // Shadow maps fade in and out over several frames: wait out the
+        // graph's settling budget before each capture.
+        let budget = renderer.capture_settling_frames() as usize + 16;
+        let shadowed = harness.frames_at_least(&mut renderer, || {}, budget);
         shadowed.dump("light_shadows_on");
         set_light(&mut state, &id, "cast_shadows", Box::new(false));
-        let unshadowed = harness.frames(&mut renderer, || {});
+        let unshadowed = harness.frames_at_least(&mut renderer, || {}, budget);
         unshadowed.dump("light_shadows_off");
         let change = unshadowed.difference(&shadowed);
         println!(
@@ -1980,14 +2025,10 @@ fn an_idle_scene_encodes_nothing_and_an_edit_wakes_it() {
             .unwrap();
         encoded
     };
-    // Settle whatever the forced frames left pending.
-    let mut settled = false;
-    for _ in 0..16 {
-        if !encode(&mut renderer) {
-            settled = true;
-            break;
-        }
-    }
+    // Settle whatever the forced frames left pending: the graph's passes ask
+    // for that many frames after a change (temporal histories, caches).
+    let budget = renderer.capture_settling_frames() + 16;
+    let settled = (0..budget).any(|_| !encode(&mut renderer));
     assert!(settled, "the renderer never went idle");
 
     let revision = state.scene.world().revision();
@@ -2374,6 +2415,111 @@ fn particle_emitters_reach_the_frame_from_one_pool() {
     );
 }
 
+/// The effects the particles plugin ships play from their files: each one's
+/// emitters spawn, move, meet the floor's collider and draw, lit by the scene.
+/// The one that plays once is over at the end; the others play on.
+#[test]
+fn the_shipped_particle_effects_play() {
+    use installed_plugins::lights_plugin::lights_component::LightType;
+    use installed_plugins::particles_plugin::particles_component::ParticleEmitterComponent;
+    use installed_plugins::physics_plugin::ColliderComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.6);
+    let mut state = LevelEditorState::new();
+    // A floor whose top is at 0, and the box physics has for it.
+    let floor = drop_matte_mesh(&mut state);
+    transform(&mut state, &floor, None, Some([0.2, 0.002, 0.2]));
+    move_to(&mut state, &floor, [0.0, -0.1, 0.0]);
+    let ground = add_object(&mut state, "ground", ObjectType::Empty);
+    move_to(&mut state, &ground, [0.0, -0.1, 0.0]);
+    components::add_component_value(
+        &mut state.scene.world_mut(),
+        &ground,
+        "ColliderComponent",
+        Some(Box::new(ColliderComponent {
+            half_extents: [8.0, 0.1, 8.0],
+            ..Default::default()
+        })),
+    )
+    .expect("collider attached");
+    let sun = add_light(&mut state, [0.0, 8.0, 0.0], LightType::Directional, 6.0);
+    transform(&mut state, &sun, Some([-50.0, -140.0, 0.0]), None);
+
+    let mut renderer = harness.renderer(&state);
+    renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The floor's mesh loads in the background.
+    let start = std::time::Instant::now();
+    let mut empty = harness.frames(&mut renderer, || {});
+    while empty
+        .depth
+        .iter()
+        .all(|&d| !depth_differs(d, empty.depth[0]))
+    {
+        assert!(start.elapsed().as_secs() < 60, "the floor never showed");
+        empty = harness.frames(&mut renderer, || {});
+    }
+    let empty = harness.frames_at_least(&mut renderer, || {}, 32);
+    empty.dump("effects_floor");
+
+    for (name, plays_on) in [
+        ("Fire", true),
+        ("Smoke", true),
+        ("Sparks", true),
+        ("Explosion", false),
+    ] {
+        let id = add_with_component(
+            &mut state,
+            name,
+            [0.0, 0.05, 0.0],
+            TypedComponent::new(ParticleEmitterComponent {
+                effect: format!("plugins/Particles/examples/{name}.particles").into(),
+                ..Default::default()
+            }),
+        );
+        // Its file loads in the background; then five seconds of it, looked
+        // at four times a second, and as many again for one that ends to.
+        let mut drawn = Vec::new();
+        let start = std::time::Instant::now();
+        while drawn.len() < 20 || (!plays_on && drawn.len() < 40 && drawn[drawn.len() - 1] > 20) {
+            let frame = harness.frames_at_least(&mut renderer, || {}, 14);
+            let change = frame.difference(&empty).color_pixels;
+            if drawn.is_empty() && change < 20 {
+                assert!(start.elapsed().as_secs() < 60, "{name} never showed");
+                continue;
+            }
+            frame.dump(&format!("effects_{name}_{:02}", drawn.len()));
+            drawn.push(change);
+        }
+        println!("EFFECT {name}: changed pixels {drawn:?}");
+        assert!(
+            drawn.iter().any(|&change| change > 200),
+            "{name} barely shows"
+        );
+        // Bursts leave gaps, so what plays on is looked for in its last second.
+        let seen = if plays_on { 4 } else { 1 };
+        let last = drawn[drawn.len() - seen..]
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        assert_eq!(last > 20, plays_on, "{name} at the end: {drawn:?}");
+        set_visible(&mut state, &id, false);
+        let gone = harness.frames(&mut renderer, || {}).difference(&empty);
+        assert!(gone.color_pixels < 20, "{name} hidden: {gone:?}");
+    }
+}
+
 /// Edit the level's global wind in place, as its World Settings rows do.
 fn set_global_wind(
     state: &mut LevelEditorState,
@@ -2543,13 +2689,18 @@ fn a_realtime_viewport_keeps_rendering_animated_content() {
             .unwrap();
         encoded
     };
-    // Whether the renderer settles to idle within a few frames and then
-    // stays idle.
+    // Whether the renderer settles to idle within the graph's settling budget
+    // and then stays idle.
     let goes_idle = |renderer: &mut HelioRenderer| {
-        let settled = (0..16).any(|_| !encode(renderer));
+        let budget = renderer.capture_settling_frames() + 16;
+        let settled = (0..budget).any(|_| !encode(renderer));
         settled && (0..20).all(|_| !encode(renderer))
     };
-    let keeps_rendering = |renderer: &mut HelioRenderer| (0..20).all(|_| encode(renderer));
+    // Past the settling budget, so only content that animates keeps it going.
+    let keeps_rendering = |renderer: &mut HelioRenderer| {
+        let budget = renderer.capture_settling_frames() + 16;
+        (0..budget + 20).all(|_| encode(renderer))
+    };
     let add = |state: &mut LevelEditorState, name: &str, component: TypedComponent| {
         let added = execute_command(
             state,
@@ -2999,6 +3150,193 @@ fn bodies_on_the_water_sim_channel_push_the_water() {
 }
 
 /// The final image's RGBA at pixel `(x, y)`.
+/// Neural fog's simulation: a `Simulated` volume's density grid advects with
+/// the wind, and a collider with `affects_fluids` (a collision source for fluids,
+/// `helio_frame_api::collision`) acts as a hard wall —
+/// the voxels inside its shape hold no density while the fog piles against it.
+/// Reads the simulation's texture back through the pass (as the water cases
+/// read their sim), so it proves displacement on real frames, not just rows.
+#[test]
+fn simulated_fog_is_displaced_by_a_collider_flagged_for_fluids() {
+    use installed_plugins::neural_fog_plugin::neural_fog_component::{
+        DensitySource, NeuralFogVolumeComponent,
+    };
+    use installed_plugins::physics_plugin::ColliderComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.0);
+    let mut state = LevelEditorState::new();
+
+    // A 3 m box of simulated fog at the origin; the wind (the settings'
+    // default, +X at 1 m/s) carries it in from its -X face.
+    execute_command(
+        &mut state,
+        SceneCommand::AddObjectWithComponents {
+            data: SceneObjectData {
+                id: String::new(),
+                name: "fog".to_string(),
+                object_type: ObjectType::Empty,
+                transform: Transform::default(),
+                visible: true,
+                locked: false,
+                parent: None,
+                children: vec![],
+                scene_path: String::new(),
+                props: Default::default(),
+                component_instances: None,
+            },
+            parent_id: None,
+            components: vec![TypedComponent::new(NeuralFogVolumeComponent {
+                density_source: DensitySource::Simulated,
+                size: [3.0; 3],
+                density: 1.0,
+                edge_fade: 0.02,
+                ..Default::default()
+            })],
+        },
+    );
+    // The hard wall: a thin box across the volume's middle.
+    let wall = add_object(&mut state, "wall", ObjectType::Empty);
+    components::add_component_value(
+        &mut state.scene.world_mut(),
+        &wall,
+        "ColliderComponent",
+        Some(Box::new(ColliderComponent {
+            affects_fluids: true,
+            half_extents: [0.25, 1.5, 1.5],
+            ..Default::default()
+        })),
+    )
+    .expect("collider attached");
+
+    let mut renderer = harness.renderer(&state);
+    renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The simulation steps once per rendered frame at a fixed 1/60 s: enough
+    // frames for the wind to carry fog past the wall (the box is 3 m across).
+    harness.frames_at_least(&mut renderer, || {}, 240);
+
+    let texture = renderer
+        .debug_pass::<helio_pass_neural_fog::NeuralFogPass>()
+        .and_then(helio_pass_neural_fog::NeuralFogPass::sim_density)
+        .expect("the editor graph simulates neural fog");
+    let side = texture.size().width;
+    assert_eq!(side, 64, "the settings' default simulation resolution");
+    // Band 0 (the only volume's row), one z-slice at a time.
+    let row_bytes = side * 8;
+    let padded =
+        row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let mut density = vec![0f32; (side * side * side as u32) as usize];
+    for z in 0..side {
+        let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("neural-fog-sim-readback"),
+            size: (padded * side) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = harness.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: 0, z },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(side),
+                },
+            },
+            wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+        );
+        harness.queue.submit([encoder.finish()]);
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        for y in 0..side {
+            for x in 0..side {
+                let o = (y * padded as u32 + x * 8) as usize;
+                density[(z * side * side + y * side + x) as usize] =
+                    half_to_f32(u16::from_le_bytes([bytes[o], bytes[o + 1]]));
+            }
+        }
+    }
+
+    // World X of a voxel's centre: the box spans [-1.5, 1.5] m.
+    let world_x = |x: u32| ((x as f32 + 0.5) / side as f32 * 2.0 - 1.0) * 1.5;
+    let mean_in = |lo: f32, hi: f32| {
+        let (mut sum, mut n) = (0.0f64, 0u32);
+        for z in 0..side {
+            for y in side / 4..3 * side / 4 {
+                for x in 0..side {
+                    let wx = world_x(x);
+                    if wx >= lo && wx <= hi {
+                        sum += density[(z * side * side + y * side + x) as usize] as f64;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        (sum / n.max(1) as f64) as f32
+    };
+    // Inside the wall's shape: no density, ever. Upwind of it: fog arrived.
+    let inside = mean_in(-0.2, 0.2);
+    let upwind = mean_in(-1.3, -0.5);
+    println!("SIMFOG inside {inside} upwind {upwind}");
+    assert!(
+        inside < 0.01,
+        "the collider did not carve the fog: {inside}"
+    );
+    assert!(
+        upwind > 0.03,
+        "no fog reached the wall's windward side: {upwind}"
+    );
+}
+
+/// An IEEE half float to `f32` (the simulation's density texels).
+fn half_to_f32(bits: u16) -> f32 {
+    let bits = bits as u32;
+    let sign = (bits >> 15) << 31;
+    let exponent = (bits >> 10) & 0x1f;
+    let fraction = bits & 0x3ff;
+    match exponent {
+        0 if fraction == 0 => f32::from_bits(sign),
+        0 => {
+            // Subnormal: renormalise into a normal float.
+            let mut m = fraction;
+            let mut e = -1i32;
+            while m & 0x400 == 0 {
+                m <<= 1;
+                e -= 1;
+            }
+            f32::from_bits(sign | (((e + 127) as u32) << 23) | ((m & 0x3ff) << 13))
+        }
+        0x1f => f32::from_bits(sign | 0x7f80_0000 | (fraction << 13)),
+        _ => f32::from_bits(sign | ((exponent + 112) << 23) | (fraction << 13)),
+    }
+}
+
 fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * SIZE + x) * 4) as usize;
     frame.color[i..i + 4].try_into().unwrap()
@@ -3265,10 +3603,13 @@ fn a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state() {
     lens.f_number = 1.4;
     lens.focus_distance_m = 0.3;
     lens.max_coc_px = 32.0;
+    // A lens sets its view's field of view by default, which moves geometry on
+    // screen; this test is of the defocus alone.
+    lens.drive_field_of_view = false;
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     let added = execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3355,7 +3696,7 @@ fn a_fisheye_lens_widens_the_render_and_the_lens_crops_it_back() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3603,6 +3944,81 @@ fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+/// A changed graph setting reaches a viewport at rest that builds in the
+/// background, with nothing but the setting to wake it: the graph rebuilds
+/// behind the one that draws, so the view never goes back to the status
+/// screen, and the frames the renderer draws by itself install the new one.
+#[test]
+fn a_graph_setting_applies_to_a_viewport_at_rest() {
+    use engine_backend::services::render_runtimes::FrameKind;
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = harness.renderer(&state);
+    renderer.set_pipeline_build(PipelineBuildMode::Background);
+    let view = harness.texture.create_view(&Default::default());
+    // Only the frame: no camera, gizmo or debug view change to wake it.
+    let frame = |renderer: &mut HelioRenderer| {
+        renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let ready = |renderer: &HelioRenderer| {
+        renderer
+            .health()
+            .is_some_and(|(status, _)| status.is_ready())
+    };
+    let limit = std::time::Duration::from_secs(600);
+
+    let start = std::time::Instant::now();
+    while !ready(&renderer) || renderer.frame_kind() != FrameKind::Idle {
+        assert!(
+            start.elapsed() < limit,
+            "the viewport never came to rest: {:?}",
+            renderer.health()
+        );
+        frame(&mut renderer);
+    }
+
+    let before = renderer.graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    let start = std::time::Instant::now();
+    while renderer.graph_revision() == before {
+        assert!(
+            start.elapsed() < limit,
+            "the graph built from the new setting was never installed"
+        );
+        frame(&mut renderer);
+        assert!(
+            ready(&renderer),
+            "a changed setting took the picture away: {:?}",
+            renderer.health()
+        );
+    }
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
 }
 
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the
@@ -4275,7 +4691,7 @@ fn a_portal_shows_the_decals_of_the_far_side() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames_at_least(&mut renderer, || {}, 32)
+        harness.still_frames(&mut renderer, 32)
     };
     let without = render(&scene(false));
     let with = render(&scene(true));
@@ -5031,4 +5447,520 @@ fn a_selected_mesh_is_outlined_in_the_editor_and_the_outline_leaves_with_the_sel
         left * 10 < outlined,
         "the outline stays after the selection is cleared ({left} of {outlined})"
     );
+}
+
+/// Pixels that changed from `reference` and are the outline in `rgb`'s color
+/// (within a tolerance: the line is drawn at full strength where the surface
+/// is in front).
+fn colored_outline_pixels(frame: &Frame, reference: &Frame, rgb: [u8; 3]) -> usize {
+    let near = |a: u8, b: u8| (i32::from(a) - i32::from(b)).abs() <= 40;
+    frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+        .filter(|(px, before)| {
+            px != before && near(px[0], rgb[0]) && near(px[1], rgb[1]) && near(px[2], rgb[2])
+        })
+        .count()
+}
+
+#[test]
+fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_yellow() {
+    use engine_backend::scene::RemoteSelected;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+
+    let mut state = LevelEditorState::new();
+    let id = drop_matte_mesh(&mut state);
+    state.scene.select_object(None);
+    let mut renderer = harness.renderer(&state);
+    let plain = harness.frames(&mut renderer, || {});
+
+    // Another participant selects it: an outline in their color, no yellow.
+    let entity = state
+        .scene
+        .world()
+        .entity_for(&id)
+        .expect("the object exists");
+    state
+        .scene
+        .world_mut()
+        .insert(entity, RemoteSelected { color: 0x2060FF });
+    let remote = harness.frames(&mut renderer, || {});
+    remote.dump("selection_outline_remote");
+    let blue = colored_outline_pixels(&remote, &plain, [0x20, 0x60, 0xFF]);
+    println!("SELECTION remote outline pixels: {blue}");
+    assert!(
+        blue >= 32,
+        "a remote selection shows no outline in its color ({blue})"
+    );
+    assert_eq!(
+        outline_pixels(&remote, &plain),
+        0,
+        "a remote selection is outlined in yellow"
+    );
+
+    // We select it as well: ours wins.
+    state.scene.select_object(Some(id.clone()));
+    let both = harness.frames(&mut renderer, || {});
+    assert!(
+        outline_pixels(&both, &plain) >= 32,
+        "our selection is not yellow over theirs"
+    );
+    assert_eq!(colored_outline_pixels(&both, &plain, [0x20, 0x60, 0xFF]), 0);
+
+    // They let go: nothing of theirs stays.
+    state.scene.select_object(None);
+    state.scene.world_mut().remove::<RemoteSelected>(entity);
+    let gone = harness.frames(&mut renderer, || {});
+    let left = colored_outline_pixels(&gone, &plain, [0x20, 0x60, 0xFF]);
+    assert!(
+        left * 10 < blue,
+        "the remote outline stays after they deselect ({left} of {blue})"
+    );
+}
+
+// ── Editor markers: another participant's camera, drawn in the scene ───────
+
+/// Pixels of `frame` that differ from `reference` and satisfy `is_color`.
+fn changed_pixels_where(
+    frame: &Frame,
+    reference: &Frame,
+    is_color: impl Fn(&[u8]) -> bool,
+) -> usize {
+    frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+        .filter(|(px, before)| px != before && is_color(px))
+        .count()
+}
+
+/// Mean per-pixel change (sum of the channels' differences) over the pixels
+/// that differ from `reference`, and how many there are.
+fn mean_change(frame: &Frame, reference: &Frame) -> (f64, usize) {
+    let (mut total, mut count) = (0u64, 0usize);
+    for (px, before) in frame
+        .color
+        .chunks_exact(4)
+        .zip(reference.color.chunks_exact(4))
+    {
+        let change: u32 = (0..3).map(|i| u32::from(px[i].abs_diff(before[i]))).sum();
+        if change > PIXEL_THRESHOLD {
+            total += u64::from(change);
+            count += 1;
+        }
+    }
+    (total as f64 / count.max(1) as f64, count)
+}
+
+/// Pixels of `frame` that differ from `reference` inside `rect` (`x0, y0, x1, y1`)
+/// and satisfy `is_color`.
+fn changed_in_rect(
+    frame: &Frame,
+    reference: &Frame,
+    rect: [i32; 4],
+    is_color: impl Fn(&[u8]) -> bool,
+) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            let (px, before) = (&frame.color[at..at + 4], &reference.color[at..at + 4]);
+            if px != before && is_color(px) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// A participant's avatar at `position` looking along `forward` (a unit vector).
+fn avatar(
+    id: u64,
+    position: glam::DVec3,
+    forward: glam::DVec3,
+    color: u32,
+    label: &str,
+) -> engine_backend::subsystems::render::EditorMarker {
+    engine_backend::subsystems::render::EditorMarker {
+        id,
+        position: position.to_array(),
+        // The editor camera's turn: yaw about +Y with 0 looking down -Z, pitch up.
+        yaw: forward.x.atan2(-forward.z) as f32,
+        pitch: forward.y.asin() as f32,
+        color,
+        label: label.to_string(),
+    }
+}
+
+/// Where an avatar's parts land in the image (pixels, y down), from the
+/// renderer's own projection and the pass's sizes (`editor_markers.wgsl`:
+/// 0.34 m per local unit, grown to a 22 px head radius of 1.3 units; the plane
+/// 3.4 units ahead, 3 x 1.6875 units; the tag 1.05 units above the head).
+struct AvatarPixels {
+    scale: f64,
+    head: [f32; 2],
+    plane: [f32; 2],
+    /// Half the plane's size in pixels when it faces the viewer.
+    plane_half: [f32; 2],
+    tag_anchor: [f32; 2],
+    /// Pixels in one metre at the head.
+    pixels_per_metre: f32,
+}
+
+fn avatar_pixels(
+    renderer: &HelioRenderer,
+    position: glam::DVec3,
+    forward: glam::DVec3,
+) -> AvatarPixels {
+    use glam::DVec3;
+    let to_px = |point: DVec3| {
+        let n = renderer.project_world_point(point).expect("on screen");
+        [n[0] * SIZE as f32, n[1] * SIZE as f32]
+    };
+    let per_metre = |point: DVec3| {
+        let (a, b) = (to_px(point), to_px(point + DVec3::X));
+        ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+    };
+    let pixels_per_metre = per_metre(position);
+    let scale = (22.0 / (f64::from(pixels_per_metre) * 1.3)).max(0.34);
+    let plane_center = position + forward * (3.4 * scale);
+    let plane_pixels_per_metre = per_metre(plane_center);
+    AvatarPixels {
+        scale,
+        head: to_px(position),
+        plane: to_px(plane_center),
+        plane_half: [
+            1.5 * scale as f32 * plane_pixels_per_metre,
+            0.84375 * scale as f32 * plane_pixels_per_metre,
+        ],
+        tag_anchor: to_px(position + DVec3::Y * (0.95 * scale)),
+        pixels_per_metre,
+    }
+}
+
+/// How far a pixel moved from `before` toward `tint` (`0x00RRGGBB`): the
+/// change along the tint's deviation from grey, so a brightening of the whole
+/// image scores zero and a push toward the colour scores positive.
+fn tint_lean(px: &[u8], before: &[u8], tint: u32) -> f32 {
+    let t = [
+        (tint >> 16 & 255) as f32,
+        (tint >> 8 & 255) as f32,
+        (tint & 255) as f32,
+    ];
+    let mean = (t[0] + t[1] + t[2]) / 3.0;
+    let dev = [t[0] - mean, t[1] - mean, t[2] - mean];
+    let norm = dev.iter().map(|d| d.abs()).sum::<f32>().max(1.0);
+    (0..3)
+        .map(|i| (f32::from(px[i]) - f32::from(before[i])) * dev[i])
+        .sum::<f32>()
+        / norm
+}
+
+/// Pixels in `rect` (`x0, y0, x1, y1`) that moved toward `tint` by at least `min`.
+fn count_leaning(frame: &Frame, reference: &Frame, rect: [i32; 4], tint: u32, min: f32) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            if tint_lean(&frame.color[at..at + 4], &reference.color[at..at + 4], tint) >= min {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Pixels in `rect` whose colour changed at all (a sum of 12 over the channels).
+fn count_changed(frame: &Frame, reference: &Frame, rect: [i32; 4]) -> usize {
+    let mut count = 0;
+    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
+        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
+            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
+            let change: u32 = (0..3)
+                .map(|i| u32::from(frame.color[at + i].abs_diff(reference.color[at + i])))
+                .sum();
+            if change >= 12 {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Pixels along the segment `a`-`b` (and one pixel either side of it) that moved toward `tint`.
+fn count_leaning_along(
+    frame: &Frame,
+    reference: &Frame,
+    a: [f32; 2],
+    b: [f32; 2],
+    tint: u32,
+    min: f32,
+) -> usize {
+    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2))
+        .sqrt()
+        .max(1.0);
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..=(length as u32 * 2) {
+        let t = step as f32 / (length * 2.0);
+        let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (px, py) = (x as i32 + dx, y as i32 + dy);
+            if (0..SIZE as i32).contains(&px) && (0..SIZE as i32).contains(&py) {
+                let at = ((py as u32 * SIZE + px as u32) * 4) as usize;
+                if tint_lean(&frame.color[at..at + 4], &reference.color[at..at + 4], tint) >= min {
+                    seen.insert((px, py));
+                }
+            }
+        }
+    }
+    seen.len()
+}
+
+fn box_around(center: [f32; 2], half: [f32; 2]) -> [i32; 4] {
+    [
+        (center[0] - half[0]) as i32,
+        (center[1] - half[1]) as i32,
+        (center[0] + half[0]) as i32,
+        (center[1] + half[1]) as i32,
+    ]
+}
+
+const BLUE: u32 = 0x3E63DD;
+const RED: u32 = 0xE5484D;
+
+#[test]
+fn another_participants_avatar_is_drawn_in_the_scene_with_a_view_plane_a_laser_and_a_name_tag_dimmed_behind_geometry_and_gone_when_withdrawn(
+) {
+    use glam::DVec3;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    // The avatars' offsets are in metres, so the mesh is a 2 m cube (SM_Cube is
+    // 200 units across) and the camera frames that.
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3] * 0.01);
+
+    let mut state = LevelEditorState::new();
+    let mesh = drop_matte_mesh(&mut state);
+    assert!(
+        execute_command(
+            &mut state,
+            SceneCommand::SetTransform {
+                id: mesh,
+                position: None,
+                rotation: None,
+                scale: Some([0.01; 3]),
+            },
+        )
+        .changed
+    );
+    state.scene.select_object(None);
+    let mut renderer = harness.renderer(&state);
+    let plain = harness.frames(&mut renderer, || {});
+
+    // Two participants in front of the viewer, either side of the mesh, each
+    // looking at the viewer.
+    let eye = DVec3::from_array(harness.camera.position);
+    let toward_mesh = (-eye).normalize();
+    let right = DVec3::new(toward_mesh.z, 0.0, -toward_mesh.x).normalize();
+    let near = eye + toward_mesh * (eye.length() - 1.2);
+    let blue = near + right * -0.85 + DVec3::Y * 0.05;
+    let red = near + right * 0.85 - DVec3::Y * 0.05;
+    let look_at_viewer = |from: DVec3| (eye - from).normalize();
+    renderer.editor_mailbox().set_editor_markers(&[
+        avatar(1, blue, look_at_viewer(blue), BLUE, "Ada"),
+        avatar(2, red, look_at_viewer(red), RED, "Grace Hopper"),
+    ]);
+    let shown = harness.frames(&mut renderer, || {});
+    shown.dump_zoomed("editor_markers_two", 3);
+
+    for (name, position, tint, label_len) in [("blue", blue, BLUE, 3usize), ("red", red, RED, 12)] {
+        let px = avatar_pixels(&renderer, position, look_at_viewer(position));
+        // The view plane: its fill leans to the participant's colour over most of its middle.
+        let middle = box_around(px.plane, [px.plane_half[0] * 0.6, px.plane_half[1] * 0.6]);
+        let area = ((middle[2] - middle[0]) * (middle[3] - middle[1])) as usize;
+        let tinted = count_leaning(&shown, &plain, middle, tint, 5.0);
+        println!(
+            "EDITOR MARKERS {name} plane: {tinted} of {area} middle pixels lean to the colour"
+        );
+        assert!(
+            tinted * 100 >= area * 50,
+            "the {name} participant's view plane is not drawn in its color ({tinted} of {area} pixels)"
+        );
+        // Its border: a bright line along the top edge (the plane faces the viewer).
+        let edge_y = px.plane[1] - px.plane_half[1];
+        let border = count_leaning_along(
+            &shown,
+            &plain,
+            [px.plane[0] - px.plane_half[0] * 0.8, edge_y + 1.0],
+            [px.plane[0] + px.plane_half[0] * 0.8, edge_y + 1.0],
+            tint,
+            15.0,
+        );
+        println!("EDITOR MARKERS {name} plane border pixels along its top edge: {border}");
+        assert!(
+            border as f32 >= px.plane_half[0] * 1.6 * 0.7,
+            "the {name} participant's view plane has no border ({border} pixels)"
+        );
+        // The head shows (frost white) beside the plane's fill, around the head's place.
+        let head_box = box_around(
+            px.head,
+            [
+                0.55 * px.scale as f32 * px.pixels_per_metre,
+                0.7 * px.scale as f32 * px.pixels_per_metre,
+            ],
+        );
+        let head = count_changed(&shown, &plain, head_box);
+        println!("EDITOR MARKERS {name} head box changed pixels: {head}");
+        assert!(
+            head >= 40,
+            "the {name} participant's head is not drawn ({head} pixels)"
+        );
+        // The tag: the name in the colour (lighter), above the head, no pill.
+        let width = label_len as f32 * 14.0;
+        let tag = [
+            (px.tag_anchor[0] - width * 0.5) as i32 - 3,
+            (px.tag_anchor[1] - 8.0 - 16.0) as i32 - 3,
+            (px.tag_anchor[0] + width * 0.5) as i32 + 3,
+            (px.tag_anchor[1] - 8.0) as i32 + 3,
+        ];
+        let ink = count_leaning(&shown, &plain, tag, tint, 25.0);
+        let halo = count_changed(&shown, &plain, tag);
+        println!("EDITOR MARKERS {name} tag {tag:?}: {ink} text pixels, {halo} changed");
+        assert!(
+            ink >= 20 * label_len / 3,
+            "no readable text on the {name} participant's name tag ({ink} pixels in {tag:?})"
+        );
+        // No solid pill: most of the tag box is untouched.
+        let box_area = ((tag[2] - tag[0]) * (tag[3] - tag[1])) as usize;
+        // The glyphs' dark halo and glow fill most of a text box this small; a
+        // pill would fill all of it.
+        assert!(
+            halo * 100 < box_area * 90,
+            "the name tag is a solid block ({halo} of {box_area})"
+        );
+    }
+
+    // The same participant seen from another side: turned right and up, so the
+    // plane is seen at an angle, the laser rises.
+    let turned = DVec3::new(0.62, 0.30, 0.72).normalize();
+    renderer
+        .editor_mailbox()
+        .set_editor_markers(&[avatar(1, near, turned, BLUE, "Ada")]);
+    let side = harness.frames(&mut renderer, || {});
+    side.dump_zoomed("editor_markers_turned", 3);
+    let px = avatar_pixels(&renderer, near, turned);
+    let side_plane = count_leaning(&side, &plain, box_around(px.plane, [6.0, 6.0]), BLUE, 5.0);
+    println!("EDITOR MARKERS turned view plane centre pixels: {side_plane}");
+    assert!(
+        side_plane >= 40,
+        "the turned view plane is not where the camera looks ({side_plane} of 144)"
+    );
+
+    // A laser: a participant to the side, looking at the mesh from the viewer's side.
+    let from = DVec3::new(1.9, 0.5, eye.z * 0.45);
+    let aim = (DVec3::new(0.0, 0.0, 0.0) - from).normalize();
+    renderer
+        .editor_mailbox()
+        .set_editor_markers(&[avatar(1, from, aim, RED, "Grace")]);
+    let laser = harness.frames(&mut renderer, || {});
+    laser.dump_zoomed("editor_markers_laser", 3);
+    let px = avatar_pixels(&renderer, from, aim);
+    let tip = renderer
+        .project_world_point(from + aim * (3.4 * px.scale + 6.0 * px.scale))
+        .map(|n| [n[0] * SIZE as f32, n[1] * SIZE as f32])
+        .expect("on screen");
+    let beam = count_leaning_along(&laser, &plain, px.plane, tip, RED, 30.0);
+    println!("EDITOR MARKERS laser pixels along the look direction: {beam}");
+    assert!(
+        beam >= 12,
+        "no laser from the view plane along the look direction ({beam} pixels)"
+    );
+
+    // Behind the mesh: the same avatar hides behind it, dimmed rather than gone.
+    let front = eye + toward_mesh * (eye.length() - 1.4);
+    let behind = eye + toward_mesh * (eye.length() + 1.6);
+    renderer.editor_mailbox().set_editor_markers(&[avatar(
+        1,
+        front,
+        look_at_viewer(front),
+        BLUE,
+        "Ada",
+    )]);
+    let in_front = harness.frames(&mut renderer, || {});
+    renderer.editor_mailbox().set_editor_markers(&[avatar(
+        1,
+        behind,
+        look_at_viewer(behind),
+        BLUE,
+        "Ada",
+    )]);
+    let hidden = harness.frames(&mut renderer, || {});
+    in_front.dump_zoomed("editor_markers_in_front_of_mesh", 3);
+    hidden.dump_zoomed("editor_markers_behind_mesh", 3);
+    let (strength_front, count_front) = mean_change(&in_front, &plain);
+    let (strength_hidden, count_hidden) = mean_change(&hidden, &plain);
+    println!(
+        "EDITOR MARKERS in front: {count_front} px at {strength_front:.0}; behind the mesh: {count_hidden} px at {strength_hidden:.0}"
+    );
+    assert!(
+        count_hidden >= 60,
+        "an avatar behind geometry is gone instead of dimmed ({count_hidden})"
+    );
+    assert!(
+        strength_hidden < strength_front * 0.8,
+        "an avatar behind geometry is not dimmed ({strength_hidden:.0} against {strength_front:.0})"
+    );
+
+    // Eight avatars: the pass's GPU time, as the frame reports it.
+    let eight: Vec<_> = (0..8)
+        .map(|i| {
+            let at =
+                near + right * (i as f64 - 3.5) * 0.7 + DVec3::Y * ((i % 2) as f64 * 0.3 - 0.1);
+            avatar(
+                i,
+                at,
+                look_at_viewer(at),
+                [BLUE, RED, 0x30A46C, 0xF5A524][(i % 4) as usize],
+                "Participant",
+            )
+        })
+        .collect();
+    renderer.editor_mailbox().set_editor_markers(&eight);
+    let crowd = harness.frames(&mut renderer, || {});
+    crowd.dump_zoomed("editor_markers_eight", 3);
+    let mut samples = Vec::new();
+    for _ in 0..6 {
+        let _ = harness.frames(&mut renderer, || {});
+        if let Some((_, passes)) = renderer.gpu_timings() {
+            if let Some((_, ms)) = passes.iter().find(|(name, _)| *name == "EditorMarkers") {
+                samples.push(*ms);
+            }
+        }
+    }
+    println!("EDITOR MARKERS GPU ms for 8 avatars at {SIZE}x{SIZE}: {samples:?}");
+
+    // Withdrawn: nothing of it stays.
+    renderer.editor_mailbox().set_editor_markers(&[]);
+    let gone = harness.frames(&mut renderer, || {});
+    let left = gone.difference(&plain).color_pixels;
+    println!("EDITOR MARKERS pixels left after withdrawing: {left}");
+    assert_eq!(left, 0, "a withdrawn marker is still drawn ({left} pixels)");
 }

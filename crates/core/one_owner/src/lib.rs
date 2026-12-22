@@ -9,10 +9,12 @@
 //! source tree and reports the copies:
 //!
 //! - **WGSL**: a struct, const or function another owner's snippet declares
-//!   (same name), or a struct with the layout of another owner's snippet
+//!   (same name), a struct with the layout of another owner's snippet
 //!   struct that holds a matrix (a camera, a light matrix under another
-//!   name). The snippets are the files Rust declares with `wgsl_snippet!`,
-//!   plus the prelude and the scene join's shared rows.
+//!   name), or a function holding every large constant of another owner's
+//!   snippet function that has three or more (a hash under another name:
+//!   PCG's multipliers). The snippets are the files Rust declares with
+//!   `wgsl_snippet!`, plus the prelude and the scene join's shared rows.
 //! - **Rust**: a string literal naming a resource another owner defines as a
 //!   key (`const X: &str = "..."`, `BufferContract::new("...")`, ...), where
 //!   it is used as a resource name: in `ResourceKey::new`, `BufferKey::of`,
@@ -21,7 +23,9 @@
 //!   `same_layout!` take no const and are skipped (the batch 5 lesson).
 //!
 //! An owner's own files may repeat its own concepts (they adopt its snippets
-//! as they change); test code, benches and example hosts are not checked.
+//! as they change); test code, benches, example hosts and the libraries a
+//! plugin vendors as their own workspaces (`plugins/vendor/<kind>/vendor/`,
+//! which link no frame) are not checked.
 //! What remains is listed in `exceptions.txt` with what each waits on; the
 //! list may only shrink.
 
@@ -109,7 +113,12 @@ pub fn is_checked(path: &str) -> bool {
         "crates/renderer/helio/examples/",
         "crates/core/one_owner/",
     ];
+    let vendored = path
+        .strip_prefix("plugins/vendor/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, inside)| inside.starts_with("vendor/"));
     owner_of(path).is_some()
+        && !vendored
         && !skip.iter().any(|s| path.contains(s))
         && !path.ends_with("tests.rs")
         && !path.ends_with("_tests.rs")
@@ -212,6 +221,93 @@ pub fn wgsl_declarations(text: &str) -> BTreeMap<(&'static str, String), Vec<Str
     out
 }
 
+/// A WGSL module's top-level functions: name and body (comments removed).
+pub fn wgsl_functions(text: &str) -> Vec<(String, String)> {
+    let text = strip_comments(text);
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(found) = text[at..].find("fn ") {
+        let start = at + found;
+        at = start + 3;
+        let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+        if start != line_start {
+            continue;
+        }
+        let name = ident(&text[start + 3..]).to_string();
+        let Some(open) = text[start..].find('{').map(|i| start + i) else {
+            break;
+        };
+        let mut depth = 0;
+        let mut close = text.len();
+        for (i, c) in text[open..].char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.push((name, text[open..close.min(text.len())].to_string()));
+        at = close.min(text.len());
+    }
+    out
+}
+
+/// The integer literals of `code` of at least 2^16 (decimal or hex, with or
+/// without a `u`/`i` suffix; floats are not integers): what tells one hash
+/// or mixing function from another, whatever its names.
+pub fn large_constants(code: &str) -> BTreeSet<u64> {
+    let bytes = code.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        let starts = c.is_ascii_digit()
+            && (i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'_'
+                    || bytes[i - 1] == b'.'));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        let hex = c == b'0' && bytes.get(i + 1).is_some_and(|b| *b == b'x' || *b == b'X');
+        if hex {
+            j += 2;
+            while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
+                j += 1;
+            }
+        } else {
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+        }
+        let float = !hex
+            && bytes.get(j).is_some_and(|b| {
+                *b == b'.' || *b == b'e' || *b == b'E' || *b == b'f' || *b == b'h'
+            });
+        let digits = &code[if hex { i + 2 } else { i }..j];
+        let value = if hex {
+            u64::from_str_radix(digits, 16)
+        } else {
+            digits.parse::<u64>()
+        };
+        if let (false, Ok(value)) = (float, value) {
+            if value >= 1 << 16 {
+                out.insert(value);
+            }
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
 fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -263,12 +359,36 @@ pub fn wgsl_copies(sources: &[Source]) -> Vec<Copy> {
             owned.push((owner.clone(), source.path.clone(), key, fields));
         }
     }
+    // Snippet functions told apart by three or more large constants.
+    let mut fingerprints: Vec<(String, String, String, BTreeSet<u64>)> = Vec::new();
+    for source in sources.iter().filter(|s| snippets.contains(&s.path)) {
+        let owner = owner_of(&source.path).unwrap_or_default();
+        for (name, body) in wgsl_functions(&source.text) {
+            let constants = large_constants(&body);
+            if constants.len() >= 3 {
+                fingerprints.push((owner.clone(), source.path.clone(), name, constants));
+            }
+        }
+    }
     let mut copies = Vec::new();
     for source in sources
         .iter()
         .filter(|s| s.path.ends_with(".wgsl") && is_checked(&s.path) && !snippets.contains(&s.path))
     {
         let owner = owner_of(&source.path).unwrap_or_default();
+        for (name, body) in wgsl_functions(&source.text) {
+            let constants = large_constants(&body);
+            if let Some((_, path, snippet_name, _)) = fingerprints
+                .iter()
+                .find(|(o, _, _, f)| *o != owner && f.is_subset(&constants))
+            {
+                copies.push(Copy {
+                    path: source.path.clone(),
+                    symbol: format!("fn {name}"),
+                    owner: format!("{path} (fn {snippet_name}, by its constants)"),
+                });
+            }
+        }
         for ((kind, name), fields) in wgsl_declarations(&source.text) {
             if GENERIC.contains(&name.as_str()) {
                 continue;

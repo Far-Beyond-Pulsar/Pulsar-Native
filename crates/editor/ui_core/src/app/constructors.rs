@@ -12,8 +12,8 @@ use super::construction::{
     build_center_dock, build_drawers, connect_language_servers, create_dock_area,
     create_plugin_manager, finish_construction, install_docks, persistent_center_tabs,
     publish_component_event_catalog, publish_project_path, register_drawer_windows,
-    spawn_multiuser_refresh, spawn_task_queue_refresh, subscribe_drawer_events,
-    sync_file_types_into_drawer, sync_project_into_drawers,
+    spawn_multiuser_refresh, subscribe_drawer_events, sync_file_types_into_drawer,
+    sync_project_into_drawers, watch_task_queue,
 };
 use super::PulsarApp;
 
@@ -55,7 +55,12 @@ impl PulsarApp {
         let center_dock_item = build_center_dock(create_level_editor, &weak_dock, window, cx);
         let center_tabs = persistent_center_tabs(&center_dock_item, cx);
         // The tab area an MCP client's `editor_open_file` opens editors into.
-        super::mcp_tools::set_open_target(center_tabs.clone(), window.window_handle(), cx);
+        super::mcp_tools::set_open_target(
+            center_tabs.clone(),
+            dock_area.clone(),
+            window.window_handle(),
+            cx,
+        );
         install_docks(&dock_area, center_dock_item, &center_tabs, window, cx);
 
         // Store project_path before moving it
@@ -96,7 +101,8 @@ impl PulsarApp {
                 chrome: Default::default(),
                 problems_drawer: drawers.problems_drawer,
                 type_debugger_drawer: drawers.type_debugger_drawer,
-                task_queue_refresh_task: None,
+                task_queue_watch: None,
+                shown_task_count: Default::default(),
                 center_tabs,
                 preview_tab_panels: Vec::new(),
                 language_servers,
@@ -112,6 +118,7 @@ impl PulsarApp {
                 nav_sidebar: drawers.nav_sidebar,
                 nav_overlay: drawers.nav_overlay,
                 status_bar: drawers.status_bar,
+                read_only_banner: drawers.read_only_banner,
                 _multiuser_refresh_task: Some(multiuser_refresh_task),
                 layout_persist: false,
                 layout_slot: None,
@@ -119,6 +126,8 @@ impl PulsarApp {
                 window_restore_bounds: None,
                 layout_ready: false,
                 layout_save_task: None,
+                layout_write: None,
+                layout_write_pending: None,
                 layout_dormant: Vec::new(),
                 layout_window: None,
                 layout_closing: false,
@@ -128,7 +137,7 @@ impl PulsarApp {
             },
         };
 
-        app.state.task_queue_refresh_task = Some(spawn_task_queue_refresh(cx));
+        app.state.task_queue_watch = Some(watch_task_queue(cx));
         sync_file_types_into_drawer(&mut app, cx);
         if has_project {
             sync_project_into_drawers(&mut app, cx);
@@ -139,7 +148,53 @@ impl PulsarApp {
             app.update_discord_presence(cx);
         }
 
+        super::session::spawn(window, cx);
         register_command_palette(&mut app, window, cx);
+
+        // Global so pickers in utility windows and popped-out panels can
+        // reveal assets in their project's main editor window.
+        let editor = cx.weak_entity();
+        let editor_window = window.window_handle();
+        gpui::App::on_action(cx, move |action: &plugin_editor_api::RevealAsset, cx| {
+            // A picker in the Properties panel dispatches this from a click
+            // while the app entity can already be mid-update, and a nested
+            // update of it panics. The reveal runs once that update ends.
+            let action = action.clone();
+            let editor = editor.clone();
+            cx.defer(move |cx| {
+                let _ = editor.update(cx, |app, cx| {
+                    if action.project_root.is_some()
+                        && action.project_root != app.state.project_path
+                    {
+                        return;
+                    }
+                    let revealed_in_sidebar = super::nav_sidebar::enabled()
+                        && app.state.nav_sidebar.update(cx, |sidebar, cx| {
+                            sidebar.reveal_in_content(&action.path, cx)
+                        });
+                    if revealed_in_sidebar {
+                        // The app already owns the update. Saving from the sidebar
+                        // would try to borrow the app again.
+                        app.state.chrome.drawer_open = false;
+                        app.schedule_layout_save(cx);
+                    } else {
+                        app.state
+                            .file_manager_drawer
+                            .update(cx, |drawer, cx| drawer.reveal(action.path.clone(), cx));
+                        app.state.chrome.drawer_open = true;
+                    }
+                    cx.notify();
+                    if cx.active_window().map(|window| window.window_id())
+                        != Some(editor_window.window_id())
+                    {
+                        cx.defer(move |cx| {
+                            let _ =
+                                editor_window.update(cx, |_, window, _| window.activate_window());
+                        });
+                    }
+                });
+            });
+        });
 
         tracing::info!(
             "[PulsarApp] new_internal total: {}ms",

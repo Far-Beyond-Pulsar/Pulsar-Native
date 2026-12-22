@@ -444,7 +444,6 @@ where
 
                 (false, omit_end)
             }
-            // TODO: comprehensive handling of optional end element rules
             _ => (false, optional_end_tag(name)),
         })
     }

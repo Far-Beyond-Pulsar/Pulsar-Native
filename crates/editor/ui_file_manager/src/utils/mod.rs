@@ -11,9 +11,11 @@ pub(crate) mod import_state;
 pub mod operations;
 mod project_files;
 mod rename;
-mod state;
+pub(crate) mod state;
+pub mod sync_badge;
 mod thumbnails;
 pub mod tree;
+pub(crate) mod tree_listings;
 pub mod types;
 
 pub use actions::*;

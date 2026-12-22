@@ -6,6 +6,7 @@ pub mod engine_docs;
 pub mod manual_docs;
 pub mod project_docs;
 pub mod rows;
+pub mod shared_doc;
 pub mod types;
 
 pub use doc_source::{DocSource, make_search_input};
