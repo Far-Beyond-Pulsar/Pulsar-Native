@@ -26,7 +26,7 @@ runs, tools and tests: `RuntimeLevel::load_into[_with_classes]`, `load`,
 | Path | Before | Now |
 |---|---|---|
 | Editor open / default level (`ui_level_editor` `lifecycle.rs`) | Already async: parse on a worker, per-object write batches, asset wait as an async timer with the lock released | unchanged |
-| Sublevel displays from the render loop (`helio_bridge::sync`) | **Blocking.** Read file + class scan + parse + hydrate under the world write lock, on the frame thread | File prepared by a worker (`sublevel-prepare`); the frame applies it when ready. `needs_level_instance_sync` is false while a file is pending |
+| Sublevel displays from the render loop (`helio_bridge::sync`) | **Blocking.** Read file + class scan + parse + hydrate under the world write lock, on the frame thread | File prepared by a worker (`sublevel-prepare`); the frame applies it when ready. `needs_level_instance_sync` is false while a file is pending. While a game runs, its tick applies it and the frame does not (`set_game_paced`) |
 | Sublevel displays after an edit (`commands/executor.rs`) and undo restore (`state/scene.rs`) | **Blocking** on the UI thread (same work) | Deferred sync |
 | Editor hydration finish (`level_io::finish_prepared_hydration`) | Read sublevel files under the write lock on the loader worker | Deferred sync |
 | Game level loads and switches, every host (`pulsar_game::tick::levels`) | **Blocking** the winit event loop: class scan, parse, hydrate, up to 120 s asset wait (startup only; no switching) | One flow in the tick loop: a `level-prepare` worker reads, parses, validates (`PreparedLevelFile::validate`: version, ids, every component's data decodes) and resolves roles and pipeline while the current level runs; at a tick boundary the old level ends and `LevelHydration::step` spends 4 ms a tick, objects appearing as they spawn, with **no gameplay tick** on the partial level. Headless runs load blocking inside the tick (deterministic). See `GAMEPLAY.md`, "The game instance and level switching". A level with `level_streaming` on hydrates what stays and the cells around its start, then streams the rest (`LEVEL_STREAMING_PLAN.md`) |
@@ -102,6 +102,15 @@ A load does a few things per object; any of them that scans the world makes it q
   hands back the entities written since the last look, or says to scan when a journal lost entries.
 - The component tick follows the journals too (`COMPONENT_LIFECYCLE_PLAN.md`, "Live instances").
 - The editor loader holds the write lock for 8 ms at a time, sets the level's render pipeline before the objects arrive, and the hierarchy and World Settings panels do not rebuild until the load ends.
+
+Per-frame code must follow changes, not instances: a load changes the world every frame, so "recompute when the world changed"
+walks everything on every frame of it. Fixed that way (#2231): virtual geometry's wanted contents (kept by the change journal),
+the animated-mesh check (materials first), the camera's ground providers (their kinds' journals). A stored foliage file is
+bound by sharing the loader's arrays; its content id comes from the file's checksum, never from encoding it again.
+
+Known to still scale with instances during a load: SceneDB's `bind_dependents` and load-priority scoring walk a component
+column per bind chunk (cost is assets times instances), and the impostor findings are rebuilt from every noted instance on a
+frame that changed one.
 
 Measured on empty objects in a world with no renderer (release, 4-core cloud machine; walking every tree with `children_of`,
 then `despawn_tree` on every root, which is what ending a level does):

@@ -23,7 +23,9 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod left;
 mod streaming;
+mod sublevels;
 
 const HERO: &str = "hero-guid";
 const SPAWNER: &str = "spawner-guid";

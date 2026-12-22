@@ -11,6 +11,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui::dock::PanelView;
 
+/// The longest a panel may hold the UI thread while it is built.
+pub(crate) const BUILD_BUDGET: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// List `what` as failed UI work if building it took longer than
+/// [`BUILD_BUDGET`].
+pub(crate) fn report_over_budget(what: &str, elapsed: std::time::Duration) {
+    if elapsed > BUILD_BUDGET {
+        editor_task_queue::record_slow_ui_work(format!("{what} built on the UI thread"), elapsed);
+    }
+}
+
 impl PluginManager {
     /// Create an editor instance for a file.
     ///
@@ -56,6 +67,10 @@ impl PluginManager {
     /// being built goes to that task's log, and the watchdog reports it if it
     /// holds the UI thread. A plugin cannot opt out; there is no other path
     /// from a file to an editor. See `.agents/EDITOR_TASKS.md`.
+    ///
+    /// Building runs on the UI thread, so a constructor must not read or
+    /// parse: it starts a task and paints a loading state. One that takes
+    /// longer than [`BUILD_BUDGET`] is reported as failed UI work, by name.
     pub fn create_editor_for_file_with_project_root(
         &mut self,
         file_path: &Path,
@@ -67,7 +82,8 @@ impl PluginManager {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| file_path.display().to_string());
-        editor_task_queue::scope(
+        let started = std::time::Instant::now();
+        let result = editor_task_queue::scope(
             editor_task_queue::TaskDescription::foreground(format!("Open editor: {name}"), "tabs"),
             |task| {
                 tracing::info!(path = %file_path.display(), "creating an editor");
@@ -80,7 +96,9 @@ impl PluginManager {
                 }
                 result
             },
-        )
+        );
+        report_over_budget(&format!("Open editor: {name}"), started.elapsed());
+        result
     }
 
     fn create_editor_for_file_tracked(
@@ -334,5 +352,25 @@ impl PluginManager {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod build_budget_tests {
+    use super::*;
+
+    fn reported(name: &str) -> bool {
+        editor_task_queue::global()
+            .snapshots()
+            .iter()
+            .any(|task| task.category == "ui" && task.title.contains(name))
+    }
+
+    #[test]
+    fn only_a_build_over_budget_is_listed_as_slow_ui_work() {
+        report_over_budget("budget-probe-fast", BUILD_BUDGET / 2);
+        report_over_budget("budget-probe-slow", BUILD_BUDGET * 3);
+        assert!(!reported("budget-probe-fast"));
+        assert!(reported("budget-probe-slow"));
     }
 }

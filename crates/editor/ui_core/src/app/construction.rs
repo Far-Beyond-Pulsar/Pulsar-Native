@@ -331,6 +331,7 @@ fn run_finding_action(
             window_manager::WindowRegistry::update_global(cx, move |reg, cx| reg.open(name, cx));
         }
         Action::OpenFile { .. } => {}
+        Action::Run(callback) => callback.run(),
     }
 }
 

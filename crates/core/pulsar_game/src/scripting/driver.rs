@@ -75,6 +75,7 @@ mod event_hub;
 mod frame;
 mod game_instance;
 mod native_libs;
+mod player;
 mod plugin_scripts;
 mod problems;
 mod reconcile;
@@ -160,8 +161,8 @@ pub struct ScriptDriver {
     roles_held: bool,
     /// The level began: tell the game instance after the next script start.
     level_loaded_pending: bool,
-    /// The level that begins is this saved game (`restore`).
-    saved_game: Option<restore::SavedGame>,
+    /// The level that begins was played before, up to this save (`restore`).
+    saved_level: Option<restore::SavedLevel>,
     /// The game instance's object (`game_instance`), kept across levels.
     game_instance: Option<Entity>,
     /// What scripts asked of the host, for the tick loop.
@@ -242,7 +243,7 @@ impl ScriptDriver {
             roles_started: false,
             roles_held: false,
             level_loaded_pending: false,
-            saved_game: None,
+            saved_level: None,
             game_instance: None,
             host_requests: Vec::new(),
             game_began_pending: false,

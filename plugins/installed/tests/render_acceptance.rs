@@ -4021,6 +4021,101 @@ fn a_graph_setting_applies_to_a_viewport_at_rest() {
         .expect("intensity is a project setting");
 }
 
+/// The same through the render runtimes' scheduler, with the window not
+/// focused: a viewport at rest, drawn at the background rate, applies a
+/// changed graph setting with nothing else touched (no camera, gizmo or debug
+/// view change) and keeps its picture meanwhile (#2283).
+#[test]
+fn a_graph_setting_applies_to_an_unfocused_runtime_at_rest() {
+    use engine_backend::services::gpu_renderer::GpuRendererBuilder;
+    use engine_backend::services::render_runtimes::{
+        self, FrameKind, OffscreenTarget, Presence, RuntimeDescription, UpdateMode,
+    };
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let Some(output) = OffscreenTarget::new(SIZE, SIZE) else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let output = std::sync::Arc::new(output);
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = GpuRendererBuilder::new(SIZE, SIZE)
+        .scene_db(state.scene.shared_scene())
+        .build();
+    renderer.set_editor_camera_state(harness.camera);
+    renderer
+        .editor_mailbox()
+        .expect("the renderer has a mailbox")
+        .set_render_pipeline(Some(shipped_pipeline()));
+    let renderer = std::sync::Arc::new(std::sync::Mutex::new(renderer));
+
+    let runtime = render_runtimes::global().create(
+        RuntimeDescription {
+            label: "acceptance: unfocused setting".into(),
+            origin: pulsar_plugins::engine_origin!(),
+            scene_label: "one mesh".into(),
+            priority: 0,
+            mode: UpdateMode::WhenVisible,
+        },
+        renderer.clone(),
+    );
+    runtime.set_presence(Presence {
+        focused: false,
+        minimized: false,
+    });
+    runtime.set_output(output.clone());
+
+    let limit = std::time::Duration::from_secs(600);
+    let wait_for = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(start.elapsed() < limit, "{what}: {:?}", runtime.state());
+            // The offscreen output is ready again once its readback is
+            // delivered, which this polls for.
+            let _ = output.take_image();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+
+    wait_for("the viewport never came to rest", &mut || {
+        renderer.lock().is_ok_and(|renderer| {
+            renderer.pipeline_ready() && renderer.frame_kind() == FrameKind::Idle
+        })
+    });
+    let before = renderer.lock().expect("the renderer").graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    wait_for(
+        "the graph built from the new setting was never installed",
+        &mut || {
+            let renderer = renderer.lock().expect("the renderer");
+            assert!(
+                renderer.pipeline_ready(),
+                "a changed setting took the picture away"
+            );
+            renderer.graph_revision() != before
+        },
+    );
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
+}
+
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the
 /// cube is symmetric about its pivot, so mirroring it in X must leave the
 /// frame's depth and the viewport's normals view as they were. A pass that

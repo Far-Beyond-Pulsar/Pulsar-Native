@@ -41,6 +41,7 @@ The heart of the engine.
 
 | Crate | Responsibility |
 |---|---|
+| `asset_export` | Writing native assets as standard files: the `Exporter` and `SurfaceReader` registrations, the export task (see below) |
 | `asset_import` | Source-asset import (FBX, OBJ, …): import database, project scan, per-format importers, conversions as editor tasks (see below) |
 | `editor_task_queue` | The editor's task system behind the Tasks window: async/blocking/inline tasks, per-task span-scoped logs (`TaskLogLayer`), progress, phases, cancellation, stall diagnosis. Tab creation and Helio init are enforced through it (`.agents/EDITOR_TASKS.md`) |
 | `engine` | Binary entry point, startup graph, GPUI `App` creation |
@@ -82,6 +83,17 @@ The heart of the engine.
 | `scene_inventory` | Scene-data closure ledger (the engine's rows; each plugin's in its `ledger.toml`) and architecture checks (`cargo test -p scene_inventory`); a host |
 | `ui_gen_macros` | Proc macros for UI boilerplate |
 | `window_manager` | Multi-window management, window definitions |
+
+### Asset export
+
+The file manager offers "Export as <format>..." on an asset whose file type a
+registered `asset_export::Exporter` handles. An exporter turns one asset into
+the bytes of one self-contained file and lists what the format does not carry;
+`submit_export` runs it as an editor task and writes the file in one step. A
+destination is replaced only when the save dialog asked. Registered today: `.mesh`
+to binary glTF (`pulsar.meshes`) and image files to PNG (`pulsar.materials`). A
+surface asset is described for the glTF exporter by the materials' `SurfaceReader`,
+so neither plugin links the other. Not done: skeletal meshes and animations.
 
 ### Asset import
 

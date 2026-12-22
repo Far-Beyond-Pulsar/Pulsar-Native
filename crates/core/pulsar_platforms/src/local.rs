@@ -20,7 +20,7 @@ const READY_WAIT: Duration = Duration::from_secs(90);
 const READY_POLL: Duration = Duration::from_millis(500);
 
 /// Where this system looks for the libraries a program loads.
-const LIBRARY_PATH: &str = if cfg!(windows) {
+pub const LIBRARY_PATH: &str = if cfg!(windows) {
     "PATH"
 } else if cfg!(target_os = "macos") {
     "DYLD_FALLBACK_LIBRARY_PATH"
@@ -67,24 +67,32 @@ pub fn ship_here(shipment: Shipment) -> Shipping {
 
 /// [`LIBRARY_PATH`] for the program.
 async fn library_path(shipment: &Shipment, program: &Path) -> Result<String, String> {
-    let mut folders: Vec<PathBuf> = match &shipment.artifact {
-        Some(_) => program.parent().map(PathBuf::from).into_iter().collect(),
-        None => {
-            // The shared Rust libraries: the build's own and the toolchain's.
-            let args = ["--print", "target-libdir"];
-            let rust = tool::run_in(&shipment.project_root, "rustc", &args, QUERY_TIMEOUT)
-                .await
-                .map_err(|error| format!("rustc: {error:?}"))?;
-            if !rust.success {
-                return Err(format!("rustc: {}", rust.stderr.trim()));
-            }
-            vec![
-                shipment.build_dir.clone(),
-                shipment.build_dir.join("deps"),
-                PathBuf::from(rust.stdout.trim()),
-            ]
-        }
-    };
+    match &shipment.artifact {
+        Some(_) => with_current(program.parent().map(PathBuf::from).into_iter().collect()),
+        None => build_library_path(&shipment.project_root, &shipment.build_dir).await,
+    }
+}
+
+/// [`LIBRARY_PATH`] for a program run from where Cargo built it
+/// (`build_dir`): the shared Rust libraries are the build's own and the
+/// toolchain's.
+pub async fn build_library_path(project_root: &Path, build_dir: &Path) -> Result<String, String> {
+    let args = ["--print", "target-libdir"];
+    let rust = tool::run_in(project_root, "rustc", &args, QUERY_TIMEOUT)
+        .await
+        .map_err(|error| format!("rustc: {error:?}"))?;
+    if !rust.success {
+        return Err(format!("rustc: {}", rust.stderr.trim()));
+    }
+    with_current(vec![
+        build_dir.to_path_buf(),
+        build_dir.join("deps"),
+        PathBuf::from(rust.stdout.trim()),
+    ])
+}
+
+/// `folders`, then what [`LIBRARY_PATH`] already holds.
+fn with_current(mut folders: Vec<PathBuf>) -> Result<String, String> {
     if let Some(already) = std::env::var_os(LIBRARY_PATH) {
         folders.extend(std::env::split_paths(&already));
     }

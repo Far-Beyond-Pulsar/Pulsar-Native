@@ -21,7 +21,8 @@
 //! 1. `ephemeral` tabs are skipped (debug log): a decision the panel made.
 //! 2. A tab with an owner marker (an inner panel of another editor) is looked up
 //!    among that editor's live panels and claimed ([`super::owned`]).
-//! 3. A live singleton with the same `panel_name` (agent chat, level editor...).
+//! 3. A live singleton with the same `panel_name` (agent chat, level editor...)
+//!    whose file, if it has one, no other saved tab names ([`may_claim`]).
 //! 4. A restorer registered for the tab's restore `kind`.
 //! 5. A file editor via `create_editor_for_file`; never for a tab with an owner.
 //!
@@ -54,12 +55,12 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use gpui_resolver::lazy_builder;
+pub(crate) use gpui_resolver::{lazy_builder, lazy_probe};
 pub(in crate::app::layout) use snapshot::{LivePanel, LiveSnapshot};
 pub(in crate::app::layout) use window::{resolve_layout, PopoutPlan, ResolvedLayout};
 
 use gpui_resolver::Resolver;
-use order::{resolve_in_order, FileStep, LeafSources, OwnedStep, RestoreStep};
+use order::{may_claim, resolve_in_order, FileStep, LeafSources, OwnedStep, RestoreStep};
 use snapshot::Claims;
 
 use gpui::{Axis, Pixels};

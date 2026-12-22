@@ -6,9 +6,11 @@ use std::time::Duration;
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::level_streaming::LevelStreaming;
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::World;
 
 use super::{Incoming, STREAMING_BUDGET};
+use crate::save::sublevels;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
@@ -62,10 +64,46 @@ impl TickLoop {
         } else {
             STREAMING_BUDGET
         };
-        self.saves
-            .around_streaming(world, streaming, |world, streaming| {
+        self.saves.around_streaming(
+            world,
+            streaming,
+            |world, streaming| {
                 streaming.step(world, &sources, budget);
-            });
+            },
+            |_, streaming, id| streaming.is_streamed_out(id),
+        );
+    }
+
+    /// Show what the level's displays ask for now, and take the rest out: the
+    /// tick does it, so a sublevel never changes under a tick or a load.
+    pub(in crate::tick) fn sync_sublevels(&mut self) {
+        if !self.levels.active
+            || !sublevel_display::needs_level_instance_sync(&self.scene_store.read_traced().world)
+        {
+            return;
+        }
+        profiling::profile_scope!("TickLoop::sync_sublevels");
+        let mut store = self.scene_store.write_traced();
+        let blocking = self.levels.blocking;
+        self.saves.around_streaming(
+            &mut store.world,
+            &mut (),
+            |world, ()| {
+                if blocking {
+                    sublevel_display::sync_level_instances(world);
+                    resolve_level_assets(world);
+                } else {
+                    sublevel_display::sync_level_instances_deferred(world);
+                }
+            },
+            |world, (), id| sublevels::is_hidden(world, id),
+        );
+    }
+
+    /// Whether this loop says when sublevels come and go, and not the renderer
+    /// that draws its world.
+    pub(in crate::tick) fn pace_sublevels(&self, paced: bool) {
+        sublevel_display::set_game_paced(&self.scene_store.read_traced().world, paced);
     }
 
     /// The cells of the level in the world; `None` when it does not stream.

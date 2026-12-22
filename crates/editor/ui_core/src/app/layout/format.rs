@@ -36,6 +36,7 @@ use super::super::chrome::SavedChrome;
 use super::super::nav_sidebar::model::SavedSidebar;
 use super::dormant::{self, AnchorKey, DormantLeaf, DormantRoot};
 use super::owned;
+use super::probe::Probed;
 use super::window_geometry::SavedWindow;
 
 /// Bump when the format changes incompatibly.
@@ -396,6 +397,22 @@ impl SavedWindowLayout {
             if let Some(AnchorKey::File(file)) = &mut leaf.anchor {
                 *file = relative_path(file, root);
             }
+        }
+    }
+
+    /// Ask which of the files the saved trees name exist.
+    pub fn probe(&self, probed: &Probed) {
+        probed.probe_tree(&self.dock.center);
+        let docks = [
+            &self.dock.left_dock,
+            &self.dock.right_dock,
+            &self.dock.bottom_dock,
+        ];
+        for dock in docks.into_iter().flatten() {
+            probed.probe_tree(dock.panel());
+        }
+        for popout in &self.popouts {
+            probed.probe_tree(&popout.dock);
         }
     }
 

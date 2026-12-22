@@ -236,9 +236,11 @@ impl PulsarApp {
         if editor_project_root.is_none() {
             if let Some(project_root) = self.state.project_path.clone() {
                 let state = ui::dock::PanelState::default().with_file(path.to_string_lossy());
-                let panel = ui::dock::LazyPanel::waking(
+                let probed = Default::default();
+                let panel = ui::dock::LazyPanel::waking_after(
                     state,
-                    super::layout::lazy_builder(project_root),
+                    super::layout::lazy_probe(Clone::clone(&probed)),
+                    super::layout::lazy_builder(project_root, probed),
                     cx,
                 );
                 self.state.center_tabs.update(cx, |tabs, cx| {

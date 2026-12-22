@@ -25,8 +25,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use asset_preparation::Placed;
 use engine_fs::virtual_fs;
-use pulsar_class::{ClassId, ClassRegistry};
+use pulsar_class::{ClassId, ClassInstance, ClassRegistry};
 use pulsar_content::{AssetKind, AssetRecord};
 use serde_json::Value;
 
@@ -232,6 +233,10 @@ pub struct LevelReport {
     pub migrated: usize,
     /// Placed classes no project class matches.
     pub unresolved_classes: Vec<String>,
+    /// The components the level places, as authored (project paths, not
+    /// content ids), with those of its placed classes: what preparation is
+    /// asked about, and where the levels it shows are named.
+    pub placed: Vec<Placed>,
 }
 
 /// Cook a level file's JSON. See the module doc.
@@ -279,9 +284,74 @@ pub fn cook_level(
             }
         }
     }
+    report.placed = placed_components(&level, registry);
     rewrite_assets(&mut level, resolver, assets, name);
     relativize_project_paths(&mut level, &resolver.project);
     (level, report)
+}
+
+/// The components of `level`'s objects, from each one's authoritative record
+/// list (the order the level load uses).
+fn placed_components(level: &Value, registry: &ClassRegistry) -> Vec<Placed> {
+    let mut placed = Vec::new();
+    let objects = level.get("objects").and_then(Value::as_array);
+    for object in objects.into_iter().flatten() {
+        let records = object
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| level.get("components")?.get(id))
+            .or_else(|| object.get("component_instances"))
+            .or_else(|| object.get("props")?.get("__component_instances"))
+            .and_then(Value::as_array);
+        for record in records.into_iter().flatten() {
+            place_record(record, registry, &mut placed);
+        }
+    }
+    placed
+}
+
+/// What one record places: itself, or for a placed class the components of
+/// the class with the instance's overrides.
+fn place_record(record: &Value, registry: &ClassRegistry, placed: &mut Vec<Placed>) {
+    let Some(class_name) = record.get("class_name").and_then(Value::as_str) else {
+        return;
+    };
+    let data = record.get("data").cloned().unwrap_or_default();
+    if class_name != pulsar_class::CLASS_INSTANCE {
+        placed.push(component(class_name, &data));
+        return;
+    }
+    // A class that is missing is reported where the instance is resolved.
+    let Some(mut instance) = ClassInstance::from_json(&data) else {
+        return;
+    };
+    let Some(definition) = registry.definition_for(&instance) else {
+        return;
+    };
+    pulsar_class::migrate_slot_keys(&definition, &mut instance);
+    let plan = pulsar_class::plan_instance(&definition, &instance);
+    let children = plan.children.iter().map(|child| &child.component);
+    for planned in plan.root.iter().chain(children) {
+        let mut data =
+            pulsar_class::plan::slot_default(&definition, &planned.slot_id).unwrap_or_default();
+        if let Some(overrides) = &planned.overrides {
+            pulsar_class::overrides::apply(&mut data, overrides);
+        }
+        placed.push(component(&planned.class_name, &data));
+    }
+}
+
+/// A component's value without its record metadata (slot id, local
+/// transform), so that equal components compare equal.
+pub(crate) fn component(class_name: &str, data: &Value) -> Placed {
+    let mut data = data.clone();
+    if let Value::Object(map) = &mut data {
+        map.retain(|key, _| !pulsar_class::overrides::is_meta_key(key));
+    }
+    Placed {
+        class_name: class_name.to_owned(),
+        data,
+    }
 }
 
 /// Fill in the class GUID of every `ClassInstance` record, by GUID or
@@ -708,6 +778,66 @@ mod tests {
         assert_eq!(assets.assets.len(), 2);
         assert_eq!(assets.unresolved.len(), 1);
         assert!(!cooked.to_string().contains(&root.display().to_string()));
+    }
+
+    #[test]
+    fn a_level_reports_the_components_it_places_as_authored() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let slot = "6f9619ff-8b86-4d11-b42d-00c04fc964ff";
+        std::fs::create_dir_all(root.join("src/classes/Tree")).unwrap();
+        std::fs::write(
+            root.join("src/classes/Tree/class.json"),
+            r#"{"class_id":"tree-guid"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/classes/Tree/prefab.json"),
+            json!({ "components": [{
+                "slot_id": slot,
+                "class_name": "TestMeshComponent",
+                "data": { "mesh_asset": "meshes/tree.mesh", "impostor": false },
+            }] })
+            .to_string(),
+        )
+        .unwrap();
+        let registry = ClassRegistry::scan(root);
+        let mut overrides = serde_json::Map::new();
+        overrides.insert(slot.to_owned(), json!({ "impostor": true }));
+        let level = json!({
+            "objects": [
+                { "id": "a", "component_instances": [
+                    { "class_name": "TestMeshComponent",
+                      "data": { "mesh_asset": "meshes/rock.mesh", "virtual_geometry": true,
+                                "__slot_id": "x" } },
+                ] },
+                { "id": "b", "component_instances": [
+                    { "class_name": "ClassInstance", "data": {
+                        "class": "tree-guid", "component_overrides": overrides,
+                    } },
+                ] },
+            ],
+        });
+        let (_, report) = cook_level(
+            level,
+            &registry,
+            &AssetResolver::new(root, None),
+            &mut AssetSet::default(),
+            "main.level",
+        );
+        assert_eq!(
+            report.placed,
+            [
+                component(
+                    "TestMeshComponent",
+                    &json!({ "mesh_asset": "meshes/rock.mesh", "virtual_geometry": true }),
+                ),
+                component(
+                    "TestMeshComponent",
+                    &json!({ "mesh_asset": "meshes/tree.mesh", "impostor": true }),
+                ),
+            ]
+        );
     }
 
     fn write_input_project() -> tempfile::TempDir {

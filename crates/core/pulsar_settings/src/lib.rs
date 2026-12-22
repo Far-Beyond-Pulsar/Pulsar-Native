@@ -4,6 +4,7 @@
 //! [`pulsar_config::ConfigManager`] with every built-in schema.
 
 pub mod editor;
+pub mod overrides;
 pub mod plugin;
 pub mod project;
 pub mod renderer_device;

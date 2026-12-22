@@ -15,7 +15,7 @@ pulsar_plugins::inventory::submit! {
 
 /// `n0` to `n99`, 10 m apart along x, of which those within 100 m of the viewer
 /// are in the world; and `hero`, a class instance, which stays.
-fn streaming_project() -> Project {
+pub(super) fn streaming_project() -> Project {
     let project = project();
     let transform = |x: u32| {
         json!({ "position": [f64::from(x), 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
@@ -46,26 +46,26 @@ fn streaming_project() -> Project {
 }
 
 /// The viewer goes to `x`, and the level follows.
-fn go_to(game: &mut TickLoop, x: f64) {
+pub(super) fn go_to(game: &mut TickLoop, x: f64) {
     engine_backend::scene::set_asset_focus(&game.scene_store, [x, 0.0, 0.0]);
     game.tick_once();
 }
 
-fn present(game: &TickLoop, id: &str) -> bool {
+pub(super) fn present(game: &TickLoop, id: &str) -> bool {
     game.scene_store.read().world.entity_for(id).is_some()
 }
 
-fn coins(game: &TickLoop, id: &str) -> i32 {
+pub(super) fn coins(game: &TickLoop, id: &str) -> i32 {
     vaults(&game.scene_store.read().world, id)[0].1.coins
 }
 
-fn despawn(game: &TickLoop, id: &str) {
+pub(super) fn despawn(game: &TickLoop, id: &str) {
     let mut store = game.scene_store.write();
     let object = entity(&store.world, id);
     store.world.despawn_tree(object);
 }
 
-fn ids<'s>(ids: impl IntoIterator<Item = &'s String>) -> Vec<&'s str> {
+pub(super) fn ids<'s>(ids: impl IntoIterator<Item = &'s String>) -> Vec<&'s str> {
     ids.into_iter().map(String::as_str).collect()
 }
 
