@@ -99,6 +99,7 @@ pub fn new_runtime() -> ScriptRuntime {
     // Reference pulsar_std so its natives are linked into this binary.
     let _ = pulsar_std::get_all_nodes().len();
     game_natives::keep_linked();
+    crate::save::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 

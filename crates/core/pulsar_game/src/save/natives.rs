@@ -1,0 +1,199 @@
+//! The `save::` natives every script has: saving, loading and deleting a
+//! slot, and what a load menu shows.
+//!
+//! Saving, loading and deleting are requests to the host, like
+//! `game::load_level`: they happen after the script phase, and `GameSaved` /
+//! `GameLoaded` say how it went. The questions are answered from what the
+//! tick loop keeps beside the world ([`super::session`]).
+
+use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
+
+use super::session::with_session;
+use super::store::SlotInfo;
+use crate::game_control::HostRequest;
+use crate::scripting::game_natives::request;
+
+/// Called by `scripting::new_runtime` so the linker keeps this module's
+/// registrations in every host that builds the engine's runtime.
+pub(crate) fn keep_linked() {}
+
+/// `of` for the slot `slot`, or its default when there is no such save.
+fn slot_info<T: Default>(host: &mut Host<'_>, slot: &str, of: impl Fn(&SlotInfo) -> T) -> T {
+    with_session(host.world(), |session| {
+        session
+            .slots()
+            .iter()
+            .find(|info| info.slot == slot)
+            .map(of)
+            .unwrap_or_default()
+    })
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::save")
+                .doc(
+                    "Save the game to a slot (letters, digits, spaces, `-` and `_`), replacing \
+                     what it held. Everything that changed since the level loaded is saved: \
+                     objects moved, changed, destroyed and spawned, and every script's \
+                     variables. A Save Game component keeps an object out. The file is written \
+                     in the background; the event `GameSaved` says when, with an error text \
+                     that is empty when it worked.",
+                )
+                .attr("category", "Save Game")
+                .attr("display_name", "Save Game")
+                .params(["slot"])
+                .build(|slot: String| request("save::save", HostRequest::SaveGame(slot)))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::load")
+                .doc(
+                    "Load the game saved in a slot. The current level ends completely and the \
+                     saved one loads, as with Load Level; then everything is as it was saved. \
+                     Scripts run their begin_play first, and their saved variables win over \
+                     what it sets. The event `GameLoaded` follows. When the save cannot be \
+                     loaded, the game goes on and the event carries an error text.",
+                )
+                .attr("category", "Save Game")
+                .attr("display_name", "Load Game")
+                .params(["slot"])
+                .build(|slot: String| request("save::load", HostRequest::LoadGame(slot)))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::delete")
+                .doc("Delete the save in a slot. Deleting an empty slot does nothing.")
+                .attr("category", "Save Game")
+                .attr("display_name", "Delete Save")
+                .params(["slot"])
+                .build(|slot: String| request("save::delete", HostRequest::DeleteSave(slot)))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::exists")
+                .doc("Whether a slot holds a save.")
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Does Save Exist")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| slot_info(host, &slot, |_| true))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::slots")
+                .doc("The slots that hold a save, the newest first.")
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Save Slots")
+                .build(|host: &mut Host<'_>| -> Vec<String> {
+                    with_session(host.world(), |session| {
+                        session.slots().iter().map(|info| info.slot.clone()).collect()
+                    })
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::level_of")
+                .doc("The level a save was made in; empty when the slot holds none.")
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Save Level")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| {
+                    slot_info(host, &slot, |info| info.level.clone())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::time_of")
+                .doc(
+                    "When a save was made, in seconds since 1970 (UTC); 0 when the slot holds \
+                     none.",
+                )
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Save Time")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| {
+                    slot_info(host, &slot, |info| info.saved_at as i64)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::play_time_of")
+                .doc("The seconds played when a save was made; 0 when the slot holds none.")
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Save Play Time")
+                .params(["slot"])
+                .build(|host: &mut Host<'_>, slot: String| {
+                    slot_info(host, &slot, |info| info.play_seconds)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::play_time")
+                .doc("The seconds played so far, over every session since the first save.")
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Play Time")
+                .build(|host: &mut Host<'_>| {
+                    with_session(host.world(), |session| session.play_seconds)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("save::loaded_slot")
+                .doc(
+                    "The slot the level being played was loaded from; empty when it started \
+                     fresh. A begin_play that sets a new game up can ask it.",
+                )
+                .side_effect_free()
+                .attr("category", "Save Game")
+                .attr("display_name", "Get Loaded Slot")
+                .build(|host: &mut Host<'_>| {
+                    with_session(host.world(), |session| {
+                        session.loaded.clone().unwrap_or_default()
+                    })
+                })
+        },
+    }
+}

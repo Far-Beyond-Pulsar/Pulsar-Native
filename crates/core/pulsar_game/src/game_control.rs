@@ -43,6 +43,12 @@ pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
     SetInputMode(InputMode),
+    /// Save the game to this slot.
+    SaveGame(String),
+    /// Load the game saved in this slot.
+    LoadGame(String),
+    /// Delete the save in this slot.
+    DeleteSave(String),
     /// End the game.
     Quit,
 }
