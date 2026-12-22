@@ -296,6 +296,28 @@ impl Harness {
         }
     }
 
+    /// [`Self::frames_at_least`] of a still scene once its meshes are in: they load in the
+    /// background, on a busy machine later than any fixed number of frames, so this waits until the
+    /// frame holds geometry and three captures in a row hold the same.
+    fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
+        let start = std::time::Instant::now();
+        let mut last = self.frames_at_least(renderer, || {}, least);
+        let mut same = 0;
+        while same < 3 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(60),
+                "the scene never came to rest"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let next = self.frames_at_least(renderer, || {}, least);
+            let drawn = next.depth.iter().any(|&d| depth_differs(d, next.depth[0]));
+            let still = drawn && next.difference(&last).depth_texels == 0;
+            same = if still { same + 1 } else { 0 };
+            last = next;
+        }
+        last
+    }
+
     /// Tightly packed texels of a 4-byte-per-texel texture.
     fn read_texture(&self, texture: &wgpu::Texture, aspect: wgpu::TextureAspect) -> Vec<u8> {
         let size = texture.size();
@@ -3482,7 +3504,7 @@ fn a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     let added = execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -3569,7 +3591,7 @@ fn a_fisheye_lens_widens_the_render_and_the_lens_crops_it_back() {
     let mut state = LevelEditorState::new();
     drop_mesh(&mut state);
     let mut renderer = harness.renderer(&state);
-    let before = harness.frames(&mut renderer, || {});
+    let before = harness.still_frames(&mut renderer, 0);
     execute_command(
         &mut state,
         SceneCommand::AddObjectWithComponents {
@@ -4489,7 +4511,7 @@ fn a_portal_shows_the_decals_of_the_far_side() {
     };
     let render = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
-        harness.frames_at_least(&mut renderer, || {}, 32)
+        harness.still_frames(&mut renderer, 32)
     };
     let without = render(&scene(false));
     let with = render(&scene(true));

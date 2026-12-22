@@ -142,6 +142,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "PostProcessVolumeComponent",
             "ReflectionCaptureComponent",
             "RayFogVolumeComponent",
+            "FluidVolumeComponent",
             "NeuralFogVolumeComponent",
             "WaterVolumeComponent",
         ]
