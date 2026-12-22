@@ -22147,6 +22147,7 @@ dependencies = [
 name = "ui_problems"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "pulsar_findings",
