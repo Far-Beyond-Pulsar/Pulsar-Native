@@ -3935,6 +3935,7 @@ name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "futures",
