@@ -22,6 +22,16 @@ Plan: `docs/animation-system-implementation-plan.md`; audit:
 | D9 | The direct `animation` ref (and `looping`) on the component is **compatibility for one release**: it decodes into the internal single-sequence player (a compiled one-node graph inside the same `AnimInstance`, no `.animgraph` file) and is written back under the same keys. `animation_graph` is the authored source. There is one runtime, not two. |
 | D11 | Small generated fixtures are committed (`skeletal_assets/tests/fixtures`). |
 
+## Packaged games
+
+Components and assets link by id, and the ids live in the files. The cook
+(`pulsar_package/src/asset_ids.rs`) resolves them from the project file index,
+`.pulsar/asset_ids.json` and every plugin's `pulsar_content::AssetIdReader`
+(this plugin registers one per extension, `skm_editor/src/asset_ids.rs`), ships
+the files and what they name, and writes a `.pulsar/asset_ids.json` for the
+shipped files, which the game's file index restores. A kind added here needs a
+reader, or a cook of an unindexed project cannot find it.
+
 ## Asset table
 
 All files are JSON except `.skmesh` (binary: `PSKM` magic, version, JSON header,
@@ -673,6 +683,39 @@ hook, `animation_asset_changed`, which ignores any file that is not an animation
 (textures, meshes) and otherwise calls `reload_animation_dependencies`, so a graph that names
 a changed sequence, Blend Space, rig or Montage recompiles even though no world asset is
 that file.
+
+### Asset links are resolved on change, not on write
+
+`AnimationComponent` and `SkeletalMeshComponent` turn each link (a typed id) into an
+`AssetId` in `attach_assets`, which every write of a link runs, and keep it. SceneDB counts
+those on both sides of every `get_mut` and looks nothing up (#2459): the animator through
+`collect_animation_assets`, the skinned mesh through its `mesh_asset_id` field, which the
+`SceneStore` derive counts by itself (an `AssetId` field is a reference). A link that
+resolves to no file is logged once (`engine_fs::first_unresolved`).
+
+The other half is the file index changing under a link. `engine_fs::asset_link_generation`
+counts the changes to which file carries which id (recorded, moved, removed, index opened).
+`engine_backend::scene::asset_links` compares it in `pump_assets` (one atomic load) and, when
+it moved, runs every `AssetLinksChangedRegistration`; `relink_animators` and
+`relink_skeletal_meshes` resolve each distinct link once and attach again only the
+components whose id differs. A link that stopped resolving keeps its last id, so loaded
+content stays until the link is written or the level loads again.
+
+A graph that compiled without an asset it names keeps that asset's id
+(`LoadedAnimationGraph::unresolved`); once the index knows it, `relink_animators` reloads the
+graph's source, so every animator running it gets the new compile.
+
+### A skinned mesh with no animator rests at its skeleton's pose
+
+`SkeletalMeshComponent` uses its Skeleton asset's rest pose for every joint whose bone the
+shown pose does not name (every joint, with no animator), composed as the animator composes it
+(`RuntimeSkeleton::to_mesh_space`), so an armature root's scale and turn apply either way (#2463).
+The mesh's loader reads the skeleton with the `.skmesh`, on its worker, without the animation
+plugin; the bounds are those of the rest-posed LOD 0. A skeleton indexed after the mesh loaded
+is found by `relink_skeletal_meshes`, and a changed `.skeleton` file reloads the meshes resting
+on it (`skeleton_file_changed`, an `AssetChangedRegistration`). That file update is published by
+the animation plugin's watcher kind: with it disabled an edit applies at the next load. A mesh
+with no readable skeleton shows its stored vertices.
 
 ### Not covered / limits
 

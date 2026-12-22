@@ -25,6 +25,7 @@ use engine_backend::subsystems::render::{
 use crate::camera_selection::{camera_for_frame_turned, view_target_drives_camera};
 use crate::freecam::FreeCam;
 use crate::game_control::{GameControl, InputMode, LevelEvent};
+use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
 
 // ── Per-window GPU state ──────────────────────────────────────────────────────
@@ -35,6 +36,8 @@ struct GameWindow {
     /// `None` while the app is in the background and the system has taken the
     /// window's native surface away (Android, iOS).
     surface: Option<wgpu::Surface<'static>>,
+    /// The last try to make the surface again failed (logged once).
+    surface_failed: bool,
     surface_config: wgpu::SurfaceConfiguration,
     device: Arc<wgpu::Device>,
     /// wgpu 30 moved `SurfaceTexture::present()` to `Queue::present()`.
@@ -52,6 +55,8 @@ struct GameWindow {
     freecam: FreeCam,
     /// Whether the OS says this window has input focus.
     focused: bool,
+    /// The deadlines of a capped frame rate (`PulsarApp::frame_interval`).
+    cap: crate::host_pacing::StepPacer,
     /// Earliest time the next frame may be requested. Holds back windows that
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
@@ -237,6 +242,7 @@ impl GameWindow {
             handle,
             window,
             surface: Some(surface),
+            surface_failed: false,
             surface_config,
             device,
             queue,
@@ -245,6 +251,7 @@ impl GameWindow {
             runtime,
             freecam: FreeCam::default(),
             focused: true,
+            cap: Default::default(),
             next_redraw: Instant::now(),
             editor_mode,
             stats: crate::frame_stats::FrameStats::new(),
@@ -283,7 +290,8 @@ impl GameWindow {
     }
 
     /// Make a surface again after [`release_surface`](Self::release_surface), on
-    /// the window's new native one. The renderer and its device stay.
+    /// the window's new native one. The renderer and its device stay. A failure
+    /// is tried again after [`BLOCKED_FRAME`].
     fn restore_surface(&mut self, instance: &wgpu::Instance) {
         if self.surface.is_some() {
             return;
@@ -291,13 +299,17 @@ impl GameWindow {
         let surface = match instance.create_surface(self.window.clone()) {
             Ok(surface) => surface,
             Err(error) => {
-                tracing::error!(
-                    window = self.handle.id(),
-                    "Could not make the window's surface again: {error}"
-                );
+                if !std::mem::replace(&mut self.surface_failed, true) {
+                    tracing::error!(
+                        window = self.handle.id(),
+                        "Could not make the window's surface again, retrying: {error}"
+                    );
+                }
+                self.next_redraw = Instant::now() + BLOCKED_FRAME;
                 return;
             }
         };
+        self.surface_failed = false;
         // The window may come back another size (the device was turned).
         let size = self.window.inner_size();
         let (width, height) = (size.width.max(1), size.height.max(1));
@@ -582,6 +594,13 @@ impl GpuContext {
             &adapter,
             &wgpu::DeviceDescriptor {
                 label: Some("Pulsar GPU Device"),
+                // A phone's GPU shares the system's memory: allocate in small
+                // blocks there, so what is reserved follows what is used.
+                memory_hints: if cfg!(target_os = "android") {
+                    wgpu::MemoryHints::MemoryUsage
+                } else {
+                    wgpu::MemoryHints::default()
+                },
                 ..Default::default()
             },
             &self.policy,
@@ -665,6 +684,8 @@ pub struct PulsarApp {
     cursor_captured: bool,
     /// Where the cursor last was, in window pixels, for motion deltas.
     last_cursor: Option<(f64, f64)>,
+    /// The finger that is the pointer on a touch screen.
+    touch: PrimaryTouch,
     /// Buttons whose press the screen claimed (an on-screen button's).
     claimed_buttons: engine_backend::scene::game_hooks::ClaimedButtons,
     /// Time of last `about_to_wait` — used to compute per-frame dt for freecam.
@@ -673,6 +694,9 @@ pub struct PulsarApp {
     last_redraw: Option<Instant>,
     /// Several copies of the game are running; unfocused windows draw slowly.
     throttle_background: bool,
+    /// The project's `graphics.frame_rate_cap`, 0 for none; the game may set
+    /// another ([`GameControl::frame_rate_cap`]).
+    project_frame_rate_cap: u32,
     /// The game has been started (the first `resumed`).
     started: bool,
     /// The system put the app in the background: no surfaces, no simulation.
@@ -720,13 +744,29 @@ impl PulsarApp {
             focused_window: None,
             cursor_captured: false,
             last_cursor: None,
+            touch: PrimaryTouch::default(),
             claimed_buttons: Default::default(),
             last_frame: Instant::now(),
             last_redraw: None,
             throttle_background: running_beside_copies(),
+            project_frame_rate_cap: 0,
             started: false,
             in_background: false,
         }
+    }
+
+    /// The shortest time between two frames of a window, or `None` with no
+    /// cap: what the game set, else the project's setting. A profiler
+    /// recording that asks for uncapped frames lifts it.
+    fn frame_interval(&self) -> Option<std::time::Duration> {
+        if profiling::uncap_frame_rate() {
+            return None;
+        }
+        cap_interval(
+            self.control
+                .frame_rate_cap()
+                .unwrap_or(self.project_frame_rate_cap),
+        )
     }
 
     // ── What the game asks of the window ──────────────────────────────────────
@@ -822,6 +862,83 @@ impl PulsarApp {
         }
         self.cursor_captured = false;
         self.pointer.set_captured(false);
+    }
+
+    // ── Touch ─────────────────────────────────────────────────────────────────
+
+    /// One finger's event on `handle`'s window, as pointer input
+    /// ([`crate::touch`]).
+    fn on_touch(&mut self, handle: WindowHandle, touch: winit::event::Touch) {
+        let scene_store = &self.scene_store;
+        let game_input = self.control.input_mode() == InputMode::Game;
+        let input = self.touch.handle(
+            touch.phase,
+            touch.id,
+            (touch.location.x, touch.location.y),
+            |x, y| {
+                engine_backend::scene::game_hooks::pointer_claimed(
+                    &scene_store.read_traced().world,
+                    x,
+                    y,
+                )
+            },
+            game_input,
+        );
+        if let Some(input) = input {
+            self.focused_window = Some(handle);
+            self.apply_touch(input);
+        }
+    }
+
+    /// Publish what the pointer finger did, as the mouse's events.
+    fn apply_touch(&mut self, input: TouchInput) {
+        let channel = pulsar_events::gamma::Channel::Global;
+        let (TouchInput::Down { x, y, .. }
+        | TouchInput::Move { x, y, .. }
+        | TouchInput::Up { x, y, .. }) = input;
+        self.last_cursor = Some((x, y));
+        self.pointer.set_cursor(x, y);
+        match input {
+            TouchInput::Down { claimed: true, .. } => self.events.publish(
+                channel,
+                pulsar_events::builtin::PointerClaimedDown { button: 0, x, y },
+            ),
+            TouchInput::Down { claimed: false, .. } => self.events.publish(
+                channel,
+                pulsar_events::builtin::MouseButtonDown { button: 0 },
+            ),
+            // A look drag goes the captured mouse's way: the tick publishes
+            // the motion and the frame may show it ahead of the tick.
+            TouchInput::Move {
+                dx, dy, look: true, ..
+            } => {
+                self.pointer.set_captured(true);
+                self.pointer.add_motion(dx, dy, crate::latency::stamp());
+                if !self.pointer.has_raw_feed() {
+                    self.drive_freecam(dx, dy);
+                }
+            }
+            TouchInput::Move {
+                dx, dy, claimed, ..
+            } => {
+                // A finger on a button or a slider turns no view.
+                let (dx, dy) = if claimed { (0.0, 0.0) } else { (dx, dy) };
+                self.events
+                    .publish(channel, pulsar_events::builtin::MouseMoved { x, y, dx, dy });
+            }
+            TouchInput::Up { claimed, .. } => {
+                self.pointer.set_captured(self.cursor_captured);
+                if claimed {
+                    self.events.publish(
+                        channel,
+                        pulsar_events::builtin::PointerClaimedUp { button: 0, x, y },
+                    );
+                } else {
+                    self.events
+                        .publish(channel, pulsar_events::builtin::MouseButtonUp { button: 0 });
+                }
+            }
+        }
     }
 
     // ── Device loss ───────────────────────────────────────────────────────────
@@ -1024,6 +1141,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
         self.late_look = self.content.settings().simulation.late_look;
         tracing::info!(late_look = self.late_look, "Late look");
+        self.project_frame_rate_cap = project_frame_rate_cap();
+        tracing::info!(
+            fps = self.project_frame_rate_cap,
+            "Frame rate cap (0: none)"
+        );
 
         // Mouse motion is taken where the OS delivers it and drained by the tick
         // where it reads input; without the OS thread the event loop feeds the
@@ -1042,11 +1164,20 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         self.in_background = true;
         self.control.set_in_background(true);
+        // The finger's release does not come once the window is gone.
+        if let Some(input) = self.touch.cancel() {
+            self.apply_touch(input);
+        }
         self.release_cursor();
         for window in self.windows.values_mut() {
             window.release_surface();
         }
         tracing::info!("In the background");
+    }
+
+    fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
+        profiling::profile_scope!("Game::memory_warning");
+        engine_backend::scene::respond_to_low_memory(&mut self.scene_store.write_traced().world);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: WindowCommand) {
@@ -1280,6 +1411,12 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 }
             }
 
+            // ── Touch: the first finger is the pointer. A desktop's touch
+            //    screen also arrives as mouse events, which are used there.
+            WindowEvent::Touch(touch) if cfg!(any(target_os = "android", target_os = "ios")) => {
+                self.on_touch(handle, touch);
+            }
+
             // ── Render ────────────────────────────────────────────────────────
             WindowEvent::RedrawRequested => {
                 profiling::profile_scope!("Game::Frame");
@@ -1304,6 +1441,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // target's camera, the best CameraComponent, a Camera-typed
                 // entity), then the freecam. See `camera_selection`.
                 let background = self.throttle_background;
+                let frame_interval = self.frame_interval();
                 let scene_store = &self.scene_store;
                 let bridge = &self.bridge;
                 let view_targets = &self.view_targets;
@@ -1314,6 +1452,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
+                    // Before the frame, so a hold it asks for (a surface that
+                    // cannot be shown) replaces the cap's deadline.
+                    if let Some(interval) = frame_interval {
+                        gw.next_redraw = gw.cap.frame_drawn(interval, now);
+                    }
                     gw.render(pacer, |renderer| {
                         let started = Instant::now();
                         {
@@ -1356,7 +1499,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         camera
                     });
                     gw.finish_stats(sampled);
-                    if background && !gw.focused {
+                    // Asked of the window: one that never had focus gets no
+                    // event saying so.
+                    if background && !gw.window.has_focus() {
                         gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
                     }
                 }
@@ -1420,7 +1565,12 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     gw.freecam.coordinate_space = Some(space);
                 }
             }
-            if now >= gw.next_redraw {
+            // A surface that could not be made on the way back to the
+            // foreground: a redraw would only spin without it.
+            if gw.surface.is_none() && now >= gw.next_redraw {
+                gw.restore_surface(&self.gpu.instance);
+            }
+            if now >= gw.next_redraw && gw.surface.is_some() {
                 gw.window.request_redraw();
             } else {
                 wake = Some(wake.map_or(gw.next_redraw, |w| w.min(gw.next_redraw)));
@@ -1434,6 +1584,23 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/// Project setting `graphics.frame_rate_cap`: frames a second, 0 for none.
+fn project_frame_rate_cap() -> u32 {
+    match engine_state::settings::global_config().get(
+        engine_state::settings::NS_PROJECT,
+        "graphics",
+        "frame_rate_cap",
+    ) {
+        Ok(engine_state::settings::ConfigValue::Int(fps)) => fps.clamp(0, 1000) as u32,
+        _ => 0,
+    }
+}
+
+/// The time between frames at `fps` frames a second; `None` for 0.
+fn cap_interval(fps: u32) -> Option<std::time::Duration> {
+    (fps > 0).then(|| std::time::Duration::from_secs(1) / fps)
+}
 
 /// The simulation rate: project setting `simulation.tick_rate_hz`, or 0 for
 /// the primary display's refresh rate, clamped to 60..=240.

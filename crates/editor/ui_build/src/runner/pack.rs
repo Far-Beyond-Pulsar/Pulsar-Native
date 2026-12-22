@@ -74,7 +74,7 @@ pub fn run(
 /// Only owners whose files differ are written, so a build that changed nothing
 /// touches nothing. A pack step that cannot write them still packs: the log
 /// says so, and the project keeps whatever it has.
-fn save_project_settings(project_root: &Path, progress: &Progress) {
+pub(super) fn save_project_settings(project_root: &Path, progress: &Progress) {
     let Some(settings) = engine_state::ProjectSettings::new(project_root) else {
         return;
     };

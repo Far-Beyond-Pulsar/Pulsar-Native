@@ -10,8 +10,16 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
-pub(super) const ASSET_ID_MANIFEST: &str = ".pulsar/asset_ids.json";
+/// The project's durable id table, project-relative. A packaged game reads the
+/// one the cook writes for the files it ships.
+pub const ASSET_ID_MANIFEST: &str = ".pulsar/asset_ids.json";
 static ASSET_ID_MANIFEST_LOCK: OnceLock<parking_lot::Mutex<()>> = OnceLock::new();
+
+/// How many id associations the index holds: a deletion of files cascades to
+/// them, which is how it knows whether links went with it.
+pub(super) fn count(connection: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    connection.query_row("SELECT count(*) FROM asset_ids", [], |row| row.get(0))
+}
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -21,7 +29,54 @@ struct DurableAssetIdManifest {
     assets: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// An [`ASSET_ID_MANIFEST`] file holding `(path, kind, id)` entries, paths
+/// relative to the root the manifest will be read from, `/`-separated.
+pub fn asset_id_manifest<'a>(
+    entries: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) -> Vec<u8> {
+    let mut manifest = DurableAssetIdManifest {
+        version: 1,
+        ..Default::default()
+    };
+    for (path, kind, id) in entries {
+        manifest
+            .assets
+            .entry(path.to_owned())
+            .or_default()
+            .insert(kind.to_owned(), id.to_owned());
+    }
+    // A map of strings cannot fail to serialize.
+    serde_json::to_vec_pretty(&manifest).unwrap_or_default()
+}
+
 impl ProjectFileIndex {
+    /// Every `(kind, id, path)` the index holds. An id recorded without a kind
+    /// has an empty one.
+    #[track_caller]
+    pub fn all_asset_ids(&self) -> Result<Vec<(String, String, PathBuf)>> {
+        editor_task_queue::blocking_call("file_index::all_asset_ids");
+        let connection = self.connection.lock();
+        let mut statement = connection
+            .prepare("SELECT kind, asset_id, path FROM asset_ids ORDER BY path, kind, asset_id")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.map(|row| {
+            row.map(|(kind, id, relative)| {
+                let path = self
+                    .project_root
+                    .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+                (kind, id, path)
+            })
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .context("query every asset id")
+    }
+
     /// Associate a plugin-defined stable id with an indexed project file.
     /// Recording another id for the same path replaces the previous value.
     #[track_caller]
@@ -56,6 +111,15 @@ impl ProjectFileIndex {
             anyhow::bail!("typed asset kind cannot be empty");
         }
         let connection = self.connection.lock();
+        // Recording what is recorded already (a picker asking again, an open
+        // restoring the manifest) is no change.
+        let held: Vec<String> = connection
+            .prepare_cached("SELECT asset_id FROM asset_ids WHERE path = ?1 AND kind = ?2")?
+            .query_map(params![relative, kind], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if held.len() == 1 && held[0] == id {
+            return Ok(());
+        }
         connection.execute(
             "DELETE FROM asset_ids WHERE path = ?1 AND kind = ?2",
             params![relative, kind],
@@ -64,6 +128,8 @@ impl ProjectFileIndex {
             "INSERT OR IGNORE INTO asset_ids(asset_id, kind, path) VALUES (?1, ?2, ?3)",
             params![id, kind, relative],
         )?;
+        drop(connection);
+        asset_links_changed();
         Ok(())
     }
 
@@ -180,7 +246,11 @@ impl ProjectFileIndex {
                 continue;
             }
             for (kind, id) in kinds {
-                self.record_typed_asset_id(&kind, &id, &path)?;
+                if kind.is_empty() {
+                    self.record_asset_id(&id, &path)?;
+                } else {
+                    self.record_typed_asset_id(&kind, &id, &path)?;
+                }
             }
         }
         Ok(())
@@ -206,7 +276,11 @@ impl ProjectFileIndex {
             return Ok(());
         };
         let connection = self.connection.lock();
-        connection.execute("DELETE FROM asset_ids WHERE path = ?1", [&relative])?;
+        let cleared = connection.execute("DELETE FROM asset_ids WHERE path = ?1", [&relative])?;
+        drop(connection);
+        if cleared > 0 {
+            asset_links_changed();
+        }
         Ok(())
     }
 

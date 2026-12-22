@@ -196,6 +196,36 @@ preview, the SKM editor's viewport and Matter's canvas draw with their own wgpu
 code on the window's device (see the p23 section of
 `.agents/PLUGIN_API_REFACTOR_PLAN.md` for what moves next).
 
+## Camera captures (`live:` textures)
+
+A `CameraCaptureComponent` on a camera object (plugin `pulsar.post`) draws what
+that camera sees into a texture, in the game's own renderer: no second runtime
+and no second frame. As built (#2465):
+
+- **Names.** A widget image or a material graph's texture read names the picture
+  `live:<texture_name>`. `helio_component::live_textures` reserves one slot of
+  the scene's texture store for the name; a producer puts its texture under the
+  same handle. It knows no object kind, so any producer can use it.
+- **Component.** Size (16 to 2048, default 256), update mode (every frame, every
+  N frames, on demand with the script method `capture`), exposure in stops. The
+  lens and rig come from the object's camera component; turn that component's
+  `enabled` off when the camera must not become the game's view.
+- **Rendering.** The plugin's render-host part publishes the captures as a scene
+  payload; `CameraCapturePass` (display slot, once per frame) renders each due
+  one as a capture view (`helio_core::view`) and resolves it into the picture.
+  A capture shares the frame's shadows, object batches and probes, and owns an
+  HDR colour and a depth target of its own size. View passes' own resources are
+  allocated at that size.
+- **Cost.** Nothing without a consumer. While texture demand feedback arrives, a
+  picture the frame has not sampled for 2 s is not drawn and frees its targets
+  (the view graph stays). The view budget (16 views a frame) is shared with
+  reflections.
+- **Not built.** Choosing which objects a capture draws, a transparent
+  background, a reduced pipeline of its own, the frame's exposure and tone curve
+  (a fixed filmic curve is used), voxel worlds in the picture, `live:` names in
+  the editor's texture pickers and material preview, and sharp shadows for a
+  camera far from the view (the cascades fit the view).
+
 ## Editor selection guides
 
 The lights plugin registers a persistent `EditorLinesRegistration` layer in
@@ -289,3 +319,14 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),
     both in `plugins/installed/tests/render_acceptance.rs`.
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
+
+## After a device loss
+
+A lost device says nothing about which pass it was running (a frame's passes are
+one submission, and its GPU timestamps never arrive). The editor viewport's
+renderer built to replace one on a lost device therefore draws its first 120
+frames with GPU pass stepping, whatever `gpu_pass_stepping` says
+(`SceneRenderer::step_after_device_loss`): each pass is submitted and waited for,
+those frames are slow, and a pass that hangs is named in the log
+(`GPU pass stepping: still running after 500 ms: ...`). A hang that needs two
+passes in flight together does not show this way.

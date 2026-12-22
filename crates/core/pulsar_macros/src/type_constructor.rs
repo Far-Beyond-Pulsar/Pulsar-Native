@@ -54,7 +54,7 @@ pub(crate) fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
         #[allow(dead_code)]
         #input
 
-        #[cfg(feature = "native")]
+        #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]
         #[::linkme::distributed_slice(crate::registry::native_type_registry::TYPE_CONSTRUCTOR_REGISTRY)]
         #[linkme(crate = ::linkme)]
         static #registry_ident: crate::TypeConstructorMetadata = crate::TypeConstructorMetadata {
