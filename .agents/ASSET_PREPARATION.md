@@ -60,16 +60,36 @@ frames. The end-to-end test (`plugins/vendor/meshes/tests/impostor_prepare.rs`: 
 texels, 993 batches) prepares it in 4.6 s, 1.3 s of that GPU and read back, and asking again takes 0.3 s and creates
 no task. **Not measured: the user's forest through this path, and the editor's frame times while a bake runs.**
 
+## Placed components
+
+Impostors and virtual geometry can be turned on for one instance, and an
+instance can assign materials over the asset's (its own atlas). A preparer
+says what such a component needs with `AssetPreparer::placed`, given the class
+name and the saved data (`asset_preparation::Placed`, record metadata
+removed). Packaging asks, through `prepare_placed`, about every component of
+every level it ships and of every class prefab (a class can be spawned),
+placed classes included with their instance overrides, before it gathers the
+asset files. Equal components are asked about once.
+
+Levels shown by a packaged level or class (`SubLevelDisplayComponent`), at any
+depth, are cooked and shipped too. Their world settings (render pipeline, input
+mapping) do not apply and are not followed.
+
+## Cancelling
+
+`Ticket::cancel` gives up one request (`wait_unless` does it when the build is
+cancelled). Work nobody else waits for stops: queued, it never runs; running,
+its task is cancelled. A job another request shares, the editor's included,
+goes on. A job stopped by cancelling is not kept as failed. Jobs check
+`TaskContext::is_cancelled` between their steps; a virtual geometry cluster
+build, once started, runs to its end.
+
 ## Open
 
-- Packaging prepares what an asset's own settings ask for. An impostor or virtual geometry turned on only on a level
-  instance, or an impostor of an instance's material override, is made when the level is opened in the editor, and
-  packaging does not catch one that never was (the cook warns as before). Closing it needs levels to be asked what
-  their instances need.
 - Jobs run one at a time, virtual geometry builds included (they used to run side by side on the task pool).
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
-- Cancelling a build ends packaging's wait (`Ticket::wait_unless`), not the job it waited for: that job may be shared
-  with the editor, so it runs on as its own task, which the Tasks window can cancel. Its result is kept.
+- Asking a preparer what something needs (loading the mesh to see) is not interrupted by cancelling; it ends, and
+  nothing further is run.
 - Checking that a stored impostor is current loads the mesh and hashes its textures (0.3 s for the test mesh).
 - A game still compiles `helio-vg-build` (for `is_current_cook`) and the baker's code, which nothing there calls.
 - A plugin built as its own DLL has its own copy of the preparation queue.

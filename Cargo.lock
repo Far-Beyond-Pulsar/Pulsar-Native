@@ -648,6 +648,7 @@ dependencies = [
  "inventory",
  "parking_lot 0.12.5",
  "pulsar_plugins",
+ "serde_json",
  "tracing",
 ]
 

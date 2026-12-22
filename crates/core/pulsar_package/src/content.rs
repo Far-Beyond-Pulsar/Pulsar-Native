@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use asset_preparation::Placed;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
@@ -48,6 +49,8 @@ pub(crate) fn cook_content(
         files: BTreeMap::new(),
         selected_pipelines: BTreeMap::new(),
         input_mappings: Vec::new(),
+        placed: Vec::new(),
+        shown_levels: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
     cook.add_class_index_and_scripting(&registry)?;
@@ -79,6 +82,9 @@ pub(crate) fn cook_content(
     let mut cooked_assets = BTreeMap::new();
     // A preparation that failed earlier in this session is tried again.
     asset_preparation::retry_failed();
+    // Before the walk: what a placed component needs is written beside (or
+    // into) the assets the walk then gathers.
+    prepare_placed(project, &cook.placed, cancelled)?;
     collect_asset_dependencies(
         project,
         options.optimization,
@@ -173,6 +179,10 @@ struct Cook<'a> {
     selected_pipelines: BTreeMap<String, PathBuf>,
     /// The `world_settings.player_input_mapping` values of the cooked levels.
     input_mappings: Vec<String>,
+    /// The components the cooked levels and classes place.
+    placed: Vec<Placed>,
+    /// Levels those components show, still to be cooked.
+    shown_levels: Vec<String>,
 }
 
 impl Cook<'_> {
@@ -239,6 +249,13 @@ impl Cook<'_> {
             &format!("{dir}/prefab.json"),
         );
         cook::relativize_project_paths(&mut value, self.project);
+        // A class can be spawned as the game runs, placed in a level or not.
+        let placed = prefab
+            .components
+            .iter()
+            .map(|c| cook::component(&c.class_name, &c.data))
+            .collect();
+        self.take_placed(placed, &format!("{dir}/prefab.json"));
         self.files.insert(
             format!("{dir}/{}", pulsar_class::PREFAB_FILE),
             json_bytes(&value),
@@ -405,19 +422,75 @@ impl Cook<'_> {
                 .warnings
                 .push("no startup level: the game starts with no level".into()),
         }
-        for rel in &levels {
-            self.cook_level(registry, rel)?;
+        // Listed levels first, then every level they (or the classes) show,
+        // at any depth.
+        let mut pending: VecDeque<(String, bool)> =
+            levels.into_iter().map(|rel| (rel, true)).collect();
+        let mut cooked = BTreeSet::new();
+        loop {
+            pending.extend(self.shown_levels.drain(..).map(|rel| (rel, false)));
+            let Some((rel, listed)) = pending.pop_front() else {
+                return Ok(());
+            };
+            if cooked.insert(rel.clone()) {
+                self.cook_level(registry, &rel, listed)?;
+            }
         }
-        Ok(())
     }
 
-    fn cook_level(&mut self, registry: &ClassRegistry, rel: &str) -> Result<(), PackageError> {
+    /// Keep what a level or a class places for preparation, and queue the
+    /// levels it shows: the game loads them from its content.
+    fn take_placed(&mut self, placed: Vec<Placed>, context: &str) {
+        for component in &placed {
+            if component.class_name != helio_component::SUBLEVEL_DISPLAY_CLASS_NAME {
+                continue;
+            }
+            let level = component
+                .data
+                .get("level")
+                .and_then(serde_json::Value::as_str);
+            let Some(level) = level.map(str::trim).filter(|level| !level.is_empty()) else {
+                continue;
+            };
+            match self.shown_level(level) {
+                Some(rel) => self.shown_levels.push(rel),
+                None => self.report.warnings.push(format!(
+                    "{context}: shown level `{level}` not found in the project; not shipped"
+                )),
+            }
+        }
+        self.placed.extend(placed);
+    }
+
+    /// The project-relative path of the level file a display names.
+    fn shown_level(&self, level: &str) -> Option<String> {
+        let path = Path::new(level);
+        let relative = if path.is_absolute() {
+            path.strip_prefix(self.project)
+                .ok()?
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            level.to_owned()
+        };
+        let rel = pulsar_content::normalize_rel(&relative.replace('\\', "/"))?;
+        virtual_fs::is_file(&self.project.join(&rel)).then_some(rel)
+    }
+
+    /// Cook one level. `listed` is false for one that ships only because it is
+    /// shown: its world settings (pipeline, input mapping) do not apply.
+    fn cook_level(
+        &mut self,
+        registry: &ClassRegistry,
+        rel: &str,
+        listed: bool,
+    ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
         let bytes =
             virtual_fs::read_file(&path).map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         let level_text = std::str::from_utf8(&bytes)
             .map_err(|e| PackageError::Cook(format!("{rel}: level is not UTF-8: {e}")))?;
-        if let Some(pipeline) = selected_pipeline_for_cook(level_text)? {
+        if let Some(pipeline) = selected_pipeline_for_cook(level_text)?.filter(|_| listed) {
             self.selected_pipelines
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
@@ -439,12 +512,14 @@ impl Cook<'_> {
         if let Some(mapping) = cooked
             .pointer("/world_settings/player_input_mapping")
             .and_then(serde_json::Value::as_str)
+            .filter(|_| listed)
         {
             let mapping = mapping.trim();
             if !mapping.is_empty() {
                 self.input_mappings.push(mapping.to_owned());
             }
         }
+        self.take_placed(level_report.placed, &rel);
         self.files.insert(rel.clone(), json_bytes(&cooked));
         self.report.levels.push(rel);
         Ok(())
@@ -700,6 +775,34 @@ fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> 
 /// Follow each asset type's direct references until the reachable asset set is
 /// exhausted. The queue and visited ids make arbitrarily deep graphs and
 /// cycles safe without a recursion limit.
+/// Make what placed components need that their assets' own settings do not
+/// ask for (a representation turned on for an instance, other materials).
+fn prepare_placed(
+    project: &Path,
+    placed: &[Placed],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), PackageError> {
+    let mut asked = BTreeSet::new();
+    for component in placed {
+        if !asked.insert((component.class_name.clone(), component.data.to_string())) {
+            continue;
+        }
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
+        asset_preparation::prepare_placed(project, component.clone())
+            .wait_unless(cancelled)
+            .ok_or(PackageError::Cancelled)?
+            .map_err(|error| {
+                PackageError::Cook(format!(
+                    "a placed {} could not be prepared: {error}",
+                    component.class_name
+                ))
+            })?;
+    }
+    Ok(())
+}
+
 fn collect_asset_dependencies(
     project: &Path,
     optimization: plugin_editor_api::CookOptimization,
@@ -959,6 +1062,71 @@ mod asset_dependency_tests {
             ]
         );
         assert_eq!(files[1].1, b"sky_rays = 8");
+    }
+
+    #[test]
+    fn levels_shown_by_a_packaged_level_ship_with_their_components() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        let levels = project.path().join("levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        let shows = |level: &str| {
+            serde_json::json!({ "objects": [{ "id": "o", "component_instances": [
+                { "class_name": "SubLevelDisplayComponent",
+                  "data": { "enabled": true, "level": level } },
+            ] }] })
+            .to_string()
+        };
+        std::fs::write(levels.join("main.level"), shows("levels/room.level")).unwrap();
+        // Shows the level that shows it, and one that is not there.
+        std::fs::write(levels.join("room.level"), shows("./levels/closet.level")).unwrap();
+        std::fs::write(levels.join("closet.level"), shows("levels/room.level")).unwrap();
+        std::fs::write(levels.join("lost.level"), shows("levels/gone.level")).unwrap();
+
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = Cook {
+            project: project.path(),
+            options: &options,
+            report: &mut report,
+            resolver: cook::AssetResolver::new(project.path(), None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+        };
+        let listed = [
+            "levels/main.level".to_owned(),
+            "levels/lost.level".to_owned(),
+        ];
+        cook.cook_levels(
+            &ClassRegistry::scan(project.path()),
+            &Startup::None,
+            &listed,
+        )
+        .unwrap();
+        assert_eq!(cook.placed.len(), 4);
+        assert_eq!(
+            cook.files.keys().collect::<Vec<_>>(),
+            [
+                "levels/closet.level",
+                "levels/lost.level",
+                "levels/main.level",
+                "levels/room.level"
+            ]
+        );
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("levels/gone.level")),
+            "{:?}",
+            report.warnings
+        );
     }
 
     #[test]
