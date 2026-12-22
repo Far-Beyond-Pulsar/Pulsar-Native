@@ -301,6 +301,11 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "the scene subsystem inventory list, read through pulsar_plugins::registered (the plugin gate); statically linked plugins only",
     ),
     (
+        "crates/core/pulsar_world_registry/src/script_functions.rs",
+        1,
+        "the plugins' script functions list, read through pulsar_plugins::registered (the plugin gate)",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/unfinished.rs",
         2,
         "the unfinished-class inventory list, read through the runtime; a \

@@ -503,17 +503,46 @@ Tests that cover it: `pulsar_reflection` `asset_kind_hint_tests`; `engine_backen
   (`EventDescriptor::dynamic_in`) so the compiler treats it as asset-owned; the component raises
   it itself by that name. Tests: `value_dependent::*`.
 
+- **Dependencies of a compiled Blueprint** (#2017). A source names the assets its events come
+  from (`SourceCx::depend_on_asset`; a source that names none depends on the asset it was asked
+  about), `AssetEvents.assets` carries them, and a Blueprint compile records them as edges of
+  the class (`blueprint_editor_plugin`, `asset_events::record_dependencies`, kind
+  `blueprint_class`). The module's source hash covers the declared events and the families'
+  options besides the files (`pulsar_class::modules::source_hash_with`), so a renamed or
+  retyped action makes the module stale on every compile path, and a project compile reads the
+  class's family nodes against today's mapping. Tests: `plugin_contracts::blueprint_event_assets`.
+- **Budgets as a ratchet** (#2015): `plugins/installed/tests/plugin_contracts/event_budgets.txt`,
+  measured and held by `event_budgets.rs` (cache cold and warm over 1 and 100 actions and a
+  50-component prefab, a palette rebuild, a project compile). Sources asked are exact; times are
+  ceilings of an optimized build, with 20 times as much for an unoptimized one.
+
+  Measured (2026-12-22, unoptimized test build, 4 cores of a cloud container; no optimized
+  numbers yet, so the ceilings above are the plan's or a guess to tighten):
+
+  | What | Sources asked | Time |
+  |---|---|---|
+  | cold, 1 action | 1 | 30 to 37 ms |
+  | cold, 100 actions | 1 | 27 to 32 ms |
+  | cold, 50 components | 50 | 1.64 to 1.67 s |
+  | hit, 1 action | 0 | 3.9 µs |
+  | hit, 100 actions | 0 | 4.2 µs |
+  | hit, 50 components | 0 | 195 µs |
+  | palette rebuild, hit | | 8.6 ms |
+  | compile the project, hit | | 232 ms |
+
 ### Not built
 
-- **Baseline measurements and a benchmark harness.** Only the loose guard in
-  `a_cache_hit_is_cheap`. No numbers for palette rebuild or compile were taken, so the
-  section 5 budgets are still targets.
+- **The cold read of a mapping still walks the project.** `input_plugin::event_source::declare`
+  scans every input file of the project (`Library::scan`), not the mapping and its action
+  files, so a cold read costs the same for 1 and 100 actions and a prefab with 50 different
+  mappings pays it 50 times (see "Measured" above).
 - **The orphaned-node UI.** A family node keeps its pins, wires and snapshot when its action
   goes away (`family_commands` returns nothing for parameters that do not resolve), and the
   parameter panel shows why; the Blueprint problems list and the compile error do not yet
   name the missing action (the compile says the event is not declared).
-- **Asset dependency edges** (`replace_asset_deps`): a Blueprint using a family is not marked
-  stale when an action is renamed.
+- **Marking dependants stale on an asset edit.** The edges are recorded (above), so "Used By"
+  answers, but nothing recompiles a class when an action is saved: the next compile or Play
+  finds it stale.
 - **The `just arch` gate was not run** (no Python in this shell). Checked by hand: no kernel
   file names a kind word in an identifier or string; comments were reworded to be safe.
 - **Not run in the editor:** the palette, the node, the chips and pin reshaping are covered by

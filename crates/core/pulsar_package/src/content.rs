@@ -8,13 +8,11 @@ use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
-use pulsar_content::{
-    AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, ENGINE_SETTINGS_DIR, PROJECT_SETTINGS_FILE,
-};
+use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
 
 use crate::{
-    compile, cook, default_engine_assets, project_settings, PackageError, PackageOptions,
-    PackageReport,
+    compile, cook, default_engine_assets, project_settings, saved_settings, PackageError,
+    PackageOptions, PackageReport,
 };
 
 /// Every asset the dependency walk cooked, by asset id, with its source file.
@@ -73,6 +71,9 @@ pub(crate) fn cook_content(
         cook.add_fallback_pipeline();
     }
 
+    let saved_settings = saved_settings::files(project)?;
+    cook.add_setting_assets(&saved_settings);
+
     let mut cooked_assets = BTreeMap::new();
     // A preparation that failed earlier in this session is tried again.
     asset_preparation::retry_failed();
@@ -88,7 +89,7 @@ pub(crate) fn cook_content(
     // Cooked content names the game instance by its class id.
     settings.game_instance = game_instance;
     cook.add_project_settings(&mut settings, &startup);
-    cook.files.extend(engine_settings_files(project)?);
+    cook.files.extend(saved_settings);
 
     let (mut registry_out, mut asset_bytes) = cook.cook_assets(&cooked_assets)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_bytes)?;
@@ -105,35 +106,6 @@ fn trait_index_file(project: &Path) -> Option<(String, Vec<u8>)> {
     let rel = pulsar_traits::TraitIndex::RELATIVE_PATH;
     let bytes = virtual_fs::read_file(&project.join(rel)).ok()?;
     Some((rel.to_owned(), bytes))
-}
-
-/// The settings saved from the editor's Project Settings
-/// ([`ENGINE_SETTINGS_DIR`]: the renderer's, its features'), content-relative,
-/// as the game loads them.
-fn engine_settings_files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
-    let failed = |rel: &str, e: &dyn std::fmt::Display| {
-        PackageError::Cook(format!("project settings {rel}: {e}"))
-    };
-    let mut files = Vec::new();
-    let mut dirs = vec![ENGINE_SETTINGS_DIR.to_owned()];
-    while let Some(dir) = dirs.pop() {
-        let path = project.join(&dir);
-        if !virtual_fs::is_dir(&path) {
-            continue;
-        }
-        for entry in virtual_fs::list_dir(&path).map_err(|e| failed(&dir, &e))? {
-            let rel = format!("{dir}/{}", entry.name);
-            if entry.is_dir {
-                dirs.push(rel);
-            } else if entry.name.ends_with(".toml") {
-                let bytes =
-                    virtual_fs::read_file(&project.join(&rel)).map_err(|e| failed(&rel, &e))?;
-                files.push((rel, bytes));
-            }
-        }
-    }
-    files.sort_unstable();
-    Ok(files)
 }
 
 /// Compile the project's scripts; any error stops packaging, warnings go to
@@ -524,6 +496,18 @@ impl Cook<'_> {
             asset_bytes.insert(rel.clone(), bytes);
         }
         Ok(())
+    }
+
+    /// The files the project's settings name ship as the levels' assets do.
+    fn add_setting_assets(&mut self, files: &[(String, Vec<u8>)]) {
+        for (context, value) in saved_settings::named_files(files) {
+            match self.resolver.resolve(&value) {
+                Some((id, source)) => {
+                    self.assets.assets.insert(id, source);
+                }
+                None => self.assets.unresolved.push((context, value)),
+            }
+        }
     }
 
     fn warn_unresolved_assets(&mut self) {
@@ -944,7 +928,7 @@ mod asset_dependency_tests {
         engine_fs::virtual_fs::reset_to_local();
         engine_fs::virtual_fs::serve_packaged_folders(None);
         let project = tempfile::tempdir().unwrap();
-        assert!(engine_settings_files(project.path()).unwrap().is_empty());
+        assert!(saved_settings::files(project.path()).unwrap().is_empty());
 
         let write = |rel: &str, text: &str| {
             let path = project.path().join(rel);
@@ -957,7 +941,7 @@ mod asset_dependency_tests {
         write(".pulsar/content.key", "secret");
         write(".pulsar/plugin/rust.toml", "path = 'a'");
 
-        let files = engine_settings_files(project.path()).unwrap();
+        let files = saved_settings::files(project.path()).unwrap();
         let names: Vec<&str> = files.iter().map(|(rel, _)| rel.as_str()).collect();
         assert_eq!(
             names,

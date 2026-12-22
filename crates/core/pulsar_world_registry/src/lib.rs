@@ -109,6 +109,7 @@ pub mod values;
 // Linked so the math value types and natives are in every host that builds
 // the script registry; nothing references them by name.
 use pulsar_script_math as _;
+pub mod script_functions;
 mod script_natives;
 
 // The unified reflection dispatcher and its property accessors --
@@ -149,6 +150,7 @@ pub use change_watch::ComponentWatch;
 pub use object_feed::{ObjectDelta, ObjectFeed, ObjectUpdate};
 pub use scene_payloads::{scene_payloads, scene_settling, ScenePayloadRegistration, ScenePayloads};
 pub use scene_subsystems::{install_scene_subsystems, SceneSubsystemRegistration};
+pub use script_functions::ScriptFunctionsRegistration;
 pub use systems::{System, SystemContext, SystemRegistration};
 
 pub use classes::{

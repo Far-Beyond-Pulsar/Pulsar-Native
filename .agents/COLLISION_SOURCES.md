@@ -20,7 +20,7 @@ and its snippet `src/shaders/collision.wgsl`); no plugin owns a per-consumer col
 | Words | Field | Meaning |
 |---|---|---|
 | 0 | `effects` | which effects may use it (bits below); 0 is inert. The consumers' gate word |
-| 1 | `layers` | physics layer membership bits (bit `i`: layer `i`); 0 when the producer resolves none (physics writes 0 today: the simulation does not resolve `.physlayers` yet) |
+| 1 | `layers` | physics layer membership bits (bit `i`: layer `i`); 0 when the producer resolves none (physics writes 0: it resolves the project's `.physlayers` for the simulation, but no consumer filters by layer) |
 | 2 | `kind` | 0 none, 1 box, 2 sphere, 3 capsule, 4 cylinder, 5 cone; anything else is inert to readers that predate it |
 | 3 | `axis` | 0 X, 1 Y, 2 Z: what a capsule, cylinder or cone runs along |
 | 4..7 | `center` | the shape's centre offset in the owner's space (`w` 0) |

@@ -34,6 +34,7 @@
 pub mod compile;
 mod content;
 pub mod cook;
+mod saved_settings;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.

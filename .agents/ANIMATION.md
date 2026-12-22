@@ -101,6 +101,17 @@ values and derivatives receive the same import unit scale; scale and quaternion
 components retain their source units. Each channel holds before/after its own
 keys even if another channel has a wider range. Close distinct times are kept.
 
+**A model without a skin** (a door, a landing gear: plain nodes with keys) keeps its
+animations when its import option "Node animations" (`rig_node_animations`, off by
+default) is on (`extract_node_rig`, #2384). It then becomes the same asset set as a skinned
+model: the bones are the mesh nodes that move and their ancestors under a still
+`model_root`, each vertex follows its own node only, meshes that never move share the still
+joint, and a channel that only repeats the rest value moves nothing. The geometry is baked
+in the rest pose, as the static mesh has it. Its material slots take what the import
+companions make, as a static mesh's do. Off, the model is the static mesh it always was and
+the import logs the names of the animations it leaves out. A source with a skin keeps its
+unskinned moving parts as still meshes, as before.
+
 `BoneTrack::sample` and `runtime::clip::CompiledClip` use the same cubic math.
 Quaternion linear keys use shortest-arc slerp; legacy Euler keys keep their
 existing interpolation. Invalid/zero cubic quaternions hold the interval's start
@@ -349,7 +360,14 @@ graph's toward zero).
   `AnimInstance`, no `.animgraph` file — and are written back under the same keys
   so no scene loses its animation. They are hidden from the property panel. A
   graph shadows the old sequence (`component.sequence_shadowed_by_graph`).
-  `play_sequence` sets the internal player from code.
+  `play_sequence` sets the internal player from code. `scrub_sequence(sequence, seconds)`
+  shows one time of a sequence and holds it, for a part gameplay poses from its own state;
+  scripts and Blueprints have `anim_play_sequence`, `anim_scrub_sequence` and
+  `anim_set_sequence_time`. A time set while the sequence or the skeleton loads is applied
+  when it is there. All three refuse a component that runs a graph.
+- **Materials** (`meshes_component::mesh_materials::skinned_sources`): each section of a
+  skinned mesh draws with the material its slot names in the `.skmesh` (by id, else by
+  path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
   phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
   `bone_world_pose`) → component lifecycle tick → actors → physics-pose writeback
