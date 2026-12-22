@@ -2980,7 +2980,10 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
   triangles per cooked level (8), instances walked / not resident / drawn by an impostor, and the lead part of every
   accepted cluster as kept, thinned, enlarged under 2x, enlarged over 2x. Not separable at the cull: frustum and occlusion
   rejection of whole placements (the cull's node and cluster counters in `VgCullStats` carry the rejections); stored
-  classes (`stored_cull.wgsl`) are not counted yet. With the flag clear nothing is written.
+  classes (`stored_cull.wgsl`) are not counted yet. With the flag clear nothing is written. The counters and the forced
+  level are checked against the draw lists and the part rules' CPU twins (`helio-pass-vg-cull`, `tests/gpu_cull.rs`).
+  In a frame whose bins overflow the level and kept counts include the clusters that found no room. No host requests
+  the report today (`VgRuntime::request_report_for` has no caller), so no editor shows it.
 - **Forced level** (setting `clade.force_level`, `ComposedHeader::forced_level`): 0 by error; n draws level n - 1 of every
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
