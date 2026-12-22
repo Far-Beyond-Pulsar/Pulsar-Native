@@ -197,8 +197,10 @@ None of these showed on Windows x86_64:
 - **A derived-data cache smaller than one scene thrashes.** The 4 GiB cooked-texture default was below the 11 GiB
   a large scene cooks, so each launch evicted, then recompressed on the CPU (minutes, UI blocked). Default is now
   32 GiB.
-- **ONNX Runtime has no Intel macOS build**, so a plugin using it (`mocap`) lists `macos-x86_64` in the release
-  workflow's `optional_platforms` input. `code_editor` lists both macOS targets until `mockaco_language` can link
+- **ONNX Runtime has no build for Intel macOS or 32-bit x86 and ARM**, and the linked editor holds every
+  plugin, so one plugin's prebuilt native library decides which platforms the editor releases for. `mocap`
+  declares `ort` in a target table and builds without body tracking there. A new dependency on a prebuilt
+  binary needs the same check: `cargo tree --target <triple> -p pulsar_engine --features link-plugins -i <crate>`. `code_editor` lists both macOS targets until `mockaco_language` can link
   the tree-sitter grammar entry point (`_tree_sitter_rust`) on macOS: exporting `_tree_sitter_*` from `ui_dylib`
   (0.1.2) did not make it resolve; the cause is unconfirmed and needs a macOS machine (`nm -gU` on the released
   dylib will show whether the symbol is exported at all).
