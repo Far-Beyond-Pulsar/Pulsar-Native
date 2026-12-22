@@ -147,9 +147,9 @@ Phase status:
 
 | Phase | State |
 |---|---|
-| 0 | Partial: `plugins/installed/tests/impostor_acceptance.rs` compares engine frames on one synthetic mesh. No regression cases |
+| 0 | Partial: `plugins/installed/tests/impostor_acceptance.rs` compares engine frames on one synthetic mesh. Regression cases `impostor_far`, `impostor_near`, `impostor_shadow`, `impostor_traced_shadow` (meshes `regression/cases.toml`, executable `plugins/installed/examples/impostor_regress.rs`); no forest case, no full-geometry supersampled references |
 | 1 | Not started |
-| 2 | Format, baker, host, cache, disk budget, toggle, task and GPU material evaluation (D9) done. Findings for deforming and translucent meshes and failed bakes. Atlas files beside meshes, shipped by the cook. Missing: block compression, state in the details panel, `.mesh` cook move |
+| 2 | Format, baker, host, cache, disk budget, toggle, task and GPU material evaluation (D9) done. Findings for deforming and translucent meshes and failed bakes. Atlas files beside meshes, shipped by the cook. The details panel shows the bake state (not baked, queued, baking with progress, ready, stale, failed; `impostor_status`). Missing: block compression, `.mesh` cook move |
 | 3 | G-buffer drawer with depth and velocity registered. Missing: portal occurrences, selection outline, picking; XR unchecked |
 | 4 | Representation contract, per-view GPU selection and the virtual geometry hand-over done (the late Hi-Z phase and portal instances keep clusters). Missing: dissolve, hysteresis, occlusion culling of impostors |
 | 5 | Impostor casters for the sun's far faces done (section 4c). Layered transmission and shading beyond the shadow distance not started |

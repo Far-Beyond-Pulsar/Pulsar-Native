@@ -27,7 +27,9 @@ mod queue;
 use std::path::{Path, PathBuf};
 
 pub use editor_task_queue::TaskContext;
-pub use queue::{MAX_JOBS, SECOND_JOB_FREE_MEMORY, Ticket, jobs_at_once, request};
+pub use queue::{
+    JobState, MAX_JOBS, SECOND_JOB_FREE_MEMORY, Ticket, job_state, jobs_at_once, request,
+};
 
 /// An input this large makes a job large ([`Job::input_bytes`]).
 pub const LARGE_INPUT: u64 = 64 << 20;
