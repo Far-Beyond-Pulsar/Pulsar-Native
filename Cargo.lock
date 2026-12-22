@@ -15974,6 +15974,7 @@ dependencies = [
  "reborrow",
  "ref-cast",
  "ref-cast-impl",
+ "reflection_dylib",
  "regex",
  "regex-automata",
  "regex-syntax",
