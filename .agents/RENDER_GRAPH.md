@@ -122,7 +122,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | foliage | `foliage_place` | Foliage: Place Blades | before `GBuffer`, 0 |
 | foliage | `foliage_boxes` | Foliage: Expand Boxes | before `GBuffer`, 5 (takes what placement made) |
 | foliage | `foliage_gbuffer` | Foliage: Draw to GBuffer | `GBuffer` drawer 20 (takes what placement made) |
-| particles | `corona` | Overlay: Light Coronas | `Overlay` drawer 10 |
+| particles | `corona` | Particles | `Transparent` drawer 60 |
+| particles | `corona_feedback` | Feedback: Particle Textures | `Feedback` 60 |
 
 The water plugin requests its planar reflection as a mirrored capture through
 `ViewContext::render_view` (`reflection_capture.rs`). The capture uses the frame's

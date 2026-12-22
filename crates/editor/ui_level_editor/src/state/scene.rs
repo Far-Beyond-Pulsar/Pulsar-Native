@@ -16,7 +16,7 @@ use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Undo/redo history depth cap. Each entry is a full
@@ -76,6 +76,9 @@ pub struct SceneDomain {
     pub class_updates: u64,
     /// Currently open scene file path.
     pub current_scene: Option<PathBuf>,
+    /// The level file being loaded, until it is the current one or its load
+    /// failed (see [`Self::begin_opening`]).
+    opening: Option<PathBuf>,
     /// Whether the scene has unsaved changes.
     pub has_unsaved_changes: bool,
     /// Monotonic revision counter — bumped on every mutation so pollers
@@ -148,6 +151,7 @@ impl Default for SceneDomain {
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
+            opening: None,
             has_unsaved_changes: false,
             revision: 0,
             pending_selection_sync: false,
@@ -176,6 +180,7 @@ impl SceneDomain {
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
+            opening: self.opening.clone(),
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             pending_selection_sync: self.pending_selection_sync,
@@ -313,6 +318,29 @@ impl SceneDomain {
         if let (Some(service), Some(path)) = (&self.undo_service, &self.current_scene) {
             service.adopt(&DocumentId::for_path(path), &self.history);
         }
+    }
+
+    /// A load of the level at `path` was requested (`None`: a new level).
+    /// [`Self::current_scene`] follows only when the load is done, minutes
+    /// later for a large level; until then [`Self::tab_file`] answers for it.
+    pub fn begin_opening(&mut self, path: Option<PathBuf>) {
+        self.opening = path;
+    }
+
+    /// The load of `path` ended, loaded or not. A later request for another
+    /// level stays.
+    pub fn finish_opening(&mut self, path: Option<&Path>) {
+        if self.opening.as_deref() == path {
+            self.opening = None;
+        }
+    }
+
+    /// The file the editor's tab stands for: the level being loaded, else the
+    /// open one. Opening a file looks for its tab by this, so a level that is
+    /// still loading gets its tab activated, not a second editor (a second
+    /// scene, renderer and viewport).
+    pub fn tab_file(&self) -> Option<&Path> {
+        self.opening.as_deref().or(self.current_scene.as_deref())
     }
 
     /// Use the host's undo histories from now on, keeping the edits made
@@ -613,6 +641,36 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn a_level_has_its_tab_from_the_request_to_open_it() {
+        let (first, second) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        assert_eq!(scene.tab_file(), None);
+
+        scene.begin_opening(Some(first.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(first), "still loading");
+        assert_eq!(scene.current_scene, None, "not the open level yet");
+        scene.set_current_scene(Some(first.to_path_buf()), false);
+        scene.finish_opening(Some(first));
+        assert_eq!(scene.tab_file(), Some(first), "loaded");
+
+        // A failed load leaves the tab with the level it still shows.
+        scene.begin_opening(Some(second.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(second));
+        scene.finish_opening(Some(second));
+        assert_eq!(scene.tab_file(), Some(first));
+    }
+
+    #[test]
+    fn a_load_that_ends_late_leaves_the_newer_request_alone() {
+        let (first, second) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        scene.begin_opening(Some(first.to_path_buf()));
+        scene.begin_opening(Some(second.to_path_buf()));
+        scene.finish_opening(Some(first));
+        assert_eq!(scene.tab_file(), Some(second));
+    }
 
     /// A `world()` guard held while a writer waits must not stop a second
     /// `world()` on the same thread (the AI tools do this: a helper such as

@@ -2415,6 +2415,111 @@ fn particle_emitters_reach_the_frame_from_one_pool() {
     );
 }
 
+/// The effects the particles plugin ships play from their files: each one's
+/// emitters spawn, move, meet the floor's collider and draw, lit by the scene.
+/// The one that plays once is over at the end; the others play on.
+#[test]
+fn the_shipped_particle_effects_play() {
+    use installed_plugins::lights_plugin::lights_component::LightType;
+    use installed_plugins::particles_plugin::particles_component::ParticleEmitterComponent;
+    use installed_plugins::physics_plugin::ColliderComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.6);
+    let mut state = LevelEditorState::new();
+    // A floor whose top is at 0, and the box physics has for it.
+    let floor = drop_matte_mesh(&mut state);
+    transform(&mut state, &floor, None, Some([0.2, 0.002, 0.2]));
+    move_to(&mut state, &floor, [0.0, -0.1, 0.0]);
+    let ground = add_object(&mut state, "ground", ObjectType::Empty);
+    move_to(&mut state, &ground, [0.0, -0.1, 0.0]);
+    components::add_component_value(
+        &mut state.scene.world_mut(),
+        &ground,
+        "ColliderComponent",
+        Some(Box::new(ColliderComponent {
+            half_extents: [8.0, 0.1, 8.0],
+            ..Default::default()
+        })),
+    )
+    .expect("collider attached");
+    let sun = add_light(&mut state, [0.0, 8.0, 0.0], LightType::Directional, 6.0);
+    transform(&mut state, &sun, Some([-50.0, -140.0, 0.0]), None);
+
+    let mut renderer = harness.renderer(&state);
+    renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    // The floor's mesh loads in the background.
+    let start = std::time::Instant::now();
+    let mut empty = harness.frames(&mut renderer, || {});
+    while empty
+        .depth
+        .iter()
+        .all(|&d| !depth_differs(d, empty.depth[0]))
+    {
+        assert!(start.elapsed().as_secs() < 60, "the floor never showed");
+        empty = harness.frames(&mut renderer, || {});
+    }
+    let empty = harness.frames_at_least(&mut renderer, || {}, 32);
+    empty.dump("effects_floor");
+
+    for (name, plays_on) in [
+        ("Fire", true),
+        ("Smoke", true),
+        ("Sparks", true),
+        ("Explosion", false),
+    ] {
+        let id = add_with_component(
+            &mut state,
+            name,
+            [0.0, 0.05, 0.0],
+            TypedComponent::new(ParticleEmitterComponent {
+                effect: format!("plugins/Particles/examples/{name}.particles").into(),
+                ..Default::default()
+            }),
+        );
+        // Its file loads in the background; then five seconds of it, looked
+        // at four times a second, and as many again for one that ends to.
+        let mut drawn = Vec::new();
+        let start = std::time::Instant::now();
+        while drawn.len() < 20 || (!plays_on && drawn.len() < 40 && drawn[drawn.len() - 1] > 20) {
+            let frame = harness.frames_at_least(&mut renderer, || {}, 14);
+            let change = frame.difference(&empty).color_pixels;
+            if drawn.is_empty() && change < 20 {
+                assert!(start.elapsed().as_secs() < 60, "{name} never showed");
+                continue;
+            }
+            frame.dump(&format!("effects_{name}_{:02}", drawn.len()));
+            drawn.push(change);
+        }
+        println!("EFFECT {name}: changed pixels {drawn:?}");
+        assert!(
+            drawn.iter().any(|&change| change > 200),
+            "{name} barely shows"
+        );
+        // Bursts leave gaps, so what plays on is looked for in its last second.
+        let seen = if plays_on { 4 } else { 1 };
+        let last = drawn[drawn.len() - seen..]
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0);
+        assert_eq!(last > 20, plays_on, "{name} at the end: {drawn:?}");
+        set_visible(&mut state, &id, false);
+        let gone = harness.frames(&mut renderer, || {}).difference(&empty);
+        assert!(gone.color_pixels < 20, "{name} hidden: {gone:?}");
+    }
+}
+
 /// Edit the level's global wind in place, as its World Settings rows do.
 fn set_global_wind(
     state: &mut LevelEditorState,
@@ -3839,6 +3944,81 @@ fn the_view_menu_lists_the_views_of_a_pipeline_built_in_the_background() {
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+/// A changed graph setting reaches a viewport at rest that builds in the
+/// background, with nothing but the setting to wake it: the graph rebuilds
+/// behind the one that draws, so the view never goes back to the status
+/// screen, and the frames the renderer draws by itself install the new one.
+#[test]
+fn a_graph_setting_applies_to_a_viewport_at_rest() {
+    use engine_backend::services::render_runtimes::FrameKind;
+    use engine_state::settings::{global_config, NS_PROJECT};
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let occlusion = global_config()
+        .owner_handle(NS_PROJECT, "ambient_occlusion")
+        .or_else(|| {
+            engine_state::register_default_settings();
+            global_config().owner_handle(NS_PROJECT, "ambient_occlusion")
+        })
+        .expect("the project's ambient occlusion settings are registered");
+    let harness = Harness::new(device, queue, typed_mesh().bounds_local[3]);
+    let mut state = LevelEditorState::new();
+    drop_mesh(&mut state);
+    let mut renderer = harness.renderer(&state);
+    renderer.set_pipeline_build(PipelineBuildMode::Background);
+    let view = harness.texture.create_view(&Default::default());
+    // Only the frame: no camera, gizmo or debug view change to wake it.
+    let frame = |renderer: &mut HelioRenderer| {
+        renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+        harness
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let ready = |renderer: &HelioRenderer| {
+        renderer
+            .health()
+            .is_some_and(|(status, _)| status.is_ready())
+    };
+    let limit = std::time::Duration::from_secs(600);
+
+    let start = std::time::Instant::now();
+    while !ready(&renderer) || renderer.frame_kind() != FrameKind::Idle {
+        assert!(
+            start.elapsed() < limit,
+            "the viewport never came to rest: {:?}",
+            renderer.health()
+        );
+        frame(&mut renderer);
+    }
+
+    let before = renderer.graph_revision();
+    occlusion
+        .set("intensity", 0.0)
+        .expect("intensity is a project setting");
+    let start = std::time::Instant::now();
+    while renderer.graph_revision() == before {
+        assert!(
+            start.elapsed() < limit,
+            "the graph built from the new setting was never installed"
+        );
+        frame(&mut renderer);
+        assert!(
+            ready(&renderer),
+            "a changed setting took the picture away: {:?}",
+            renderer.health()
+        );
+    }
+    occlusion
+        .set("intensity", 1.0)
+        .expect("intensity is a project setting");
 }
 
 /// A mirrored mesh (a negative-determinant scale) shows its outside: the

@@ -189,7 +189,9 @@ None of these showed on Windows x86_64:
   state store (`EngineContext::global().store`), reached from a library through the attached host context.
 - **A load is gated before the version gate.** Missing hash-named imports, a stale shared library beside the
   engine, a non-listed manifest entry and the layout fingerprints all refuse a plugin before or beside the API
-  version. `plugin_manager::imports::explain` now says which import is missing and what to run.
+  version. `plugin_manager::imports::explain` now says which import is missing and what to run. A game library
+  that Play-in-Editor cannot load gets the same diagnosis (`pie_host/loader.rs`, `explain_load_error`), with the
+  crates the missing symbols belong to.
 - **Splash and editor must resolve the plugin directory the same way.** The splash prewarmed `plugins/editor`
   (relative); an editor started outside the install folder loaded none. Use `InstallLayout::of_running_engine()`.
 - **A derived-data cache smaller than one scene thrashes.** The 4 GiB cooked-texture default was below the 11 GiB

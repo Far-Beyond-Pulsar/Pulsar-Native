@@ -1,5 +1,6 @@
 //! The session: identities, subscriptions, event inboxes and the construct pump's bookkeeping.
 
+use super::live::LiveInstances;
 use super::tick::{lifecycles, Lifecycle};
 use crate::QueuedComponentEvent;
 use pulsar_component_lifecycle::{ConstructReason, SessionKind, SessionScope};
@@ -84,8 +85,8 @@ pub struct Session {
     /// that has a mutable world.
     pub(super) deferred_ends: Vec<(Lifecycle, Entity, Entity)>,
     pub(super) scene_identity: Option<usize>,
-    /// Per class: active instance entity -> its owner object.
-    pub(super) active: HashMap<RegistrationKey, HashMap<Entity, Entity>>,
+    /// Per class: the instances that began and have not ended.
+    pub(super) active: HashMap<RegistrationKey, LiveInstances>,
     pub(super) inbox: Arc<Mutex<EventInbox>>,
     pub(super) subscriptions:
         HashMap<ComponentInstanceKey, Vec<pulsar_events::gamma::SyncSubscription>>,
@@ -213,7 +214,7 @@ impl Session {
         hub: &EventHub,
         event_names: &[&'static str],
     ) {
-        if self.subscriptions.contains_key(&key) || event_names.is_empty() {
+        if event_names.is_empty() || self.subscriptions.contains_key(&key) {
             return;
         }
         self.inbox
@@ -282,7 +283,7 @@ impl Session {
 
     /// Whether the state currently owns any active component lifecycle.
     pub fn has_active_components(&self) -> bool {
-        self.active.values().any(|entities| !entities.is_empty())
+        self.active.values().any(|live| !live.is_empty())
     }
 
     /// End all active component lifecycles **without a world** and forget
@@ -330,15 +331,11 @@ impl Session {
             let Some(active) = self.active.get_mut(&key) else {
                 continue;
             };
-            let mut ending: Vec<(Entity, Entity)> = active
-                .iter()
-                .filter(|(_, owner)| ends(**owner))
-                .map(|(instance, owner)| (*instance, *owner))
-                .collect();
+            let ending: Vec<(Entity, Entity)> =
+                active.iter().filter(|(_, owner)| ends(*owner)).collect();
             for (instance, _) in &ending {
-                active.remove(instance);
+                active.end(*instance);
             }
-            ending.sort_by_key(|(instance, _)| instance.bits());
             for &(instance, owner) in &ending {
                 lifecycle.end_play(Some(&mut *world), instance, owner, events, &mut self.scope);
             }
@@ -364,10 +361,8 @@ impl Session {
     fn end_instances(&mut self, mut world: Option<&mut World>, events: &EventHub) {
         for lifecycle in lifecycles() {
             let key = lifecycle.key();
-            if let Some(entities) = self.active.remove(&key) {
-                let mut entities: Vec<_> = entities.into_iter().collect();
-                entities.sort_by_key(|(entity, _)| entity.bits());
-                for &(instance, owner) in &entities {
+            if let Some(live) = self.active.remove(&key) {
+                for (instance, owner) in live.iter() {
                     lifecycle.end_play(
                         world.as_deref_mut(),
                         instance,
@@ -376,7 +371,7 @@ impl Session {
                         &mut self.scope,
                     );
                 }
-                for (entity, _) in entities {
+                for (entity, _) in live.iter() {
                     self.unsubscribe_instance(ComponentInstanceKey {
                         component_type: key.component_type,
                         entity,

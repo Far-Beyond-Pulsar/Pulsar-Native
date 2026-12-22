@@ -111,6 +111,7 @@ members = [
     # crate. Built-in plugins of the editor and the game.
     "plugins/vendor/particles",
     "plugins/vendor/particles/component",
+    "plugins/vendor/particles/editor",
     "plugins/vendor/particles/feature",
     "plugins/vendor/particles/examples",
     "tools/todo_check",
@@ -511,6 +512,7 @@ voxel_plugin                       = { path = "plugins/vendor/voxel" }
 voxel_editor                       = { path = "plugins/vendor/voxel/editor" }
 # The leaf kinds' plugins, the same way (their feature crates are below).
 particles_component                = { path = "plugins/vendor/particles/component" }
+particles_editor                   = { path = "plugins/vendor/particles/editor" }
 particles_plugin                   = { path = "plugins/vendor/particles" }
 sprites_component                  = { path = "plugins/vendor/sprites/component" }
 sprites_plugin                     = { path = "plugins/vendor/sprites" }
@@ -687,6 +689,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }

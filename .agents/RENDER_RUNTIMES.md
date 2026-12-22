@@ -161,6 +161,18 @@ host draws nothing. Moving a game's draw onto the scheduler would split its tick
 across threads (UE's game/render thread split, Bevy's pipelined rendering); that
 is a game-loop design of its own, not this service's.
 
+**Pacing in Play-in-Editor.** The Game tab (`ui_level_editor` `game_viewport`) calls
+the game once per paint. While it gets no paint for 50 ms (another tab in front, the
+window minimized) a timer on the same UI thread calls it about 60 times a second
+(`drive_unpainted`), so every call keeps the one-thread contract of `pie_host.rs`. How
+often the host calls does not set the game's speed: `PieSession::tick_due` runs the
+fixed steps the wall clock owes (`pulsar_game::host_pacing`: none, one or several a
+call, at most 250 ms made up after a stall, no catching up when a step takes longer
+than the time it simulates), then draws once. An unpainted game does not draw: the host
+sends `control::SET_DRAWING` 0, which pauses its `DrivenRuntime`. The exception is
+the 90 or so ticks a requested screenshot takes (`viewport_screenshot` with `camera` `play`,
+`game_viewport/screenshot.rs`).
+
 ## Who uses it
 
 | Owner | Runtime |
@@ -169,6 +181,11 @@ is a game-loop design of its own, not this service's.
 | `render_bps` `PipelinePreview` | "Render graph preview", `WhenVisible` on its panel |
 | `pulsar_game` `EmbeddedGame` (PIE) | "Play in Editor", driven by the PIE tick |
 | `pulsar_game` windowed app | "Game window N", driven by the window's event loop |
+
+A level editor tab has one "Level viewport", so there are as many as there are level tabs: the editor starts with
+one tab (the project's default level), and opening another level adds a tab. Opening a level that has a tab activates
+it, also while it still loads (`SceneDomain::tab_file` names the level from the request on; `current_scene` only once
+it is loaded). "Render graph preview" comes with a render graph's editor tab, not with a level.
 
 Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` are
 standalone tools (examples) that own their device as any host does; the editor's
@@ -242,8 +259,16 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     `rendering.motion_blur_quality`, `rendering.tsr_quality`, `ray_tracing.canopy_return_model` (that change
     starts the same stall from a good state).
   - Cleared by: `level_editor_set_debug_view` to any mode and back to 0; the next capture is the lit view.
-  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, and whether the build is
-    still running or finished and unapplied. Suspects: a finished graph build that only a frame with
-    activity applies, while captures and setting changes do not count as activity; or a second rebuild
-    request superseding the first without restarting it.
+  - Not yet known: whether a user-driven, focused editor (default pacing) shows it, why the build took over a
+    minute, and why a debug view change seemed to end it.
+  - From reading the code since (the repro was not run again): a graph-affecting setting then dropped the whole
+    renderer, and its replacement drew the card until its first build ended; every further change started that
+    over. Now the renderer stays and rebuilds only the graph (see "The scheduler"), and the card is drawn only
+    while a renderer with no working pipeline builds one, so a setting change on a lit viewport should not bring
+    it up. A build that never ends would now show as a setting that never lands.
+  - Not a finished build left unapplied: a capture always draws, and every drawn frame first installs a build that
+    ended (`helio::Renderer::advance_pipeline`). A superseded build does start again (`supersede_build`).
+  - If it comes back, the `helio::pipeline` log lines tell: `built in N ms` (slow), `its configuration changed`
+    over and over (superseded each time), or neither (never ran or never ended).
+  - Test: `a_graph_setting_applies_to_a_viewport_at_rest` (`plugins/installed/tests/render_acceptance.rs`).
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).

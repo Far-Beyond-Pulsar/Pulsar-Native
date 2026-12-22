@@ -125,6 +125,34 @@ fn pie_shutdown_ends_every_live_instance_before_it_returns() {
     assert_eq!(ENDED.load(Ordering::SeqCst) - ended, 3);
 }
 
+/// Play-in-Editor's game time follows the wall clock, not how often the
+/// editor calls: a call 100 ms after the last runs the steps of 100 ms, one
+/// that comes too early runs none, and a pause is not made up for.
+#[test]
+fn pie_runs_the_steps_the_wall_clock_owes() {
+    use std::time::{Duration, Instant};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let store = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let game = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
+    let mut session = PieSession::new(game, None);
+    let ms = Duration::from_millis;
+    // The first tick sets things up and may be slow, which `tick_due` answers
+    // by not catching up.
+    session.tick();
+
+    let start = Instant::now();
+    assert_eq!(session.tick_due(start), ms(20), "the first call steps");
+    assert_eq!(session.tick_due(start + ms(100)), ms(100));
+    assert_eq!(session.tick_loop.ticks(), 6, "seven ticks, counted from 0");
+    assert_eq!(session.tick_due(start + ms(101)), ms(0), "none is due");
+
+    session.tick_loop.set_paused(true);
+    assert_eq!(session.tick_due(start + ms(200)), ms(0));
+    session.tick_loop.set_paused(false);
+    assert_eq!(session.tick_due(start + ms(400)), ms(20));
+    session.shutdown();
+}
+
 /// A play session that is dropped without `shutdown` (a panic path) still
 /// ends its instances: `TickLoop`'s drop is the fallback.
 #[test]

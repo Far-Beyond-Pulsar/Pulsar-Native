@@ -1,3 +1,10 @@
+//! Screenshots and project thumbnails, read back from the GPU.
+//!
+//! Every submit here holds the surface's submit permission, as a viewport's own
+//! frame does: a window resize or restore reconfigures the swapchain, which needs
+//! the queue idle. It is taken per submit and released before waiting on the GPU,
+//! so a long capture does not hold up the window for longer than one frame.
+
 use super::*;
 
 /// Render a high-resolution image as GPU-sized tiles, freezing scene time for
@@ -133,9 +140,11 @@ fn capture_viewport_tile(
     const SETTLING_FRAMES_IN_FLIGHT: usize = 2;
     let mut in_flight = std::collections::VecDeque::with_capacity(SETTLING_FRAMES_IN_FLIGHT + 1);
     for _ in 0..engine.capture_settling_frames() {
-        let submission = engine
-            .render_capture_tile(device, queue, &view, width, height, format, crop)
-            .ok_or_else(|| "Helio did not submit a screenshot warm-up frame".to_string())?;
+        let submission = {
+            let _permission = surface.submit_guard();
+            engine.render_capture_tile(device, queue, &view, width, height, format, crop)
+        }
+        .ok_or_else(|| "Helio did not submit a screenshot warm-up frame".to_string())?;
         in_flight.push_back(submission);
         if in_flight.len() > SETTLING_FRAMES_IN_FLIGHT {
             let oldest = in_flight.pop_front();
@@ -145,9 +154,11 @@ fn capture_viewport_tile(
             });
         }
     }
-    engine
-        .render_capture_tile(device, queue, &view, width, height, format, crop)
-        .ok_or_else(|| "Helio did not submit the screenshot tile".to_string())?;
+    {
+        let _permission = surface.submit_guard();
+        engine.render_capture_tile(device, queue, &view, width, height, format, crop)
+    }
+    .ok_or_else(|| "Helio did not submit the screenshot tile".to_string())?;
 
     let bytes_per_row = align_up(width.checked_mul(4).ok_or("Tile row is too wide")?, 256);
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -175,7 +186,10 @@ fn capture_viewport_tile(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit([encoder.finish()]);
+    {
+        let _permission = surface.submit_guard();
+        queue.submit([encoder.finish()]);
+    }
     let slice = staging.slice(..);
     let (tx, rx) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -231,7 +245,10 @@ pub(super) fn capture_viewport_thumbnail(
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let _ = engine.render_frame_to_surface(device, queue, &view, width, height, format);
+    {
+        let _permission = surface.submit_guard();
+        let _ = engine.render_frame_to_surface(device, queue, &view, width, height, format);
+    }
 
     let bytes_per_row = align_up(width * 4, 256);
     let staging = device.create_buffer(&wgpu::BufferDescriptor {
@@ -260,7 +277,10 @@ pub(super) fn capture_viewport_thumbnail(
             depth_or_array_layers: 1,
         },
     );
-    queue.submit([encoder.finish()]);
+    {
+        let _permission = surface.submit_guard();
+        queue.submit([encoder.finish()]);
+    }
 
     let slice = staging.slice(..);
     let (tx, rx) = std::sync::mpsc::channel();

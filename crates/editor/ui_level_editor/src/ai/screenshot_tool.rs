@@ -12,6 +12,8 @@
 //! `ui::viewport::helio_viewport::mcp_screenshot`). The worker never holds a
 //! scene lock while it waits, and never reads the scene: only the build
 //! domain's flags, once.
+//!
+//! `camera: "play"` asks for the running game's frame instead: `game_screenshot`.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,7 +27,7 @@ use serde_json::{json, Value};
 use crate::state::build::{McpScreenshotOutcome, McpScreenshotRequest, ScreenshotFormat};
 use crate::LevelEditorState;
 
-type EditorState = Arc<parking_lot::RwLock<LevelEditorState>>;
+pub(super) type EditorState = Arc<parking_lot::RwLock<LevelEditorState>>;
 
 /// The default size, and the longest side a capture may have. Larger frames
 /// are rendered in tiles but the encoder and the callers' memory stop being
@@ -39,9 +41,19 @@ const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 static NEXT_NAME: AtomicU64 = AtomicU64::new(1);
 
+/// Whose view a call wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScreenshotCamera {
+    /// The level viewport's.
+    Editor,
+    /// The running game's, as the Game tab shows it.
+    Play,
+}
+
 /// What a call asked for, validated.
 #[derive(Debug, PartialEq)]
 pub(crate) struct ScreenshotPlan {
+    pub camera: ScreenshotCamera,
     pub destination: PathBuf,
     pub format: ScreenshotFormat,
     pub requested: (u32, u32),
@@ -78,6 +90,28 @@ fn flag(arguments: &Value, key: &str, default: bool) -> Result<bool, String> {
     }
 }
 
+fn camera(arguments: &Value) -> Result<ScreenshotCamera, String> {
+    let camera = match arguments.get("camera") {
+        None | Some(Value::Null) => ScreenshotCamera::Editor,
+        Some(value) => match value.as_str() {
+            Some("editor") => ScreenshotCamera::Editor,
+            Some("play") => ScreenshotCamera::Play,
+            _ => return Err("`camera` must be \"editor\" or \"play\"".into()),
+        },
+    };
+    let sized = ["width", "height"]
+        .iter()
+        .any(|key| arguments.get(key).is_some_and(|side| !side.is_null()));
+    if camera == ScreenshotCamera::Play && sized {
+        return Err(
+            "`width` and `height` do not apply to `camera` \"play\": the picture has the size \
+             the Game tab shows the game in"
+                .into(),
+        );
+    }
+    Ok(camera)
+}
+
 /// Validate the arguments. `project` is the open project's folder: relative
 /// paths and the default destination (`.pulsar/screenshots/`) live under it.
 pub(crate) fn plan(
@@ -85,6 +119,7 @@ pub(crate) fn plan(
     project: Option<&Path>,
     unique: u64,
 ) -> Result<ScreenshotPlan, String> {
+    let camera = camera(arguments)?;
     let requested = (
         integer(arguments, "width")?.unwrap_or(i64::from(DEFAULT_SIZE.0)),
         integer(arguments, "height")?.unwrap_or(i64::from(DEFAULT_SIZE.1)),
@@ -175,6 +210,7 @@ pub(crate) fn plan(
         Some(t) => return Err(format!("`timeout_seconds` must be 1 to 1800 (got {t})")),
     };
     Ok(ScreenshotPlan {
+        camera,
         destination,
         format,
         requested,
@@ -270,7 +306,7 @@ pub(crate) fn clamp_to_device(size: (u32, u32), device_limit: u32) -> (u32, u32)
     (size.0.min(device_limit), size.1.min(device_limit))
 }
 
-fn format_name(format: ScreenshotFormat) -> &'static str {
+pub(super) fn format_name(format: ScreenshotFormat) -> &'static str {
     match format {
         ScreenshotFormat::Png => "png",
         ScreenshotFormat::Jpeg(_) => "jpeg",
@@ -301,6 +337,9 @@ fn viewport_screenshot(arguments: &str) -> ToolResult {
             return ToolResult::error(format!("no level viewport to shoot: {message}"));
         }
     };
+    if plan.camera == ScreenshotCamera::Play {
+        return super::game_screenshot::screenshot(&state, &plan);
+    }
     let mut plan = plan;
     // The device's own limit (what the High res screenshot window clamps to),
     // known once a viewport has drawn: one short read of the build flags.
@@ -333,8 +372,8 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "viewport_screenshot",
         title: "Screenshot the level viewport",
-        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written.",
-        input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Where to write the image: an absolute path (parent folders are created) ending in .png, .jpg or .jpeg, or a path relative to the project. Omitted: <project>/.pulsar/screenshots/shot-<time>-<n>.png."},"width":{"type":"integer","description":"Image width in pixels. Default 2560. Clamped to 16..16384.","minimum":1},"height":{"type":"integer","description":"Image height in pixels. Default 1440. Clamped to 16..16384.","minimum":1},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level (an error listing them when several are open)."},"hide_grid":{"type":"boolean","description":"Leave the editor's ground grid out. Default true."},"hide_gizmos":{"type":"boolean","description":"Leave the transform gizmo out. Default true."},"hide_overlays":{"type":"boolean","description":"Leave the editor's world-space overlay lines out (curves, volume bounds). Default true."},"jpeg_quality":{"type":"integer","description":"JPEG quality 1..100 for a .jpg path. Default 90.","minimum":1,"maximum":100},"timeout_seconds":{"type":"integer","description":"How long to wait for the render. Default 120, at most 1800.","minimum":1,"maximum":1800}}}"#,
+        description: "Render the Level Editor's viewport as an image file: the same high resolution, tiled, scene-time-frozen frame as Tools > High res screenshot, with no dialog. Returns the written path, size, format, byte count and the time taken. Width and height default to 2560 x 1440 and are clamped to 16 to 16384 per side (the result says what was used). The grid, the transform gizmo and the editor's overlay lines (curves, volume bounds) are hidden by default so they do not appear in the picture; set hide_grid, hide_gizmos or hide_overlays to false to keep one. The extension of `path` picks the format: .png or .jpg/.jpeg. The level must be open with a viewport that has drawn a frame. Fails with a reason when no viewport is open, one screenshot is already running, the device is lost or the file cannot be written. With camera \"play\" it is the frame of the running game (Play-in-Editor) as the player sees it, at the size of the Game tab, whether that tab is in front or not; it fails at once when no game is running.",
+        input_schema: r#"{"type":"object","properties":{"camera":{"type":"string","enum":["editor","play"],"description":"editor (default): the level viewport through the editor's camera. play: the running game through its own camera, at the Game tab's size; width, height and the hide_ flags do not apply."},"path":{"type":"string","description":"Where to write the image: an absolute path (parent folders are created) ending in .png, .jpg or .jpeg, or a path relative to the project. Omitted: <project>/.pulsar/screenshots/shot-<time>-<n>.png."},"width":{"type":"integer","description":"Image width in pixels. Default 2560. Clamped to 16..16384.","minimum":1},"height":{"type":"integer","description":"Image height in pixels. Default 1440. Clamped to 16..16384.","minimum":1},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level (an error listing them when several are open)."},"hide_grid":{"type":"boolean","description":"Leave the editor's ground grid out. Default true."},"hide_gizmos":{"type":"boolean","description":"Leave the transform gizmo out. Default true."},"hide_overlays":{"type":"boolean","description":"Leave the editor's world-space overlay lines out (curves, volume bounds). Default true."},"jpeg_quality":{"type":"integer","description":"JPEG quality 1..100 for a .jpg path. Default 90.","minimum":1,"maximum":100},"timeout_seconds":{"type":"integer","description":"How long to wait for the render. Default 120, at most 1800.","minimum":1,"maximum":1800}}}"#,
         annotations: Annotations::WRITES,
         call: viewport_screenshot,
     }
@@ -425,6 +464,30 @@ mod tests {
         assert!(super::plan(&json!({"path": "C:/o.png", "hide_grid": "no"}), None, 1).is_err());
     }
 
+    #[test]
+    fn the_play_camera_has_the_games_own_size() {
+        let shoot = |arguments: Value| plan(&arguments, None, 1);
+        let editor = shoot(json!({"path": "C:/o.png"})).unwrap();
+        assert_eq!(editor.camera, ScreenshotCamera::Editor);
+        let play = shoot(json!({"path": "C:/o.png", "camera": "play"})).unwrap();
+        assert_eq!(play.camera, ScreenshotCamera::Play);
+        let sized = shoot(json!({"path": "C:/o.png", "camera": "play", "width": 640}));
+        assert!(sized.unwrap_err().contains("do not apply"));
+        assert!(shoot(json!({"path": "C:/o.png", "camera": "game"})).is_err());
+    }
+
+    #[test]
+    fn the_input_schema_is_json_and_names_the_cameras() {
+        let tool = pulsar_plugins::registered::<McpToolRegistration>()
+            .find(|tool| tool.name == "viewport_screenshot")
+            .unwrap();
+        let schema: Value = serde_json::from_str(tool.input_schema).unwrap();
+        assert_eq!(
+            schema["properties"]["camera"]["enum"],
+            json!(["editor", "play"])
+        );
+    }
+
     fn editor(viewport: (u32, u32)) -> EditorState {
         let state: EditorState = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
         state.write().build.viewport_size = viewport;
@@ -433,6 +496,7 @@ mod tests {
 
     fn test_plan(timeout: Duration) -> ScreenshotPlan {
         ScreenshotPlan {
+            camera: ScreenshotCamera::Editor,
             destination: PathBuf::from("C:/o.png"),
             format: ScreenshotFormat::Png,
             requested: (64, 64),
