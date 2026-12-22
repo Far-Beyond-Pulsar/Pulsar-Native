@@ -543,6 +543,17 @@ a scene without cut-outs reads no material or texture. Worst case per pixel: 64 
 The ray march binds 11 more storage buffers (19 in all, as many as the adapter's limits allow sun rays).
 Stored foliage is still not in the TLAS.
 
+### Shadow reach on the atlas tier (#2380; written from code and a CPU model, not built or run)
+
+The sun cascades are fitted to the visible surfaces (`view_depth_bounds.wgsl`: far split = farthest surface x 1.1).
+The march samples them in mid-air to the fog distance, against the sky too, and a sample outside its cascade reads
+as lit: looking up under a canopy, a straight-edged region of unshadowed fog, on the side the sun's azimuth
+decides. The reader now says how far it samples (`ShadowAtlasDemand::cover_media`), which floors the last split
+only; the march is bounded by the setting `ray_fog.max_distance`, which no shader read before. Cost: while that
+distance is past the farthest surface, cascade 3 is coarser and draws more casters. The froxel fog
+(`volumetric_fog.wgsl`) samples the same maps and asks for no reach. The ray tier reads no sun cascade.
+Test: `gpu_media_reach_keeps_sky_rays_inside_the_sun_cascades` (`helio-pass-shadow-matrix`).
+
 ### Fixes after "as built" (2026-12-18; written from code, not built or run)
 
 - **Black viewport (Plugin_Fog#14).** With the froxel fog and ray fog both quiet, each publishes its input as
