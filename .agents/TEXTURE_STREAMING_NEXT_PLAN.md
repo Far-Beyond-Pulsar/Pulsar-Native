@@ -1217,3 +1217,9 @@ exists or a tile was requested.
 `plugins/installed/tests/tiled_group_frame.rs`: the editor's renderer draws a card textured by a material graph with the `color`
 group whole, then tiled, and compares them; the checker it uses is flat grey without the streamed tiles.
 
+### The default-path benchmark
+
+`cargo test --release -p materials_plugin --test texture_table_read_bench -- --ignored --nocapture default_path`: the open-coded
+read, the shared read before the mode, the default project's read (checked to hold no tiled code) and the same whole textures with
+the tiled path compiled in. Needs an adapter with binding arrays and timestamps. Not yet run: no numbers are recorded.
+
