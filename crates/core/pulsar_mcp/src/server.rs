@@ -72,7 +72,8 @@ pub struct EndpointInfo {
 /// Every endpoint file in `dir` that parses, by the server process's id.
 /// Files that are not `endpoint-<pid>.json`, or whose content does not parse,
 /// are skipped: a file whose process died without removing it stays until
-/// its pid is reused or it is deleted by hand.
+/// its pid is reused or the disk sweep trims the folder
+/// (`engine_fs::disk_budget`).
 pub fn list_endpoints_in(dir: &Path) -> Vec<EndpointInfo> {
     let entries = match engine_fs::virtual_fs::list_dir(dir) {
         Ok(entries) => entries,

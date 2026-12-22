@@ -11819,6 +11819,7 @@ name = "nf_liquid"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "naga",
  "nf_core",
  "nf_solver",
  "wgpu",
@@ -11838,6 +11839,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "image",
+ "naga",
  "nf_core",
  "nf_neural",
  "wgpu",
