@@ -5,6 +5,7 @@
 //! and render-graph assets (`pipelines`).
 
 use helio_feature_api::FeatureSet;
+use pulsar_settings::overrides::{SettingOverride, SettingRef};
 
 /// A plugin's features and how they read the project's settings.
 pub struct RenderFeatureRegistration {
@@ -221,6 +222,12 @@ pub struct ViewFieldOfViewRegistration {
     /// a frame of `aspect` (width over height); `None`: the view keeps its
     /// own.
     pub field_of_view: fn(&pulsar_scenedb::World, u32, f32) -> Option<f32>,
+    /// The object, or component instance, whose optics set view `view_id`'s
+    /// field of view; `None`: nothing does.
+    pub source: fn(&pulsar_scenedb::World, u32) -> Option<pulsar_scenedb::Entity>,
+    /// The setting the field of view takes the place of in an editor
+    /// viewport.
+    pub overrides: SettingRef,
 }
 
 impl pulsar_plugins::Contribution for ViewFieldOfViewRegistration {
@@ -256,6 +263,27 @@ pub fn view_optics_field_of_view(
             radians,
             set_by: Some(registration.name),
         })
+    })
+}
+
+/// The setting a plugin's optics replace in view `view_id`, naming the object
+/// that does it: `None` when `drawn` is the view's own field of view.
+pub fn view_field_of_view_override(
+    world: &pulsar_scenedb::World,
+    view_id: u32,
+    drawn: DrawnFieldOfView,
+) -> Option<SettingOverride> {
+    let set_by = drawn.set_by?;
+    let registration = pulsar_plugins::registered::<ViewFieldOfViewRegistration>()
+        .find(|registration| registration.name == set_by)?;
+    let source = (registration.source)(world, view_id)?;
+    let object = pulsar_scene_model::attachments::object_of(world, source);
+    Some(SettingOverride {
+        setting: registration.overrides,
+        object: world
+            .get::<pulsar_scene_model::Name>(object)
+            .map_or_else(|| "an unnamed object".to_owned(), |name| name.0.clone()),
+        value: format!("{:.1}°", drawn.radians.to_degrees()),
     })
 }
 

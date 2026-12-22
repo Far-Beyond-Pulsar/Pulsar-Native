@@ -1,5 +1,9 @@
 # Settings
 
+A setting that something in the open scene takes the place of says so under its
+row: whoever applies the override publishes it to `pulsar_settings::overrides`
+(setting, object name, value in effect) and the Project Settings window reads it.
+
 How settings are registered, stored, shown and read. Code: `crates/third-party/pulsar-config`
 (the database), `crates/core/pulsar_settings` (registrations), `crates/core/engine_state`
 (`settings`, `plugin_settings`: files), `crates/editor/ui_settings` (the windows),

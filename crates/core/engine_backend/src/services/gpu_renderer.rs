@@ -64,6 +64,7 @@ impl GpuRendererBuilder {
             details_published: None,
             gpu_memory: None,
             findings: super::renderer_findings::RendererFindings::default(),
+            overrides: Default::default(),
             frame_budget_ms: None,
         }
     }
@@ -191,6 +192,9 @@ pub struct GpuRenderer {
     gpu_memory: Option<(Instant, Option<u64>)>,
     /// What this renderer reports to the Problems panel.
     findings: super::renderer_findings::RendererFindings,
+    /// What the Project Settings window is told this renderer's scene
+    /// overrides.
+    overrides: pulsar_settings::overrides::Publisher,
     /// How long a frame may take (its output's refresh interval), in ms.
     frame_budget_ms: Option<f32>,
 }
@@ -386,6 +390,11 @@ impl GpuRenderer {
             self.frame_budget_ms,
             health.as_ref(),
             details.pass_stepping,
+        );
+        self.overrides.publish(
+            self.helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.field_of_view_override()),
         );
         self.stats_feed.publish_details(details);
     }

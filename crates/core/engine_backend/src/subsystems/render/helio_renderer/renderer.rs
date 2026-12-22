@@ -1243,6 +1243,15 @@ impl HelioRenderer {
         self.inner.as_ref().map(|inner| inner.scene.health())
     }
 
+    /// The setting the plugins' optics replace in the newest frame (see
+    /// `SceneRenderer::field_of_view_override`).
+    pub fn field_of_view_override(&self) -> Option<pulsar_settings::overrides::SettingOverride> {
+        let inner = self.inner.as_ref()?;
+        inner
+            .scene
+            .field_of_view_override(self.drawn_field_of_view?)
+    }
+
     /// Whether the newest frame ran with GPU pass stepping on (see
     /// `SceneRenderer::pass_stepping`); `false` before the renderer is built.
     pub fn pass_stepping(&self) -> bool {
