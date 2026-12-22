@@ -1211,3 +1211,9 @@ Still on the frame thread: opening a `DerivedSource` (the header read, and the c
 `texture_tiles::stats()` (pages, wanted, reads in flight, requests, reads, failures, replacements, summed over devices) is in
 `texture_report::TextureSnapshot::tiles`, shown in the Memory Explorer's Textures view and its exported report once a tiled texture
 exists or a tile was requested.
+
+### A rendered frame with a tiled group
+
+`plugins/installed/tests/tiled_group_frame.rs`: the editor's renderer draws a card textured by a material graph with the `color`
+group whole, then tiled, and compares them; the checker it uses is flat grey without the streamed tiles.
+
