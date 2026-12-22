@@ -74,6 +74,21 @@ Step 3 is adapted from `dioxus-cli` 0.7.12 (MIT OR Apache-2.0); `stand_ins.rs` s
 - **Be taken back out.** No library is unloaded, so that nothing can point into a hole. A patch costs its size
   in memory; after 200 the game is started again.
 
+## Measured
+
+2026-12, Linux, 4 cores, a generated project with one class and every plugin, headless (`tools/hot_reload`):
+
+| | Debug | Release |
+|---|---|---|
+| Save to running, about 47 edits in a row, median | 1.9 s | 1.9 s |
+| The same, longest | 2.3 s | 3.2 s |
+| Memory of the game after them | +6 MB | +6 MB |
+| New start, save to running again | 9 s | 10 s |
+| Reading the program's symbols, once a start | 3.4 s | 1.4 s |
+
+Most of a patch is Cargo looking at about 700 crates and compiling the one. The game itself stops for less than
+a millisecond.
+
 ## Limits
 
 - Windows and Linux on this machine. Not macOS (its loader refuses the stand-ins), not a device.
