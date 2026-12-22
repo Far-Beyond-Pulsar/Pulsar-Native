@@ -15,7 +15,7 @@ use rust_i18n::t;
 
 use super::cargo::{Progress, StepError};
 use super::hot_reload::Followed;
-use super::output::{layout, output_dir, package_of};
+use super::output::{CargoLayout, output_dir, resolve_layout};
 use crate::text::platform_label;
 
 /// The folder, in a platform's build output, artifacts are made in.
@@ -37,6 +37,8 @@ pub(crate) struct Built {
     pub artifact: Option<PathBuf>,
     /// Its code, when the game it runs as takes changes of it.
     pub followed: Option<Followed>,
+    /// Where Cargo put it and what it is called, when already known.
+    pub layout: Option<CargoLayout>,
 }
 
 /// The `package` of `platform`'s support, when it has one.
@@ -61,17 +63,15 @@ pub(crate) fn run(
     profile: BuildProfile,
     cargo_args: &[String],
     manifest: Option<PathBuf>,
+    known: Option<&CargoLayout>,
     packed: bool,
     project_root: &Path,
     progress: &Progress,
     cancel: &Arc<AtomicBool>,
 ) -> Result<PathBuf, StepError> {
     progress.status(t!("Build.Progress.FindingOutput"));
-    let mut layout = layout(project_root).map_err(StepError::Failed)?;
-    // What was built is the platform's package; where it went is the project's.
-    if let Some(manifest) = &manifest {
-        layout.package = package_of(project_root, manifest).map_err(StepError::Failed)?;
-    }
+    let layout =
+        resolve_layout(project_root, manifest.as_deref(), known).map_err(StepError::Failed)?;
     let build_dir = output_dir(&layout.target_directory, triple, profile);
     let request = PackageRequest {
         platform,

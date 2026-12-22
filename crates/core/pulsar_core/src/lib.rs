@@ -5,6 +5,8 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub mod event;
+// No threads in a browser: its pool runs on the event loop instead.
+#[cfg_attr(target_arch = "wasm32", path = "task_web.rs")]
 pub mod task;
 pub mod tick;
 pub mod time;

@@ -26,11 +26,12 @@ mod package;
 pub mod plan;
 pub mod process_tree;
 mod publish;
+mod reuse;
 pub mod session;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform, build_cancel};
@@ -268,8 +269,11 @@ fn start(
 
     let (result_tx, result_rx) = smol::channel::bounded::<BuildResult>(1);
     let log = BuildLog::default();
+    // A publish uploads what it builds: always built anew.
+    let reuse = publication.is_none();
     let task_id = submit_build_task(
         &plan,
+        reuse,
         &project_root,
         &name,
         &progress,
@@ -442,8 +446,10 @@ fn target_plan(
 
 /// Queue the build on the task queue; the worker sends its result on
 /// `result_tx`.
+#[allow(clippy::too_many_arguments)]
 fn submit_build_task(
     plan: &Plan,
+    reuse: bool,
     project_root: &std::path::Path,
     name: &str,
     progress: &Progress,
@@ -471,6 +477,7 @@ fn submit_build_task(
                 &root,
                 &progress.with_task_context(task.clone()),
                 &step_title,
+                reuse,
             );
             match result {
                 Ok(built) => {
@@ -584,9 +591,8 @@ async fn ship_after_build(
                     let follower = Follower::new(
                         run,
                         built.followed.clone()?,
+                        built,
                         &project_root,
-                        built.manifest.clone(),
-                        built.triple,
                         launch,
                     );
                     follower
@@ -741,6 +747,7 @@ fn execute(
     project_root: &std::path::Path,
     progress: &Progress,
     step_title: &Mutex<String>,
+    reuse: bool,
 ) -> BuildResult {
     // The flag `cancel_build` raises; each cargo command watches it too.
     let cancel = build_cancel().read().0.clone();
@@ -780,17 +787,24 @@ fn execute(
             } => {
                 let invocation = for_platform(invocation, *platform, &platforms);
                 let (invocation, _) = prepared(invocation, *platform, project_root)?;
-                cargo::run_compiling(&invocation, project_root, &slice, &cancel)?
+                cargo::run_compiling(&invocation, project_root, &slice, &cancel)?;
             }
             Step::Build {
                 platform,
                 invocation,
             } => {
                 let invocation = for_platform(invocation, *platform, &platforms);
-                let (invocation, manifest) = prepared(invocation, *platform, project_root)?;
                 // Before the build: what changes while it runs is then seen.
-                let followed = Followed::new(&invocation, project_root);
-                cargo::run_compiling(&invocation, project_root, &slice, &cancel)?;
+                let source = hot_reload::source(&invocation, project_root);
+                let (invocation, manifest, known) = build_step(
+                    plan,
+                    reuse,
+                    *platform,
+                    invocation,
+                    project_root,
+                    &slice,
+                    &cancel,
+                )?;
                 let Some(target) = platform.or(TargetPlatform::host()) else {
                     continue;
                 };
@@ -802,6 +816,7 @@ fn execute(
                         plan.profile,
                         &invocation.args,
                         manifest.clone(),
+                        known.as_ref(),
                         match platform {
                             Some(_) => plan.packs(target),
                             None => plan.packs_host(),
@@ -817,7 +832,9 @@ fn execute(
                     platform: target,
                     manifest,
                     artifact,
-                    followed,
+                    followed: source
+                        .map(|source| Followed::new(source, &invocation, project_root)),
+                    layout: known,
                 });
             }
             Step::Run { .. } => unreachable!("handled above"),
@@ -825,6 +842,57 @@ fn execute(
     }
     progress.slice((0, 100)).set(100);
     Ok(made)
+}
+
+/// Compile `invocation` for `platform`, unless the last build of it is still
+/// what that would make. Gives the arguments Cargo was (or would have been)
+/// given, the manifest a platform made, and the layout when known.
+fn build_step(
+    plan: &Plan,
+    reuse: bool,
+    platform: Option<TargetPlatform>,
+    invocation: plan::Invocation,
+    project_root: &std::path::Path,
+    progress: &Progress,
+    cancel: &Arc<AtomicBool>,
+) -> Result<
+    (
+        plan::Invocation,
+        Option<PathBuf>,
+        Option<output::CargoLayout>,
+    ),
+    StepError,
+> {
+    let record = reuse
+        .then(|| {
+            // What the editor shows is what is compared and built.
+            pack::save_project_settings(project_root, progress);
+            reuse::Reuse::new(plan, platform, &invocation, project_root)
+        })
+        .flatten();
+    if let Some(reused) = record.as_ref().and_then(reuse::Reuse::reusable) {
+        progress.status(t!("Build.Progress.UpToDate"));
+        progress.set(100);
+        let mut invocation = invocation;
+        invocation.args = reused.args;
+        return Ok((invocation, reused.manifest, Some(reused.layout)));
+    }
+    let (invocation, manifest) = prepared(invocation, platform, project_root)?;
+    let before = record
+        .as_ref()
+        .and_then(|record| record.snapshot(manifest.as_deref()));
+    let messages = cargo::run_compiling(&invocation, project_root, progress, cancel)?;
+    let layout = output::resolve_layout(project_root, manifest.as_deref(), None).ok();
+    if let (Some(record), Some(before), Some(layout)) = (&record, before, &layout) {
+        record.record(
+            before,
+            &invocation.args,
+            manifest.as_deref(),
+            &messages,
+            layout,
+        );
+    }
+    Ok((invocation, manifest, layout))
 }
 
 /// Check what every platform the plan compiles for needs, and get its build

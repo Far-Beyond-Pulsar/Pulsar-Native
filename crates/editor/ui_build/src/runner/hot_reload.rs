@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use editor_task_queue::{ThreadRole, ThreadSpec};
-use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform};
+use engine_state::build_config::{BuildConfiguration, TargetPlatform};
 use gpui::{AnyWindowHandle, AppContext as _, AsyncApp};
 use hot_patch::{Build, CompileError, Listener, Outcome, Program, Session, Watched};
 use pulsar_platforms::LaunchRequest;
@@ -19,7 +19,8 @@ use rust_i18n::t;
 use ui::ContextModal as _;
 use ui::notification::Notification;
 
-use super::output::{layout, output_dir, package_of};
+use super::output::{CargoLayout, output_dir, resolve_layout};
+use super::package::Built;
 use super::plan::Invocation;
 
 /// How long a game gets to end when it is told to.
@@ -33,31 +34,36 @@ pub(crate) struct Followed {
     build: Build,
 }
 
+/// The project's source as it is, for the build `invocation` is about to make;
+/// `None` for a project without Rust code, and for a build that does not ask for
+/// hot reload.
+pub(super) fn source(invocation: &Invocation, project_root: &Path) -> Option<Watched> {
+    let asked = invocation
+        .args
+        .iter()
+        .flat_map(|arg| arg.split(','))
+        .any(|feature| feature == pulsar_hot_reload::FEATURE);
+    if !asked {
+        return None;
+    }
+    Watched::new(&project_root.join("src"))
+        .inspect_err(|error| tracing::warn!("Hot reload: src/ cannot be read: {error}"))
+        .ok()
+        .filter(|source| !source.is_empty())
+}
+
 impl Followed {
-    /// For the build `invocation` is about to make; `None` for a project without
-    /// Rust code, and for a build that does not ask for hot reload.
-    pub fn new(invocation: &Invocation, project_root: &Path) -> Option<Self> {
-        let asked = invocation
-            .args
-            .iter()
-            .flat_map(|arg| arg.split(','))
-            .any(|feature| feature == pulsar_hot_reload::FEATURE);
-        if !asked {
-            return None;
-        }
-        let watched = Watched::new(&project_root.join("src"))
-            .inspect_err(|error| tracing::warn!("Hot reload: src/ cannot be read: {error}"))
-            .ok()
-            .filter(|watched| !watched.is_empty())?;
-        Some(Self {
-            watched,
+    /// The code of the build `invocation` made of `source`.
+    pub fn new(source: Watched, invocation: &Invocation, project_root: &Path) -> Self {
+        Self {
+            watched: source,
             build: Build {
                 args: invocation.args.clone(),
                 envs: invocation.envs.clone(),
                 folder: project_root.to_owned(),
                 code: pulsar_project::CODE_PACKAGE.to_owned(),
             },
-        })
+        }
     }
 }
 
@@ -89,6 +95,7 @@ pub(crate) struct Follower {
     project_root: PathBuf,
     manifest: Option<PathBuf>,
     triple: Option<TargetPlatform>,
+    layout: Option<CargoLayout>,
 }
 
 /// What the follower tells the editor.
@@ -100,13 +107,13 @@ enum Said {
 }
 
 impl Follower {
-    /// Have `request` start a game that can be followed.
+    /// Have `request` start `built` so that it can be followed; its code is
+    /// `followed`.
     pub fn new(
         run: HotRun,
         followed: Followed,
+        built: &Built,
         project_root: &Path,
-        manifest: Option<PathBuf>,
-        triple: Option<TargetPlatform>,
         request: &mut LaunchRequest,
     ) -> Result<Self, String> {
         if request.instances > 1 {
@@ -124,8 +131,9 @@ impl Follower {
             listener,
             followed,
             project_root: project_root.to_owned(),
-            manifest,
-            triple,
+            manifest: built.manifest.clone(),
+            triple: built.triple,
+            layout: built.layout.clone(),
         })
     }
 
@@ -137,13 +145,16 @@ impl Follower {
         say: &smol::channel::Sender<Said>,
     ) -> Result<(), String> {
         let stop = || over.load(Ordering::Acquire);
-        let profile = self.run.config.profile;
-        let target = layout(&self.project_root)?.target_directory;
-        let program = self.program(&target, profile)?;
+        let layout = resolve_layout(
+            &self.project_root,
+            self.manifest.as_deref(),
+            self.layout.as_ref(),
+        )?;
+        let program = self.program(&layout)?;
         let Some(game) = self.listener.wait(&stop) else {
             return Ok(());
         };
-        let folder = target.join("pulsar").join("hot-reload");
+        let folder = layout.target_directory.join("pulsar").join("hot-reload");
         let Followed { watched, build } = self.followed;
         let mut session = Session::new(program, game, build, watched, &folder.join("patches"))
             .map_err(|error| error.to_string())?;
@@ -183,16 +194,11 @@ impl Follower {
 
     /// The program Cargo made: the one that runs is a copy of it, and what names
     /// its functions is beside this one.
-    fn program(&self, target: &Path, profile: BuildProfile) -> Result<Program, String> {
-        let manifest = self.manifest.as_deref();
-        let package = package_of(
-            &self.project_root,
-            manifest.unwrap_or(&self.project_root.join("Cargo.toml")),
-        )?;
-        let folder = output_dir(target, self.triple, profile);
-        let path = package
-            .binaries
-            .iter()
+    fn program(&self, layout: &CargoLayout) -> Result<Program, String> {
+        let profile = self.run.config.profile;
+        let folder = output_dir(&layout.target_directory, self.triple, profile);
+        let binaries = layout.package.binaries.iter();
+        let path = binaries
             .map(|name| folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
             .find(|path| path.is_file())
             .ok_or_else(|| format!("{}: no program", folder.display()))?;
@@ -278,12 +284,12 @@ mod tests {
         };
         std::fs::create_dir(project.path().join("src")).unwrap();
         std::fs::write(project.path().join("src/door.rs"), "").unwrap();
-        assert!(Followed::new(&invocation, project.path()).is_none());
+        assert!(source(&invocation, project.path()).is_none());
         invocation
             .args
             .extend(["--features".into(), pulsar_hot_reload::FEATURE.into()]);
-        assert!(Followed::new(&invocation, project.path()).is_some());
+        assert!(source(&invocation, project.path()).is_some());
         std::fs::remove_file(project.path().join("src/door.rs")).unwrap();
-        assert!(Followed::new(&invocation, project.path()).is_none());
+        assert!(source(&invocation, project.path()).is_none());
     }
 }

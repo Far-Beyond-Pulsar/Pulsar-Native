@@ -3,6 +3,7 @@
 //! Automatic registration system for blueprint nodes using compile-time collection.
 //! On native targets, uses linkme distributed_slice for zero-cost compile-time registration.
 //! When building as a cdylib, the registry is not used — __bp_dispatch_* symbols are the interface.
+//! A web build has no registry either (`linkme` has no wasm32 support): it lists no nodes.
 
 use crate::NodeTypes;
 
@@ -105,28 +106,28 @@ impl NodeMetadata {
 pub mod native_registry {
     use super::NodeMetadata;
 
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     use linkme::distributed_slice;
 
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     #[distributed_slice]
     pub static BLUEPRINT_REGISTRY: [NodeMetadata] = [..];
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use native_registry::BLUEPRINT_REGISTRY;
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_all_nodes() -> &'static [NodeMetadata] {
     &native_registry::BLUEPRINT_REGISTRY
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_all_nodes() -> &'static [NodeMetadata] {
     &[]
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_nodes_by_category(category: &str) -> Vec<&'static NodeMetadata> {
     native_registry::BLUEPRINT_REGISTRY
         .iter()
@@ -134,24 +135,24 @@ pub fn get_nodes_by_category(category: &str) -> Vec<&'static NodeMetadata> {
         .collect()
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_nodes_by_category(_category: &str) -> Vec<&'static NodeMetadata> {
     vec![]
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_node_by_name(name: &str) -> Option<&'static NodeMetadata> {
     native_registry::BLUEPRINT_REGISTRY
         .iter()
         .find(|n| n.name == name)
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_node_by_name(_name: &str) -> Option<&'static NodeMetadata> {
     None
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_all_categories() -> Vec<&'static str> {
     let mut cats: Vec<_> = native_registry::BLUEPRINT_REGISTRY
         .iter()
@@ -162,7 +163,7 @@ pub fn get_all_categories() -> Vec<&'static str> {
     cats
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_all_categories() -> Vec<&'static str> {
     vec![]
 }
@@ -181,23 +182,23 @@ pub struct TypeConstructorMetadata {
 pub mod native_type_registry {
     use super::TypeConstructorMetadata;
 
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     use linkme::distributed_slice;
 
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     #[distributed_slice]
     pub static TYPE_CONSTRUCTOR_REGISTRY: [TypeConstructorMetadata] = [..];
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use native_type_registry::TYPE_CONSTRUCTOR_REGISTRY;
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_all_type_constructors() -> &'static [TypeConstructorMetadata] {
     &native_type_registry::TYPE_CONSTRUCTOR_REGISTRY
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_all_type_constructors() -> &'static [TypeConstructorMetadata] {
     &[]
 }
@@ -248,7 +249,7 @@ impl NodeMetadata {
 ///
 /// Returns a report of nodes with unregistered types. Call this during
 /// engine initialization to catch missing Reflectable implementations.
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn validate_all_node_types() -> Vec<(&'static str, Vec<&'static str>)> {
     let mut issues = Vec::new();
 
@@ -272,12 +273,12 @@ pub fn validate_all_node_types() -> Vec<(&'static str, Vec<&'static str>)> {
     issues
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn validate_all_node_types() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![]
 }
 
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub fn get_type_constructors_by_category(category: &str) -> Vec<&'static TypeConstructorMetadata> {
     native_type_registry::TYPE_CONSTRUCTOR_REGISTRY
         .iter()
@@ -285,7 +286,7 @@ pub fn get_type_constructors_by_category(category: &str) -> Vec<&'static TypeCon
         .collect()
 }
 
-#[cfg(not(feature = "native"))]
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
 pub fn get_type_constructors_by_category(_category: &str) -> Vec<&'static TypeConstructorMetadata> {
     vec![]
 }

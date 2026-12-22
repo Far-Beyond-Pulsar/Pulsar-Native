@@ -278,9 +278,11 @@ impl ContentRoot {
             return Ok(dir);
         }
         let mut unpacked = 0usize;
-        // The project's saved settings are files the settings store opens too.
+        // The project's saved settings are files the settings store opens too,
+        // and the id table is what the file index resolves asset ids from.
         let wanted = |path: &str| {
             path.starts_with("assets/")
+                || path == engine_fs::ASSET_ID_MANIFEST
                 || path
                     .strip_prefix(crate::ENGINE_SETTINGS_DIR)
                     .is_some_and(|rest| rest.starts_with('/'))
@@ -464,6 +466,31 @@ mod tests {
         root.remove_other_assets(&cache).unwrap();
         assert!(current.join("assets/meshes/a.mesh").is_file());
         assert!(!cache.join("earlier").exists());
+    }
+
+    /// #2458: the game resolves an asset id from the table in its pak, through
+    /// the same file index the editor uses, with nothing recorded before.
+    #[test]
+    fn ids_of_packed_assets_resolve_where_the_assets_unpack() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = tmp.path().join(CONTENT_DIR_NAME);
+        let id = "5f0c2a44-91c7-4a8e-9a53-2f4d6b1e8c10";
+        let table = engine_fs::asset_id_manifest([("assets/a.widget", "widget", id)]);
+        pack(
+            &content,
+            &[
+                ("assets/a.widget", b"w"),
+                (engine_fs::ASSET_ID_MANIFEST, &table),
+            ],
+        );
+        let root = ContentRoot::packaged(&content).unwrap();
+        let assets = root.asset_root_in(&tmp.path().join("cache")).unwrap();
+
+        let index = engine_fs::open_project_file_index(&assets)
+            .unwrap()
+            .unwrap();
+        let found = index.path_for_asset_id_kind("widget", id).unwrap().unwrap();
+        assert!(found.ends_with("assets/a.widget"), "{}", found.display());
     }
 
     #[test]

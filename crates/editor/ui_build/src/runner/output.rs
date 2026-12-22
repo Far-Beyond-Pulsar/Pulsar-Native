@@ -12,12 +12,77 @@ use pulsar_platforms::{GameLibrary, GamePackage};
 use rust_i18n::t;
 
 /// What `cargo metadata` says about the project's own package.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CargoLayout {
     pub target_directory: PathBuf,
     /// The package, for the platform that packages and ships it. Its binary
     /// names are already normalised for the artifact files.
     pub package: GamePackage,
+}
+
+impl CargoLayout {
+    /// As the record of a build keeps it.
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        let package = &self.package;
+        serde_json::json!({
+            "target_directory": self.target_directory,
+            "name": package.name,
+            "version": package.version,
+            "binaries": package.binaries,
+            "library": package.library.as_ref().map(|library| serde_json::json!({
+                "name": library.name,
+                "crate_types": library.crate_types,
+            })),
+            "metadata": package.metadata,
+        })
+    }
+
+    /// The layout [`Self::to_json`] wrote; `None` for anything else.
+    pub(crate) fn from_json(value: &serde_json::Value) -> Option<Self> {
+        let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        let texts = |value: &serde_json::Value| {
+            value
+                .as_array()?
+                .iter()
+                .map(text)
+                .collect::<Option<Vec<_>>>()
+        };
+        let library = match &value["library"] {
+            serde_json::Value::Null => None,
+            library => Some(GameLibrary {
+                name: text(&library["name"])?,
+                crate_types: texts(&library["crate_types"])?,
+            }),
+        };
+        Some(Self {
+            target_directory: text(&value["target_directory"])?.into(),
+            package: GamePackage {
+                name: text(&value["name"])?,
+                version: text(&value["version"])?,
+                binaries: texts(&value["binaries"])?,
+                library,
+                metadata: value["metadata"].clone(),
+            },
+        })
+    }
+}
+
+/// The project's layout with the package of `manifest`, when a platform made
+/// one: `known` when the build already has it.
+pub(crate) fn resolve_layout(
+    project_root: &Path,
+    manifest: Option<&Path>,
+    known: Option<&CargoLayout>,
+) -> Result<CargoLayout, String> {
+    if let Some(known) = known {
+        return Ok(known.clone());
+    }
+    let mut layout = layout(project_root)?;
+    // What was built is the platform's package; where it went is the project's.
+    if let Some(manifest) = manifest {
+        layout.package = package_of(project_root, manifest)?;
+    }
+    Ok(layout)
 }
 
 /// Read the project's layout from `cargo metadata --no-deps`.
@@ -151,6 +216,25 @@ pub(crate) fn artifact_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_layout_reads_back() {
+        let layout = CargoLayout {
+            target_directory: "t".into(),
+            package: GamePackage {
+                name: "game".into(),
+                version: "1.0.0".into(),
+                binaries: vec!["game".into()],
+                library: Some(GameLibrary {
+                    name: "game".into(),
+                    crate_types: vec!["cdylib".into()],
+                }),
+                metadata: serde_json::json!({"k": 1}),
+            },
+        };
+        assert_eq!(CargoLayout::from_json(&layout.to_json()), Some(layout));
+        assert_eq!(CargoLayout::from_json(&serde_json::json!({})), None);
+    }
 
     #[test]
     fn content_goes_beside_the_binary_the_build_makes() {

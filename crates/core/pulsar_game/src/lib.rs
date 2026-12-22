@@ -35,6 +35,8 @@ pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod pointer;
+// A touch screen as the pointer (Android, iOS).
+mod touch;
 
 // Script classes on the engine script VM (module.json builds).
 pub mod scripting;

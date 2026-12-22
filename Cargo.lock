@@ -781,6 +781,7 @@ name = "asset_viewer_plugin"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "asset_export",
  "asset_import",
  "bytemuck",
  "editor_task_queue",
@@ -806,6 +807,7 @@ dependencies = [
  "rust-i18n-support",
  "serde",
  "serde_json",
+ "smol",
  "solid-fbx",
  "solid-rs",
  "tempfile",
@@ -2074,9 +2076,11 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
+ "gpui-ce",
  "helio-cables-api",
  "helio-core",
  "helio-feature-api",
+ "helio-mesh-api",
  "helio-pass-cables",
  "helio-scene-join",
  "helio_component",
@@ -2088,6 +2092,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -2097,12 +2102,15 @@ version = "0.1.1"
 dependencies = [
  "cables_component",
  "engine_backend",
+ "gpui-ce",
  "helio",
  "helio-pass-cables",
  "helio_component",
  "plugin_editor_api",
  "pulsar_plugins",
+ "pulsar_reflection",
  "pulsar_settings",
+ "ui",
 ]
 
 [[package]]
@@ -7037,11 +7045,14 @@ name = "helio-pass-cables"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
+ "half",
  "helio-cables-api",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
  "helio-mats",
+ "helio-mesh-api",
  "helio-settings",
  "naga",
  "pollster 0.4.0",
@@ -7341,6 +7352,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "half",
  "helio",
  "helio-core",
  "helio-feature-api",
@@ -7646,6 +7658,7 @@ name = "helio-pass-post-volumes"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -7653,6 +7666,7 @@ dependencies = [
  "helio-lens-api",
  "helio-pass-postprocess",
  "helio-scene-join",
+ "naga",
  "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -8471,6 +8485,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-tasks",
  "image",
  "image_dds",
  "intel_tex_2",
@@ -8622,6 +8637,7 @@ dependencies = [
  "pulsar_hot_reload",
  "pulsar_platforms",
  "pulsar_project",
+ "pulsar_workspace_hack",
  "rust_plugin",
  "smol",
  "toml 1.1.4+spec-1.1.0",
@@ -14440,13 +14456,18 @@ name = "post_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
+ "glam 0.33.5",
+ "helio",
+ "helio-core",
  "helio-feature-api",
  "helio-lens-api",
  "helio-pass-post-volumes",
  "helio-pass-postprocess",
  "helio-scene-join",
  "helio_component",
+ "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -15015,10 +15036,12 @@ dependencies = [
 name = "pulsar_core"
 version = "0.1.0"
 dependencies = [
+ "async-task",
  "editor_task_queue",
  "profiling_api",
  "smol",
  "tracing",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -15654,6 +15677,7 @@ name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
  "engine_fs",
+ "getrandom 0.4.3",
  "linkme",
  "pulsar_macros",
  "pulsar_reflection",
@@ -18909,6 +18933,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_game",
  "pulsar_plugins",
@@ -21807,11 +21832,13 @@ dependencies = [
 name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
+ "anyhow",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "gpui-ce",
  "helio_component",
+ "image",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",

@@ -28,6 +28,7 @@ pub mod generated;
 mod hash;
 mod legacy;
 pub mod model;
+pub mod native;
 pub mod paths;
 pub mod render;
 pub mod sdk;
