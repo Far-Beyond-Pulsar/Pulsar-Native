@@ -52,7 +52,6 @@ pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassP
 pub use lifecycle::{ClassEvent, ClassInbox};
 pub use modules::{module_file, ModuleSource, ModuleStore};
 pub use native_script::NativeScriptComponent;
-pub use save_rule::SaveGameComponent;
 pub use plan::{
     migrate_slot_keys, plan_instance, InstancePlan, LocalTransform, PlannedChild, PlannedComponent,
 };
@@ -65,6 +64,7 @@ pub use registry::{
     ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
     VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
+pub use save_rule::SaveGameComponent;
 pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};
 

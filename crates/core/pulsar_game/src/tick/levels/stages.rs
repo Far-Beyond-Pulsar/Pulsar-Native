@@ -1,0 +1,282 @@
+//! The stages of a level load, one after the other: prepared on a worker,
+//! hydrated within the tick's budget, a saved game's values restored, and
+//! begun. See the parent module.
+
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::Arc;
+use std::time::Duration;
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::{HydrationProgress, LevelHydration};
+use engine_backend::subsystems::render::helio_renderer::pipelines;
+
+use super::{level_name, prepare, Incoming, Prepared, Request, Stage, HYDRATION_BUDGET};
+use crate::game_control::LevelEvent;
+use crate::save::restore::Restore;
+use crate::tick::TickLoop;
+
+/// What the tick does after a stage took its turn.
+enum Turn {
+    /// On to the stage that is set now.
+    Next,
+    /// Nothing more this tick, and gameplay runs.
+    Play,
+    /// Nothing more this tick, and gameplay waits: the level is partly in the
+    /// world.
+    Hold,
+}
+
+impl TickLoop {
+    /// Advance the level requests at a tick boundary. `true` while a level is
+    /// partly in the world: the tick must run nothing of gameplay.
+    pub(in crate::tick) fn advance_level_flow(&mut self) -> bool {
+        loop {
+            let turn = match std::mem::take(&mut self.levels.stage) {
+                Stage::Idle => self.start_requested(),
+                Stage::Preparing { request, result } => self.receive_prepared(request, result),
+                Stage::Hydrating {
+                    incoming,
+                    hydration,
+                } => self.hydrate(incoming, hydration),
+                Stage::Restoring { incoming, restore } => self.restore(incoming, restore),
+            };
+            match turn {
+                Turn::Next => {}
+                // A blocking load goes on until nothing is asked for.
+                Turn::Play if self.levels.blocking && self.level_load_pending() => {}
+                Turn::Hold if self.levels.blocking => {}
+                Turn::Play => return false,
+                Turn::Hold => return true,
+            }
+        }
+    }
+
+    fn start_requested(&mut self) -> Turn {
+        // The save asked for may be the one being written.
+        if matches!(self.levels.requested, Some(Request::SavedGame(_))) && self.saves.busy() {
+            if !self.levels.blocking {
+                return Turn::Play;
+            }
+            self.poll_save_jobs(true);
+        }
+        match self.levels.requested.take() {
+            Some(request) => {
+                // When it fails at once, a newer request may be waiting.
+                self.start_preparing(request);
+                Turn::Next
+            }
+            None => Turn::Play,
+        }
+    }
+
+    fn receive_prepared(
+        &mut self,
+        request: Request,
+        result: Receiver<Result<Prepared, String>>,
+    ) -> Turn {
+        // A newer request replaces this one: its result is dropped.
+        if self.levels.requested.is_some() {
+            return Turn::Next;
+        }
+        let received = if self.levels.blocking {
+            result.recv().map_err(|_| TryRecvError::Disconnected)
+        } else {
+            result.try_recv()
+        };
+        match received {
+            Ok(Ok(prepared)) => self.commit_level(prepared),
+            Ok(Err(error)) => self.request_failed(request, error),
+            Err(TryRecvError::Disconnected) => {
+                self.request_failed(request, "the loader thread ended without a result".into())
+            }
+            Err(TryRecvError::Empty) => {
+                self.levels.stage = Stage::Preparing { request, result };
+                return Turn::Play;
+            }
+        }
+        Turn::Next
+    }
+
+    fn hydrate(&mut self, mut incoming: Incoming, mut hydration: Box<LevelHydration>) -> Turn {
+        let budget = self.hydration_budget();
+        let stepped = hydration.step(&mut self.scene_store.write_traced().world, budget);
+        match stepped {
+            Ok(HydrationProgress::More) => {
+                self.levels.stage = Stage::Hydrating {
+                    incoming,
+                    hydration,
+                };
+                return Turn::Hold;
+            }
+            Ok(HydrationProgress::Done(extras)) => {
+                incoming.editor_camera = extras.editor_camera;
+                if let Some(saved) = &incoming.saved {
+                    let restore = Restore::begin(
+                        &mut self.scene_store.write_traced().world,
+                        Arc::clone(&saved.save),
+                        false,
+                    );
+                    self.levels.stage = Stage::Restoring { incoming, restore };
+                    return Turn::Hold;
+                }
+            }
+            Err(error) => {
+                // The old level is gone already (what validation cannot see
+                // failed): the game runs with what loaded.
+                let error = error.to_string();
+                if let Some(saved) = incoming.saved.take() {
+                    self.game_not_loaded(saved.info.slot, error.clone());
+                }
+                self.level_failed(incoming.level.clone(), error);
+            }
+        }
+        self.finish_level(incoming);
+        Turn::Play
+    }
+
+    fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
+        let budget = self.hydration_budget();
+        let done = restore.step(&mut self.scene_store.write_traced().world, budget);
+        if done {
+            self.finish_level(incoming);
+            Turn::Play
+        } else {
+            self.levels.stage = Stage::Restoring { incoming, restore };
+            Turn::Hold
+        }
+    }
+
+    fn hydration_budget(&self) -> Duration {
+        if self.levels.blocking {
+            Duration::MAX
+        } else {
+            HYDRATION_BUDGET
+        }
+    }
+
+    fn start_preparing(&mut self, mut request: Request) {
+        let Some(content) = self.content_for_levels() else {
+            return self.request_failed(request, "no game content is installed".into());
+        };
+        if let Request::Level(level) = &mut request {
+            match level_name(content.root(), level) {
+                Ok(name) => *level = name,
+                Err(error) => return self.request_failed(request, error),
+            }
+        }
+        let sources = self.levels.sources.clone();
+        let saves = self.save_store();
+        let (send, result) = std::sync::mpsc::channel();
+        if self.levels.blocking {
+            let _ = send.send(prepare(&content, &request, &sources, saves));
+        } else {
+            let wanted = request.clone();
+            let spawned = editor_task_queue::spawn_thread(
+                editor_task_queue::ThreadSpec::new(
+                    "level-prepare",
+                    editor_task_queue::ThreadRole::Io,
+                )
+                .owner("pulsar_game"),
+                move || {
+                    let _ = send.send(prepare(&content, &wanted, &sources, saves));
+                },
+            );
+            if let Err(error) = spawned {
+                return self.request_failed(request, format!("no thread to load it: {error}"));
+            }
+        }
+        self.levels.stage = Stage::Preparing { request, result };
+    }
+
+    fn commit_level(&mut self, prepared: Prepared) {
+        profiling::profile_scope!("TickLoop::commit_level");
+        let Prepared {
+            level,
+            saved,
+            prepared,
+            roles,
+            pipeline,
+        } = prepared;
+        let editor_camera = prepared.editor_camera();
+        let hydration = match prepared.begin_hydration() {
+            Ok(hydration) => hydration,
+            Err(error) => {
+                let request = match saved {
+                    Some(saved) => Request::SavedGame(saved.info.slot),
+                    None => Request::Level(level),
+                };
+                return self.request_failed(request, error.to_string());
+            }
+        };
+        if self.levels.active {
+            self.end_level();
+        }
+        if let Some(driver) = &self.scripts {
+            driver
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .hold_level_roles();
+        }
+        tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
+        pipelines::set_level_pipeline(pipeline);
+        self.control.publish_level(LevelEvent::Begun {
+            level: level.clone(),
+        });
+        self.levels.stage = Stage::Hydrating {
+            incoming: Incoming {
+                level,
+                roles,
+                editor_camera,
+                saved,
+            },
+            hydration: Box::new(hydration),
+        };
+    }
+
+    /// The level is whole: gameplay on it begins with this tick.
+    fn finish_level(&mut self, incoming: Incoming) {
+        let Incoming {
+            level,
+            roles,
+            editor_camera,
+            saved,
+        } = incoming;
+        {
+            let mut store = self.scene_store.write_traced();
+            if self.levels.blocking {
+                // A blocking load has the whole level, sublevels and assets,
+                // before its first tick.
+                engine_backend::scene::sublevel_display::sync_level_instances(&mut store.world);
+                engine_backend::scene::resolve_level_assets(&mut store.world);
+            } else {
+                // Displays of other levels are requested from workers.
+                engine_backend::scene::sublevel_display::sync_level_instances_deferred(
+                    &mut store.world,
+                );
+            }
+        }
+        // The watch for moved static objects starts over: the load placed them.
+        self.static_moves = None;
+        for message in roles.diagnostics() {
+            tracing::warn!("{message}");
+        }
+        self.set_world_roles(roles);
+        self.levels.current = Some(level.clone());
+        self.levels.active = true;
+        if let Some(driver) = &self.scripts {
+            let mut driver = driver
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            driver.begin_level(level.clone());
+            if let Some(saved) = &saved {
+                driver.begin_saved_game(saved.info.slot.clone(), Arc::clone(&saved.save));
+            }
+        }
+        self.follow_changes(saved.as_ref().map(|saved| (&saved.info, &*saved.save)));
+        tracing::info!(level = %level, "Level loaded");
+        self.control.publish_level(LevelEvent::Loaded {
+            level,
+            editor_camera,
+        });
+    }
+}

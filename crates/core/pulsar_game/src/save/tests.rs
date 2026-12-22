@@ -188,10 +188,32 @@ fn write_level(root: &Path, vault_coins: i32) {
     .unwrap();
 }
 
+/// A project's folder. The installed content is process-wide, and these games
+/// run on their driver's project: no other test may install one meanwhile.
+struct Project {
+    dir: tempfile::TempDir,
+    _no_content: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Project {
+    fn over(dir: tempfile::TempDir) -> Self {
+        Self {
+            dir,
+            _no_content: crate::CONTENT_TEST_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
 /// `Hero` has a vault, and a second one, which its instances put on a child
 /// object.
-fn project() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+fn project() -> Project {
+    let dir = Project::over(tempfile::tempdir().unwrap());
     let slot = |slot: &str, coins: i32| {
         json!({ "slot_id": slot, "class_name": "VaultComponent", "enabled": true,
                 "data": { "coins": coins, "label": slot } })
@@ -660,4 +682,170 @@ fn class_overrides_of_the_level_are_not_changes() {
     let again = load(dir.path(), "s");
     let vault = vaults(&again.scene_store.read().world, &pouch)[0].1.clone();
     assert_eq!((vault.coins, vault.gain), (21, 2.5));
+}
+
+/// The roles' objects are the session's, and part of a save all the same: the
+/// character stands where it was, there is one of each, and the player has
+/// their character again.
+#[test]
+fn the_roles_come_back_and_the_player_has_their_character() {
+    let dir = Project::over(role_project());
+    let level = level(dir.path(), &[]);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&level).unwrap()).unwrap();
+    let class = |name: &str| format!("src/classes/{name}/graph_save.json");
+    json["world_settings"] = json!({
+        "game_mode_blueprint": class("Mode"),
+        "game_state_blueprint": class("State"),
+        "player_controller_blueprint": class("Pad"),
+        "player_character_blueprint": class("Hero"),
+    });
+    std::fs::write(&level, json.to_string()).unwrap();
+    let started = |saved: Option<&str>| {
+        let mut game = TickLoop::new(TickMode::default(), 0);
+        game.set_blocking_level_loads(true);
+        let log = install_log(&mut game.enable_scripting(dir.path()).lock().unwrap());
+        match saved {
+            Some(slot) => game.load_game(slot),
+            None => game.request_level("test.level"),
+        }
+        game.process_level_requests().unwrap();
+        game.tick_once();
+        game.tick_once();
+        (game, log)
+    };
+    let pawn = |game: &TickLoop| {
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        driver.possessed_pawn().expect("the player has a pawn")
+    };
+    let id = |game: &TickLoop, object: Entity| {
+        let store = game.scene_store.read();
+        store.world.stable_id_of(object).unwrap().to_owned()
+    };
+
+    let (mut game, _) = started(None);
+    let hero = id(&game, pawn(&game));
+    move_to(&game.scene_store.read().world, &hero, [10.0, 0.0, 20.0]);
+    let saved = save(&mut game, "s");
+    assert_eq!(saved.objects.len(), 4, "the four roles");
+
+    let (again, log) = started(Some("s"));
+    let pawn = pawn(&again);
+    assert_eq!(id(&again, pawn), hero);
+    let store = again.scene_store.read();
+    assert_eq!(
+        store.world.get::<Transform>(pawn).unwrap().load().position,
+        [10.0, 0.0, 20.0]
+    );
+    assert_eq!(store.world.query::<&StableId>().count(), 4);
+    assert_eq!(role_entities(&again).len(), 4);
+    let names = names(&log);
+    for hook in ["mode:start", "pad:possess", "hero:possessed"] {
+        assert_eq!(names.iter().filter(|n| *n == hook).count(), 1, "{hook}");
+    }
+}
+
+/// A class that says it is not saved: its objects are not in the save, and
+/// what `begin_play` spawns of it is spawned again.
+#[test]
+fn a_class_that_is_not_saved_starts_fresh() {
+    let dir = project();
+    std::fs::write(
+        dir.path().join("src/classes/Hero/prefab.json"),
+        json!({ "components": [
+            { "slot_id": "33333333-3333-4333-8333-333333333333",
+              "class_name": "SaveGameComponent", "enabled": true, "data": { "saved": false } },
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let mut game = play(dir.path());
+    move_to(&game.scene_store.read().world, "Hero_rt1", [0.0; 3]);
+    let saved = save(&mut game, "s");
+    assert!(saved.objects.is_empty(), "{:?}", saved.objects);
+    assert!(
+        saved.scripts.is_empty(),
+        "a reference to it is not saved either: {:?}",
+        saved.scripts
+    );
+
+    let mut again = load(dir.path(), "s");
+    again.tick_once();
+    let store = again.scene_store.read();
+    let spawned = entity(&store.world, "Hero_rt1");
+    assert_eq!(
+        store
+            .world
+            .get::<Transform>(spawned)
+            .unwrap()
+            .load()
+            .position,
+        [5.0, 0.0, 0.0]
+    );
+    drop(store);
+    assert_eq!(
+        variable(&again, "spawner", SPAWNER, "spawned"),
+        Value::Entity(spawned)
+    );
+}
+
+/// What following the changes costs a tick, over a level of 20,000 objects:
+/// nothing changes, 1,000 objects move and change a property, and all do.
+/// `cargo test -p pulsar_game --release ... -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn what_following_the_changes_costs() {
+    const OBJECTS: usize = 20_000;
+    const TICKS: usize = 50;
+    let run = |busy: usize, watched: bool| {
+        let mut world = World::new();
+        let objects: Vec<(Entity, Entity)> = (0..OBJECTS)
+            .map(|n| {
+                let object = world
+                    .spawn_object(SpawnObject::new(format!("o{n}")))
+                    .unwrap();
+                let vault = pulsar_world_registry::attach_value(
+                    &mut world,
+                    object,
+                    VaultComponent::default(),
+                )
+                .unwrap();
+                (object, vault)
+            })
+            .collect();
+        let mut tracker = watched.then(|| super::track::ChangeTracker::open(&world, &|_| true));
+        let (mut writes, mut follows) = (Vec::new(), Vec::new());
+        for tick in 0..TICKS {
+            let start = std::time::Instant::now();
+            let moves: Vec<_> = objects[..busy]
+                .iter()
+                .map(|(object, _)| {
+                    let mut transform = world.get::<Transform>(*object).unwrap().load();
+                    transform.position[1] = tick as f64;
+                    (*object, transform)
+                })
+                .collect();
+            hierarchy_transform::write_transforms(&world, &moves);
+            for (_, vault) in &objects[..busy] {
+                world.get_mut::<VaultComponent>(*vault).unwrap().coins += 1;
+            }
+            writes.push(start.elapsed());
+            let start = std::time::Instant::now();
+            if let Some(tracker) = &mut tracker {
+                tracker.follow(&world);
+            }
+            follows.push(start.elapsed());
+            engine_backend::scene::end_change_window(&world);
+        }
+        writes.sort();
+        follows.sort();
+        (writes[TICKS / 2], follows[TICKS / 2])
+    };
+    for busy in [0, 1_000, OBJECTS] {
+        let (without, _) = run(busy, false);
+        let (with, follow) = run(busy, true);
+        println!(
+            "{busy:>6} of {OBJECTS} change: writes {without:?} -> {with:?}, follow {follow:?}"
+        );
+    }
 }

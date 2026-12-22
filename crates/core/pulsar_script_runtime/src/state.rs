@@ -18,6 +18,7 @@
 //! references are never saved. This is the codec a save/load system builds
 //! on; it is not a save system.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use pulsar_scenedb::{Entity, World};
@@ -136,6 +137,35 @@ fn each_entity(value: &Value, visit: &mut dyn FnMut(Entity)) {
         // A key is never an entity (`MapKey`).
         Value::Map(entries) => entries.values().for_each(|item| each_entity(item, visit)),
         _ => {}
+    }
+}
+
+impl SavedState {
+    /// Whether every variable can be told from the others by name and by id.
+    fn check_identities(&self) -> Result<(), String> {
+        let (mut names, mut ids) = (HashSet::new(), HashSet::new());
+        for variable in &self.variables {
+            if !names.insert(variable.name.as_str()) {
+                return Err(format!("the save has `{}` twice", variable.name));
+            }
+            if let Some(id) = &variable.id {
+                if id.is_empty() || !ids.insert(id.as_str()) {
+                    return Err(format!(
+                        "the save has an empty or repeated variable id (`{}`)",
+                        variable.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether it has a value for `variable`, by id or else by name.
+    fn holds(&self, variable: &Variable) -> bool {
+        self.variables.iter().any(|v| match (&v.id, &variable.id) {
+            (Some(saved), Some(current)) => saved == current,
+            _ => v.name == variable.name,
+        })
     }
 }
 
@@ -302,23 +332,7 @@ impl ScriptRuntime {
             .get(&instance.class)
             .ok_or_else(|| RuntimeError::UnknownClass(instance.class.clone()))?;
 
-        let (mut names, mut ids) = (
-            std::collections::HashSet::new(),
-            std::collections::HashSet::new(),
-        );
-        for variable in &saved.variables {
-            if !names.insert(variable.name.as_str()) {
-                return Err(bad(format!("the save has `{}` twice", variable.name)));
-            }
-            if let Some(id) = &variable.id {
-                if id.is_empty() || !ids.insert(id.as_str()) {
-                    return Err(bad(format!(
-                        "the save has an empty or repeated variable id (`{}`)",
-                        variable.name
-                    )));
-                }
-            }
-        }
+        saved.check_identities().map_err(bad)?;
 
         let mut report = RestoreReport::default();
         let old_vars: Vec<Variable> = saved
@@ -334,13 +348,15 @@ impl ScriptRuntime {
         let old_values: Vec<Option<Value>> = saved
             .variables
             .iter()
-            .map(|v| match value_from_json_with(&v.value, &v.ty, entity_for) {
-                Ok(value) => Some(value),
-                Err(reason) => {
-                    report.unreadable.push((v.name.clone(), reason));
-                    None
-                }
-            })
+            .map(
+                |v| match value_from_json_with(&v.value, &v.ty, entity_for) {
+                    Ok(value) => Some(value),
+                    Err(reason) => {
+                        report.unreadable.push((v.name.clone(), reason));
+                        None
+                    }
+                },
+            )
             .collect();
 
         let mut carried = carry_state(
@@ -353,14 +369,8 @@ impl ScriptRuntime {
         )?;
         // Handles the save does not hold keep what the host bound.
         let program = &class.program;
-        let is_saved = |variable: &Variable| {
-            saved.variables.iter().any(|v| match (&v.id, &variable.id) {
-                (Some(saved), Some(current)) => saved == current,
-                _ => v.name == variable.name,
-            })
-        };
         for (index, variable) in program.module().variables.iter().enumerate() {
-            if !is_persistable(&variable.ty) && !is_saved(variable) {
+            if !is_persistable(&variable.ty) && !saved.holds(variable) {
                 if let Some(current) = program.var(&instance.state, index) {
                     let _ = program.set_var(&mut carried.state, index, current.clone());
                 }

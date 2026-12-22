@@ -2,9 +2,11 @@
 //! saved state.
 
 use glam::Vec3;
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 use pulsar_script_math as _;
-use pulsar_script_runtime::{ChangeKind, RuntimeError, SavedState, ScriptRuntime, VariableChange};
+use pulsar_script_runtime::{
+    ChangeKind, EntityName, RuntimeError, SavedState, ScriptRuntime, VariableChange,
+};
 use pulsar_script_vm::{
     Constant, Function, Import, Instr, Module, Param, Signature, Type, UnOp, Value, Variable,
 };
@@ -602,5 +604,79 @@ fn collections_save_and_restore_and_carry_over_a_reload() {
             Value::Int(1),
             Value::Int(2)
         ]))
+    );
+}
+
+/// A host that can name entities saves entity variables too, and finds them
+/// again in another world, where the handles are different.
+#[test]
+fn entity_variables_are_saved_by_name() {
+    let mut rt = runtime();
+    let variables = vec![
+        var(None, "friend", Type::Entity),
+        var(None, "party", Type::list(Type::Entity)),
+        var(None, "nobody", Type::Entity),
+        var(None, "secret", Type::Entity),
+        var(None, "hp", Type::Int),
+    ];
+    rt.load_class(class("Unit", 0, variables, vec![])).unwrap();
+    let mut world = World::new();
+    let [ann, bo, secret] = [(); 3].map(|_| world.spawn((0u32,)).unwrap());
+    rt.spawn("a", "Unit", None, &[]).unwrap();
+    for (name, value) in [
+        ("friend", Value::Entity(ann)),
+        (
+            "party",
+            Value::list(vec![Value::Entity(bo), Value::Entity(ann)]),
+        ),
+        ("secret", Value::Entity(secret)),
+        ("hp", Value::Int(7)),
+    ] {
+        rt.set_variable("a", name, value).unwrap();
+    }
+
+    let captured = rt.capture_state("a").expect("the instance is there");
+    assert!(rt.capture_state("missing").is_none());
+    let mut seen = Vec::new();
+    captured.each_entity(&mut |entity| seen.push(entity));
+    assert!([ann, bo, secret].iter().all(|entity| seen.contains(entity)));
+    let name = |entity: Entity| match entity {
+        e if e == ann => EntityName::Named("ann".into()),
+        e if e == bo => EntityName::Named("bo".into()),
+        e if e == secret => EntityName::NotSaved,
+        _ => EntityName::Nothing,
+    };
+    // Encoded where no world is, as a save does.
+    let saved = std::thread::scope(|scope| scope.spawn(|| captured.encode(&name)).join().unwrap());
+    assert!(
+        saved.variables.iter().all(|v| v.name != "secret"),
+        "{saved:?}"
+    );
+
+    let mut other = World::new();
+    let [_, _, _, new_bo, new_ann, bound] = [(); 6].map(|_| other.spawn((0u32,)).unwrap());
+    rt.spawn("b", "Unit", None, &[]).unwrap();
+    rt.set_variable("b", "secret", Value::Entity(bound))
+        .unwrap();
+    let find = |name: &str| match name {
+        "ann" => Some(new_ann),
+        "bo" => Some(new_bo),
+        _ => None,
+    };
+    let report = rt.restore_state_with("b", &saved, &find).unwrap();
+    assert!(report.unreadable.is_empty(), "{report:?}");
+    assert_eq!(rt.variable("b", "friend"), Some(&Value::Entity(new_ann)));
+    assert_eq!(
+        rt.variable("b", "party"),
+        Some(&Value::list(vec![
+            Value::Entity(new_bo),
+            Value::Entity(new_ann)
+        ]))
+    );
+    assert_eq!(rt.variable("b", "hp"), Some(&Value::Int(7)));
+    assert_eq!(
+        rt.variable("b", "secret"),
+        Some(&Value::Entity(bound)),
+        "what the save leaves out keeps what the host bound"
     );
 }
