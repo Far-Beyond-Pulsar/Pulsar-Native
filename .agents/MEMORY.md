@@ -76,6 +76,13 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    `PLUGIN_SYSTEM.md`, "Plugin components and the World"). Adding a `static`
    there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 6).
 
+## Per-view buffers that wait for content
+
+Each level viewport is a whole renderer, so what a pass allocates up front is paid once per
+view. Foliage's large buffers (blade arena, visible and occurrence lists, the two box buffers;
+about 90 MiB plus the arena) are made the first frame the level has foliage and kept until the
+renderer goes (`LazyBuffer`, `foliage_present` in `helio-pass-foliage-place`).
+
 ## Settings (project, owner `streaming`)
 
 The full list of the texture streaming keys (budget, demand, eviction, slots, the advanced
