@@ -289,3 +289,14 @@ renderer and pipelines exactly as they were (nothing rebuilds, no first-frame hi
     `a_graph_setting_applies_to_an_unfocused_runtime_at_rest` (through the scheduler, window not focused),
     both in `plugins/installed/tests/render_acceptance.rs`.
   - Images: `bench/results/showcase/vnan2/` (fab-forest bench, outside the repository).
+
+## After a device loss
+
+A lost device says nothing about which pass it was running (a frame's passes are
+one submission, and its GPU timestamps never arrive). The editor viewport's
+renderer built to replace one on a lost device therefore draws its first 120
+frames with GPU pass stepping, whatever `gpu_pass_stepping` says
+(`SceneRenderer::step_after_device_loss`): each pass is submitted and waited for,
+those frames are slow, and a pass that hangs is named in the log
+(`GPU pass stepping: still running after 500 ms: ...`). A hang that needs two
+passes in flight together does not show this way.
