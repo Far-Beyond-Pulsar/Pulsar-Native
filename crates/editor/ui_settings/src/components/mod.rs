@@ -21,6 +21,7 @@ use gpui::{
     Styled, Subscription, UniformListScrollHandle, Window,
 };
 use ui::{
+    confirm::ConfirmHost,
     h_flex,
     input::{InputEvent, InputState},
     scroll::ScrollbarState,
@@ -37,6 +38,8 @@ const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
     temp_files: temp_files::TempFiles,
+    /// The window's one question at a time.
+    pub(crate) confirm: ConfirmHost,
     pub(crate) ai_connections: Option<gpui::AnyView>,
     pub(crate) kind: WindowKind,
     pub(crate) project_path: Option<PathBuf>,
@@ -163,6 +166,7 @@ impl SettingsScreen {
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
+            confirm: ConfirmHost::new(cx),
             kind,
             project_path,
             game,
@@ -238,8 +242,10 @@ impl SettingsScreen {
 }
 
 impl Focusable for SettingsScreen {
-    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -266,7 +272,7 @@ impl Render for SettingsScreen {
         }
 
         let theme = cx.theme().clone();
-        v_flex()
+        let screen = v_flex()
             .size_full()
             .track_focus(&self.focus_handle)
             .bg(theme.background)
@@ -295,7 +301,8 @@ impl Render for SettingsScreen {
                             .h_full()
                             .child(self.render_content(window, cx)),
                     ),
-            )
+            );
+        self.confirm.wrap(screen)
     }
 }
 

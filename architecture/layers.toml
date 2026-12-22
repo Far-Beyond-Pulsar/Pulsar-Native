@@ -21,6 +21,22 @@ dev_dependencies = true
 # layers without `names_kinds` count).
 dirs = ["crates", "tools"]
 
+[fs]
+# Who may touch the real disk (Helio's scripts/architecture/check_fs.py): the
+# trees whose Rust files are read, and the trees inside them with their own
+# rules (a clippy.toml of their own): the vendored and shared repositories (why
+# the UI framework is one: .agents/FILESYSTEM.md, "The UI framework") and the web
+# demos' host tool. The root clippy.toml bans the methods;
+# architecture/std-fs-allowed.txt lists the files that may use them.
+dirs = ["crates", "plugins", "tools"]
+own_rules = [
+    "crates/ui",
+    "crates/renderer",
+    "crates/external",
+    "crates/third-party",
+    "plugins/vendor/meshes/web-demos",
+]
+
 [layers.foundation]
 about = "UI framework, vendored and external crates, the renderer core (Helio). Knows no engine crate."
 may_use = ["foundation"]

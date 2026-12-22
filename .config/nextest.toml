@@ -9,7 +9,7 @@ gpu-device = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = """
-(package(helio-pass-sky) & binary(sky_gpu))
+(package(helio-pass-sky) & (binary(sky_gpu) | binary(night_sky_gpu)))
 | (package(helio-pass-voxel-planet) & binary(voxel_pass_graph))
 """
 test-group = "gpu-device"

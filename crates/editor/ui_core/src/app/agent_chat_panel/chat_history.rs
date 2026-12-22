@@ -1,4 +1,6 @@
 use super::*;
+use rust_i18n::t;
+use ui::confirm::Confirmation;
 
 impl AgentChatPanel {
     pub(super) fn rollback_chat_to_message(
@@ -12,7 +14,6 @@ impl AgentChatPanel {
         }
 
         self.cancel_next_steps(cx);
-        self.pending_rollback_confirm_ix = None;
         self.display_items.truncate(display_ix + 1);
         self.messages.truncate(message_index + 1);
         self.reply_info.retain(|index, _| *index <= message_index);
@@ -42,7 +43,6 @@ impl AgentChatPanel {
         self.cancel_next_steps(cx);
         self.chat_being_opened = None;
         self.remember_chat_draft(cx);
-        self.pending_rollback_confirm_ix = None;
         self.display_items.truncate(display_ix + 1);
         let mut forked_messages = self.messages[..=message_index].to_vec();
         if forked_messages.is_empty() {
@@ -63,21 +63,34 @@ impl AgentChatPanel {
         cx.notify();
     }
 
+    /// Ask before dropping every message after this one.
     pub(super) fn request_rollback_confirmation(
         &mut self,
         display_ix: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_request_in_flight || display_ix >= self.display_items.len() {
+        if self.is_request_in_flight {
             return;
         }
-
-        self.pending_rollback_confirm_ix = Some(display_ix);
-        cx.notify();
-    }
-
-    pub(super) fn cancel_rollback_confirmation(&mut self, cx: &mut Context<Self>) {
-        self.pending_rollback_confirm_ix = None;
-        cx.notify();
+        let Some(
+            DisplayItem::UserMessage { message_index, .. }
+            | DisplayItem::AssistantMessage { message_index, .. },
+        ) = self.display_items.get(display_ix)
+        else {
+            return;
+        };
+        let message_index = *message_index;
+        let chat = self.current_chat_id.clone();
+        let what = Confirmation::new(t!("AgentChat.Rollback.Title").to_string())
+            .message(t!("AgentChat.Rollback.Message").to_string())
+            .ok_text(t!("AgentChat.Rollback.Rollback").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            // Another chat may have been opened meanwhile.
+            if this.current_chat_id == chat {
+                this.rollback_chat_to_message(display_ix, message_index, cx);
+            }
+        });
     }
 }

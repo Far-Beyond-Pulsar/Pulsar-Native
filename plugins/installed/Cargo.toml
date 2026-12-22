@@ -38,6 +38,7 @@ npcs_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
 physics2d_plugin = { workspace = true }
+plant_species_plugin = { workspace = true, optional = true }
 platform_android_plugin = { workspace = true, optional = true }
 platform_ios_plugin = { workspace = true, optional = true }
 platform_linux_plugin = { workspace = true, optional = true }
@@ -99,6 +100,7 @@ editor = [
     "particles_plugin/editor",
     "physics_plugin/editor",
     "physics2d_plugin/editor",
+    "dep:plant_species_plugin",
     "dep:platform_android_plugin",
     "dep:platform_ios_plugin",
     "dep:platform_linux_plugin",
