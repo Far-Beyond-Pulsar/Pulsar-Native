@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
-use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile};
+use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
@@ -95,6 +95,67 @@ impl PreparedLevelFile {
         editor_camera(&self.file.editor)
     }
 
+    /// The classes this level was prepared with.
+    pub fn registry(&self) -> &pulsar_class::ClassRegistry {
+        &self.registry
+    }
+
+    /// The file's objects, parents before children.
+    pub fn objects(&self) -> &[SceneObject] {
+        &self.file.objects
+    }
+
+    /// The component records hydration attaches to each object `wanted`
+    /// selects, by object id.
+    pub fn component_records(
+        &self,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> HashMap<String, Vec<pulsar_scene_model::ComponentInstance>> {
+        let persisted = persisted_components(&self.file.components);
+        self.file
+            .objects
+            .iter()
+            .filter(|obj| wanted(&obj.id))
+            .map(|obj| {
+                let records = component_records_of(&persisted, obj)
+                    .into_iter()
+                    .map(ComponentRecord::into_instance)
+                    .collect();
+                (obj.id.clone(), records)
+            })
+            .collect()
+    }
+
+    /// Change which objects the level has before it is hydrated (a saved
+    /// game): `remove` leaves out the objects it selects, and `add` appends
+    /// objects with their component records. An object whose parent was
+    /// removed becomes a root object. An added object whose id the file has
+    /// is skipped.
+    pub fn patch_objects(
+        &mut self,
+        remove: &dyn Fn(&SceneObject) -> bool,
+        add: Vec<(SceneObject, Value)>,
+    ) {
+        let file = Arc::make_mut(&mut self.file);
+        file.objects.retain(|obj| !remove(obj));
+        let mut present: HashSet<String> = file.objects.iter().map(|obj| obj.id.clone()).collect();
+        for obj in &mut file.objects {
+            if obj.parent.as_ref().is_some_and(|id| !present.contains(id)) {
+                obj.parent = None;
+            }
+        }
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (obj, records) in add {
+            if !present.insert(obj.id.clone()) {
+                continue;
+            }
+            file.components[obj.id.as_str()] = records;
+            file.objects.push(obj);
+        }
+    }
+
     /// Check, without a world, what hydrating this level would refuse: its
     /// version, its objects' ids and parent order, and that every registered
     /// component's data decodes. A level switch calls it on the worker, so a
@@ -112,17 +173,13 @@ impl PreparedLevelFile {
         let persisted = persisted_components(&self.file.components);
         for obj in &self.file.objects {
             for record in component_records_of(&persisted, obj) {
-                pulsar_world_registry::instances::check_record(
-                    &pulsar_scene_model::ComponentInstance {
+                let record = record.into_instance();
+                pulsar_world_registry::instances::check_record(&record).map_err(|message| {
+                    RuntimeLevelError::ComponentHydration {
+                        object_id: obj.id.clone(),
                         class_name: record.class_name.clone(),
-                        enabled: record.enabled,
-                        data: record.data,
-                    },
-                )
-                .map_err(|message| RuntimeLevelError::ComponentHydration {
-                    object_id: obj.id.clone(),
-                    class_name: record.class_name,
-                    message,
+                        message,
+                    }
                 })?;
             }
         }
@@ -663,6 +720,16 @@ pub(super) struct ComponentRecord {
     pub(super) enabled: bool,
 }
 
+impl ComponentRecord {
+    fn into_instance(self) -> pulsar_scene_model::ComponentInstance {
+        pulsar_scene_model::ComponentInstance {
+            class_name: self.class_name,
+            enabled: self.enabled,
+            data: self.data,
+        }
+    }
+}
+
 fn load_scene_file(
     path: &Path,
     registry: &pulsar_class::ClassRegistry,
@@ -917,11 +984,8 @@ fn hydrate_components(
 ) -> Result<(), RuntimeLevelError> {
     let records: Vec<pulsar_scene_model::ComponentInstance> = instances
         .iter()
-        .map(|record| pulsar_scene_model::ComponentInstance {
-            class_name: record.class_name.clone(),
-            enabled: record.enabled,
-            data: record.data.clone(),
-        })
+        .cloned()
+        .map(ComponentRecord::into_instance)
         .collect();
     let attached =
         pulsar_world_registry::attach_records(world, entity, &records).map_err(|error| {

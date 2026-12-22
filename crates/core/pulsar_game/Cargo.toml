@@ -68,6 +68,13 @@ pulsar_settings = { workspace = true }
 # the executable), project settings, and virtual_fs reads of class modules.
 pulsar_content  = { workspace = true }
 engine_fs       = { workspace = true }
+# Saved games (src/save): the player's data folder, the compressed body and
+# its checksum.
+anyhow      = { workspace = true }
+thiserror   = { workspace = true }
+directories = { workspace = true }
+twox-hash   = { workspace = true }
+zstd = "0.13"
 # Traits and roles: the trait index, the role registry.
 pulsar_traits   = { workspace = true }
 
