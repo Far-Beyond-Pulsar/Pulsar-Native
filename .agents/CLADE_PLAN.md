@@ -812,8 +812,8 @@ default (off).
   `.mesh` plus materials; the Clade cook does the rest. When the reference library's spruce, pine, oak, birch
   and heather are obtained (the user's action, recorded in `FOLIAGE_STORED_PLAN.md` "What is needed from the
   user"), they replace the generated ones by retyping the stored file (`retype.rs`).
-- **Generate.** A procedural species generator writes the same `.mesh` plus materials, and a `.plantgraph`
-  sidecar that gives the cook the exact branch hierarchy and instance list (no fitting, tolerance 0).
+- **Generate.** A procedural species generator writes the same `.mesh` plus materials, and a `.plantsrc` beside it
+  that gives the cook the exact branch hierarchy and instance list (no fitting, tolerance 0).
 
 ### 6.2 The generator (new editor-only plugin)
 
@@ -824,12 +824,14 @@ default (off).
   - `plant_species_editor`: a command "Generate plant species", and a panel listing species presets with their
     parameters as reflected properties.
   - Root crate `plant_species_plugin`.
-- **Output.**
-  - glTF 2.0, using `EXT_mesh_gpu_instancing` for parts so even a flattening importer keeps nothing ambiguous,
-    plus PNG textures. Writes go through `*.tmp` and a rename.
-  - `<species>_<variant>.plantgraph.json`: branch nodes, part instances, prototype ids.
-  - The import runs through the existing import seam. This is the path `grass_patch.js` used for the wild grass
-    patch ("Fourth parity pass").
+- **Output** (decided with Plugin_PlantSpecies#5 and #14): two files under one name in the project, and no other route.
+  - `<species>_<variant>.plantsrc`, the instanced source: the cook's input and what the Clade editor opens.
+  - `<species>_<variant>.mesh`, the whole plant written out with one material slot a source material (plain
+    colours), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
+    plants update and keep the materials assigned on them. Over 20 million triangles is refused (about 1.8 GB).
+  - No glTF, no PNG textures and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
+    instance list a sidecar would, the `.mesh` needs no import step, and one source format cannot drift from a
+    second one. A glTF export for other tools can be added later as an export of the `.plantsrc`.
 - **Skeleton growth, two models chosen per species:**
   - **Space colonization** (Runions et al. 2007) for broadleaves. An attractor cloud fills a crown envelope
     (parametric: ellipsoid, cone, umbrella, with noise). Branches grow toward attractors, with gravitropism and
@@ -1442,11 +1444,10 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 - Editor plugin (`plant_species_plugin`, editor only; requires `pulsar.meshes.api`): an editor tool and the command
   "Generate Plant Species" open the species panel (`plant_species_editor`): the five presets and variants A to C,
   height, crown radius, crown base, trunk radius and leaf area index as reflected properties (held to a range
-  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`. Generating, drawing
-  and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
-  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory, and it
-  needs a `.mesh` beside the source, which a generated plant does not have. "Open in Clade editor" opens the saved
-  file.
+  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`, with the mesh a level places beside
+  it as `<name>.mesh` (section 6.2, Output). Generating, drawing and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
+  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory. "Open in
+  Clade editor" opens the saved file, whose `.mesh` it draws.
 - Growth: whorled (conifers: stem with whorls, branch angle, droop, upturned tips, hanging branchlets) and
   colonised (broadleaves and shrubs: space colonisation over the crown envelope with a nearest-node grid, gravity
   and light weights, pipe-model radii scaled to the preset's trunk radius; a shrub grows from several stems).
@@ -1492,7 +1493,7 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
   - These are generator-side and cook-side findings for the next pass. The generated plants are not yet ready for
     the same map.
 - **Same-map scoreboard with the generated species: not measured.** The bench level would need:
-  1. each species flattened to glTF and imported through the editor (`asset_import_source`);
+  1. each species saved from the species panel (its `.mesh` needs no import);
   2. impostors baked;
   3. the stored file retyped (`retype.exe mesh:<stand-in>=<new mesh>`);
   4. heather's 27,099 records added (`ref_layout` drops them today);
