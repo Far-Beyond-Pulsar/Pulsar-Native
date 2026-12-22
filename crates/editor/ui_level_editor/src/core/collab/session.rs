@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use collab::host::ConnId;
 use collab::Lane;
@@ -24,12 +23,12 @@ use crate::state::LevelEditorState;
 const LEVEL_TOKEN: &str = "project-session";
 
 /// Size and time of a level file as it was last loaded.
-type Stamp = (u64, Option<SystemTime>);
+type Stamp = (u64, Option<u128>);
 
 fn stamp(path: &Path) -> Option<Stamp> {
-    std::fs::metadata(path)
+    engine_fs::virtual_fs::metadata(path)
         .ok()
-        .map(|m| (m.len(), m.modified().ok()))
+        .map(|m| (m.size, m.modified_ns))
 }
 
 /// What the editor keeps for the shared level.

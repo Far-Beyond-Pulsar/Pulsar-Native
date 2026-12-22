@@ -61,6 +61,7 @@ impl ServerEntry {
                 message.clone(),
             ),
             ServerStatus::Ready => ("Ready".into(), String::new()),
+            ServerStatus::Degraded(problem) => ("Limited".into(), problem.clone()),
             ServerStatus::Error(error) => ("Error".into(), error.clone()),
             ServerStatus::Missing(message) => ("Not installed".into(), message.clone()),
             ServerStatus::Stopped => ("Stopped".into(), String::new()),
@@ -134,6 +135,7 @@ pub(super) enum Health {
     Idle,
     Ready,
     Working,
+    Degraded,
     Missing,
     Error,
 }
@@ -143,6 +145,7 @@ fn health_of(status: &ServerStatus) -> Health {
         ServerStatus::Idle | ServerStatus::Stopped => Health::Idle,
         ServerStatus::Ready => Health::Ready,
         ServerStatus::Starting | ServerStatus::Indexing { .. } => Health::Working,
+        ServerStatus::Degraded(_) => Health::Degraded,
         ServerStatus::Missing(_) => Health::Missing,
         ServerStatus::Error(_) => Health::Error,
     }
@@ -170,6 +173,7 @@ pub(super) fn aggregate(entries: &[ServerEntry]) -> Option<Aggregate> {
         Health::Error if count == 1 => "1 error".to_string(),
         Health::Error => format!("{count} errors"),
         Health::Missing => format!("{count} not installed"),
+        Health::Degraded => format!("{count} limited"),
         Health::Working if progress > 0.0 => format!("Indexing {:.0}%", progress * 100.0),
         Health::Working => "Starting".to_string(),
         Health::Ready => "Ready".to_string(),
@@ -333,7 +337,7 @@ fn status_style(health: Health, cx: &App) -> (Hsla, IconName) {
         Health::Ready => (cx.theme().success, IconName::CheckCircle),
         Health::Working => (cx.theme().warning, IconName::Loader),
         Health::Error => (cx.theme().danger, IconName::TriangleAlert),
-        Health::Missing => (cx.theme().warning, IconName::TriangleAlert),
+        Health::Missing | Health::Degraded => (cx.theme().warning, IconName::TriangleAlert),
         Health::Idle => (cx.theme().muted_foreground, IconName::Circle),
     }
 }

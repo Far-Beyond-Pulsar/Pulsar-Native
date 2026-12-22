@@ -171,6 +171,8 @@ fn configure_plugins(
 pub struct SceneRenderer {
     pub renderer: Renderer,
     project_settings: super::project_settings::ProjectGraphSettingsCache,
+    /// Whether a changed setting still waits for this renderer's rebuild.
+    rebuilding: pulsar_settings::project::rendering::Rebuilding,
     scene: SharedScene,
     queue: Arc<wgpu::Queue>,
     /// The rigid-frame table last handed to the renderer (slot 0 is the
@@ -329,6 +331,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
+            rebuilding: Default::default(),
             scene: scene.clone(),
             queue,
             spaces,
@@ -668,6 +671,10 @@ impl SceneRenderer {
                 moving_history_frames: settings.number("upscale_moving_history_frames") as f32,
                 filter_sigma: settings.number("upscale_filter_width") as f32,
             });
+            // The first build of a pipeline shows its own status instead.
+            let drawing = self.renderer.pipeline_status().is_ready();
+            self.rebuilding
+                .set(drawing && self.renderer.pipeline_change_pending());
         }
 
         // Every frame is camera-relative: its world origin follows the eye

@@ -100,13 +100,14 @@ impl FileManagerDrawer {
             ),
             move |ctx| {
                 ctx.set_phase("Reading the folders from the file index");
+                let hidden = crate::utils::state::HiddenFiles::current();
                 folders
                     .into_iter()
                     .map(|folder| {
                         let mut items: Vec<FileItem> = reader
                             .read_items_for_folder(&folder)
                             .into_iter()
-                            .filter(|item| !item.is_folder && !item.name.starts_with('.'))
+                            .filter(|item| !item.is_folder && !hidden.contains(&item.name, false))
                             .collect();
                         items.sort_by_cached_key(|item| item.name.to_lowercase());
                         (folder, items)

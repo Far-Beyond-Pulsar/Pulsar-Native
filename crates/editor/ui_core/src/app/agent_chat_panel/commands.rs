@@ -13,13 +13,13 @@ const COMMANDS_DIR: &str = ".pulsar/commands";
 #[allow(dead_code)]
 pub(super) fn available_commands(root: &Path) -> Vec<String> {
     let dir = root.join(COMMANDS_DIR);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = engine_fs::virtual_fs::list_dir(&dir) else {
         return Vec::new();
     };
     let mut names: Vec<String> = entries
-        .flatten()
+        .into_iter()
         .filter_map(|entry| {
-            let path = entry.path();
+            let path = dir.join(entry.name);
             (path.extension().and_then(|e| e.to_str()) == Some("md")).then(|| {
                 path.file_stem()
                     .map(|stem| stem.to_string_lossy().to_string())
@@ -74,7 +74,7 @@ pub(super) fn expand_slash_command(prompt: &str) -> CommandExpansion {
         };
     }
 
-    match std::fs::read_to_string(&path) {
+    match engine_fs::virtual_fs::read_to_string(&path) {
         Ok(template) => CommandExpansion::Expanded(apply_arguments(template.trim(), &arguments)),
         Err(_) => CommandExpansion::Missing {
             name: name.to_string(),

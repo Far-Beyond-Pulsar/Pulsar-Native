@@ -35,7 +35,13 @@ that loss is not yet confirmed.
 | 12 | `plugins/vendor/meshes/feature/gbuffer/shaders/selection_select.wgsl:60` | `draw.instance_count` per draw, one thread | medium |
 
 ## Doubts (read, not a finding)
-- `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl:1422`: an idle spin of up to 1 M iterations.
+- `plugins/vendor/meshes/feature/vg-cull/shaders/vg_cull.wgsl` (`queue_take`, `wave_plan`): a slot spin and an idle
+  spin. **Bounded and counted 2026-12-20** (not run): `VGC_SLOT_SPIN_MAX` and `VGC_IDLE_SPIN_MAX` are generated from
+  `helio_pass_vg_cull::{SLOT_SPIN_MAX, IDLE_SPIN_MAX}` (test `the_shader_s_bounds_are_the_rust_constants`), and a wait
+  that is cut is counted in `stats_ext::SPIN_CUT`. The cull also keeps a cluster wider than `SW_MAX_CLUSTER_PX` (128 px)
+  off the software raster (`stats_ext::SW_TOO_LARGE`), under that raster's own 256 px box cap. Still data-bounded
+  there: the compare-exchange retries (`queue_reserve`, `queue_claim`, `do_group`) and `dense_fully_covered`'s tile
+  loop (at most the screen's tiles, a cluster).
 - `plugins/vendor/meshes/feature/impostor/shaders/bake_trace.wgsl:351`: a bare `loop {}` with a data-dependent exit.
 - `plugins/vendor/meshes/feature/vg-raster/shaders/vg_sw_raster.wgsl`: triangle loops over float extents (a huge triangle is one thread's work).
 - `plugins/vendor/water/feature/shaders/underwater_fog.wgsl`, `water_surface_shared.wgsl`: loops over lights that lack the `min(.., 8)` the sibling shaders have.

@@ -2176,7 +2176,6 @@ checksum = "a77b57ca5f8cc834a94656d3186a8c515a7ba9026af03cf7694c29908b169205"
 name = "clade_editor"
 version = "0.1.0"
 dependencies = [
- "asset_preparation",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -2185,19 +2184,20 @@ dependencies = [
  "helio-clade-build",
  "helio-clade-format",
  "helio-foliage-api",
- "helio-pass-impostor",
- "helio-settings",
+ "helio-mesh-api",
+ "helio-pass-vg-cull",
+ "helio-vg-build",
  "helio-vg-format",
- "helio-vg-stream",
+ "image",
  "meshes_component",
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_install_layout",
- "pulsar_reflection",
- "pulsar_world_registry",
+ "rayon",
+ "serde",
  "serde_json",
- "toml 1.1.4+spec-1.1.0",
+ "smol",
  "tracing",
  "ui",
  "ui_common",
@@ -5057,6 +5057,7 @@ dependencies = [
  "helio-pass-foliage-place",
  "helio-scene-join",
  "helio_component",
+ "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -6691,6 +6692,7 @@ dependencies = [
  "glam 0.33.5",
  "helio-core",
  "helio-feature-api",
+ "helio-scene-join",
  "wgpu",
 ]
 
@@ -6870,10 +6872,6 @@ dependencies = [
  "twox-hash",
  "wgpu",
 ]
-
-[[package]]
-name = "helio-neural-fog-api"
-version = "0.1.0"
 
 [[package]]
 name = "helio-pass-billboard"
@@ -7376,7 +7374,6 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "helio-neural-fog-api",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -7402,7 +7399,6 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "helio-neural-fog-api",
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
@@ -7781,6 +7777,7 @@ dependencies = [
  "bytemuck",
  "helio-core",
  "helio-frame-api",
+ "helio-settings",
  "wgpu",
 ]
 
@@ -10744,8 +10741,8 @@ dependencies = [
 name = "meshes_editor"
 version = "0.1.0"
 dependencies = [
- "glam 0.33.5",
  "gpui-ce",
+ "helio-clade-build",
  "helio-mesh-api",
  "helio-snapshot",
  "image",
@@ -10784,6 +10781,7 @@ dependencies = [
  "helio-pass-mesh-rays",
  "helio-pass-object-batch",
  "helio-pass-transparent",
+ "helio-pass-vg-shade",
  "helio-presets",
  "helio-vg-build",
  "helio-vg-format",
@@ -10988,6 +10986,7 @@ dependencies = [
 [[package]]
 name = "mockaco-core"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "regex",
  "ropey 1.6.1",
@@ -10996,6 +10995,7 @@ dependencies = [
 [[package]]
 name = "mockaco-diff"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
  "similar 3.2.0",
@@ -11004,6 +11004,7 @@ dependencies = [
 [[package]]
 name = "mockaco-gpui"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "gpui-ce",
  "mockaco-core",
@@ -11015,6 +11016,7 @@ dependencies = [
 [[package]]
 name = "mockaco-language"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
  "streaming-iterator",
@@ -11025,6 +11027,7 @@ dependencies = [
 [[package]]
 name = "mockaco-renderer"
 version = "0.1.0"
+source = "git+https://github.com/Far-Beyond-Pulsar/Mockaco?rev=c33ebb656cbb355878107f7daf01c227266eeae4#c33ebb656cbb355878107f7daf01c227266eeae4"
 dependencies = [
  "mockaco-core",
 ]
@@ -11431,7 +11434,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "helio-feature-api",
- "helio-neural-fog-api",
  "helio-pass-neural-fluids",
  "helio-scene-join",
  "helio_component",
@@ -11463,7 +11465,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
- "helio-neural-fog-api",
+ "helio-frame-api",
  "helio-pass-neural-fluids",
  "helio-scene-join",
  "neural_fluids_component",
@@ -11488,7 +11490,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "helio-feature-api",
- "helio-neural-fog-api",
  "helio-pass-neural-fog",
  "helio-scene-join",
  "helio_component",
@@ -11520,7 +11521,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
- "helio-neural-fog-api",
+ "helio-frame-api",
  "helio-pass-neural-fog",
  "helio-scene-join",
  "neural_fog_component",
@@ -13560,7 +13561,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.5",
  "gpui-ce",
- "helio-neural-fog-api",
+ "helio-frame-api",
  "helio-water-api",
  "helio_component",
  "inventory",
@@ -21515,6 +21516,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "asset_import",
+ "asset_preparation",
  "chrono",
  "dirs 6.0.0",
  "editor_task_queue",

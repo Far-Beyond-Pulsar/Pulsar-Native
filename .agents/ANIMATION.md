@@ -15,7 +15,7 @@ Plan: `docs/animation-system-implementation-plan.md`; audit:
 | D1 | `.montage` is the only Montage extension. `anim_montage`/`anim_graph` are no longer accepted as extensions (they remain the `KIND` strings recorded in the file index). The mockup's `.animmontage` is to be corrected. |
 | D2 | The **mesh** is the only Skeleton authority. `SkeletalMeshComponent` has no authored `skeleton`; the skeleton is read from the mesh header. An old saved `skeleton` is read once and, if it disagrees with the mesh, reported as a repairable diagnostic; the next save drops it. |
 | D3 | All four new assets (`.animretarget`, `.ikrig`, `.ikretarget`, `.posedb`) are in scope. |
-| D4 | The animation Graphy profile lives in `skm_editor` (`anim_editors/views/anim_graph_canvas.rs`). Its data model is `skeletal_assets::anim_graph::catalogue`. |
+| D4 | The animation Graphy profile lives in `skm_editor` (`editor/src/editors/graph/canvas.rs`). Its data model is `skeletal_assets::anim_graph::catalogue`. |
 | D5 | Transitions are nodes (`sm.transition`), not graph-edge properties. |
 | D6 | `ProjectFileIndex` has an `asset_deps` table. Per-kind extractors (`skeletal_assets::dependencies::extract`) feed it; "Used By" is a query over it. |
 | D8 | Notify states are a separate `notify_states` list in `.animseq`. |
@@ -669,145 +669,78 @@ that file.
 
 ## Production editors (Phase 4)
 
-All animation editors live in `plugins/vendor/skm_editor/src/` and are built into the
-editor (`builtin` feature). Each asset editor is a headless **model** plus a GPUI **view**;
-the model is the only place an asset is edited, so everything below is also what the headless
-tests drive. The Sequence editor predates the family and has its own panels; it shares the
-notify model with the Montage editor.
+All ten animation editors live in `plugins/vendor/skm_editor/editor/src/` and are built into the
+editor. They were rebuilt in 2026-12 on one shared framework, the **animation studio**: the same
+command row, docks, transport, 3D stage, property rows and status bar in every one. The rules and
+the open issues are in the plugin's `docs/STUDIO.md`; the approved look is `docs/mockups/`.
 
 ### Layout of the code
 
 | Path | What |
 |---|---|
-| `anim_editors/document.rs` | `AnimDocument<T>`: the typed asset value, undo/redo on the host `plugin_editor_api::undo` history, dirty flag, content-hash conflict check on save (another tab or tool wrote the file), atomic write. Keyed edits (`edit(label, Some(key), ..)`) merge a gesture into one undo step. |
-| `anim_editors/selection.rs` | `AnimSelection`: the typed selection the inspector renders (segment, section, notify, state, sample, graph node, parameter, chain, goal, ...). Never saved. |
-| `anim_editors/refs.rs` | Pickers per kind and skeleton (`skeletal_assets::picker::filter`), `RefStatus`, the dependency tree and Used By, all through the project file index. |
-| `anim_editors/kinds.rs` | The one place an editor for an asset kind is opened, plus the content of a new file per kind. |
-| `anim_editors/*_model.rs` | `blend_space`, `montage`, `anim_graph`, `ik_rig`, `retarget`, `pose_db` models. |
-| `anim_editors/notify_edit.rs` | Notify, notify-state and payload-schema commands (`NotifyView` over the three lists any asset with notifies owns) and the lane layout (`lane_layout`) that stacks markers whose labels would collide. Used by the Sequence and Montage editors. |
-| `anim_editors/bone_mask_edit.rs` | Per-layer bone masks of a Layered Blend per Bone node as pure functions over the `masks` property JSON. |
-| `anim_editors/skin_preview.rs` | Runtime-driven poses for the previews (below) and the offscreen skinned renderer. |
-| `anim_editors/pose_db_build.rs` | The off-thread Pose Database build and its progress/cancel handle. |
-| `anim_editors/graph_preview.rs` | `GraphPreview`: the open graph compiled by the real compiler, run by a transient `AnimInstance`; `ProjectAssets` loads referenced assets from the project. |
-| `anim_editors/retarget_preview.rs`, `skeleton_proj.rs` | The retarget plan on a posed 2D projection of the skeleton. |
-| `anim_editors/views/` | GPUI views: `chrome.rs` (frame: toolbar, left list, centre, inspector, status), one view per editor, `skin_pane.rs` (the skinned preview panel), `skeleton_canvas.rs`, `notify_inspector.rs`. |
+| `studio/` | The framework, which knows no asset kind: shell, clock, fields, bone tree, clip cards, the GPU canvas (`surface.rs`, `surface.wgsl`), time lanes (`lanes.rs`), the 3D stage (`stage.rs`) and the character it shows (`rig.rs`). |
+| `editors/` | One thin view per asset kind over its headless model: `sequence`, `montage`, `blend_space`, `graph/`, `ik_rig`, `retarget`, `pose_search`, `skeleton`, `mesh`. `events.rs` holds the notify rows Sequence and Montage share. |
+| `anim_editors/document.rs` | `AnimDocument<T>`: the typed asset value, undo/redo on the host `plugin_editor_api::undo` history, dirty flag, content-hash conflict check on save, atomic write. Keyed edits merge a gesture into one undo step. |
+| `anim_editors/*_model.rs`, `notify_edit.rs`, `bone_mask_edit.rs`, `skeleton_masks.rs` | The headless models: the only place an asset is edited, and what the tests drive. |
+| `anim_editors/selection.rs`, `refs.rs`, `kinds.rs` | The typed selection, reference checks and Used By through the project file index, and the one place an asset kind is opened. |
+| `anim_editors/skin_preview.rs`, `graph_preview.rs` | Poses from the real runtime for the stage. |
+| `core/asset_index.rs` | One background scan per project and run that records every animation asset, plus content revisions so an open editor sees another tab's save. |
+| `rendering/viewport/` | The stage's renderer: skinned mesh, bones, ground, ribbons, joints, axis widget. |
 
 ### Editors
 
-- **Sequence** (`.animseq`, `editor/panel.rs` and `rendering/timeline`): the dope sheet is one
-  wgpu canvas (`timeline/layout.rs` builds the draw list *and* hit-tests it, so a headless test
-  covers both) with GPUI text on top.
-  - The pinned **Notifies lane** holds instant notifies (diamonds) and ranged **notify states**
-    (bars with resize handles). Markers that would collide at the current zoom stack into up to
-    three rows (`Scene::notify_lane` runs `lane_layout` with the zoom's px/second and each
-    label's length), so they stay readable and individually selectable. Markers needing a row
-    beyond the third share the last one and the lane says `+N stacked, zoom in`. Hover,
-    selected and disabled have their own look (disabled states are muted and struck through).
-  - Click an empty lane spot to add a notify; the `+` buttons add a notify or a 0.25 s state at
-    the playhead. Drag a marker to move it (a state slides, keeping its length), drag a state's
-    ends to resize it, Delete removes the selected one. Times snap to the frame grid and stay
-    inside the clip.
-  - The inspector edits name, time (start/end for a state), target, tick interval and enabled
-    flag of a state, and the payload fields of both. Everything is saved with the sequence
-    (`notifies`, `notify_states`, `notify_schemas`; a sequence with states is a v4 file).
-  - It follows the files it shows (`editor/file_events.rs`): the panel subscribes to
-    `engine_fs` file events and, when one concerns its linked skeleton or preview mesh (or,
-    while a link is unresolved, any file of that kind), rescans the project and re-resolves
-    both links, refreshing the banner state, the pose and the preview mesh (a changed preview
-    mesh file is loaded again). Its own asset's saves and unrelated files do nothing; a lagged
-    event channel rescans too. `WatchedFiles::react` is the pure decision the tests drive.
-- **Montage** (`.montage`): multi-track timeline (segments on Slot tracks: drag, trim, split,
-  retarget to another track), sections with next-links, notify and state lanes (same
-  `lane_layout`), blend in/out, group, priority, interrupt policy, root-motion mode, payload
-  schemas. The inspector's top panel is the **skinned preview** (below).
-- **Blend Space** (`.blendspace`): 1D/2D plot with draggable samples, axis settings, edge policy,
-  sync, sample list, a live probe point that shows the normalised sample weights, and the
-  skinned preview with a Play/Pause clock.
-- **Animation Graph** (`.animgraph`): the Graphy canvas with the animation profile
-  (`views/anim_graph_canvas.rs`, see `GRAPH_CANVAS.md`), inspector, parameters, state-machine
-  navigation (a state machine, a state, a transition rule are sub-graphs), live preview on the
-  real runtime with parameter sliders, state trace, curves and root motion.
-  - **Bone masks**: a Layered Blend per Bone node's inspector shows one card per layer: default
-    weight, ordered branches (bone by name or id, depth, weight; later branches win), move/remove,
-    *Everything / Nothing / Invert*, a summary (`n of m bones take layer k`) and the weight each
-    bone ends up with. Every control is one undoable edit of the node's `masks` property,
-    validated against the graph's skeleton (an unknown bone is refused at the edit) and the
-    model validates raw `masks` writes too.
-  - **Named Skeleton masks** (`SkeletonAsset::masks`, `bone_mask::NamedBoneMask`, Unreal's mask / blend
-    profiles): a mask stored on the skeleton under a unique name. A Layered Blend layer
-    (`masks[n] = { "profile": "UpperBody" }`) or a Montage slot track (`mask`) names one with
-    `BoneMaskSpec::named`; the runtime resolves it from `RuntimeSkeleton::mask_library` at
-    graph and Montage compile (an unknown name is `graph.mask_profile` / a Montage compile
-    error / `montage.unknown_mask`), so editing the skeleton's mask re-shapes every user. The
-    graph inspector has a *Skeleton Masks* section (new, rename, default weight, branches,
-    presets, delete), a *Mask from* row per layer (pick, *Save as skeleton mask*, *Detach*), and
-    the Montage slot inspector a *Mask* row. `mask_library::promote*` migrate inline masks to
-    library entries (identical rules share one entry; trivial everything/nothing masks stay
-    inline). Old inline masks keep working unchanged.
-- **Pose Search Database** (`.posedb`): source table (Sequences and Blend Spaces with mirror,
-  loop, exclusions, cost bias), feature channels, sampling, search settings, the derived-index
-  state (see below), a query debugger (cost breakdown per channel) and the **fallback preview**.
-- **IK Rig**, **Retarget Profile**, **IK Retargeter**: chains, goals, mappings and the retarget
-  plan on a posed skeleton projection; each runs the real retarget plan, not an approximation.
-- **Skeleton / Skeletal Mesh**: Used By and the resolved-skeleton cards.
+- **Sequence** (`.animseq`): bone tree, stage with rotation rings, onion skin and motion trail,
+  dope sheet and curves on one GPU canvas, notifies, notify states and float curves. Edits in the
+  stage or the properties write a key at the playhead.
+- **Montage** (`.montage`): section cards with what follows each, tracks with trim, split and
+  play rate, notifies and states, blend ramps drawn over the lanes. The stage plays it over a clip.
+- **Blend Space** (`.blendspace`): the character and the map side by side, live sample weights, a
+  puck to drag, auto-drive, samples from the Assets tab.
+- **Animation Graph** (`.animgraph`): the Graphy canvas for pose graphs; a GPU canvas for state
+  machines whose arrows carry their rule and blend time; simple rules are edited as one line in
+  the properties and turn into a rule graph on request; live preview with parameter sliders.
+  - **Masks**: a Layered Blend layer names a mask of the skeleton
+    (`masks[n] = { "profile": "UpperBody" }`) or holds an inline one. The runtime resolves names
+    from `RuntimeSkeleton::mask_library` at graph and Montage compile (an unknown name is
+    `graph.mask_profile` / `montage.unknown_mask`). Library masks are edited in the Skeleton editor.
+- **IK Rig** (`.ikrig`): limbs in solve order, goals dragged on the character through the real solver.
+- **Retargeter** (`.animretarget`, `.ikretarget`): source and target side by side or overlaid, one
+  row per limb or bone, pose matching, and baking a clip for the target.
+- **Pose Database** (`.posedb`): ask a question (clip, moment, wanted speed) and see the best
+  matches, what each costs channel by channel, and the cost of every pose over time.
+- **Skeleton** (`.skeleton`): bones, sockets and masks. **Skeletal Mesh** (`.skmesh`): materials,
+  numbers, the skin a bone holds, detail levels, and the colliders of its physics rig.
 - **Component details** (level editor and Blueprint component details; shared, not Blueprint
   code): `SkeletalMeshComponent` exposes `mesh`, `animation_graph`, `playing`, `playback_rate`,
   `root_motion_mode`, `root_motion_rotation`, `root_motion_vertical` with `#[property]`.
   `ui_common::asset_ref_editor` registers the pickers for `Option<AssetRef<SkeletalMesh>>` and
-  `Option<AssetRef<AnimationGraph>>` (searchable, extension-filtered, with Clear); the mesh row
-  also shows the Skeleton resolved from the mesh header, read-only: the mesh is the only
-  authority for it and the component never stores a skeleton ref. The JSON codecs for the
-  optional refs are registered in `pulsar_reflection::asset_refs`.
+  `Option<AssetRef<AnimationGraph>>`; the mesh row also shows the Skeleton resolved from the mesh
+  header, read-only: the mesh is the only authority for it. The JSON codecs for the optional refs
+  are registered in `pulsar_reflection::asset_refs`.
 
 ### Previews run the real runtime
 
-- **Montage / Blend Space skinned preview** (`skin_preview.rs`, `views/skin_pane.rs`): a
-  transient `AnimInstance`. A Montage is compiled (`CompiledMontage::compile`) and played on one
-  Slot node per slot it uses, chained over a Reference Pose; a Blend Space is played by a Blend
-  Space Player fed from two parameters. The *unsaved* document is served to the compiler through
-  `OverlaySource`, so the preview shows what is on screen. Every advance is `UpdateMode::Scrub`:
-  no gameplay event, span or Montage timeline is produced (tested). Moving the playhead back
-  rebuilds the instance on the same compiled graph, so a time always gives the same pose.
-  The pose goes to the viewport's scene builder (`SceneInput::world_override`) and renderer
-  and is drawn offscreen into an image (BGRA for GPUI). The rig is the skeleton's `preview_mesh`
-  or else the first mesh built for the skeleton; with no mesh the bones are drawn. With no GPU
-  adapter the pane says so.
-- **Pose Database fallback preview**: a Pose Search node whose database cannot be used plays its
-  `fallback` input. The preview compiles exactly that graph (first enabled Sequence source into
-  the Fallback pin, database hidden by `WithoutPoseDb`), shows the compiler's
-  `graph.pose_search_fallback` warning and the fallback pose, and the tests check the output is
-  the fallback sequence's pose.
+A Montage, Blend Space or graph preview is a transient `AnimInstance` over the *unsaved* document
+(`OverlaySource`). Every advance is `UpdateMode::Scrub`: no gameplay event, span or Montage
+timeline is produced (tested). Moving the playhead back rebuilds the instance on the same compiled
+graph, so a time always gives the same pose. IK and retargeting run the real solver and plan. The
+character is the skeleton's `preview_mesh` or else the first mesh made for it; without one the
+bones are drawn.
 
-### Pose Database index build
+### Pose Database index
 
-`PoseIndex::build_with(.., progress)` reports `(poses visited, expected)` and stops with
-`posedb.cancelled` as soon as the callback returns `false`. `pose_db_build::BuildJob` owns what a
-build reads (authored asset, skeleton, a `SourceLoader`), so the editor runs it on a background
-executor thread; `BuildHandle` is the editor's side (progress fraction, cancel flag). The view
-shows `Building index... NN%` and a Cancel button, repaints on a timer while it runs, applies the
-result on the UI thread (`PoseDbModel::finish_build`), writes the derived cache under
-`.pulsar/cache/posedb/` and keeps the previous index when a build is cancelled.
+`PoseIndex::build_with(.., progress)` stops as soon as the callback returns `false`. The editor
+builds on a background executor thread and stores the result under `.pulsar/cache/posedb/`, one
+index per database. Channel weights, cost biases and search settings are not in the index
+(`PoseDbAsset::settings_hash`): changing them reweighs the poses at once and rebuilds nothing.
 
 ### Tests
 
-`cargo test -p skeletal_animation_editor --lib`: model tests for every editor, the timeline
-layout/hit tests (dense markers stack and stay selectable), `hierarchy_tests` (the Sequence editor
-adds/moves/resizes/deletes notifies and states and saves/reloads them), `skin_preview` (runtime
-poses, scrub reports nothing, fallback; a GPU test renders the skinned frame and skips with no
-adapter), `pose_db_build` (progress, cancel, threading), `bone_mask_edit`.
-`cargo test -p ui_level_editor --test skeletal_component_property_editors`: every authored slot
-of the component has a property editor and the optional refs round-trip through the runtime type
-registry. `cargo test -p graphy --lib authored` (Graphy repo): the shared bridge.
-
-### Limits (Phase 4)
-
-- Nothing here has been driven in the running app; the checks are headless. See
-  `docs/animation-handoff.md` for the list to review by hand.
-- The notify lane holds three stacked rows; further markers share the last row until zoomed in.
-- Library edits (Skeleton Masks section) save the skeleton file at once; they are not on the
-  open document's undo stack. Renaming or deleting a mask other assets use makes them report a
-  missing mask (nothing rewrites other files).
-- The skinned previews render offscreen and are shown as an image; they do not share the
-  Sequence viewport's camera controls.
-- The Blueprint component details need no Blueprint-side code (they use the shared reflected
-  rows), so `blueprint_editor` has no test for them; the shared test above covers the rows.
+- `cargo test -p skeletal_assets`: formats, runtime, pose search.
+- `cargo test --release -p skeletal_animation_editor` (with the implementation DLLs, see
+  `BUILD_LESSONS.md`): every model, canvas layout and hit tests, the runtime previews and the
+  renderer (GPU tests skip without an adapter).
+- `editor/examples/studio.rs` opens one asset in a window of its own and plays a script
+  (`STUDIO_SCRIPT`: click, drag, type, take a picture), for looking at a change without the editor.
+- `cargo test -p ui_level_editor --test skeletal_component_property_editors`: the component's
+  property editors and optional refs.

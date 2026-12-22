@@ -193,10 +193,13 @@ impl McpServer {
                     ctx.set_phase("Waiting for a request");
                     while !stop.load(Ordering::Acquire) && !ctx.is_cancelled() {
                         ctx.heartbeat();
+                        // Idle also while another worker holds the queue's lock.
+                        ctx.set_idle(true);
                         let next = receive
                             .lock()
                             .map(|receiver| receiver.recv_timeout(Duration::from_millis(250)))
                             .unwrap_or(Err(RecvTimeoutError::Disconnected));
+                        ctx.set_idle(false);
                         match next {
                             Ok(stream) => {
                                 ctx.set_phase("Serving a request");

@@ -199,15 +199,21 @@ pub enum ReadinessRule {
     /// After it has answered `initialize`, began work-done progress and every
     /// progress token has ended.
     AllProgressEnded,
-    /// When the spec's `notification` hook returns [`ServerSignal::Ready`].
+    /// When the spec's `notification` hook returns a ready [`ServerSignal::Status`].
     Signal,
 }
 
 /// What a server-specific notification means to the host.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerSignal {
-    /// The server finished its initial work.
-    Ready,
+    /// The server's own account of itself.
+    Status {
+        /// Its initial work is done.
+        ready: bool,
+        /// Why it cannot do its whole job (a workspace that did not load),
+        /// until a later status without one.
+        problem: Option<String>,
+    },
 }
 
 /// A `$/progress` message, as the spec's `progress` hook sees it.
