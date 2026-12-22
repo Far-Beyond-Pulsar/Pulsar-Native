@@ -35,7 +35,6 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/SKY.md` | Sky texture layer — equirect panorama under the procedural sky, controls, data flow, CC0 presets fetched by build.rs |
 | `.agents/LENS.md` | Camera lens — graph placement, components, element kinds, presets, prescription bank, masks, overscan, user WGSL hook |
 | `.agents/LAYOUT.md` | Layout persistence — `.pulsar/layout.json` v2 slots, resolve/validate/commit restore, restorers + dormant tabs, zoom, chrome, pop-outs |
-| `.agents/FILE_MANAGER.md` | `ui_file_manager` — flat crate layout, modules, conventions |
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
 | `.agents/UI_REFACTOR_PLAN.md` | The UI framework refactor plan (spec, not built): a frame costs only what changed; measured cost today, retained node tree, compositor thread, estimated frame times, phases, decisions to confirm, how breakage is caught |
@@ -95,7 +94,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `/add-component` | create a world component: class, `ClassSpec`, `Actor`/`WorldActor` lifecycle, session scope, script methods and events |
 | `/add-blueprint-node`, `/blueprint-system` | add a `pulsar_std` node; how a Blueprint compiles and runs |
 | `/add-editor-panel`, `/gpui-patterns` | add a dockable editor panel; GPUI idioms |
-| `/bump-deps` | move a submodule pin, the SceneDB rev (three manifests) or the Pulsar-Profiling rev |
+| `/bump-deps` | move a submodule pin, SceneDB (its submodule pin and the two Helio manifests that name a rev) or the Pulsar-Profiling rev |
 | `/debug-compile-errors`, `/repo-map` | duplicate-crate and Blueprint compile errors; where things live |
 
 ## Project data (`.pulsar/`)

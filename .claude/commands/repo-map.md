@@ -11,12 +11,12 @@ Pulsar-Native is the workspace; most other repositories are git submodules insid
 | Repo | Where in Pulsar-Native | Role |
 |------|------------------------|------|
 | **Pulsar-Native** | (workspace root) | Engine runtime, editor, build tooling |
-| **Plugin_Blueprints** | `plugins/vendor/blueprint_editor` | Blueprint editor plugin, plus its `compiler/` and `graph/` crates |
+| **Plugin_Blueprints** | `plugins/vendor/blueprint_editor` | Blueprint editor plugin, plus its `compiler/` crate; the saved graph types are Graphy's `graphy-blueprint` |
 | **Graphy** | `crates/third-party/graphy` | Graph data model and data/exec-flow analysis |
 | **Helio** | `crates/renderer/helio` | GPU-driven renderer |
 | **WGPUI / WGPUI-Component** | `crates/ui/wgpui`, `crates/ui/wgpui-component` | UI framework (`gpui-ce`) and component library (`ui`) |
 | **Pulsar-Reflection** | `crates/external/pulsar-reflection` | `EngineClass` reflection and derives |
-| **SceneDB** | git dependency (`pulsar_scenedb`), pinned by `rev =` in the root `Cargo.toml` (twice) and `crates/renderer/helio/Cargo.toml` (`/bump-deps`) | Entity/component world store (ECS); no actor or lifecycle of its own |
+| **SceneDB** | `crates/external/scenedb` (submodule, used by path; Helio's own manifests still name a git `rev`, see `/bump-deps`) | Entity/component world store (ECS); no actor or lifecycle of its own |
 
 Every other plugin (object kinds, physics, animation, input, editor tools) lives beside the Blueprint editor in `plugins/vendor/<dir>`, each its own repository with a `pulsar-plugin.toml`; see `/add-plugin`.
 
@@ -51,9 +51,9 @@ Pulsar-Native/
 │   ├── editor/                   Editor UI crates (ui_core, ui_level_editor, ui_build, ui_file_manager, …)
 │   ├── ui/                       wgpui (gpui-ce), wgpui-component (ui)
 │   ├── renderer/helio/           Renderer
-│   ├── external/pulsar-reflection/
+│   ├── external/                 pulsar-reflection, pulsar-profiling, scenedb, pulsar-boundary
 │   ├── third-party/              graphy, pulsar-config, psgc, toolbelt
-│   └── subsystems/, graphics/, profiling/, agent-providers/
+│   └── subsystems/, graphics/, agent-providers/
 ├── plugins/vendor/               Plugins (submodules): kinds, physics, animation, input, editor tools
 ├── plugins/installed/            The generated installed set; its tests/ hold every cross-plugin test
 ├── tools/                        Standalone CLI tools
