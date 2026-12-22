@@ -13,7 +13,7 @@ quote = { workspace = true }
 proc-macro2 = { workspace = true }
 # Reads the program and the compiled crate, and writes the stand-ins for what a
 # patch uses of the program.
-object = { version = "0.39", features = ["read", "write", "archive"] }
+object = { version = "0.39", default-features = false, features = ["read", "std", "write"] }
 # A Windows program's symbols are in its .pdb.
 pdb = "0.8"
 serde_json = { workspace = true }

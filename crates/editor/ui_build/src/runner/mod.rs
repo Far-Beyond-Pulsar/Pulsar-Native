@@ -588,13 +588,8 @@ async fn ship_after_build(
                 );
                 let follower = launch.as_mut().zip(hot_run).and_then(|(launch, run)| {
                     let built = built.iter().find(|built| built.platform == platform)?;
-                    let follower = Follower::new(
-                        run,
-                        built.followed.clone()?,
-                        built,
-                        &project_root,
-                        launch,
-                    );
+                    let follower =
+                        Follower::new(run, built.followed.clone()?, built, &project_root, launch);
                     follower
                         .inspect_err(|reason| {
                             let message = t!("Build.HotReload.Off", reason = reason);
@@ -832,8 +827,7 @@ fn execute(
                     platform: target,
                     manifest,
                     artifact,
-                    followed: source
-                        .map(|source| Followed::new(source, &invocation, project_root)),
+                    followed: source.map(|source| Followed::new(source, &invocation, project_root)),
                     layout: known,
                 });
             }
