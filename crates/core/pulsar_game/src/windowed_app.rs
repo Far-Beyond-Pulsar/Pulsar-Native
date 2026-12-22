@@ -25,6 +25,7 @@ use engine_backend::subsystems::render::{
 use crate::camera_selection::{camera_for_frame_turned, view_target_drives_camera};
 use crate::freecam::FreeCam;
 use crate::game_control::{GameControl, InputMode, LevelEvent};
+use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
 
 // ── Per-window GPU state ──────────────────────────────────────────────────────
@@ -672,6 +673,8 @@ pub struct PulsarApp {
     cursor_captured: bool,
     /// Where the cursor last was, in window pixels, for motion deltas.
     last_cursor: Option<(f64, f64)>,
+    /// The finger that is the pointer on a touch screen.
+    touch: PrimaryTouch,
     /// Buttons whose press the screen claimed (an on-screen button's).
     claimed_buttons: engine_backend::scene::game_hooks::ClaimedButtons,
     /// Time of last `about_to_wait` — used to compute per-frame dt for freecam.
@@ -727,6 +730,7 @@ impl PulsarApp {
             focused_window: None,
             cursor_captured: false,
             last_cursor: None,
+            touch: PrimaryTouch::default(),
             claimed_buttons: Default::default(),
             last_frame: Instant::now(),
             last_redraw: None,
@@ -829,6 +833,83 @@ impl PulsarApp {
         }
         self.cursor_captured = false;
         self.pointer.set_captured(false);
+    }
+
+    // ── Touch ─────────────────────────────────────────────────────────────────
+
+    /// One finger's event on `handle`'s window, as pointer input
+    /// ([`crate::touch`]).
+    fn on_touch(&mut self, handle: WindowHandle, touch: winit::event::Touch) {
+        let scene_store = &self.scene_store;
+        let game_input = self.control.input_mode() == InputMode::Game;
+        let input = self.touch.handle(
+            touch.phase,
+            touch.id,
+            (touch.location.x, touch.location.y),
+            |x, y| {
+                engine_backend::scene::game_hooks::pointer_claimed(
+                    &scene_store.read_traced().world,
+                    x,
+                    y,
+                )
+            },
+            game_input,
+        );
+        if let Some(input) = input {
+            self.focused_window = Some(handle);
+            self.apply_touch(input);
+        }
+    }
+
+    /// Publish what the pointer finger did, as the mouse's events.
+    fn apply_touch(&mut self, input: TouchInput) {
+        let channel = pulsar_events::gamma::Channel::Global;
+        let (TouchInput::Down { x, y, .. }
+        | TouchInput::Move { x, y, .. }
+        | TouchInput::Up { x, y, .. }) = input;
+        self.last_cursor = Some((x, y));
+        self.pointer.set_cursor(x, y);
+        match input {
+            TouchInput::Down { claimed: true, .. } => self.events.publish(
+                channel,
+                pulsar_events::builtin::PointerClaimedDown { button: 0, x, y },
+            ),
+            TouchInput::Down { claimed: false, .. } => self.events.publish(
+                channel,
+                pulsar_events::builtin::MouseButtonDown { button: 0 },
+            ),
+            // A look drag goes the captured mouse's way: the tick publishes
+            // the motion and the frame may show it ahead of the tick.
+            TouchInput::Move {
+                dx, dy, look: true, ..
+            } => {
+                self.pointer.set_captured(true);
+                self.pointer.add_motion(dx, dy, crate::latency::stamp());
+                if !self.pointer.has_raw_feed() {
+                    self.drive_freecam(dx, dy);
+                }
+            }
+            TouchInput::Move {
+                dx, dy, claimed, ..
+            } => {
+                // A finger on a button or a slider turns no view.
+                let (dx, dy) = if claimed { (0.0, 0.0) } else { (dx, dy) };
+                self.events
+                    .publish(channel, pulsar_events::builtin::MouseMoved { x, y, dx, dy });
+            }
+            TouchInput::Up { claimed, .. } => {
+                self.pointer.set_captured(self.cursor_captured);
+                if claimed {
+                    self.events.publish(
+                        channel,
+                        pulsar_events::builtin::PointerClaimedUp { button: 0, x, y },
+                    );
+                } else {
+                    self.events
+                        .publish(channel, pulsar_events::builtin::MouseButtonUp { button: 0 });
+                }
+            }
+        }
     }
 
     // ── Device loss ───────────────────────────────────────────────────────────
@@ -1049,6 +1130,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         self.in_background = true;
         self.control.set_in_background(true);
+        // The finger's release does not come once the window is gone.
+        if let Some(input) = self.touch.cancel() {
+            self.apply_touch(input);
+        }
         self.release_cursor();
         for window in self.windows.values_mut() {
             window.release_surface();
@@ -1285,6 +1370,12 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         pulsar_events::builtin::MouseButtonUp { button: index },
                     );
                 }
+            }
+
+            // ── Touch: the first finger is the pointer. A desktop's touch
+            //    screen also arrives as mouse events, which are used there.
+            WindowEvent::Touch(touch) if cfg!(any(target_os = "android", target_os = "ios")) => {
+                self.on_touch(handle, touch);
             }
 
             // ── Render ────────────────────────────────────────────────────────
