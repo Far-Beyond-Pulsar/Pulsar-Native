@@ -11621,6 +11621,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "net_bots"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "pulsar_core",
+ "pulsar_game",
+ "pulsar_net",
+ "pulsar_settings",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "sysinfo",
+]
+
+[[package]]
 name = "neural_fluids_component"
 version = "0.1.0"
 dependencies = [

@@ -144,6 +144,48 @@ pub enum Event {
     Disconnected(u32),
 }
 
+/// What a [`Host`]'s socket carried since it was made, without IP and UDP
+/// headers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    /// Datagrams sent.
+    pub sent: u64,
+    /// Their bytes.
+    pub sent_bytes: u64,
+    /// Datagrams the system did not take (its send buffer was full).
+    pub refused: u64,
+    /// Datagrams read.
+    pub received: u64,
+    /// Their bytes.
+    pub received_bytes: u64,
+}
+
+/// A socket that counts what passes through it.
+struct Metered {
+    io: Box<dyn Datagrams>,
+    traffic: Traffic,
+}
+
+impl Datagrams for Metered {
+    fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
+        let sent = self.io.send_to(buf, to);
+        if sent.is_ok() {
+            self.traffic.sent += 1;
+            self.traffic.sent_bytes += buf.len() as u64;
+        } else {
+            self.traffic.refused += 1;
+        }
+        sent
+    }
+
+    fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        let received = self.io.recv_from(buf)?;
+        self.traffic.received += 1;
+        self.traffic.received_bytes += received.0 as u64;
+        Ok(received)
+    }
+}
+
 struct Pending {
     hello: Vec<u8>,
     challenge: Vec<u8>,
@@ -159,7 +201,7 @@ struct Peer {
 
 /// The listening end.
 pub struct Host {
-    io: Box<dyn Datagrams>,
+    io: Metered,
     roster: Roster,
     pending: HashMap<SocketAddr, Pending>,
     peers: HashMap<u32, Peer>,
@@ -171,13 +213,21 @@ impl Host {
     /// Listen on `io` for clients holding `password` (`None`: anyone).
     pub fn new(io: Box<dyn Datagrams>, password: Option<&str>, timeout_us: u64) -> Self {
         Self {
-            io,
+            io: Metered {
+                io,
+                traffic: Traffic::default(),
+            },
             roster: Roster::new(Some(password.unwrap_or(OPEN_SECRET))),
             pending: HashMap::new(),
             peers: HashMap::new(),
             next_peer: 1,
             timeout_us,
         }
+    }
+
+    /// What the socket carried so far.
+    pub fn traffic(&self) -> Traffic {
+        self.io.traffic
     }
 
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
@@ -191,21 +241,21 @@ impl Host {
     /// Send a state datagram (at most [`MAX_STATE`] bytes) now.
     pub fn send_state(&mut self, peer: u32, payload: &[u8], now_us: u64) {
         if let Some(p) = self.peers.get_mut(&peer) {
-            p.link.put(self.io.as_mut(), STATE, payload, now_us);
+            p.link.put(&mut self.io, STATE, payload, now_us);
         }
     }
 
     /// Forget `peer`, after sending what is queued for it.
     pub fn disconnect(&mut self, peer: u32, now_us: u64) {
         if let Some(mut p) = self.peers.remove(&peer) {
-            p.link.flush(self.io.as_mut(), now_us);
+            p.link.flush(&mut self.io, now_us);
         }
     }
 
     /// Send queued reliable messages, repeats and keepalives.
     pub fn flush(&mut self, now_us: u64) {
         for peer in self.peers.values_mut() {
-            peer.link.flush(self.io.as_mut(), now_us);
+            peer.link.flush(&mut self.io, now_us);
         }
     }
 
@@ -220,7 +270,7 @@ impl Host {
             timeout_us,
         } = self;
         pending.retain(|_, p| now_us < p.since_us + PENDING_US);
-        drain(io.as_mut(), |io, datagram, from| {
+        drain(io, |io, datagram, from| {
             if let Some((step, message)) = handshake_step(datagram) {
                 if step == 1 {
                     if let Some(known) = pending.get(&from).filter(|p| p.hello == message) {

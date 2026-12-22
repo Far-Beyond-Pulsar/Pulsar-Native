@@ -133,6 +133,18 @@ _start-release *args:
 load-test *args:
     $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $install = Join-Path $target "load-test/install"; cargo run -p plugin_builder -- --release --out $install --with load_tester; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/load_tester.exe") $install {{args}}; exit $LASTEXITCODE
 
+# Load-test a game's multiplayer server: a headless server and headless players in two processes, over the real
+# transport with loss and delay, and a report of tick time, bytes and memory (tools/net_bots,
+# .agents/MULTIPLAYER_LOAD_TEST.md). `just net-bots --bots 100 --objects 10000 --out <folder>`; no GPU is used.
+[windows]
+net-bots *args:
+    cargo build --release --locked -p net_bots {{impls}} --features "{{impl_features}}"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/net_bots.exe") {{args}}; exit $LASTEXITCODE
+
+[unix]
+net-bots *args:
+    cargo build --release --locked -p net_bots {{impls}} --features "{{impl_features}}"
+    target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/net_bots" {{args}}
+
 # ── Test ──────────────────────────────────────────────────────────────────────
 
 # Run all workspace tests
