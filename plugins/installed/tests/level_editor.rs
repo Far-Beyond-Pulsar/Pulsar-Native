@@ -158,6 +158,27 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
     );
 }
 
+#[test]
+fn the_mixer_adds_each_volume_in_one_undo_step() {
+    for class in ["FluidVolumeComponent", "NeuralFogVolumeComponent"] {
+        let entry = extend::environment_listings()
+            .into_iter()
+            .find(|listing| listing.class_name == class)
+            .and_then(|listing| listing.create_entry)
+            .expect("the volume listing offers a create entry");
+        let mut state = LevelEditorState::new();
+        let result = extend::create(&mut state, entry);
+        assert!(result.changed, "{}", result.no_op_reason);
+        let id = state.scene.selected_object().expect("created volume");
+        assert_eq!(
+            components::get_component_class_names(&state.scene.world(), &id),
+            [class]
+        );
+        assert!(state.scene.undo());
+        assert!(objects::get_all_objects(&state.scene.world()).is_empty());
+    }
+}
+
 /// A starter setup adds a sky and its rig (a sun and a moon) when missing,
 /// as undoable steps.
 #[test]
