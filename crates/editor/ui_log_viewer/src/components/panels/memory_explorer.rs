@@ -22,11 +22,13 @@ use crate::utils::gpu_alloc_report::{self, GpuReport};
 use crate::utils::large_allocs::{self, LargeSnapshot};
 use crate::utils::memory_report;
 use crate::utils::process_memory::{self, ProcessMemory, RegionKind};
-use crate::utils::texture_view::{self, Filter, SortKey, SortSpec};
+use crate::utils::texture_view::{self, EntryChange, Filter, SortKey, SortSpec};
 use crate::utils::tracking_allocator::{disable_tracking, enable_tracking, is_tracking_active};
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_backend::services::memory_owners::{self, MemoryTable};
+use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use helio_component::texture_groups::{self, OverrideEntry};
 use helio_component::texture_report::{self, ReportUse, TextureSnapshot};
 use parking_lot::RwLock;
 use std::collections::HashSet;
@@ -84,6 +86,29 @@ impl TextureState {
     }
 }
 
+/// The texture whose entry of the project's overrides file is being edited.
+struct SelectedTexture {
+    /// The row's source path.
+    source: Arc<str>,
+    /// Its key in the file; `None` for a texture outside the project.
+    key: Option<String>,
+    /// The entry as last read; `None` until it has been.
+    entry: Option<Result<OverrideEntry, String>>,
+    /// Why the last change was not saved.
+    save_error: Option<String>,
+}
+
+#[derive(Default)]
+struct TextureEditor {
+    selected: Option<SelectedTexture>,
+    /// The running read; a newer selection drops it.
+    load: Option<Task<()>>,
+    /// The running save. One at a time: each reads the file, changes one value
+    /// and writes it.
+    save: Option<Task<()>>,
+    saving_since: Option<Instant>,
+}
+
 const TEXTURE_REFRESH_GIVE_UP: Duration = Duration::from_secs(5);
 /// Height of a row of the textures table, in pixels (the list is uniform).
 const TEXTURE_ROW_HEIGHT: f32 = 22.0;
@@ -109,6 +134,7 @@ pub struct MemoryExplorerPanel {
     /// What the last export did, shown in the toolbar.
     status: Arc<RwLock<String>>,
     textures: TextureState,
+    editor: TextureEditor,
     _refresh_task: Task<()>,
 }
 
@@ -191,6 +217,7 @@ impl MemoryExplorerPanel {
             last_render: Instant::now(),
             status: Arc::new(RwLock::new(String::new())),
             textures: TextureState::default(),
+            editor: TextureEditor::default(),
             _refresh_task: refresh,
         }
     }
@@ -234,6 +261,238 @@ impl MemoryExplorerPanel {
                 cx.notify();
             },
         ));
+    }
+
+    /// Show the entry of the texture at `source`, read in a task.
+    fn select_texture(&mut self, source: Arc<str>, cx: &mut Context<Self>) {
+        let key = texture_groups::override_key(&source);
+        let root = engine_state::get_project_path().map(std::path::PathBuf::from);
+        self.editor.selected = Some(SelectedTexture {
+            source: source.clone(),
+            key: key.clone(),
+            entry: None,
+            save_error: None,
+        });
+        self.editor.load = None;
+        if let (Some(key), Some(root)) = (key, root) {
+            self.editor.load = Some(cx.in_task(
+                TaskDescription::new("Read texture settings", "memory", TaskDuration::Short),
+                move |ctx| {
+                    ctx.set_phase("Reading the overrides file");
+                    texture_groups::read_override_entry(&root, &key)
+                },
+                move |panel, entry, cx| {
+                    if let Some(selected) = panel
+                        .editor
+                        .selected
+                        .as_mut()
+                        .filter(|selected| selected.source == source)
+                    {
+                        selected.entry = Some(entry);
+                        cx.notify();
+                    }
+                },
+            ));
+        }
+        cx.notify();
+    }
+
+    /// Change one value of the selected texture's entry and save the file; the
+    /// renderer takes it from there.
+    fn change_entry(&mut self, change: EntryChange, cx: &mut Context<Self>) {
+        if self
+            .editor
+            .saving_since
+            .is_some_and(|since| since.elapsed() < TEXTURE_REFRESH_GIVE_UP)
+        {
+            return;
+        }
+        let Some(selected) = self.editor.selected.as_ref() else {
+            return;
+        };
+        let root = engine_state::get_project_path().map(std::path::PathBuf::from);
+        let (Some(key), Some(root)) = (selected.key.clone(), root) else {
+            return;
+        };
+        let source = selected.source.clone();
+        self.editor.saving_since = Some(Instant::now());
+        self.editor.save = Some(cx.in_task(
+            TaskDescription::new("Save texture settings", "memory", TaskDuration::Short),
+            move |ctx| {
+                ctx.set_phase("Writing the overrides file");
+                let saved =
+                    texture_groups::read_override_entry(&root, &key).and_then(|mut entry| {
+                        change.apply(&mut entry.values);
+                        texture_groups::save_override_entry(&root, &key, &entry.values)
+                    });
+                (saved, texture_groups::read_override_entry(&root, &key))
+            },
+            move |panel, (saved, entry), cx| {
+                panel.editor.saving_since = None;
+                if let Some(selected) = panel
+                    .editor
+                    .selected
+                    .as_mut()
+                    .filter(|selected| selected.source == source)
+                {
+                    selected.save_error = saved.err();
+                    selected.entry = Some(entry);
+                }
+                panel.refresh_textures(true, cx);
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
+
+    /// The strip under the table: the selected texture's entry, one row of
+    /// choices per value.
+    fn render_texture_editor(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let selected = self.editor.selected.as_ref()?;
+        let note = |text: String, color: Hsla| div().text_xs().text_color(color).child(text);
+        let mut strip = v_flex()
+            .w_full()
+            .px_3()
+            .py_2()
+            .gap_1()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(selected.key.clone().map_or_else(
+                                || selected.source.to_string(),
+                                |key| format!("{key} ({})", texture_groups::OVERRIDES_FILE),
+                            )),
+                    )
+                    .child(self.chip("tex-edit-close", "Close", false, cx, |this, cx| {
+                        this.editor.selected = None;
+                        cx.notify();
+                    })),
+            );
+        if let Some(error) = &selected.save_error {
+            strip = strip.child(note(format!("Not saved: {error}"), theme.danger));
+        }
+        let entry = match (&selected.key, &selected.entry) {
+            (None, _) => {
+                let text =
+                    "This texture is outside the project: the project's file cannot name it.";
+                return Some(
+                    strip
+                        .child(note(text.into(), theme.muted_foreground))
+                        .into_any_element(),
+                );
+            }
+            (Some(_), None) => {
+                return Some(
+                    strip
+                        .child(note("Reading…".into(), theme.muted_foreground))
+                        .into_any_element(),
+                );
+            }
+            (Some(_), Some(Err(error))) => {
+                return Some(
+                    strip
+                        .child(note(
+                            format!("The file cannot be edited until it is fixed: {error}"),
+                            theme.danger,
+                        ))
+                        .into_any_element(),
+                );
+            }
+            (Some(_), Some(Ok(entry))) => entry,
+        };
+        if entry.rule_matches {
+            strip = strip.child(note(
+                "A rule of the file matches this texture too; a value set here wins over it."
+                    .into(),
+                theme.muted_foreground,
+            ));
+        }
+        let values = &entry.values;
+        let mut rows: Vec<(&str, Vec<(String, bool, EntryChange)>)> = Vec::new();
+        let mut groups = vec![(
+            "inherit".to_string(),
+            values.group.is_none(),
+            EntryChange::Group(None),
+        )];
+        groups.extend(texture_groups::group_ids().into_iter().map(|id| {
+            (
+                id.to_string(),
+                values.group.as_deref() == Some(id),
+                EntryChange::Group(Some(id)),
+            )
+        }));
+        rows.push(("Group", groups));
+        let numbers =
+            |usual: &[u32], current: Option<u32>, change: fn(Option<u32>) -> EntryChange| {
+                texture_view::value_choices(usual, current)
+                    .into_iter()
+                    .map(|value| {
+                        let label = value.map_or_else(|| "inherit".to_string(), |v| v.to_string());
+                        (label, value == current, change(value))
+                    })
+                    .collect::<Vec<_>>()
+            };
+        rows.push((
+            "Max size (0: no limit)",
+            numbers(
+                &[0, 256, 512, 1024, 2048, 4096, 8192],
+                values.max_size,
+                EntryChange::MaxSize,
+            ),
+        ));
+        rows.push((
+            "Smallest mip kept",
+            numbers(
+                &[0, 32, 64, 128, 256],
+                values.min_resident_mip_size,
+                EntryChange::MinResident,
+            ),
+        ));
+        rows.push((
+            "Mip bias",
+            numbers(&[0, 1, 2, 3, 4], values.mip_bias, EntryChange::MipBias),
+        ));
+        rows.push((
+            "First version",
+            numbers(
+                &[0, 64, 128, 256],
+                values.coarse_size,
+                EntryChange::CoarseSize,
+            ),
+        ));
+        for (row, (label, choices)) in rows.into_iter().enumerate() {
+            let mut line = h_flex().gap_1().items_center().flex_wrap().child(
+                div()
+                    .w(px(150.0))
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(label),
+            );
+            for (index, (text, active, change)) in choices.into_iter().enumerate() {
+                line = line.child(self.chip(
+                    SharedString::from(format!("tex-edit-{row}-{index}")),
+                    text,
+                    active,
+                    cx,
+                    move |this, cx| this.change_entry(change.clone(), cx),
+                ));
+            }
+            strip = strip.child(line);
+        }
+        Some(strip.into_any_element())
     }
 
     /// Write a Markdown report of all three views and the cache to
@@ -1158,11 +1417,18 @@ impl MemoryExplorerPanel {
             uniform_list(
                 "textures-table",
                 order.len(),
-                cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
                     let theme = cx.theme().clone();
+                    let selected = this
+                        .editor
+                        .selected
+                        .as_ref()
+                        .map(|selected| selected.source.clone());
                     range
                         .filter_map(|ix| {
                             let row = rows.rows.get(*order.get(ix)? as usize)?;
+                            let source = row.path.clone();
+                            let is_selected = source.is_some() && source == selected;
                             let dim = if row.is_vacated() {
                                 theme.muted_foreground.opacity(0.6)
                             } else {
@@ -1170,6 +1436,16 @@ impl MemoryExplorerPanel {
                             };
                             Some(
                                 h_flex()
+                                    .id(("tex-row", ix))
+                                    .when(is_selected, |row| row.bg(theme.accent.opacity(0.15)))
+                                    .when_some(source, |element, source| {
+                                        element.cursor_pointer().on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.select_texture(source.clone(), cx)
+                                            }),
+                                        )
+                                    })
                                     .w_full()
                                     .h(px(TEXTURE_ROW_HEIGHT))
                                     .px_3()
@@ -1209,6 +1485,8 @@ impl MemoryExplorerPanel {
             .into_any_element()
         };
 
+        let editor = self.render_texture_editor(cx);
+
         v_flex()
             .size_full()
             .child(summary)
@@ -1232,6 +1510,7 @@ impl MemoryExplorerPanel {
             .child(filters)
             .child(header)
             .child(div().flex_1().min_h_0().child(table))
+            .children(editor)
             .into_any_element()
     }
 
