@@ -659,6 +659,7 @@ dependencies = [
  "anyhow",
  "asset_import",
  "bytemuck",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
@@ -10924,6 +10925,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_common",
  "wgpu",
 ]
 
@@ -17015,6 +17017,7 @@ dependencies = [
 name = "render_bps_plugin"
 version = "0.1.0"
 dependencies = [
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -17032,6 +17035,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
+ "ui_common",
  "ui_helio_viewport",
  "uuid 1.25.0",
  "wgpu",
