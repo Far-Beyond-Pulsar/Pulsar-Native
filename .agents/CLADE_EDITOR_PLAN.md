@@ -27,7 +27,7 @@ owner turned down as "UI for the sake of UI". What went with them is listed unde
   turn it an eighth, the wheel comes closer; the right and middle buttons fly and pan as in the level editor; F
   frames it. Difference is a picture (`Picture::Difference`) of the nearest of eight sides.
 - **Camera steps** go through `HelioEditorMailbox::move_camera`, which keeps the temporal history (reprojected);
-  `queue_camera` is a cut to another view and starts it over.
+  `queue_camera` is a cut to another view (the arrow keys, F) and starts it over.
 - **Wipe**: the original left of a draggable divider (3% to 97% of the width), the Clade right of it, one camera. Each
   half draws only the strip it is seen in: its surface is that side of the view rounded up to an eighth, flush with
   its own edge, and the renderer draws that window of the whole picture (`HelioEditorMailbox::set_view_window`,

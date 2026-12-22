@@ -2367,6 +2367,28 @@ mod moved_camera_tests {
         assert!(renderer.reset_taa_next_frame);
         assert_eq!(renderer.editor_camera_state().position[0], 6.0);
     }
+
+    #[test]
+    fn a_cut_between_two_drags_starts_the_history_over_once() {
+        let mut renderer = renderer();
+        let mailbox = renderer.editor_mailbox();
+        for (queued, cut, x) in [(false, false, 1.0), (true, true, 2.0), (false, false, 3.0)] {
+            if queued {
+                mailbox.queue_camera(pose(x));
+            } else {
+                mailbox.move_camera(pose(x));
+            }
+            renderer.adopt_pending_camera_state();
+            assert_eq!(renderer.reset_taa_next_frame, cut, "at {x}");
+            // What drawing the frame does.
+            renderer.reset_taa_next_frame = false;
+        }
+        // A cut that reaches the mailbox after a step not yet drawn is still a cut.
+        mailbox.move_camera(pose(4.0));
+        mailbox.queue_camera(pose(5.0));
+        renderer.adopt_pending_camera_state();
+        assert!(renderer.reset_taa_next_frame);
+    }
 }
 
 #[cfg(test)]
