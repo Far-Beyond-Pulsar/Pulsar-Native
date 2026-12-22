@@ -86,6 +86,8 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
             existing.clone()
         } else {
             indexes.insert(key.clone(), index.clone());
+            // What failed to resolve while this index was not open may now.
+            asset_links_changed();
             index
         }
     };

@@ -242,6 +242,28 @@ impl CameraComponent {
     }
 }
 
+impl CameraRig {
+    /// Where the eye is and how it is turned for a camera whose owner has this
+    /// world rotation and position. The camera looks down the returned
+    /// rotation's -Z with its +Y up.
+    pub fn stand(
+        &self,
+        owner_rotation: glam::Quat,
+        owner_position: glam::DVec3,
+    ) -> (glam::Quat, glam::DVec3) {
+        // Following the control rotation, the view's yaw is the controller's
+        // (about the world's up) and the owner's own rotation is not the view's.
+        let base = match self.control_yaw {
+            Some(yaw) => glam::Quat::from_rotation_y(yaw),
+            None => owner_rotation,
+        };
+        let pitched = base * glam::Quat::from_rotation_x(self.pitch);
+        let eye = owner_position + (base * glam::Vec3::from(self.eye_offset)).as_dvec3();
+        let back = (pitched * glam::Vec3::NEG_Z).as_dvec3() * f64::from(self.arm_length);
+        (pitched, eye - back)
+    }
+}
+
 /// The camera's script surface: what a look input drives.
 #[pulsar_scenedb::component_methods]
 impl CameraComponent {

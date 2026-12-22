@@ -18,8 +18,12 @@
 //! * rayon gives start and exit only, so its workers are registered with
 //!   [`ThreadState::Unknown`](crate::ThreadState).
 
-use crate::threads::{self, ThreadGuard, ThreadRole, ThreadSpec};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::threads::ThreadGuard;
+use crate::threads::{self, ThreadRole, ThreadSpec};
+#[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
 /// Pool name shown for rayon workers.
@@ -67,12 +71,15 @@ pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
         .map_err(|error| format!("rayon's global pool was already created: {error}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 thread_local! {
     static TOKIO_GUARD: RefCell<Option<ThreadGuard>> = const { RefCell::new(None) };
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 static TOKIO_HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Build the engine's tokio runtime with every worker registered. `on_start`
 /// runs on each worker as it starts (profiler thread naming).
 ///
@@ -127,11 +134,13 @@ pub fn build_tokio_runtime(
     Ok(runtime)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The engine's runtime, once [`build_tokio_runtime`] has run.
 pub fn tokio_handle() -> Option<tokio::runtime::Handle> {
     TOKIO_HANDLE.get().cloned()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// What the runtime says about itself.
 #[derive(Clone, Copy, Debug)]
 pub struct TokioMetrics {
@@ -141,6 +150,7 @@ pub struct TokioMetrics {
     pub queue_depth: usize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn tokio_metrics() -> Option<TokioMetrics> {
     let metrics = TOKIO_HANDLE.get()?.metrics();
     Some(TokioMetrics {

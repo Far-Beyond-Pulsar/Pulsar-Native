@@ -44,6 +44,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::any::TypeId;
 use std::collections::HashMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
@@ -249,6 +250,10 @@ pub enum LibraryError {
     Duplicate(#[from] DuplicateNative),
     #[error("no library with id {0:?} is loaded")]
     NotLoaded(LibraryId),
+    /// A browser loads no libraries.
+    #[cfg(target_arch = "wasm32")]
+    #[error("cannot load `{path}`: a web build has no native libraries")]
+    Unsupported { path: PathBuf },
 }
 
 /// A mapped shadow copy of a library file. The mapping lives for the rest
@@ -265,6 +270,7 @@ pub enum LibraryError {
 /// until objects are constructed through the host's registry by `TypeId`
 /// instead.
 pub struct ShadowLibrary {
+    #[cfg(not(target_arch = "wasm32"))]
     library: ManuallyDrop<libloading::Library>,
     path: PathBuf,
 }
@@ -394,6 +400,7 @@ impl NativeLibraries {
     /// Map a shadow copy of `path` and collect its natives.
     // Real machine: maps a shadow copy of a native library in a temp dir (so the original can be rebuilt); libloading needs a real file.
     #[allow(clippy::disallowed_methods)]
+    #[cfg(not(target_arch = "wasm32"))]
     fn open(&self, path: &Path, id: LibraryId) -> Result<Vec<NativeFn>, LibraryError> {
         std::fs::create_dir_all(&self.shadow_dir).map_err(|source| LibraryError::Copy {
             path: path.to_owned(),
@@ -471,5 +478,12 @@ impl NativeLibraries {
                 native
             })
             .collect())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn open(&self, path: &Path, _id: LibraryId) -> Result<Vec<NativeFn>, LibraryError> {
+        Err(LibraryError::Unsupported {
+            path: path.to_owned(),
+        })
     }
 }

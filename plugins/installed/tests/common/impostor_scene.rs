@@ -26,8 +26,7 @@ pub const RADIUS: f32 = 40.0;
 pub const SUN: f32 = 4.0;
 
 pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let features = adapter.features() - wgpu::Features::EXPERIMENTAL_RAY_QUERY;
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

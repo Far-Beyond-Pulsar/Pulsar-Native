@@ -244,8 +244,7 @@ fn scene_of(placements: Vec<([f64; 3], f32)>) -> LevelEditorState {
 
 /// A device that keeps ray queries when the adapter can run them.
 fn device(want_rt: bool) -> Option<(wgpu::Device, wgpu::Queue, bool)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let features = if want_rt {
         helio::usable_adapter_features(&adapter)

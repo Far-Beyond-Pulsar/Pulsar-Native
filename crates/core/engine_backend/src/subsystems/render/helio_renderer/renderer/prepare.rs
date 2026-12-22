@@ -114,6 +114,10 @@ impl HelioRenderer {
             .is_some_and(|inner| inner.device != *device)
         {
             tracing::warn!("Viewport device changed; rebuilding the Helio renderer on it");
+            self.lost_last_device |= self
+                .device_loss
+                .as_ref()
+                .is_some_and(crate::services::device_loss::DeviceLoss::is_lost);
             self.inner = None;
             self.applied_graph_settings = None;
             self.reset_taa_next_frame = true;
@@ -125,7 +129,9 @@ impl HelioRenderer {
         {
             if !self.reported_device_loss {
                 self.reported_device_loss = true;
+                self.lost_last_device = true;
                 tracing::error!(
+                    pipeline = ?self.applied_pipeline,
                     "GPU device lost; the viewport stops drawing until it has a new one"
                 );
             }
@@ -191,6 +197,9 @@ impl HelioRenderer {
             },
         );
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
+        if std::mem::take(&mut self.lost_last_device) {
+            scene.step_after_device_loss();
+        }
         let (view, stream) = self.profiler_names.for_build();
         scene.set_profiler_view(view);
         scene.set_profiler_stream(stream);
