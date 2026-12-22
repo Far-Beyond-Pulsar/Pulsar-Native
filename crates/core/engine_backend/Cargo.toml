@@ -10,6 +10,7 @@ pulsar_language = { workspace = true }
 pulsar_library_image = { workspace = true, features = ["test-support"] }
 helio-scene-join = { workspace = true }
 tempfile = { workspace = true }
+engine_class_derive = { workspace = true }
 serde_json = { workspace = true }
 # Test-only -- blocks on wgpu's async adapter/device requests in the
 # Transform GPU-mirror test (scene/world_store.rs), same pinned version
