@@ -701,6 +701,10 @@ it moved, runs every `AssetLinksChangedRegistration`; `relink_animators` and
 components whose id differs. A link that stopped resolving keeps its last id, so loaded
 content stays until the link is written or the level loads again.
 
+A graph that compiled without an asset it names keeps that asset's id
+(`LoadedAnimationGraph::unresolved`); once the index knows it, `relink_animators` reloads the
+graph's source, so every animator running it gets the new compile.
+
 ### A skinned mesh with no animator rests at its skeleton's pose
 
 `SkeletalMeshComponent` uses its Skeleton asset's rest pose for every joint whose bone the
