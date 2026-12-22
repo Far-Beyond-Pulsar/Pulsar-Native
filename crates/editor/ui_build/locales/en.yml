@@ -71,7 +71,8 @@ Build.Configurator.SetActiveTooltip: "Use this configuration for the Build butto
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Duplicate"
 Build.Configurator.Delete: "Delete"
-Build.Configurator.ConfirmDelete: "Click again to delete"
+Build.Configurator.DeleteTitle: "Delete the configuration %{name}?"
+Build.Configurator.DeleteMessage: "This cannot be undone."
 
 # General section
 Build.General.Title: "General"

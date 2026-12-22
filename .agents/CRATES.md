@@ -14,8 +14,9 @@ crates/
   graphics/          Graphics-related docs and integration notes
   third-party/       Vendored smaller deps (graphy, pulsar-config)
   external/          Shared Far-Beyond-Pulsar crates Helio and SceneDB also pin
-                     by git rev (submodules, patched onto by the root manifest):
-                     pulsar-reflection, pulsar-profiling
+                     by git (submodules, patched onto by the root manifest):
+                     pulsar-reflection, pulsar-profiling (which also holds
+                     pulsar_boundary), scenedb
 ```
 
 ## The layers (`architecture/layers.toml`, `just arch`)

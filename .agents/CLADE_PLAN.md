@@ -130,7 +130,8 @@ against the full-geometry plant:
   3. **208 B per (plant, section)** and `ROWS_PER_PLANT` 4. Per-part rows at this size are impossible: 16 k parts
      x 8 k plants x 208 B = 27 GB. The row size is fine per section and a wall per part.
   4. **No near-geometry shadows.** Near plants cast through their impostor proxies ("Near geometry, as built" (d)).
-  5. **No wind** on stored plants (rows have `prev_transform == transform`).
+  5. **No wind** on stored plants (rows had `prev_transform == transform`; the plant tier has been built since, 3.6
+     "As built").
   6. **Blended and forward-only sections draw nothing here.**
   7. **Plane cards seen from behind are not flipped** (`plane_cards_double_sided` not built).
   8. **Brighter than the impostor.** The mesh lacks the impostor's baked occlusion and sky visibility. The web
@@ -582,6 +583,25 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
 - **Off:** `clade.wind` (default on). Off makes near plants static and lets their shadows go to the static
   layer.
 
+#### As built: the plant tier of the wind (Plugin_Meshes #47)
+
+- **One wind:** the level's `foliage_wind` row as the foliage placement resolves it (also with no grass), handed to
+  the stored passes (`StoredWind`). No meshes-to-foliage edge was needed.
+- **Sway is a shear of the model about the base**, written by the row producers (`stored_near.wgsl`,
+  `stored_expand.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry and the
+  impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
+  replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
+- **Previous frame:** the row's previous transform is the lean at `t - dt`. A ground-conforming row keeps the change
+  of the lean in the field that holds the ground (`instance_prev_model`).
+- **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
+- **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
+  bounds sphere that keys the hand-over stays upright.
+- **Does not sway:** shadow casters (`stored_shadow`, traced sun), the ray scene, far points (under a few pixels),
+  layers of virtual geometry (Clade composed parts have no wind yet, so their impostors stand still too), and placed
+  objects that are not stored plants.
+- **Not built:** branch bend and leaf flutter, composed-part wind (M5's remaining work).
+- **Not checked:** in the editor (look, motion vectors under TSR, cost).
+
 ### 3.7 Lighting and transmission consistent with the impostor and point tiers
 
 All three tiers shade the **same material graph** through the deferred lighting pass. Only what each tier knows
@@ -812,8 +832,8 @@ default (off).
   `.mesh` plus materials; the Clade cook does the rest. When the reference library's spruce, pine, oak, birch
   and heather are obtained (the user's action, recorded in `FOLIAGE_STORED_PLAN.md` "What is needed from the
   user"), they replace the generated ones by retyping the stored file (`retype.rs`).
-- **Generate.** A procedural species generator writes the same `.mesh` plus materials, and a `.plantgraph`
-  sidecar that gives the cook the exact branch hierarchy and instance list (no fitting, tolerance 0).
+- **Generate.** A procedural species generator writes the same `.mesh` plus materials, and a `.plantsrc` beside it
+  that gives the cook the exact branch hierarchy and instance list (no fitting, tolerance 0).
 
 ### 6.2 The generator (new editor-only plugin)
 
@@ -824,12 +844,14 @@ default (off).
   - `plant_species_editor`: a command "Generate plant species", and a panel listing species presets with their
     parameters as reflected properties.
   - Root crate `plant_species_plugin`.
-- **Output.**
-  - glTF 2.0, using `EXT_mesh_gpu_instancing` for parts so even a flattening importer keeps nothing ambiguous,
-    plus PNG textures. Writes go through `*.tmp` and a rename.
-  - `<species>_<variant>.plantgraph.json`: branch nodes, part instances, prototype ids.
-  - The import runs through the existing import seam. This is the path `grass_patch.js` used for the wild grass
-    patch ("Fourth parity pass").
+- **Output** (decided with Plugin_PlantSpecies#5 and #14): two files under one name in the project, and no other route.
+  - `<species>_<variant>.plantsrc`, the instanced source: the cook's input and what the Clade editor opens.
+  - `<species>_<variant>.mesh`, the whole plant written out with one material slot a source material (plain
+    colours), by the meshes' own asset write. It is what a level places; saving again keeps the names, so placed
+    plants update and keep the materials assigned on them. Over 20 million triangles is refused (about 1.8 GB).
+  - No glTF, no PNG textures and no `.plantgraph`. Reason: the `.plantsrc` already holds the branch hierarchy and
+    instance list a sidecar would, the `.mesh` needs no import step, and one source format cannot drift from a
+    second one. A glTF export for other tools can be added later as an export of the `.plantsrc`.
 - **Skeleton growth, two models chosen per species:**
   - **Space colonization** (Runions et al. 2007) for broadleaves. An attractor cloud fills a crown envelope
     (parametric: ellipsoid, cone, umbrella, with noise). Branches grow toward attractors, with gravitropism and
@@ -1442,11 +1464,10 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
 - Editor plugin (`plant_species_plugin`, editor only; requires `pulsar.meshes.api`): an editor tool and the command
   "Generate Plant Species" open the species panel (`plant_species_editor`): the five presets and variants A to C,
   height, crown radius, crown base, trunk radius and leaf area index as reflected properties (held to a range
-  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`. Generating, drawing
-  and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
-  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory, and it
-  needs a `.mesh` beside the source, which a generated plant does not have. "Open in Clade editor" opens the saved
-  file.
+  around the preset), and a save to `<project>/<folder>/<name>.plantsrc` through `engine_fs`, with the mesh a level places beside
+  it as `<name>.mesh` (section 6.2, Output). Generating, drawing and writing are editor tasks. The picture is a CPU still (`helio_clade_build::raster`), turned by eighths, with
+  no textures: the Clade editor's live viewport has no public way to show a plant that is only in memory. "Open in
+  Clade editor" opens the saved file, whose `.mesh` it draws.
 - Growth: whorled (conifers: stem with whorls, branch angle, droop, upturned tips, hanging branchlets) and
   colonised (broadleaves and shrubs: space colonisation over the crown envelope with a nearest-node grid, gravity
   and light weights, pipe-model radii scaled to the preset's trunk radius; a shrub grows from several stems).
@@ -1492,7 +1513,7 @@ Bench data: `<bench folder>\bench\results\clade_m1\` (`src\`: the instanced sour
   - These are generator-side and cook-side findings for the next pass. The generated plants are not yet ready for
     the same map.
 - **Same-map scoreboard with the generated species: not measured.** The bench level would need:
-  1. each species flattened to glTF and imported through the editor (`asset_import_source`);
+  1. each species saved from the species panel (its `.mesh` needs no import);
   2. impostors baked;
   3. the stored file retyped (`retype.exe mesh:<stand-in>=<new mesh>`);
   4. heather's 27,099 records added (`ref_layout` drops them today);
@@ -2166,11 +2187,13 @@ exactly (IoU 1.000, area 1.000) for all five, so the harness and the split are n
     later.
 - **Birch's twigs (`study38_birch_twig`, `study39_twig075`):** at 25% birch passes 16/16/16 with `min_twig_px` 0.75
   (52.3 k at the hand-over), 0.5, or `max_twig_len_px` 16 or 8. 0.75 costs the others nothing except beech: 363 k
-  -> 391 k at the hand-over, over the budget. `min_twig_px` is read at draw time (`decide`, `mp_thin`), so a value
-  per plant needs the plant word. **Pending with the next format change:** a per-plant `min_twig_px` in the word,
-  the largest of 1, 0.75, 0.5 that passes, chosen by the cook (birch 0.75, the rest 1). The global stays at 1;
-  birch stays at 12/16 at 25% until then.
-- **Still failing, causes:** spruce (budget, above); birch at 25% (4 of 16 cameras, pending above); heather at
+  -> 391 k at the hand-over, over the budget. So the value is per plant (`PlantTuning::twig_px`, plant word bits
+  23-24: 0 the setting alone, then 1, 0.75, 0.5; it scales the global `min_twig_px`, read by `mp_twig_px` in the
+  cull, the CPU twin and the cook's merged-level comparison). No format version or cook revision change: files
+  cooked before have those bits zero. It is set by hand, `"overrides": {"twig_px": 0.75}` in `<name>.plantedit`
+  (part of the cook key). **Not built:** the cook choosing the largest of 1, 0.75, 0.5 that passes. Birch stays at
+  12/16 at 25% until its `.plantedit` sets 0.75.
+- **Still failing, causes:** spruce (budget, above); birch at 25% without its `twig_px` (4 of 16 cameras, above); heather at
   one hand-over camera.
 - `Tuning::DEFAULT` and `Tuning::to_gpu` (the `MpTuning` row) in `helio_clade_format::thinning`, asked for by the
   M3 writer; `Thinning::DEFAULT` and `DEFAULT_PIXEL_ERROR` read from it (one owner). `cook::drawn_positions` and
@@ -2309,8 +2332,10 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
   for each prototype, and once all are resident publishes the placements, part rows (header row rewritten each frame:
   the `clade` settings' tuning, frame, temporal) and the plant's materials mapped onto the mesh's sections (foliage onto the
   most leaf-like section: alpha-tested, else two-sided; solid onto the least; sections all alike and as many as the
-  materials: in order. The first 4090 start found beech_B.mesh with no alpha-tested section, so the first rule alone
-  drew the plant as its mesh). The owned row's VG slot is then set (before this, `OwnedGeometryHost` always published
+  materials: in order. Two or more foliage materials, such as heather's leaf and flower, take a section each: the most
+  leaf-like of those no solid material draws with, in order, so flowers keep their colour (Plugin_Meshes#115; it is a
+  mapping made at load, so no cooked file changes). The first 4090 start found beech_B.mesh with no alpha-tested
+  section, so the first rule alone drew the plant as its mesh). The owned row's VG slot is then set (before this, `OwnedGeometryHost` always published
   NOT_READY, so no stored plant was ever listed near for virtual geometry).
 - `StoredVgPass` (`foliage/feature/place`, `stored_vg.wgsl`): `cs_list` queues a near plant whose type has a composed
   row (`OWNED_COMPOSED`) as a job; `cs_compose_args` / `cs_compose` (indirect) write per placement one `INST_COMPOSED`
@@ -2519,6 +2544,16 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
     time is in the graph's unnamed code.
   - Spans for each pass's `publish` and for `apply_reflected_bind_groups` (staged in Helio
     `graph/execution.rs`, no behaviour change) are to name it on the next recording. Not yet explained.
+  - **Read from the code (Helio #427, Plugin_Meshes #57; not measured).** `submit` in that log is the whole
+    `Renderer::render` call and the pass it names is only the slowest one, so neither says the time is outside
+    the passes. What repeated or had no bound, now changed: every requested asset (a plant's prototypes)
+    registered in one frame (now `StoreCore::registration_room` a streaming step, the roots' upload budget);
+    each grown stream buffer submitted its own copy (now one submission); the stream store polled a device the
+    renderer does not own, every frame with a readback pending. New spans: `VgStream: register assets`,
+    `VgStream: stream pages`, `VgAssetReady: register assets`, `VgCull: grow bins and queues`,
+    `VgCull: grow instance contexts`, `StoredFoliageVg: grow buffers`, `RenderGraph: declare frame demands`,
+    `RenderGraph: record passes` (its own time is the graph's work between passes) and
+    `RenderGraph: record deferred uploads`. The cause of the 42 to 83 ms frames stays open until a recording.
 - **A/B tool correction.** `ab.js` averaged a reading without a GPU time (an idle viewport) as 0 ms. It now
   keeps only readings with a moving frame count, a GPU time and a frame rate, and records `readings` and
   `skipped`. The iteration 3 table kept only means, so whether it averaged any zero cannot be checked. Its far
@@ -3008,7 +3043,10 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
   triangles per cooked level (8), instances walked / not resident / drawn by an impostor, and the lead part of every
   accepted cluster as kept, thinned, enlarged under 2x, enlarged over 2x. Not separable at the cull: frustum and occlusion
   rejection of whole placements (the cull's node and cluster counters in `VgCullStats` carry the rejections); stored
-  classes (`stored_cull.wgsl`) are not counted yet. With the flag clear nothing is written.
+  classes (`stored_cull.wgsl`) are not counted yet. With the flag clear nothing is written. The counters and the forced
+  level are checked against the draw lists and the part rules' CPU twins (`helio-pass-vg-cull`, `tests/gpu_cull.rs`).
+  In a frame whose bins overflow the level and kept counts include the clusters that found no room. No host requests
+  the report today (`VgRuntime::request_report_for` has no caller), so no editor shows it.
 - **Forced level** (setting `clade.force_level`, `ComposedHeader::forced_level`): 0 by error; n draws level n - 1 of every
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.

@@ -741,6 +741,7 @@ impl LevelEditorPanel {
             applied_pie_signature: None,
             applied_mode_layout: None,
             mode_panels: std::collections::HashMap::new(),
+            level_panels: std::collections::HashMap::new(),
             _root_input_poller: poller,
             pending_static_drag_warning: None,
             warned_static_drags: Default::default(),

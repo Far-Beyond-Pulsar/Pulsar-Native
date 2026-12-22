@@ -397,7 +397,9 @@ graph's toward zero).
   write lock; the GPU mirror (`gpu_bone_palettes`) holds the current palette then the
   previous pose's. The meshes' skin cache (`meshes_component::skin_cache`) blends both
   into the instance's posed vertices once a frame, only when the palette changed and the
-  instance is in view or traced (previous positions for motion vectors come from the
+  instance is in view, traced or casts into a live shadow face (the shadow cull's answer,
+  `SKIN_SHADOW_REACH`, read back a few frames late; a full cache keeps what is in view and
+  lets shadow-only casters draw their rest pose) (previous positions for motion vectors come from the
   previous palette, never a read of the cache); a stopped pose only marks its row
   settled. Every drawer and the ray-traced scene read that cache.
 - **Meshes an animator drives** (`component/src/notifies.rs`, `assign_meshes` and

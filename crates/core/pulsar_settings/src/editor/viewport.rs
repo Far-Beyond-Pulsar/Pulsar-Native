@@ -40,6 +40,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::float_range(0.01, 1000.0)),
         )
         .setting(
+            "snap_typed_values",
+            SchemaEntry::new(
+                "Round a position typed into the properties panel (on Enter or on leaving the field) and stepped by its buttons to the Location Snap increment",
+                false,
+            )
+            .label("Snap Typed Positions")
+            .page("Viewport")
+            .field_type(FieldType::Checkbox),
+        )
+        .setting(
             "rotation_snap",
             SchemaEntry::new("Rotation snap increment in degrees", 15.0_f64)
                 .label("Rotation Snap")
