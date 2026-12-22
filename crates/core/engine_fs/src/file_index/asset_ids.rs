@@ -13,6 +13,12 @@ use super::*;
 pub(super) const ASSET_ID_MANIFEST: &str = ".pulsar/asset_ids.json";
 static ASSET_ID_MANIFEST_LOCK: OnceLock<parking_lot::Mutex<()>> = OnceLock::new();
 
+/// How many id associations the index holds: a deletion of files cascades to
+/// them, which is how it knows whether links went with it.
+pub(super) fn count(connection: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    connection.query_row("SELECT count(*) FROM asset_ids", [], |row| row.get(0))
+}
+
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct DurableAssetIdManifest {
@@ -56,6 +62,15 @@ impl ProjectFileIndex {
             anyhow::bail!("typed asset kind cannot be empty");
         }
         let connection = self.connection.lock();
+        // Recording what is recorded already (a picker asking again, an open
+        // restoring the manifest) is no change.
+        let held: Vec<String> = connection
+            .prepare_cached("SELECT asset_id FROM asset_ids WHERE path = ?1 AND kind = ?2")?
+            .query_map(params![relative, kind], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if held.len() == 1 && held[0] == id {
+            return Ok(());
+        }
         connection.execute(
             "DELETE FROM asset_ids WHERE path = ?1 AND kind = ?2",
             params![relative, kind],
@@ -64,6 +79,8 @@ impl ProjectFileIndex {
             "INSERT OR IGNORE INTO asset_ids(asset_id, kind, path) VALUES (?1, ?2, ?3)",
             params![id, kind, relative],
         )?;
+        drop(connection);
+        asset_links_changed();
         Ok(())
     }
 
@@ -206,7 +223,11 @@ impl ProjectFileIndex {
             return Ok(());
         };
         let connection = self.connection.lock();
-        connection.execute("DELETE FROM asset_ids WHERE path = ?1", [&relative])?;
+        let cleared = connection.execute("DELETE FROM asset_ids WHERE path = ?1", [&relative])?;
+        drop(connection);
+        if cleared > 0 {
+            asset_links_changed();
+        }
         Ok(())
     }
 

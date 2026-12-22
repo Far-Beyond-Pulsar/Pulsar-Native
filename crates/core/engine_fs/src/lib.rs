@@ -39,6 +39,7 @@ pub mod virtual_fs;
 pub mod watchers;
 
 pub use file_index::{
+    asset_link_generation, first_unresolved,
     move_open_project_file_indexes, open_project_file_index, project_file_index_for_path,
     update_open_project_file_indexes, AssetDep, AssetDependent, FileIndexQuery, FileIndexSort,
     FileTypeClassifier, IndexedFile, ProjectFileIndex,
