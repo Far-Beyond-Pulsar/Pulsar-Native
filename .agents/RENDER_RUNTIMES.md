@@ -170,6 +170,11 @@ is a game-loop design of its own, not this service's.
 | `pulsar_game` `EmbeddedGame` (PIE) | "Play in Editor", driven by the PIE tick |
 | `pulsar_game` windowed app | "Game window N", driven by the window's event loop |
 
+A level editor tab has one "Level viewport", so there are as many as there are level tabs: the editor starts with
+one tab (the project's default level), and opening another level adds a tab. Opening a level that has a tab activates
+it, also while it still loads (`SceneDomain::tab_file` names the level from the request on; `current_scene` only once
+it is loaded). "Render graph preview" comes with a render graph's editor tab, not with a level.
+
 Not runtimes, by design: `helio-snapshot`'s `render_snapshot`/`SnapshotBatch` are
 standalone tools (examples) that own their device as any host does; the editor's
 asset thumbnails use its CPU `render_preview`. The materials graph editor's
