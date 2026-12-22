@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassEntry, ClassRegistry};
 use pulsar_content::ProjectSettings;
-use pulsar_script_vm::Module;
+use pulsar_script_vm::{Module, NativeManifest};
 use serde::Serialize;
 
 /// One problem with a project's scripts.
@@ -64,11 +64,13 @@ impl CompileOutput {
 
 /// Compile every class of every linked language, then load and link every
 /// class's module against the engine. `settings` supplies the capability
-/// allowlist of `settings.profile`.
+/// allowlist of `settings.profile`. `project_natives` is what the project's
+/// own game offers to scripts, which this tool does not link.
 pub fn compile_project(
     project: &Path,
     settings: &ProjectSettings,
     optimization: plugin_editor_api::CookOptimization,
+    project_natives: Option<&NativeManifest>,
 ) -> CompileOutput {
     let mut output = CompileOutput::default();
     // A project from before the module store keeps modules beside its
@@ -90,7 +92,8 @@ pub fn compile_project(
         output.problems.extend(duplicate_names);
         return output;
     }
-    let natives_runtime = pulsar_game::scripting::new_runtime();
+    let mut natives_runtime = pulsar_game::scripting::new_runtime();
+    declare_project_natives(&mut natives_runtime, project_natives, &mut output);
     #[cfg(feature = "scripting")]
     let component_events: Vec<_> = pulsar_world_registry::component_event_registrations()
         .map(|registration| plugin_editor_api::ComponentEventMetadata {
@@ -205,7 +208,23 @@ pub fn compile_project(
         }
     }
 
-    link_all(project, &registry, &modules, settings, &mut output);
+    link_all(
+        project,
+        &registry,
+        &modules,
+        settings,
+        project_natives,
+        &mut output,
+    );
+    if project_natives.is_some() {
+        for problem in &mut output.problems {
+            if problem.message.contains("is not available to scripts") {
+                problem
+                    .message
+                    .push_str(" (neither the engine, its plugins nor the project's code has it)");
+            }
+        }
+    }
     output.classes = modules
         .into_iter()
         .map(|(entry, module)| CompiledClass { entry, module })
@@ -220,9 +239,11 @@ fn link_all(
     registry: &ClassRegistry,
     modules: &[(ClassEntry, Option<Module>)],
     settings: &ProjectSettings,
+    project_natives: Option<&NativeManifest>,
     output: &mut CompileOutput,
 ) {
     let mut runtime = pulsar_game::scripting::new_runtime();
+    declare_project_natives(&mut runtime, project_natives, output);
     runtime.set_capabilities(pulsar_game::scripting::capability_policy(settings));
     let events = pulsar_game::scripting::ScriptEvents::new(pulsar_events::EventHub::new());
     if let Err(error) = pulsar_world_registry::register_component_events(events.bridge().hub()) {
@@ -274,6 +295,25 @@ fn link_all(
                 class: Some(entry.name.clone()),
                 file: None,
                 message: error.to_string(),
+            });
+        }
+    }
+}
+
+/// Add stubs of the natives and types `manifest` lists and `runtime` lacks.
+fn declare_project_natives(
+    runtime: &mut pulsar_script_runtime::ScriptRuntime,
+    manifest: Option<&NativeManifest>,
+    output: &mut CompileOutput,
+) {
+    let Some(manifest) = manifest else { return };
+    for native in manifest.declare(runtime.natives()) {
+        if let Err(error) = runtime.register_native(native) {
+            output.problems.push(ScriptProblem {
+                error: true,
+                class: None,
+                file: None,
+                message: format!("a native of the project's code: {error}"),
             });
         }
     }

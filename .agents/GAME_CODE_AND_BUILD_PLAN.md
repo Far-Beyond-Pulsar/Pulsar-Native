@@ -211,6 +211,14 @@ Cargo.toml             virtual workspace; default member: game
 - **Platform entry packages** depend on the game library instead of rewriting the
   project's manifest.
 - **Problems** found while generating are warnings in the build's log.
+- **Project natives at packaging**: the packager does not link `src/` or
+  `scripts/`. When scripts do not compile against the engine alone and the
+  project has code, `pulsar_package` builds the game for this machine, runs it
+  with `--export-natives <file>` (`pulsar_script_vm::NativeManifest`, written
+  to `target/pulsar/natives.json`) and compiles again, declaring what the game
+  lists as stubs that link and cannot be called. A name in neither still fails.
+  Play in the editor's process still compiles against the editor's natives, and
+  component events declared only by the project's code are not listed.
 
 Not built: phase 0 and 5 (reloadable linking; `native/` stays), phase 4 (the
 three callers share generation, not one owner of the whole order), phase 6

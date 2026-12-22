@@ -11,8 +11,8 @@ use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{AssetRegistry, ProjectSettings, ASSET_REGISTRY_FILE, PROJECT_SETTINGS_FILE};
 
 use crate::{
-    compile, cook, default_engine_assets, project_settings, saved_settings, PackageError,
-    PackageOptions, PackageReport,
+    compile, cook, default_engine_assets, project_natives, project_settings, saved_settings,
+    PackageError, PackageOptions, PackageReport,
 };
 
 /// Every asset the dependency walk cooked, by asset id, with its source file.
@@ -25,6 +25,7 @@ pub(crate) fn cook_content(
     project: &Path,
     options: &PackageOptions,
     report: &mut PackageReport,
+    release: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<BTreeMap<String, Vec<u8>>, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
@@ -34,7 +35,7 @@ pub(crate) fn cook_content(
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
     // 1. Scripts.
-    let compiled = compile_scripts(project, &settings, options, report)?;
+    let compiled = compile_scripts(project, &settings, options, report, release)?;
     let registry = ClassRegistry::scan(project);
 
     // 2. Cook.
@@ -118,8 +119,10 @@ fn compile_scripts(
     settings: &ProjectSettings,
     options: &PackageOptions,
     report: &mut PackageReport,
+    release: bool,
 ) -> Result<compile::CompileOutput, PackageError> {
-    let compiled = compile::compile_project(project, settings, options.optimization);
+    let compiled =
+        project_natives::compile_scripts(project, settings, options.optimization, release)?;
     if compiled.has_errors() {
         return Err(PackageError::Scripts(compiled.problems));
     }
