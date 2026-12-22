@@ -5,30 +5,13 @@
 use anyhow::Result;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crate::file_index::ProjectFileIndex;
 
-/// The sending end of one watcher's queue, held nowhere else: taking it ends
-/// the watcher.
-type Queue = Arc<parking_lot::Mutex<Option<std::sync::mpsc::Sender<Event>>>>;
-
-/// The watched project roots of this image of the engine.
-static FILE_INDEX_WATCHERS: OnceLock<parking_lot::Mutex<HashMap<PathBuf, Queue>>> = OnceLock::new();
-
-/// End every project watcher [`start_file_index_watcher`] started. Does not
-/// wait for their threads; calling it again does nothing. A later start
-/// watches again.
-pub fn stop_file_index_watchers() {
-    let Some(watched) = FILE_INDEX_WATCHERS.get() else {
-        return;
-    };
-    for (_, queue) in watched.lock().drain() {
-        queue.lock().take();
-    }
-}
+static FILE_INDEX_WATCHERS: OnceLock<parking_lot::Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
 /// Start the one local watcher of `project_root`, keeping its file index
 /// current (the index opens it, once per project).
@@ -36,22 +19,20 @@ pub fn start_file_index_watcher(
     project_root: PathBuf,
     file_index: Arc<ProjectFileIndex>,
 ) -> Result<()> {
-    let watched = FILE_INDEX_WATCHERS.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let queue: Queue = Arc::new(parking_lot::Mutex::new(Some(tx)));
+    let watched = FILE_INDEX_WATCHERS.get_or_init(|| parking_lot::Mutex::new(HashSet::new()));
     {
         let mut watched = watched.lock();
-        if watched.contains_key(&project_root) {
+        if watched.contains(&project_root) {
             return Ok(());
         }
-        watched.insert(project_root.clone(), queue.clone());
+        watched.insert(project_root.clone());
     }
+
+    let (tx, rx) = std::sync::mpsc::channel();
     let filter_root = project_root.clone();
     let mut watcher = match notify::recommended_watcher(move |res: Result<Event, _>| {
         if let Some(event) = res.ok().and_then(|event| wanted(&filter_root, event)) {
-            if let Some(tx) = queue.lock().as_ref() {
-                let _ = tx.send(event);
-            }
+            let _ = tx.send(event);
         }
     }) {
         Ok(watcher) => watcher,

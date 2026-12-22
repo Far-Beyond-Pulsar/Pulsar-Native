@@ -620,26 +620,12 @@ pub fn clear_project_pipelines() {
     }
 }
 
-/// The project whose render graphs are registered, and the stop of the service
-/// that registers them again on a change (dropping it ends the service).
-type RegisteredProject = (
-    Option<std::path::PathBuf>,
-    Option<tokio::sync::oneshot::Sender<()>>,
-);
-
-fn registered_project() -> &'static Mutex<RegisteredProject> {
+/// The project whose render graphs are registered, and whether the watcher
+/// that registers them again on a change runs.
+fn registered_project() -> &'static Mutex<(Option<std::path::PathBuf>, bool)> {
     // Static, like the registry it fills.
-    static PROJECT: OnceLock<Mutex<RegisteredProject>> = OnceLock::new();
+    static PROJECT: OnceLock<Mutex<(Option<std::path::PathBuf>, bool)>> = OnceLock::new();
     PROJECT.get_or_init(Default::default)
-}
-
-/// End the service that registers the project's render graphs again when they
-/// change, in this image of the engine. Does not wait for its thread; calling
-/// it again does nothing. The next registration starts it again.
-pub fn stop_project_pipeline_watch() {
-    *registered_project()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Default::default();
 }
 
 /// Registers the open project's render graphs if they are not yet (a project
@@ -668,8 +654,8 @@ pub fn ensure_project_pipelines() {
         // Starting the watcher after the reading missed those events and left
         // a project with no shipped pipeline until a file changed.
         project.0 = Some(root.clone());
-        if project.1.is_none() {
-            project.1 = watch_project_pipelines().map(|(stop, _)| stop);
+        if !std::mem::replace(&mut project.1, true) {
+            watch_project_pipelines();
         }
         let report = refresh_project_pipelines(&root);
         log_report(&report);
@@ -693,13 +679,8 @@ fn log_report(report: &ProjectGraphReport) {
 /// The service that registers the project's render graphs again when one
 /// changes (saved, created, deleted, or remade by the plugin that provides
 /// it), so the renderers running it rebuild at their next frame boundary.
-/// Dropping the returned sender ends it.
-fn watch_project_pipelines() -> Option<(
-    tokio::sync::oneshot::Sender<()>,
-    editor_task_queue::ServiceHandle<()>,
-)> {
+fn watch_project_pipelines() {
     let mut events = engine_fs::subscribe();
-    let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
     let spawned = editor_task_queue::spawn_service(
         editor_task_queue::ServiceDescription::new(
             "Render pipeline assets",
@@ -711,17 +692,7 @@ fn watch_project_pipelines() -> Option<(
         .no_heartbeat(),
         move |ctx| loop {
             ctx.set_idle(true);
-            let next = pollster::block_on(async {
-                tokio::select! {
-                    biased;
-                    _ = &mut stopped => None,
-                    event = events.recv() => Some(event),
-                }
-            });
-            let Some(next) = next else {
-                return;
-            };
-            let event = match next {
+            let event = match events.blocking_recv() {
                 Ok(event) => event,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -745,12 +716,8 @@ fn watch_project_pipelines() -> Option<(
             log_report(&refresh_project_pipelines(&root));
         },
     );
-    match spawned {
-        Ok(service) => Some((stop, service)),
-        Err(error) => {
-            tracing::error!("The render pipeline asset watcher did not start: {error}");
-            None
-        }
+    if let Err(error) = spawned {
+        tracing::error!("The render pipeline asset watcher did not start: {error}");
     }
 }
 
@@ -1040,20 +1007,5 @@ mod tests {
             Some("graphs/a.rendergraph")
         );
         assert_eq!(render_pipeline_of_level("not json"), None);
-    }
-
-    #[test]
-    fn the_pipeline_asset_service_ends_when_its_stop_is_dropped() {
-        let (stop, service) = super::watch_project_pipelines().expect("started");
-        drop(stop);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !service.is_finished() {
-            assert!(std::time::Instant::now() < deadline, "still running");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        service.join().expect("it returned");
-        // With nothing to stop, and again: harmless.
-        super::stop_project_pipeline_watch();
-        super::stop_project_pipeline_watch();
     }
 }

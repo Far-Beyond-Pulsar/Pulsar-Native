@@ -1,7 +1,6 @@
 //! Worker and watchdog threads of the queue's pools.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -52,9 +51,6 @@ pub(crate) fn spawn_watchdog(inner: Weak<QueueInner>) {
             loop {
                 std::thread::sleep(WATCHDOG_INTERVAL);
                 let Some(inner) = inner.upgrade() else { return };
-                if inner.watchdog_stopped.load(Ordering::Acquire) {
-                    return;
-                }
                 inner.watchdog_pass();
             }
         });
