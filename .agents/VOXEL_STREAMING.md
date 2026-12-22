@@ -20,9 +20,9 @@ tier below RAM for its edits.
   (`CHANGES_KEPT`) are the only bounded parts (the latter now also capped by
   columns, `CHANGES_COLUMNS_KEPT`).
 - The Pulsar editor is fine in practice because its edits are human-scale
-  (a `VoxelEditJournal` of strokes, replayed or loaded from an `HVPS`
-  snapshot, `snapshot.rs`). The journal is chunked + prefix-hashed in RAM and
-  saved with the level. Nothing pages either of them.
+  (a `VoxelEditJournal` of strokes, baked in one pass when a level loads).
+  The journal is chunked + prefix-hashed in RAM and saved in a file beside the
+  level that saves only add to. Nothing pages either of them.
 - So the existing planets do *not* avoid this; they just never get edit
   volumes large enough to notice. A procedurally decorated planet is exactly
   that volume.
@@ -61,7 +61,6 @@ awareness, any cube-sphere topology (the grid is a flat XZ plane), any link to
   `Edits::baked_changes_since` (the bounded change log); `BlockMaterials`
   (`chunks/blocks.rs`) holds a store clone and loads level-0 columns near the
   eye into the GPU exact-material table.
-- Persistence: `snapshot.rs` iterates `baked.bricks()`.
 - History hash (`sealed_hash`) identifies every state; a different history
   makes `sync_edits` return false = full world rebuild.
 
@@ -169,11 +168,10 @@ Player edits:
 
 ### 4.2 Authoritative tier (new, small)
 
-- Same column format as `snapshot.rs` (HVPS runs-of-equal-cells + checksum),
-  but paged: one file per `(face, 64x64-column page)` under
+- Packed columns with a checksum, paged: one file per `(face, 64x64-column page)` under
   `<project>/.pulsar/voxel/<world-id>/pages/`, plus an index.
 - Write-back: dirty columns flushed on a background thread (temp+rename), a
-  journal tail for crash safety (reuse `record.rs` brush records: append-only,
+  journal tail for crash safety (reuse `helio_voxel_data::edit_file` records: append-only,
   replay on top of pages on load).
 - RAM: LRU over *clean* columns only (a dirty column is pinned until
   flushed); evicted columns are re-read on demand. Budget

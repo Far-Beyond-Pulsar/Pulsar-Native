@@ -149,6 +149,8 @@ pub struct PreparedFrame {
     /// set (`ViewFieldOfViewRegistration`). What picking and screen-space
     /// tools project with. `None` for an orthographic or XR eye frame.
     pub fov_y: Option<f32>,
+    /// [`Self::fov_y`] with what set it.
+    pub field_of_view: Option<super::DrawnFieldOfView>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -733,24 +735,28 @@ impl SceneRenderer {
         // A perspective view whose optics set its field of view (a lens: the
         // field of view of its focal length on its sensor) renders that one,
         // as a physical camera would (`ViewFieldOfViewRegistration`).
-        let fov_y = match view.projection {
+        let field_of_view = match view.projection {
             FrameProjection::Perspective { fov_y, .. } => {
-                let optics_fov_y = {
+                let optics = {
                     profiling::profile_scope!("helio_view_field_of_view");
-                    super::render_features::view_field_of_view(
+                    super::render_features::view_optics_field_of_view(
                         &self.scene.read_traced().world,
                         camera.view_id,
                         view.aspect,
                     )
                 };
-                if let Some(optics_fov_y) = optics_fov_y {
+                if let Some(optics) = optics {
                     camera.proj =
-                        helio_core::depth::perspective(optics_fov_y, view.aspect, camera.near);
+                        helio_core::depth::perspective(optics.radians, view.aspect, camera.near);
                 }
-                Some(optics_fov_y.unwrap_or(fov_y))
+                Some(optics.unwrap_or(super::DrawnFieldOfView {
+                    radians: fov_y,
+                    set_by: None,
+                }))
             }
             FrameProjection::Orthographic { .. } | FrameProjection::Eye { .. } => None,
         };
+        let fov_y = field_of_view.map(|drawn| drawn.radians);
         // A view that maps past the frame (a fisheye or barrel-distorted
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
@@ -813,6 +819,7 @@ impl SceneRenderer {
         PreparedFrame {
             camera,
             fov_y,
+            field_of_view,
             new_errors,
         }
     }

@@ -416,6 +416,15 @@ impl TickLoop {
         }
     }
 
+    /// The game time of one tick; `None` in variable-step mode, where a tick
+    /// takes the wall time since the last one.
+    pub(crate) fn fixed_step(&self) -> Option<std::time::Duration> {
+        match self.mode {
+            TickMode::Fixed { dt } => Some(dt),
+            TickMode::Variable { .. } => None,
+        }
+    }
+
     /// Ticks run so far (paused ticks do not count).
     pub fn ticks(&self) -> u64 {
         self.last_time.tick
@@ -518,6 +527,7 @@ impl TickLoop {
         self.run_script_phase(time);
         self.apply_host_requests();
         crate::latency::tick_scripts_done(latency_stamp);
+        self.stream_level();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings

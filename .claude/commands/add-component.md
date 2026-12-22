@@ -33,6 +33,7 @@ p.components().class::<MyComponent>(ClassSpec {
     systems: &[STEP],                                    // per-frame work
     actor: Some(ActorTable::of::<MyComponent>()),        // lifecycle
     gpu: None,                                           // source rows + join
+    streams: None,                                       // may leave the world while far away
     presentation: Presentation::default(),
 });
 ```
@@ -43,6 +44,7 @@ p.components().class::<MyComponent>(ClassSpec {
 - **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run while the class is registered. Physics' `STEP` is the model (`registrations.rs`).
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
+- **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`.agents/LEVEL_STREAMING_PLAN.md`); leave it out for a class with state or behaviour that goes on unseen.
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).
 
 A disabled plugin's instances load as `UnresolvedComponent`s with their data kept.
