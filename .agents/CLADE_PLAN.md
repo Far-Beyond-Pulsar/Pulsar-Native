@@ -2513,6 +2513,16 @@ Built after the decision (uncommitted, compiles; `cargo check --release` of `mes
     time is in the graph's unnamed code.
   - Spans for each pass's `publish` and for `apply_reflected_bind_groups` (staged in Helio
     `graph/execution.rs`, no behaviour change) are to name it on the next recording. Not yet explained.
+  - **Read from the code (Helio #427, Plugin_Meshes #57; not measured).** `submit` in that log is the whole
+    `Renderer::render` call and the pass it names is only the slowest one, so neither says the time is outside
+    the passes. What repeated or had no bound, now changed: every requested asset (a plant's prototypes)
+    registered in one frame (now `StoreCore::registration_room` a streaming step, the roots' upload budget);
+    each grown stream buffer submitted its own copy (now one submission); the stream store polled a device the
+    renderer does not own, every frame with a readback pending. New spans: `VgStream: register assets`,
+    `VgStream: stream pages`, `VgAssetReady: register assets`, `VgCull: grow bins and queues`,
+    `VgCull: grow instance contexts`, `StoredFoliageVg: grow buffers`, `RenderGraph: declare frame demands`,
+    `RenderGraph: record passes` (its own time is the graph's work between passes) and
+    `RenderGraph: record deferred uploads`. The cause of the 42 to 83 ms frames stays open until a recording.
 - **A/B tool correction.** `ab.js` averaged a reading without a GPU time (an idle viewport) as 0 ms. It now
   keeps only readings with a moving frame count, a GPU time and a frame rate, and records `readings` and
   `skipped`. The iteration 3 table kept only means, so whether it averaged any zero cannot be checked. Its far
