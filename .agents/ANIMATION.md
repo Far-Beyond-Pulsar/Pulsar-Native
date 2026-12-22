@@ -703,6 +703,20 @@ on it (`skeleton_file_changed`, an `AssetChangedRegistration`). That file update
 the animation plugin's watcher kind: with it disabled an edit applies at the next load. A mesh
 with no readable skeleton shows its stored vertices.
 
+### A ragdoll on a skinned mesh with no animator
+
+`helio_component::skinning::SkeletalPoseAccess` has two registrations: the animator's, and the
+meshes' (`of_mesh`, `meshes.skeletal_pose`), which holds the pose of a skinned mesh no animator
+drives. Physics runs one rig behavior over each. The animation phase names the meshes its
+animators drive (`SkinnedMeshAccess::set_animated`); the meshes mark those (only they are
+visited each frame), the mesh's pose is `None` while marked,
+so adding or removing an animator during play swaps the rigs through the mesh's change journal.
+A driven bone keeps its held scale.
+The mesh holds what it showed when a rig first drove it: the skeleton's rest pose, or the last
+pose of a removed animator, which the new ragdoll starts from. Removing the rig shows it again.
+As with an animated ragdoll, a physics component in the level starts the simulation, and the
+mesh's bounds do not follow the bodies.
+
 ### Not covered / limits
 
 - Notify state ticks are per update, not per `tick_interval` sub-step inside an
