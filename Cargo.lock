@@ -13914,6 +13914,7 @@ name = "plugin_matter"
 version = "0.1.1"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_fs",
  "gpui-ce",
  "image",
@@ -13933,6 +13934,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "ui",
+ "ui_common",
  "uuid 1.25.0",
  "wgpu",
 ]
