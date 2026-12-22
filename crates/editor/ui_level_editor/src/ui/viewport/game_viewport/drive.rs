@@ -83,18 +83,19 @@ impl GameViewport {
     }
 
     fn stop_game(&mut self) {
-        if let Some(mut game) = self.game.take() {
-            game.stop();
-        }
+        let game = self.game.take();
         self.loaded = None;
         self.captured = false;
-        let mut state = self.shared_state.write();
-        state.play.pie.active = false;
-        state.play.pie.pending_asset_updates.clear();
-        state.play.pie.loaded_artifact = None;
-        state.play.pie.supports_control = false;
-        // The game is gone: now restore the editor world.
-        crate::ui::panel::pie::finish_stop(&mut state, true);
+        let shared_state = &self.shared_state;
+        end_session(game, RunningGame::stop, || {
+            let mut state = shared_state.write();
+            state.play.pie.active = false;
+            state.play.pie.pending_asset_updates.clear();
+            state.play.pie.loaded_artifact = None;
+            state.play.pie.supports_control = false;
+            // The game has shut down: now restore the editor world.
+            crate::ui::panel::pie::finish_stop(&mut state, true);
+        });
     }
 
     /// A start that arrived after a Stop (the build outran it, or the
@@ -332,5 +333,42 @@ impl GameViewport {
                 blit.blit(surface.device(), surface.queue(), tex, view);
             }
         }
+    }
+}
+
+/// A session's end, in the one order that is sound: the game shuts down (its
+/// scripts get `end_play` while the world holds their objects), the editor's
+/// world is restored, and only then is the host's hold on the game released,
+/// so restoring can still use whatever the game left in the world.
+fn end_session<G>(mut game: Option<G>, stop: impl FnOnce(&mut G), restore: impl FnOnce()) {
+    if let Some(game) = &mut game {
+        stop(game);
+    }
+    restore();
+    drop(game);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::end_session;
+    use std::cell::RefCell;
+
+    struct Game<'a>(&'a RefCell<Vec<&'static str>>);
+
+    impl Drop for Game<'_> {
+        fn drop(&mut self) {
+            self.0.borrow_mut().push("release");
+        }
+    }
+
+    #[test]
+    fn the_world_is_restored_after_shutdown_and_before_the_game_is_released() {
+        let log = RefCell::new(Vec::new());
+        end_session(
+            Some(Game(&log)),
+            |game| game.0.borrow_mut().push("shutdown"),
+            || log.borrow_mut().push("restore"),
+        );
+        assert_eq!(*log.borrow(), ["shutdown", "restore", "release"]);
     }
 }

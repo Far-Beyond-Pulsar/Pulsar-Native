@@ -75,6 +75,14 @@ A watcher must not wake on what the engine writes
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
 
+## Play-in-Editor library copies
+
+Play of a game with code loads a copy of its library (`pie_host/image.rs`); it is never unloaded. On Windows a
+mapped file cannot be removed, so the copies are in `<temp>/pulsar-pie/`, outside the two roots the gate reads:
+every load first removes (`disk_budget::enforce`) each copy older than a minute that no process has mapped. What
+stays is one copy (the library's size) per Play of the editors now running, and after they exit until the next
+Play. Elsewhere a copy is made beside the original and removed as soon as it is loaded.
+
 ## Generated files beside assets
 
 Impostor atlases (`meshes_component::impostor_store`) are written beside the `.mesh` they belong to: one file a mesh and a
