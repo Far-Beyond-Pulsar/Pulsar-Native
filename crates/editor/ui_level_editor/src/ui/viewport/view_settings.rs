@@ -159,6 +159,7 @@ impl ViewportPanel {
             let shared = shared.read();
             mailbox.set_viewport_bloom(shared.editor.feature_bloom_enabled);
             mailbox.set_viewport_realtime(shared.editor.realtime_viewport);
+            mailbox.set_viewport_grid(shared.editor.show_grid);
         }
         mailbox.set_viewport_debug_mode(crate::extend::viewport::renderer_debug_mode(debug_mode));
         mailbox.set_camera_sync_locked(self.view_state.read().overlays.state.camera_sync_locked);

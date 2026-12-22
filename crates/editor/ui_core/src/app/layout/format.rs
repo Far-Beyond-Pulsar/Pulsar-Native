@@ -135,8 +135,8 @@ where
 }
 
 /// The file as stored: slots kept raw so unknown ones survive a rewrite.
-#[derive(Default)]
-struct RawLayout {
+#[derive(Clone, Default)]
+pub(super) struct RawLayout {
     windows: BTreeMap<String, Value>,
 }
 
@@ -228,7 +228,16 @@ fn raw_for_write(path: &Path) -> std::io::Result<RawLayout> {
 
 /// The saved layout of window `slot`, if the file and the slot are readable.
 pub(super) fn read_slot(path: &Path, slot: &str) -> Option<SavedWindowLayout> {
-    let raw = read_raw(path)?;
+    slot_of(&read_raw(path)?, path, slot)
+}
+
+/// The whole file (empty when missing or unreadable), to keep in memory.
+pub(super) fn read_file(path: &Path) -> RawLayout {
+    read_raw(path).unwrap_or_default()
+}
+
+/// The saved layout of window `slot` in `raw`, as read from `path`.
+pub(super) fn slot_of(raw: &RawLayout, path: &Path, slot: &str) -> Option<SavedWindowLayout> {
     match serde_json::from_value(raw.windows.get(slot)?.clone()) {
         Ok(layout) => Some(layout),
         Err(error) => {
@@ -245,31 +254,37 @@ pub(super) fn write_slot(
     path: &Path,
     slot: &str,
     layout: &SavedWindowLayout,
-) -> std::io::Result<()> {
+) -> std::io::Result<RawLayout> {
     let mut raw = raw_for_write(path)?;
     raw.windows
         .insert(slot.to_string(), serde_json::to_value(layout)?);
-    write_raw(path, &raw)
+    write_raw(path, &raw)?;
+    Ok(raw)
 }
 
 /// Remove window `slot` from the file, leaving every other slot untouched.
-/// Missing file or slot is not an error.
-pub(super) fn remove_slot(path: &Path, slot: &str) -> std::io::Result<()> {
+/// Missing file or slot is not an error. Returns the file as rewritten, if
+/// it was.
+pub(super) fn remove_slot(path: &Path, slot: &str) -> std::io::Result<Option<RawLayout>> {
     let Some(mut raw) = read_raw(path) else {
-        return Ok(());
+        return Ok(None);
     };
     if raw.windows.remove(slot).is_none() {
-        return Ok(());
+        return Ok(None);
     }
-    write_raw(path, &raw)
+    write_raw(path, &raw)?;
+    Ok(Some(raw))
 }
 
 /// The slot keys recorded in the file (readable or not), in numeric order
 /// where they are ordinals.
 pub(super) fn slot_keys(path: &Path) -> Vec<String> {
-    let mut keys: Vec<String> = read_raw(path)
-        .map(|raw| raw.windows.into_keys().collect())
-        .unwrap_or_default();
+    keys_of(&read_file(path))
+}
+
+/// [`slot_keys`] of a file already read.
+pub(super) fn keys_of(raw: &RawLayout) -> Vec<String> {
+    let mut keys: Vec<String> = raw.windows.keys().cloned().collect();
     keys.sort_by_key(|k| (k.parse::<u32>().unwrap_or(u32::MAX), k.clone()));
     keys
 }

@@ -69,6 +69,12 @@ also state sidedness and coverage themselves (below).
 - A source split into several meshes gets **one material per source
   material**, named `<model>_<material>.material`, assigned to every mesh slot
   that draws it (`asset_import` runs companions once per source).
+- **FBX and OBJ state no sidedness**, so their materials are one-sided. A name
+  that says otherwise (`Leaves.DoubleSided`) sets nothing: the import lists the
+  material in the Problems panel, and `double_sided` on its output node draws
+  both sides. A re-import keeps the graph. A glTF imported before mesh slots
+  kept sidedness is repaired by re-importing it: the mesh is rewritten, its
+  material assignments and the graphs are kept, and the graphs inherit.
 
 ## Not imported
 

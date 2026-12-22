@@ -19,6 +19,7 @@ use engine_fs::virtual_fs;
 use crate::apply::{self, ApplyReport, GenerationRecord, RECORD_FORMAT};
 use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
+use crate::local_plugins::TrustStore;
 use crate::model::ProjectModel;
 use crate::paths;
 use crate::render;
@@ -75,6 +76,17 @@ pub fn sync_with(
     sdk: &EngineSdk,
     options: SyncOptions,
 ) -> Result<SyncReport, SyncError> {
+    sync_trusting(project_root, sdk, options, &TrustStore::user())
+}
+
+/// [`sync_with`], taking which projects' own plugins are allowed from `trust`
+/// instead of the user's list.
+pub fn sync_trusting(
+    project_root: &Path,
+    sdk: &EngineSdk,
+    options: SyncOptions,
+    trust: &TrustStore,
+) -> Result<SyncReport, SyncError> {
     // Two syncs of one process never interleave (the watcher and Play can
     // ask at once); each is atomic per file for anything else reading.
     static SYNC: Mutex<()> = Mutex::new(());
@@ -92,7 +104,7 @@ pub fn sync_with(
 
     // Everything that can refuse the sync is checked before anything is
     // written.
-    let model = ProjectModel::resolve(project_root, &descriptor, &index)?;
+    let model = ProjectModel::resolve(project_root, &descriptor, &index, trust)?;
     let files = render::render(&model, &index)?;
     let previous = GenerationRecord::read(project_root)?;
     let plan = apply::plan(project_root, &files, previous.as_ref())?;

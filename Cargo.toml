@@ -3,8 +3,9 @@
 # named one by one, never by a glob: Pulsar chooses which of a plugin's crates
 # join its workspace (CI's vendor-member guard).
 members = [
-    # The wiring between a shared library's public API and its implementation library; its own repository to be.
-    "crates/external/pulsar-boundary",
+    # The wiring between a shared library's public API and its implementation library (its repository:
+    # Pulsar-Profiling).
+    "crates/external/pulsar-profiling/crates/pulsar_boundary",
     # SceneDB's implementation library (its repository: SceneDB). The public API is scenedb_api, a shared dylib; nothing
     # depends on this crate, it is loaded at run time.
     "crates/external/scenedb/crates/scenedb_impl",
@@ -283,6 +284,8 @@ members = [
     "plugins/vendor/meshes/plant/build",
     "plugins/vendor/meshes/plant/format",
     "plugins/vendor/meshes/plant/editor",
+    "plugins/vendor/plant_species",
+    "plugins/vendor/plant_species/editor",
     "plugins/vendor/plant_species/gen",
     "plugins/vendor/meshes/asset-compat",
     "plugins/vendor/meshes/host",
@@ -437,6 +440,8 @@ helio-vg-build = { opt-level = 3 }
 # The Clade cook, its fidelity measure and the rasteriser behind the editor's still pictures: millions of
 # triangles a picture, unusable unoptimized.
 helio-clade-build = { opt-level = 3 }
+# The plant species generator, run by its panel: tens of thousands of twigs.
+plant_species_gen = { opt-level = 3 }
 resvg = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
@@ -796,6 +801,9 @@ helio-vg-format = { path = "plugins/vendor/meshes/vg/format" }
 helio-clade-format = { path = "plugins/vendor/meshes/plant/format" }
 helio-clade-build = { path = "plugins/vendor/meshes/plant/build" }
 clade_editor = { path = "plugins/vendor/meshes/plant/editor" }
+plant_species_plugin = { path = "plugins/vendor/plant_species" }
+plant_species_editor = { path = "plugins/vendor/plant_species/editor" }
+plant_species_gen = { path = "plugins/vendor/plant_species/gen" }
 helio-vg-stream = { path = "plugins/vendor/meshes/vg/stream" }
 helio-vg-build = { path = "plugins/vendor/meshes/vg/build" }
 scenedb-inspector-agent = { path = "crates/renderer/helio/crates/scenedb-inspector-agent" }
@@ -1045,6 +1053,7 @@ wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "heli
 # would go to a profiler nobody drains.
 [patch."https://github.com/Far-Beyond-Pulsar/Pulsar-Profiling"]
 profiling_api = { path = "crates/external/pulsar-profiling/crates/profiling_api" }
+pulsar_boundary = { path = "crates/external/pulsar-profiling/crates/pulsar_boundary" }
 
 [patch."https://github.com/Far-Beyond-Pulsar/Graphy"]
 graphy = { path = "crates/third-party/graphy" }

@@ -217,7 +217,7 @@ jobs:
             -A clippy::doc_overindented_list_items
             -A clippy::approx_constant
           )
-          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}"
+          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}" -D clippy::disallowed-methods
           # Tests, benches and examples may touch the real disk (clippy.toml).
           cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 

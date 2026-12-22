@@ -303,7 +303,8 @@ impl HelioRenderer {
             profiling::profile_scope!("helio_apply_postprocess_baseline");
             self.apply_postprocess_baseline()
         };
-        let debug_view_changed = self.apply_viewport_debug_mode();
+        // (The grid toggle and snap step redraw the view as a view mode does.)
+        let debug_view_changed = self.apply_viewport_debug_mode() | self.apply_editor_grid();
         let ortho_half_height = self.ortho_half_height();
         let view_payloads = self
             .pending_view_payloads

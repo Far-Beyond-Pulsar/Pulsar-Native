@@ -96,18 +96,33 @@ Needs: a Mac, an iPhone, a developer account. Estimate: 1-3 weeks; unknown until
 
 ## 6. Meta Quest
 
-First: run today's flat APK on a headset (days). Then VR:
+A Quest build is the flat Android app (`platform_android_api`, entry folder `quest`), which the headset
+shows as a 2D panel. It does not run in VR (#2271), and the launch log says so. Followed from the
+package to the first headset frame on 2026-12-22, from the code only (nothing was run):
 
-1. A game-side XR host: `pulsar_game` has no OpenXR path, and `pulsar_vr_runtime` depends on the editor's
-   renderer and a desktop device. Split what a game can use out of it.
-2. `helio-xr` on Android: `XR_KHR_loader_init_android`, `XR_KHR_android_create_instance`, the activity
-   handle, the SDK version. Touches Helio: load the `helio-architecture` skill.
-3. Package `libopenxr_loader.so`; manifest entries for head tracking, the VR intent category,
-   permissions and supported devices. Not before 1 and 2: a VR manifest without a VR runtime hangs on
-   the headset.
-4. Controllers into the input plugin; a pipeline and settings that hold the headset's frame rate.
+| Step | What is missing for VR |
+|---|---|
+| Manifest | None of the immersive entries: the `com.oculus.intent.category.VR` and `org.khronos.openxr.intent.category.IMMERSIVE_HMD` categories on a `MAIN` intent filter, `uses-feature android.hardware.vr.headtracking`, the `com.oculus.supportedDevices` meta-data. `cargo-apk` 0.10 takes all of them from `[package.metadata.android]`; it adds its own `MAIN`/`LAUNCHER` filter only when none has `MAIN`. Add them in the same change as the XR host: an app declared immersive that submits no frames stays on the loading screen |
+| Loader | `libopenxr_loader.so` is not in the APK: nothing links it (`openxr::Entry::load` opens it by name), so `apk::Tools::libraries` cannot find it from `NEEDED`. It has to come from the Khronos or headset vendor's loader package, which the engine does not carry |
+| Instance | `helio_xr::XrInstance::create` never calls `Entry::initialize_android_loader` (`XR_KHR_loader_init_android`) and does not enable `khr_android_create_instance`. The `openxr` 0.21 crate fills the create info's activity from `ndk_context`, where `android-activity` 0.6.1 puts the **Application**, not the activity: the host has to hand helio-xr `AndroidApp::activity_as_ptr()` and helio-xr has to chain the create info itself (or `ndk_context` has to hold the activity) |
+| Device and session | The game makes its device for a window surface (`pulsar_game::windowed_app`); OpenXR has to make it (`helio_xr::create_wgpu_device_for`, as `pulsar_vr_runtime::boot` does for the editor) |
+| Frame loop | `pulsar_game` has none. `pulsar_vr_runtime::session` draws the editor viewport's `GpuRenderer`; its eye renderers, turns and timing have to be split from it for a game's level and camera. An immersive app is paced by `xrWaitFrame`, not by window redraws |
+| Stereo | The editor session draws each eye with its own renderer (twice the cost). Helio's single-pass `render_xr` needs `MULTIVIEW`, refuses graphs that trace rays, and has not run on a headset |
+| Controllers | The input plugin polls `gilrs`, which has no Android backend, and nothing feeds it `helio_xr::XrInput`. In the flat app only the panel pointer (as touch) reaches the game |
 
-Estimate: 3-5 weeks to a head-tracked game; performance work on top.
+Then a pipeline and settings that hold the headset's frame rate. Estimate: 3-5 weeks to a head-tracked
+game; performance work on top.
+
+To try on a headset, in order (stop at the first failure and read its log):
+
+1. The flat app as it is: the headset appears in the device list as "Meta Quest ...", Build & Run
+   installs it, the panel opens with the headset worn, the content unpacks and the log arrives.
+2. The panel pointer: menus and buttons, drag to look; leave the app and return to it.
+3. Memory and frame time of the running game (the Galaxy S25 run was killed for memory).
+4. With the loader, instance and activity work done: log `OpenXR ready` and the runtime's name from a
+   build still without VR manifest entries, or note that the runtime refuses it until they are there.
+5. With the host and manifest: a cleared colour in both eyes, then head tracking, then the level, then
+   controllers, then frame rate.
 
 ## 7. Web
 

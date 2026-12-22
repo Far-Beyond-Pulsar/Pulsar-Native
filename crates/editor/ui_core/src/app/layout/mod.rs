@@ -281,11 +281,6 @@ impl PulsarApp {
     /// Restore the saved layout and start saving it. Called when the plugins
     /// are ready, which is after the window has painted.
     pub(super) fn restore_layout_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The plugins are loaded, so every default binding exists: bind the
-        // project's own keybindings over them.
-        if let Some(root) = self.state.project_path.clone() {
-            ui_keybindings::apply_project_keybindings(&root, cx);
-        }
         self.restore_layout(window, cx);
     }
 
@@ -626,6 +621,20 @@ impl PulsarApp {
     }
 }
 
+// The layout file is read on the loading screen: the editor window's geometry
+// is asked for on the UI thread before the window exists.
+pulsar_plugins::inventory::submit! {
+    ui_common::editor_tools::ProjectOpenedRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "editor.layout",
+        label: || "Reading editor layout".to_string(),
+        run: |project| {
+            LayoutStore::global().prime(project);
+            "read".to_string()
+        },
+    }
+}
+
 // ── Restore ──────────────────────────────────────────────────────────────────
 
 /// What restoring needs from the file system, read in one task.
@@ -659,11 +668,16 @@ impl SavedRestore {
 }
 
 impl PulsarApp {
-    /// Read the saved layout, and ask which of its files exist, in an editor
-    /// task; then put it in place.
+    /// Read the saved layout, ask which of its files exist and read the
+    /// project's keybindings in an editor task; then put them in place. The
+    /// plugins are loaded by now, so every default binding exists to be bound
+    /// over.
     fn restore_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.state.project_path.clone().zip(self.state.layout_slot);
         let Some((root, slot)) = target else {
+            if let Some(root) = self.state.project_path.clone() {
+                ui_keybindings::apply_project_keybindings(&root, cx);
+            }
             self.layout_restored(window, cx);
             return;
         };
@@ -677,16 +691,18 @@ impl PulsarApp {
             ),
             move |ctx| {
                 ctx.set_phase("Reading .pulsar/layout.json");
-                let _ = tx.send_blocking(SavedRestore::read(&project, slot));
+                let keybindings = ui_keybindings::read_project_keybindings(&project);
+                let _ = tx.send_blocking((keybindings, SavedRestore::read(&project, slot)));
                 Ok::<(), String>(())
             },
         );
         cx.spawn_in(window, async move |this, cx| {
             // A failed task leaves saving off, so the file stays as it was.
-            let Ok(saved) = rx.recv().await else {
+            let Ok((keybindings, saved)) = rx.recv().await else {
                 return;
             };
             let _ = this.update_in(cx, |app, window, cx| {
+                keybindings.bind(cx);
                 // A window with no recorded slot (a new secondary) keeps its
                 // defaults.
                 if let Some(saved) = saved {
@@ -737,8 +753,10 @@ impl PulsarApp {
         );
         // Resolve against a read-only snapshot; nothing live changes.
         let snapshot = resolve::LiveSnapshot::capture(&dock_area, &anchor, cx);
+        let started = std::time::Instant::now();
         let resolved =
             resolve::resolve_layout(&layout, &snapshot, &root, &probed, &dock_area, window, cx);
+        let resolved_in = started.elapsed();
         // Whatever is still unbuildable is shelved again (and so saved again).
         self.state.layout_dormant = resolved.dormant.clone();
         self.state.layout_ghosts = resolved.ghost_popouts.clone();
@@ -751,6 +769,11 @@ impl PulsarApp {
             &snapshot.anchor_panels,
             window,
             cx,
+        );
+        tracing::info!(
+            resolve_ms = resolved_in.as_millis() as u64,
+            commit_ms = (started.elapsed() - resolved_in).as_millis() as u64,
+            "layout: restored"
         );
         // Seed the windowed size a restored maximized pop-out returns to.
         for (handle, id, restore) in popouts {

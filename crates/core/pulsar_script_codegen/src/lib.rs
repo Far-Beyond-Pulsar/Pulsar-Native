@@ -108,7 +108,7 @@ pub fn generate_with(module: &Module, options: &Options) -> Result<String, Codeg
 
     for (index, function) in module.functions.iter().enumerate() {
         let _ = writeln!(out, "\n/// `{}`", function.name);
-        out.push_str("#[allow(unused_variables, unused_mut, unreachable_code, clippy::all)]\n");
+        out.push_str("#[allow(unused_variables, unused_mut, unreachable_code)]\n");
         let _ = writeln!(
             out,
             "fn step_{index}(pc: &mut usize, r: &mut [Value], cx: &mut Cx<'_, '_>) -> Result<Exit, ScriptErrorKind> {{"

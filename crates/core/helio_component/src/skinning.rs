@@ -7,15 +7,23 @@
 //! - [`SkinnedMeshAccess`]: submitted by the meshes. An animator finds the
 //!   skinned mesh it drives, reads which skeleton the mesh is bound to and
 //!   shows a pose on it; the mesh turns the pose into its palette.
-//! - [`SkeletalPoseAccess`]: submitted by the animation plugin. A physics
-//!   rig reads the animated pose and takes over bones.
+//! - [`SkeletalPoseAccess`]: a pose a physics rig reads and takes over bones
+//!   of. The animation plugin submits one for its animators; the meshes
+//!   submit one ([`SkeletalPoseAccess::of_mesh`]) for the skinned meshes no
+//!   animator drives, so a mesh with no animator still has a pose.
 //!
-//! As Unity splits the Animator from the SkinnedMeshRenderer: the pose is
-//! the animator's, the bind poses and the palette are the renderer's.
+//! The animator and the skinned mesh are split: an animated pose is
+//! the animator's, the bind poses and the palette are the mesh's.
+//! Which side holds a mesh's pose follows [`SkinnedMeshAccess::set_animated`]:
+//! the animator names the meshes it drives each frame, and every other mesh
+//! holds its own. A change of side is a write to the mesh, so what follows
+//! its changes sees an animator added or removed during play.
+//!
 //! While a plugin is disabled its access is absent and the other side has
 //! nothing to drive.
 
 use pulsar_scenedb::{ComponentId, Entity, World};
+use std::collections::HashSet;
 
 /// What a skinned mesh instance is bound to: its skeletal mesh asset and the
 /// skeleton the mesh's header names (stable asset ids).
@@ -47,6 +55,9 @@ pub struct SkinnedMeshAccess {
         bones: std::sync::Arc<[String]>,
         pose: Vec<[[f32; 4]; 4]>,
     ) -> bool,
+    /// The meshes animators drive now: every other skinned mesh holds its own
+    /// pose. The animator calls this once a frame.
+    pub set_animated: fn(world: &mut World, animated: &HashSet<Entity>),
 }
 
 impl pulsar_plugins::Contribution for SkinnedMeshAccess {
@@ -78,25 +89,30 @@ pub struct SkeletalPose {
     pub bone_world_pose: Vec<[[f32; 4]; 4]>,
 }
 
-/// How a physics rig reads and drives animated skeletons (the animation
-/// plugin submits the one).
+/// How a physics rig reads and drives skeletons: the animation plugin's
+/// animators, and the meshes' own pose where there is none.
 pub struct SkeletalPoseAccess {
     /// The package that submitted it: skipped while its plugin is disabled.
     pub origin: &'static str,
     /// Stable id of the registration within its plugin (`"animation.pose"`): what
     /// the plugin catalog lists it by.
     pub name: &'static str,
-    /// The animator component's id (its rows' change journal).
+    /// The instances are skinned meshes holding their own pose, not
+    /// animators.
+    pub of_mesh: bool,
+    /// The posed component's id (its rows' change journal).
     pub component: fn() -> ComponentId,
-    /// The pose of animator instance `instance`.
+    /// The pose of `instance`; `None` when it has none to drive (a mesh an
+    /// animator drives, or one still loading).
     pub pose: fn(world: &World, instance: Entity) -> Option<SkeletalPose>,
     /// Take over `bones` (`(bone index, model-space matrix)`) of `instance`;
-    /// the animation keeps the rest. An empty list returns every bone to
-    /// the animation. False when the instance is not ready or an entry is
+    /// a matrix places and turns a bone, which keeps its scale. Its pose
+    /// source keeps the rest. An empty list returns every bone to
+    /// it. False when the instance is not ready or an entry is
     /// bad.
     pub drive_bones:
         fn(world: &mut World, instance: Entity, bones: Vec<(usize, [[f32; 4]; 4])>) -> bool,
-    /// Return every bone of `instance` to its animation.
+    /// Return every bone of `instance` to its pose source.
     pub release_bones: fn(world: &mut World, instance: Entity),
 }
 
@@ -114,7 +130,13 @@ impl pulsar_plugins::Contribution for SkeletalPoseAccess {
 
 pulsar_plugins::registration!(SkeletalPoseAccess);
 
-/// The enabled skeletal pose access, if the animation plugin is enabled.
+/// The animators' pose access, if the animation plugin is enabled.
 pub fn skeletal_pose_access() -> Option<&'static SkeletalPoseAccess> {
-    pulsar_plugins::registered::<SkeletalPoseAccess>().next()
+    pulsar_plugins::registered::<SkeletalPoseAccess>().find(|access| !access.of_mesh)
+}
+
+/// The pose access of skinned meshes no animator drives, if the meshes
+/// plugin is enabled.
+pub fn mesh_pose_access() -> Option<&'static SkeletalPoseAccess> {
+    pulsar_plugins::registered::<SkeletalPoseAccess>().find(|access| access.of_mesh)
 }
