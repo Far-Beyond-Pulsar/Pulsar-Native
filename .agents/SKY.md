@@ -38,6 +38,12 @@ that one value. A dim moon light being up does not end the night. The panorama
 is not a daytime backdrop. `helio_pass_sky::night` is the CPU twin of the
 constants and the formulas (`tests/night.rs` holds them to the WGSL).
 
+A light's elevation is taken over the camera's own horizon on a planet
+(`PlanetAtOwner`: up is away from the centre), so a round planet has a night
+side and sunrises. A ground level (`GroundAtOrigin`) is flat: up is world +Y
+wherever the camera is. Above the air the stars and panorama come out whatever
+the sun does (from 15% to 45% of the way up).
+
 ## Clouds at night
 
 The moon is not the sky's: it is a directional `LightComponent` with an emitter
