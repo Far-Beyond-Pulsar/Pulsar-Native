@@ -200,7 +200,7 @@ impl Follower {
         let binaries = layout.package.binaries.iter();
         let path = binaries
             .map(|name| folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
-            .find(|path| path.is_file())
+            .find(|path| engine_fs::virtual_fs::is_file(path))
             .ok_or_else(|| format!("{}: no program", folder.display()))?;
         Program::read(&path).map_err(|error| error.to_string())
     }

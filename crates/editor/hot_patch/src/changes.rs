@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use engine_fs::{virtual_fs, FsMetadata};
 use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens as _;
 use syn::visit::Visit;
@@ -37,22 +38,31 @@ pub enum Change {
 }
 
 /// Read the Rust files below `folder`.
-pub fn read(folder: &Path) -> std::io::Result<Sources> {
-    fn walk(root: &Path, folder: &Path, into: &mut Sources) -> std::io::Result<()> {
-        for entry in std::fs::read_dir(folder)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                walk(root, &path, into)?;
+pub fn read(folder: &Path) -> anyhow::Result<Sources> {
+    let mut sources = Sources::new();
+    for (path, _) in rust_files(folder)? {
+        let name = path.strip_prefix(folder).unwrap_or(&path).to_owned();
+        sources.insert(name, virtual_fs::read_to_string(&path)?);
+    }
+    Ok(sources)
+}
+
+/// The Rust files below `folder`, and what the file system says about each.
+pub(crate) fn rust_files(folder: &Path) -> anyhow::Result<Vec<(PathBuf, FsMetadata)>> {
+    let mut files = Vec::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in virtual_fs::list_dir(&folder)? {
+            let path = folder.join(entry.name);
+            if entry.is_dir {
+                folders.push(path);
             } else if path.extension().is_some_and(|extension| extension == "rs") {
-                let name = path.strip_prefix(root).unwrap_or(&path).to_owned();
-                into.insert(name, std::fs::read_to_string(&path)?);
+                let about = virtual_fs::metadata(&path)?;
+                files.push((path, about));
             }
         }
-        Ok(())
     }
-    let mut sources = Sources::new();
-    walk(folder, folder, &mut sources)?;
-    Ok(sources)
+    Ok(files)
 }
 
 /// Compare the sources the running game was built from, patches included, with

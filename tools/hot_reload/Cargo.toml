@@ -6,6 +6,7 @@ publish = false
 description = "Build & Run with hot reload, without the editor: generates, builds and runs a project's game here and brings the edits of its src/ into it. Run: cargo run -p hot_reload -- <project>"
 
 [dependencies]
+engine_fs = { workspace = true }
 hot_patch = { workspace = true }
 pulsar_hot_reload = { workspace = true }
 pulsar_project = { workspace = true }

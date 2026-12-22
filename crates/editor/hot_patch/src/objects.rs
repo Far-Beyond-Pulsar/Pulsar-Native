@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use engine_fs::virtual_fs;
 use object::read::archive::ArchiveFile;
 use object::{Object as _, ObjectSymbol as _, SymbolKind};
 
@@ -25,7 +26,7 @@ impl Objects {
     /// Of the library (`.rlib`) at `path`.
     pub fn read(path: &Path) -> Result<Self, PatchError> {
         let failed = |error: object::Error| PatchError::file(path, error);
-        let bytes = std::fs::read(path).map_err(|error| PatchError::file(path, error))?;
+        let bytes = virtual_fs::read_file(path).map_err(|error| PatchError::file(path, error))?;
         let archive = ArchiveFile::parse(&*bytes).map_err(failed)?;
         let mut objects = Self::default();
         for member in archive.members() {

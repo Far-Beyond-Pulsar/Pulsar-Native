@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
+
+use engine_fs::virtual_fs;
 
 use crate::changes::{self, Change, Sources};
 use crate::{Build, CompileError, Game, PatchError, Program};
@@ -14,18 +16,20 @@ const LOOK: Duration = Duration::from_millis(100);
 /// each costs its size in the game's memory and on disk.
 const MOST_PATCHES: usize = 200;
 
+type Stamps = BTreeMap<PathBuf, (Option<u128>, u64)>;
+
 /// The source of a game: what is watched, and how it was at a time.
 #[derive(Clone, Debug)]
 pub struct Watched {
     folder: PathBuf,
-    stamps: BTreeMap<PathBuf, (SystemTime, u64)>,
+    stamps: Stamps,
     sources: Sources,
 }
 
 impl Watched {
     /// The source in `folder` as it is. Take it before the build: a change made
     /// while it runs is then seen.
-    pub fn new(folder: &Path) -> std::io::Result<Self> {
+    pub fn new(folder: &Path) -> anyhow::Result<Self> {
         Ok(Self {
             folder: folder.to_owned(),
             stamps: stamps(folder),
@@ -57,24 +61,14 @@ impl Watched {
     }
 }
 
-fn stamps(folder: &Path) -> BTreeMap<PathBuf, (SystemTime, u64)> {
-    fn walk(folder: &Path, into: &mut BTreeMap<PathBuf, (SystemTime, u64)>) {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            let Ok(about) = entry.metadata() else {
-                continue;
-            };
-            if about.is_dir() {
-                walk(&path, into);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                let at = about.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                into.insert(path, (at, about.len()));
-            }
-        }
-    }
-    let mut stamps = BTreeMap::new();
-    walk(folder, &mut stamps);
-    stamps
+/// When each Rust file below `folder` was written, and its size. A file that is
+/// gone between two looks at it is seen by the next call.
+fn stamps(folder: &Path) -> Stamps {
+    changes::rust_files(folder)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(path, about)| (path, (about.modified_ns, about.size)))
+        .collect()
 }
 
 /// What became of an edit.
@@ -115,8 +109,8 @@ impl Session {
         watched: Watched,
         folder: &Path,
     ) -> Result<Self, PatchError> {
-        if folder.exists() {
-            std::fs::remove_dir_all(folder).map_err(|error| PatchError::file(folder, error))?;
+        if virtual_fs::is_dir(folder) {
+            virtual_fs::delete_path(folder).map_err(|error| PatchError::file(folder, error))?;
         }
         Ok(Self {
             program,

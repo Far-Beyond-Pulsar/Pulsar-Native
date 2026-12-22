@@ -2,7 +2,7 @@
 
 use std::io::BufReader;
 use std::net::TcpStream;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 use crate::{receive, send, FromGame, JumpTable, ToGame, LINK};
 
@@ -71,10 +71,7 @@ impl Editor {
 
     /// The next thing the editor asks for, if there is one.
     pub fn next(&mut self) -> Option<ToGame> {
-        match self.messages.try_recv() {
-            Ok(message) => Some(message),
-            Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
-        }
+        self.messages.try_recv().ok()
     }
 
     pub fn say(&mut self, message: &FromGame) {

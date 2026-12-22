@@ -6,6 +6,8 @@ publish = false
 description = "Changes the code of a game Build & Run started while it runs: which edits can be patched in, building the patch, and the running game's end of the line. `.agents/HOT_RELOAD.md`."
 
 [dependencies]
+anyhow = { workspace = true }
+engine_fs = { workspace = true }
 pulsar_hot_reload = { workspace = true }
 # Compares two versions of a source file, item by item.
 syn = { workspace = true, features = ["full", "extra-traits", "visit"] }

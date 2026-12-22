@@ -8614,6 +8614,8 @@ dependencies = [
 name = "hot_patch"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "engine_fs",
  "object 0.39.1",
  "pdb",
  "proc-macro2",
@@ -8631,6 +8633,7 @@ name = "hot_reload"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "engine_fs",
  "hot_patch",
  "platform_linux_plugin",
  "platform_windows_plugin",

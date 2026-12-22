@@ -14,6 +14,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
+use engine_fs::virtual_fs;
 use hot_patch::{Build, CompileError, Listener, Outcome, Program, Session, Watched};
 use pulsar_platforms::{TargetContext, TargetPlatform};
 use tracing::{error, info, warn};
@@ -154,7 +155,7 @@ fn follow(
                 let (saved, gone) = session.hand_over(&save, PATIENCE);
                 if let Err(error) = saved {
                     warn!("The game starts over, its state was not saved: {error}");
-                    let _ = std::fs::remove_dir_all(&save);
+                    let _ = virtual_fs::delete_path(&save);
                 }
                 if !gone {
                     warn!("The game did not end when it was told to");
@@ -190,7 +191,7 @@ fn start(
             pulsar_hot_reload::LINK,
             listener.link().map_err(|error| error.to_string())?,
         );
-    if let Some(saved) = saved.filter(|saved| saved.is_dir()) {
+    if let Some(saved) = saved.filter(|saved| virtual_fs::is_dir(saved)) {
         game.env(pulsar_hot_reload::RESTORE, saved);
     }
     game.spawn()
@@ -199,7 +200,7 @@ fn start(
 
 /// The program the made package at `manifest` builds.
 fn program_name(manifest: &Path) -> Result<String, String> {
-    let text = std::fs::read_to_string(manifest).map_err(|error| error.to_string())?;
+    let text = virtual_fs::read_to_string(manifest).map_err(|error| error.to_string())?;
     let made: toml::Table = toml::from_str(&text).map_err(|error| error.to_string())?;
     made["bin"][0]["name"]
         .as_str()

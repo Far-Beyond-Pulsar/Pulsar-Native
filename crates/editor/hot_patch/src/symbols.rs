@@ -4,8 +4,10 @@
 //! (<https://github.com/DioxusLabs/dioxus>, MIT OR Apache-2.0).
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use engine_fs::{virtual_fs, ReadSeek};
 use object::{Object as _, ObjectSymbol as _, SymbolKind};
 
 use crate::PatchError;
@@ -26,6 +28,28 @@ pub(crate) enum Kind {
     ThreadLocal,
 }
 
+/// The file as the reader wants it: it has several hundred megabytes, and is
+/// read in parts.
+struct Pdb(Box<dyn ReadSeek>);
+
+impl std::fmt::Debug for Pdb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pdb")
+    }
+}
+
+impl Read for Pdb {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(into)
+    }
+}
+
+impl Seek for Pdb {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(to)
+    }
+}
+
 /// What a program or library defines, by name.
 #[derive(Debug, Default)]
 pub(crate) struct Symbols(HashMap<String, Symbol>);
@@ -33,7 +57,7 @@ pub(crate) struct Symbols(HashMap<String, Symbol>);
 impl Symbols {
     /// Of the program or library at `path`.
     pub fn read(path: &Path) -> Result<Self, PatchError> {
-        let bytes = std::fs::read(path).map_err(|error| PatchError::file(path, error))?;
+        let bytes = virtual_fs::read_file(path).map_err(|error| PatchError::file(path, error))?;
         let file = object::File::parse(&*bytes).map_err(|error| PatchError::file(path, error))?;
         let symbols = if file.format() == object::BinaryFormat::Pe {
             drop(bytes);
@@ -69,8 +93,8 @@ impl Symbols {
         use pdb::FallibleIterator as _;
 
         let failed = |error: pdb::Error| PatchError::file(path, error);
-        let file = std::fs::File::open(path).map_err(|error| PatchError::file(path, error))?;
-        let mut file = pdb::PDB::open(file).map_err(failed)?;
+        let file = virtual_fs::open_read(path).map_err(|error| PatchError::file(path, error))?;
+        let mut file = pdb::PDB::open(Pdb(file)).map_err(failed)?;
         let globals = file.global_symbols().map_err(failed)?;
         let addresses = file.address_map().map_err(failed)?;
         let mut symbols = HashMap::new();
@@ -116,7 +140,7 @@ impl Symbols {
 /// engine's: those beside it. A patch is linked with them too. On Windows, their
 /// import libraries.
 pub(crate) fn engine_libraries(program: &Path) -> Result<Vec<PathBuf>, PatchError> {
-    let bytes = std::fs::read(program).map_err(|error| PatchError::file(program, error))?;
+    let bytes = virtual_fs::read_file(program).map_err(|error| PatchError::file(program, error))?;
     let file = object::File::parse(&*bytes).map_err(|error| PatchError::file(program, error))?;
     let folder = program.parent().unwrap_or(Path::new("."));
     let mut libraries = Vec::new();
@@ -130,7 +154,7 @@ pub(crate) fn engine_libraries(program: &Path) -> Result<Vec<PathBuf>, PatchErro
         libraries.extend(
             [folder.join(&name), folder.join("deps").join(&name)]
                 .into_iter()
-                .find(|library| library.is_file()),
+                .find(|library| virtual_fs::is_file(library)),
         );
     }
     Ok(libraries)

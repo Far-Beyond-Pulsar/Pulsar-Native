@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use engine_fs::virtual_fs;
 use pulsar_hot_reload::{AddressMap, JumpTable};
 
 use crate::objects::Objects;
@@ -57,11 +58,11 @@ impl Program {
         let objects = Objects::read(library)?;
         let write = |name: &str, content: &[u8]| {
             let path = folder.join(name);
-            std::fs::write(&path, content)
+            virtual_fs::write_file(&path, content)
                 .map(|()| path.clone())
                 .map_err(|error| PatchError::file(&path, error))
         };
-        std::fs::create_dir_all(folder).map_err(|error| PatchError::file(folder, error))?;
+        virtual_fs::create_dir_all(folder).map_err(|error| PatchError::file(folder, error))?;
         let mut inputs = vec![write(
             "program.o",
             &stand_ins(&objects, &self.symbols, slide)?,
@@ -74,7 +75,7 @@ impl Program {
         let patch = link(&source, &inputs, folder)?;
         let table = self.table(&objects, patch);
         for input in inputs.iter().filter(|input| input.starts_with(folder)) {
-            let _ = std::fs::remove_file(input);
+            let _ = virtual_fs::delete_path(input);
         }
         table
     }
