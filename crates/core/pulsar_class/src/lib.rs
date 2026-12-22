@@ -19,6 +19,7 @@
 //! | [`world`] | [`world::instantiate_class`] and friends, on a SceneDB `World` |
 //! | [`migrate`] | level-file migration from `ScriptComponent`/`blueprint_bindings` |
 //! | [`records`] | component-record migrations at load (legacy shapes, projected props) |
+//! | [`save_rule`] | which objects a saved game keeps ([`SaveGameComponent`]) |
 //! | [`native_script`] | [`NativeScriptComponent`]: binds an object to a Rust script actor |
 //!
 //! Placed instances *reference* their class: a level stores the class GUID
@@ -41,6 +42,7 @@ pub mod plan;
 pub mod prefab;
 pub mod records;
 pub mod registry;
+pub mod save_rule;
 pub mod template;
 pub mod world;
 
@@ -62,6 +64,7 @@ pub use registry::{
     ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
     VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
 };
+pub use save_rule::SaveGameComponent;
 pub use template::{template, ClassTemplate};
 pub use world::{ClassPlacement, SlotHandle};
 
