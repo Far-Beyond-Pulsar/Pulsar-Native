@@ -159,7 +159,11 @@ follows the buffer by cursor, so a task that logs fast costs the task nothing.
 * `plugin_manager::editors` (`create_editor_for_file_with_project_root`): every
   built-in and plugin editor is created inside `scope("Open editor: <file>",
   "tabs")`. It is the only path from a file to an editor (layout restore,
-  waking tabs, the chat panel and manual tools all call it).
+  waking tabs, the chat panel and manual tools all call it). Panel restorers
+  (`plugin_manager::PanelRestorers::restore`) are scoped the same way.
+  Both report a build longer than `BUILD_BUDGET` (100ms) as failed UI work
+  naming the editor: a constructor starts its reads in a task and paints a
+  loading state.
 * `engine_backend` Helio renderer `prepare_for_render`: the lazy first-frame
   initialisation (scene renderer, render graph, pipelines) runs inside
   `scope("Initialize Helio renderer", "render")`.
