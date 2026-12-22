@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/0b037509-2826-4247-822a-ff869931847f" alt="Pulsar Engine showcase" width="100%" />
+  <img src="https://github.com/user-attachments/assets/504173ee-3c98-438e-ba78-0ff2bbfc203e" alt="Pulsar Engine showcase" width="100%" />
 </p>
 
 <p align="center">
