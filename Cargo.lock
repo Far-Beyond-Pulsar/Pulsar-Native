@@ -15195,6 +15195,7 @@ name = "pulsar_game"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bincode 2.0.1",
  "directories 6.0.0",
  "editor_task_queue",
  "engine_backend",
@@ -15235,6 +15236,7 @@ dependencies = [
  "pulsar_std",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -15653,7 +15655,8 @@ dependencies = [
 name = "pulsar_state_sync"
 version = "0.1.0"
 dependencies = [
- "scenedb_api",
+ "rayon",
+ "rustc-hash 2.1.3",
 ]
 
 [[package]]
