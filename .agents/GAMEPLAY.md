@@ -423,9 +423,11 @@ held; Play-in-Editor switches and Stop restoring the world).
   fits (`capsule_height` is what it has), so a character that lets go under a ceiling stays crouched until it is out.
   Not built: a crouched animation.
 - **Look and the control rotation**: `IA_Look` feeds the character's **control rotation** and nothing else
-  (`CharacterComponent.add_control_yaw` / `add_control_pitch`; the Blueprint has no axis maths). The control
-  rotation (`control_yaw`, `control_pitch`, `control_roll`, pitch limits `view_pitch_min` / `view_pitch_max`) is
-  what the camera and the body read. It lives on `CharacterComponent` (the character plugin), not on a
+  (`CharacterComponent.add_look(x, y)` — the shipped Blueprint passes the look value's two axes; `add_look`
+  turns yaw by `look_degrees_per_unit` and clamps pitch between `view_pitch_min` / `view_pitch_max`, so the
+  Blueprint has no axis maths). The individual reflected methods `add_control_yaw` / `add_control_pitch` remain
+  available for scripts. The control rotation (`control_yaw`, `control_pitch`, `control_roll`, pitch limits
+  `view_pitch_min` / `view_pitch_max`) is what the camera and the body read. It lives on `CharacterComponent` (the character plugin), not on a
   separate controller object: the Player Controller role is a Blueprint entity at the origin, so a
   rotation owned by it would need a pawn-to-controller link the roles system does not have yet.
 - **Movement is relative to the control yaw**: `set_move(x, y)` (right, forward) is walked along the yaw-only
