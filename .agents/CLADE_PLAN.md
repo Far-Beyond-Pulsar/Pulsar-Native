@@ -1588,7 +1588,8 @@ twig meshes, so only its bark thins; its gain is the bark split.
   A still view resolves it (the gate). Moving, 17 to 20% more frame-to-frame change than full geometry has from its
   jitter, at the distance where the plant is about to dissolve into its impostor. To hold that down on the GPU,
   pixels drawn by thinned pieces must widen the temporal pass's clip box as other stochastic surfaces do (the TSR's
-  `tsr_stochastic` mask, read when the graph's TSR node has `stochastic_mask` on). Not built (GPU side).
+  `tsr_stochastic` mask, read when the graph's TSR node has `stochastic_mask` on). Not built; the per-pixel
+  dither below is the lever that was built instead.
 - **Why the remaining factor is leaves near the plant:** at 25% beech's 168 k leaves are 1.75 px each and keep their
   10-triangle level at 0.5 px error; thinning harder (`min_part_px` 3 or 4) fails at 50% (10/16, 0/16), and a coarser
   leaf level fails everywhere. What is left is the plan's screen-bound argument: past a few triangles a pixel the
@@ -2879,12 +2880,32 @@ against it, with no deferral and no late phase. Its cost is one phase plus the H
 
 Open in this slice: the ray-traced dense backend places whole instances (a composed instance goes in unthinned and
 not enlarged); portals skip composed instances; `clade.max_composed_rows` (the compose jobs are capped at
-`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the stochastic mask (e); the A/B (g).
+`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the A/B (g). The stochastic mask (e) is the per-pixel
+dither ("Thinned leaf dither" below).
+
+#### Thinned leaf dither (Plugin_Meshes#53, built, off by default)
+
+- **What.** `clade.thinned_dither` (factor `k`, 1 to 8, default 1: off). The cull and the VG rasters draw
+  `min(1, k d)` of a piece's prototypes instead of `d` (`d` = `thinning::thin_density`, the one survival
+  number of `thin`), and keep each pixel of them with probability `d / min(1, k d)`
+  (`vg_composed_keep` / `composed::part_keep`). Enlargement is unchanged, so the expected covered area is the
+  undithered one's, spread over up to `k` times as many pieces at partial coverage.
+- **Mask.** The hand-over's (`mesh_dissolve_keeps_geometry`, `representation.wgsl`), keyed by a hash of the
+  part's rank: it moves with the frame only while the view is jittered, so without a temporal resolve it is a
+  still screen door. No new bindings; the factor is in bits 8..16 of `ComposedHeader::flags` (sixteenths).
+- **Who draws what.** Hardware, software and tile rasters take the wider set and test the keep word per pixel.
+  The dense tier keeps every pixel and draws the undithered set (`vg_composed_place`). Composed plants cast no
+  shadow from this path (proxies and rays place them whole), so shadows are unchanged; motion vectors are the
+  surface's as before.
+- **Cost.** Off: one header read a triangle of a composed cluster. On: up to `k` times the thinned pieces in
+  cull, raster and triangles.
+- **Not verified.** Shimmer share against classic on the still pose set, dolly pops past the hand-over, GPU
+  cost, and whether the cooked enlargement exponents (measured with static survivors) still hold at `k` > 1.
 
 #### M2, what is not built
 
 - Phase 3 (GPU): the composed instance fetch in the classic drawer, the cull/layout/fill passes, the foliage
-  NEAR_PARTS class, cross-fade, shadows, wind, the stochastic mask for thinned pixels; so no in-editor A/B and no
+  NEAR_PARTS class, cross-fade, shadows, wind; so no in-editor A/B and no
   measurement of gate (b) (+1.0 ms at `switch_pixels` 200).
 - Phase 4 (species into the bench level).
 - The `.mesh` route into the cook (needs the USD composition in Solid3D, M0 revision 4).
