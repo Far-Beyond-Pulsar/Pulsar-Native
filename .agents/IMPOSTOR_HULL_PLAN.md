@@ -1,4 +1,4 @@
-# Impostor coverage hull plan (2026-12-11, measured on the CPU, nothing built)
+# Impostor coverage hull plan (2026-12-11, measured on the CPU, only step 0 built)
 
 Question: how many `ImpostorGBuffer` fragments would a proxy tighter than the mesh box save? Answer, measured on the
 forest's own atlases: **the per-view silhouette hull that was proposed saves 11 to 21% of the box's fragments, under the
@@ -6,7 +6,7 @@ forest's own atlases: **the per-view silhouette hull that was proposed saves 11 
 about 37% against the far rectangle; that clears the bar narrowly and is an upper bound. A per-fragment coarse occupancy
 early-out has a much higher bound (55 to 67% of launched fragments can be known to miss) and should be tried first.
 
-The hull is not built; the early-out is (next section). Everything after it is area arithmetic on real atlases, not run on
+The hull is not built; the early-out is (next section), and so is step 0, below. Neither has run on a GPU yet. Everything after it is area arithmetic on real atlases, not run on
 a GPU, plus estimates marked as such.
 
 ## As built: the occupancy early-out (Plugin_Meshes #63)
@@ -143,12 +143,21 @@ third to a half of that.
    depth rule holds: every hit lies behind the polytope's front face because the polytope contains the shell.
    An atlas without the section uses `vs_main`.
 5. **Bit identity.** The hull is a superset of the covered texels with 1 texel for the bilinear read, `2 * 2^level` for the
-   level marched, and 0.03 radius of depth (the march's own pads), so a pixel's march meets the same surface. One real
-   source of difference: `impostor_pixel` builds the ray from `in.local`, the interpolated proxy point, so a different proxy
-   rounds the direction differently. Step 0 (before any hull) is to build origin and direction from the pixel (`in.clip.xy`
-   unprojected, in mesh space): then the rays, seeds (`in.clip.xy`, frame, instance) and march do not depend on the proxy
-   and the G-buffer is byte identical between box and hull. That step changes today's output once, by rounding, and should
-   land alone with its own reference refresh.
+   level marched, and 0.03 radius of depth (the march's own pads), so a pixel's march meets the same surface. The ray does
+   not depend on the proxy (step 0, as built below), so the G-buffer is byte identical between box and hull.
+
+## As built: step 0, the ray from the pixel (2026-12-22, Plugin_Meshes#64)
+
+`impostor_ray(inst, pixel, key)` (`impostor_ray.wgsl`) makes origin and direction from the camera and the pixel centre, in
+mesh space, from the projection's own terms (so its jitter and an eye's off-centre terms are the rasteriser's). It is the
+one ray of the raster drawer, its debug views, the compute march and its resolve; the separate `impostor_pixel_through` and
+the proxy point varying are gone. An orthographic ray starts four radii before the mesh, so a far camera plane loses no
+precision. The proxy now only says which pixels march. Today's output changes once, by rounding.
+
+Tests (`tests/gbuffer_proxy.rs`): the box, rectangle and hexagon proxies draw the same G-buffer byte for byte, and the ray
+is checked against one worked out in double precision for perspective, jittered, off-centre and orthographic cameras, with
+a turned, unevenly scaled and mirrored instance. Shadow casters still march from the box's interpolated point
+(`impostor_shadow.wgsl`): their seed is the light-plane texel of that point.
 
 ## Verification plan
 
