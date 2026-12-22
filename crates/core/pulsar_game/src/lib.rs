@@ -50,6 +50,7 @@ pub mod windowed_app;
 
 // Play In Editor — host-driven embedding
 pub mod embed;
+mod host_pacing;
 
 // A generated game on Android: what its `android_main` calls.
 #[cfg(target_os = "android")]
@@ -103,7 +104,7 @@ pub mod scene {
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
-    pub use pulsar_world_registry::{AttachError, attach_value};
+    pub use pulsar_world_registry::{attach_value, AttachError};
 
     /// Attach a component of the class `class_name` to `owner` and set its
     /// reflected `properties` by name (each value as JSON text), as the
@@ -185,6 +186,12 @@ mod tests;
 
 #[cfg(test)]
 mod test_probe;
+
+/// The process's content root (`pulsar_content::current`) is a global: tests
+/// that install it or read it hold this lock for their whole duration, so two
+/// of them never read each other's project.
+#[cfg(test)]
+pub(crate) static CONTENT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // What game code writes as `pulsar::..` (the generated crate names this one
 // `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.

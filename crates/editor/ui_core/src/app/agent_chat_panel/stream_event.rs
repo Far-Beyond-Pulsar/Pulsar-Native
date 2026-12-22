@@ -110,7 +110,8 @@ impl AgentChatPanel {
             }
             StreamEvent::AssistantImage(image) => {
                 self.close_streaming_bubble();
-                self.display_items.push(DisplayItem::AssistantImage { image });
+                self.display_items
+                    .push(DisplayItem::AssistantImage { image });
                 self.push_streaming_bubble(message_ix);
                 cx.notify();
             }
@@ -152,7 +153,13 @@ impl AgentChatPanel {
                 risk_label,
                 waiter,
             } => self.apply_tool_approval_request(
-                id, name, args_preview, risk_label, waiter, message_ix, cx,
+                id,
+                name,
+                args_preview,
+                risk_label,
+                waiter,
+                message_ix,
+                cx,
             ),
             StreamEvent::Finished(Ok(response)) => self.apply_finished(response, message_ix, cx),
             StreamEvent::Finished(Err(err)) => self.apply_failed(&err, message_ix, cx),
@@ -525,7 +532,9 @@ impl AgentChatPanel {
             .get(message_ix)
             .is_some_and(|message| !message.content.trim().is_empty())
         {
-            if super::settings::auto_next_steps() { self.request_next_steps(cx); }
+            if super::settings::auto_next_steps() {
+                self.request_next_steps(cx);
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 //! The steps of drawing one frame: scene step, frame preparation, submission.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Resize the Helio renderer in place to the new surface size.
@@ -44,7 +44,10 @@ impl HelioRenderer {
     pub(super) fn publish_idle_frame(&mut self, dt: f32) {
         {
             profiling::profile_scope!("helio_idle_publish_inspector_snapshot");
-            self.scene_store.read_traced().world.publish_inspector_snapshot();
+            self.scene_store
+                .read_traced()
+                .world
+                .publish_inspector_snapshot();
         }
         self.update_frame_metrics(dt);
     }
@@ -180,6 +183,7 @@ impl HelioRenderer {
         // The view's optics (a lens) may set the field of view the frame
         // drew with; picking and the gizmo project with that one.
         self.drawn_fov_y = prepared.fov_y.unwrap_or(viewport_fov_y);
+        self.drawn_field_of_view = prepared.field_of_view;
         prepared
     }
 

@@ -158,7 +158,59 @@ impl Door {
 
 `speed` starts at `0.0` here (the normal `Default`), so set it on each placed door.
 
-## 6. Placing a class in a level
+## 6. Physics
+
+`crate::plugins::physics` asks the simulated scene what is there and pushes it.
+A turret, in `src/turret.rs`, that shoots whatever is in front of it:
+
+```rust
+use crate::plugins::physics::{self, DVec3, Filter, Push, PushKind, Ray, Vec3};
+use crate::plugins::StaticMeshComponent;
+use pulsar::prelude::*;
+use pulsar::scene::Transform;
+
+#[pulsar::class(requires(StaticMeshComponent))]
+pub struct Turret {
+    /// Metres. Newton-seconds: 100 stops 10 kg moving at 10 m/s.
+    #[property]
+    pub range: f32,
+    #[property]
+    pub impulse: f32,
+}
+
+impl Class for Turret {
+    fn tick(&mut self, cx: &mut Cx, _delta_seconds: f32) {
+        let Some(transform) = cx.world.get::<Transform>(cx.entity) else {
+            return;
+        };
+        let eye = DVec3::from(transform.load().position);
+        // `None` while nothing in the level is simulated.
+        let Some(physics) = physics::of(cx.world) else {
+            return;
+        };
+        let ray = Ray::new(eye, Vec3::NEG_Z, self.range);
+        let filter = Filter {
+            ignore: &[cx.entity],
+            ..Filter::on(physics.layers("Enemies, World"))
+        };
+        let Some(hit) = physics.raycast(&ray, &filter) else {
+            return;
+        };
+        if let Some(target) = hit.object {
+            let shot = PushKind::Impulse(ray.direction * self.impulse);
+            physics.push(Push::on(target, shot).at(hit.point));
+        }
+    }
+}
+```
+
+There are also `raycast_all`, `sweep` (a thick ray), `overlaps` and `blast`.
+Layer names come from the project's collision layers (Project Settings >
+Physics > Collision). A push moves only objects with a dynamic
+`RigidBodyComponent`. The same functions are the Blueprint nodes under
+**Physics**.
+
+## 7. Placing a class in a level
 
 1. Press **Play** once. This builds your code and writes a class folder for each
    class. The first build compiles the engine for your project and takes a long
@@ -173,7 +225,7 @@ The AI chat can also place it ("place the class Spinner").
 After changing code, press Play again. While the code does not compile, the
 error is shown and nothing runs.
 
-## 7. Renaming a class
+## 8. Renaming a class
 
 Levels remember a class by an id made from its name. To rename one without
 losing placed objects, say what it was called:
@@ -186,7 +238,7 @@ pub struct Rotator { /* .. */ }
 Keep `renamed_from` from then on. Rename it again and it still holds the first
 name.
 
-## 8. Using crates from crates.io
+## 9. Using crates from crates.io
 
 In `Pulsar.toml`:
 
@@ -197,7 +249,7 @@ rand = "0.8"
 
 A `path` dependency must be written relative to the project folder.
 
-## 9. When something is wrong
+## 10. When something is wrong
 
 | You see | Likely cause |
 |---|---|

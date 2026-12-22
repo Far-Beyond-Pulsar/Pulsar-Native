@@ -76,7 +76,11 @@ pub fn chunks(source: &mut dyn Read) -> Result<Vec<Chunk>> {
             return Ok(out);
         }
         let len = boundary(&buffer[start..filled]);
-        out.push(Chunk { offset, len: len as u32, hash: Sha256::digest(&buffer[start..start + len]).into() });
+        out.push(Chunk {
+            offset,
+            len: len as u32,
+            hash: Sha256::digest(&buffer[start..start + len]).into(),
+        });
         start += len;
         offset += len as u64;
     }
@@ -101,7 +105,10 @@ mod tests {
     fn chunks_cover_the_file_and_an_insertion_keeps_most_of_them() {
         let data = noise(4 << 20, 7);
         let before = chunks(&mut &data[..]).unwrap();
-        assert_eq!(before.iter().map(|c| u64::from(c.len)).sum::<u64>(), data.len() as u64);
+        assert_eq!(
+            before.iter().map(|c| u64::from(c.len)).sum::<u64>(),
+            data.len() as u64
+        );
         assert!(before.iter().all(|c| c.len as usize <= MAX_CHUNK));
         let mut edited = data.clone();
         edited.splice(1_000_000..1_000_000, *b"inserted bytes");

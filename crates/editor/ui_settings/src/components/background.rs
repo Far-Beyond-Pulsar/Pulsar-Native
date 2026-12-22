@@ -34,7 +34,9 @@ pub(super) fn background_image_button(
             options.start_directory = path.parent().map(ToOwned::to_owned);
             let title = match target {
                 ui_common::code_background::Target::Code => "Choose Code Editor Background",
-                ui_common::code_background::Target::Blueprint => "Choose Blueprint Editor Background",
+                ui_common::code_background::Target::Blueprint => {
+                    "Choose Blueprint Editor Background"
+                }
             };
             let picked = pick(title, options, cx);
             let id = id.clone();

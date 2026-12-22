@@ -68,11 +68,20 @@ impl Tree {
                 pending.insert(up.to_owned(), Vec::new());
                 up = split(up).0;
             }
-            let item = DirItem::File { name: name.to_owned(), record: record.clone() };
+            let item = DirItem::File {
+                name: name.to_owned(),
+                record: record.clone(),
+            };
             pending.entry(folder.to_owned()).or_default().push(item);
         }
         let mut order: Vec<String> = pending.keys().cloned().collect();
-        order.sort_by_key(|p| std::cmp::Reverse(if p.is_empty() { 0 } else { p.split('/').count() }));
+        order.sort_by_key(|p| {
+            std::cmp::Reverse(if p.is_empty() {
+                0
+            } else {
+                p.split('/').count()
+            })
+        });
         let mut folders = HashMap::with_capacity(order.len());
         for path in order {
             let mut items = pending.remove(&path).unwrap_or_default();
@@ -80,7 +89,13 @@ impl Tree {
             let digest = digest(&items);
             if !path.is_empty() {
                 let (parent, name) = split(&path);
-                pending.entry(parent.to_owned()).or_default().push(DirItem::Dir { name: name.to_owned(), digest });
+                pending
+                    .entry(parent.to_owned())
+                    .or_default()
+                    .push(DirItem::Dir {
+                        name: name.to_owned(),
+                        digest,
+                    });
             }
             folders.insert(path, Folder { items, digest });
         }
@@ -98,7 +113,13 @@ impl Tree {
     /// Every file below `folder`.
     pub fn files(&self, folder: &str, out: &mut Vec<(String, Record)>) {
         for item in self.items(folder) {
-            let path = |name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
+            let path = |name: &str| {
+                if folder.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{folder}/{name}")
+                }
+            };
             match item {
                 DirItem::File { name, record } => out.push((path(name), record.clone())),
                 DirItem::Dir { name, .. } => self.files(&path(name), out),
@@ -113,9 +134,16 @@ mod tests {
 
     #[test]
     fn a_change_moves_only_its_own_branch() {
-        let record = |v: u8| Record { hash: Some([v; 32]), ..Record::default() };
+        let record = |v: u8| Record {
+            hash: Some([v; 32]),
+            ..Record::default()
+        };
         let build = |x: u8| {
-            let records = [("a/b/one", record(x)), ("a/two", record(2)), ("c/three", record(3))];
+            let records = [
+                ("a/b/one", record(x)),
+                ("a/two", record(2)),
+                ("c/three", record(3)),
+            ];
             Tree::build(records.iter().map(|(p, r)| (*p, r)))
         };
         let (old, new) = (build(1), build(9));

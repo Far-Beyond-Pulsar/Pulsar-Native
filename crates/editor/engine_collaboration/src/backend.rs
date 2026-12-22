@@ -78,8 +78,12 @@ impl MemScene {
     }
 
     fn ordered_children(&self, parent: Option<&str>) -> Vec<String> {
-        let mut v: Vec<(u64, &String)> =
-            self.nodes.iter().filter(|(_, n)| Self::parent_of(n) == parent).map(|(k, _)| (self.seq.get(k).copied().unwrap_or(0), k)).collect();
+        let mut v: Vec<(u64, &String)> = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| Self::parent_of(n) == parent)
+            .map(|(k, _)| (self.seq.get(k).copied().unwrap_or(0), k))
+            .collect();
         v.sort();
         v.into_iter().map(|(_, k)| k.clone()).collect()
     }
@@ -87,7 +91,11 @@ impl MemScene {
 
 impl SceneBackend for MemScene {
     fn ids(&self) -> Vec<String> {
-        let mut v: Vec<(usize, u64, &String)> = self.nodes.keys().map(|k| (self.depth(k), self.seq.get(k).copied().unwrap_or(0), k)).collect();
+        let mut v: Vec<(usize, u64, &String)> = self
+            .nodes
+            .keys()
+            .map(|k| (self.depth(k), self.seq.get(k).copied().unwrap_or(0), k))
+            .collect();
         v.sort();
         v.into_iter().map(|(_, _, k)| k.clone()).collect()
     }
@@ -106,7 +114,10 @@ impl SceneBackend for MemScene {
                 return Err(format!("parent '{p}' does not exist"));
             }
         }
-        let moved = self.nodes.get(id).is_none_or(|old| Self::parent_of(old) != Self::parent_of(node));
+        let moved = self
+            .nodes
+            .get(id)
+            .is_none_or(|old| Self::parent_of(old) != Self::parent_of(node));
         if moved {
             self.next += 1;
             self.seq.insert(id.to_string(), self.next);

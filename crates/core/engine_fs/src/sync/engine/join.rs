@@ -74,9 +74,11 @@ impl Replica {
         self.lock(SessionPhase::Scanning);
         self.store.set_plan(None);
         let store = self.store.clone();
-        let local = self.cache.scan(&self.disk, &mut self.rules, &|done, total| {
-            store.update_progress(|p| (p.bytes_done, p.bytes_total) = (done, total));
-        });
+        let local = self
+            .cache
+            .scan(&self.disk, &mut self.rules, &|done, total| {
+                store.update_progress(|p| (p.bytes_done, p.bytes_total) = (done, total));
+            });
         // A file that cannot be read must not pass for a deleted one.
         if let Some(path) = self.cache.unreadable.first().cloned() {
             self.fail(&path, "cannot be read, so the copy cannot be compared");
@@ -113,7 +115,11 @@ impl Replica {
         let mut records: BTreeMap<&str, Record> = local
             .iter()
             .map(|e| {
-                let agreed = self.state.agreed.get(&e.path).filter(|r| r.hash == Some(e.hash));
+                let agreed = self
+                    .state
+                    .agreed
+                    .get(&e.path)
+                    .filter(|r| r.hash == Some(e.hash));
                 let record = agreed.cloned().unwrap_or(Record {
                     hash: Some(e.hash),
                     size: e.size,
@@ -130,17 +136,24 @@ impl Replica {
     }
 
     pub(super) fn request_listings(&mut self) {
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         let now = self.now_ms;
         let mut messages = Vec::new();
         for (path, (from, at, attempts)) in join.asked.iter_mut() {
             if now >= *at + (self.options.retry_ms << (*attempts - 1).min(4)) {
                 (*at, *attempts) = (now, *attempts + 1);
-                messages.push(Message::DirRequest { path: path.clone(), from: *from });
+                messages.push(Message::DirRequest {
+                    path: path.clone(),
+                    from: *from,
+                });
             }
         }
         while join.asked.len() < LISTINGS {
-            let Some((path, from)) = join.wanted.pop_front() else { break };
+            let Some((path, from)) = join.wanted.pop_front() else {
+                break;
+            };
             join.asked.insert(path.clone(), (from, now, 1));
             messages.push(Message::DirRequest { path, from });
         }
@@ -150,8 +163,17 @@ impl Replica {
         }
     }
 
-    pub(super) fn listing(&mut self, peer: PeerId, path: String, from: u32, total: u32, items: Vec<DirItem>) {
-        let Some(join) = self.join.as_mut() else { return };
+    pub(super) fn listing(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        from: u32,
+        total: u32,
+        items: Vec<DirItem>,
+    ) {
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         if join.peer != peer || join.asked.get(&path).is_none_or(|a| a.0 != from) {
             return;
         }
@@ -159,7 +181,10 @@ impl Replica {
         let count = items.len() as u32;
         let add = |remote: &mut BTreeMap<String, Record>, file: String, record: Record| {
             // An announcement that overtook the listing is newer.
-            if remote.get(&file).is_none_or(|r| record.version.compare(&r.version) == Order::After) {
+            if remote
+                .get(&file)
+                .is_none_or(|r| record.version.compare(&r.version) == Order::After)
+            {
                 remote.insert(file, record);
             }
         };
@@ -168,9 +193,16 @@ impl Replica {
                 DirItem::File { name, .. } => (name, false),
                 DirItem::Dir { name, .. } => (name, true),
             };
-            let full = if path.is_empty() { name.clone() } else { format!("{path}/{name}") };
+            let full = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}/{name}")
+            };
             // Ignored here (or malformed) is never written here.
-            if crate::sync::rules::check_path(&full).is_err() || self.rules.ignored(&full, is_dir) || name.contains('/') {
+            if crate::sync::rules::check_path(&full).is_err()
+                || self.rules.ignored(&full, is_dir)
+                || name.contains('/')
+            {
                 continue;
             }
             match item {
@@ -191,30 +223,42 @@ impl Replica {
         if count > 0 && from + count < total {
             join.wanted.push_back((path, from + count));
         }
-        if join.wanted.is_empty() && join.asked.is_empty() && join.plan.is_none() && !join.executing {
+        if join.wanted.is_empty() && join.asked.is_empty() && join.plan.is_none() && !join.executing
+        {
             self.make_plan();
         }
     }
 
     fn make_plan(&mut self) {
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         let authority: Vec<Entry> = join
             .remote
             .iter()
             .filter_map(|(path, r)| {
-                Some(Entry { path: path.clone(), hash: r.hash?, size: r.size, modified: r.modified })
+                Some(Entry {
+                    path: path.clone(),
+                    hash: r.hash?,
+                    size: r.size,
+                    modified: r.modified,
+                })
             })
             .collect();
         // A file left alone before stays out, unless the session has that path
         // too: then it is compared like any other.
         let left_alone = |e: &&Entry| {
-            self.state.kept.get(&e.path) == Some(&e.hash) && join.remote.get(&e.path).is_none_or(|r| r.hash.is_none())
+            self.state.kept.get(&e.path) == Some(&e.hash)
+                && join.remote.get(&e.path).is_none_or(|r| r.hash.is_none())
         };
         let local: Vec<Entry> = join
             .local
             .iter()
             .filter(|e| !left_alone(e))
-            .map(|e| Entry { modified: e.modified.saturating_add_signed(self.clock_offset), ..e.clone() })
+            .map(|e| Entry {
+                modified: e.modified.saturating_add_signed(self.clock_offset),
+                ..e.clone()
+            })
             .collect();
         let kept = |path: &str| self.state.kept.contains_key(path);
         let base: Option<Vec<Entry>> = self.state.complete.then(|| {
@@ -223,7 +267,12 @@ impl Replica {
                 .iter()
                 .filter(|(path, _)| !kept(path))
                 .filter_map(|(path, r)| {
-                    Some(Entry { path: path.clone(), hash: r.hash?, size: r.size, modified: r.modified })
+                    Some(Entry {
+                        path: path.clone(),
+                        hash: r.hash?,
+                        size: r.size,
+                        modified: r.modified,
+                    })
                 })
                 .collect()
         });
@@ -237,9 +286,16 @@ impl Replica {
         if !law && !self.state.complete {
             for step in plan.steps.iter_mut() {
                 let brought = self.state.agreed.get(&step.path).and_then(|r| r.hash);
-                let here = local.binary_search_by(|e| e.path.cmp(&step.path)).ok().map(|at| local[at].hash);
+                let here = local
+                    .binary_search_by(|e| e.path.cmp(&step.path))
+                    .ok()
+                    .map(|at| local[at].hash);
                 if brought.is_some() && here == brought {
-                    step.action = if step.theirs.is_some() { Action::Download } else { Action::DeleteLocal };
+                    step.action = if step.theirs.is_some() {
+                        Action::Download
+                    } else {
+                        Action::DeleteLocal
+                    };
                     step.bytes = step.theirs.map_or(0, |t| t.1);
                 }
             }
@@ -248,7 +304,10 @@ impl Replica {
         let mut inputs = Vec::new();
         for step in plan.steps.iter_mut().filter(|s| s.action == Action::Merge) {
             let base = self.state.agreed.get(&step.path).and_then(|r| r.hash);
-            match (base.filter(|h| state::blob(&self.disk, h).is_some()), join.remote.get(&step.path)) {
+            match (
+                base.filter(|h| state::blob(&self.disk, h).is_some()),
+                join.remote.get(&step.path),
+            ) {
                 (Some(_), Some(record)) => inputs.push((step.path.clone(), record.clone())),
                 _ => step.action = Action::Conflict(ConflictKind::BothChanged),
             }
@@ -257,10 +316,18 @@ impl Replica {
             // What the authority ignores is not this copy's to lose, and its
             // `.gitignore` files may not be here yet: read them first.
             let local = &join.local;
-            let here = |p: &str| local.binary_search_by(|e| e.path.as_str().cmp(p)).ok().map(|at| local[at].hash);
+            let here = |p: &str| {
+                local
+                    .binary_search_by(|e| e.path.as_str().cmp(p))
+                    .ok()
+                    .map(|at| local[at].hash)
+            };
             let removes = plan.steps.iter().any(|s| s.action == Action::DeleteLocal);
             let ignores = join.remote.iter().filter(|(p, r)| {
-                removes && r.hash.is_some() && p.rsplit('/').next() == Some(".gitignore") && here(p) != r.hash
+                removes
+                    && r.hash.is_some()
+                    && p.rsplit('/').next() == Some(".gitignore")
+                    && here(p) != r.hash
             });
             inputs.extend(ignores.map(|(p, r)| (p.clone(), r.clone())));
         }
@@ -279,17 +346,22 @@ impl Replica {
         if let Some(staged) = &staged {
             self.store.set_theirs(&path, Some(staged.clone()));
         }
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         if !join.merging.remove(&path) {
             return;
         }
         if join.mode != Some(SyncMode::Merge) {
-            let text = staged.and_then(|s| self.disk.fs.read_file(&s).ok()).unwrap_or_default();
+            let text = staged
+                .and_then(|s| self.disk.fs.read_file(&s).ok())
+                .unwrap_or_default();
             let folder = path.rsplit_once('/').map_or("", |p| p.0);
             self.rules.set(folder, &String::from_utf8_lossy(&text));
             let rules = &self.rules;
             if let Some(plan) = join.plan.as_mut() {
-                plan.steps.retain(|s| s.action != Action::DeleteLocal || !rules.ignored(&s.path, false));
+                plan.steps
+                    .retain(|s| s.action != Action::DeleteLocal || !rules.ignored(&s.path, false));
             }
             return self.publish_plan();
         }
@@ -306,7 +378,11 @@ impl Replica {
                 join.merged.insert(path, merged);
             }
             None => {
-                if let Some(step) = join.plan.as_mut().and_then(|p| p.steps.iter_mut().find(|s| s.path == path)) {
+                if let Some(step) = join
+                    .plan
+                    .as_mut()
+                    .and_then(|p| p.steps.iter_mut().find(|s| s.path == path))
+                {
                     step.action = Action::Conflict(ConflictKind::BothChanged);
                 }
             }
@@ -315,11 +391,15 @@ impl Replica {
     }
 
     fn publish_plan(&mut self) {
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         if !join.merging.is_empty() {
             return;
         }
-        let Some(mut plan) = join.plan.clone() else { return };
+        let Some(mut plan) = join.plan.clone() else {
+            return;
+        };
         for (path, choice) in &join.choices {
             resolve(&mut plan, path.as_deref(), *choice);
         }
@@ -330,7 +410,9 @@ impl Replica {
         let fresh = std::mem::take(&mut join.fresh);
         // Something that keeps writing must not have us replanning for ever.
         let trusted = !join.held && join.moved < 3;
-        let auto = join.mode == Some(SyncMode::AuthorityLaw) || self.options.auto_accept || self.synced_once;
+        let auto = join.mode == Some(SyncMode::AuthorityLaw)
+            || self.options.auto_accept
+            || self.synced_once;
         let auto = join.mode.is_some() && conflicts == 0 && (nothing || trusted && auto);
         // A person reads this copy: an empty folder travels as a marker file.
         for step in &mut plan.steps {
@@ -355,12 +437,19 @@ impl Replica {
 
     /// A held join goes on once a mode is stored.
     pub(super) fn follow_choice(&mut self) {
-        let held = self.join.as_ref().is_some_and(|j| j.mode.is_none() && j.plan.is_some() && j.merging.is_empty());
+        let held = self
+            .join
+            .as_ref()
+            .is_some_and(|j| j.mode.is_none() && j.plan.is_some() && j.merging.is_empty());
         if !held {
             return;
         }
-        let Some(chosen) = mode::mode(self.disk.root()) else { return };
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(chosen) = mode::mode(self.disk.root()) else {
+            return;
+        };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         join.mode = Some(chosen);
         match chosen {
             // The plan shown is the one carried out.
@@ -373,7 +462,9 @@ impl Replica {
     }
 
     pub(super) fn choose_in_plan(&mut self, path: Option<String>, choice: Choice) {
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         if join.executing {
             return;
         }
@@ -387,11 +478,15 @@ impl Replica {
     }
 
     pub(super) fn accept(&mut self) {
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         if join.executing || !join.merging.is_empty() || join.mode.is_none() {
             return;
         }
-        let Some(mut plan) = join.plan.clone() else { return };
+        let Some(mut plan) = join.plan.clone() else {
+            return;
+        };
         for (path, choice) in &join.choices {
             resolve(&mut plan, path.as_deref(), *choice);
         }
@@ -399,11 +494,18 @@ impl Replica {
             return;
         }
         // Another program may have written since the plan was made.
-        let planned: HashMap<&str, Hash> = join.local.iter().map(|e| (e.path.as_str(), e.hash)).collect();
+        let planned: HashMap<&str, Hash> = join
+            .local
+            .iter()
+            .map(|e| (e.path.as_str(), e.hash))
+            .collect();
         let moved: Vec<String> = plan
             .steps
             .iter()
-            .filter(|s| self.cache.current(&self.disk, &s.path).map(|f| f.hash) != planned.get(s.path.as_str()).copied())
+            .filter(|s| {
+                self.cache.current(&self.disk, &s.path).map(|f| f.hash)
+                    != planned.get(s.path.as_str()).copied()
+            })
             .map(|s| s.path.clone())
             .collect();
         if !moved.is_empty() {
@@ -418,7 +520,9 @@ impl Replica {
         if let Err(error) = mode::mark_participant(self.disk.root(), true) {
             return self.join_failed(".pulsar/sync/participant", error);
         }
-        let Some(join) = self.join.as_mut() else { return };
+        let Some(join) = self.join.as_mut() else {
+            return;
+        };
         join.executing = true;
         let law = join.mode == Some(SyncMode::AuthorityLaw);
         self.law = law;
@@ -426,7 +530,11 @@ impl Replica {
         let peer = join.peer;
         let remote = join.remote.clone();
         let merged = std::mem::take(&mut join.merged);
-        let here: HashMap<String, Entry> = join.local.iter().map(|e| (e.path.clone(), e.clone())).collect();
+        let here: HashMap<String, Entry> = join
+            .local
+            .iter()
+            .map(|e| (e.path.clone(), e.clone()))
+            .collect();
         let stepped: HashSet<String> = plan.steps.iter().map(|s| s.path.clone()).collect();
         self.phase(SessionPhase::Transferring);
 
@@ -438,14 +546,18 @@ impl Replica {
             .map(|s| s.path.as_str())
             .collect();
         let unsent: HashMap<String, Record> = std::mem::take(&mut self.pending);
-        let unsent: HashMap<String, Record> =
-            unsent.into_iter().filter(|(p, _)| law && sending.contains(p.as_str())).collect();
+        let unsent: HashMap<String, Record> = unsent
+            .into_iter()
+            .filter(|(p, _)| law && sending.contains(p.as_str()))
+            .collect();
         if law {
             self.state.kept.clear();
         }
 
         // Everything the two sides already agree on.
-        self.state.agreed.retain(|path, _| remote.contains_key(path) || here.contains_key(path) || stepped.contains(path.as_str()));
+        self.state.agreed.retain(|path, _| {
+            remote.contains_key(path) || here.contains_key(path) || stepped.contains(path.as_str())
+        });
         let mut matching = Vec::new();
         for (path, record) in &remote {
             if !stepped.contains(path.as_str()) && here.get(path).map(|e| e.hash) == record.hash {
@@ -456,7 +568,8 @@ impl Replica {
             }
         }
         self.state_dirty = true;
-        self.store.set_states(matching.iter().map(|p| (Path::new(p), FileState::Cached)));
+        self.store
+            .set_states(matching.iter().map(|p| (Path::new(p), FileState::Cached)));
 
         // Deletions first: a file renamed only by case must go before it comes.
         let mut steps = plan.steps;
@@ -465,7 +578,12 @@ impl Replica {
         for step in steps {
             let path = step.path;
             let theirs = remote.get(&path).cloned().unwrap_or_default();
-            let mut version = self.state.agreed.get(&path).map(|r| r.version.clone()).unwrap_or_default();
+            let mut version = self
+                .state
+                .agreed
+                .get(&path)
+                .map(|r| r.version.clone())
+                .unwrap_or_default();
             version.join(&theirs.version);
             match step.action {
                 Action::Download => {
@@ -495,7 +613,9 @@ impl Replica {
                     let record = Record {
                         hash: local.map(|e| e.hash),
                         size: local.map_or(0, |e| e.size),
-                        modified: local.map_or(self.now_ms, |e| e.modified).saturating_add_signed(self.clock_offset),
+                        modified: local
+                            .map_or(self.now_ms, |e| e.modified)
+                            .saturating_add_signed(self.clock_offset),
                         version,
                     };
                     if record.hash.is_some() {
@@ -531,7 +651,9 @@ impl Replica {
 
     /// Stop the accepted plan's transfers and compare afresh, for review.
     pub(super) fn stop_join(&mut self) {
-        let Some(join) = self.join.as_ref().filter(|j| j.executing) else { return };
+        let Some(join) = self.join.as_ref().filter(|j| j.executing) else {
+            return;
+        };
         let (peer, choices) = (join.peer, join.choices.clone());
         self.state_dirty = true;
         self.save(true);
@@ -551,14 +673,24 @@ impl Replica {
     }
 
     pub(super) fn join_progress(&mut self, bytes: u64) {
-        self.store.update_progress(|p| p.bytes_done = (p.bytes_done + bytes).min(p.bytes_total));
+        self.store
+            .update_progress(|p| p.bytes_done = (p.bytes_done + bytes).min(p.bytes_total));
     }
 
-    pub(super) fn join_downloaded(&mut self, path: String, record: Record, staged: Option<PathBuf>) {
+    pub(super) fn join_downloaded(
+        &mut self,
+        path: String,
+        record: Record,
+        staged: Option<PathBuf>,
+    ) {
         match staged {
             Some(staged) => self.join_install(vec![(path, record, staged)]),
             None => {
-                if !self.join.as_ref().is_some_and(|j| j.downloading.contains(&path)) {
+                if !self
+                    .join
+                    .as_ref()
+                    .is_some_and(|j| j.downloading.contains(&path))
+                {
                     return;
                 }
                 if let Err(error) = self.disk.delete(&path) {
@@ -573,9 +705,14 @@ impl Replica {
 
     /// Put a batch of verified downloads in place, many at once.
     pub(super) fn join_install(&mut self, mut files: Vec<(String, Record, PathBuf)>) {
-        let Some(join) = self.join.as_ref() else { return };
+        let Some(join) = self.join.as_ref() else {
+            return;
+        };
         files.retain(|(path, ..)| join.downloading.contains(path));
-        let placing: Vec<(String, PathBuf)> = files.iter().map(|(p, _, s)| (p.clone(), s.clone())).collect();
+        let placing: Vec<(String, PathBuf)> = files
+            .iter()
+            .map(|(p, _, s)| (p.clone(), s.clone()))
+            .collect();
         let placed = self.place(&placing);
         for ((path, record, _), placed) in files.into_iter().zip(placed) {
             match placed {
@@ -608,7 +745,11 @@ impl Replica {
     }
 
     fn join_settled(&mut self) {
-        if !self.join.as_ref().is_some_and(|j| j.executing && j.downloading.is_empty() && !j.failed) {
+        if !self
+            .join
+            .as_ref()
+            .is_some_and(|j| j.executing && j.downloading.is_empty() && !j.failed)
+        {
             return;
         }
         self.join = None;
@@ -625,19 +766,38 @@ impl Replica {
 
     /// Whether the join took the announcement; otherwise it is handled like
     /// any other.
-    pub(super) fn announced_while_joining(&mut self, peer: PeerId, path: &str, record: &Record) -> bool {
-        let Some(join) = self.join.as_mut() else { return false };
-        let newer = join.remote.get(path).is_none_or(|r| record.version.compare(&r.version) != Order::Before);
+    pub(super) fn announced_while_joining(
+        &mut self,
+        peer: PeerId,
+        path: &str,
+        record: &Record,
+    ) -> bool {
+        let Some(join) = self.join.as_mut() else {
+            return false;
+        };
+        let newer = join
+            .remote
+            .get(path)
+            .is_none_or(|r| record.version.compare(&r.version) != Order::Before);
         if join.executing {
             if join.downloading.contains(path) {
                 // Also when the content went away and the same version is
                 // announced again.
-                if newer && (join.remote.get(path) != Some(record) || self.transfer.record(path).is_none()) {
+                if newer
+                    && (join.remote.get(path) != Some(record)
+                        || self.transfer.record(path).is_none())
+                {
                     join.remote.insert(path.to_owned(), record.clone());
                     self.transfer.cancel(path);
                     self.fetch(peer, path.to_owned(), record.clone(), Purpose::Join, None);
                 }
-                self.send(peer, Message::Ack { path: path.to_owned(), version: record.version.clone() });
+                self.send(
+                    peer,
+                    Message::Ack {
+                        path: path.to_owned(),
+                        version: record.version.clone(),
+                    },
+                );
                 return true;
             }
             return false;
@@ -654,7 +814,13 @@ impl Replica {
                 self.transfer.cancel(&merging);
             }
         }
-        self.send(peer, Message::Ack { path: path.to_owned(), version: record.version.clone() });
+        self.send(
+            peer,
+            Message::Ack {
+                path: path.to_owned(),
+                version: record.version.clone(),
+            },
+        );
         if replan {
             self.make_plan();
         }
@@ -688,7 +854,12 @@ fn authority_is_law(
             }
             let send = unsent.get(path).is_some_and(|saved| {
                 saved.hash == here
-                    && remote.get(path).is_none_or(|r| !matches!(r.version.compare(&saved.version), Order::After | Order::Equal))
+                    && remote.get(path).is_none_or(|r| {
+                        !matches!(
+                            r.version.compare(&saved.version),
+                            Order::After | Order::Equal
+                        )
+                    })
             });
             let action = match (send, here, there) {
                 (true, Some(_), _) => Action::Upload,
@@ -720,7 +891,9 @@ fn resolve(plan: &mut SyncPlan, path: Option<&str>, choice: Choice) {
             plan.resolve_all(choice);
         }
         Some(path) => {
-            let Some(step) = plan.steps.iter_mut().find(|s| s.path == path) else { return };
+            let Some(step) = plan.steps.iter_mut().find(|s| s.path == path) else {
+                return;
+            };
             if !matches!(step.action, Action::Conflict(_)) {
                 return;
             }

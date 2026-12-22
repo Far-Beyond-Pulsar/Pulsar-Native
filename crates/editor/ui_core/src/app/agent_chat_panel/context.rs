@@ -172,9 +172,7 @@ impl AgentChatPanel {
             ];
             // An unreadable path simply does not match; the "no such file" note
             // below covers both missing and inaccessible.
-            let candidate = candidates
-                .iter()
-                .find(|c| fs::exists(c).unwrap_or(false));
+            let candidate = candidates.iter().find(|c| fs::exists(c).unwrap_or(false));
             let Some(candidate) = candidate else {
                 injections.push(format!("@{reference}: no such file or directory."));
                 continue;
@@ -188,7 +186,9 @@ impl AgentChatPanel {
 
             if fs::is_dir(candidate) {
                 match list_directory(candidate, workspace_root) {
-                    Ok(listing) => injections.push(format!("// Directory {}\n{listing}", candidate.display())),
+                    Ok(listing) => {
+                        injections.push(format!("// Directory {}\n{listing}", candidate.display()))
+                    }
                     Err(note) => injections.push(format!("@{reference}: {note}")),
                 }
                 continue;
@@ -231,7 +231,10 @@ pub(super) fn is_line_range(segment: &str) -> bool {
 /// path that cannot be canonicalised — missing, or a cloud/virtual path with no
 /// local identity — is treated as outside, so the check fails closed.
 pub(super) fn within_workspace(path: &std::path::Path, root: &std::path::Path) -> bool {
-    let (Ok(canonical_path), Ok(canonical_root)) = (path.canonicalize(), root.canonicalize()) else {
+    let (Ok(canonical_path), Ok(canonical_root)) = (
+        engine_fs::virtual_fs::canonicalize(path),
+        engine_fs::virtual_fs::canonicalize(root),
+    ) else {
         return false;
     };
     let normalise = |p: &std::path::Path| {
@@ -289,10 +292,7 @@ pub(super) fn apply_line_range(content: &str, range: Option<&str>) -> Option<Str
 
 /// A bounded listing of a directory referenced by `@dir`, so the AI sees what is
 /// there without pulling every file's contents into context.
-fn list_directory(
-    dir: &std::path::Path,
-    root: &std::path::Path,
-) -> Result<String, String> {
+fn list_directory(dir: &std::path::Path, root: &std::path::Path) -> Result<String, String> {
     use engine_fs::virtual_fs as fs;
     const MAX_ENTRIES: usize = 200;
 
@@ -322,7 +322,6 @@ fn list_directory(
 }
 
 impl AgentChatPanel {
-
     pub(super) fn jump_to_bottom(&self) {
         self.messages_scroll_handle.scroll_to_bottom();
     }

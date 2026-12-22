@@ -72,7 +72,10 @@ pub struct SyncProgress {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncCommand {
     /// Settle a conflict (`path: None`: all of them), in the plan or a later one.
-    Choose { path: Option<String>, choice: Choice },
+    Choose {
+        path: Option<String>,
+        choice: Choice,
+    },
     /// Carry out the join plan; ignored while it has conflicts.
     Accept,
     /// Move this file to the front of the transfers.
@@ -117,7 +120,11 @@ pub enum FileState {
     /// The authority has it; it was not downloaded.
     RemoteOnly,
     /// In transfer. `done` and `total` are bytes.
-    Syncing { direction: Direction, done: u64, total: u64 },
+    Syncing {
+        direction: Direction,
+        done: u64,
+        total: u64,
+    },
     /// The local copy is ahead; the authority has not accepted it yet.
     Modified,
     /// Both sides changed it; a person has to choose.
@@ -174,12 +181,21 @@ impl FolderStatus {
         };
         step(&mut self.files, true);
         step(&mut self.remote_only, entry.state == FileState::RemoteOnly);
-        step(&mut self.syncing, matches!(entry.state, FileState::Syncing { .. }));
+        step(
+            &mut self.syncing,
+            matches!(entry.state, FileState::Syncing { .. }),
+        );
         step(&mut self.modified, entry.state == FileState::Modified);
         step(&mut self.conflicts, entry.state == FileState::Conflict);
         step(&mut self.being_edited, !entry.editors.is_empty());
         if let FileState::Syncing { done, total, .. } = entry.state {
-            let apply = |sum: &mut u64, v: u64| *sum = if add { sum.saturating_add(v) } else { sum.saturating_sub(v) };
+            let apply = |sum: &mut u64, v: u64| {
+                *sum = if add {
+                    sum.saturating_add(v)
+                } else {
+                    sum.saturating_sub(v)
+                }
+            };
             apply(&mut self.done_bytes, done);
             apply(&mut self.total_bytes, total);
         }
@@ -209,7 +225,11 @@ impl Inner {
         if path.is_absolute() || text.starts_with('/') {
             let plain = text.strip_prefix("//?/").unwrap_or(&text);
             let head = plain.get(..self.root.len())?;
-            let same = if cfg!(windows) { head.eq_ignore_ascii_case(&self.root) } else { head == self.root };
+            let same = if cfg!(windows) {
+                head.eq_ignore_ascii_case(&self.root)
+            } else {
+                head == self.root
+            };
             if !same {
                 return None;
             }
@@ -229,7 +249,11 @@ impl Inner {
             for editor in &entry.editors {
                 let key = (editor.participant, editor.color);
                 let files = summary.editors.entry(key).or_default();
-                *files = if add { *files + 1 } else { files.saturating_sub(1) };
+                *files = if add {
+                    *files + 1
+                } else {
+                    files.saturating_sub(1)
+                };
                 if *files == 0 {
                     summary.editors.remove(&key);
                 }
@@ -313,7 +337,11 @@ impl SyncStatusStore {
         let root = root.to_string_lossy().replace('\\', "/");
         let mut inner = self.inner.write();
         *inner = Inner {
-            root: root.strip_prefix("//?/").unwrap_or(&root).trim_end_matches('/').to_owned(),
+            root: root
+                .strip_prefix("//?/")
+                .unwrap_or(&root)
+                .trim_end_matches('/')
+                .to_owned(),
             authority,
             ..Inner::default()
         };
@@ -410,7 +438,9 @@ impl SyncStatusStore {
             match found {
                 Some(None) => return Ok(None),
                 Some(Some(copy)) => {
-                    return crate::virtual_fs::read_file(&copy).map(Some).map_err(|e| e.to_string());
+                    return crate::virtual_fs::read_file(&copy)
+                        .map(Some)
+                        .map_err(|e| e.to_string());
                 }
                 None => std::thread::sleep(Duration::from_millis(20)),
             }
@@ -469,7 +499,11 @@ impl SyncStatusStore {
     pub fn note_write(&self, path: &str) {
         let guest = !self.inner.read().authority;
         // A conflict stays one until it is settled, however often it is saved.
-        if guest && self.file(Path::new(path)).is_some_and(|f| f.state != FileState::Conflict) {
+        if guest
+            && self
+                .file(Path::new(path))
+                .is_some_and(|f| f.state != FileState::Conflict)
+        {
             self.set_state(Path::new(path), FileState::Modified);
         }
         self.writes.lock().push(path.to_owned());
@@ -493,6 +527,13 @@ impl SyncStatusStore {
         }
     }
 
+    /// Whether the project's files are this machine's to add to: outside a
+    /// session and for the authority. A participant's own writes are its
+    /// copy's, and two machines that append to one file part it.
+    pub fn owns_files(&self) -> bool {
+        !self.is_active() || self.inner.read().authority
+    }
+
     pub fn is_active(&self) -> bool {
         self.active.load(Ordering::Acquire)
     }
@@ -504,7 +545,12 @@ impl SyncStatusStore {
 
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
-        let listeners: Vec<Waker> = self.listeners.read().iter().map(|(_, l)| l.clone()).collect();
+        let listeners: Vec<Waker> = self
+            .listeners
+            .read()
+            .iter()
+            .map(|(_, l)| l.clone())
+            .collect();
         listeners.iter().for_each(|listener| listener());
     }
 
@@ -517,8 +563,14 @@ impl SyncStatusStore {
         let mut inner = self.inner.write();
         let mut changed = false;
         for (path, state) in states {
-            let Some(key) = inner.key(path).filter(|k| !k.is_empty()) else { continue };
-            let editors = inner.files.get(&key).map(|f| f.editors.clone()).unwrap_or_default();
+            let Some(key) = inner.key(path).filter(|k| !k.is_empty()) else {
+                continue;
+            };
+            let editors = inner
+                .files
+                .get(&key)
+                .map(|f| f.editors.clone())
+                .unwrap_or_default();
             changed |= inner.put(key, Some(FileStatus { state, editors }));
         }
         if changed {
@@ -538,7 +590,9 @@ impl SyncStatusStore {
         }
         let mut inner = self.inner.write();
         let Some(key) = inner.key(path) else { return };
-        let Some(state) = inner.files.get(&key).map(|f| f.state) else { return };
+        let Some(state) = inner.files.get(&key).map(|f| f.state) else {
+            return;
+        };
         if inner.put(key, Some(FileStatus { state, editors })) {
             drop(inner);
             self.bump();
@@ -626,13 +680,17 @@ unsafe impl Send for HostStore {}
 unsafe impl Sync for HostStore {}
 
 fn layout() -> u64 {
-    ((std::mem::size_of::<SyncStatusStore>() as u64) << 8) | std::mem::align_of::<SyncStatusStore>() as u64
+    ((std::mem::size_of::<SyncStatusStore>() as u64) << 8)
+        | std::mem::align_of::<SyncStatusStore>() as u64
 }
 
 /// The host's store for a plugin library. It lives for the process.
 pub fn export_host_store() -> *const std::ffi::c_void {
     static EXPORTED: OnceLock<HostStore> = OnceLock::new();
-    let exported = EXPORTED.get_or_init(|| HostStore { layout: layout(), store: std::ptr::from_ref(store()) });
+    let exported = EXPORTED.get_or_init(|| HostStore {
+        layout: layout(),
+        store: std::ptr::from_ref(store()),
+    });
     std::ptr::from_ref(exported).cast()
 }
 
@@ -667,7 +725,9 @@ macro_rules! export_sync_status_attach {
         ///
         /// `host` is the host's exported store, alive for the process.
         #[no_mangle]
-        pub unsafe extern "C" fn _plugin_attach_sync_status(host: *const ::std::ffi::c_void) -> bool {
+        pub unsafe extern "C" fn _plugin_attach_sync_status(
+            host: *const ::std::ffi::c_void,
+        ) -> bool {
             // A panic must not unwind across the FFI boundary.
             ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
                 // SAFETY: the caller's contract.
@@ -706,10 +766,21 @@ mod tests {
     fn relative_and_absolute_paths_name_the_same_file() {
         let store = session();
         store.set_state(Path::new("assets\\a.mesh"), FileState::RemoteOnly);
-        for path in ["assets/a.mesh", "./assets/a.mesh", "/work/game/assets/a.mesh"] {
-            assert_eq!(store.file(Path::new(path)).map(|f| f.state), Some(FileState::RemoteOnly), "{path}");
+        for path in [
+            "assets/a.mesh",
+            "./assets/a.mesh",
+            "/work/game/assets/a.mesh",
+        ] {
+            assert_eq!(
+                store.file(Path::new(path)).map(|f| f.state),
+                Some(FileState::RemoteOnly),
+                "{path}"
+            );
         }
-        assert_eq!(store.file(Path::new("/work/game-other/assets/a.mesh")), None);
+        assert_eq!(
+            store.file(Path::new("/work/game-other/assets/a.mesh")),
+            None
+        );
     }
 
     #[test]
@@ -723,9 +794,19 @@ mod tests {
         assert_eq!((all.files, all.remote_only, all.modified), (2, 1, 1));
         assert_eq!(store.folder(Path::new("a/b")).unwrap().files, 1);
 
-        store.set_state(Path::new("a/b/one"), FileState::Syncing { direction: Direction::Download, done: 5, total: 20 });
+        store.set_state(
+            Path::new("a/b/one"),
+            FileState::Syncing {
+                direction: Direction::Download,
+                done: 5,
+                total: 20,
+            },
+        );
         let a = store.folder(Path::new("a")).unwrap();
-        assert_eq!((a.remote_only, a.syncing, a.done_bytes, a.total_bytes), (0, 1, 5, 20));
+        assert_eq!(
+            (a.remote_only, a.syncing, a.done_bytes, a.total_bytes),
+            (0, 1, 5, 20)
+        );
 
         store.set_state(Path::new("a/b/one"), FileState::Cached);
         let a = store.folder(Path::new("a")).unwrap();
@@ -741,7 +822,11 @@ mod tests {
     fn editors_are_kept_when_the_state_changes() {
         let store = session();
         let path = Path::new("s.lua");
-        let ana = FileEditor { participant: 1, name: "Ana".into(), color: 0x3e63dd };
+        let ana = FileEditor {
+            participant: 1,
+            name: "Ana".into(),
+            color: 0x3e63dd,
+        };
         store.set_editors(path, vec![ana.clone()]);
         assert_eq!(store.file(path), None, "an unknown file takes no editors");
         store.set_state(path, FileState::Cached);

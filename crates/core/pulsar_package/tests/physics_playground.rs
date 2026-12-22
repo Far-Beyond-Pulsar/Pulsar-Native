@@ -190,7 +190,8 @@ fn box_collider(half: [f32; 3], material: &str, layer: &str) -> ColliderComponen
         axis: ColliderAxis::Y,
         mesh: Default::default(),
         is_trigger: false,
-        fog_obstacle: false,
+        affects_fluids: false,
+        affects_particles: true,
         physics_material: material.into(),
         layer: layer.into(),
     }
@@ -822,6 +823,15 @@ fn run_cooked(content_dir: &Path, frames: u64) -> Observed {
     seen
 }
 
+/// Some of what the cooked example has. The layers are named by the project's
+/// settings, not by the level.
+const SHIPPED: [&str; 4] = [
+    "scene/default.level",
+    "Pulsar/project.json",
+    "assets/meshes/primitives/SM_Cube.fbx",
+    LAYERS,
+];
+
 #[test]
 fn the_example_cooks_and_runs_its_physics() {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
@@ -846,11 +856,7 @@ fn the_example_cooks_and_runs_its_physics() {
         report.warnings
     );
     let content = out.path().join("Content");
-    for file in [
-        "scene/default.level",
-        "Pulsar/project.json",
-        "assets/meshes/primitives/SM_Cube.fbx",
-    ] {
+    for file in SHIPPED {
         assert!(content.join(file).is_file(), "Content/{file} is cooked");
     }
     let cooked: Value =

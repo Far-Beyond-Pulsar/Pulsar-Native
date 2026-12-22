@@ -171,6 +171,7 @@ impl LanguageServers {
             if matches!(server.status(), ServerStatus::Idle) {
                 server.start(cx);
             }
+            server.prepare_for(path, cx);
         });
         Some(server)
     }

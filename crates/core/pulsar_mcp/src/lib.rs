@@ -22,5 +22,8 @@ mod server;
 mod tool;
 
 pub use catalog::{ToolProvider, add_provider, remove_provider};
-pub use server::{McpConfig, McpServer, default_endpoint_file, new_token};
+pub use server::{
+    EndpointInfo, McpConfig, McpServer, default_endpoint_file, endpoint_dir, list_endpoints,
+    list_endpoints_in, new_token,
+};
 pub use tool::{Annotations, Content, McpToolRegistration, ToolInfo, ToolResult};

@@ -14,6 +14,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/CRATES.md` | Complete crate layout — core, editor, subsystems, agents, vendored |
 | `.agents/ENGINE_LIFECYCLE.md` | InitGraph startup, EngineBackend (no subsystem registry), EngineContext |
 | `.agents/PLUGIN_SYSTEM.md` | Project plugins (descriptor, root crate, gate, catalog) and dynamic DLL plugins (permanent library, SDK, loading), and linked mode (`--features link-plugins`: every plugin in the executable) |
+| `.agents/COLLISION_SOURCES.md` | Collision sources: the colliders as every effect reads them (`helio_frame_api::collision`), physics the producer, row layout, effect bits, velocities, how a consumer plugs in with `collision::table`, cost, the audit of collider consumers |
 | `.agents/GAME_CODE_AND_BUILD_PLAN.md` | Game code and builds: user Rust in `src/`, `NativeLanguage`, `#[pulsar::class]`, the generated crates of `pulsar_project`, what is not built (reloadable linking), to review. Read before touching Build, Play, packaging or game code |
 | `.agents/SCRIPT_LANGUAGES.md` | Script languages as built: the `Language` registration, the `ScriptLanguage` contract, the module store and one-language-per-class rule, class markers, the server spec and settings, diagnostics sources, `ModuleBuilder` (what a text language emits modules through) with a worked example, what the VM can and cannot express, plugin layout, testing, the layer gate. Read before adding a language |
 | `.agents/PLUGIN_API_REFACTOR_PLAN.md` | The plugin API plan (#1608): the phase 0 audit (registration matrix, raw `inventory` paths, plugin-to-plugin edges), its review, the Q1-Q4 decisions, phases, as built |
@@ -22,6 +23,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/COMPONENT_EVENT_SOURCES_PLAN.md` | The component event sources plan: asset kinds (and reflected properties) declare the Blueprint events a component offers, generic for any plugin; parametric event families, the `On Input Action` node, cache/invalidation and performance budgets, migration of animation and input, phases P0-P6, unverified list |
 | `.agents/MATERIAL_IMPORT.md` | Materials from imported models: a graph's texture list (no texture limit) and the row's role textures, how a graph covers (cut-out, blend), what glTF and other formats import, what is not imported |
 | `.agents/LEVEL_LOADING.md` | Level loading audit: the prepare (worker) / apply (frame thread) split, which paths block, what remains. Read before adding any level, sublevel or asset load |
+| `.agents/LEVEL_STREAMING_PLAN.md` | Streaming ordinary objects by distance (phase 1 built, opt in per level): which objects may leave the world (`ClassSpec::streams`), cells, what play changed, what does not stream yet, measurements |
 | `.agents/FILESYSTEM.md` | `engine_fs::virtual_fs` — local, remote, P2P providers |
 | `.agents/TRAITS.md` | Trait system: ids, `TraitDb`/index, engine role traits, conformance, trait event nodes, plugin API, level roles at runtime |
 | `.agents/SETTINGS.md` | Settings: the editor, project and plugin namespaces and who may register each, the Project Settings and Editor Settings windows (three-level tree, measured pages, search), appearance applied live, reading a setting |
@@ -35,7 +37,6 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/SKY.md` | Sky texture layer — equirect panorama under the procedural sky, controls, data flow, CC0 presets fetched by build.rs |
 | `.agents/LENS.md` | Camera lens — graph placement, components, element kinds, presets, prescription bank, masks, overscan, user WGSL hook |
 | `.agents/LAYOUT.md` | Layout persistence — `.pulsar/layout.json` v2 slots, resolve/validate/commit restore, restorers + dormant tabs, zoom, chrome, pop-outs |
-| `.agents/FILE_MANAGER.md` | `ui_file_manager` — flat crate layout, modules, conventions |
 | `.agents/THEMING.md` | Theme JSON schema, syntax highlighting, window backgrounds |
 | `.agents/UI_CRATES.md` | UI crate conventions — flat layout, `components/`/`handlers`/`utils` pattern |
 | `.agents/UI_REFACTOR_PLAN.md` | The UI framework refactor plan (spec, not built): a frame costs only what changed; measured cost today, retained node tree, compositor thread, estimated frame times, phases, decisions to confirm, how breakage is caught |
@@ -74,6 +75,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/MULTIPLAYER_GAME_PLAN.md` | Multiplayer in a game (plan, not built): listen server and dedicated server, one server-authoritative netcode; what exists, roles, declaring what replicates, tick, interest, transport, the server executable build, phases M1-M8, decisions to confirm |
 | `.agents/PROJECT_SESSION_PLAN.md` | Project-wide editing sessions (`project_session`): file sync status, badges, the sync engine `engine_fs::sync` with its edit gate (Engine API, 7.2), the session as built and which editor takes part how (7.3) |
 | `.agents/MCP.md` | The engine's MCP server: Streamable HTTP on loopback with a bearer token and Host/Origin checks, how a crate or plugin registers a tool (`pulsar_mcp::McpToolRegistration`), the tool catalogue (build, logs, tasks, threads, problems, plugins, open file, and the editor's existing AI tools), how to connect a client |
+| `.agents/QUIET_LAUNCH.md` | Quiet launch for scripted runs: `PULSAR_BACKGROUND_WINDOWS` and `PULSAR_OFFSCREEN_WINDOWS` open every window without activating or raising it (#2355), plus the companion flags (`--skip-compatibility-notice`, `PULSAR_MCP`) |
 | `.agents/GAMEPLAY.md` | Build & Run as built (regenerate, pack, build, run, findings, game output as a task log), how a level's gameplay roles become actors and what their scripts hear, the default player character (capsule, camera rig, look, move), what was broken and what is known to be missing |
 | `.agents/PLATFORM_PLUGINS_PLAN.md` | Where each target platform plugin stands (nothing verified end to end yet) and the plans for Android, Windows, Linux, macOS, iOS, Meta Quest and Web |
 | `.agents/VOXEL.md` | Voxel worlds: a pointer to the plugin's own docs, what a level's voxel load-in costs in the editor (measured) and how to measure it again from `engine.log` |
@@ -82,7 +84,8 @@ runtime is the editor. For the full context, see `.agents/`.
 | `.agents/INSTANCE_PICKING_PLAN.md` | The instance picking plan (P0-P1 built): a kind-neutral, hierarchical picking contract so a component with millions of sub-objects (foliage) answers ray hits from its own spatial structure and hands back handles; migration, scale, selection and undo, phases, "As built" |
 | `.agents/TERRAIN_CULLING_PLAN.md` | Large static mesh culling plan (terrain first, nothing built): how the forest terrain is authored and drawn, the options for culling it with no change of look, recommendation, unverified list |
 | `.agents/IMPOSTOR_HULL_PLAN.md` | Impostor coverage hull plan (CPU-measured, nothing built): fragments a tighter proxy than the box would save, measured on the forest's atlases; recommends a per-fragment occupancy early-out first |
-| `.agents/CLADE_EDITOR_PLAN.md` | The Clade editor plan (design, nothing built): see what Clade does live (C1), change every Clade setting project-wide and per plant (C2), edit twig and leaf placement with gizmos and undo (C3), then the A/B gate panel and species generator (C4, C5) |
+| `.agents/CLADE_EDITOR_PLAN.md` | The Clade editor as built: the tab a `.plantsrc` or `.clade` opens in (original beside Clade, parts with pictures and costs, Atlas, inspector), where its code is, how it counts what the renderer draws, what the first editor had that this one does not |
+| `.agents/CLADE_PERF_PLAN.md` | The Clade performance plan and what is built of it: the per-frame path of a plant, how each stage scales, the budget in clusters, merged branch levels and the whole-plant proxy (cook revisions 7 and 8) with measured triangles, work packages, gates, unverified list |
 | `.agents/2D_PLAN.md` | 2D plan: sprite levels, 2D passes as plugins, a 2D default pipeline; what exists, gaps, target design, phases, decisions, "As built", P6 physics and lighting |
 
 ## Skills (`.claude/commands/`)
@@ -94,7 +97,7 @@ runtime is the editor. For the full context, see `.agents/`.
 | `/add-component` | create a world component: class, `ClassSpec`, `Actor`/`WorldActor` lifecycle, session scope, script methods and events |
 | `/add-blueprint-node`, `/blueprint-system` | add a `pulsar_std` node; how a Blueprint compiles and runs |
 | `/add-editor-panel`, `/gpui-patterns` | add a dockable editor panel; GPUI idioms |
-| `/bump-deps` | move a submodule pin, the SceneDB rev (three manifests) or the Pulsar-Profiling rev |
+| `/bump-deps` | move a submodule pin, SceneDB (its submodule pin and the two Helio manifests that name a rev) or the Pulsar-Profiling rev |
 | `/debug-compile-errors`, `/repo-map` | duplicate-crate and Blueprint compile errors; where things live |
 
 ## Project data (`.pulsar/`)

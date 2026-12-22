@@ -1,6 +1,5 @@
 //! Modules that must be rejected before they run.
 
-
 use std::sync::Arc;
 
 use crate::common::Asm;

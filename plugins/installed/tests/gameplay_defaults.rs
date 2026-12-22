@@ -303,6 +303,16 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     send(&mut driver, &mut world, "IA_Sprint", "completed", 0.0, 0.0);
     assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(4.0));
 
+    // Crouch: held, and let go. The walk speed is the sprint's to change, not the crouch's.
+    assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(false));
+    send(&mut driver, &mut world, "IA_Crouch", "started", 1.0, 0.0);
+    assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(true));
+    assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(4.0));
+    send(&mut driver, &mut world, "IA_Crouch", "completed", 0.0, 0.0);
+    assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(false));
+    // The jump asked for above waited for the ground; a crouched character drops it.
+    assert_eq!(read(&world, pawn, "jump"), serde_json::json!(false));
+
     // Look: the horizontal axis turns the CONTROL rotation (the view), not the
     // body: the body follows by the character's rotation options.
     let control_yaw = |world: &World| {
@@ -380,9 +390,9 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     }
 
     // Only a wired phase is listened to: IA_Jump.started has no chain, so it
-    // changes nothing (jump is already set, so this only checks it does not fail).
+    // changes nothing.
     send(&mut driver, &mut world, "IA_Jump", "started", 1.0, 0.0);
-    assert_eq!(read(&world, pawn, "jump"), serde_json::json!(true));
+    assert_eq!(read(&world, pawn, "jump"), serde_json::json!(false));
     engine_fs::virtual_fs::unmount_project(root);
 }
 

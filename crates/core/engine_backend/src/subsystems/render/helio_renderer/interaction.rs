@@ -18,11 +18,6 @@ pub use proxy::{
     commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
     InstanceProxy,
 };
-#[allow(
-    deprecated,
-    reason = "the old registration is exported for one release"
-)]
-pub use registrations::ContentGeometryRegistration;
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 
 use super::gizmo_geometry::{shapes, Handle};

@@ -2,9 +2,9 @@ use super::*;
 use super::{provider_form::ProviderForm, provider_selection::ModelDiscovery};
 use pulsar_settings::editor::ai;
 use ui::{
-    ContextModal as _,
     input::{InputEvent, InputState},
     popup_menu::PopupMenuExt as _,
+    ContextModal as _,
 };
 
 #[derive(Default)]

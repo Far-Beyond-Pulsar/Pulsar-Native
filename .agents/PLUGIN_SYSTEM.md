@@ -267,7 +267,7 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
 
 ### Component classes
 
-`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, presentation })`
+`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, presentation })`
 (`engine_backend::scene::class_spec`):
 
 - **requires**: classes placed with it. Placing it (`pulsar_world_registry::place_component`:
@@ -284,6 +284,10 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
   or `of_world::<T>()`; a registry of its own, never reflected methods ("Component lifecycle
   registrations" below, `.agents/ECS.md`).
 - **gpu**: the class's source rows and their join (a `SceneRowsRegistration`).
+- **streams**: `Some(reach)` lets a streaming level take an object that carries it out of
+  the world while it is far away; `reach` is how far the component matters around its
+  object (`None`: not known, the object stays). Leave it out for a class with state or
+  behaviour that must go on unseen (`.agents/LEVEL_STREAMING_PLAN.md`).
 - **presentation**: `Facade` shows one card in the inspector and one entry in the
   component tree over the class and its nested members (each member's properties a section
   of the card); the members stay real components of their own plugins. The script surface
@@ -311,6 +315,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `AssetChangeKind` | `engine_fs::watchers` | which files changed on disk are an asset update of which kind (the animation plugin's files, the materials' images) |
 | `RoleRegistration` | `pulsar_traits::roles` | a gameplay role: its trait, its World Settings key, its spawn order (`.agents/TRAITS.md`, "Roles") |
 | `TraitImplementerSource` | `pulsar_traits::sources` | a kind of trait implementer: which files it reads and what they declare, or the implementers it lists (Blueprints) |
+| `ScriptFunctionsRegistration` | `pulsar_world_registry` | functions for scripts and Blueprints that belong to no component (physics' `physics::raycast`), as `NativeFn`s under the plugin's namespace; a disabled plugin's are absent. A component's own are its `#[component_methods]` |
 | `NativeTraitImpl` (`pulsar_traits::implements!`) | `pulsar_traits::sources` | a component class implements a trait through its registered methods |
 | `WorldSettingField` | `ui_level_editor::extend` | a setting the plugin keeps in each level's `world_settings`, edited by kind in World Settings (the input mapping, gravity) |
 | `RecordMigrationRegistration::retired_fields` | `pulsar_class::records` | fields a plugin's classes retired, removed from saved data |

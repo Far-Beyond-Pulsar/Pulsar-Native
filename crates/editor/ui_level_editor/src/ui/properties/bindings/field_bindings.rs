@@ -3,8 +3,8 @@
 //! This module provides a trait-based system for declaratively mapping UI input fields
 //! to scene data fields with automatic bidirectional synchronization and undo/redo support.
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use crate::scene_edit::{ObjectId, SceneObjectData};
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SharedScene;
 use std::sync::Arc;
 

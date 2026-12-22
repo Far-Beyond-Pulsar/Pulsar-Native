@@ -18,8 +18,8 @@ use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 
-use rayon::prelude::*;
 use anyhow::{bail, ensure, Result};
+use rayon::prelude::*;
 
 use super::disk::{ProjectDisk, EMPTY_FOLDER};
 use super::routing::{Peer, PeerId, Routing, ThroughAuthority};
@@ -60,9 +60,15 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { max_files: 4,
+        Self {
+            max_files: 4,
             batch_files: 1024,
-            batch_bytes: 16 << 20, window: 64, retry_ms: 750, rescan_ms: 30_000, auto_accept: false }
+            batch_bytes: 16 << 20,
+            window: 64,
+            retry_ms: 750,
+            rescan_ms: 30_000,
+            auto_accept: false,
+        }
     }
 }
 
@@ -121,11 +127,24 @@ pub struct Replica {
 impl Replica {
     /// Open the project at `root` for a session, as the authority or as a
     /// participant. Reads (and for the authority, hashes) the project.
-    pub fn open(root: &Path, authority: bool, store: Arc<SyncStatusStore>, options: Options, now_ms: u64) -> Result<Self> {
+    pub fn open(
+        root: &Path,
+        authority: bool,
+        store: Arc<SyncStatusStore>,
+        options: Options,
+        now_ms: u64,
+    ) -> Result<Self> {
         let disk = ProjectDisk::new(root, now_ms);
-        let gitignore = disk.fs.read_file(&root.join(".gitignore")).unwrap_or_default();
+        let gitignore = disk
+            .fs
+            .read_file(&root.join(".gitignore"))
+            .unwrap_or_default();
         let id = state::identity(&disk, "replica")?;
-        let project = if authority { state::identity(&disk, "project")? } else { 0 };
+        let project = if authority {
+            state::identity(&disk, "project")?
+        } else {
+            0
+        };
         let cache = disk
             .fs
             .read_file(&disk.data("cache/sync/hashes.bin"))
@@ -149,7 +168,9 @@ impl Replica {
             authority,
             options,
             store,
-            routing: Box::new(ThroughAuthority { is_authority: authority }),
+            routing: Box::new(ThroughAuthority {
+                is_authority: authority,
+            }),
             links: HashMap::new(),
             out: VecDeque::new(),
             transfer: Default::default(),
@@ -213,7 +234,9 @@ impl Replica {
         // A save made just now is still one made while connected.
         self.take_local_writes();
         self.save(true);
-        let Some(link) = self.links.remove(&peer) else { return };
+        let Some(link) = self.links.remove(&peer) else {
+            return;
+        };
         self.out.retain(|(to, _)| *to != peer);
         self.transfer.forget_peer(peer);
         if link.authority && !self.authority {
@@ -239,28 +262,64 @@ impl Replica {
     pub fn receive(&mut self, peer: PeerId, bytes: &[u8], now_ms: u64) -> Result<()> {
         self.now_ms = now_ms;
         let message = Message::decode(bytes)?;
-        let Some(link) = self.links.get(&peer) else { return Ok(()) };
+        let Some(link) = self.links.get(&peer) else {
+            return Ok(());
+        };
         if !link.greeted && !matches!(message, Message::Hello { .. }) {
             return Ok(());
         }
         // A save made just now is recorded before anything is compared with it.
         self.take_local_writes();
         match message {
-            Message::Hello { protocol, replica, project, authority, now_ms: theirs } => {
-                ensure!(protocol == PROTOCOL, "the peer speaks protocol {protocol}, this is {PROTOCOL}");
+            Message::Hello {
+                protocol,
+                replica,
+                project,
+                authority,
+                now_ms: theirs,
+            } => {
+                ensure!(
+                    protocol == PROTOCOL,
+                    "the peer speaks protocol {protocol}, this is {PROTOCOL}"
+                );
                 self.hello(peer, replica, project, authority, theirs)?;
             }
             Message::DirRequest { path, from } => self.serve_listing(peer, path, from),
-            Message::DirListing { path, from, total, items } => self.listing(peer, path, from, total, items),
-            Message::Announce { path, record, inline } => self.announced(peer, path, record, inline),
+            Message::DirListing {
+                path,
+                from,
+                total,
+                items,
+            } => self.listing(peer, path, from, total, items),
+            Message::Announce {
+                path,
+                record,
+                inline,
+            } => self.announced(peer, path, record, inline),
             Message::Ack { path, version } => self.acked(peer, &path, &version),
             Message::Reject { path, current } => self.rejected(peer, path, current),
-            Message::ListRequest { path, hash, first } => self.serve_chunk_list(peer, path, hash, first),
-            Message::ChunkList { path, hash, first, total, chunks } => {
-                self.chunk_list(peer, &path, hash, first, total, chunks)
+            Message::ListRequest { path, hash, first } => {
+                self.serve_chunk_list(peer, path, hash, first)
             }
-            Message::Get { path, hash, offset, len } => self.serve_block(peer, path, hash, offset, len),
-            Message::Data { path, hash, offset, bytes } => self.block(peer, &path, hash, offset, bytes),
+            Message::ChunkList {
+                path,
+                hash,
+                first,
+                total,
+                chunks,
+            } => self.chunk_list(peer, &path, hash, first, total, chunks),
+            Message::Get {
+                path,
+                hash,
+                offset,
+                len,
+            } => self.serve_block(peer, path, hash, offset, len),
+            Message::Data {
+                path,
+                hash,
+                offset,
+                bytes,
+            } => self.block(peer, &path, hash, offset, bytes),
             Message::Gone { path, hash } => self.gone(&path, hash),
             Message::GetFiles { files } => self.serve_files(peer, files),
             Message::Files { files } => {
@@ -282,7 +341,9 @@ impl Replica {
             self.command(command);
         }
         self.take_local_writes();
-        if self.options.rescan_ms > 0 && now_ms.saturating_sub(self.rescanned_at) >= self.options.rescan_ms {
+        if self.options.rescan_ms > 0
+            && now_ms.saturating_sub(self.rescanned_at) >= self.options.rescan_ms
+        {
             if self.editing() {
                 self.rescan();
             }
@@ -342,7 +403,8 @@ impl Replica {
     }
 
     fn clear_failure(&self, path: &str) {
-        self.store.update_progress(|p| p.failures.retain(|(at, _)| at != path));
+        self.store
+            .update_progress(|p| p.failures.retain(|(at, _)| at != path));
     }
 
     fn send(&mut self, peer: PeerId, message: Message) {
@@ -360,7 +422,11 @@ impl Replica {
         let due: Vec<PeerId> = self
             .links
             .iter()
-            .filter(|(_, l)| !l.greeted && l.hello_at.is_none_or(|at| self.now_ms >= at + self.options.retry_ms))
+            .filter(|(_, l)| {
+                !l.greeted
+                    && l.hello_at
+                        .is_none_or(|at| self.now_ms >= at + self.options.retry_ms)
+            })
             .map(|(id, _)| *id)
             .collect();
         for peer in due {
@@ -382,9 +448,21 @@ impl Replica {
         self.send(peer, hello);
     }
 
-    fn hello(&mut self, peer: PeerId, replica: ReplicaId, project: u64, authority: bool, theirs: u64) -> Result<()> {
-        let Some(link) = self.links.get_mut(&peer) else { return Ok(()) };
-        ensure!(link.authority == authority, "the peer is not what the transport said");
+    fn hello(
+        &mut self,
+        peer: PeerId,
+        replica: ReplicaId,
+        project: u64,
+        authority: bool,
+        theirs: u64,
+    ) -> Result<()> {
+        let Some(link) = self.links.get_mut(&peer) else {
+            return Ok(());
+        };
+        ensure!(
+            link.authority == authority,
+            "the peer is not what the transport said"
+        );
         let first = !link.greeted;
         let changed = link.replica != replica;
         link.greeted = true;
@@ -407,7 +485,9 @@ impl Replica {
 
     /// The version of `path` this replica holds.
     fn current(&self, path: &str) -> Option<&Record> {
-        self.pending.get(path).or_else(|| self.state.agreed.get(path))
+        self.pending
+            .get(path)
+            .or_else(|| self.state.agreed.get(path))
     }
 
     /// A version made here, or (for the authority) any it takes.
@@ -429,7 +509,11 @@ impl Replica {
             None if path == ".gitignore" => "",
             _ => return,
         };
-        let text = self.disk.fs.read_file(&self.disk.absolute(path)).unwrap_or_default();
+        let text = self
+            .disk
+            .fs
+            .read_file(&self.disk.absolute(path))
+            .unwrap_or_default();
         self.rules.set(folder, &String::from_utf8_lossy(&text));
         self.tree = None;
     }
@@ -455,8 +539,14 @@ impl Replica {
     /// time: tens of thousands of new files take minutes, and nothing should
     /// wait for them.
     fn queue_blobs(&mut self) {
-        let text = self.state.agreed.iter().filter(|(p, _)| super::merge::is_text_path(p));
-        self.blob_backlog = text.filter_map(|(p, r)| Some((p.clone(), r.hash?))).collect();
+        let text = self
+            .state
+            .agreed
+            .iter()
+            .filter(|(p, _)| super::merge::is_text_path(p));
+        self.blob_backlog = text
+            .filter_map(|(p, r)| Some((p.clone(), r.hash?)))
+            .collect();
     }
 
     fn keep_some_blobs(&mut self) {
@@ -474,7 +564,10 @@ impl Replica {
     fn remember(&mut self, path: &str, record: &Record) {
         let Some(hash) = record.hash else { return };
         let seen = self.history.entry(path.to_owned()).or_default();
-        if seen.back().is_none_or(|(v, h)| *v != record.version || *h != hash) {
+        if seen
+            .back()
+            .is_none_or(|(v, h)| *v != record.version || *h != hash)
+        {
             if seen.len() == 8 {
                 seen.pop_front();
             }
@@ -530,7 +623,11 @@ impl Replica {
         let held = self.current(path);
         if held.and_then(|r| r.hash) == hash {
             // Saved with nothing changed.
-            if !self.authority && hash.is_some() && !self.pending.contains_key(path) && !self.conflicts.contains_key(path) {
+            if !self.authority
+                && hash.is_some()
+                && !self.pending.contains_key(path)
+                && !self.conflicts.contains_key(path)
+            {
                 self.set_status(path, FileState::Cached);
             }
             return;
@@ -547,7 +644,9 @@ impl Replica {
         let record = Record {
             hash,
             size: disk.map_or(0, |d| d.size),
-            modified: disk.map_or(self.now_ms, |d| d.modified).saturating_add_signed(self.clock_offset),
+            modified: disk
+                .map_or(self.now_ms, |d| d.modified)
+                .saturating_add_signed(self.clock_offset),
             version,
         };
         self.hold(path, record);
@@ -565,11 +664,20 @@ impl Replica {
             .links
             .iter()
             .filter(|(_, l)| l.greeted)
-            .map(|(id, l)| Peer { id: *id, authority: l.authority })
+            .map(|(id, l)| Peer {
+                id: *id,
+                authority: l.authority,
+            })
             .collect();
         for peer in self.routing.recipients(from, &peers) {
             if let Some(link) = self.links.get_mut(&peer) {
-                link.outbox.insert(path.to_owned(), Sent { at: None, attempts: 0 });
+                link.outbox.insert(
+                    path.to_owned(),
+                    Sent {
+                        at: None,
+                        attempts: 0,
+                    },
+                );
             }
         }
     }
@@ -586,17 +694,32 @@ impl Replica {
             .map(|path| {
                 let stat = disk.fs.lstat(&disk.absolute(&path));
                 let folder = path.is_empty() || stat.is_some_and(|s| s.is_dir);
-                let spelled = stat.filter(|_| !folder).and_then(|_| disk.spelled_otherwise(&path));
+                let spelled = stat
+                    .filter(|_| !folder)
+                    .and_then(|_| disk.spelled_otherwise(&path));
                 (path, folder, !folder && stat.is_none(), spelled)
             })
             .collect();
         let mut paths = Vec::new();
         for (mut path, folder, gone, spelled) in writes {
             if folder || gone {
-                let prefix = if path.is_empty() { String::new() } else { format!("{path}/") };
-                let below = self.state.agreed.range(prefix.clone()..).take_while(|(p, _)| p.starts_with(&prefix));
+                let prefix = if path.is_empty() {
+                    String::new()
+                } else {
+                    format!("{path}/")
+                };
+                let below = self
+                    .state
+                    .agreed
+                    .range(prefix.clone()..)
+                    .take_while(|(p, _)| p.starts_with(&prefix));
                 paths.extend(below.map(|(p, _)| p.clone()));
-                paths.extend(self.pending.keys().filter(|p| p.starts_with(&prefix)).cloned());
+                paths.extend(
+                    self.pending
+                        .keys()
+                        .filter(|p| p.starts_with(&prefix))
+                        .cloned(),
+                );
             }
             if folder {
                 self.files_below(&path, &mut paths);
@@ -628,12 +751,20 @@ impl Replica {
     }
 
     fn files_below(&self, folder: &str, out: &mut Vec<String>) {
-        let full = if folder.is_empty() { self.disk.root().to_path_buf() } else { self.disk.absolute(folder) };
+        let full = if folder.is_empty() {
+            self.disk.root().to_path_buf()
+        } else {
+            self.disk.absolute(folder)
+        };
         if !folder.is_empty() && self.disk.is_empty_folder(&full) {
             out.push(format!("{folder}/{EMPTY_FOLDER}"));
         }
         for (name, stat) in self.disk.fs.scan_dir(&full).unwrap_or_default() {
-            let path = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+            let path = if folder.is_empty() {
+                name
+            } else {
+                format!("{folder}/{name}")
+            };
             if stat.is_link || self.rules.ignored(&path, stat.is_dir) {
                 continue;
             }
@@ -660,15 +791,22 @@ impl Replica {
         }
         let held = self.state.agreed.iter().chain(self.pending.iter());
         changed.extend(
-            held.filter(|(p, r)| r.hash.is_some() && !seen.contains(p.as_str()) && self.rules.allows(p))
-                .map(|(p, _)| p.clone()),
+            held.filter(|(p, r)| {
+                r.hash.is_some() && !seen.contains(p.as_str()) && self.rules.allows(p)
+            })
+            .map(|(p, _)| p.clone()),
         );
         changed.sort();
         changed.dedup();
         // The authority's first scan is one batch: no hashing twice.
         if self.authority && !self.state.complete {
             for entry in entries {
-                let record = Record { hash: Some(entry.hash), size: entry.size, modified: entry.modified, ..Default::default() };
+                let record = Record {
+                    hash: Some(entry.hash),
+                    size: entry.size,
+                    modified: entry.modified,
+                    ..Default::default()
+                };
                 self.state.agreed.insert(entry.path, record);
             }
             self.state_dirty = true;
@@ -677,7 +815,8 @@ impl Replica {
         }
         if self.authority {
             let states = self.state.agreed.iter().filter(|(_, r)| r.hash.is_some());
-            self.store.set_states(states.map(|(p, _)| (Path::new(p), FileState::Authority)));
+            self.store
+                .set_states(states.map(|(p, _)| (Path::new(p), FileState::Authority)));
         }
     }
 
@@ -700,7 +839,11 @@ impl Replica {
 
     fn serve_listing(&mut self, peer: PeerId, path: String, from: u32) {
         let tree = self.tree.get_or_insert_with(|| {
-            let shared = self.state.agreed.iter().filter(|(p, _)| self.rules.allows(p));
+            let shared = self
+                .state
+                .agreed
+                .iter()
+                .filter(|(p, _)| self.rules.allows(p));
             Tree::build(shared.map(|(p, r)| (p.as_str(), r)))
         });
         let all = tree.items(&path);
@@ -719,18 +862,33 @@ impl Replica {
             })
             .cloned()
             .collect();
-        self.send(peer, Message::DirListing { path, from, total, items });
+        self.send(
+            peer,
+            Message::DirListing {
+                path,
+                from,
+                total,
+                items,
+            },
+        );
     }
 
     fn send_announcements(&mut self) {
         let peers: Vec<PeerId> = self.links.keys().copied().collect();
         let mut sending: Vec<(PeerId, String, Record)> = Vec::new();
         for peer in peers {
-            let Some(link) = self.links.get(&peer) else { continue };
-            let waiting = |s: &Sent| s.at.is_some_and(|at| self.now_ms < at + self.backoff(s.attempts));
+            let Some(link) = self.links.get(&peer) else {
+                continue;
+            };
+            let waiting = |s: &Sent| {
+                s.at.is_some_and(|at| self.now_ms < at + self.backoff(s.attempts))
+            };
             let mut free = UNACKED;
             let mut bytes = 0u64;
-            let size = |path: &str| self.current(path).map_or(0, |r| if r.size <= INLINE { r.size } else { 0 });
+            let size = |path: &str| {
+                self.current(path)
+                    .map_or(0, |r| if r.size <= INLINE { r.size } else { 0 })
+            };
             for (path, _) in link.outbox.iter().filter(|(_, s)| waiting(s)) {
                 free = free.saturating_sub(1);
                 bytes += size(path);
@@ -779,20 +937,45 @@ impl Replica {
         }
     }
 
-    fn send_announcement(&mut self, peer: PeerId, path: String, record: Record, inline: Option<Vec<u8>>) {
+    fn send_announcement(
+        &mut self,
+        peer: PeerId,
+        path: String,
+        record: Record,
+        inline: Option<Vec<u8>>,
+    ) {
         if !self.authority && record.hash.is_some() {
-            let status = FileState::Syncing { direction: Direction::Upload, done: 0, total: record.size };
+            let status = FileState::Syncing {
+                direction: Direction::Upload,
+                done: 0,
+                total: record.size,
+            };
             self.set_status(&path, status);
         }
-        if let Some(sent) = self.links.get_mut(&peer).and_then(|l| l.outbox.get_mut(&path)) {
+        if let Some(sent) = self
+            .links
+            .get_mut(&peer)
+            .and_then(|l| l.outbox.get_mut(&path))
+        {
             sent.at = Some(self.now_ms);
             sent.attempts += 1;
         }
-        self.send(peer, Message::Announce { path, record, inline });
+        self.send(
+            peer,
+            Message::Announce {
+                path,
+                record,
+                inline,
+            },
+        );
     }
 
     fn publish_counts(&mut self) {
-        let pending = if self.authority { 0 } else { self.pending.len() as u32 };
+        let pending = if self.authority {
+            0
+        } else {
+            self.pending.len() as u32
+        };
         let conflicts = self.conflicts.len() as u32;
         let joining = self.join.is_some();
         let current = self.transfer.current().map(str::to_owned);
@@ -813,7 +996,10 @@ impl Replica {
         // A participant learns which project this is from the authority.
         if self.project != 0 && self.state_dirty {
             self.saved_at = self.now_ms;
-            match self.state.save(&self.disk, self.project, self.pending.iter()) {
+            match self
+                .state
+                .save(&self.disk, self.project, self.pending.iter())
+            {
                 Ok(()) => self.state_dirty = false,
                 Err(error) => tracing::warn!("sync: could not save the session state: {error}"),
             }
@@ -821,7 +1007,11 @@ impl Replica {
     }
 
     fn save(&mut self, now: bool) {
-        let gap = if self.state.agreed.len() < 20_000 { 250 } else { 2_000 };
+        let gap = if self.state.agreed.len() < 20_000 {
+            250
+        } else {
+            2_000
+        };
         if now || self.now_ms >= self.saved_at + gap {
             self.save_state();
         }
@@ -832,7 +1022,11 @@ impl Replica {
         if now || self.now_ms >= self.cache_saved_at + 15_000 {
             self.cache_saved_at = self.now_ms;
             if let Some(bytes) = self.cache.save() {
-                if let Err(error) = self.disk.fs.write_file_atomically(&self.disk.data("cache/sync/hashes.bin"), &bytes) {
+                if let Err(error) = self
+                    .disk
+                    .fs
+                    .write_file_atomically(&self.disk.data("cache/sync/hashes.bin"), &bytes)
+                {
                     tracing::warn!("sync: could not save the hash cache: {error}");
                 }
             }
@@ -849,7 +1043,11 @@ struct Looked {
 
 fn look(disk: &ProjectDisk, path: &str) -> Looked {
     let other = disk.spelled_otherwise(path).is_some();
-    let seen = if other { Ok(None) } else { scan::look(disk, path) };
+    let seen = if other {
+        Ok(None)
+    } else {
+        scan::look(disk, path)
+    };
     if let Ok(Some(seen)) = &seen {
         // What a later concurrent change is merged from.
         state::keep_blob(disk, path, &seen.hash());

@@ -1,6 +1,5 @@
 //! Declared events, subscriptions and the `event::*` natives.
 
-
 use std::sync::{Arc, Mutex};
 
 use crate::common::Asm;

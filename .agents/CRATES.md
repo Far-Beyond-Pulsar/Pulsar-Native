@@ -52,6 +52,7 @@ The heart of the engine.
 | `friends_engine` | Multiplayer friends backend |
 | `plugin_editor_api` | Plugin SDK. Runtime cooking/scripting contracts are default and UI-free; editor panels and editor services require its `editor` feature |
 | `plugin_manager` | Plugin host — DLL loading, registries, tool bridge |
+| `pulsar_library_image` | Reads a Windows library's imports and exports from its bytes; `diagnose` names the libraries, symbols and crates another build of the engine lacks. `plugin_manager` (plugin libraries) and `engine_backend`'s Play-in-Editor host (game libraries) word their load errors from it |
 | `pulsar_auth` | Authentication |
 | `pulsar_core` | Core types, math, utilities |
 | `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
@@ -139,9 +140,9 @@ notify playback tracker, root motion) is headless; `helio_component::SkeletalMes
 owns the per-entity state, delivers notifies and Montage events, applies root motion and
 recompiles graphs when a dependency file changes. See `.agents/ANIMATION.md`.
 
-The animation editors are in `skm_editor` (`src/anim_editors/`: per-asset `*_model.rs` + `views/`,
-`notify_edit`, `bone_mask_edit`, `skeleton_masks` (the skeleton's named mask library), `skin_preview`, `pose_db_build`); the Sequence editor and its GPU
-timeline are `src/editor/` and `src/rendering/timeline/`. Shared pieces elsewhere:
+The animation editors are in `skm_editor/editor`: `src/studio/` (the frame, transport, GPU canvas and 3D stage
+all of them share), `src/editors/` (one thin view per asset kind) and `src/anim_editors/` (the headless
+`*_model.rs` they edit through). Shared pieces elsewhere:
 `ui_common::asset_ref_editor` (typed Skeletal Mesh / Animation Graph pickers, registered through
 the reflected property editor registry), `pulsar_reflection::asset_refs` (JSON codecs for the
 optional refs), `graphy::authored` (the authored <-> canvas conversion used by the Blueprint and
@@ -295,7 +296,7 @@ cargo cannot load the workspace without them.
 | `foliage` | [Plugin_Foliage](https://github.com/Far-Beyond-Pulsar/Plugin_Foliage) | `pulsar.foliage`: foliage and the level's wind |
 | `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
-| `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particle emitters (Corona) |
+| `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particles (Corona): effect files (`.particles`), their editor and the emitter component that plays them |
 | `view_icons` | [Plugin_ViewIcons](https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons) | `pulsar.view_icons`: the editor viewport's icons, drawn for any plugin that registers an image |
 | `sprites` | [Plugin_Sprites](https://github.com/Far-Beyond-Pulsar/Plugin_Sprites) | `pulsar.sprites`: 2D sprites over the scene |
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |

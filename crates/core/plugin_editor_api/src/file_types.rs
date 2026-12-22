@@ -196,6 +196,144 @@ impl FileTypeDefinition {
     }
 }
 
+/// Replace [`CREATION_TIMESTAMP_PLACEHOLDER`] in `value`, so a timestamp
+/// describes the created asset rather than the moment its editor registered.
+fn instantiate_creation_timestamp(value: &mut serde_json::Value, created_at: &str) {
+    match value {
+        serde_json::Value::String(text) if text == CREATION_TIMESTAMP_PLACEHOLDER => {
+            *text = created_at.to_owned();
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                instantiate_creation_timestamp(item, created_at);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for field in fields.values_mut() {
+                instantiate_creation_timestamp(field, created_at);
+            }
+        }
+        _ => {}
+    }
+}
+
+impl FileTypeDefinition {
+    /// The folder a new asset of this type goes in: the type's
+    /// `creation_directory` under `project_root` when it has one, otherwise
+    /// `selected_folder`.
+    pub fn creation_folder(
+        &self,
+        project_root: Option<&Path>,
+        selected_folder: Option<&Path>,
+    ) -> Result<PathBuf, String> {
+        use std::path::Component;
+        let Some(directory) = self.creation_directory.as_deref() else {
+            return selected_folder
+                .map(Path::to_path_buf)
+                .ok_or_else(|| "no folder given to create the asset in".to_string());
+        };
+        let relative = PathBuf::from(directory);
+        if relative.is_absolute()
+            || relative.components().any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(format!(
+                "asset creation directory '{directory}' must be project-relative"
+            ));
+        }
+        let root = project_root
+            .ok_or_else(|| "cannot create this asset without an open project".to_string())?;
+        Ok(join_path(root, directory))
+    }
+
+    /// Create a new asset of this type in `folder`, exactly as the file
+    /// manager's New menu does: `New<DisplayName>.<ext>`, numbered when the
+    /// name is taken, with the type's default content and, for a folder-based
+    /// type, its marker file and template structure. `name` replaces
+    /// `New<DisplayName>` as the stem when given (still numbered on a clash).
+    /// Returns the path created.
+    pub fn create_asset(&self, folder: &Path, name: Option<&str>) -> Result<PathBuf, String> {
+        if !self.is_creatable() {
+            return Err(format!(
+                "'{}' files are imported or produced by a tool, not created empty",
+                self.display_name
+            ));
+        }
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let mut default_content = self.default_content.clone();
+        instantiate_creation_timestamp(&mut default_content, &created_at);
+
+        let stem = match name {
+            Some(name) => name.to_string(),
+            None => format!("New{}", self.display_name.replace(' ', "")),
+        };
+        let ext = &self.extension;
+        let mut path = join_path(folder, &format!("{stem}.{ext}"));
+        let mut counter = 1;
+        while engine_fs::virtual_fs::exists(&path).unwrap_or(false) {
+            path = join_path(folder, &format!("{stem}_{counter}.{ext}"));
+            counter += 1;
+        }
+
+        let content = |value: &serde_json::Value| -> Vec<u8> {
+            if value.is_null() {
+                Vec::new()
+            } else {
+                serde_json::to_string_pretty(value)
+                    .unwrap_or_default()
+                    .into_bytes()
+            }
+        };
+        let fs_error = |error: &dyn std::fmt::Display| error.to_string();
+        match &self.structure {
+            FileStructure::Standalone => {
+                if let Some(parent) = path.parent() {
+                    engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| fs_error(&e))?;
+                }
+                engine_fs::virtual_fs::write_file(&path, &content(&default_content))
+                    .map_err(|e| fs_error(&e))?;
+            }
+            FileStructure::FolderBased {
+                marker_file,
+                template_structure,
+            } => {
+                engine_fs::virtual_fs::create_dir_all(&path).map_err(|e| fs_error(&e))?;
+                engine_fs::virtual_fs::write_file(
+                    &path.join(marker_file),
+                    &content(&default_content),
+                )
+                .map_err(|e| fs_error(&e))?;
+                for template in template_structure {
+                    match template {
+                        PathTemplate::File {
+                            path: relative,
+                            content,
+                        } => {
+                            let target = path.join(relative);
+                            if let Some(parent) = target.parent() {
+                                engine_fs::virtual_fs::create_dir_all(parent)
+                                    .map_err(|e| fs_error(&e))?;
+                            }
+                            let text = content.replace(CREATION_TIMESTAMP_PLACEHOLDER, &created_at);
+                            engine_fs::virtual_fs::write_file(&target, text.as_bytes())
+                                .map_err(|e| fs_error(&e))?;
+                        }
+                        PathTemplate::Folder { path: relative } => {
+                            engine_fs::virtual_fs::create_dir_all(&path.join(relative))
+                                .map_err(|e| fs_error(&e))?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +364,15 @@ mod tests {
         );
         assert!(with_content(serde_json::json!("# notes\n")).is_creatable());
         assert!(with_content(serde_json::json!({ "nodes": [] })).is_creatable());
+    }
+}
+
+/// Join like the file manager does: a cloud path keeps forward slashes.
+fn join_path(base: &Path, component: &str) -> PathBuf {
+    if engine_fs::is_cloud_path(base) {
+        let text = base.to_string_lossy().replace('\\', "/");
+        PathBuf::from(format!("{}/{}", text.trim_end_matches('/'), component))
+    } else {
+        base.join(component)
     }
 }

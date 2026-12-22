@@ -16,8 +16,10 @@
 //!    `prefab.json`, the module in the binary encoding), levels (class
 //!    GUIDs resolved, editor-only data dropped, asset paths
 //!    content-relative), `Pulsar/scripting.json`, a cooked
-//!    `Pulsar/project.json` (profile, startup level) and every referenced
-//!    asset, with `Pulsar/asset_registry.json`.
+//!    `Pulsar/project.json` (profile, startup level), the project's trait
+//!    index (`.pulsar/trait_index.json`), the input assets the levels and
+//!    classes name, and every referenced asset, with
+//!    `Pulsar/asset_registry.json`.
 //!    No shipped file may name an absolute path or `CARGO_MANIFEST_DIR`.
 //! 3. **Write** the pak set in `<out>/Content/` (`pulsar_content::pak`:
 //!    compressed, encrypted with the project's content key, in containers
@@ -32,6 +34,7 @@
 pub mod compile;
 mod content;
 pub mod cook;
+mod saved_settings;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.
@@ -48,8 +51,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    BuildProfile, CONTENT_DIR_NAME, ContentKey, PROJECT_SETTINGS_FILE, PackSettings,
-    ProjectSettings, TOC_FILE_NAME, write_pak_set,
+    write_pak_set, BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
+    PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -109,6 +112,8 @@ pub enum PackageError {
     Write(String),
     #[error("building the game failed: {0}")]
     Build(String),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 /// What [`package`] produced.
@@ -184,7 +189,7 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         optimization: options.optimization,
         ..Default::default()
     };
-    let content = cook_content(&project, options, &mut report)?;
+    let content = cook_content(&project, options, &mut report, &|| false)?;
 
     // 3. Write.
     let content_dir = options.out.join(CONTENT_DIR_NAME);
@@ -244,7 +249,7 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while packing.
+/// while assets are prepared and cooked, and while packing.
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
@@ -258,7 +263,7 @@ pub fn pack_content(
     options.profile = profile;
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
-    let content = cook_content(&project, &options, &mut report)?;
+    let content = cook_content(&project, &options, &mut report, cancelled)?;
     for warning in &report.warnings {
         tracing::warn!(target: "pack", "{warning}");
     }

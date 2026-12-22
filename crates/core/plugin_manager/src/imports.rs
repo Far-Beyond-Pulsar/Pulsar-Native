@@ -16,193 +16,7 @@
 
 use std::path::Path;
 
-/// The names of the libraries `pe` imports (a Portable Executable image), or `None` when it is
-/// not one this reads.
-pub fn imported_libraries(pe: &[u8]) -> Option<Vec<String>> {
-    Some(
-        import_slots(pe)?
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect(),
-    )
-}
-
-/// The parts of a Portable Executable image this reads: where its sections are and its data
-/// directories.
-struct Image<'a> {
-    bytes: &'a [u8],
-    sections: usize,
-    table: usize,
-    directories: usize,
-    wide: bool,
-}
-
-impl<'a> Image<'a> {
-    fn u16_at(&self, at: usize) -> Option<usize> {
-        Some(u16::from_le_bytes(self.bytes.get(at..at + 2)?.try_into().ok()?) as usize)
-    }
-
-    fn u32_at(&self, at: usize) -> Option<usize> {
-        Some(u32::from_le_bytes(self.bytes.get(at..at + 4)?.try_into().ok()?) as usize)
-    }
-
-    fn parse(bytes: &'a [u8]) -> Option<Self> {
-        if bytes.get(..2)? != b"MZ" {
-            return None;
-        }
-        let mut image = Image {
-            bytes,
-            sections: 0,
-            table: 0,
-            directories: 0,
-            wide: true,
-        };
-        let header = image.u32_at(0x3c)?;
-        if bytes.get(header..header + 4)? != b"PE\0\0" {
-            return None;
-        }
-        image.sections = image.u16_at(header + 6)?;
-        let optional_size = image.u16_at(header + 20)?;
-        let optional = header + 24;
-        // PE32+ keeps the data directories at 112 bytes into the optional header, PE32 at 96.
-        match image.u16_at(optional)? {
-            0x20b => image.directories = optional + 112,
-            0x10b => {
-                image.directories = optional + 96;
-                image.wide = false;
-            }
-            _ => return None,
-        }
-        image.table = optional + optional_size;
-        Some(image)
-    }
-
-    /// The RVA and size of data directory `index` (0 exports, 1 imports).
-    fn directory(&self, index: usize) -> Option<(usize, usize)> {
-        Some((
-            self.u32_at(self.directories + index * 8)?,
-            self.u32_at(self.directories + index * 8 + 4)?,
-        ))
-    }
-
-    fn offset(&self, rva: usize) -> Option<usize> {
-        (0..self.sections).find_map(|index| {
-            let section = self.table + index * 40;
-            let virtual_size = self.u32_at(section + 8)?;
-            let virtual_address = self.u32_at(section + 12)?;
-            let raw_size = self.u32_at(section + 16)?;
-            let raw_pointer = self.u32_at(section + 20)?;
-            let extent = virtual_size.max(raw_size);
-            (rva >= virtual_address && rva < virtual_address + extent)
-                .then(|| raw_pointer + (rva - virtual_address))
-        })
-    }
-
-    /// The NUL-terminated string at `offset` and where it is.
-    fn string(&self, offset: usize) -> Option<String> {
-        let name = self.bytes.get(offset..)?;
-        let end = name.iter().position(|&byte| byte == 0)?;
-        Some(String::from_utf8_lossy(&name[..end]).into_owned())
-    }
-
-    /// The offsets of the import descriptors (20 bytes each; a zeroed one ends the table).
-    fn descriptors(&self) -> Option<Vec<usize>> {
-        let (import_rva, _) = self.directory(1)?;
-        if import_rva == 0 {
-            return Some(Vec::new());
-        }
-        let mut at = self.offset(import_rva)?;
-        let mut out = Vec::new();
-        while self.u32_at(at + 12)? != 0 || self.u32_at(at + 16)? != 0 {
-            out.push(at);
-            at += 20;
-            if out.len() > 4096 {
-                return None;
-            }
-        }
-        Some(out)
-    }
-}
-
-/// The imported libraries and where each name is in the file.
-pub fn import_slots(pe: &[u8]) -> Option<Vec<(String, usize)>> {
-    let image = Image::parse(pe)?;
-    image
-        .descriptors()?
-        .into_iter()
-        .map(|descriptor| {
-            let name_at = image.offset(image.u32_at(descriptor + 12)?)?;
-            Some((image.string(name_at)?, name_at))
-        })
-        .collect()
-}
-
-/// A library `pe` imports and the symbols it imports from it by name (an import by ordinal has no
-/// name to compare and is left out).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ImportedLibrary {
-    pub name: String,
-    pub symbols: Vec<String>,
-}
-
-/// The libraries `pe` imports with the symbols it imports from each by name.
-pub fn imported_symbols(pe: &[u8]) -> Option<Vec<ImportedLibrary>> {
-    let image = Image::parse(pe)?;
-    let mut libraries = Vec::new();
-    for descriptor in image.descriptors()? {
-        let name = image.string(image.offset(image.u32_at(descriptor + 12)?)?)?;
-        // The lookup table (the import names table); an image bound without one keeps the names in
-        // the address table.
-        let lookup = match image.u32_at(descriptor)? {
-            0 => image.u32_at(descriptor + 16)?,
-            rva => rva,
-        };
-        let mut at = image.offset(lookup)?;
-        let width = if image.wide { 8 } else { 4 };
-        let mut symbols = Vec::new();
-        loop {
-            let entry = if image.wide {
-                u64::from_le_bytes(pe.get(at..at + 8)?.try_into().ok()?)
-            } else {
-                u64::from(u32::from_le_bytes(pe.get(at..at + 4)?.try_into().ok()?))
-            };
-            if entry == 0 {
-                break;
-            }
-            let by_ordinal = entry >> (width * 8 - 1) & 1 == 1;
-            if !by_ordinal {
-                // A hint (two bytes) and then the name.
-                let hint_name = image.offset((entry & 0x7fff_ffff) as usize)?;
-                symbols.push(image.string(hint_name + 2)?);
-            }
-            at += width;
-            if symbols.len() > 1_000_000 {
-                return None;
-            }
-        }
-        libraries.push(ImportedLibrary { name, symbols });
-    }
-    Some(libraries)
-}
-
-/// The names `pe` exports (a library's export directory), or `None` when it is not an image this
-/// reads. An image that exports nothing has an empty set.
-pub fn exported_names(pe: &[u8]) -> Option<std::collections::HashSet<String>> {
-    let image = Image::parse(pe)?;
-    let (rva, _) = image.directory(0)?;
-    if rva == 0 {
-        return Some(Default::default());
-    }
-    let directory = image.offset(rva)?;
-    let count = image.u32_at(directory + 24)?;
-    let names = image.offset(image.u32_at(directory + 32)?)?;
-    let mut out = std::collections::HashSet::with_capacity(count);
-    for index in 0..count {
-        let name_rva = image.u32_at(names + index * 4)?;
-        out.insert(image.string(image.offset(name_rva)?)?);
-    }
-    Some(out)
-}
+use pulsar_library_image::{import_slots, imported_libraries, MissingSymbols, Provided};
 
 /// Whether `name` is a library of the operating system (found by the loader without help).
 fn is_system_library(name: &str) -> bool {
@@ -214,55 +28,22 @@ fn is_system_library(name: &str) -> bool {
             .unwrap_or(false)
 }
 
-/// A library a plugin imports symbols from that the library no longer exports.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MissingSymbols {
-    /// The library's file name as the plugin imports it.
-    pub library: String,
-    /// How many of the plugin's imports from it it does not export, and the first few.
-    pub total: usize,
-    pub first: Vec<String>,
-}
-
 /// What is wrong with the imports of the plugin image `bytes`, given the directories the loader
-/// finds its libraries in: the libraries that are in none of them, and for those that are, the
-/// symbols the plugin imports by name that the library does not export.
+/// finds its libraries in (`pulsar_library_image::diagnose`).
 pub fn diagnose(bytes: &[u8], places: &[std::path::PathBuf]) -> (Vec<String>, Vec<MissingSymbols>) {
-    let (mut absent, mut stale) = (Vec::new(), Vec::new());
-    let Some(libraries) = imported_symbols(bytes) else {
-        return (absent, stale);
-    };
-    for library in libraries {
-        let found = places
-            .iter()
-            .map(|dir| dir.join(&library.name))
-            .find(|file| file.is_file());
-        let Some(file) = found else {
-            if !is_system_library(&library.name) {
-                absent.push(library.name);
-            }
-            continue;
-        };
-        if is_system_library(&library.name) || library.symbols.is_empty() {
-            continue;
+    pulsar_library_image::diagnose(bytes, |name| {
+        if is_system_library(name) {
+            return Provided::System;
         }
-        let Some(exports) = std::fs::read(&file).ok().and_then(|b| exported_names(&b)) else {
-            continue;
-        };
-        let missing: Vec<&String> = library
-            .symbols
+        match places
             .iter()
-            .filter(|s| !exports.contains(*s))
-            .collect();
-        if !missing.is_empty() {
-            stale.push(MissingSymbols {
-                library: library.name.clone(),
-                total: missing.len(),
-                first: missing.iter().take(3).map(|s| (*s).clone()).collect(),
-            });
+            .map(|dir| dir.join(name))
+            .find(|file| file.is_file())
+        {
+            None => Provided::Absent,
+            Some(file) => std::fs::read(file).map_or(Provided::Unread, Provided::File),
         }
-    }
-    (absent, stale)
+    })
 }
 
 /// What to tell the person when the library at `path` would not load: the libraries it imports
@@ -508,8 +289,7 @@ mod tests {
 
     #[test]
     fn this_test_binary_imports_kernel32() {
-        let exe = std::env::current_exe().unwrap();
-        let bytes = std::fs::read(exe).unwrap();
+        let bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
         if cfg!(windows) {
             let imports = imported_libraries(&bytes).expect("a PE image");
             assert!(imports
@@ -518,11 +298,6 @@ mod tests {
         } else {
             assert!(imported_libraries(&bytes).is_none());
         }
-    }
-
-    #[test]
-    fn something_that_is_not_an_image_has_no_imports() {
-        assert!(imported_libraries(b"not a library").is_none());
     }
 }
 
@@ -555,82 +330,7 @@ mod renamer_tests {
 #[cfg(test)]
 mod symbol_tests {
     use super::*;
-
-    const RVA: usize = 0x1000;
-    const RAW: usize = 0x200;
-
-    /// A minimal PE32+ image with one section holding an export directory of `exports` and an
-    /// import table of `imports` (a library and the names imported from it).
-    fn fake_pe(exports: &[&str], imports: &[(&str, &[&str])]) -> Vec<u8> {
-        let mut d: Vec<u8> = Vec::new();
-        let rva = |d: &Vec<u8>| (RVA + d.len()) as u32;
-        let cstr = |d: &mut Vec<u8>, s: &str| -> u32 {
-            let at = rva(d);
-            d.extend_from_slice(s.as_bytes());
-            d.push(0);
-            at
-        };
-        let (mut export_rva, mut import_rva) = (0u32, 0u32);
-        if !exports.is_empty() {
-            let names: Vec<u32> = exports.iter().map(|n| cstr(&mut d, n)).collect();
-            let array = rva(&d);
-            for n in &names {
-                d.extend_from_slice(&n.to_le_bytes());
-            }
-            export_rva = rva(&d);
-            let mut dir = [0u8; 40];
-            dir[24..28].copy_from_slice(&(names.len() as u32).to_le_bytes());
-            dir[32..36].copy_from_slice(&array.to_le_bytes());
-            d.extend_from_slice(&dir);
-        }
-        if !imports.is_empty() {
-            let mut descriptors = Vec::new();
-            for (library, symbols) in imports {
-                let name = cstr(&mut d, library);
-                let entries: Vec<u32> = symbols
-                    .iter()
-                    .map(|s| {
-                        let at = rva(&d);
-                        d.extend_from_slice(&[0, 0]);
-                        cstr(&mut d, s);
-                        at
-                    })
-                    .collect();
-                let thunks = rva(&d);
-                for e in &entries {
-                    d.extend_from_slice(&u64::from(*e).to_le_bytes());
-                }
-                d.extend_from_slice(&0u64.to_le_bytes());
-                descriptors.push((name, thunks));
-            }
-            import_rva = rva(&d);
-            for (name, thunks) in &descriptors {
-                let mut desc = [0u8; 20];
-                desc[0..4].copy_from_slice(&thunks.to_le_bytes());
-                desc[12..16].copy_from_slice(&name.to_le_bytes());
-                desc[16..20].copy_from_slice(&thunks.to_le_bytes());
-                d.extend_from_slice(&desc);
-            }
-            d.extend_from_slice(&[0u8; 20]);
-        }
-        let mut pe = vec![0u8; RAW];
-        pe[..2].copy_from_slice(b"MZ");
-        pe[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
-        pe[0x40..0x44].copy_from_slice(b"PE\0\0");
-        pe[0x46..0x48].copy_from_slice(&1u16.to_le_bytes()); // sections
-        pe[0x54..0x56].copy_from_slice(&240u16.to_le_bytes()); // optional header size
-        pe[0x58..0x5a].copy_from_slice(&0x20bu16.to_le_bytes());
-        let dirs = 0x58 + 112;
-        pe[dirs..dirs + 4].copy_from_slice(&export_rva.to_le_bytes());
-        pe[dirs + 8..dirs + 12].copy_from_slice(&import_rva.to_le_bytes());
-        let section = 0x58 + 240;
-        pe[section + 8..section + 12].copy_from_slice(&(d.len() as u32).to_le_bytes());
-        pe[section + 12..section + 16].copy_from_slice(&(RVA as u32).to_le_bytes());
-        pe[section + 16..section + 20].copy_from_slice(&(d.len() as u32).to_le_bytes());
-        pe[section + 20..section + 24].copy_from_slice(&(RAW as u32).to_le_bytes());
-        pe.extend_from_slice(&d);
-        pe
-    }
+    use pulsar_library_image::testing::fake_pe;
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir =
@@ -638,28 +338,6 @@ mod symbol_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn imports_are_read_by_symbol_and_exports_by_name() {
-        let plugin = fake_pe(
-            &[],
-            &[
-                ("helio_dylib.dll", &["alpha", "beta"]),
-                ("kernel32.dll", &["Sleep"]),
-            ],
-        );
-        let libs = imported_symbols(&plugin).unwrap();
-        assert_eq!(libs.len(), 2);
-        assert_eq!(libs[0].name, "helio_dylib.dll");
-        assert_eq!(libs[0].symbols, ["alpha", "beta"]);
-        let library = fake_pe(&["alpha", "gamma"], &[]);
-        let exports = exported_names(&library).unwrap();
-        assert!(
-            exports.contains("alpha") && exports.contains("gamma") && !exports.contains("beta")
-        );
-        assert!(exported_names(&fake_pe(&[], &[])).unwrap().is_empty());
-        assert!(exported_names(b"not an image").is_none());
     }
 
     #[test]

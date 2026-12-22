@@ -59,10 +59,22 @@ pub struct DirectHost {
 
 impl DirectHost {
     pub fn listen(port: u16, token: &str) -> Result<(Self, u16), String> {
-        let wire = stream::listen_secure(&format!("0.0.0.0:{port}"), MAX_CONNS, Roster::new(Some(token)), true)
-            .map_err(|e| format!("could not listen on port {port}: {e}"))?;
+        let wire = stream::listen_secure(
+            &format!("0.0.0.0:{port}"),
+            MAX_CONNS,
+            Roster::new(Some(token)),
+            true,
+        )
+        .map_err(|e| format!("could not listen on port {port}: {e}"))?;
         let bound = wire.local_addr().map_err(|e| e.to_string())?.port();
-        Ok((Self { wire, pending: Vec::new(), up: Vec::new() }, bound))
+        Ok((
+            Self {
+                wire,
+                pending: Vec::new(),
+                up: Vec::new(),
+            },
+            bound,
+        ))
     }
 }
 
@@ -152,12 +164,24 @@ impl Transport for DirectGuest {
             if Instant::now() < self.retry_at {
                 return;
             }
-            match stream::connect_secure(&self.address, CONNECT_TIMEOUT, &self.token, ClientOpts::default()) {
+            match stream::connect_secure(
+                &self.address,
+                CONNECT_TIMEOUT,
+                &self.token,
+                ClientOpts::default(),
+            ) {
                 Ok(client) => self.client = Some(client),
-                Err(error) => return self.lost(format!("could not connect to {}: {error}", self.address), events),
+                Err(error) => {
+                    return self.lost(
+                        format!("could not connect to {}: {error}", self.address),
+                        events,
+                    )
+                }
             }
         }
-        let Some(client) = &mut self.client else { return };
+        let Some(client) = &mut self.client else {
+            return;
+        };
         let mut frames = Vec::new();
         client.recv(&mut frames);
         if client.is_secure() && !self.up {
@@ -168,7 +192,10 @@ impl Transport for DirectGuest {
         }
         events.extend(frames.into_iter().map(|f| Event::Frame(HOST, f)));
         if !client.is_open() {
-            let why = client.error().map_or_else(|| "the host closed the connection (wrong join token?)".to_string(), str::to_string);
+            let why = client.error().map_or_else(
+                || "the host closed the connection (wrong join token?)".to_string(),
+                str::to_string,
+            );
             self.lost(why, events);
         }
     }
@@ -224,7 +251,10 @@ pub struct RelayPort {
 
 impl RelayPort {
     pub fn new(send: RelaySend) -> Self {
-        Self { queue: Arc::default(), send }
+        Self {
+            queue: Arc::default(),
+            send,
+        }
     }
 
     /// A frame arrived from the relay peer `from`.
@@ -254,7 +284,11 @@ impl RelayPort {
 
     fn take(&self) -> (VecDeque<(String, Vec<u8>)>, Vec<String>, bool) {
         let mut queue = self.queue.lock();
-        (std::mem::take(&mut queue.frames), std::mem::take(&mut queue.left), queue.closed)
+        (
+            std::mem::take(&mut queue.frames),
+            std::mem::take(&mut queue.left),
+            queue.closed,
+        )
     }
 
     fn take_reset(&self) -> bool {
@@ -300,11 +334,19 @@ pub struct RelayHost {
 
 impl RelayHost {
     pub fn new(port: RelayPort, token: &str) -> Self {
-        Self { port, roster: Roster::new(Some(token)), peers: HashMap::new(), ids: HashMap::new(), next: 1 }
+        Self {
+            port,
+            roster: Roster::new(Some(token)),
+            peers: HashMap::new(),
+            ids: HashMap::new(),
+            next: 1,
+        }
     }
 
     fn drop_peer(&mut self, name: &str, events: &mut Vec<Event>) {
-        let Some(conn) = self.ids.remove(name) else { return };
+        let Some(conn) = self.ids.remove(name) else {
+            return;
+        };
         if matches!(self.peers.remove(&conn), Some((_, Peer::Open(_)))) {
             events.push(Event::Down(conn));
         }
@@ -317,19 +359,25 @@ impl RelayHost {
             let conn = self.next;
             self.next += 1;
             self.ids.insert(name.to_string(), conn);
-            self.peers.insert(conn, (name.to_string(), Peer::Shaking(Box::new(shake))));
+            self.peers
+                .insert(conn, (name.to_string(), Peer::Shaking(Box::new(shake))));
             self.port.send(Some(name), HANDSHAKE, &reply);
             return;
         }
         let Some(conn) = self.ids.get(name).copied() else {
             return self.port.send(Some(name), REFUSED, &[]);
         };
-        let Some((_, Peer::Shaking(_))) = self.peers.get(&conn) else { return };
-        let Some((name, Peer::Shaking(shake))) = self.peers.remove(&conn) else { return };
+        let Some((_, Peer::Shaking(_))) = self.peers.get(&conn) else {
+            return;
+        };
+        let Some((name, Peer::Shaking(shake))) = self.peers.remove(&conn) else {
+            return;
+        };
         match shake.on_client_proof(message, &self.roster) {
             Ok((reply, established)) => {
                 self.port.send(Some(&name), HANDSHAKE, &reply);
-                self.peers.insert(conn, (name, Peer::Open(Box::new(established.session))));
+                self.peers
+                    .insert(conn, (name, Peer::Open(Box::new(established.session))));
                 events.push(Event::Up(conn));
             }
             Err(_) => {
@@ -348,7 +396,9 @@ impl Transport for RelayHost {
             names.iter().for_each(|name| self.drop_peer(name, events));
         }
         for (name, frame) in frames {
-            let Some((&kind, body)) = frame.split_first() else { continue };
+            let Some((&kind, body)) = frame.split_first() else {
+                continue;
+            };
             match kind {
                 HANDSHAKE => self.handshake(&name, body, events),
                 RECORD => {
@@ -357,9 +407,13 @@ impl Transport for RelayHost {
                         self.port.send(Some(&name), REFUSED, &[]);
                         continue;
                     };
-                    let Some((_, Peer::Open(session))) = self.peers.get_mut(&conn) else { continue };
+                    let Some((_, Peer::Open(session))) = self.peers.get_mut(&conn) else {
+                        continue;
+                    };
                     match open_records(session, body) {
-                        Ok(payloads) => events.extend(payloads.into_iter().map(|p| Event::Frame(conn, p))),
+                        Ok(payloads) => {
+                            events.extend(payloads.into_iter().map(|p| Event::Frame(conn, p)))
+                        }
                         Err(()) => {
                             self.drop_peer(&name, events);
                             self.port.send(Some(&name), REFUSED, &[]);
@@ -409,7 +463,14 @@ pub struct RelayGuest {
 
 impl RelayGuest {
     pub fn new(port: RelayPort, token: &str) -> Self {
-        Self { port, token: token.to_string(), state: Guest::Idle, hello_at: Instant::now(), ever_up: false, failed: false }
+        Self {
+            port,
+            token: token.to_string(),
+            state: Guest::Idle,
+            hello_at: Instant::now(),
+            ever_up: false,
+            failed: false,
+        }
     }
 
     fn hello(&mut self) {
@@ -448,20 +509,25 @@ impl RelayGuest {
             return;
         }
         match std::mem::replace(&mut self.state, Guest::Idle) {
-            Guest::AwaitHello(mut shake) if kind == HANDSHAKE => match shake.on_server_hello(body) {
-                Ok(proof) => {
-                    self.port.send(None, HANDSHAKE, &proof);
-                    self.state = Guest::AwaitProof(shake);
+            Guest::AwaitHello(mut shake) if kind == HANDSHAKE => {
+                match shake.on_server_hello(body) {
+                    Ok(proof) => {
+                        self.port.send(None, HANDSHAKE, &proof);
+                        self.state = Guest::AwaitProof(shake);
+                    }
+                    Err(_) => self.state = Guest::AwaitHello(shake),
                 }
-                Err(_) => self.state = Guest::AwaitHello(shake),
-            },
+            }
             Guest::AwaitProof(shake) if kind == HANDSHAKE => match shake.on_server_proof(body) {
                 Ok(established) => {
                     self.state = Guest::Open(Box::new(established.session));
                     self.ever_up = true;
                     events.push(Event::Up(HOST));
                 }
-                Err(_) => self.fail("the host's proof did not verify: wrong session password", events),
+                Err(_) => self.fail(
+                    "the host's proof did not verify: wrong session password",
+                    events,
+                ),
             },
             Guest::Open(mut session) if kind == RECORD => match open_records(&mut session, body) {
                 Ok(payloads) => {
@@ -521,15 +587,26 @@ mod tests {
     fn port() -> (RelayPort, Wire) {
         let sent: Wire = Arc::default();
         let out = sent.clone();
-        (RelayPort::new(Arc::new(move |to, bytes| out.lock().push_back((to, bytes)))), sent)
+        (
+            RelayPort::new(Arc::new(move |to, bytes| out.lock().push_back((to, bytes)))),
+            sent,
+        )
     }
 
-    fn pump(host: &mut RelayHost, guest: &mut RelayGuest, hp: &(RelayPort, Wire), gp: &(RelayPort, Wire)) -> (Vec<Event>, Vec<Event>) {
+    fn pump(
+        host: &mut RelayHost,
+        guest: &mut RelayGuest,
+        hp: &(RelayPort, Wire),
+        gp: &(RelayPort, Wire),
+    ) -> (Vec<Event>, Vec<Event>) {
         let (mut h, mut g) = (Vec::new(), Vec::new());
         for _ in 0..8 {
             guest.poll(&mut g);
             for (_, frame) in gp.1.lock().drain(..) {
-                assert!(!frame.windows(6).any(|w| w == b"secret"), "the relay sees no plaintext");
+                assert!(
+                    !frame.windows(6).any(|w| w == b"secret"),
+                    "the relay sees no plaintext"
+                );
                 hp.0.push_frame("g", frame);
             }
             host.poll(&mut h);
@@ -551,7 +628,9 @@ mod tests {
         assert!(matches!(g.first(), Some(Event::Up(HOST))), "{g:?}");
         guest.send(HOST, Lane::Reliable, b"secret payload");
         let (h, _) = pump(&mut host, &mut guest, &hp, &gp);
-        assert!(h.iter().any(|e| matches!(e, Event::Frame(_, p) if p == b"secret payload")));
+        assert!(h
+            .iter()
+            .any(|e| matches!(e, Event::Frame(_, p) if p == b"secret payload")));
 
         // The host forgot the pair: the next record makes both start over.
         hp.0.reset();

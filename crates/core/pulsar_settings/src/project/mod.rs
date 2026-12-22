@@ -99,6 +99,22 @@ pub fn owner_origin(owner: &str) -> Option<&'static str> {
 /// otherwise. A setting with no such tag is always editable.
 pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
 
+/// A tag on a setting few people need: a settings window keeps it apart from
+/// the page's other settings.
+pub const TAG_ADVANCED: &str = "advanced";
+
+/// A tag on a setting whose change shows only after some seconds (the renderer
+/// is rebuilt while the old one keeps drawing).
+pub const TAG_TAKES_A_MOMENT: &str = "takes_a_moment";
+
+/// A tag that says what a number counts: `unit:display pixels`.
+pub const UNIT_PREFIX: &str = "unit:";
+
+/// The unit `tags` name ([`UNIT_PREFIX`]).
+pub fn unit_of(tags: &[String]) -> Option<&str> {
+    tags.iter().find_map(|tag| tag.strip_prefix(UNIT_PREFIX))
+}
+
 /// Whether a setting with `tags` is editable now: every
 /// [`ENABLED_WHEN_PREFIX`] tag names a sibling key whose current value (text,
 /// from `read`) is the one it asks for. A sibling that cannot be read does not

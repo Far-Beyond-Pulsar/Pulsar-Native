@@ -377,7 +377,10 @@ pub fn load_rules() -> PermissionRules {
     let Some(path) = store_path() else {
         return PermissionRules::default();
     };
-    match std::fs::read_to_string(&path) {
+    if !engine_fs::virtual_fs::is_file(&path) {
+        return PermissionRules::default();
+    }
+    match engine_fs::virtual_fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
             tracing::warn!(
                 "[agent_chat] {} is corrupt ({error}); treating it as empty.",
@@ -385,7 +388,6 @@ pub fn load_rules() -> PermissionRules {
             );
             PermissionRules::default()
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PermissionRules::default(),
         Err(error) => {
             tracing::warn!("[agent_chat] could not read {}: {error}", path.display());
             PermissionRules::default()
@@ -414,9 +416,9 @@ pub fn add_allow_rule(tool_name: &str) {
     match serde_json::to_string_pretty(&rules) {
         Ok(text) => {
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = engine_fs::virtual_fs::create_dir_all(parent);
             }
-            if let Err(error) = std::fs::write(&path, text) {
+            if let Err(error) = engine_fs::virtual_fs::write_file(&path, text.as_bytes()) {
                 tracing::warn!("[agent_chat] could not write {}: {error}", path.display());
             }
         }
@@ -486,7 +488,12 @@ mod tests {
 
     #[test]
     fn read_only_is_a_positive_mark_and_not_the_risk_class() {
-        for name in ["list_files", "git_diff", "level_editor_list_objects", "code_editor_read"] {
+        for name in [
+            "list_files",
+            "git_diff",
+            "level_editor_list_objects",
+            "code_editor_read",
+        ] {
             assert!(is_read_only(name), "{name}");
         }
         // These run without approval in Agent mode, and still change things.
@@ -501,7 +508,12 @@ mod tests {
             assert!(!is_read_only(name), "{name}");
         }
         // Unmarked, unknown and routers are denied by default.
-        for name in ["git_commit", "some_plugin_tool", "call_plugin_tool", "execute_plugin_tool"] {
+        for name in [
+            "git_commit",
+            "some_plugin_tool",
+            "call_plugin_tool",
+            "execute_plugin_tool",
+        ] {
             assert!(!is_read_only(name), "{name}");
         }
         // Whatever is marked must be a curated tool that runs without approval.
@@ -513,7 +525,10 @@ mod tests {
     #[test]
     fn routers_are_judged_by_their_target() {
         let args = json!({ "tool_name": "code_editor_propose_edit", "file_path": "a.rs" });
-        assert_eq!(effective_tool("call_plugin_tool", &args), "code_editor_propose_edit");
+        assert_eq!(
+            effective_tool("call_plugin_tool", &args),
+            "code_editor_propose_edit"
+        );
         // A review-gated edit routed through the plugin bridge runs without a
         // second approval; an unknown routed tool still asks.
         let rules = PermissionRules::default();
@@ -521,22 +536,28 @@ mod tests {
             decide_with(&rules, "code_editor_propose_edit"),
             PolicyDecision::Allow
         );
-        assert_eq!(
-            decide_with(&rules, "some_plugin_tool"),
-            PolicyDecision::Ask
-        );
+        assert_eq!(decide_with(&rules, "some_plugin_tool"), PolicyDecision::Ask);
         // No resolvable target: the router itself is unknown ⇒ ask.
         let bare = json!({});
-        assert_eq!(effective_tool("call_plugin_tool", &bare), "call_plugin_tool");
+        assert_eq!(
+            effective_tool("call_plugin_tool", &bare),
+            "call_plugin_tool"
+        );
         assert_eq!(decide_with(&rules, "call_plugin_tool"), PolicyDecision::Ask);
     }
 
     #[test]
     fn allow_rules_lift_mutating_tools_and_deny_wins() {
         let mut rules = PermissionRules::default();
-        assert_eq!(decide_with(&rules, "level_editor_save_scene"), PolicyDecision::Ask);
+        assert_eq!(
+            decide_with(&rules, "level_editor_save_scene"),
+            PolicyDecision::Ask
+        );
         rules.allow.push("level_editor_save_scene".into());
-        assert_eq!(decide_with(&rules, "level_editor_save_scene"), PolicyDecision::Allow);
+        assert_eq!(
+            decide_with(&rules, "level_editor_save_scene"),
+            PolicyDecision::Allow
+        );
         // An explicit deny beats both the risk class and an allow rule.
         rules.deny.push("list_files".into());
         assert_eq!(decide_with(&rules, "list_files"), PolicyDecision::Deny);

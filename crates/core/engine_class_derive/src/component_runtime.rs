@@ -317,6 +317,7 @@ fn generate(
     let begin_play = find_method(impl_block, "begin_play");
     let end_play = find_method(impl_block, "end_play");
     let instances_fn = quote::format_ident!("__pulsar_component_instances_{}", ty_ident);
+    let is_instance_fn = quote::format_ident!("__pulsar_component_is_instance_{}", ty_ident);
     let begin_fn = quote::format_ident!("__pulsar_component_begin_{}", ty_ident);
     let tick_fn = quote::format_ident!("__pulsar_component_tick_{}", ty_ident);
     let end_fn = quote::format_ident!("__pulsar_component_end_{}", ty_ident);
@@ -392,13 +393,19 @@ fn generate(
 
         #[doc(hidden)]
         #[allow(non_snake_case)]
-        fn #instances_fn(world: &mut pulsar_scenedb::World, out: &mut Vec<pulsar_scenedb::Entity>) {
+        fn #instances_fn(world: &pulsar_scenedb::World, out: &mut Vec<pulsar_scenedb::Entity>) {
             out.extend(
                 world
                     .query::<&#self_ty>()
                     .filter(|(_, component)| #enabled)
                     .map(|(entity, _)| entity),
             );
+        }
+
+        #[doc(hidden)]
+        #[allow(non_snake_case)]
+        fn #is_instance_fn(world: &pulsar_scenedb::World, entity: pulsar_scenedb::Entity) -> bool {
+            world.get::<#self_ty>(entity).is_some_and(|component| #enabled)
         }
 
         #[doc(hidden)]
@@ -421,6 +428,7 @@ fn generate(
                 component_type: pulsar_scenedb::component_id::<#self_ty>,
                 type_name: stringify!(#self_ty),
                 instances: #instances_fn,
+                is_instance: #is_instance_fn,
                 construct: None,
                 begin_play: #begin_value,
                 tick: Some(#tick_fn),

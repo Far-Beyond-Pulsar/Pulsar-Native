@@ -32,7 +32,11 @@ fn toggle(label: &str, description: &str) -> SchemaEntry {
 
 pub fn register(cfg: &'static ConfigManager) {
     let colors = std::iter::once(DropdownOption::new("Automatic", "auto"))
-        .chain(COLORS.iter().map(|(value, label, _)| DropdownOption::new(*label, *value)))
+        .chain(
+            COLORS
+                .iter()
+                .map(|(value, label, _)| DropdownOption::new(*label, *value)),
+        )
         .collect();
     let schema = NamespaceSchema::new("Multi user", "How others see you in a shared session")
         .setting(

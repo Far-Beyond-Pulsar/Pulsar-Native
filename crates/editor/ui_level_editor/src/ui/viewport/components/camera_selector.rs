@@ -52,14 +52,18 @@ const CAMERA_MODES: &[CameraModeButton] = &[
     },
 ];
 
-/// Render camera mode buttons.
+/// Render camera mode buttons. The modes a level's kind does not offer (a 2D
+/// world: the 3D views) are absent, not disabled.
 fn camera_mode_buttons(
     state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
     current_mode: CameraMode,
 ) -> impl IntoElement {
-    h_flex()
-        .gap_1()
-        .children(CAMERA_MODES.iter().map(|mode_btn| {
+    let offered =
+        crate::extend::offered_camera_modes(state_arc.read().scene.current_scene.as_deref());
+    let buttons = CAMERA_MODES
+        .iter()
+        .filter(|mode_btn| offered.contains(&mode_btn.mode))
+        .map(|mode_btn| {
             let state_clone = state_arc.clone();
             let target_mode = mode_btn.mode;
             let icon = mode_btn.icon.clone();
@@ -82,7 +86,8 @@ fn camera_mode_buttons(
                 .on_click(move |_, _, _| {
                     state_clone.write().editor.set_camera_mode(target_mode);
                 })
-        }))
+        });
+    h_flex().gap_1().children(buttons)
 }
 
 /// Render camera speed controls.
@@ -144,6 +149,7 @@ fn camera_toolbar_integer(
     cx: &App,
 ) -> Option<impl IntoElement> {
     use engine_backend::subsystems::render::helio_renderer::project_settings;
+    use engine_state::settings::renderer_settings;
     use engine_state::settings::{global_config, NS_PROJECT};
     use helio::helio_settings::Kind;
 
@@ -151,10 +157,9 @@ fn camera_toolbar_integer(
     let Kind::Integer { min, max } = setting.kind else {
         return None;
     };
-    let owner = global_config().owner_handle(NS_PROJECT, control.group.key)?;
+    global_config().owner_handle(NS_PROJECT, control.group.key)?;
     let value = project_settings::resolved(control.group).number(control.key) as i64;
     let button = |direction, icon, step, disabled| {
-        let owner = owner.clone();
         Button::new(SharedString::from(format!(
             "{}.{}.{}",
             control.group.key, control.key, direction
@@ -167,7 +172,7 @@ fn camera_toolbar_integer(
             let value = project_settings::resolved(control.group).number(control.key) as i64;
             let next = value.saturating_add(step).clamp(min, max);
             if next != value {
-                match owner.set(control.key, next as f64) {
+                match renderer_settings::set(global_config(), control.group.key, control.key, (next as f64).into()) {
                     Ok(()) => cx.refresh_windows(),
                     Err(error) => tracing::warn!(setting = control.key, %error, "Could not update camera toolbar setting"),
                 }

@@ -402,15 +402,10 @@ fn subtree_ids(state: &LevelEditorState, id: &str) -> Vec<String> {
     let Some(root) = world.entity_for(id) else {
         return Vec::new();
     };
-    let mut ids = Vec::new();
-    let mut stack = vec![root];
-    while let Some(entity) = stack.pop() {
-        if let Some(stable) = world.stable_id_of(entity) {
-            ids.push(stable.to_string());
-        }
-        stack.extend(world.children_of(Some(entity)));
-    }
-    ids
+    std::iter::once(root)
+        .chain(world.descendants_of(Some(root)))
+        .filter_map(|entity| world.stable_id_of(entity).map(str::to_string))
+        .collect()
 }
 
 impl HierarchyItem for SceneObjectItem {
@@ -559,7 +554,11 @@ impl HierarchyItem for SceneObjectItem {
         let others = self.others.clone();
         let row = h_flex()
             .gap_0p5()
-            .children(others.into_iter().map(|color| div().size(px(8.0)).rounded_full().bg(rgb(color))))
+            .children(
+                others
+                    .into_iter()
+                    .map(|color| div().size(px(8.0)).rounded_full().bg(rgb(color))),
+            )
             .when(self.movability == Some(helio::Movability::Static), |row| {
                 row.child(badge("static", cx))
             });
@@ -1156,7 +1155,13 @@ fn remote_selection(state: &LevelEditorState) -> Vec<(u32, Vec<collab::ObjectId>
         .scene
         .collab
         .as_ref()
-        .map(|c| c.lock().selections().into_iter().map(|(_, color, sel)| (color, sel)).collect())
+        .map(|c| {
+            c.lock()
+                .selections()
+                .into_iter()
+                .map(|(_, color, sel)| (color, sel))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1166,5 +1171,9 @@ fn remote_colors(remote: &[(u32, Vec<collab::ObjectId>)], id: &str) -> Vec<u32> 
         return Vec::new();
     }
     let key = engine_collaboration::selection_key(id);
-    remote.iter().filter(|(_, sel)| sel.contains(&key)).map(|(color, _)| *color).collect()
+    remote
+        .iter()
+        .filter(|(_, sel)| sel.contains(&key))
+        .map(|(color, _)| *color)
+        .collect()
 }

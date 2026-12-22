@@ -27,9 +27,11 @@ mod tree;
 pub mod version;
 pub mod wire;
 
-pub use mode::{forget_participation, is_participant_copy, mode, open_project, set_mode, Preview, SyncMode};
 pub use disk::TRASH_BUDGET;
 pub use engine::{Options, Replica, INLINE};
 pub use gate::{external_write, is_edit_locked, EditLocked};
+pub use mode::{
+    forget_participation, is_participant_copy, mode, open_project, set_mode, Preview, SyncMode,
+};
 pub use routing::{Peer, PeerId, Routing, ThroughAuthority};
 pub use wire::{frame, FrameReader, MAX_MESSAGE};

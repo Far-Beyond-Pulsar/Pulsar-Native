@@ -23,9 +23,9 @@ pub mod subsystems;
 use helio_component as _;
 pub use scene::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetPathSlot, AssetSlot, AssetUse, CacheStats, CatalogEvent, ComponentData,
-    ComponentEventCatalog, EventCache, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput, SourceCx,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, CatalogEvent,
+    ComponentData, ComponentEventCatalog, EventCache, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput, SourceCx,
 };
 
 #[cfg(feature = "render")]

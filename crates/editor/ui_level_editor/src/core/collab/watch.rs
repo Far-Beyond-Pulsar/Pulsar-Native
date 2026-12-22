@@ -21,7 +21,9 @@ use engine_backend::scene::{attachments as attach, SceneWorldExt as _};
 use pulsar_scene_model::{
     Name, Parent, RenderProps, SiblingIndex, StableId, Transform, TransformValue, Visibility,
 };
-use pulsar_scenedb::{ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, World};
+use pulsar_scenedb::{
+    ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind, Entity, World,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -58,7 +60,15 @@ pub struct Dirty {
 impl Dirty {
     /// Something other than the transform changed.
     pub fn other(&self) -> bool {
-        self.name || self.visibility || self.props || self.parent || self.order || self.created || !self.data.is_empty() || !self.added.is_empty() || !self.removed.is_empty()
+        self.name
+            || self.visibility
+            || self.props
+            || self.parent
+            || self.order
+            || self.created
+            || !self.data.is_empty()
+            || !self.added.is_empty()
+            || !self.removed.is_empty()
     }
 }
 
@@ -87,7 +97,20 @@ pub struct Watch {
 
 impl Default for Watch {
     fn default() -> Self {
-        Watch { cursors: Vec::new(), rev: 0, primed: false, ids: HashMap::new(), inst: HashMap::new(), dirty: HashMap::new(), removed: Vec::new(), data: DataCache::default(), scratch: Vec::new(), overflows: 0, now_us: 0, echo: HashMap::new() }
+        Watch {
+            cursors: Vec::new(),
+            rev: 0,
+            primed: false,
+            ids: HashMap::new(),
+            inst: HashMap::new(),
+            dirty: HashMap::new(),
+            removed: Vec::new(),
+            data: DataCache::default(),
+            scratch: Vec::new(),
+            overflows: 0,
+            now_us: 0,
+            echo: HashMap::new(),
+        }
     }
 }
 
@@ -106,17 +129,50 @@ impl Watch {
         // Coalesced cursors: this only asks "did it change", so one record per entity per
         // read is enough, and writers through SceneDB's shared access (`SharedView::write`)
         // then cost a dirty bit, not a journal record each.
-        self.cursors.push((Kind::Transform, None, world.open_change_cursor_coalesced::<Transform>()));
-        self.cursors.push((Kind::Name, None, world.open_change_cursor_coalesced::<Name>()));
-        self.cursors.push((Kind::Visibility, None, world.open_change_cursor_coalesced::<Visibility>()));
-        self.cursors.push((Kind::Props, None, world.open_change_cursor_coalesced::<RenderProps>()));
-        self.cursors.push((Kind::Parent, None, world.open_change_cursor_coalesced::<Parent>()));
-        self.cursors.push((Kind::Order, None, world.open_change_cursor_coalesced::<SiblingIndex>()));
-        self.cursors.push((Kind::Id, None, world.open_change_cursor::<StableId>()));
-        self.cursors.push((Kind::Meta, None, world.open_change_cursor::<attach::ComponentMeta>()));
+        self.cursors.push((
+            Kind::Transform,
+            None,
+            world.open_change_cursor_coalesced::<Transform>(),
+        ));
+        self.cursors.push((
+            Kind::Name,
+            None,
+            world.open_change_cursor_coalesced::<Name>(),
+        ));
+        self.cursors.push((
+            Kind::Visibility,
+            None,
+            world.open_change_cursor_coalesced::<Visibility>(),
+        ));
+        self.cursors.push((
+            Kind::Props,
+            None,
+            world.open_change_cursor_coalesced::<RenderProps>(),
+        ));
+        self.cursors.push((
+            Kind::Parent,
+            None,
+            world.open_change_cursor_coalesced::<Parent>(),
+        ));
+        self.cursors.push((
+            Kind::Order,
+            None,
+            world.open_change_cursor_coalesced::<SiblingIndex>(),
+        ));
+        self.cursors
+            .push((Kind::Id, None, world.open_change_cursor::<StableId>()));
+        self.cursors.push((
+            Kind::Meta,
+            None,
+            world.open_change_cursor::<attach::ComponentMeta>(),
+        ));
         for class in pulsar_world_registry::registered_world_component_classes() {
             if let Some(cid) = pulsar_world_registry::component_id_for_class(class) {
-                self.cursors.push((Kind::Class, Some(class.to_string()), world.open_change_cursor_id(cid)));
+                self.cursors.push((
+                    Kind::Class,
+                    Some(class.to_string()),
+                    world.open_change_cursor_id(cid),
+                ));
             }
         }
         self.ids.clear();
@@ -159,7 +215,17 @@ impl Watch {
         let mut scratch = std::mem::take(&mut self.scratch);
         let mut overflow = false;
         // Instances and ids first, so the data changes find their owners.
-        let order = [Kind::Id, Kind::Meta, Kind::Parent, Kind::Order, Kind::Name, Kind::Visibility, Kind::Props, Kind::Transform, Kind::Class];
+        let order = [
+            Kind::Id,
+            Kind::Meta,
+            Kind::Parent,
+            Kind::Order,
+            Kind::Name,
+            Kind::Visibility,
+            Kind::Props,
+            Kind::Transform,
+            Kind::Class,
+        ];
         for kind in order {
             for i in 0..self.cursors.len() {
                 if self.cursors[i].0 != kind {
@@ -235,7 +301,11 @@ impl Watch {
                 if ch.kind == ComponentChangeKind::Removed {
                     return;
                 }
-                let key = self.inst.get(&ch.entity).cloned().or_else(|| instance_key(world, ch.entity));
+                let key = self
+                    .inst
+                    .get(&ch.entity)
+                    .cloned()
+                    .or_else(|| instance_key(world, ch.entity));
                 if let Some((oid, iid)) = key {
                     let d = self.dirty.entry(oid).or_default();
                     if !d.added.contains(&iid) {
@@ -442,7 +512,13 @@ mod tests {
         watch.prime(world);
 
         // A local edit through shared access.
-        assert!(objects::set_transform(world, "a", Some([1.0; 3]), None, None));
+        assert!(objects::set_transform(
+            world,
+            "a",
+            Some([1.0; 3]),
+            None,
+            None
+        ));
         watch.collect(world, 1);
         assert!(watch.dirty["a"].transform);
         watch.dirty.clear();
@@ -456,7 +532,13 @@ mod tests {
         // Moved locally before the next read: seen.
         let moved = objects::move_object(world, "a", Some([3.0; 3]), None, None);
         watch.expect_moved(world, &moved);
-        assert!(objects::set_transform(world, "a", Some([4.0; 3]), None, None));
+        assert!(objects::set_transform(
+            world,
+            "a",
+            Some([4.0; 3]),
+            None,
+            None
+        ));
         watch.collect(world, 3);
         assert!(watch.dirty["a"].transform);
     }

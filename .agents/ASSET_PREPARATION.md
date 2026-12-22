@@ -10,6 +10,7 @@ links no preparer.
 |---|---|
 | `crates/core/asset_preparation` | The `AssetPreparer` registration, `Job`, the one preparation thread. Names no kind |
 | `AssetPreparer::jobs(task, project, asset)` | A plugin declares what an asset still needs. No jobs: nothing is done, no task appears |
+| `AssetPreparer::derived` | The extensions of the files a preparer writes beside an asset that nobody opens (`.impostor`, `.cladevg`, `.cladereport`). The file drawer lists them only with "Show hidden files" (`asset_preparation::derived_files`); on disk, in the index and in packages nothing changes. The `.clade` is not one: it is the asset |
 | `prepare_asset` / `prepare_all` | Ask every enabled preparer about an asset, and run what they declare |
 | `request(job)` | A host asks for one job directly (a level's mesh found nothing stored). Same key: one run, shared result |
 | `editor_task_queue::blocking_scope` | Each job is its own task (category `asset.preparation`) with phases, progress and log |
@@ -67,7 +68,8 @@ no task. **Not measured: the user's forest through this path, and the editor's f
   their instances need.
 - Jobs run one at a time, virtual geometry builds included (they used to run side by side on the task pool).
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
-- Packaging waits for a job without watching its cancel button.
+- Cancelling a build ends packaging's wait (`Ticket::wait_unless`), not the job it waited for: that job may be shared
+  with the editor, so it runs on as its own task, which the Tasks window can cancel. Its result is kept.
 - Checking that a stored impostor is current loads the mesh and hashes its textures (0.3 s for the test mesh).
 - A game still compiles `helio-vg-build` (for `is_current_cook`) and the baker's code, which nothing there calls.
 - A plugin built as its own DLL has its own copy of the preparation queue.

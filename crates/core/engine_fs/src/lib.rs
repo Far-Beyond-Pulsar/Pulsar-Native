@@ -26,11 +26,11 @@
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
 pub mod disk_budget;
-pub mod project_temp;
 pub mod events;
 pub mod file_index;
 pub mod import_options;
 pub mod picker;
+pub mod project_temp;
 pub mod providers;
 pub mod sync;
 pub mod sync_plan;

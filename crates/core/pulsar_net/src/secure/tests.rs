@@ -9,7 +9,12 @@ fn pair(client: &str, roster: &Roster) -> Result<(Established, Established), Sec
     Ok((ce, se))
 }
 
-fn roundtrip(from: &mut Session, to: &mut Session, lane: u8, p: &[u8]) -> Result<Vec<(u8, Vec<u8>)>, SecureError> {
+fn roundtrip(
+    from: &mut Session,
+    to: &mut Session,
+    lane: u8,
+    p: &[u8],
+) -> Result<Vec<(u8, Vec<u8>)>, SecureError> {
     let mut wire = VecDeque::new();
     from.seal(lane, p, &mut wire)?;
     let bytes: Vec<u8> = wire.into_iter().collect();
@@ -25,8 +30,14 @@ fn handshake_succeeds_with_the_shared_token_and_records_flow_both_ways() {
     assert_eq!(s.identity, 0);
     assert_eq!(c.udp.sid, s.udp.sid);
     assert_eq!(c.udp.send, s.udp.recv);
-    assert_eq!(roundtrip(&mut c.session, &mut s.session, 1, b"hello").unwrap(), vec![(1, b"hello".to_vec())]);
-    assert_eq!(roundtrip(&mut s.session, &mut c.session, 0, b"").unwrap(), vec![(0, Vec::new())]);
+    assert_eq!(
+        roundtrip(&mut c.session, &mut s.session, 1, b"hello").unwrap(),
+        vec![(1, b"hello".to_vec())]
+    );
+    assert_eq!(
+        roundtrip(&mut s.session, &mut c.session, 0, b"").unwrap(),
+        vec![(0, Vec::new())]
+    );
 }
 
 #[test]
@@ -35,7 +46,10 @@ fn wrong_token_fails_on_the_server_and_never_reveals_the_token() {
     let (mut c, m1) = ClientHandshake::start(Secret::parse("wrong")).unwrap();
     let (s, m2) = ServerHandshake::on_client_hello(&m1, &roster).unwrap();
     let m3 = c.on_server_hello(&m2).unwrap();
-    assert_eq!(s.on_client_proof(&m3, &roster).err(), Some(SecureError::BadProof));
+    assert_eq!(
+        s.on_client_proof(&m3, &roster).err(),
+        Some(SecureError::BadProof)
+    );
     // No message of the exchange contains the token.
     for m in [&m1, &m2, &m3] {
         assert!(!m.windows(5).any(|w| w == b"wrong" || w == b"right"));
@@ -54,7 +68,10 @@ fn a_server_that_does_not_know_the_secret_fails_on_the_client() {
     // forging one from the wrong keys is refused.
     assert!(s.on_client_proof(&m3, &fake).is_err());
     let forged = vec![7u8; PROOF];
-    assert_eq!(c.on_server_proof(&forged).err(), Some(SecureError::BadProof));
+    assert_eq!(
+        c.on_server_proof(&forged).err(),
+        Some(SecureError::BadProof)
+    );
     let _ = real;
 }
 
@@ -69,7 +86,10 @@ fn a_replayed_hello_cannot_complete_and_a_replayed_proof_does_not_open_a_new_ses
     // answers with a fresh ephemeral, so the old proof does not verify.
     let (s2, m2b) = ServerHandshake::on_client_hello(&m1, &roster).unwrap();
     assert_ne!(m2, m2b);
-    assert_eq!(s2.on_client_proof(&m3, &roster).err(), Some(SecureError::BadProof));
+    assert_eq!(
+        s2.on_client_proof(&m3, &roster).err(),
+        Some(SecureError::BadProof)
+    );
 }
 
 #[test]
@@ -79,7 +99,9 @@ fn records_detect_tamper_replay_drop_and_reorder() {
         (0..n)
             .map(|i| {
                 let mut w = VecDeque::new();
-                c.session.seal(0, format!("m{i}").as_bytes(), &mut w).unwrap();
+                c.session
+                    .seal(0, format!("m{i}").as_bytes(), &mut w)
+                    .unwrap();
                 w.into_iter().collect()
             })
             .collect()
@@ -92,7 +114,10 @@ fn records_detect_tamper_replay_drop_and_reorder() {
         let mut r = seal_n(&mut c2, 1).remove(0);
         r[i] ^= 0x01;
         let mut out = Vec::new();
-        assert!(s2.session.feed(&r, &mut out).is_err() || out.is_empty(), "flip at {i} must not deliver");
+        assert!(
+            s2.session.feed(&r, &mut out).is_err() || out.is_empty(),
+            "flip at {i} must not deliver"
+        );
     }
     // Replay: the same record twice.
     let mut out = Vec::new();
@@ -103,12 +128,18 @@ fn records_detect_tamper_replay_drop_and_reorder() {
     let (mut c, mut s) = pair("tok", &roster).unwrap();
     let recs = seal_n(&mut c, 2);
     let mut out = Vec::new();
-    assert_eq!(s.session.feed(&recs[1], &mut out), Err(SecureError::BadRecord));
+    assert_eq!(
+        s.session.feed(&recs[1], &mut out),
+        Err(SecureError::BadRecord)
+    );
     let (mut c, mut s) = pair("tok", &roster).unwrap();
     let recs = seal_n(&mut c, 3);
     let mut out = Vec::new();
     s.session.feed(&recs[0], &mut out).unwrap();
-    assert!(s.session.feed(&recs[2], &mut out).is_err(), "a dropped record is detected");
+    assert!(
+        s.session.feed(&recs[2], &mut out).is_err(),
+        "a dropped record is detected"
+    );
     // A record from another session does not open.
     let (mut c, _) = pair("tok", &roster).unwrap();
     let (_, mut s) = pair("tok", &roster).unwrap();
@@ -138,12 +169,21 @@ fn oversize_and_undersize_declarations_are_refused_without_allocating() {
     let roster = Roster::new(Some("tok"));
     let (_, mut s) = pair("tok", &roster).unwrap();
     let mut out = Vec::new();
-    assert_eq!(s.session.feed(&u32::MAX.to_le_bytes(), &mut out), Err(SecureError::TooLarge));
+    assert_eq!(
+        s.session.feed(&u32::MAX.to_le_bytes(), &mut out),
+        Err(SecureError::TooLarge)
+    );
     assert!(s.session.inbox.is_empty());
     let (_, mut s) = pair("tok", &roster).unwrap();
-    assert_eq!(s.session.feed(&3u32.to_le_bytes(), &mut out), Err(SecureError::TooLarge));
+    assert_eq!(
+        s.session.feed(&3u32.to_le_bytes(), &mut out),
+        Err(SecureError::TooLarge)
+    );
     // Handshake framing.
-    assert!(matches!(hs_take(&mut vec![0xff, 0xff, 1, 2]), Err(SecureError::TooLarge)));
+    assert!(matches!(
+        hs_take(&mut vec![0xff, 0xff, 1, 2]),
+        Err(SecureError::TooLarge)
+    ));
     assert!(matches!(hs_take(&mut vec![0]), Ok(None)));
     assert!(matches!(hs_take(&mut vec![0, 4, 1]), Ok(None)));
 }
@@ -184,7 +224,10 @@ fn revoked_during_the_handshake_is_refused_at_the_last_step() {
     let (s, m2) = ServerHandshake::on_client_hello(&m1, &roster).unwrap();
     let m3 = c.on_server_hello(&m2).unwrap();
     roster.revoke(id);
-    assert_eq!(s.on_client_proof(&m3, &roster).err(), Some(SecureError::Unknown));
+    assert_eq!(
+        s.on_client_proof(&m3, &roster).err(),
+        Some(SecureError::Unknown)
+    );
 }
 
 #[test]
@@ -253,7 +296,10 @@ fn fuzz_handshake_and_record_parsers_never_panic_and_never_accept_garbage() {
                     let _ = (&mut c3, &s2, &b2);
                     false
                 }),
-                1 => c.on_server_hello(&m).and_then(|p| s.on_client_proof(&p, &roster)).is_ok(),
+                1 => c
+                    .on_server_hello(&m)
+                    .and_then(|p| s.on_client_proof(&p, &roster))
+                    .is_ok(),
                 2 => s.on_client_proof(&m, &roster).is_ok(),
                 _ => {
                     let p = c.on_server_hello(&b).unwrap();

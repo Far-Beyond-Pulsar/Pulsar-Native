@@ -177,8 +177,16 @@ impl Session {
     }
 
     fn start(config: Config, host: bool) -> Result<Arc<Self>, String> {
-        let Config { root, via, token, name, color, mode, store } = config;
-        if !root.is_dir() {
+        let Config {
+            root,
+            via,
+            token,
+            name,
+            color,
+            mode,
+            store,
+        } = config;
+        if !engine_fs::virtual_fs::is_dir(&root) {
             return Err(format!("'{}' is not a project folder", root.display()));
         }
         let name = protocol::clean_name(&name);
@@ -202,18 +210,26 @@ impl Session {
                 }
             }
             Via::Relay(port) => {
-                let wire: Box<dyn link::Transport> =
-                    if host { Box::new(link::RelayHost::new(port, &token)) } else { Box::new(link::RelayGuest::new(port, &token)) };
+                let wire: Box<dyn link::Transport> = if host {
+                    Box::new(link::RelayHost::new(port, &token))
+                } else {
+                    Box::new(link::RelayGuest::new(port, &token))
+                };
                 (wire, "relay".to_string())
             }
         };
         if let Some(mode) = mode.filter(|_| !host) {
-            engine_fs::sync::set_mode(&root, mode).map_err(|e| format!("could not store the sync mode: {e}"))?;
+            engine_fs::sync::set_mode(&root, mode)
+                .map_err(|e| format!("could not store the sync mode: {e}"))?;
         }
         let shared = Shared::new(Status {
             host,
             relay,
-            link: if host { LinkState::Listening } else { LinkState::Connecting },
+            link: if host {
+                LinkState::Listening
+            } else {
+                LinkState::Connecting
+            },
             endpoint,
             token: if host { token.clone() } else { String::new() },
             root: root.clone(),
@@ -248,8 +264,10 @@ impl Session {
         )
         .owner("project session")
         .heartbeat(std::time::Duration::from_secs(10));
-        let net = editor_task_queue::spawn_service(description, move |ctx| Net::new(args).run(command_rx, ctx))
-            .map_err(|e| format!("could not start the session's network thread: {e}"))?;
+        let net = editor_task_queue::spawn_service(description, move |ctx| {
+            Net::new(args).run(command_rx, ctx)
+        })
+        .map_err(|e| format!("could not start the session's network thread: {e}"))?;
         Ok(Arc::new(Self {
             shared,
             commands,
@@ -296,7 +314,6 @@ impl Session {
         let _ = self.commands.send(Cmd::Share { to, lane, bytes });
     }
 
-
     /// Show us in `color` (`0x00RRGGBB`) from now on; the host picks another
     /// free one if somebody has it.
     pub fn set_color(&self, color: u32) {
@@ -328,18 +345,28 @@ impl Session {
         if first {
             let _ = self.commands.send(Cmd::LevelOpen(path.to_string()));
         }
-        Some(LevelLease { session: self.clone(), path: path.to_string() })
+        Some(LevelLease {
+            session: self.clone(),
+            path: path.to_string(),
+        })
     }
 
     /// Who holds each level this process has open.
     pub fn open_levels(&self) -> BTreeMap<String, (u32, Vec<u32>)> {
-        self.shared.levels.lock().iter().map(|(p, h)| (p.clone(), (h.authority, h.members.clone()))).collect()
+        self.shared
+            .levels
+            .lock()
+            .iter()
+            .map(|(p, h)| (p.clone(), (h.authority, h.members.clone())))
+            .collect()
     }
 
     fn level_release(&self, path: &str) {
         let last = {
             let mut levels = self.shared.levels.lock();
-            let Some(held) = levels.get_mut(path) else { return };
+            let Some(held) = levels.get_mut(path) else {
+                return;
+            };
             held.refs = held.refs.saturating_sub(1);
             let last = held.refs == 0;
             if last {
@@ -362,7 +389,14 @@ impl Session {
         let levels = self.shared.levels.lock();
         let held = levels.get(path)?;
         let port = held.port.clone().filter(|p| !p.is_closed())?;
-        Some(LevelRole { generation: held.generation, me, authority: held.authority, name, color, port })
+        Some(LevelRole {
+            generation: held.generation,
+            me,
+            authority: held.authority,
+            name,
+            color,
+            port,
+        })
     }
 
     /// Stop the threads. Does not wait; a session started right after waits for
@@ -448,7 +482,10 @@ pub fn changes() -> u64 {
 fn install(start: impl FnOnce() -> Result<Arc<Session>, String>) -> Result<Arc<Session>, String> {
     let mut current = CURRENT.lock();
     // A session that failed for good is replaced.
-    if current.as_ref().is_some_and(|s| s.status().link != LinkState::Failed) {
+    if current
+        .as_ref()
+        .is_some_and(|s| s.status().link != LinkState::Failed)
+    {
         return Err("A session is already running; leave it first".to_string());
     }
     if let Some(failed) = current.take() {

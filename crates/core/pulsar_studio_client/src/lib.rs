@@ -714,9 +714,21 @@ mod collab_frame_tests {
         assert_eq!(json["lane"], 1);
         assert_eq!(json["data"], "AAAA");
         // A frame without `to_peer_id` (a guest's) still reads.
-        let guest: ClientMessage = serde_json::from_str(r#"{"type":"collab_frame","session_id":"s","peer_id":"p","lane":0,"data":""}"#).unwrap();
-        assert!(matches!(guest, ClientMessage::CollabFrame { to_peer_id: None, .. }));
-        let server: ServerMessage = serde_json::from_str(r#"{"type":"collab_frame","session_id":"s","from_peer_id":"h","lane":0,"data":"x"}"#).unwrap();
+        let guest: ClientMessage = serde_json::from_str(
+            r#"{"type":"collab_frame","session_id":"s","peer_id":"p","lane":0,"data":""}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            guest,
+            ClientMessage::CollabFrame {
+                to_peer_id: None,
+                ..
+            }
+        ));
+        let server: ServerMessage = serde_json::from_str(
+            r#"{"type":"collab_frame","session_id":"s","from_peer_id":"h","lane":0,"data":"x"}"#,
+        )
+        .unwrap();
         assert!(matches!(server, ServerMessage::CollabFrame { .. }));
     }
 }

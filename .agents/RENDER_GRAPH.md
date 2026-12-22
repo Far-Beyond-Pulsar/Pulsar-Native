@@ -122,7 +122,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | foliage | `foliage_place` | Foliage: Place Blades | before `GBuffer`, 0 |
 | foliage | `foliage_boxes` | Foliage: Expand Boxes | before `GBuffer`, 5 (takes what placement made) |
 | foliage | `foliage_gbuffer` | Foliage: Draw to GBuffer | `GBuffer` drawer 20 (takes what placement made) |
-| particles | `corona` | Overlay: Light Coronas | `Overlay` drawer 10 |
+| particles | `corona` | Particles | `Transparent` drawer 60 |
+| particles | `corona_feedback` | Feedback: Particle Textures | `Feedback` 60 |
 
 The water plugin requests its planar reflection as a mirrored capture through
 `ViewContext::render_view` (`reflection_capture.rs`). The capture uses the frame's
@@ -705,7 +706,7 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 ## The Canvas slot and the 2D pipeline
 
 `Slot::Canvas` (before `Display`) is where a 2D world is drawn straight into the frame image. Only the
-`Sprites2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
+`Canvas2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
 draws a canvas. The sprites plugin's `helio.pass.sprite2d_world` node ("Canvas: 2D World") is its content:
 cull and batch passes over the `sprite2d_instances` rows, following the frame's orthographic camera. A `.level2d`
 file selects this pipeline. Design, issues and what is unverified: `.agents/2D_PLAN.md`.

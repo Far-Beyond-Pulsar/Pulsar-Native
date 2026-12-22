@@ -142,6 +142,8 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "PostProcessVolumeComponent",
             "ReflectionCaptureComponent",
             "RayFogVolumeComponent",
+            "FluidVolumeComponent",
+            "NeuralFogVolumeComponent",
             "WaterVolumeComponent",
         ]
     );
@@ -346,18 +348,18 @@ fn old_levels_default_to_an_empty_foliage_palette() {
     assert!(domain(&state).foliage_sets.sets.is_empty());
 }
 
-/// A level save keeps the viewport renderer's chunks of the voxel
-/// terrain's edits with the terrain's journal (the voxel plugin's save
-/// hook, asked while the renderer keeps drawing), and loading the level
-/// gets them back.
+/// A level save writes the voxel terrain's edits into the file beside the
+/// level (the voxel plugin's save hook, run while the viewport renderer
+/// keeps drawing), the level names it, and loading the level gets the edits
+/// back from it.
 #[test]
-fn a_level_save_keeps_the_renderers_voxel_chunks() {
+fn a_level_save_files_the_voxel_edits_beside_it() {
     use engine_backend::scene::SceneWorldExt as _;
     use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
     use installed_plugins::voxel_plugin::voxel_component::data::{
         VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape,
     };
-    use installed_plugins::voxel_plugin::voxel_component::world as voxel_world;
+    use installed_plugins::voxel_plugin::voxel_component::{edit_files, world as voxel_world};
     use ui_level_editor::scene_edit::{ObjectType, SceneObjectData, Transform};
     const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -484,8 +486,7 @@ fn a_level_save_keeps_the_renderers_voxel_chunks() {
     }
 
     // Saved on another thread while the viewport keeps drawing.
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("dug.level");
+    let path = project.path().join("dug.level");
     let saving = {
         let (state, path) = (state.clone(), path.clone());
         std::thread::spawn(move || extend::save_level_now(&state, &path))
@@ -501,22 +502,23 @@ fn a_level_save_keeps_the_renderers_voxel_chunks() {
         .unwrap()
         .edits
         .clone();
-    let kept = saved
-        .kept_chunks()
-        .expect("the save kept the renderer's chunks");
-    eprintln!("SAVE_KEPT {} KiB of chunks", kept.bytes.len() / 1024);
+    assert_eq!(saved.unfiled(), 0, "the save filed every edit");
+    let filed = saved.filed().expect("the save filed the edits");
+    assert!(filed.file.starts_with("dug."), "{}", filed.file);
+    assert!(project.path().join(&filed.file).is_file());
 
     let mut loaded = engine_backend::scene::new_scene();
     engine_backend::scene::RuntimeLevel::load_into(&path, &mut loaded.world).unwrap();
-    let journals: Vec<_> = loaded
+    let mut journals: Vec<_> = loaded
         .world
         .query::<&VoxelTerrainComponent>()
         .into_iter()
         .map(|(_, terrain)| terrain.edits.clone())
         .collect();
     assert_eq!(journals.len(), 1);
+    assert_eq!(journals[0].unread(), saved.len(), "the level lists no edit");
+    edit_files::read(&mut journals[0]).unwrap();
     assert_eq!(journals[0], saved);
-    assert_eq!(journals[0].kept_chunks(), Some(kept));
 }
 
 /// The assistant's spline tools are the splines plugin's
@@ -548,4 +550,94 @@ fn the_assistants_spline_tools_edit_an_open_level() {
     assert_eq!(call("level_editor_list_splines", json!({}))["count"], 1);
     assert!(state.write().scene.undo(), "the edit is undoable");
     ui_level_editor::ai_sessions::unregister_editor(&state);
+}
+
+/// The 2D level kind (`.level2d`, the sprites plugin's): its camera picker
+/// offers the front view only (the 3D views look at the world's plane
+/// edge-on), Save As defaults to the kind's extension, and a new file starts
+/// with a camera looking straight at the plane (#2311).
+#[test]
+fn the_2d_level_kind_offers_its_view_its_extension_and_a_camera() {
+    let kind = extend::level_kinds()
+        .into_iter()
+        .find(|kind| kind.id == "sprites.level2d")
+        .expect("the sprites plugin registers the 2D kind");
+
+    // The camera picker: a 2D level offers the front view, the editor's own
+    // 3D kind every mode.
+    let two_d = std::path::Path::new("scene.level2d");
+    assert_eq!(
+        extend::offered_camera_modes(Some(two_d)),
+        vec![ui_level_editor::CameraMode::Front],
+        "a 2D level hides the 3D camera modes"
+    );
+    for scene in [
+        None,
+        Some(std::path::Path::new("scene.level")),
+        Some(std::path::Path::new("scene.level.json")),
+    ] {
+        assert_eq!(
+            extend::offered_camera_modes(scene).len(),
+            5,
+            "the 3D kind offers every camera mode"
+        );
+    }
+
+    // Save As: the kind's extension, not `untitled.level`.
+    assert_eq!(
+        extend::save_as_default_name(Some(two_d)),
+        "untitled.level2d"
+    );
+    assert_eq!(extend::save_as_default_name(None), "untitled.level");
+    assert_eq!(
+        extend::save_as_default_name(Some(std::path::Path::new("scene.level"))),
+        "untitled.level"
+    );
+
+    // A new file of the kind, as the file manager writes it from the kind's
+    // default content: it starts with a camera, and loads as one.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scene.level2d");
+    let content = serde_json::json!({
+        "version": "2.0",
+        "objects": (kind.default_objects)(),
+        "metadata": { "created": "", "modified": "", "editor_version": "" },
+        "world_settings": {
+            "render_pipeline": (kind.render_pipeline)(),
+            "pipeline_version": engine_backend::subsystems::render::helio_renderer::pipelines::PIPELINE_VERSION,
+        },
+    });
+    std::fs::write(&path, serde_json::to_vec(&content).unwrap()).unwrap();
+
+    let state = LevelEditorState::new();
+    let (_, settings) =
+        level_io::load_from_file_with_editor_state(&mut state.scene.world_mut(), &path).unwrap();
+    assert_eq!(
+        settings.render_pipeline.as_deref(),
+        Some((kind.render_pipeline)().as_str()),
+        "the level runs the pipeline its kind names"
+    );
+    let world = state.scene.world();
+    let objects = objects::get_all_objects(&world);
+    assert_eq!(objects.len(), 1, "a new 2D level has a camera");
+    assert_eq!(objects[0].name, "Camera");
+    assert_eq!(
+        objects[0].object_type,
+        ui_level_editor::scene_edit::ObjectType::Camera
+    );
+    use engine_backend::scene::attachments;
+    use helio_component::components::{CameraComponent, CameraProjectionKind};
+    let owner = world.entity_for(&objects[0].id).unwrap();
+    let cameras = attachments::enabled_components_of::<CameraComponent>(&world, owner);
+    assert_eq!(
+        cameras.len(),
+        1,
+        "the camera object carries a camera component"
+    );
+    assert_eq!(cameras[0].1.projection, CameraProjectionKind::Orthographic);
+    assert_eq!(
+        cameras[0].1.orthographic_size,
+        installed_plugins::sprites_plugin::sprites_editor::level2d::ORTHOGRAPHIC_HALF_HEIGHT,
+        "the starter camera shows what the played view starts at"
+    );
 }

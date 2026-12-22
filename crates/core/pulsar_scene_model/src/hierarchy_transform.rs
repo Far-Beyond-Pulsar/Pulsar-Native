@@ -105,7 +105,11 @@ pub fn local_for_world(
 
 /// The local transform that places `entity` at `world_pose` under its current
 /// parent.
-pub fn local_for_entity(world: &World, entity: Entity, world_pose: TransformValue) -> TransformValue {
+pub fn local_for_entity(
+    world: &World,
+    entity: Entity,
+    world_pose: TransformValue,
+) -> TransformValue {
     let parent = world.parent_of(entity);
     // With no parent the world pose is the local one; written as given, not
     // round-tripped through a matrix (a drag would drift its Euler angles).
@@ -151,24 +155,6 @@ pub fn reparent_keeping_world(
         }
     }
     Ok(())
-}
-
-/// Every object beneath `root`, nearest first. One pass over the parent links,
-/// not a scan per level.
-pub fn descendants_of(world: &World, root: Entity) -> Vec<Entity> {
-    let mut children: HashMap<Entity, Vec<Entity>> = HashMap::new();
-    for (entity, parent) in world.query::<&Parent>() {
-        children.entry(parent.0).or_default().push(entity);
-    }
-    let mut found = Vec::new();
-    let mut at = vec![root];
-    while let Some(entity) = at.pop() {
-        if let Some(kids) = children.get(&entity) {
-            found.extend(kids.iter().copied());
-            at.extend(kids.iter().copied());
-        }
-    }
-    found
 }
 
 /// The scene file version that introduced parent-relative transforms. Older

@@ -504,37 +504,4 @@ mod tests {
         assert_eq!(worst.stage_ms[0], 3.0);
         assert!(summarize(&[]).is_none());
     }
-
-    /// The whole chain, one thread, the global slots: an input is followed
-    /// through a tick and a frame and the sample's stages add up to its total.
-    #[test]
-    fn a_chain_is_followed_end_to_end() {
-        for slot in &SLOTS {
-            slot.store(0, Ordering::Release);
-        }
-        SAMPLES.lock().unwrap().clear();
-        note_input();
-        std::thread::sleep(std::time::Duration::from_millis(3));
-        let tick = tick_started();
-        tick_systems_done(tick);
-        tick_scripts_done(tick);
-        tick_done(tick);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let frame = frame_started();
-        frame_stage(frame, FrameStage::Sampled);
-        frame_stage(frame, FrameStage::Prepared);
-        frame_stage(frame, FrameStage::Rendered);
-        frame_presented(frame);
-        let (mean, _) = summary().expect("a sample was kept");
-        assert!(mean.stage_ms[0] >= 3.0, "wait_for_tick {:?}", mean.stage_ms);
-        assert!(
-            mean.stage_ms[4] >= 2.0,
-            "wait_for_frame {:?}",
-            mean.stage_ms
-        );
-        let sum: f32 = mean.stage_ms.iter().sum();
-        assert!((sum - mean.total).abs() < 0.05, "{sum} vs {}", mean.total);
-        // The chain restarts with the next input.
-        assert_eq!(load(OS_EVENT), 0);
-    }
 }

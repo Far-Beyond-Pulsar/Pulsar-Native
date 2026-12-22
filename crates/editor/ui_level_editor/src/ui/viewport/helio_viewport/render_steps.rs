@@ -133,7 +133,10 @@ impl HelioViewport {
     /// takes it too.
     pub(super) fn apply_tool_requests(&mut self) {
         // A shared session shows this editor camera to the others.
-        let shared = self.shared_state.try_read().and_then(|s| s.scene.collab.clone());
+        let shared = self
+            .shared_state
+            .try_read()
+            .and_then(|s| s.scene.collab.clone());
         if let Some(session) = shared {
             if let Ok(engine) = self.gpu_engine.try_lock() {
                 if let Some(camera) = engine.editor_camera_state() {

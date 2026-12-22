@@ -149,7 +149,13 @@ impl ScriptDriver {
             self.globals_started = true;
             self.start_globals(world, report);
         }
-        if !self.roles_started && !self.roles_held {
+        // A level's roles wait for its level: before any level has begun (a
+        // windowed game prepares its startup level on a worker) there is
+        // nothing to start, and the first script phases must not mark them
+        // started, nor announce a game with no level. A driver with roles set
+        // and no level flow (a test, a tool) still starts them.
+        let waiting_for_level = self.level.is_empty() && self.world_roles.is_empty();
+        if !self.roles_started && !self.roles_held && !waiting_for_level {
             self.roles_started = true;
             self.start_roles(world, report);
         }

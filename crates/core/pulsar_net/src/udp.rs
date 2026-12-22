@@ -141,7 +141,16 @@ fn nonce(seq: u64) -> Nonce {
 impl UdpLane {
     /// A lane with strict newest-only replay protection.
     pub fn new(keys: &UdpKeys) -> UdpLane {
-        UdpLane { sid: keys.sid, send: key(&keys.send), recv: key(&keys.recv), send_seq: 0, high: 0, peer: None, heard: None, stats: UdpStats::default() }
+        UdpLane {
+            sid: keys.sid,
+            send: key(&keys.send),
+            recv: key(&keys.recv),
+            send_seq: 0,
+            high: 0,
+            peer: None,
+            heard: None,
+            stats: UdpStats::default(),
+        }
     }
 
     /// The public session id.
@@ -156,7 +165,8 @@ impl UdpLane {
 
     /// Whether an authentic datagram arrived within [`LIVE`].
     pub fn up(&self, now: Instant) -> bool {
-        self.heard.is_some_and(|h| now.saturating_duration_since(h) < LIVE)
+        self.heard
+            .is_some_and(|h| now.saturating_duration_since(h) < LIVE)
     }
 
     fn seal(&mut self, kind: u8, payload: &[u8]) -> Option<Vec<u8>> {
@@ -171,7 +181,9 @@ impl UdpLane {
         let mut body = Vec::with_capacity(1 + payload.len() + TAG);
         body.push(kind);
         body.extend_from_slice(payload);
-        self.send.seal_in_place_append_tag(nonce(self.send_seq), Aad::from(aad), &mut body).ok()?;
+        self.send
+            .seal_in_place_append_tag(nonce(self.send_seq), Aad::from(aad), &mut body)
+            .ok()?;
         dg.extend_from_slice(&body);
         self.stats.sent += 1;
         Some(dg)
@@ -211,7 +223,10 @@ impl UdpLane {
         }
         let aad = <[u8; HEADER]>::try_from(&dg[..HEADER]).map_err(|_| Refused::Shape)?;
         let mut body = dg[HEADER..].to_vec();
-        let plain = self.recv.open_in_place(nonce(seq), Aad::from(aad), &mut body).map_err(|_| Refused::Auth)?;
+        let plain = self
+            .recv
+            .open_in_place(nonce(seq), Aad::from(aad), &mut body)
+            .map_err(|_| Refused::Auth)?;
         // Authentic and newer: only now does it move the window, the peer address and the clock.
         self.high = seq;
         self.peer = Some(from);
@@ -243,8 +258,21 @@ pub struct ClientUdp {
 
 impl ClientUdp {
     /// A client lane that starts probing `dest`.
-    pub fn new(io: Box<dyn Datagrams>, dest: SocketAddr, keys: &UdpKeys, now: Instant, probe_timeout: Duration) -> ClientUdp {
-        ClientUdp { io, dest, lane: UdpLane::new(keys), started: now, probe_timeout, last_probe: None }
+    pub fn new(
+        io: Box<dyn Datagrams>,
+        dest: SocketAddr,
+        keys: &UdpKeys,
+        now: Instant,
+        probe_timeout: Duration,
+    ) -> ClientUdp {
+        ClientUdp {
+            io,
+            dest,
+            lane: UdpLane::new(keys),
+            started: now,
+            probe_timeout,
+            last_probe: None,
+        }
     }
 
     /// Whether the lane currently carries traffic.
@@ -268,7 +296,8 @@ impl ClientUdp {
                         self.lane.stats.rejected += 1;
                         continue;
                     }
-                    if let Ok(Opened::Data(d)) = self.lane.open(&buf[..n.min(buf.len())], from, now) {
+                    if let Ok(Opened::Data(d)) = self.lane.open(&buf[..n.min(buf.len())], from, now)
+                    {
                         inbox.push(d);
                     }
                 }
@@ -284,7 +313,10 @@ impl ClientUdp {
         } else {
             RETRY
         };
-        if self.last_probe.is_none_or(|t| now.saturating_duration_since(t) >= gap) {
+        if self
+            .last_probe
+            .is_none_or(|t| now.saturating_duration_since(t) >= gap)
+        {
             self.last_probe = Some(now);
             if let Some(p) = self.lane.seal_probe() {
                 let _ = self.io.send_to(&p, self.dest);

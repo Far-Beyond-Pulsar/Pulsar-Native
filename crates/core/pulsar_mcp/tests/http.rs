@@ -187,10 +187,27 @@ fn the_endpoint_file_names_the_server_and_goes_when_it_stops() {
     let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(written["url"], server.url());
     assert_eq!(written["token"], server.token());
+    assert_eq!(written["pid"], std::process::id());
+    assert!(
+        written.get("project").is_none(),
+        "no project named when the config carries none"
+    );
     assert_eq!(
         written["client_config"]["mcpServers"]["pulsar"]["headers"]["Authorization"],
         format!("Bearer {}", server.token())
     );
     server.stop();
     assert!(!file.exists(), "the endpoint file is removed on stop");
+}
+
+#[test]
+fn the_default_endpoint_file_is_one_per_process() {
+    let file = pulsar_mcp::default_endpoint_file();
+    let name = file.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        name,
+        format!("endpoint-{}.json", std::process::id()),
+        "one file per editor process"
+    );
+    assert_eq!(file.parent(), Some(pulsar_mcp::endpoint_dir().as_path()));
 }

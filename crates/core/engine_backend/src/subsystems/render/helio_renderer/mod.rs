@@ -10,15 +10,11 @@ mod gpu_trace_calibrated;
 pub mod host_parts;
 mod interaction;
 pub mod pad_control;
-#[allow(
-    deprecated,
-    reason = "the old registration is exported for one release"
-)]
 pub use interaction::{
     commit_instance_edit, content_triangles, describe_sub_object, despawn_instance_proxies,
-    spawn_instance_proxy, sub_object_summary, ContentGeometryRegistration, EditError, InstanceEdit,
-    InstanceInfo, InstanceProxy, PickHit, PickRegistration, PickShape, SceneInteraction,
-    SubObjectFns, SubObjectSummary, ViewIconImageRegistration, ViewIconRegistration,
+    spawn_instance_proxy, sub_object_summary, EditError, InstanceEdit, InstanceInfo, InstanceProxy,
+    PickHit, PickRegistration, PickShape, SceneInteraction, SubObjectFns, SubObjectSummary,
+    ViewIconImageRegistration, ViewIconRegistration,
 };
 pub mod pipelines;
 pub mod project_settings;
@@ -36,8 +32,8 @@ pub use fly_camera::FlyCamera;
 pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
-    EditorLines, EditorLinesRegistration, RenderFeatureRegistration, ViewFieldOfViewRegistration,
-    ViewOverscanRegistration,
+    DrawnFieldOfView, EditorLines, EditorLinesRegistration, RenderFeatureRegistration,
+    ViewFieldOfViewRegistration, ViewOverscanRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

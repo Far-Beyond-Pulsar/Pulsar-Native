@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine_fs::sync::wire::Message;
-use engine_fs::sync::{forget_participation, frame, is_participant_copy, set_mode, FrameReader, Preview, Options, Replica, SyncMode};
+use engine_fs::sync::{
+    forget_participation, frame, is_participant_copy, set_mode, FrameReader, Options, Preview,
+    Replica, SyncMode,
+};
 use engine_fs::sync_plan::{Action, Choice, ConflictKind};
 use engine_fs::sync_status::{FileState, SessionPhase, SyncCommand, SyncNotice, SyncStatusStore};
 use tempfile::TempDir;
@@ -43,7 +46,10 @@ fn project(files: &[(&str, &[u8])]) -> TempDir {
 }
 
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }
 
 struct Node {
@@ -55,9 +61,17 @@ struct Node {
 impl Node {
     fn open(dir: &Path, authority: bool, at: u64) -> Self {
         let store = Arc::new(SyncStatusStore::default());
-        let options = Options { rescan_ms: 0, retry_ms: 200, ..Options::default() };
+        let options = Options {
+            rescan_ms: 0,
+            retry_ms: 200,
+            ..Options::default()
+        };
         let replica = Replica::open(dir, authority, store.clone(), options, at).unwrap();
-        Self { root: dir.to_path_buf(), store, replica }
+        Self {
+            root: dir.to_path_buf(),
+            store,
+            replica,
+        }
     }
 
     fn ready(&self) -> bool {
@@ -91,7 +105,15 @@ struct World {
 impl World {
     fn new(host: &Path) -> Self {
         let now = now();
-        Self { nodes: vec![Node::open(host, true, now)], wire: Vec::new(), now, seed: 0x2545_f491, loss: 0, duplicates: 0, data_bytes: 0 }
+        Self {
+            nodes: vec![Node::open(host, true, now)],
+            wire: Vec::new(),
+            now,
+            seed: 0x2545_f491,
+            loss: 0,
+            duplicates: 0,
+            data_bytes: 0,
+        }
     }
 
     /// Join in merge mode, which most tests are about.
@@ -137,7 +159,10 @@ impl World {
         let mut arriving = std::mem::take(&mut self.wire);
         if self.loss > 0 {
             for i in (1..arriving.len()).rev() {
-                self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                self.seed = self
+                    .seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
                 arriving.swap(i, (self.seed >> 33) as usize % (i + 1));
             }
         }
@@ -147,13 +172,18 @@ impl World {
             }
             match Message::decode(&bytes).unwrap() {
                 Message::Data { bytes, .. } => self.data_bytes += bytes.len() as u64,
-                Message::Files { files } => self.data_bytes += files.iter().map(|f| f.2.len() as u64).sum::<u64>(),
+                Message::Files { files } => {
+                    self.data_bytes += files.iter().map(|f| f.2.len() as u64).sum::<u64>()
+                }
                 _ => {}
             }
             let peer = if to == 0 { from as u32 } else { HOST };
             let times = if self.roll(self.duplicates) { 2 } else { 1 };
             for _ in 0..times {
-                self.nodes[to].replica.receive(peer, &bytes, self.now).unwrap();
+                self.nodes[to]
+                    .replica
+                    .receive(peer, &bytes, self.now)
+                    .unwrap();
             }
         }
     }
@@ -165,14 +195,21 @@ impl World {
             }
             self.step();
         }
-        let states: Vec<_> = self.nodes.iter().map(|n| (n.store.progress(), n.store.plan())).collect();
+        let states: Vec<_> = self
+            .nodes
+            .iter()
+            .map(|n| (n.store.progress(), n.store.plan()))
+            .collect();
         panic!("never happened: {what}\n{states:#?}");
     }
 
     /// Accept the plan of guest `n` and wait until it may edit.
     fn sync(&mut self, n: usize) {
         self.until("a plan or ready", |w| {
-            matches!(w.nodes[n].store.progress().phase, SessionPhase::AwaitingAccept | SessionPhase::Ready)
+            matches!(
+                w.nodes[n].store.progress().phase,
+                SessionPhase::AwaitingAccept | SessionPhase::Ready
+            )
         });
         if !self.nodes[n].ready() {
             assert!(!self.nodes[n].store.may_edit());
@@ -223,34 +260,61 @@ fn joined_over_a_bad_pipe(loss: u64, duplicates: u64) {
         (".env", b"SECRET=1"),
         ("target/out", b"build"),
     ]);
-    let guest = project(&[("changed.txt", b"the guest's\n"), ("only_mine.txt", b"mine\n")]);
+    let guest = project(&[
+        ("changed.txt", b"the guest's\n"),
+        ("only_mine.txt", b"mine\n"),
+    ]);
     let mut world = World::new(host.path());
     (world.loss, world.duplicates) = (loss, duplicates);
     let n = world.join(guest.path());
-    world.until("a plan", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+    world.until("a plan", |w| {
+        w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+    });
 
     // Nothing moved yet, and nothing may be edited.
     assert!(!world.nodes[n].store.may_edit());
     assert_eq!(world.file(n, "assets/big.bin"), None);
     let plan = world.nodes[n].store.plan().unwrap();
-    let conflicts: Vec<_> = plan.conflicts().map(|s| (s.path.as_str(), s.action)).collect();
-    assert_eq!(conflicts, [("changed.txt", Action::Conflict(ConflictKind::Unrelated))]);
+    let conflicts: Vec<_> = plan
+        .conflicts()
+        .map(|s| (s.path.as_str(), s.action))
+        .collect();
+    assert_eq!(
+        conflicts,
+        [("changed.txt", Action::Conflict(ConflictKind::Unrelated))]
+    );
 
     // With a conflict open, accepting does nothing.
     world.nodes[n].store.send(SyncCommand::Accept);
     world.settle();
     assert_eq!(world.file(n, "assets/big.bin"), None);
 
-    world.nodes[n].store.send(SyncCommand::Choose { path: None, choice: Choice::Theirs });
+    world.nodes[n].store.send(SyncCommand::Choose {
+        path: None,
+        choice: Choice::Theirs,
+    });
     world.sync(n);
-    for path in ["src/main.rs", "assets/big.bin", "assets/deep/er/small.txt", "changed.txt", "empty"] {
+    for path in [
+        "src/main.rs",
+        "assets/big.bin",
+        "assets/deep/er/small.txt",
+        "changed.txt",
+        "empty",
+    ] {
         assert_eq!(world.file(n, path), world.file(0, path), "{path}");
     }
-    assert_eq!(world.file(n, "only_mine.txt").unwrap(), b"mine\n", "a file only here stays");
+    assert_eq!(
+        world.file(n, "only_mine.txt").unwrap(),
+        b"mine\n",
+        "a file only here stays"
+    );
     assert_eq!(world.file(0, "only_mine.txt"), None, "and is not sent");
     assert_eq!(world.file(n, ".env"), None);
     assert_eq!(world.file(n, "target/out"), None);
-    assert_eq!(trashed(guest.path(), "changed.txt"), [b"the guest's\n".to_vec()]);
+    assert_eq!(
+        trashed(guest.path(), "changed.txt"),
+        [b"the guest's\n".to_vec()]
+    );
     assert_eq!(world.state(n, "assets/big.bin"), Some(FileState::Cached));
     assert_eq!(world.state(0, "assets/big.bin"), Some(FileState::Authority));
 }
@@ -276,11 +340,16 @@ fn saves_reach_the_authority_and_every_other_participant() {
     world.sync(b);
 
     world.nodes[a].save("a.txt", b"ana was here\n");
-    assert_eq!(world.state(a, "a.txt"), Some(FileState::Modified), "at once, before anything is sent");
+    assert_eq!(
+        world.state(a, "a.txt"),
+        Some(FileState::Modified),
+        "at once, before anything is sent"
+    );
     let big = noise(1 << 20, 2);
     world.nodes[a].save("new/asset.bin", &big);
     world.until("forwarded", |w| {
-        w.file(b, "a.txt").as_deref() == Some(b"ana was here\n") && w.file(b, "new/asset.bin") == Some(big.clone())
+        w.file(b, "a.txt").as_deref() == Some(b"ana was here\n")
+            && w.file(b, "new/asset.bin") == Some(big.clone())
     });
     world.settle();
     assert_eq!(world.file(0, "new/asset.bin"), Some(big));
@@ -292,11 +361,16 @@ fn saves_reach_the_authority_and_every_other_participant() {
     world.nodes[0].save("a.txt", b"the host's turn\n");
     world.nodes[0].delete("dir/b.bin");
     world.until("to both", |w| {
-        [a, b].iter().all(|&n| w.file(n, "a.txt").as_deref() == Some(b"the host's turn\n") && w.file(n, "dir/b.bin").is_none())
+        [a, b].iter().all(|&n| {
+            w.file(n, "a.txt").as_deref() == Some(b"the host's turn\n")
+                && w.file(n, "dir/b.bin").is_none()
+        })
     });
     assert_eq!(trashed(bo.path(), "b.bin"), [b"two".to_vec()]);
     world.nodes[b].delete("new/asset.bin");
-    world.until("deleted everywhere", |w| w.file(0, "new/asset.bin").is_none() && w.file(a, "new/asset.bin").is_none());
+    world.until("deleted everywhere", |w| {
+        w.file(0, "new/asset.bin").is_none() && w.file(a, "new/asset.bin").is_none()
+    });
 }
 
 #[test]
@@ -314,23 +388,41 @@ fn changes_at_the_same_time_merge_or_keep_both() {
     world.nodes[a].save("s.lua", b"ONE\ntwo\nthree\nfour\nfive\n");
     world.nodes[b].save("s.lua", b"one\ntwo\nthree\nfour\nFIVE\n");
     let merged = b"ONE\ntwo\nthree\nfour\nFIVE\n".to_vec();
-    world.until("merged everywhere", |w| (0..3).all(|n| w.file(n, "s.lua") == Some(merged.clone())));
+    world.until("merged everywhere", |w| {
+        (0..3).all(|n| w.file(n, "s.lua") == Some(merged.clone()))
+    });
 
     // A binary file: the first to arrive stays, the other keeps theirs.
     world.nodes[a].save("t.bin", b"ana");
     world.nodes[b].save("t.bin", b"bo!");
-    world.until("told", |w| [a, b].iter().any(|&n| w.state(n, "t.bin") == Some(FileState::Conflict)));
+    world.until("told", |w| {
+        [a, b]
+            .iter()
+            .any(|&n| w.state(n, "t.bin") == Some(FileState::Conflict))
+    });
     world.settle();
-    let (winner, loser) = if world.state(a, "t.bin") == Some(FileState::Conflict) { (b, a) } else { (a, b) };
+    let (winner, loser) = if world.state(a, "t.bin") == Some(FileState::Conflict) {
+        (b, a)
+    } else {
+        (a, b)
+    };
     let first = world.file(winner, "t.bin").unwrap();
     let kept = world.file(loser, "t.bin").unwrap();
     assert_ne!(first, kept, "neither save is lost");
     assert_eq!(world.file(0, "t.bin"), Some(first));
     assert_eq!(world.nodes[loser].store.progress().conflicts, 1);
-    assert_eq!(world.nodes[loser].store.plan().unwrap().conflicts().count(), 1);
+    assert_eq!(
+        world.nodes[loser].store.plan().unwrap().conflicts().count(),
+        1
+    );
 
-    world.nodes[loser].store.send(SyncCommand::Choose { path: Some("t.bin".into()), choice: Choice::Mine });
-    world.until("theirs everywhere", |w| (0..3).all(|n| w.file(n, "t.bin") == Some(kept.clone())));
+    world.nodes[loser].store.send(SyncCommand::Choose {
+        path: Some("t.bin".into()),
+        choice: Choice::Mine,
+    });
+    world.until("theirs everywhere", |w| {
+        (0..3).all(|n| w.file(n, "t.bin") == Some(kept.clone()))
+    });
     assert_eq!(world.nodes[loser].store.progress().conflicts, 0);
 }
 
@@ -346,7 +438,11 @@ fn a_save_that_could_not_be_sent_survives_a_restart() {
     world.loss = 100;
     world.nodes[n].save("a.txt", b"saved offline\n");
     world.settle();
-    assert_ne!(world.state(n, "a.txt"), Some(FileState::Cached), "not confirmed");
+    assert_ne!(
+        world.state(n, "a.txt"),
+        Some(FileState::Cached),
+        "not confirmed"
+    );
     assert_eq!(world.file(0, "a.txt").unwrap(), b"one\n");
 
     // The editor closes; the host changes something meanwhile.
@@ -358,12 +454,23 @@ fn a_save_that_could_not_be_sent_survives_a_restart() {
 
     world.loss = 0;
     let n = world.join(guest.path());
-    world.until("a plan", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+    world.until("a plan", |w| {
+        w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+    });
     let plan = world.nodes[n].store.plan().unwrap();
-    let steps: Vec<_> = plan.steps.iter().map(|s| (s.path.as_str(), s.action)).collect();
-    assert_eq!(steps, [("a.txt", Action::Upload), ("b.txt", Action::Download)]);
+    let steps: Vec<_> = plan
+        .steps
+        .iter()
+        .map(|s| (s.path.as_str(), s.action))
+        .collect();
+    assert_eq!(
+        steps,
+        [("a.txt", Action::Upload), ("b.txt", Action::Download)]
+    );
     world.sync(n);
-    world.until("uploaded", |w| w.file(0, "a.txt").as_deref() == Some(b"saved offline\n"));
+    world.until("uploaded", |w| {
+        w.file(0, "a.txt").as_deref() == Some(b"saved offline\n")
+    });
     assert_eq!(world.file(n, "b.txt").unwrap(), b"x\ny\nZ\n");
 }
 
@@ -374,20 +481,32 @@ fn a_large_file_resumes_and_only_changed_chunks_travel() {
     let guest = project(&[]);
     let mut world = World::new(host.path());
     let n = world.join(guest.path());
-    world.until("a plan", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+    world.until("a plan", |w| {
+        w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+    });
     world.nodes[n].store.send(SyncCommand::Accept);
-    world.until("half way", |w| w.nodes[n].store.progress().bytes_done > 3 << 20);
+    world.until("half way", |w| {
+        w.nodes[n].store.progress().bytes_done > 3 << 20
+    });
     world.disconnect(n);
     world.nodes.pop();
     assert_eq!(world.file(0, "big.bin"), Some(big.clone()));
-    assert_eq!(read(guest.path(), "big.bin"), None, "nothing partial is put in the project");
+    assert_eq!(
+        read(guest.path(), "big.bin"),
+        None,
+        "nothing partial is put in the project"
+    );
 
     let before = world.data_bytes;
     let n = world.join(guest.path());
     world.sync(n);
     assert_eq!(world.file(n, "big.bin"), Some(big.clone()));
     let resumed = world.data_bytes - before;
-    assert!(resumed < 6 << 20, "resumed with {resumed} of {} bytes", big.len());
+    assert!(
+        resumed < 6 << 20,
+        "resumed with {resumed} of {} bytes",
+        big.len()
+    );
 
     let mut edited = big.clone();
     edited.splice(4_000_000..4_000_000, *b"a few inserted bytes");
@@ -415,21 +534,59 @@ fn a_hostile_peer_cannot_write_outside_or_over_secrets() {
         use sha2::{Digest, Sha256};
         Sha256::digest(&bytes).into()
     };
-    let record = engine_fs::sync::version::Record { hash: Some(hash), size: 4, modified: 1, version };
-    for path in ["../escaped", "/abs", "C:/abs", ".env", ".git/config", "GIT~1/config", "a/../../escaped", ".pulsar/x"] {
-        let announce = Message::Announce { path: path.into(), record: record.clone(), inline: Some(bytes.clone()) };
-        world.nodes[n].replica.receive(HOST, &announce.encode(), world.now).unwrap();
-        world.nodes[0].replica.receive(n as u32, &announce.encode(), world.now).unwrap();
-        let get = Message::Get { path: path.into(), hash, offset: 0, len: 4 };
-        world.nodes[0].replica.receive(n as u32, &get.encode(), world.now).unwrap();
+    let record = engine_fs::sync::version::Record {
+        hash: Some(hash),
+        size: 4,
+        modified: 1,
+        version,
+    };
+    for path in [
+        "../escaped",
+        "/abs",
+        "C:/abs",
+        ".env",
+        ".git/config",
+        "GIT~1/config",
+        "a/../../escaped",
+        ".pulsar/x",
+    ] {
+        let announce = Message::Announce {
+            path: path.into(),
+            record: record.clone(),
+            inline: Some(bytes.clone()),
+        };
+        world.nodes[n]
+            .replica
+            .receive(HOST, &announce.encode(), world.now)
+            .unwrap();
+        world.nodes[0]
+            .replica
+            .receive(n as u32, &announce.encode(), world.now)
+            .unwrap();
+        let get = Message::Get {
+            path: path.into(),
+            hash,
+            offset: 0,
+            len: 4,
+        };
+        world.nodes[0]
+            .replica
+            .receive(n as u32, &get.encode(), world.now)
+            .unwrap();
     }
     for (peer, bytes) in world.nodes[0].replica.poll(world.now) {
-        assert!(!matches!(Message::decode(&bytes).unwrap(), Message::Data { .. }), "served to {peer}");
+        assert!(
+            !matches!(Message::decode(&bytes).unwrap(), Message::Data { .. }),
+            "served to {peer}"
+        );
     }
     assert!(!guest.path().parent().unwrap().join("escaped").exists());
     assert_eq!(world.file(n, ".env").unwrap(), b"MINE");
     assert_eq!(world.file(n, ".git/config").unwrap(), b"mine");
-    assert!(world.nodes[n].replica.receive(HOST, &[200, 1, 2], world.now).is_err());
+    assert!(world.nodes[n]
+        .replica
+        .receive(HOST, &[200, 1, 2], world.now)
+        .is_err());
 }
 
 #[test]
@@ -437,7 +594,11 @@ fn many_files_in_both_directions_arrive() {
     let host = project(&[]);
     let guest = project(&[]);
     for i in 0..700u32 {
-        write(host.path(), &format!("a/{}/{i}.txt", i % 3), format!("h{i}\n").as_bytes());
+        write(
+            host.path(),
+            &format!("a/{}/{i}.txt", i % 3),
+            format!("h{i}\n").as_bytes(),
+        );
         write(host.path(), &format!("same/{i}.txt"), b"same\n");
     }
     write(host.path(), "empty", b"");
@@ -475,7 +636,11 @@ fn names_differing_only_by_case_never_overwrite_each_other() {
     assert_eq!(world.file(n, "Docs/Notes.txt").unwrap(), b"guest\n");
     for node in [0, n] {
         let p = world.nodes[node].store.progress();
-        assert!(!p.failures.is_empty() || p.conflicts > 0, "node {node}: {p:?} {:?}", world.nodes[node].store.plan());
+        assert!(
+            !p.failures.is_empty() || p.conflicts > 0,
+            "node {node}: {p:?} {:?}",
+            world.nodes[node].store.plan()
+        );
     }
 }
 
@@ -487,18 +652,31 @@ fn a_link_out_of_the_project_is_neither_read_nor_written_through() {
     let host = project(&[("in/a.txt", b"one\n"), ("linked/b.txt", b"two\n")]);
     let guest = project(&[]);
     let junction = |at: PathBuf| {
-        let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(at).arg(outside.path()).output().unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(at)
+            .arg(outside.path())
+            .output()
+            .unwrap();
         assert!(made.status.success(), "{made:?}");
     };
     junction(host.path().join("out"));
     junction(guest.path().join("linked"));
     let mut world = World::new(host.path());
     let n = world.join(guest.path());
-    world.until("a plan", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+    world.until("a plan", |w| {
+        w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+    });
     world.nodes[n].store.send(SyncCommand::Accept);
     world.settle();
-    assert!(world.file(n, "out/secret.txt").is_none(), "the host's link is not listed");
-    assert!(!outside.path().join("b.txt").exists(), "nothing is written through the guest's link");
+    assert!(
+        world.file(n, "out/secret.txt").is_none(),
+        "the host's link is not listed"
+    );
+    assert!(
+        !outside.path().join("b.txt").exists(),
+        "nothing is written through the guest's link"
+    );
 }
 
 #[cfg(windows)]
@@ -510,7 +688,11 @@ fn a_file_another_program_holds_is_not_taken_for_deleted() {
     let mut world = World::new(host.path());
     let n = world.join(guest.path());
     world.sync(n);
-    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(guest.path().join("a.txt")).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(guest.path().join("a.txt"))
+        .unwrap();
     world.nodes[n].store.note_write("a.txt");
     world.settle();
     assert_eq!(world.file(0, "a.txt").unwrap(), b"one\n");
@@ -521,7 +703,9 @@ fn a_file_another_program_holds_is_not_taken_for_deleted() {
 
 #[test]
 fn a_stopped_join_waits_for_another_accept() {
-    let big: Vec<u8> = (0..4 << 20).map(|i: u32| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    let big: Vec<u8> = (0..4 << 20)
+        .map(|i: u32| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
     let host = project(&[("big.bin", &big)]);
     let guest = project(&[]);
     let mut world = World::new(host.path());
@@ -549,7 +733,12 @@ fn a_stopped_join_waits_for_another_accept() {
 #[test]
 fn authority_is_law_replaces_and_removes_without_asking() {
     let host = project(&[("a.txt", b"session\n"), ("b/c.txt", b"same\n")]);
-    let guest = project(&[("a.txt", b"local\n"), ("b/c.txt", b"same\n"), ("extra.txt", b"mine\n"), (".env", b"KEY=1\n")]);
+    let guest = project(&[
+        ("a.txt", b"local\n"),
+        ("b/c.txt", b"same\n"),
+        ("extra.txt", b"mine\n"),
+        (".env", b"KEY=1\n"),
+    ]);
     let mut world = World::new(host.path());
     set_mode(guest.path(), SyncMode::AuthorityLaw).unwrap();
     let n = world.join_as_chosen(guest.path());
@@ -565,7 +754,11 @@ fn authority_is_law_replaces_and_removes_without_asking() {
 
 #[test]
 fn unconfirmed_saves_go_first_and_offline_the_copy_is_locked() {
-    let host = project(&[("kept.txt", b"1\n"), ("both.bin", b"1"), ("gone.txt", b"1\n")]);
+    let host = project(&[
+        ("kept.txt", b"1\n"),
+        ("both.bin", b"1"),
+        ("gone.txt", b"1\n"),
+    ]);
     let guest = project(&[]);
     set_mode(guest.path(), SyncMode::AuthorityLaw).unwrap();
     let mut world = World::new(host.path());
@@ -621,15 +814,27 @@ fn with_no_mode_chosen_nothing_changes_until_one_is() {
         let mut world = World::new(host.path());
         let n = world.join_as_chosen(guest.path());
         let store = world.nodes[n].store.clone();
-        world.until("a preview", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+        world.until("a preview", |w| {
+            w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+        });
         let preview = Preview::of(&store.plan().unwrap());
-        assert_eq!((preview.replaced, preview.removed, preview.added), (vec!["a.txt".into()], vec!["extra.txt".into()], vec!["new.txt".into()]));
+        assert_eq!(
+            (preview.replaced, preview.removed, preview.added),
+            (
+                vec!["a.txt".into()],
+                vec!["extra.txt".into()],
+                vec!["new.txt".into()]
+            )
+        );
         store.send(SyncCommand::Accept);
         world.settle();
         assert_eq!(world.file(n, "a.txt").unwrap(), b"local\n");
         assert!(world.file(n, "extra.txt").is_some() && world.file(n, "new.txt").is_none());
         assert!(!store.may_edit());
-        assert!(!is_participant_copy(guest.path()), "leaving now leaves the project as it was");
+        assert!(
+            !is_participant_copy(guest.path()),
+            "leaving now leaves the project as it was"
+        );
 
         let review = store.progress().review;
         set_mode(guest.path(), chosen).unwrap();
@@ -638,10 +843,16 @@ fn with_no_mode_chosen_nothing_changes_until_one_is() {
             assert_eq!(store.progress().phase, SessionPhase::AwaitingAccept);
             assert_ne!(store.progress().review, review);
             assert_eq!(world.file(n, "a.txt").unwrap(), b"local\n");
-            store.send(SyncCommand::Choose { path: None, choice: Choice::Theirs });
+            store.send(SyncCommand::Choose {
+                path: None,
+                choice: Choice::Theirs,
+            });
             store.send(SyncCommand::Accept);
             world.settle();
-            assert!(world.file(n, "extra.txt").is_some(), "merge keeps what only this copy has");
+            assert!(
+                world.file(n, "extra.txt").is_some(),
+                "merge keeps what only this copy has"
+            );
         } else {
             assert!(world.file(n, "extra.txt").is_none());
         }
@@ -670,13 +881,22 @@ fn under_authority_law_a_concurrent_save_gives_way_and_says_so() {
         assert_eq!(world.file(0, path).unwrap(), theirs.as_bytes());
         assert_eq!(world.file(n, path).unwrap(), theirs.as_bytes());
         assert_eq!(world.state(n, path), Some(FileState::Cached));
-        assert!(trashed(guest.path(), path).contains(&mine.as_bytes().to_vec()), "{path}");
+        assert!(
+            trashed(guest.path(), path).contains(&mine.as_bytes().to_vec()),
+            "{path}"
+        );
     }
     let mut told = store.take_notices();
     told.sort_by_key(|SyncNotice::Overruled { path }| path.clone());
     told.dedup();
-    assert_eq!(told, ["t.bin", "u.txt"].map(|p| SyncNotice::Overruled { path: p.into() }));
-    assert_eq!((store.progress().conflicts, store.progress().pending_uploads), (0, 0));
+    assert_eq!(
+        told,
+        ["t.bin", "u.txt"].map(|p| SyncNotice::Overruled { path: p.into() })
+    );
+    assert_eq!(
+        (store.progress().conflicts, store.progress().pending_uploads),
+        (0, 0)
+    );
 }
 
 #[cfg(windows)]
@@ -689,17 +909,31 @@ fn a_rename_by_letter_case_is_carried_both_ways() {
     world.sync(n);
     world.settle();
     let names = |root: &Path| -> Vec<String> {
-        std::fs::read_dir(root.join("d")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect()
+        std::fs::read_dir(root.join("d"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect()
     };
-    for (node, from, to) in [(0, "readme.txt", "ReadMe.txt"), (n, "ReadMe.txt", "readme.txt")] {
+    for (node, from, to) in [
+        (0, "readme.txt", "ReadMe.txt"),
+        (n, "ReadMe.txt", "readme.txt"),
+    ] {
         let root = world.nodes[node].root.clone();
         std::fs::rename(root.join("d").join(from), root.join("d").join(to)).unwrap();
         world.nodes[node].store.note_write(&format!("d/{from}"));
         world.nodes[node].store.note_write(&format!("d/{to}"));
         world.settle();
         world.settle();
-        assert_eq!(names(host.path()), [to], "host after renaming at node {node}");
-        assert_eq!(names(guest.path()), [to], "guest after renaming at node {node}");
+        assert_eq!(
+            names(host.path()),
+            [to],
+            "host after renaming at node {node}"
+        );
+        assert_eq!(
+            names(guest.path()),
+            [to],
+            "guest after renaming at node {node}"
+        );
     }
     assert_eq!(world.file(n, "d/readme.txt").unwrap(), b"text\n");
 }
@@ -730,7 +964,10 @@ fn a_folder_renamed_by_letter_case_is_carried_both_ways() {
         for _ in 0..4 {
             world.settle();
         }
-        assert_eq!((top(host.path()), top(guest.path())), (to.to_owned(), to.to_owned()));
+        assert_eq!(
+            (top(host.path()), top(guest.path())),
+            (to.to_owned(), to.to_owned())
+        );
     }
     for root in [host.path(), guest.path()] {
         assert_eq!(read(root, "DOCS/Sub/a.txt").unwrap(), b"a\n");
@@ -739,20 +976,34 @@ fn a_folder_renamed_by_letter_case_is_carried_both_ways() {
     assert_eq!(world.file(n, "DOCS/.env").unwrap(), b"KEY=1\n");
     for node in [0, n] {
         let progress = world.nodes[node].store.progress();
-        assert!(progress.failures.is_empty() && progress.pending_uploads == 0, "{progress:?}");
+        assert!(
+            progress.failures.is_empty() && progress.pending_uploads == 0,
+            "{progress:?}"
+        );
     }
 }
 
 #[test]
 fn nested_ignore_files_keep_files_out_and_safe() {
-    let host = project(&[("a/.gitignore", b"*.gen\n"), ("a/x.gen", b"host\n"), ("a/y.txt", b"y\n")]);
+    let host = project(&[
+        ("a/.gitignore", b"*.gen\n"),
+        ("a/x.gen", b"host\n"),
+        ("a/y.txt", b"y\n"),
+    ]);
     let guest = project(&[("a/mine.gen", b"mine\n")]);
     let mut world = World::new(host.path());
     set_mode(guest.path(), SyncMode::AuthorityLaw).unwrap();
     let n = world.join_as_chosen(guest.path());
     world.until("ready", |w| w.nodes[n].ready());
-    assert!(world.file(n, "a/x.gen").is_none(), "ignored by the host, so not sent");
-    assert_eq!(world.file(n, "a/mine.gen").unwrap(), b"mine\n", "ignored, so not removed");
+    assert!(
+        world.file(n, "a/x.gen").is_none(),
+        "ignored by the host, so not sent"
+    );
+    assert_eq!(
+        world.file(n, "a/mine.gen").unwrap(),
+        b"mine\n",
+        "ignored, so not removed"
+    );
     assert_eq!(world.file(n, "a/y.txt").unwrap(), b"y\n");
     world.nodes[n].save("a/new.gen", b"g");
     world.settle();
@@ -770,9 +1021,18 @@ fn a_session_runs_over_a_loopback_socket() {
     let address = listener.local_addr().unwrap();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    fn run(mut node: Node, peer: u32, authority_peer: bool, mut stream: std::net::TcpStream, stop: Arc<std::sync::atomic::AtomicBool>, stop_when_ready: bool) {
+    fn run(
+        mut node: Node,
+        peer: u32,
+        authority_peer: bool,
+        mut stream: std::net::TcpStream,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        stop_when_ready: bool,
+    ) {
         stream.set_nodelay(true).unwrap();
-        stream.set_read_timeout(Some(std::time::Duration::from_millis(2))).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_millis(2)))
+            .unwrap();
         node.replica.connect(peer, authority_peer, now());
         let mut frames = FrameReader::default();
         let mut buffer = vec![0u8; 256 * 1024];
@@ -812,7 +1072,14 @@ fn a_session_runs_over_a_loopback_socket() {
     });
     let guest_node = Node::open(guest.path(), false, now());
     let started = std::time::Instant::now();
-    run(guest_node, HOST, true, std::net::TcpStream::connect(address).unwrap(), stop, true);
+    run(
+        guest_node,
+        HOST,
+        true,
+        std::net::TcpStream::connect(address).unwrap(),
+        stop,
+        true,
+    );
     println!("joined 16 MiB over loopback in {:?}", started.elapsed());
     server.join().unwrap();
     assert_eq!(read(guest.path(), "big.bin"), Some(big));
@@ -823,13 +1090,22 @@ fn a_session_runs_over_a_loopback_socket() {
 #[test]
 #[ignore = "measures; writes tens of thousands of files"]
 fn measure_large_projects() {
-    let env = |name: &str, default: u32| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let env = |name: &str, default: u32| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
     let (files, mib) = (env("SYNC_FILES", 50_000), env("SYNC_MIB", 1024));
     println!("{files} small files and {mib} MiB");
     let dir = tempfile::tempdir().unwrap();
     let started = std::time::Instant::now();
     for i in 0..files {
-        write(dir.path(), &format!("assets/{:03}/{i}.txt", i % 500), format!("file {i}\n").as_bytes());
+        write(
+            dir.path(),
+            &format!("assets/{:03}/{i}.txt", i % 500),
+            format!("file {i}\n").as_bytes(),
+        );
     }
     let huge = noise(1 << 20, 9);
     {
@@ -847,18 +1123,27 @@ fn measure_large_projects() {
         println!("{label}: {:?}", started.elapsed());
     };
     let mut host = None;
-    timed("open and hash", &mut || host = Some(Node::open(dir.path(), true, now())));
+    timed("open and hash", &mut || {
+        host = Some(Node::open(dir.path(), true, now()))
+    });
     drop(host.take());
-    timed("open again, hashes cached", &mut || host = Some(Node::open(dir.path(), true, now())));
+    timed("open again, hashes cached", &mut || {
+        host = Some(Node::open(dir.path(), true, now()))
+    });
     drop(host.take());
 
     std::io::stdout().flush().unwrap();
     let guest = tempfile::tempdir().unwrap();
     let mut world = World::new(dir.path());
     let n = world.join(guest.path());
-    timed("first join into an empty folder (simulated pipe)", &mut || {
-        world.until("plan", |w| w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
-    });
+    timed(
+        "first join into an empty folder (simulated pipe)",
+        &mut || {
+            world.until("plan", |w| {
+                w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+            });
+        },
+    );
     timed("download everything", &mut || {
         world.nodes[n].store.send(SyncCommand::Accept);
         for _ in 0..2_000_000 {
@@ -874,13 +1159,23 @@ fn measure_large_projects() {
     std::thread::sleep(std::time::Duration::from_millis(2100));
     let started = std::time::Instant::now();
     let n = world.join(guest.path());
-    world.until("rejoin", |w| w.nodes[n].store.progress().phase != SessionPhase::Comparing && w.nodes[n].store.progress().phase != SessionPhase::Connecting);
-    world.until("ready", |w| w.nodes[n].ready() || w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept);
+    world.until("rejoin", |w| {
+        w.nodes[n].store.progress().phase != SessionPhase::Comparing
+            && w.nodes[n].store.progress().phase != SessionPhase::Connecting
+    });
+    world.until("ready", |w| {
+        w.nodes[n].ready() || w.nodes[n].store.progress().phase == SessionPhase::AwaitingAccept
+    });
     println!("rejoin an identical copy: {:?}", started.elapsed());
     let started = std::time::Instant::now();
     world.nodes[n].save("assets/001/1.txt", b"edited\n");
-    world.until("at the host", |w| w.file(0, "assets/001/1.txt").as_deref() == Some(b"edited\n"));
-    println!("one save to the authority's disk (no network delay): {:?}", started.elapsed());
+    world.until("at the host", |w| {
+        w.file(0, "assets/001/1.txt").as_deref() == Some(b"edited\n")
+    });
+    println!(
+        "one save to the authority's disk (no network delay): {:?}",
+        started.elapsed()
+    );
     let uploads = env("SYNC_UPLOADS", 5_000);
     for i in 0..uploads {
         let path = format!("new/{:03}/{i}.txt", i % 100);
@@ -888,7 +1183,14 @@ fn measure_large_projects() {
         world.nodes[n].store.note_write(&path);
     }
     let started = std::time::Instant::now();
-    world.until("uploaded", |w| w.nodes[n].store.progress().pending_uploads == 0 && w.file(0, &format!("new/{:03}/{}.txt", (uploads - 1) % 100, uploads - 1)).is_some());
+    world.until("uploaded", |w| {
+        w.nodes[n].store.progress().pending_uploads == 0
+            && w.file(
+                0,
+                &format!("new/{:03}/{}.txt", (uploads - 1) % 100, uploads - 1),
+            )
+            .is_some()
+    });
     println!("upload {uploads} saves: {:?}", started.elapsed());
 }
 
@@ -903,21 +1205,33 @@ fn empty_folders_travel_both_ways_and_go_when_removed() {
     let g = world.join_as_chosen(guest_dir.path());
     world.sync(g);
     let folder = |n: usize, path: &str, w: &World| w.nodes[n].root.join(path).is_dir();
-    assert!(folder(g, "assets/empty/deeper", &world), "the join brings empty folders");
-    assert!(!folder(g, "only", &world), "and removes ones the authority has not");
+    assert!(
+        folder(g, "assets/empty/deeper", &world),
+        "the join brings empty folders"
+    );
+    assert!(
+        !folder(g, "only", &world),
+        "and removes ones the authority has not"
+    );
 
     // A folder made later, on either side.
     std::fs::create_dir_all(world.nodes[g].root.join("made/by guest")).unwrap();
     world.nodes[g].store.note_write("made");
-    world.until("the host has the new folder", |w| folder(0, "made/by guest", w));
+    world.until("the host has the new folder", |w| {
+        folder(0, "made/by guest", w)
+    });
 
     // Filling it keeps it; emptying it again leaves it empty on both.
     world.nodes[g].save("made/by guest/f.txt", b"f");
-    world.until("the file arrives", |w| w.file(0, "made/by guest/f.txt").is_some());
+    world.until("the file arrives", |w| {
+        w.file(0, "made/by guest/f.txt").is_some()
+    });
     world.settle();
     assert!(folder(0, "made/by guest", &world) && folder(g, "made/by guest", &world));
     world.nodes[g].delete("made/by guest/f.txt");
-    world.until("the file is gone", |w| w.file(0, "made/by guest/f.txt").is_none());
+    world.until("the file is gone", |w| {
+        w.file(0, "made/by guest/f.txt").is_none()
+    });
     world.settle();
     assert!(folder(0, "made/by guest", &world) && folder(g, "made/by guest", &world));
 
@@ -929,6 +1243,8 @@ fn empty_folders_travel_both_ways_and_go_when_removed() {
     world.settle();
     assert!(!folder(0, "made", &world) && !folder(g, "made", &world));
     for n in [0, g] {
-        assert!(world.file(n, "assets/empty/deeper/.pulsar-empty-folder").is_none());
+        assert!(world
+            .file(n, "assets/empty/deeper/.pulsar-empty-folder")
+            .is_none());
     }
 }

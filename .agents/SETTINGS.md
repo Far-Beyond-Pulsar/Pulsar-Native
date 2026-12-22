@@ -29,7 +29,36 @@ Settings opens), since a plugin can arrive or be enabled again after the startup
 A renderer setting a plugin adds is a `helio_settings::Group` registered with
 `SettingsGroupRegistration` (Helio owns every host setting's description, see the
 `helio-architecture` skill); a plugin's other project settings use `ProjectSettingsRegistration`
-(the materials' `texture_sampling`, the meshes' `virtual_geometry`) or `PluginSettings`.
+(the materials' `texture_sampling`) or `PluginSettings`.
+
+What a `helio_settings::Setting` can say besides its label, range and default (functions around the
+setting: `advanced(display_pixels(number(...)))`), all generic, none naming a kind:
+
+| Function | Meaning | In the window |
+|---|---|---|
+| `live`, `live_then_rebuild`, `after_restart` (none: rebuild) | when a change shows (`Applies`) | a setting that rebuilds the renderer, itself or through what follows it, ends its description with "Takes some seconds to apply"; while a renderer rebuilds, a line under the title bar says so (`rendering::rebuilding`) |
+| `advanced` | few people need it | its section stands last on the page, in the tree under **Advanced**, behind a "Show Advanced Settings" button; a search shows it |
+| `display_pixels`, `metres` | the unit | "In display pixels." |
+| `only_when(key, "a|b", ..)` | does something only while a sibling has one of these values | shown as text meanwhile (`enabled_when`) |
+| `following(Follows { group, key, values }, ..)` | a choice (the driver, in any group) gives it a value per option | shows the value in effect and "Set by <choice>: <option>"; changing it turns the choice to Custom |
+| `replaces(key, unit, ..)` | an older project stores it under `key`, in `unit` | - |
+
+**Choices that lead other settings.** While the driver has an option the follower lists, the follower
+has that option's value and its stored one waits; under `custom` (or with the driver's plugin disabled)
+it has its own. Drivers chain. So: read a group with `project_settings::resolved` or one value with
+`pulsar_settings::project::rendering::in_effect`, never `global_config().get`, and write with
+`rendering::set` (`engine_state::settings::renderer_settings`), which turns the drivers above to Custom
+and keeps every other follower at the value it had. A change made for a while (a preview) is put back
+with `rendering::Held`. A follower's default must be what its driver's default gives
+(`HostValues::faults`, tested over every plugin in `plugins/installed/tests/foliage_settings.rs`).
+
+**Older files.** `ProjectSettings::load_all` reads the groups' files together and passes them through
+`helio_settings::upgrade` once a load, logging each change: a replaced key is converted (render pixels
+to display pixels at the scale the project's `rendering` file gives; Automatic counts as `render_scale`),
+a value out of range is clamped (before, the validator dropped it without a word and the default
+applied), and a stored value that a choice not in the file would cover turns that choice to Custom, so
+it keeps its effect. The next save writes the new keys and removes the replaced ones. A choice at its
+default is written when settings under it hold values of their own: that is how the file says which counts.
 
 `pulsar_settings::project::owner_origin(owner)` names the plugin whose registration added a
 project owner (`None` for the engine's own); the Project Settings window files the owner under
@@ -68,7 +97,7 @@ rebuilds the render graph, as a group's change does.
 
 The navigation tree is at most four levels deep: the Plugins folder, a plugin's page, a setting
 group (owner) of that page, the group's sections. A section is a schema `page` (the text after
-the last ` / `); a page with one section lists none under it. A group level appears on a page
+the last ` / `; advanced settings of a page are a section of their own); a page with one section lists none under it. A group level appears on a page
 with several owners, for an owner with two or more sections; an owner with one is a single row
 (`<group>: <section>`). Clicking a group opens it at its first section. The tree is a `uniform_list` over the flattened visible rows
 (`utils::model::tree_rows`). The page is a `gpui::list` with `measure_all`: each row (page
@@ -113,6 +142,9 @@ The packager ships `<project>/.pulsar/project/*.toml` (`pulsar_content::ENGINE_S
 game loads them in `pulsar_game::standalone::prepare_engine`, so Project Settings apply to the game
 as they do in the editor. `editor` and `plugin` namespace values are not shipped: a setting a game
 reads is a `project` one.
+The file a `project` setting names ships too when the setting's field is
+`FieldType::PathSelector { directory: false }` (physics' `collision_layers`): cooked as a level's
+assets are, with a warning when there is no such file (`pulsar_package`, `saved_settings`).
 
 The pack step saves the project before it cooks (`ProjectSettings::save_changed`,
 `ui_build::runner::pack`): settings edited in Project Settings but not saved yet still reach the
@@ -171,7 +203,11 @@ text by the window otherwise (it shows the value the project wrote for Custom, n
 the window cannot show a derived value; the preset's description lists each preset's numbers). `-1` in a
 key is "from Streaming" (built-in groups; `streaming.max_texture_size` and `coarse_texture_size`) or "from
 the Medium preset" (a plugin's group): a project with no `texture_quality` file behaves as before and
-nothing is written over it. Per-texture overrides (rules by glob, entries by path) are
+nothing is written over it. `streaming.max_texture_size` also caps `max_size` under every preset, `auto`
+included: the effective size is the smaller of the preset's and the cap, a preset with no limit (`ultra`)
+gets the cap, and `0` there disables the cap (so High's 4096 and Ultra's no limit become the cap, 2048 by
+default, unless the project raises it or sets it to 0). Under Custom the cap is the `-1` fallback for the
+built-in groups and an explicit group key wins over it. Per-texture overrides (rules by glob, entries by path) are
 `<project>/.pulsar/texture_groups.json`, read by `texture_groups::overrides`; the full format and
 resolution order are in that module's docs.
 
@@ -233,7 +269,7 @@ window shows the value as text meanwhile; search still finds them). A dependant 
 | `texture_overrides_check_ms` | 1000 | 100 to 3 600 000 | `texture_groups::overrides` | live |
 | `texture_load_retries` | 3 | 1 to 100 | `reconcile_detail_within` (`fail`) | live |
 | `texture_read_ahead` | 8 | 1 to 1024 | `reconcile_detail_within` (cooked reads in flight when `asset_bind_max_per_frame` is 0) | live |
-| `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (the `-1` "from Streaming" values) | live for floor and bias; a size applies when a texture next loads |
+| `max_texture_size`, `coarse_texture_size` | 2048, 128 | existing | `texture_groups::Quality::read` (caps every preset's `max_size`; the `-1` "from Streaming" values of Custom) | live for floor and bias; a size applies when a texture next loads |
 | `cpu_cache_mb`, `derived_cache_mb` | 1024, 32768 | existing | SceneDB's residency cache and `engine_backend::scene::helio_bridge::install_derived_cache` | on load |
 
 Kept as constants, not settings: `PRUNE_EVERY` (1024 binds between registry sweeps: an amortisation
@@ -324,32 +360,69 @@ and costs what it did before.
 | `textures_sort` | `resident` | resident, name, size, format, level, native, demanded, age | `texture_view::start_state` | when a Memory Explorer opens |
 | `textures_filter_over_resident`, `textures_filter_uploading`, `textures_filter_vacated` | false | switches | `texture_view::start_state` | when a Memory Explorer opens |
 
-### `project.impostors` (the meshes plugin; sections Selection, Quality, Bake, Memory, Shadows, Debug)
+### Plants and trees: `foliage`, `impostors`, `clade`, `virtual_geometry` (2026-12-21)
 
-A `helio_settings::Group` (`helio_pass_impostor::IMPOSTORS`, `plugins/vendor/meshes/feature/impostor/src/settings.rs`) registered
-by the meshes root with `SettingsGroupRegistration`. Every default is the constant the code used before the key existed, so a
-project without keys draws, bakes and costs what it did (tests in `settings.rs`: defaults, the WGSL declares the march defaults,
-every key changes its value, ranges, sections, which keys rebuild). Read as `ImpostorSettings` (with `ImpostorMarch` and
-`ImpostorBakeSettings`): the graph values go into the renderer config (`with_impostors`), the live ones are handed to the runtime and
-the impostor host each frame by the meshes host part.
+**Foliage** (the plugin's page) starts with six choices; everything else in the four groups is advanced.
 
-| Key | Default | Range | Read by | Applies |
+| Setting (`foliage.`) | Choices | What it sets |
+|---|---|---|
+| `overall` Overall Quality | low, **medium**, high, ultra, custom | the five below |
+| `near_detail` Near Tree Detail | low, **medium**, high, ultra, custom | `clade.level_error` 1.35 / 0.67 / 0.5 / 0.33, `clade.thin_leaves_under` 4 / 2.7 / 2 / 1.3, `clade.thin_twigs_under` 2 / 1.3 / 1 / 0.7 |
+| `simplify_distance` Where Trees Simplify | near, **medium**, far, farthest, custom | `impostors.switch_size` 900 / 680 / 500 / 340 |
+| `far_detail` Far Tree Detail | low, **medium**, high, ultra, custom | `foliage.far_point_size` 4 / 2.7 / 2 / 1.3, `foliage.thin_size` 8 / 0 / 0 / 0, `impostors.views_per_ray` 2 / 3 / 3 / 3 |
+| `handover` Hand-Over | **instant**, short, smooth, long, custom | `impostors.dissolve_band` 0 / 0.1 / 0.25 / 0.5 |
+| `quality` Grass and Flowers | low, **medium**, high, ultra | grass range, density and detail distances |
+
+Overall low / medium / high / ultra choose: that level for Near Tree Detail, Far Tree Detail and Grass;
+near / medium / far / farthest; instant / instant / short / smooth. The names the meshes' settings
+follow are `helio_mesh_api::quality` (the consumer's contract): without the foliage plugin the meshes'
+settings have their own values.
+
+**Sizes on screen are display pixels**, so the upscaler's quality moves no hand-over. One place converts
+them, the graph's build: `FeatureSettings::insert_scaled` takes a function of the render scale and
+`BuildEnv::with_feature_settings` calls it for the frame, so every node of a graph (the geometry cull, the
+impostor cull, the G-buffer's dissolve) reads the same render pixels. That is why a changed render scale
+also rebuilds the graph (`Renderer::apply_render_scale`). Two readers are not graph settings: the VG
+runtime is shared by renderers, so its graphs multiply its error (`VgSettings::render_scale`), and the
+Clade table is written by the meshes' host part (`CladeSettings::at_scale`).
+
+| Was (render pixels) | Is (display pixels) | Default was | is | Render pixels at 100 % / 75 % (default) / 67 % / 50 % |
 |---|---|---|---|---|
-| `enabled`, `switch_pixels`, `dissolve_band` | true, 512 (2026-12-07, after a sharpness check against 256; was 256), 0 | -, 8 to 4096, 0 to 2 | `ImpostorSwitch` (geometry, VG and impostor culls). A mesh smaller than `helio_mesh_api::IMPOSTOR_SWITCH_FULL_RADIUS` (4 m) switches at a width in proportion to its radius, so no nearer than a 4 m mesh would (about 15 m at 512 px on a 1080-line view): near grass stays geometry | rebuild |
-| `draw_distance` | 0 (none) | 0 to 100 000 m | `IMPOSTOR_DRAW_DISTANCE` pipeline constant of the impostor cull; counted as `meshes.impostor.distance_culled` | rebuild |
-| `drawn_leaf_normals` | true | - | drawer globals | live |
-| `depth_shell`, `max_march_steps`, `refine_steps` | 0.3, 64, 6 | 0.05 to 1, 8 to 128, 0 to 10 | `IMPOSTOR_SHELL`, `IMPOSTOR_MAX_STEPS`, `IMPOSTOR_REFINE_STEPS` pipeline constants of the drawer, its debug program and the shadow caster | rebuild |
-| `mip_bias`, `trilinear` | -0.75, true (approved 2026-12-06; were 0, false) | -2 to 2, - | `IMPOSTOR_LOD_BIAS`, `IMPOSTOR_TRILINEAR` (`impostor_lod`, `impostor_shade_lod`): the level a pixel reads; colour, normal and material from two blended levels | rebuild |
-| `settle_magnified_coverage` (coverage threshold and normal spread) | true (2026-12-09) | - | `IMPOSTOR_SETTLE_MAGNIFIED` (`impostor_settled_random`): a pixel smaller than an atlas texel draws its edge at the coverage ramp's middle instead of a random level, so a magnified impostor has no texel-wide dither band | rebuild |
-| `bake_views`, `bake_resolution`, `bake_views_from`, `bake_supersample`, `bake_occlusion_rays`, `bake_occlusion_range` | 12, 256, hemisphere, 3, 0 (2026-12-07; was 4: the baked ray occlusion made impostors darker than the geometry they replace, sheet 20-far-band), 0.25 | 4 to 32, 64 to 1024, hemisphere/sphere, 1 to 4, 0 to 16, 0.05 to 1 | `BakeOptions` of the impostor host's bakes; another value gives every atlas up and loads or bakes it again (`ImpostorHost::set_bake_settings`). The built-in options keep the stored identity, so existing atlas files stay current | live |
-| `bake_texel_cm`, `bake_max_resolution` | 5.5 (2026-12-07 with the 512 switch; was 0, a fixed `bake_resolution` frame), 448 | 0 to 50 cm, 64 to 1024 | `BakeOptions::texel`, `max_resolution`: a mesh's frame resolution follows its size. Any texel other than 0 is part of the atlas identity, so atlases baked at a fixed frame are baked again once, on the first load after the change. On the Fab forest that rebake (15 atlases, one at a time) took about 3.5 min beside the level's load: ready in 268 s against about 120 s warm. The files beside each mesh are rewritten in place, so they never accumulate, but they grow about 2.2x (beech_A 201 -> 440 MB). Atlases in the project cache stay under `impostor_store::CACHE` (16 GB, `disk_budget::enforce`) | live |
-| `bake_batches_per_submission` | 4 | 1 to 12 | `ImpostorRuntime::bake_batches` (the preparation thread, per GPU submission) | live |
-| `bakes_at_once` | 2 | 1 to 8 | the impostor host (atlases loaded or baked at once) | live |
-| `atlas_upload_mb` | 4 | 0 to 256 | `frame_upload_budget` | live |
-| `atlas_budget_mb` | 0 (none) | 0 to 65 536 | the impostor host: an atlas past it is not put in the runtime (its meshes draw geometry) and the Problems panel says so; lowering it leaves out the largest first | live |
-| `cast_shadows`, `traced_shadows`, `traced_shadow_block` | true, true (approved 2026-12-06; was false), 1 | | as before (`MESH_IMPOSTOR_PLAN.md` 4c, 4f) | live, rebuild, live |
-| `traced_shadow_first_cascade` | 2 | 0 to 4 | with traced shadows, the sun cascades below it keep every caster (`MeshTracedSun::cascades`, caster cull) and the tracer skips receivers nearer than its split (`traced_near`) | rebuild |
-| `count_pixels` | false | - | the drawer's counting program | live |
+| `impostors.switch_pixels` | `switch_size` (64 to 4096) | 512 | 680 | 680 / 510 / 456 / 340 |
+| `foliage.far_point_pixels` | `far_point_size` (0 to 16) | 2 | 2.7 | 2.7 / 2.0 / 1.8 / 1.35 |
+| `foliage.stored_thin_pixels` | `thin_size` (0 to 16) | 0 | 0 | off |
+| `impostors.flat_below_pixels`, `small_plant_pixels` | `flat_below_size`, `small_plant_size` | 0 | 0 | off |
+| `clade.pixel_error` | `level_error` | 0.5 | 0.67 | 0.67 / 0.50 / 0.45 / 0.34 |
+| `clade.min_part_px` | `thin_leaves_under` | 2 | 2.7 | 2.7 / 2.0 / 1.8 / 1.35 |
+| `clade.min_twig_px` | `thin_twigs_under` | 1 | 1.3 | 1.3 / 0.98 / 0.87 / 0.65 |
+| `clade.max_twig_len_px` | `thin_twigs_shorter` | 32 | 43 | 43 / 32 / 29 / 21.5 |
+| `virtual_geometry.tau_pixels` | `shape_error` | 1 | 1.33 | 1.33 / 1.0 / 0.89 / 0.67 |
+
+The defaults were chosen at the default render scale (0.75), where a project without keys costs what it did.
+At 100 % it is cheaper (the hand-over is a quarter nearer), at 50 % dearer: trees stay full 1.5 times as far,
+about 2.25 times as many of them (computed from the sizes, not measured).
+
+**Ranges.** `dissolve_band` ends at 0.5 (it was 2): every mesh in the band is drawn twice.
+
+**Removed.** `impostors.max_march_steps`, `refine_steps` and `small_plant_refine_steps` went with the march they
+tuned. A stored value is ignored and its line stays in the project's file.
+
+**What applies when.** At once: all of `clade`, all of `virtual_geometry` but `page_budget_mb` (restart),
+`far_point_size`, `thin_size`, `clade_max_clusters`, `clade_placement_depth_cull` (`StoredLive`), and the
+impostors' baking, memory and debug settings, `drawn_leaf_normals`, `cast_shadows`, `traced_shadow_block`. So
+is Near Tree Detail. Everything else rebuilds, `switch_size`, `dissolve_band` and `views_per_ray` (Far Tree
+Detail) among them: they are constants of the G-buffer programs.
+
+**Switches.** `impostors.enabled` (stand-ins), `clade.enabled` (near trees leaf by leaf, for foliage layers with
+Virtual Geometry on) and `virtual_geometry.mode` (other meshes; it does not turn Clade off). The Problems panel
+says when one is off while something counts on it (`meshes_component::settings_findings`,
+`foliage_component::settings_findings`).
+
+Each setting's meaning and cost is its description in `impostors` (`feature/impostor/src/settings.rs`), `foliage`
+(`feature/place/src/settings.rs`), `clade` (`component/src/clade_settings.rs`) and `virtual_geometry`
+(`component/src/vg_settings.rs`); it is not repeated here. The bake options are part of an atlas's identity:
+changing one bakes every atlas again. `near_pixel_error` and `plane_cards_double_sided` are not registered: nothing
+implements them.
 
 ### Not yet cached
 
@@ -371,34 +444,13 @@ settings; slot warning and list limits; overrides limit and check; `auto_tier`; 
 margin change, the master switch (textures held coarse come back with nothing measured), 20 000 idle
 frames with no database read, and a budget or ceiling change moving the detail with nothing published.
 
-### Stored foliage impostors (`foliage` group, 2026-12-09)
-
-| Key | Default | Range | Read by | Applies |
-|---|---|---|---|---|
-| `thin_distant_impostors` | false | - | `StoredExpandPass::with_budget`: past the rows, drop the smallest plants by a stable rank and enlarge the rest | rebuild |
-| `impostor_row_budget_mb` | 256 | 16 to 2048 | the most the impostor rows grow to (212 bytes a plant) | rebuild |
-| `impostor_depth_bands` | 8 | 1 to 8 | `StoredExpandPass::with_bands`: the depth bands the impostors are drawn in, nearest first | rebuild |
-| `impostor_row_shrink_frames` | 600 | 0 to 100000 | `next_rows`: frames of needing under a quarter of the rows before they shrink (0: never) | rebuild |
-
-### Stored foliage near geometry (`foliage` group, 2026-12-09)
-
-| Key | Default | Range | Read by | Applies |
-|---|---|---|---|---|
-| `near_geometry` | true | - | `foliage_stored_near` node (`StoredNearPass`) and `stored_host` (which asks the meshes' host for each type's mesh as real geometry) | rebuild; the wants follow at once |
-| `near_max_plants` | 8192 | 64 to 65536 | `StoredNearPass::new`: rows of 208 bytes are `near_max_plants` times 4 (sections a plant); past them the rows are dropped and counted | rebuild |
-| `near_leaf_alpha` | hashed | hashed, test | `segments_of`: `RASTER_FLAG_HASHED_ALPHA` on the segments of alpha-tested materials, read by the G-buffer (`MESH_HASHED_ALPHA`) | rebuild |
-
-The hand-over distance and its band are not here: they are the shared impostor switch
-(`impostors.switch_pixels`, `impostors.dissolve_band`), which scales with the plant's size and is one rule
-for every kind (a second metre-based rule would have to agree with the impostor march). `near_pixel_error`
-and `plane_cards_double_sided` are not registered: nothing implements them yet (no reduced levels, no
-back-face normal flip for cards), and a setting that reaches nothing is not added.
-
 ## Viewport field of view (2026-12-10)
 
 `rendering.camera_fov_y_degrees` (project setting, live, 20 to 120, default 45): the vertical field of view of the
 editor's level viewport. It lives in `helio-settings` (`RENDERER` group) and is read each frame through
 `SceneRenderer::viewport_fov_y` in `frame_steps.rs`; game cameras keep their own. The forest reference A/B sets it to 60.
+A camera lens that drives the field of view overrides it (`.agents/LENS.md`): the viewport's performance overlay shows the
+field of view drawn and what set it (`FOV 45.0° (project)`, `FOV 27.0° (lens)`), from `RendererDetails::field_of_view`.
 
 **UI** (`editor.ui`): `compositor_thread` (off by default, needs a restart, Windows only) runs the
 framework's compositor thread. `engine/src/compositor.rs` reads it before the GPUI application

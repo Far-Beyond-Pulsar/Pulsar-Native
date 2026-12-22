@@ -133,7 +133,9 @@ pub struct SyncPlan {
 impl SyncPlan {
     /// What a person has to decide.
     pub fn conflicts(&self) -> impl Iterator<Item = &Step> {
-        self.steps.iter().filter(|s| matches!(s.action, Action::Conflict(_)))
+        self.steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::Conflict(_)))
     }
 
     pub fn recency(&self) -> Recency {
@@ -174,7 +176,11 @@ impl SyncPlan {
     }
 
     pub fn download_bytes(&self) -> u64 {
-        self.steps.iter().filter(|s| s.action == Action::Download).map(|s| s.bytes).sum()
+        self.steps
+            .iter()
+            .filter(|s| s.action == Action::Download)
+            .map(|s| s.bytes)
+            .sum()
     }
 }
 
@@ -196,14 +202,21 @@ impl History for () {}
 
 /// Plan the join. `base` is what both sides held at the last sync, or `None`
 /// on a first join.
-pub fn plan(base: Option<&[Entry]>, authority: &[Entry], local: &[Entry], history: &dyn History) -> SyncPlan {
+pub fn plan(
+    base: Option<&[Entry]>,
+    authority: &[Entry],
+    local: &[Entry],
+    history: &dyn History,
+) -> SyncPlan {
     let mut steps = Vec::new();
     let has_base = base.is_some();
     let base = base.unwrap_or(&[]);
     let (mut b, mut a, mut l) = (0, 0, 0);
     loop {
         let heads = [base.get(b), authority.get(a), local.get(l)];
-        let Some(path) = heads.iter().flatten().map(|e| e.path.as_str()).min() else { break };
+        let Some(path) = heads.iter().flatten().map(|e| e.path.as_str()).min() else {
+            break;
+        };
         let take = |list: &'_ [Entry], at: &mut usize| match list.get(*at) {
             Some(e) if e.path.as_str().cmp(path) == Ordering::Equal => {
                 *at += 1;
@@ -230,19 +243,39 @@ pub fn plan(base: Option<&[Entry]>, authority: &[Entry], local: &[Entry], histor
             _ => 0,
         };
         let meta = |e: Option<&Entry>| e.map(|e| (e.modified, e.size));
-        steps.push(Step { path: path.to_owned(), action, bytes, theirs: meta(there), mine: meta(here) });
+        steps.push(Step {
+            path: path.to_owned(),
+            action,
+            bytes,
+            theirs: meta(there),
+            mine: meta(here),
+        });
     }
     SyncPlan { steps }
 }
 
 /// The sides differ and there is a base.
-fn decide(base: Option<&Entry>, there: Option<&Entry>, here: Option<&Entry>, history: &dyn History, path: &str) -> Action {
+fn decide(
+    base: Option<&Entry>,
+    there: Option<&Entry>,
+    here: Option<&Entry>,
+    history: &dyn History,
+    path: &str,
+) -> Action {
     let hash = |e: Option<&Entry>| e.map(|e| e.hash);
     if hash(here) == hash(base) {
-        return if there.is_some() { Action::Download } else { Action::DeleteLocal };
+        return if there.is_some() {
+            Action::Download
+        } else {
+            Action::DeleteLocal
+        };
     }
     if hash(there) == hash(base) {
-        return if here.is_some() { Action::Upload } else { Action::DeleteRemote };
+        return if here.is_some() {
+            Action::Upload
+        } else {
+            Action::DeleteRemote
+        };
     }
     match (there, here) {
         (Some(_), Some(_)) if history.is_text(path) => Action::Merge,
@@ -253,7 +286,12 @@ fn decide(base: Option<&Entry>, there: Option<&Entry>, here: Option<&Entry>, his
 }
 
 /// The sides differ on a first join.
-fn decide_unrelated(there: Option<&Entry>, here: Option<&Entry>, history: &dyn History, path: &str) -> Action {
+fn decide_unrelated(
+    there: Option<&Entry>,
+    here: Option<&Entry>,
+    history: &dyn History,
+    path: &str,
+) -> Action {
     match (there, here) {
         (Some(_), None) => Action::Download,
         (None, _) => Action::KeepLocal,
@@ -274,11 +312,21 @@ mod tests {
     use super::*;
 
     fn files(list: &[(&str, u8)]) -> Vec<Entry> {
-        list.iter().map(|&(path, v)| Entry { path: path.into(), hash: [v; 32], size: u64::from(v), modified: u64::from(v) }).collect()
+        list.iter()
+            .map(|&(path, v)| Entry {
+                path: path.into(),
+                hash: [v; 32],
+                size: u64::from(v),
+                modified: u64::from(v),
+            })
+            .collect()
     }
 
     fn actions(plan: &SyncPlan) -> Vec<(&str, Action)> {
-        plan.steps.iter().map(|s| (s.path.as_str(), s.action)).collect()
+        plan.steps
+            .iter()
+            .map(|s| (s.path.as_str(), s.action))
+            .collect()
     }
 
     struct Git;
@@ -313,7 +361,13 @@ mod tests {
 
     #[test]
     fn only_overlapping_changes_are_conflicts() {
-        let base = files(&[("bin", 1), ("gone_here", 1), ("gone_there", 1), ("m.rs", 1), ("same", 1)]);
+        let base = files(&[
+            ("bin", 1),
+            ("gone_here", 1),
+            ("gone_there", 1),
+            ("m.rs", 1),
+            ("same", 1),
+        ]);
         let authority = files(&[("bin", 2), ("gone_here", 2), ("m.rs", 2), ("same", 4)]);
         let local = files(&[("bin", 3), ("gone_there", 3), ("m.rs", 3), ("same", 4)]);
         let plan = plan(Some(&base), &authority, &local, &Git);
@@ -353,7 +407,13 @@ mod tests {
         let plan_ = plan(Some(&base), &authority, &local, &());
         assert_eq!(
             plan_.recency(),
-            Recency { mine_newer: 1, theirs_newer: 1, undated: 1, mine_latest: Some(5), theirs_latest: Some(9) }
+            Recency {
+                mine_newer: 1,
+                theirs_newer: 1,
+                undated: 1,
+                mine_latest: Some(5),
+                theirs_latest: Some(9)
+            }
         );
         let settled = |choice| {
             let mut p = plan_.clone();
@@ -361,16 +421,36 @@ mod tests {
             (p.steps.iter().map(|s| s.action).collect::<Vec<_>>(), left)
         };
         let deleted = Action::Conflict(ConflictKind::DeletedThere);
-        assert_eq!(settled(Choice::Newer), (vec![deleted, Action::Upload, Action::Download], 1));
-        assert_eq!(settled(Choice::Older), (vec![deleted, Action::Download, Action::Upload], 1));
-        assert_eq!(settled(Choice::Mine), (vec![Action::Upload, Action::Upload, Action::Upload], 0));
-        assert_eq!(settled(Choice::Theirs), (vec![Action::DeleteLocal, Action::Download, Action::Download], 0));
+        assert_eq!(
+            settled(Choice::Newer),
+            (vec![deleted, Action::Upload, Action::Download], 1)
+        );
+        assert_eq!(
+            settled(Choice::Older),
+            (vec![deleted, Action::Download, Action::Upload], 1)
+        );
+        assert_eq!(
+            settled(Choice::Mine),
+            (vec![Action::Upload, Action::Upload, Action::Upload], 0)
+        );
+        assert_eq!(
+            settled(Choice::Theirs),
+            (
+                vec![Action::DeleteLocal, Action::Download, Action::Download],
+                0
+            )
+        );
     }
 
     #[test]
     fn a_million_matching_files_give_an_empty_plan() {
         let list: Vec<Entry> = (0..1_000_000u32)
-            .map(|i| Entry { path: format!("assets/{i:07}"), hash: [7; 32], size: 1, modified: 1 })
+            .map(|i| Entry {
+                path: format!("assets/{i:07}"),
+                hash: [7; 32],
+                size: 1,
+                modified: 1,
+            })
             .collect();
         let started = std::time::Instant::now();
         assert!(plan(Some(&list), &list, &list, &()).steps.is_empty());

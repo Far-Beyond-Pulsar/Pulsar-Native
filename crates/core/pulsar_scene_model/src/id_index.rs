@@ -4,9 +4,7 @@
 //! id. A scan per lookup makes a load of `n` objects cost `n²`, so each world
 //! keeps an index per id type. The world's components stay the only source of
 //! truth: an index follows the change journal of the component that holds the
-//! id, catches up inside each lookup, and rebuilds itself from a scan whenever
-//! the journal says it missed something (a new index, or more changes between
-//! two lookups than the journal holds).
+//! id ([`crate::journal_follower`]).
 
 use std::borrow::Borrow;
 use std::collections::HashMap;
@@ -14,10 +12,9 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::Mutex;
 
-use pulsar_scenedb::change_journal::{
-    ChangeCursor, ChangeRead, ComponentChange, ComponentChangeKind,
-};
 use pulsar_scenedb::{Component, Entity, World};
+
+use crate::journal_follower::{Behind, JournalFollower};
 
 /// A component that identifies its entity.
 pub(crate) trait Identifies: Component {
@@ -26,34 +23,36 @@ pub(crate) trait Identifies: Component {
 }
 
 pub(crate) struct IdIndex<C: Identifies> {
-    state: Mutex<State<C::Id>>,
+    state: Mutex<(JournalFollower, Ids<C::Id>)>,
     component: PhantomData<fn() -> C>,
 }
 
 impl<C: Identifies> Default for IdIndex<C> {
     fn default() -> Self {
         Self {
-            state: Mutex::new(State {
-                cursor: None,
-                changes: Vec::new(),
-                by_id: HashMap::new(),
-                id_of: HashMap::new(),
-            }),
+            state: Mutex::new((JournalFollower::default(), Ids::default())),
             component: PhantomData,
         }
     }
 }
 
-struct State<K> {
-    cursor: Option<ChangeCursor>,
-    changes: Vec<ComponentChange>,
+struct Ids<K> {
     /// Ids are unique by contract; the list only exceeds one entry while an id
     /// moves between entities.
     by_id: HashMap<K, Vec<Entity>>,
     id_of: HashMap<Entity, K>,
 }
 
-impl<K: Clone + Eq + Hash> State<K> {
+impl<K> Default for Ids<K> {
+    fn default() -> Self {
+        Self {
+            by_id: HashMap::new(),
+            id_of: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Clone + Eq + Hash> Ids<K> {
     fn forget(&mut self, entity: Entity) {
         let Some(id) = self.id_of.remove(&entity) else {
             return;
@@ -86,38 +85,30 @@ impl<C: Identifies> IdIndex<C> {
             .state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        self.catch_up(world, &mut state);
-        state
-            .by_id
+        let (follower, ids) = &mut *state;
+        follower.catch_up(
+            world,
+            |world| vec![world.open_change_cursor::<C>()],
+            |behind| match behind {
+                Behind::Entities(entities) => {
+                    for entity in entities {
+                        match world.get::<C>(entity) {
+                            Some(value) => ids.remember(entity, value.id()),
+                            None => ids.forget(entity),
+                        }
+                    }
+                }
+                Behind::Everything => {
+                    *ids = Ids::default();
+                    for (entity, value) in world.query::<&C>() {
+                        ids.remember(entity, value.id());
+                    }
+                }
+            },
+        );
+        ids.by_id
             .get(id)
             .and_then(|holders| holders.first().copied())
-    }
-
-    fn catch_up(&self, world: &World, state: &mut State<C::Id>) {
-        let mut changes = std::mem::take(&mut state.changes);
-        let complete = match &mut state.cursor {
-            Some(cursor) => world.read_changes(cursor, &mut changes) == ChangeRead::Complete,
-            None => {
-                state.cursor = Some(world.open_change_cursor::<C>());
-                false
-            }
-        };
-        if complete {
-            for change in changes.drain(..) {
-                match (change.kind, world.get::<C>(change.entity)) {
-                    (ComponentChangeKind::Removed, _) | (_, None) => state.forget(change.entity),
-                    (_, Some(value)) => state.remember(change.entity, value.id()),
-                }
-            }
-        } else {
-            changes.clear();
-            state.by_id.clear();
-            state.id_of.clear();
-            for (entity, value) in world.query::<&C>() {
-                state.remember(entity, value.id());
-            }
-        }
-        state.changes = changes;
     }
 }
 

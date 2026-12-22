@@ -165,12 +165,7 @@ impl ScriptDriver {
         // Parents before children; every script on the tree ends while its
         // components are still there.
         let mut tree = vec![entity];
-        let mut next = 0;
-        while next < tree.len() {
-            let children = world.children_of(Some(tree[next]));
-            tree.extend(children);
-            next += 1;
-        }
+        tree.extend(world.descendants_of(Some(entity)));
         for &node in &tree {
             self.stop(world, node, report);
         }

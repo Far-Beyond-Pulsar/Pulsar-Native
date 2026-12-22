@@ -1,7 +1,7 @@
 //! One editor frame: input and camera updates, then the draw.
 
-use crate::scene::lock::SceneLockExt as _;
 use super::*;
+use crate::scene::lock::SceneLockExt as _;
 
 impl HelioRenderer {
     /// Called each GPUI frame from the viewport.
@@ -358,7 +358,10 @@ impl HelioRenderer {
         // an inspector launched this process. After the GPU flush above.
         {
             profiling::profile_scope!("helio_publish_inspector_snapshot");
-            self.scene_store.read_traced().world.publish_inspector_snapshot();
+            self.scene_store
+                .read_traced()
+                .world
+                .publish_inspector_snapshot();
         }
         phases.mark("inspector");
 

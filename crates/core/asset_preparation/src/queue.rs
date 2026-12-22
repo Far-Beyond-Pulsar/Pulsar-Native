@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, TaskContext, TaskDescription, TaskDuration, threads};
 use parking_lot::{Condvar, Mutex};
@@ -11,6 +12,9 @@ use parking_lot::{Condvar, Mutex};
 use crate::{CATEGORY, Job, Jobs};
 
 type Outcome = Result<(), String>;
+
+/// How often [`Ticket::wait_unless`] looks whether it was cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Answer {
@@ -48,6 +52,20 @@ impl Ticket {
             self.0.ready.wait(&mut outcome);
         }
         outcome.clone().unwrap_or(Ok(()))
+    }
+
+    /// [`Self::wait`], given up when `cancelled` says so: `None` then. Only
+    /// the wait ends. The work goes on, since others may be waiting for the
+    /// same job, and its result is kept for whoever asks next.
+    pub fn wait_unless(&self, cancelled: &dyn Fn() -> bool) -> Option<Outcome> {
+        let mut outcome = self.0.outcome.lock();
+        while outcome.is_none() {
+            if cancelled() {
+                return None;
+            }
+            self.0.ready.wait_for(&mut outcome, CANCEL_POLL);
+        }
+        outcome.clone()
     }
 }
 
@@ -330,6 +348,23 @@ mod tests {
         retry_failed();
         assert_eq!(request(job(ran, None)).wait(), Err("no".into()));
         assert_eq!(runs.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_cancelled_wait_ends_and_the_job_does_not() {
+        // Dropped by a failing assertion too, so the job never holds up the
+        // other tests' thread.
+        let (go, gate) = mpsc::channel::<()>();
+        let ticket = request(Job::new("gated", "Wait", move |_| {
+            let _ = gate.recv();
+            Ok(())
+        }));
+        assert_eq!(ticket.wait_unless(&|| true), None);
+        assert_eq!(ticket.poll(), None);
+        drop(go);
+        assert_eq!(ticket.wait_unless(&|| false), Some(Ok(())));
+        // An answer that is there counts, cancelled or not.
+        assert_eq!(ticket.wait_unless(&|| true), Some(Ok(())));
     }
 
     #[test]
