@@ -5005,6 +5005,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluids_component"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_class_derive",
+ "fluids_sim",
+ "glam 0.33.5",
+ "helio-water-api",
+ "parking_lot 0.12.5",
+ "profiling_api",
+ "pulsar_component_lifecycle",
+ "pulsar_events",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_solids",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "fluids_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "fluids_component",
+ "fluids_sim",
+ "glam 0.33.5",
+ "helio-water-api",
+ "inventory",
+ "plugin_editor_api",
+ "pulsar_component_lifecycle",
+ "pulsar_events",
+ "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_solids",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde_json",
+]
+
+[[package]]
+name = "fluids_sim"
+version = "0.1.0"
+
+[[package]]
 name = "flume"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9153,6 +9201,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "fluids_plugin",
  "fog_plugin",
  "foliage_plugin",
  "gameplay_plugin",
@@ -13828,6 +13877,7 @@ dependencies = [
  "pulsar_scenedb_derive",
  "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
  "rust-i18n",
@@ -15654,6 +15704,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "which 6.0.3",
+]
+
+[[package]]
+name = "pulsar_solids"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_plugins",
+ "scenedb_api",
 ]
 
 [[package]]
@@ -22877,6 +22937,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -22947,6 +23008,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde_json",
