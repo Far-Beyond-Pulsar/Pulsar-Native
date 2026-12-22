@@ -59,7 +59,7 @@ pub(super) fn render_file_content(
         .and_then(std::path::Path::file_name)
         .and_then(|name| name.to_str())
     {
-        if name.starts_with('.') {
+        if crate::utils::state::HiddenFiles::current().contains(name, false) {
             d.show_hidden_files = true;
         }
         if !name

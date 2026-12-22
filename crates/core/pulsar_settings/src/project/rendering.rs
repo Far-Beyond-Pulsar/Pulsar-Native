@@ -4,8 +4,14 @@
 //! here with its label, page, range and default, under the group's owner
 //! (`rendering`, a plugin's key). The engine reads them back through the
 //! same description (`engine_backend`'s `project_settings`).
+//!
+//! A setting can follow a choice (`helio_settings::Follows`): what is in effect
+//! is then the choice's value, not the stored one, so read one with
+//! [`in_effect`] and write one with [`set`], which turns the choice to Custom.
 
-use helio_settings::{Kind, Setting, Value};
+use helio_settings::{Applies, HostValues, Kind, Place, Setting, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use pulsar_config::{
     Color, ConfigManager, ConfigValue, DropdownOption, FieldType, NamespaceSchema, SchemaEntry,
     Validator,
@@ -139,10 +145,241 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
-fn entry(setting: &Setting) -> SchemaEntry {
-    let entry = SchemaEntry::new(setting.description, config_value(&setting.default))
+/// What `cfg` stores for `group.key` (its default where nothing is).
+fn stored(cfg: &ConfigManager, group: &str, key: &str) -> Option<Value> {
+    cfg.get(NS, group, key).ok().and_then(helio_value)
+}
+
+/// Reads the registered groups' values in effect in `cfg`.
+fn with_values<R>(cfg: &ConfigManager, read: impl FnOnce(&HostValues<'_>) -> R) -> R {
+    let groups = groups();
+    read(&HostValues {
+        groups: &groups,
+        stored: &|group, key| stored(cfg, group, key),
+    })
+}
+
+/// `group`'s values in effect in `cfg`: the stored ones, and those the choices
+/// they follow give.
+pub fn resolve(cfg: &ConfigManager, group: &'static helio_settings::Group) -> helio_settings::Resolved {
+    with_values(cfg, |values| values.resolve(group))
+}
+
+/// The value of `owner.key` in effect in `cfg` (`None`: no registered group
+/// describes it).
+pub fn in_effect(cfg: &ConfigManager, owner: &str, key: &str) -> Option<ConfigValue> {
+    with_values(cfg, |values| {
+        let place = values.find(owner, key)?;
+        Some(config_value(&values.value(place)))
+    })
+}
+
+/// The label of the choice that gives `owner.key` its value now, and of the
+/// option chosen (`None`: it has its own value).
+pub fn given_by(cfg: &ConfigManager, owner: &str, key: &str) -> Option<(&'static str, &'static str)> {
+    with_values(cfg, |values| {
+        let (_, setting) = values.find(owner, key)?;
+        values.given(setting)?;
+        let driver = values.driver(setting)?;
+        let chosen = values.value(driver);
+        let Kind::Choice(options) = driver.1.kind else {
+            return None;
+        };
+        let option = options.iter().find(|o| chosen.text() == Some(o.value))?;
+        Some((driver.1.label, option.label))
+    })
+}
+
+/// Whether other settings take their value from `owner.key`.
+pub fn is_driver(owner: &str, key: &str) -> bool {
+    let groups = groups();
+    let values = HostValues { groups: &groups, stored: &|_, _| None };
+    values
+        .find(owner, key)
+        .is_some_and(|place| !values.followers(place).is_empty())
+}
+
+/// Stores a value of `owner.key` that takes effect: a choice it follows turns
+/// to Custom, with everything else that followed it kept as it is now. An owner
+/// no group describes is written as it is.
+pub fn set(cfg: &ConfigManager, owner: &str, key: &str, value: ConfigValue) -> Result<(), pulsar_config::ConfigError> {
+    let handle = |owner: &str| {
+        cfg.owner_handle(NS, owner)
+            .ok_or_else(|| pulsar_config::ConfigError::OwnerNotFound {
+                namespace: NS.to_owned(),
+                owner: owner.split('/').map(str::to_owned).collect(),
+            })
+    };
+    let target = handle(owner)?;
+    // Refused before anything else is written.
+    target.validate(key, &value)?;
+    let first = with_values(cfg, |values| {
+        values
+            .find(owner, key)
+            .map(|(_, setting)| values.customise(setting))
+            .unwrap_or_default()
+    });
+    for (group, setting, value) in first {
+        handle(group.key)?.set(setting.key, config_value(&value))?;
+    }
+    target.set(key, value)
+}
+
+/// The stored values a [`set`] of some settings can change, to put back when a
+/// change was only for a while (a preview).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held(Vec<(&'static str, &'static str, Value)>);
+
+impl Held {
+    /// Those of `owner`'s `keys`.
+    pub fn of(cfg: &ConfigManager, owner: &str, keys: &[&str]) -> Self {
+        with_values(cfg, |values| {
+            let mut places: Vec<Place> = keys.iter().filter_map(|key| values.find(owner, key)).collect();
+            let mut next = 0;
+            while let Some(place) = places.get(next).copied() {
+                next += 1;
+                let Some(driver) = values.driver(place.1) else { continue };
+                for touched in std::iter::once(driver).chain(values.followers(driver)) {
+                    if !places.iter().any(|p| p.0.key == touched.0.key && p.1.key == touched.1.key) {
+                        places.push(touched);
+                    }
+                }
+            }
+            Self(
+                places
+                    .into_iter()
+                    .map(|(group, setting)| {
+                        let value = (values.stored)(group.key, setting.key);
+                        (group.key, setting.key, value.unwrap_or_else(|| setting.default.clone()))
+                    })
+                    .collect(),
+            )
+        })
+    }
+
+    pub fn restore(&self, cfg: &ConfigManager) {
+        for (owner, key, value) in &self.0 {
+            if let Some(handle) = cfg.owner_handle(NS, owner) {
+                if let Err(error) = handle.set(key, config_value(value)) {
+                    tracing::warn!("{owner}.{key} was not put back: {error}");
+                }
+            }
+        }
+    }
+
+    /// The held owners and keys.
+    pub fn places(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        self.0.iter().map(|(owner, key, _)| (*owner, *key))
+    }
+}
+
+/// Whether a registered group describes `owner`.
+pub fn is_group(owner: &str) -> bool {
+    groups().iter().any(|group| group.key == owner)
+}
+
+/// What a project's files hold for the groups (`(owner, key)` to value) as the
+/// groups describe it now (`helio_settings::upgrade`: replaced keys, values out
+/// of range), saying in the log what changed: once a load. Keys no group
+/// describes are left out.
+pub fn upgrade(
+    files: impl IntoIterator<Item = ((String, String), ConfigValue)>,
+) -> Vec<((String, String), ConfigValue)> {
+    use helio_settings::Upgrade;
+    let groups = groups();
+    let mut stored: helio_settings::Stored = files
+        .into_iter()
+        .filter_map(|(place, value)| Some((place, helio_value(value)?)))
+        .collect();
+    for change in helio_settings::upgrade(&groups, &mut stored) {
+        match change {
+            Upgrade::Converted(what) => tracing::info!("project settings: {what}"),
+            Upgrade::Corrected(what) => tracing::warn!("project settings: {what}"),
+        }
+    }
+    stored
+        .into_iter()
+        .filter(|((owner, key), _)| groups.iter().any(|g| g.key == owner && g.setting(key).is_some()))
+        .map(|(place, value)| (place, config_value(&value)))
+        .collect()
+}
+
+/// The keys `owner`'s settings replaced: a save removes them.
+pub fn replaced_keys(owner: &str) -> Vec<&'static str> {
+    groups()
+        .into_iter()
+        .filter(|group| group.key == owner)
+        .flat_map(|group| group.settings.iter().filter_map(|s| s.was.map(|was| was.key)))
+        .collect()
+}
+
+/// The choices a save writes although they are at their default
+/// (`helio_settings::pinned`), given which settings are not.
+pub fn pinned(changed: impl Fn(&str, &str) -> bool) -> Vec<(&'static str, &'static str)> {
+    helio_settings::pinned(&groups(), changed)
+}
+
+/// Said in the description of every setting whose change rebuilds the renderer.
+pub const TAKES_A_MOMENT: &str = "Takes some seconds to apply";
+
+/// The renderers rebuilding now ([`Rebuilding`]).
+static REBUILDING: AtomicUsize = AtomicUsize::new(0);
+
+/// One renderer's part in [`rebuilding`]: it says each frame whether a change
+/// it was given still waits for its rebuild.
+#[derive(Debug, Default)]
+pub struct Rebuilding(bool);
+
+impl Rebuilding {
+    pub fn set(&mut self, on: bool) {
+        if on != self.0 {
+            self.0 = on;
+            if on {
+                REBUILDING.fetch_add(1, Ordering::AcqRel);
+            } else {
+                REBUILDING.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+    }
+}
+
+impl Drop for Rebuilding {
+    fn drop(&mut self) {
+        self.set(false);
+    }
+}
+
+/// Whether some renderer is still rebuilding itself for a changed setting: what
+/// it shows is made with the settings before.
+pub fn rebuilding() -> bool {
+    REBUILDING.load(Ordering::Acquire) > 0
+}
+
+/// The schema entry of `place`'s setting.
+fn entry(values: &HostValues<'_>, place: Place) -> SchemaEntry {
+    let setting: &Setting = place.1;
+    let mut description = setting.description.to_string();
+    if values.takes_a_moment(place) {
+        description = format!("{}. {TAKES_A_MOMENT}", description.trim_end_matches('.'));
+    }
+    let mut entry = SchemaEntry::new(description, config_value(&setting.default))
         .label(setting.label)
         .page(setting.page);
+    if setting.advanced {
+        entry = entry.tag(super::TAG_ADVANCED);
+    }
+    if let Some(unit) = setting.unit {
+        entry = entry.tag(format!("{}{}", super::UNIT_PREFIX, unit.label()));
+    }
+    if let Some((key, wanted)) = setting.enabled_when {
+        entry = entry.tag(format!("{}{key}={wanted}", super::ENABLED_WHEN_PREFIX));
+    }
+    if values.takes_a_moment(place) {
+        entry = entry.tag(super::TAG_TAKES_A_MOMENT);
+    }
+    if setting.applies == Applies::Restart {
+        entry = entry.requires_restart();
+    }
     match setting.kind {
         Kind::Toggle => entry.field_type(FieldType::Checkbox),
         Kind::Number { min, max, step } => entry
@@ -167,10 +404,12 @@ pub fn register(cfg: &'static ConfigManager) {
     let plugin_groups = pulsar_plugins::registered::<SettingsGroupRegistration>()
         .map(|registration| (registration.group, Some(registration.origin)));
     let engine_groups = helio_settings::GROUPS.iter().map(|group| (*group, None));
+    let all = groups();
+    let values = HostValues { groups: &all, stored: &|_, _| None };
     for (group, origin) in engine_groups.chain(plugin_groups) {
         let schema = group.settings.iter().fold(
             NamespaceSchema::new(group.title, group.description),
-            |schema, setting| schema.setting(setting.key, entry(setting)),
+            |schema, setting| schema.setting(setting.key, entry(&values, (group, setting))),
         );
         if cfg.register(NS, group.key, schema).is_ok() {
             if let Some(origin) = origin {
@@ -199,5 +438,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A choice in one group and a setting in it that follows, over a database of its own.
+    #[test]
+    fn a_disabled_scale_says_which_choice_it_waits_for() {
+        let cfg: &'static ConfigManager = Box::leak(Box::new(ConfigManager::new()));
+        register(cfg);
+        let settings = cfg.list_settings(NS, OWNER).expect("registered");
+        let scale = settings.iter().find(|s| s.key == "render_scale").expect("a setting");
+        assert!(scale.tags.contains(&format!("{}tsr_quality=auto|off", super::super::ENABLED_WHEN_PREFIX)));
+        assert!(scale.tags.iter().any(|t| t == super::super::TAG_TAKES_A_MOMENT));
+        assert!(scale.description.ends_with(TAKES_A_MOMENT));
+        let sharpness = settings.iter().find(|s| s.key == "upscale_filter_width").expect("a setting");
+        assert!(sharpness.tags.iter().any(|t| t == super::super::TAG_ADVANCED));
+        assert!(!sharpness.description.ends_with(TAKES_A_MOMENT));
+        // A setting that follows nothing is written as it is, and one out of range is refused.
+        set(cfg, OWNER, "render_scale", ConfigValue::Float(0.5)).expect("in range");
+        assert_eq!(in_effect(cfg, OWNER, "render_scale"), Some(ConfigValue::Float(0.5)));
+        assert!(set(cfg, OWNER, "render_scale", ConfigValue::Float(9.0)).is_err());
+        assert_eq!(given_by(cfg, OWNER, "render_scale"), None);
+    }
+
+    #[test]
+    fn rebuilding_is_said_while_any_renderer_is_and_ends_with_it() {
+        let mut one = Rebuilding::default();
+        let mut two = Rebuilding::default();
+        one.set(true);
+        one.set(true);
+        two.set(true);
+        one.set(false);
+        assert!(rebuilding());
+        drop(two);
+        assert!(!rebuilding());
     }
 }

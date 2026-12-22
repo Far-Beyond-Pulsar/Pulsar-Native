@@ -1803,6 +1803,9 @@ Captures: `bench\results\parity\s7*`.
 
 ### 1. Far points shaded as the reference's (built, measured)
 
+Replaced 2026-12-21: a point reads a texel of its view's 16 x 16 thumb instead of blending the views' means
+(`MESH_IMPOSTOR_PLAN.md`, "Points are drawn from thumbs"). The rows and the view mapping below stay.
+
 The reference's far point (web `tf_far_core.wgsl`, COL 1) is the mean texel of the atlas view facing the eye: albedo
 with occlusion, the normal, the visibility. Ours was one mean of the whole atlas, its normal pulled up toward the
 sky by its shortness. Now:

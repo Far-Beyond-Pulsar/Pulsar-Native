@@ -381,7 +381,7 @@ packaging prepare and a game prepares nothing:
      - Per part instance: 12 rays from the part centre over the sphere (the impostor bake's
        `bake_visibility_rays` count) against the whole plant's geometry. Store `skyVis` (8 bits).
      - Per prototype vertex: AO over the prototype alone (6 rays, `bake_ao_rays`'s count).
-     - At draw time `ao = vertex_ao x mix(0.7, 1, skyVis)`, the impostor bake's formula ("Fourth parity pass"
+     - At draw time `ao = vertex_ao x mix(0.3, 1, skyVis)`, the impostor bake's formula ("Fourth parity pass"
        item 2). The near plant then darkens inside its crown as its impostor does, which closes limit 2.1 (8).
      - The CPU path traces through the cook's BVH; the GPU bake queue the impostor bake uses (`bake_trace.wgsl`)
        is the alternative if CPU time is over budget (decide by measurement at M1).
@@ -589,7 +589,7 @@ differs:
 | Term | Clade (near) | Impostor | Point |
 |---|---|---|---|
 | Albedo, roughness, transmission | material graph per part (leaf, bark) | baked from the same graph | atlas mean |
-| Occlusion | vertex AO x `mix(0.7, 1, skyVis)` per part (3.2 step 7) | baked AO x sky visibility | atlas mean |
+| Occlusion | `mix(0.3, 1, skyVis)` per placement ("Crown sky occlusion") | baked AO x sky visibility | atlas mean |
 | Normal | leaf normal, blended toward the crown normal by distance (below) | baked per-texel normal | crown mean |
 | Transmission lobe | leaf cosine near; broad crown lobe on the coarsest geometry levels | broad crown lobe (`SURFACE_FLAG_BROAD_TRANSMISSION`) | broad |
 | Per-plant tint | `treeTint` from the record's variant (the impostor's, `INSTANCE_FLAG_TINT_SEED`) | same | own brightness (ledger: to switch) |
@@ -2965,3 +2965,20 @@ not enlarged); portals skip composed instances; `clade.max_composed_rows` (the c
   composed piece whatever its error (a chain that ends sooner shows its coarsest). The cull skips the error prune and the
   root shortcut for it. Thinning off needs no new word: `min_part_px` and `min_twig_px` 0 never thin.
 - Not built: Plant Overdraw (id 120), `clade.cull`/`VGC_FLAG_PLANT_ONLY`.
+
+### Crown sky occlusion (2026-12-21, written, not yet built or run)
+
+A near plant darkens inside its crown as its impostor does. One rule, `helio_mesh_api::crown_sky_light`
+(`//!use mesh_crown_sky`): the sky's light is scaled by `mix(CROWN_SKY_FLOOR, 1, visibility)`, the floor (0.3)
+being what the leaves around a point scatter to it. The impostor's bake uses the same function.
+
+- **Cook** (`meshes_component::clade_sky`, in `clade_vg_cook`): 64 points a placement, spread by area, trace 32 rays each
+  over the sphere through the whole plant (the bake's weights, reach and BVH). A linear function of position is fitted
+  to each placement's points and to the plant's (for the proxy), a point weighing by how much of it is seen from outside,
+  as an atlas's texels do. Cut-out leaves count as whole triangles (the cook reads no textures).
+- **File:** `.cladevg` version 5: one word a placement (occlusion at the sphere's centre, unorm8, and its gradient over the
+  radius, 3 x snorm8, mesh space), 4 floats for the proxy. 0 is open.
+- **Rows:** `OwnedPlacement::sky` (was padding), `OwnedComposedRow::proxy_sky` (row 36 to 52 bytes). `stored_vg.wgsl` writes the
+  occlusion as a plane of the asset's space, four half floats in the fourth words of `normal_mat`'s first two columns.
+- **Shade:** `vg_shade.wgsl` evaluates it at the pixel and scales `surface.ao`. Not covered: a type that is not composed,
+  and the classic near drawer.

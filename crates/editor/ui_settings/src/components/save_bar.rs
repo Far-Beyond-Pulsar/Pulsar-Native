@@ -6,6 +6,24 @@ use ui::{
 
 use super::SettingsScreen;
 
+/// The line shown while a renderer rebuilds itself for a changed setting: the
+/// viewports draw with the settings before until it is done.
+pub fn render_rebuilding(cx: &mut Context<SettingsScreen>) -> impl IntoElement {
+    let theme = cx.theme();
+    h_flex()
+        .w_full()
+        .px_4()
+        .py_2()
+        .gap_1()
+        .border_b_1()
+        .border_color(theme.border)
+        .bg(theme.sidebar)
+        .text_sm()
+        .text_color(theme.muted_foreground)
+        .child(Icon::new(IconName::Info))
+        .child("Applying your changes. The viewport keeps its old look for some seconds; changing more meanwhile starts this again.")
+}
+
 /// The bar shown while changes are unsaved; `restart_required` when one of
 /// them applies only after the editor restarts.
 pub fn render_save_bar(

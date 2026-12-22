@@ -43,13 +43,35 @@ pub fn refresh_tree(screen: &mut SettingsScreen) {
 
 /// The content rows of the selected page, scrolled to its top.
 fn refresh_content(screen: &mut SettingsScreen) {
+    layout_rows(screen);
+    screen.content.reset(screen.rows.len());
+}
+
+/// The rows of the selected page; its advanced sections while they were opened,
+/// or a search is on.
+fn layout_rows(screen: &mut SettingsScreen) {
     let (rows, headings) = match screen.current_page() {
-        Some((_, page)) => model::content_rows(page),
+        Some((_, page)) => {
+            let advanced = screen.advanced_open.contains(&page.id) || !screen.query.is_empty();
+            model::content_rows(page, advanced)
+        }
         None => (Vec::new(), Vec::new()),
     };
     screen.rows = rows;
     screen.headings = headings;
-    screen.content.reset(screen.rows.len());
+}
+
+/// Show the selected page's advanced sections, leaving the scroll where it is.
+pub fn open_advanced(screen: &mut SettingsScreen) {
+    let Some(id) = screen.current_page().map(|(_, page)| page.id.clone()) else {
+        return;
+    };
+    if screen.advanced_open.insert(id) && screen.query.is_empty() {
+        let shown = screen.rows.len();
+        layout_rows(screen);
+        // The rows before the one that stood for them are the same.
+        screen.content.splice(shown.saturating_sub(1)..shown, screen.rows.len() + 1 - shown.max(1));
+    }
 }
 
 /// The search text changed (`query` is lowercased and trimmed).
@@ -112,6 +134,13 @@ fn jump_to_section(screen: &mut SettingsScreen, ix: usize, section: usize) {
         .is_some_and(|page| screen.selected_page.as_deref() == Some(page.id.as_str()));
     select_page(screen, ix);
     screen.selected_section = Some(section);
+    let advanced = screen
+        .current_page()
+        .and_then(|(_, page)| page.sections.get(section))
+        .is_some_and(|section| section.advanced);
+    if advanced {
+        open_advanced(screen);
+    }
     let Some(&row) = screen.headings.get(section) else {
         return;
     };
@@ -223,6 +252,9 @@ pub fn reset_setting(
         Ok(()) => {
             mark_changed(screen, requires_restart);
             applied(id, cx);
+            if store::moves_others(id) {
+                screen.fields.clear();
+            }
         }
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }

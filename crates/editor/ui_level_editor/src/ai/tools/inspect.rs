@@ -100,7 +100,8 @@ pub fn level_editor_set_keep_rendering(ctx: &ToolContext, keep: bool) -> Result<
 }
 
 /// Change a project setting in memory for this editor session; nothing is
-/// written to the project's files. Renderer settings apply live.
+/// written to the project's files. Renderer settings apply live. A setting that
+/// a quality choice decides turns that choice to Custom, so the value counts.
 ///
 /// # Arguments
 /// * `owner` - The settings page's key, e.g. `gi` or `rendering`.
@@ -114,7 +115,7 @@ pub fn level_editor_set_session_setting(
     value: String,
 ) -> Result<Value> {
     open_scene(ctx)?;
-    let handle = global_config()
+    global_config()
         .owner_handle(NS_PROJECT, &owner)
         .ok_or_else(|| anyhow!("No project settings page '{owner}'"))?;
     let current = global_config()
@@ -127,8 +128,7 @@ pub fn level_editor_set_session_setting(
         ConfigValue::String(_) => ConfigValue::String(value.clone()),
         other => bail!("{owner}/{key} holds {other:?}, which this tool does not set"),
     };
-    handle
-        .set(&key, parsed)
+    engine_state::settings::renderer_settings::set(global_config(), &owner, &key, parsed)
         .map_err(|e| anyhow!("{owner}/{key}: {e}"))?;
     Ok(json!({ "owner": owner, "key": key, "value": value }))
 }

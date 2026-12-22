@@ -9,6 +9,22 @@ use crate::utils::cloud_join;
 use crate::utils::types::*;
 use plugin_editor_api::FileStructure;
 
+/// What a listing leaves out unless "Show hidden files" is on: names that start
+/// with a dot, and files an asset preparer makes from an asset beside them
+/// (each declares its own: `asset_preparation::AssetPreparer::derived`).
+pub(crate) struct HiddenFiles(asset_preparation::DerivedFiles);
+
+impl HiddenFiles {
+    /// As the enabled plugins declare them now. Once a listing, not once a file.
+    pub(crate) fn current() -> Self {
+        Self(asset_preparation::derived_files())
+    }
+
+    pub(crate) fn contains(&self, name: &str, is_folder: bool) -> bool {
+        name.starts_with('.') || (!is_folder && self.0.contains(name))
+    }
+}
+
 impl FileManagerDrawer {
     pub fn start_new_file(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) {
         let Some(ref f) = self.selected_folder else {
@@ -56,8 +72,9 @@ impl FileManagerDrawer {
             return Vec::new();
         };
         let mut items = self.cached_items_for_folder(&f);
+        let hidden = HiddenFiles::current();
         items.retain(|i| {
-            if !self.show_hidden_files && i.name.starts_with('.') {
+            if !self.show_hidden_files && hidden.contains(&i.name, i.is_folder) {
                 return false;
             }
             if self.file_filter_query.is_empty() {
@@ -465,4 +482,79 @@ struct MarkerCache {
     types: usize,
     marker_paths: Arc<HashSet<String>>,
     class_dirs: Arc<HashSet<String>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::HiddenFiles;
+    use crate::components::FileManagerDrawer;
+
+    /// This crate links no plugin: a stand-in preparer that writes `.made`
+    /// files beside assets.
+    fn no_jobs(
+        _: &asset_preparation::TaskContext,
+        _: &std::path::Path,
+        _: &std::path::Path,
+    ) -> Result<Vec<asset_preparation::Job>, String> {
+        Ok(Vec::new())
+    }
+
+    inventory::submit! {
+        asset_preparation::AssetPreparer {
+            origin: concat!("engine:", env!("CARGO_PKG_NAME")),
+            id: "test.made",
+            label: "Test",
+            jobs: no_jobs,
+            derived: &["made"],
+        }
+    }
+
+    #[test]
+    fn what_a_preparer_declares_is_hidden_and_folders_are_not() {
+        let hidden = HiddenFiles::current();
+        assert!(hidden.contains(".git", true) && hidden.contains(".env", false));
+        assert!(hidden.contains("rock.made", false) && hidden.contains("rock.asset.1f.MADE", false));
+        assert!(!hidden.contains("rock.asset", false) && !hidden.contains("made", false));
+        assert!(!hidden.contains("rock.made", true), "a folder of that name is the user's");
+    }
+
+    #[gpui::test]
+    fn derived_files_are_listed_only_with_the_hidden_ones(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        for name in ["rock.asset", "rock.made", ".secret"] {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        cx.update(|cx| {
+            cx.set_global(window_manager::WindowManager::new());
+            cx.set_global(window_manager::WindowRegistry::new());
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        let mut drawer = None;
+        cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                let view = cx.new(|cx| FileManagerDrawer::new(Some(root.clone()), window, cx));
+                drawer = Some(view.clone());
+                cx.new(|cx| ui::Root::new(view.into(), window, cx))
+            })
+            .expect("window")
+        });
+        let names = cx.update(|cx| {
+            drawer.unwrap().update(cx, |drawer, _| {
+                drawer.selected_folder = Some(root.clone());
+                drawer.directory_cache = Some((root.clone(), drawer.read_items_for_folder(&root)));
+                [false, true].map(|shown| {
+                    drawer.show_hidden_files = shown;
+                    let items = drawer.get_filtered_items();
+                    items.into_iter().map(|i| i.name).filter(|n| n != ".pulsar").collect::<Vec<_>>()
+                })
+            })
+        });
+        assert_eq!(names[0], ["rock.asset"]);
+        assert_eq!(names[1], [".secret", "rock.asset", "rock.made"]);
+        assert!(root.join("rock.made").exists(), "hidden, not removed");
+    }
 }

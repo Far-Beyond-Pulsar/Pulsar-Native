@@ -27,6 +27,8 @@ engine_state.workspace = true
 pulsar_settings.workspace = true
 dirs.workspace = true
 asset_import.workspace = true
+# Which files are made from an asset beside them: listed only with the hidden ones.
+asset_preparation = { workspace = true }
 parking_lot = { workspace = true }
 tracing.workspace = true
 

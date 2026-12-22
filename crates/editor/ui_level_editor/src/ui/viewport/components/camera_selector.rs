@@ -146,15 +146,15 @@ fn camera_toolbar_integer(
     use engine_backend::subsystems::render::helio_renderer::project_settings;
     use engine_state::settings::{global_config, NS_PROJECT};
     use helio::helio_settings::Kind;
+    use engine_state::settings::renderer_settings;
 
     let setting = control.group.setting(control.key)?;
     let Kind::Integer { min, max } = setting.kind else {
         return None;
     };
-    let owner = global_config().owner_handle(NS_PROJECT, control.group.key)?;
+    global_config().owner_handle(NS_PROJECT, control.group.key)?;
     let value = project_settings::resolved(control.group).number(control.key) as i64;
     let button = |direction, icon, step, disabled| {
-        let owner = owner.clone();
         Button::new(SharedString::from(format!(
             "{}.{}.{}",
             control.group.key, control.key, direction
@@ -167,7 +167,7 @@ fn camera_toolbar_integer(
             let value = project_settings::resolved(control.group).number(control.key) as i64;
             let next = value.saturating_add(step).clamp(min, max);
             if next != value {
-                match owner.set(control.key, next as f64) {
+                match renderer_settings::set(global_config(), control.group.key, control.key, (next as f64).into()) {
                     Ok(()) => cx.refresh_windows(),
                     Err(error) => tracing::warn!(setting = control.key, %error, "Could not update camera toolbar setting"),
                 }

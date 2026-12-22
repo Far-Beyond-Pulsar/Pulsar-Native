@@ -67,6 +67,10 @@ pub struct Section {
     /// The label of the section's tree row inside its group.
     pub name: String,
     pub settings: Vec<SettingInfo>,
+    /// Every setting in it is one few people need
+    /// (`pulsar_settings::project::TAG_ADVANCED`): it stands after the page's
+    /// other sections, under "Advanced".
+    pub advanced: bool,
 }
 
 /// What the navigation tree and the content show for one entry.
@@ -156,6 +160,7 @@ pub fn multiuser_page(participant: bool) -> Page {
         sections: vec![Section {
             title: "This copy".into(),
             group: None,
+            advanced: false,
             name: "This copy".into(),
             settings: super::multiuser::rows(participant),
         }],
@@ -172,6 +177,7 @@ fn game_page() -> Page {
         sections: vec![Section {
             title: "Startup".into(),
             group: None,
+            advanced: false,
             name: "Startup".into(),
             settings: super::game::rows(),
         }],
@@ -232,8 +238,16 @@ fn humanize(owner: &str) -> String {
     }
 }
 
+/// The name the advanced sections of a page stand under.
+const ADVANCED: &str = "Advanced";
+
+fn is_advanced(info: &SettingInfo) -> bool {
+    info.tags.iter().any(|tag| tag == pulsar_settings::project::TAG_ADVANCED)
+}
+
 /// The sections of the owners `(namespace, owner)`: one per schema page
-/// (in the order each first appears), settings in declaration order. With
+/// (in the order each first appears), settings in declaration order, the
+/// advanced ones last (a page that holds both kinds is two sections). With
 /// several owners, a section title that two owners share is told apart by
 /// the owner's name.
 fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
@@ -251,7 +265,8 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
         {
             let page = info.page.clone().unwrap_or_else(|| owner_name.clone());
             let page = page.rsplit(" / ").next().unwrap_or(&page).to_string();
-            let key = format!("{ns}/{owner}#{page}");
+            let advanced = is_advanced(&info);
+            let key = format!("{ns}/{owner}#{page}#{advanced}");
             match sections.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, section)) => section.settings.push(info),
                 None => sections.push((
@@ -262,15 +277,25 @@ fn sections_of(owners: &[(&str, &str)], name_owners: bool) -> Vec<Section> {
                         } else {
                             page.clone()
                         },
-                        group: name_owners.then(|| owner_name.clone()),
+                        group: match (name_owners, advanced) {
+                            (true, true) => Some(format!("{ADVANCED}: {owner_name}")),
+                            (true, false) => Some(owner_name.clone()),
+                            (false, true) => Some(ADVANCED.to_string()),
+                            (false, false) => None,
+                        },
                         name: page,
                         settings: vec![info],
+                        advanced,
                     },
                 )),
             }
         }
     }
-    sections.into_iter().map(|(_, section)| section).collect()
+    let (last, first): (Vec<_>, Vec<_>) = sections
+        .into_iter()
+        .map(|(_, section)| section)
+        .partition(|section| section.advanced);
+    first.into_iter().chain(last).collect()
 }
 
 /// A plugin page key to the `(namespace, owner)` groups on it.
@@ -508,17 +533,37 @@ pub enum ContentRow {
     SectionHeader(usize),
     /// A setting: section index, setting index within the section.
     Setting(usize, usize),
+    /// In place of a page's advanced sections while they are closed: how many
+    /// settings they hold.
+    ShowAdvanced(usize),
+}
+
+/// Whether `page` keeps its advanced sections closed until they are asked for:
+/// it has others to show first.
+pub fn closes_advanced(page: &Page) -> bool {
+    page.sections.iter().any(|s| s.advanced) && page.sections.iter().any(|s| !s.advanced)
 }
 
 /// The content rows of `page`, and for each section the row its heading is
-/// on (what a section jump scrolls to).
-pub fn content_rows(page: &Page) -> (Vec<ContentRow>, Vec<usize>) {
+/// on (what a section jump scrolls to). `advanced`: whether the advanced
+/// sections are open; closed, one row stands for them.
+pub fn content_rows(page: &Page, advanced: bool) -> (Vec<ContentRow>, Vec<usize>) {
+    let closed = !advanced && closes_advanced(page);
     let mut rows = vec![ContentRow::PageHeader];
     let mut headings = Vec::with_capacity(page.sections.len());
     for (section_ix, section) in page.sections.iter().enumerate() {
+        if closed && section.advanced {
+            // They come last: every one of them is behind the one row.
+            headings.push(rows.len());
+            continue;
+        }
         headings.push(rows.len());
         rows.push(ContentRow::SectionHeader(section_ix));
         rows.extend((0..section.settings.len()).map(|ix| ContentRow::Setting(section_ix, ix)));
+    }
+    if closed {
+        let hidden = page.sections.iter().filter(|s| s.advanced).map(|s| s.settings.len()).sum();
+        rows.push(ContentRow::ShowAdvanced(hidden));
     }
     (rows, headings)
 }
@@ -556,6 +601,7 @@ mod tests {
                 .map(|(title, keys)| Section {
                     title: (*title).into(),
                     group: None,
+                    advanced: false,
                     name: (*title).into(),
                     settings: keys.iter().map(|k| info(k, title)).collect(),
                 })
@@ -748,9 +794,35 @@ mod tests {
         ));
     }
 
+    /// The upscaler's tuning is advanced: it stands last on its page, under a tree row of its own, and one row
+    /// stands for it until it is opened.
+    #[test]
+    fn advanced_settings_wait_at_the_end_of_their_page() {
+        pulsar_settings::project::rendering::register(global_config());
+        let pages = build_pages(WindowKind::Project);
+        let page = pages.iter().find(|page| page.id == "project:rendering").expect("registered");
+        let first = page.sections.iter().position(|s| s.advanced).expect("an advanced section");
+        assert!(first > 0 && page.sections[first..].iter().all(|s| s.advanced));
+        assert!(page.sections[first..].iter().all(|s| s.group.as_deref() == Some(ADVANCED)));
+        assert!(page.sections[..first].iter().flat_map(|s| &s.settings).any(|s| s.key == "tsr_quality"));
+
+        let (closed, headings) = content_rows(page, false);
+        let hidden: usize = page.sections[first..].iter().map(|s| s.settings.len()).sum();
+        assert_eq!(closed.last(), Some(&ContentRow::ShowAdvanced(hidden)));
+        assert_eq!(headings.len(), page.sections.len());
+        assert_eq!(headings[first], closed.len() - 1, "a jump to a closed section lands on that row");
+        let (open, headings) = content_rows(page, true);
+        assert_eq!(open[headings[first]], ContentRow::SectionHeader(first));
+        assert_eq!(open.len(), closed.len() - 1 + hidden + (page.sections.len() - first));
+
+        // A page that is all advanced has nothing to show first: it is open.
+        let only = Page { sections: page.sections[first..].to_vec(), ..page.clone() };
+        assert!(!content_rows(&only, false).0.contains(&ContentRow::ShowAdvanced(hidden)));
+    }
+
     #[test]
     fn every_section_heading_has_a_row_to_jump_to() {
-        let (rows, headings) = content_rows(&pages()[0]);
+        let (rows, headings) = content_rows(&pages()[0], false);
         assert_eq!(headings, [1, 3]);
         assert_eq!(rows[headings[1]], ContentRow::SectionHeader(1));
         assert_eq!(rows.last(), Some(&ContentRow::Setting(1, 0)));
