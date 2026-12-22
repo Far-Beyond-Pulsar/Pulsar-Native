@@ -713,7 +713,11 @@ earlier thin-and-grow attempt gave no gain and was reverted.
 
 ## 4f. Traced impostor sun shadows (2026-12-05, prototype, off by default)
 
-Setting `impostors.traced_shadows` (default off; changing it rebuilds the renderer graph) takes the trees out of the sun's shadow maps and traces
+**Default: on** since 2026-12-07 (approved 2026-12-06 with the other parity defaults, see the header of
+`feature/impostor/src/settings.rs`). The measurements and the "keep it off" verdict below are the 2026-12-05
+prototype's, before that decision; its accuracy table has not been measured again (I55).
+
+Setting `impostors.traced_shadows` (changing it rebuilds the renderer graph) takes the trees out of the sun's shadow maps and traces
 their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pixel of each 2x2 a frame.
 
 **As built** (`helio-pass-impostor`, `traced.rs`):
@@ -748,6 +752,21 @@ their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pi
 - **Tests**: `tests/traced.rs` (every receiver's ray through the GPU grid against a brute force march of every
   caster, high and low sun, 2400 casters with every excluded kind: no ray differs), `tests/traced_backends.rs`
   (every pipeline on Vulkan and DX12; a rejected shader is an answer), `tests/shaders.rs` (naga, all four).
+
+**Captures (2026-12-22, #2217).** A capture (water's planar reflection, the only secondary view there is) left
+the once-a-frame grid pass out of its graph and so never traced, while its sun maps had no traced casters either.
+With `impostors.traced_shadows_in_reflections` (default off) its graph has `TracePass::for_capture`: the grid comes
+from the buffers the frame's grid pass publishes (none on a frame with no casters, so nothing is dispatched), the
+lookup is the same bounded one, there is no history (one frame's 16 thresholds are the coverage, so it is noisier
+than the main view) and no earlier occluder's term. Not run: no capture GPU test. HLFS no longer exists (deleted
+whole), so it needs nothing. Fog is still open: both fog paths read the sun's shadow maps and see no traced caster.
+The fog plugin cannot reach the impostor plugin's lookup, so it needs a design decision (a contract in
+`helio-light-api` or `helio-frame-api`, and a per-froxel or per-step cost).
+
+A capture used to inherit everything its requester had published, so it sampled the main view's screen-space
+`directional_visibility` (and history, occlusion, sun visibility) at its own pixels. A view graph now takes only the
+frame's work: what `once_per_frame` passes write, what the host supplies, and what is declared with
+`RenderGraph::declare_frame_resource` (the voxel terrain's sun occlusion); `helio-core`, `tests/views.rs`.
 
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`
@@ -927,7 +946,7 @@ commands.
 | I49 | Forest level, far terrain: its baked albedo carries the river bed colour up one distant hill (visible in the canopy view) |
 | I50 | Resolved: traced shadows measured on the forest (4f, 2026-12-05), on an oversubscribed card; absolute frame times need a rerun with the editor closed |
 | I51 | Resolved: `impostors.traced_shadows` applied live never traced (the history's passes stood after the tracer); it rebuilds the graph now, with tests that require the tracer's own images. Earlier "on" runs, before and after the first live fix, showed mapped shadows |
-| I52 | Traced shadows, known limits: volumetric fog and other shadow-map readers lose the traced trees' shadows; secondary views and HLFS trace nothing; no traced shadow past the cascades' end; casters over 64 m or past slot 128 stay in the maps; sun faces past the 8 cull regions would still draw the trees (double shadow); the reference list is capped at 8 M (counted when it drops). The faces' exclusion is now tested on a GPU |
+| I52 | Traced shadows, known limits: volumetric fog and other shadow-map readers lose the traced trees' shadows; reflections trace only with `traced_shadows_in_reflections`; no traced shadow past the cascades' end; casters over 64 m or past slot 128 stay in the maps; sun faces past the 8 cull regions would still draw the trees (double shadow); the reference list is capped at 8 M (counted when it drops). The faces' exclusion is now tested on a GPU |
 | I53 | Resolved: the full selection and `caster_cull_gpu` were run (see I54) |
 | I54 | Full selection, 2026-12-05, first run: 966 passed, 13 failed, 7 ignored. Eleven are in I15 or of I29's kind; `a_camera_lens_defocuses_the_frame_and_follows_its_enabled_state` and `authored_lod_is_ignored_while_virtual_geometry_is_active` are new names that passed on rerun alone (not attributed). Second run, after the fixes: 970 passed, 11 failed, 7 ignored; all eleven are in I15 or of I29's kind (`a_portal_shows_the_decals_of_the_far_side` passes alone) and the two new names passed |
 | I55 | Open, blocks any use of traced shadows: foliage is far darker than every shadow-map result (4f accuracy table) |
@@ -951,7 +970,7 @@ Traced impostor shadows (4f), to confirm one at a time before any default change
 shadows; shadows are a 16-frame average (noise on disocclusion, lag on moving light); `traced_shadow_block` 2;
 casters over 64 m or past 128 atlas slots stay in the maps; no traced shadow beyond the cascades' end (1400 m);
 changing `traced_shadows` rebuilds the renderer graph; the tracer's debug views exist only with the setting on;
-secondary views and HLFS trace nothing.
+reflections trace only with `traced_shadows_in_reflections` (off).
 
 ## 8. GPU material evaluation (D9)
 
