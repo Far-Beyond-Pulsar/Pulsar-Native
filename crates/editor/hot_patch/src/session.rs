@@ -151,16 +151,18 @@ impl Session {
             if let Err(error) = sync() {
                 return Outcome::Errors(CompileError::Cargo(error));
             }
-            let library = match self.build.compile() {
-                Ok(library) => library,
+            let compiled = match self.build.compile() {
+                Ok(compiled) => compiled,
                 Err(error) => return Outcome::Errors(error),
             };
-            let why = match change {
-                Change::Restart(why) => why,
+            let why = match (change, compiled.other) {
+                (Change::Restart(why), _) => why,
+                // The new code is for data and functions the game does not have.
+                (_, Some(other)) => format!("{other} changed too"),
                 _ if self.patches >= MOST_PATCHES => {
                     format!("the game took {MOST_PATCHES} patches")
                 }
-                _ => match self.patch(&library) {
+                _ => match self.patch(&compiled.library) {
                     Ok(()) => {
                         self.watched.sources = sources;
                         return Outcome::Patched {

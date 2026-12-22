@@ -22,7 +22,7 @@ mod symbols;
 
 use std::path::Path;
 
-pub use compile::{Build, CompileError};
+pub use compile::{Build, CompileError, Compiled};
 pub use game::{Game, Listener};
 pub use patch::Program;
 pub use session::{Outcome, Session, Watched};

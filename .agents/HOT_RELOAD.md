@@ -42,6 +42,8 @@ without the variable, or built without the feature, does nothing.
 
 1. **Compile.** `cargo build` with the arguments of the game's own build, and `--package game_code --lib`. The
    other packages of that build are named too, so that every crate keeps its features; nothing is linked.
+   When Cargo has to compile any other crate as well (the engine's source changed since the game was built),
+   the new code is for another engine than the running one: new start.
 2. **Take the objects** out of the `.rlib`. Their initialisers (`.init_array`, `.CRT$XCU`) are switched off:
    they would register every class a second time.
 3. **Stand-ins.** The patch uses the engine that is in the program already. An object file defines every

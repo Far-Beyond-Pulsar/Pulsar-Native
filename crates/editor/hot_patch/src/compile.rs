@@ -16,6 +16,16 @@ pub struct Build {
     pub code: String,
 }
 
+/// The code's crate, compiled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compiled {
+    /// The library (`.rlib`).
+    pub library: PathBuf,
+    /// Another crate that had to be compiled again for it: the running game has
+    /// that one as it was.
+    pub other: Option<String>,
+}
+
 /// Why the code did not compile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompileError {
@@ -26,11 +36,10 @@ pub enum CompileError {
 }
 
 impl Build {
-    /// Compile the code's crate and nothing that links it, and return the
-    /// library (`.rlib`). The other packages of the build are named too, so that
+    /// Compile the code's crate and nothing that links it. The other packages of the build are named too, so that
     /// Cargo gives every crate the features it had: with others it would compile
     /// the engine again.
-    pub fn compile(&self) -> Result<PathBuf, CompileError> {
+    pub fn compile(&self) -> Result<Compiled, CompileError> {
         let cargo = |error: std::io::Error| CompileError::Cargo(format!("cargo: {error}"));
         let mut child = Command::new("cargo")
             .arg("build")
@@ -67,7 +76,10 @@ impl Build {
             return Err(CompileError::Errors(found.errors));
         }
         match found.library {
-            Some(library) if status.success() => Ok(library),
+            Some(library) if status.success() => Ok(Compiled {
+                library,
+                other: found.other,
+            }),
             _ => Err(CompileError::Cargo(complaints.trim().to_owned())),
         }
     }
@@ -77,6 +89,7 @@ impl Build {
 #[derive(Default)]
 struct Found {
     library: Option<PathBuf>,
+    other: Option<String>,
     errors: Vec<String>,
 }
 
@@ -98,6 +111,9 @@ impl Found {
                             .is_some_and(|extension| extension == "rlib")
                     })
                     .map(Path::to_owned);
+            }
+            Some("compiler-artifact") if message["fresh"] == false => {
+                self.other = message["target"]["name"].as_str().map(str::to_owned);
             }
             Some("compiler-message") if message["message"]["level"] == "error" => {
                 self.errors
@@ -129,5 +145,18 @@ mod tests {
             Some(Path::new("/t/libgame_code.rlib"))
         );
         assert_eq!(found.errors, ["no `x`"]);
+        assert_eq!(found.other, None);
+    }
+
+    #[test]
+    fn a_new_engine_crate_is_noticed() {
+        let mut found = Found::default();
+        for (name, fresh) in [("game_code", false), ("glam", true), ("engine", false)] {
+            let line = format!(
+                r#"{{"reason":"compiler-artifact","fresh":{fresh},"target":{{"name":"{name}"}},"filenames":[]}}"#
+            );
+            found.message(&line, "game_code");
+        }
+        assert_eq!(found.other.as_deref(), Some("engine"));
     }
 }
