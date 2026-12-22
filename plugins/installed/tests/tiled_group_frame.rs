@@ -14,7 +14,7 @@
 
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
-use engine_state::settings::{NS_PROJECT, global_config};
+use engine_state::settings::{global_config, NS_PROJECT};
 use glam::Vec3;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::helio_mesh_api::PackedVertex;
