@@ -8,7 +8,7 @@ links no preparer.
 
 | Piece | What |
 |---|---|
-| `crates/core/asset_preparation` | The `AssetPreparer` registration, `Job`, the one preparation thread. Names no kind |
+| `crates/core/asset_preparation` | The `AssetPreparer` registration, `Job`, the preparation threads and their queue. Names no kind |
 | `AssetPreparer::jobs(task, project, asset)` | A plugin declares what an asset still needs. No jobs: nothing is done, no task appears |
 | `AssetPreparer::derived` | The extensions of the files a preparer writes beside an asset that nobody opens (`.impostor`, `.cladevg`, `.cladereport`). The file drawer lists them only with "Show hidden files" (`asset_preparation::derived_files`); on disk, in the index and in packages nothing changes. The `.clade` is not one: it is the asset |
 | `prepare_asset` / `prepare_all` | Ask every enabled preparer about an asset, and run what they declare |
@@ -84,9 +84,32 @@ goes on. A job stopped by cancelling is not kept as failed. Jobs check
 `TaskContext::is_cancelled` between their steps; a virtual geometry cluster
 build, once started, runs to its end.
 
+## Two jobs at once
+
+Editor setting **Advanced > Asset Preparation Jobs** (`editor/advanced/asset_preparation_jobs`, 1 or 2, default 1,
+today's behaviour; the issue asks for a conservative cap). With 2, a second thread ("Asset preparation 2") takes an
+item while the first is busy, **only while 12 GiB of physical memory are free** (`SECOND_JOB_FREE_MEMORY`; read with
+`sysinfo` as it decides, and unreadable means one). The engine has no memory watchdog of its own: the limit is set
+from the external one used around heavy loads, which steps in under 5 GiB free, plus what one large job can take. A
+running job is never stopped for memory. `pulsar package` reads no editor settings, so it runs one.
+
+Never at the same time, whatever the memory:
+
+- two jobs of one key (a check that declares a running job waits for its result);
+- jobs sharing a group (`Job::exclusive`): `touches(file)`, jobs of files with one name (a mesh's impostor and its
+  virtual geometry, which rewrites the `.mesh`); `input_bytes`, two jobs of 64 MiB of input or more; impostor bakes
+  and checks use the device one at a time.
+
+Each job is its own task with its own log and cancellation, on whichever thread runs it. Messages from `rayon`
+workers are not in the task's log (as before). Packaging asks for the assets it knows up front when two jobs are
+allowed, so it can overlap them; assets the walk finds later are asked for one at a time.
+
 ## Open
 
-- Jobs run one at a time, virtual geometry builds included (they used to run side by side on the task pool).
+- With the setting at 1, jobs run one at a time, virtual geometry builds included (they used to run side by side on the
+  task pool).
+- Two jobs at once: no before and after measurement on the six reference species; the queue does not order by size;
+  video memory is not read; each thread that bakes compiles its own material programs.
 - A bake holds its own copy of the mesh's textures and geometry in video memory while it runs.
 - Asking a preparer what something needs (loading the mesh to see) is not interrupted by cancelling; it ends, and
   nothing further is run.

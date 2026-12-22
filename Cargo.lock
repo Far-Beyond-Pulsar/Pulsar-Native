@@ -645,10 +645,13 @@ name = "asset_preparation"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
+ "engine_state",
  "inventory",
  "parking_lot 0.12.5",
  "pulsar_plugins",
+ "pulsar_settings",
  "serde_json",
+ "sysinfo",
  "tracing",
 ]
 

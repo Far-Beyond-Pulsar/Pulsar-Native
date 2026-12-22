@@ -12,7 +12,9 @@
 //! Packaging asks about each of those too ([`prepare_placed`]), through the
 //! same registration.
 //!
-//! All of it runs on one preparation thread, off the UI and the frame loop.
+//! All of it runs on the preparation threads, off the UI and the frame loop:
+//! one job at a time, or two when the editor setting allows it and the machine
+//! has the memory ([`SECOND_JOB_FREE_MEMORY`]).
 //! Each job is its own task, with phases, progress and a log; asking and
 //! finding nothing to do creates no task. A job stops when its task is
 //! cancelled, and when every request waiting for it has been given up
@@ -25,7 +27,10 @@ mod queue;
 use std::path::{Path, PathBuf};
 
 pub use editor_task_queue::TaskContext;
-pub use queue::{Ticket, request};
+pub use queue::{MAX_JOBS, SECOND_JOB_FREE_MEMORY, Ticket, jobs_at_once, request};
+
+/// An input this large makes a job large ([`Job::input_bytes`]).
+pub const LARGE_INPUT: u64 = 64 << 20;
 
 /// The task category preparation jobs are listed under.
 pub const CATEGORY: &str = "asset.preparation";
@@ -40,6 +45,8 @@ pub struct Job {
     /// The task's title.
     pub title: String,
     run: Run,
+    /// What the job may not share a moment with ([`Self::exclusive`]).
+    groups: Vec<String>,
 }
 
 type Run = Box<dyn FnOnce(&TaskContext) -> Result<(), String> + Send>;
@@ -56,6 +63,31 @@ impl Job {
             key: key.into(),
             title: title.into(),
             run: Box::new(run),
+            groups: Vec::new(),
+        }
+    }
+
+    /// Never run this beside another job of `group`.
+    pub fn exclusive(mut self, group: impl Into<String>) -> Self {
+        self.groups.push(group.into());
+        self
+    }
+
+    /// The job reads or writes `file`: jobs of files with one name take
+    /// turns.
+    pub fn touches(self, file: &Path) -> Self {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let group = format!("file:{}", name.to_lowercase());
+        self.exclusive(group)
+    }
+
+    /// What the job reads, in bytes. Two jobs of [`LARGE_INPUT`] or more never
+    /// run together.
+    pub fn input_bytes(self, bytes: u64) -> Self {
+        if bytes >= LARGE_INPUT {
+            self.exclusive("large")
+        } else {
+            self
         }
     }
 }

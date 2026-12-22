@@ -778,6 +778,34 @@ fn as_shipped(warnings: &mut Vec<String>, rel: &str, bytes: Vec<u8>) -> Vec<u8> 
 /// Follow each asset type's direct references until the reachable asset set is
 /// exhausted. The queue and visited ids make arbitrarily deep graphs and
 /// cycles safe without a recursion limit.
+/// Preparation asked for ahead of the walk that waits for it, so that two jobs
+/// can run at once. What is never waited for is given up.
+struct Requested<K: PartialEq>(Vec<(K, asset_preparation::Ticket)>);
+
+impl<K: PartialEq> Requested<K> {
+    /// The preparation of each of `items`, if two jobs may run at once.
+    fn ahead(items: impl Iterator<Item = (K, asset_preparation::Ticket)>) -> Self {
+        if asset_preparation::jobs_at_once() > 1 {
+            Self(items.collect())
+        } else {
+            Self(Vec::new())
+        }
+    }
+
+    fn take(&mut self, key: &K) -> Option<asset_preparation::Ticket> {
+        let at = self.0.iter().position(|(other, _)| other == key)?;
+        Some(self.0.swap_remove(at).1)
+    }
+}
+
+impl<K: PartialEq> Drop for Requested<K> {
+    fn drop(&mut self) {
+        for (_, ticket) in &self.0 {
+            ticket.cancel();
+        }
+    }
+}
+
 /// Make what placed components need that their assets' own settings do not
 /// ask for (a representation turned on for an instance, other materials).
 fn prepare_placed(
@@ -786,14 +814,22 @@ fn prepare_placed(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
     let mut asked = BTreeSet::new();
-    for component in placed {
-        if !asked.insert((component.class_name.clone(), component.data.to_string())) {
-            continue;
-        }
+    let unique: Vec<&Placed> = placed
+        .iter()
+        .filter(|c| asked.insert((c.class_name.clone(), c.data.to_string())))
+        .collect();
+    if cancelled() {
+        return Err(PackageError::Cancelled);
+    }
+    let ask = |component: &Placed| asset_preparation::prepare_placed(project, component.clone());
+    let mut requested = Requested::ahead(unique.iter().enumerate().map(|(i, c)| (i, ask(c))));
+    for (index, component) in unique.iter().enumerate() {
         if cancelled() {
             return Err(PackageError::Cancelled);
         }
-        asset_preparation::prepare_placed(project, component.clone())
+        requested
+            .take(&index)
+            .unwrap_or_else(|| ask(component))
             .wait_unless(cancelled)
             .ok_or(PackageError::Cancelled)?
             .map_err(|error| {
@@ -815,6 +851,15 @@ fn collect_asset_dependencies(
     cooked_assets: &mut CookedAssets,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), PackageError> {
+    // With two jobs allowed, the assets known now are all asked for at once;
+    // those found by the walk are asked for as it reaches them.
+    let known = assets.assets.values().filter(|_| !cancelled());
+    let mut requested = Requested::ahead(known.map(|source| {
+        (
+            source.clone(),
+            asset_preparation::prepare_asset(project, source),
+        )
+    }));
     collect_asset_dependencies_with(resolver, assets, |id, source| {
         if cancelled() {
             return Err(PackageError::Cancelled);
@@ -830,7 +875,9 @@ fn collect_asset_dependencies(
         // What has to be made from this asset ships with it, and a game makes
         // nothing. The editor prepares assets as it uses them; this makes what
         // it never did, before the cook gathers the files.
-        asset_preparation::prepare_asset(project, source)
+        requested
+            .take(&source.to_path_buf())
+            .unwrap_or_else(|| asset_preparation::prepare_asset(project, source))
             .wait_unless(cancelled)
             .ok_or(PackageError::Cancelled)?
             .map_err(|error| {
