@@ -6588,7 +6588,6 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
- "helio-pass-gtao",
  "helio-pass-postprocess",
  "helio-pass-status-screen",
  "helio-pass-tsr",
@@ -7364,6 +7363,7 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
+ "scenedb_api",
  "wgpu",
 ]
 
@@ -7715,6 +7715,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "naga",
+ "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -8538,6 +8539,8 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-denoise",
+ "helio-pass-history",
  "helio-pass-light-tree",
  "helio-pass-reference",
  "pollster 0.4.0",
