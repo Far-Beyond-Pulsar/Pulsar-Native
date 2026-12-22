@@ -22511,6 +22511,8 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "helio",
  "helio-feature-api",
@@ -22535,6 +22537,7 @@ name = "voxel_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
  "glam 0.33.5",
  "gpui-ce",
  "helio-pass-voxel-planet",
@@ -22560,6 +22563,7 @@ dependencies = [
  "bytemuck",
  "default_pipelines_plugin",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "fog_component",
  "fog_plugin",
