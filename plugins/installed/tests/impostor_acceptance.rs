@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use engine_state::settings::ConfigValue;
 use helio_mats::asset::{SurfaceMaterialDocument, MATERIAL_ASSET_KIND};
 use helio_mesh_api::MeshUpload;
 use helio_vg_format::debug_view::VgDebugView;
@@ -1047,31 +1048,33 @@ fn a_virtualized_mesh_hands_over_to_its_impostor_in_the_distance() {
 
 /// A project setting of the impostors for as long as this lives; dropping it
 /// restores the shipped value (the settings are the process's).
-struct ImpostorSetting(&'static str, bool);
+struct ImpostorSetting(&'static str, ConfigValue);
 
 impl ImpostorSetting {
-    fn set(key: &'static str, value: bool, shipped: bool) -> Self {
+    fn set(
+        key: &'static str,
+        value: impl Into<ConfigValue>,
+        shipped: impl Into<ConfigValue>,
+    ) -> Self {
         static REGISTERED: std::sync::Once = std::sync::Once::new();
         REGISTERED
             .call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));
+        Self::write(key, value.into());
+        Self(key, shipped.into())
+    }
+
+    fn write(key: &str, value: ConfigValue) {
         engine_state::settings::global_config()
             .owner_handle(engine_state::settings::NS_PROJECT, "impostors")
             .expect("the impostor settings")
-            .set(key, engine_state::settings::ConfigValue::Bool(value))
+            .set(key, value)
             .expect("set");
-        Self(key, shipped)
     }
 }
 
 impl Drop for ImpostorSetting {
     fn drop(&mut self) {
-        Self::set(self.0, self.1, self.1).forget();
-    }
-}
-
-impl ImpostorSetting {
-    fn forget(self) {
-        std::mem::forget(self);
+        Self::write(self.0, self.1.clone());
     }
 }
 
@@ -1310,6 +1313,70 @@ fn traced_casters_leave_the_sun_faces_and_come_back() {
         .map(|(a, b)| a.iter().zip(b).filter(|(a, b)| a != b).count())
         .sum();
     assert_eq!(differing, 0, "the faces do not hold the caster as before");
+}
+
+/// Every debug view the impostors register paints the baked mesh, in a frame of
+/// the engine's own: none is empty, and none shows the shaded surface instead.
+#[test]
+fn every_impostor_debug_view_paints_the_mesh() {
+    let Some((harness, _project, _held)) = setup("impostor-debug-views") else {
+        return;
+    };
+    // What the views show does not depend on how fine the atlas is, and the
+    // shipped bake of a mesh this large takes minutes without a GPU.
+    let _coarse = [
+        ImpostorSetting::set("bake_max_resolution", 128, 448),
+        ImpostorSetting::set("bake_supersample", 1, 3),
+        ImpostorSetting::set("bake_occlusion_rays", 2, 6),
+        ImpostorSetting::set("bake_visibility_rays", 2, 12),
+    ];
+    let far = camera(6.0);
+    let state = scene(lumpy_mesh(true));
+    let mut renderer = harness.unjittered(&state, far);
+    let shaded = harness.until_resident(&mut renderer, far);
+    shaded.dump("view_shaded");
+    let mesh: Vec<usize> = (0..(SIZE * SIZE) as usize)
+        .filter(|&pixel| shaded.drawn(pixel))
+        .collect();
+    assert!(mesh.len() > 5000, "the mesh is not drawn");
+
+    let views: Vec<_> = renderer
+        .editor_mailbox()
+        .viewport_debug_views()
+        .iter()
+        .filter(|view| view.name.starts_with("Impostor") || view.name == "Mesh Representation")
+        .map(|view| (view.name, view.debug_mode))
+        .collect();
+    // The drawer's twelve and the overlays' six (`helio_pass_impostor::views`).
+    assert_eq!(views.len(), 18, "{views:?}");
+    let mut unpainted = Vec::new();
+    for (name, mode) in views {
+        renderer.editor_mailbox().set_viewport_debug_mode(mode);
+        let painted = harness.frames(&mut renderer, far, 8);
+        painted.dump(&format!("view_{mode}"));
+        // A view of a value paints the mesh other than it is shaded, and not black, which is what
+        // nothing drawn would leave. This mesh lets no light through: that one view is all zero.
+        let black = name == "Impostor Atlas: Transmission";
+        let changed = mesh
+            .iter()
+            .filter(|&&pixel| {
+                let rgb = |frame: &Frame| [0, 1, 2].map(|c| i32::from(frame.color[pixel * 4 + c]));
+                let (a, b) = (rgb(&shaded), rgb(&painted));
+                (0..3).any(|c| (a[c] - b[c]).abs() > 8) && b.iter().any(|&c| c > 8) != black
+            })
+            .count();
+        println!(
+            "{name} ({mode}): {changed} of {} mesh pixels painted",
+            mesh.len()
+        );
+        if changed * 2 < mesh.len() {
+            unpainted.push(name);
+        }
+    }
+    assert!(
+        unpainted.is_empty(),
+        "views that show the surface: {unpainted:?}"
+    );
 }
 
 /// Mean absolute channel difference of two frames (0..255) and the share of

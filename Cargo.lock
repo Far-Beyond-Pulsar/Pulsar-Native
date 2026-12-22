@@ -1909,9 +1909,11 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.5",
+ "gpui-ce",
  "helio-cables-api",
  "helio-core",
  "helio-feature-api",
+ "helio-mesh-api",
  "helio-pass-cables",
  "helio-scene-join",
  "helio_component",
@@ -1923,6 +1925,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -1932,12 +1935,15 @@ version = "0.1.1"
 dependencies = [
  "cables_component",
  "engine_backend",
+ "gpui-ce",
  "helio",
  "helio-pass-cables",
  "helio_component",
  "plugin_editor_api",
  "pulsar_plugins",
+ "pulsar_reflection",
  "pulsar_settings",
+ "ui",
 ]
 
 [[package]]
@@ -6860,11 +6866,14 @@ name = "helio-pass-cables"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
+ "half",
  "helio-cables-api",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
  "helio-mats",
+ "helio-mesh-api",
  "helio-settings",
  "naga",
  "pollster 0.4.0",
@@ -7159,6 +7168,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "half",
  "helio",
  "helio-core",
  "helio-feature-api",
