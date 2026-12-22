@@ -233,8 +233,11 @@ those).
 ### Physics 2D (`pulsar.physics2d`, `plugins/vendor/physics2d`) — built, compiled, test not run
 
 One root crate, no render pass (decision D2: a plugin owns components, a pass is optional).
-- `RigidBody2DComponent` (dynamic/static, gravity scale, damping, fixed rotation) and
-  `Collider2DComponent` (box/circle, friction, restitution, density, sensor).
+- `RigidBody2DComponent` (dynamic/static/kinematic, gravity scale, damping, fixed rotation) and
+  `Collider2DComponent` (box/circle/capsule/polygon/chain, friction, restitution, density, sensor, layer).
+- `Joint2DComponent` (pin, weld, slider, spring, rope; no motor or breaking).
+- Events `physics2d::Collider2DComponent.collision_enter`/`exit`, `trigger_enter`/`exit`; collision layers in
+  Project Settings ("Physics 2D").
 - Rapier 2D (`rapier2d 0.35`, added to the workspace beside `rapier3d 0.35`). One `Session` resource per play
   (`WorldActor::begin_play` adds an object from its sibling components, `end_play` removes it and
   drops the world with its last object), one system `pulsar.physics2d.step` after the component lifecycle step
@@ -247,13 +250,14 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 - **Unverified**: `a_box_falls_onto_a_static_collider_in_the_plane` fails here before reaching physics
   (`scenedb_impl.dll` cannot be built with this package selection, same as the sprites lib tests). `cargo check`
   and the registration test pass.
-- Not built: joints, kinematic bodies, events, sensors reporting, shapes beyond box/circle, an editor
-  gizmo for colliders, collision layers, settings (gravity is a constant: issue I-9).
+- Not built: joint motors and breaking, drag handles for colliders, a collider offset, a character that
+  rides a moving platform sideways. Gravity is a World Settings field (issue I-9).
 
 ### 2D lighting (`pulsar.light2d`, `plugins/vendor/light2d`) — built, compiled, never rendered
 
-- **Plugin**: `Light2DComponent` (colour, intensity, radius) and `Occluder2DComponent` (box or circle, turn). Each mirrors to a
-  32-byte source row (`light2d_sources`, `occluder2d_sources`); a `RowJoin` with two WGSL placements puts them at the
+- **Plugin**: `Light2DComponent` (colour, intensity, radius, source radius), `Occluder2DComponent` (box or circle, turn) and
+  `Light2DEnvironmentComponent` (a level's ambient light and exposure). Each mirrors to a
+  32-byte source row (`light2d_sources`, `occluder2d_sources`, `light2d_environment_sources`); a `RowJoin` with two WGSL placements puts them at the
   owner's X and Y (scale and roll applied; Z ignored, D5) as `light2d_emitters` and `occluder2d_shapes`. No other plugin is
   required: it meets the sprites only in the frame's Canvas slot order (sprites 0, lighting 50).
 - **Pass**: `helio-pass-radiance-cascades-2d` moved from `sprites/feature` to `light2d/feature` (a plugin owns its component and
@@ -268,15 +272,22 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
   run validates them), `gpu_light_leak` (this machine cannot load `profiling_impl.dll` for the test), `scene_inventory` (debug
   link limit LNK1189), so the ledger rows for the new classes and schemas are **not written**; the pass row moved to
   `light2d/ledger.toml`.
-- Cost, by reading not measuring: the cascades run at a fixed 320x180 scene texture (about ten compute dispatches plus 8 JFA
-  steps) once per frame, independent of the window size; the occluder loop is 64 shapes per scene texel at most.
+- **Per level**: the join packs the environment rows into `light2d_environment`; the composite takes the one in use with the
+  highest priority, else the project's `light2d` settings. It also lights a level with no light.
+- **Soft shadows**: a light with `source_radius` above 0 is an emissive, occluding disc in the cascades' scene, so shadows
+  soften as it grows (and it brightens). At 0 a light reaches the world only through the occluders it falls on.
+- **Texture size**: a share of the view (setting `resolution`, default a quarter of each side, never above it), replaced on
+  resize. Rgba16Float x 6.
+- The join packs lights and occluders into 64 leading rows each (they were read by source row, which lost any past entity 63).
+- Cost, by reading not measuring: one scene texture per frame (about ten compute dispatches plus the JFA steps); the light loop
+  is 64 lights and 64 shapes per scene texel at most.
 
 ### Issues added
 | # | Issue | State |
 |---|---|---|
-| I-9 | Physics 2D gravity is a constant; needs a World Settings field | open |
-| I-10 | No editor registrations for physics 2D (collider gizmo, create entries) | open |
+| I-9 | Physics 2D gravity is a constant; needs a World Settings field | fixed: World Settings, "Physics 2D", Gravity X and Y (`gravity2d_x`, `gravity2d_y`; default 0, -9.81). Not run |
+| I-10 | No editor registrations for physics 2D (collider gizmo, create entries) | fixed: four Create menu entries and collider outlines in the viewport (no drag handles). Not run |
 | I-11 | `just arch`, `installed_plugins` and `plugin_pass_lists` tests were not run (no python, debug link limit) | open |
-| I-8 | 2D lighting: built (above). Remaining: ambient and exposure are constants (`AMBIENT`, `EXPOSURE`) and should be per level; scene texture is fixed 320x180 (soft, pixel-blocky light at high zoom: needs a quality setting); no shadow-softness or light layers; sprites cannot be unlit per sprite | open |
+| I-8 | 2D lighting: built (above). Remaining: light layers and per-sprite unlit (both need the sprites plugin: the composite multiplies the finished image and cannot tell sprites apart; it needs an unlit mask or a layer split from the 2D world pass); a light with source radius 0 and no occluder lights nothing | open |
 | I-12 | `pulsar.sprites` descriptor now lists `sprite2d_instances` in its buffer contract; `installed_plugins` contracts test not run | unverified |
 | I-13 | The sprites, light2d and physics2d ledgers record their 2D classes and GPU source schemas | recorded (#2312) |

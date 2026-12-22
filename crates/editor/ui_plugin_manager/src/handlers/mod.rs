@@ -1,8 +1,28 @@
 //! Handlers of the plugin manager window.
 
 use gpui::*;
+use pulsar_project::local_plugins::TrustStore;
 
 use crate::screen::PluginManagerWindow;
+
+/// The user allows the open project's own plugins to be built.
+pub fn on_allow_project_plugins(
+    this: &mut PluginManagerWindow,
+    _: &ClickEvent,
+    _window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) {
+    this.change_trust(TrustStore::allow, cx);
+}
+
+pub fn on_revoke_project_plugins(
+    this: &mut PluginManagerWindow,
+    _: &ClickEvent,
+    _window: &mut Window,
+    cx: &mut Context<PluginManagerWindow>,
+) {
+    this.change_trust(TrustStore::revoke, cx);
+}
 
 pub fn on_refresh(
     this: &mut PluginManagerWindow,

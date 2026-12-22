@@ -1,0 +1,287 @@
+# sprite_editor plugin, editor UI - zh-CN
+
+Sprite.History.SetPivot: 设置轴心
+Sprite.History.AddSlice: 添加切片
+Sprite.History.Draw: 绘制
+Sprite.History.Erase: 擦除
+Sprite.History.Line: 直线
+Sprite.History.Rectangle: 矩形
+Sprite.History.Ellipse: 椭圆
+Sprite.History.Fill: 填充
+Sprite.History.Move: 移动
+Sprite.History.Edit: 编辑
+Sprite.History.FlipHorizontal: 水平翻转
+Sprite.History.FlipVertical: 垂直翻转
+Sprite.History.AdjustColors: 调整颜色
+Sprite.History.ReplaceColor: 替换颜色
+Sprite.History.Outline: 描边
+Sprite.History.Delete: 删除
+Sprite.History.FillSelection: 填充选区
+Sprite.History.Paste: 粘贴
+Sprite.History.Trim: 裁边
+Sprite.History.Crop: 裁剪
+Sprite.History.Rotate: 旋转
+Sprite.History.Flip: 翻转
+Sprite.History.NewLayer: 新建图层
+Sprite.History.DuplicateLayer: 复制图层
+Sprite.History.DeleteLayer: 删除图层
+Sprite.History.MergeDown: 向下合并
+Sprite.History.NewFrame: 新建帧
+Sprite.History.DuplicateFrame: 复制帧
+Sprite.History.DeleteFrame: 删除帧
+Sprite.History.ReverseFrames: 反转帧顺序
+Sprite.History.Import: 导入
+Sprite.History.RenameLayer: 重命名图层
+Sprite.History.FrameDuration: 帧时长
+Sprite.History.RenameTag: 重命名标签
+Sprite.History.RenameSlice: 重命名切片
+Sprite.History.GridSize: 网格大小
+Sprite.History.RemoveColor: 移除颜色
+Sprite.History.AddColor: 添加颜色
+Sprite.History.PaletteFromSprite: 从精灵提取调色板
+Sprite.History.ColorRamp: 颜色渐变
+Sprite.History.LoadPalette: 加载调色板
+Sprite.History.LayerVisibility: 图层可见性
+Sprite.History.LayerLock: 图层锁定
+Sprite.History.MoveLayer: 移动图层
+Sprite.History.LayerOpacity: 图层不透明度
+Sprite.History.BlendMode: 混合模式
+Sprite.History.ReferenceLayer: 参考图层
+Sprite.History.AddTag: 添加标签
+Sprite.History.DeleteTag: 删除标签
+Sprite.History.EditTag: 编辑标签
+Sprite.History.FrameDurations: 帧时长设置
+Sprite.History.DeleteSlice: 删除切片
+Sprite.History.EditSlice: 编辑切片
+Sprite.History.NineSlice: 九宫格
+Sprite.History.NineSliceBorder: 九宫格边框
+Sprite.History.ResizeCanvas: 调整画布大小
+Sprite.History.ScaleSprite: 缩放精灵
+Sprite.History.PixelsPerUnit: 每单位像素数
+Sprite.History.Background: 背景
+Sprite.History.ToggleVisibility: 切换可见性
+Sprite.History.ToggleLock: 切换锁定
+Sprite.Tool.Pencil: 铅笔 (B)
+Sprite.Tool.Eraser: 橡皮擦 (E)
+Sprite.Tool.Line: 直线 (L)
+Sprite.Tool.Rect: 矩形 (R)
+Sprite.Tool.Ellipse: 椭圆 (O)
+Sprite.Tool.Fill: 填充 (G)
+Sprite.Tool.Eyedropper: 吸管 (I)
+Sprite.Tool.SelectRect: 矩形选区 (M)
+Sprite.Tool.SelectEllipse: 椭圆选区
+Sprite.Tool.Lasso: 套索 (Q)
+Sprite.Tool.Wand: 魔棒 (W)
+Sprite.Tool.Move: 移动选区 (V)
+Sprite.Tool.Slice: 切片 (S)
+Sprite.Tool.Pivot: 轴心 (P)
+Sprite.Tool.Pan: 平移 (H)
+Sprite.Ink.Normal: 正常
+Sprite.Ink.LockAlpha: 锁定透明度
+Sprite.Ink.Lighten: 变亮
+Sprite.Ink.Darken: 变暗
+Sprite.Ink.Dither: 抖动
+Sprite.Direction.Forward: 正向
+Sprite.Direction.Reverse: 反向
+Sprite.Direction.PingPong: 往返
+Sprite.Direction.PingPongReverse: 反向往返
+Sprite.SliceKind.Region: 区域
+Sprite.SliceKind.Hitbox: 攻击框
+Sprite.SliceKind.Hurtbox: 受击框
+Sprite.SliceKind.Socket: 挂点
+Sprite.Blend.Normal: 正常
+Sprite.Blend.Multiply: 正片叠底
+Sprite.Blend.Screen: 滤色
+Sprite.Blend.Overlay: 叠加
+Sprite.Blend.Darken: 变暗
+Sprite.Blend.Lighten: 变亮
+Sprite.Blend.Add: 添加
+Sprite.Blend.Subtract: 减去
+Sprite.Blend.Difference: 差值
+Sprite.Panel.Tools: 工具
+Sprite.Panel.Canvas: 画布
+Sprite.Panel.Timeline: 时间轴
+Sprite.Panel.Tool: 工具选项
+Sprite.Panel.Color: 颜色
+Sprite.Panel.Layers: 图层
+Sprite.Panel.Tags: 标签
+Sprite.Panel.Slices: 切片
+Sprite.Panel.Sprite: 精灵
+Sprite.Panel.Preview: 预览
+Sprite.Status.PanelOpen: "%{panel} 面板已打开"
+Sprite.Placeholder.LayerName: 图层名称
+Sprite.Placeholder.TagName: 标签名称
+Sprite.Placeholder.SliceName: 切片名称
+Sprite.Field.Width: 宽度
+Sprite.Field.Height: 高度
+Sprite.Placeholder.GridW: 网格宽
+Sprite.Placeholder.GridH: 网格高
+Sprite.Status.CouldNotWrite: 无法写入 %{path}：%{error}
+Sprite.Status.Exported: 已将 .png、.gif 和 .atlas.json 导出到精灵旁边
+Sprite.Status.PutImage: 请在精灵旁放置名为 %{name} 的图片
+Sprite.Menu.Edit: 编辑
+Sprite.Menu.File: 文件
+Sprite.Menu.Layer: 图层
+Sprite.Menu.Frame: 帧
+Sprite.Menu.View: 视图
+Sprite.Menu.Undo: 撤销
+Sprite.Menu.Redo: 重做
+Sprite.Menu.CutPixels: 剪切
+Sprite.Menu.CopyPixels: 复制
+Sprite.Menu.SelectAll: 全选
+Sprite.Menu.Deselect: 取消选择
+Sprite.Menu.InvertSelection: 反选
+Sprite.Menu.GrowSelection: 扩大选区
+Sprite.Menu.ShrinkSelection: 缩小选区
+Sprite.Menu.Save: 保存
+Sprite.Menu.ExportAll: 导出 png、gif 和图集
+Sprite.Menu.ImportBeside: 导入 <name>.import.png/gif
+Sprite.Menu.TrimCanvas: 裁剪到内容
+Sprite.Menu.CropToSelection: 裁剪到选区
+Sprite.Menu.RotateCw: 顺时针旋转 90°
+Sprite.Menu.RotateCcw: 逆时针旋转 90°
+Sprite.Menu.FlipCanvasH: 水平翻转（所有帧）
+Sprite.Menu.FlipCanvasV: 垂直翻转（所有帧）
+Sprite.Menu.InvertColors: 反转颜色
+Sprite.Menu.Grayscale: 灰度
+Sprite.Menu.ReverseFrames: 反转所有帧
+Sprite.Menu.TogglePlay: 播放 / 暂停
+Sprite.Menu.ShowTools: 显示工具
+Sprite.Menu.ShowCanvas: 显示画布
+Sprite.Menu.ShowTimeline: 显示时间轴
+Sprite.Menu.ShowTool: 显示工具选项
+Sprite.Menu.ShowColor: 显示颜色
+Sprite.Menu.ShowLayers: 显示图层
+Sprite.Menu.ShowTags: 显示标签
+Sprite.Menu.ShowSlices: 显示切片
+Sprite.Menu.ShowSprite: 显示精灵
+Sprite.Menu.ShowPreview: 显示预览
+Sprite.Menu.ResetLayout: 重置布局
+Sprite.Menu.FitView: 适应窗口
+Sprite.Status.Zoom: 缩放 %{percent}%
+Sprite.Status.Selection: 选区 %{width}x%{height}
+Sprite.Button.SaveShortcut: 保存 (Ctrl+S)
+Sprite.Button.SwapColors: 交换颜色 (X)
+Sprite.View.PixelGrid: 像素网格
+Sprite.View.Grid: 网格
+Sprite.View.Tile: 平铺
+Sprite.View.OnionSkin: 洋葱皮
+Sprite.Button.ZoomOut: 缩小 (-)
+Sprite.Button.ZoomIn: 放大 (+)
+Sprite.Button.Fit: 适应
+Sprite.Error.Open: 无法打开精灵 %{path}：%{error}
+Sprite.Tool.Size: 大小
+Sprite.Tool.Round: 圆形
+Sprite.Tool.Square: 方形
+Sprite.Heading.Ink: 墨水
+Sprite.Tool.Amount: 强度
+Sprite.Heading.Drawing: 绘制
+Sprite.Tool.PixelPerfect: 像素精确
+Sprite.Tool.MirrorH: 水平镜像
+Sprite.Tool.MirrorV: 垂直镜像
+Sprite.Tool.Tiled: 平铺绘制（边缘环绕）
+Sprite.Tool.Filled: 实心形状
+Sprite.Heading.FillWand: 填充与魔棒
+Sprite.Tool.Tolerance: 容差
+Sprite.Tool.Contiguous: 连续
+Sprite.Tool.SampleAll: 采样所有图层
+Sprite.Heading.Selection: 选区
+Sprite.Select.Replace: 替换
+Sprite.Select.Add: 添加
+Sprite.Select.Subtract: 减去
+Sprite.Select.Intersect: 相交
+Sprite.Select.All: 全部
+Sprite.Select.None: 无
+Sprite.Select.Invert: 反选
+Sprite.Select.Grow: 扩大
+Sprite.Select.Shrink: 缩小
+Sprite.Tool.NoOptions: 此工具没有选项。滚轮以指针为中心缩放；空格键或中键平移。
+Sprite.Heading.FgBg: 前景色与背景色
+Sprite.Palette.Swap: 交换
+Sprite.Heading.Palette: 调色板
+Sprite.Palette.Help: 单击：前景色。右键单击：背景色。Alt+单击：移除。
+Sprite.Palette.AddForeground: 添加前景色
+Sprite.Palette.FromSprite: 从精灵提取
+Sprite.Palette.Ramp: 前景到背景渐变
+Sprite.Heading.Presets: 预设
+Sprite.Palette.To: 替换为
+Sprite.Palette.ReplaceInLayer: 在图层中替换
+Sprite.Heading.Adjust: 调整图层颜色
+Sprite.Adjust.HueUp: 色相 +30
+Sprite.Adjust.HueDown: 色相 -30
+Sprite.Adjust.Saturate: 增加饱和度
+Sprite.Adjust.Desaturate: 降低饱和度
+Sprite.Adjust.Brighter: 调亮
+Sprite.Adjust.Darker: 调暗
+Sprite.Adjust.ContrastUp: 对比度 +
+Sprite.Adjust.ContrastDown: 对比度 -
+Sprite.Adjust.Posterize: 色调分离 4
+Sprite.Adjust.HardAlpha: 硬边透明度
+Sprite.Layer.OutlineForeground: 用前景色描边
+Sprite.Layer.ShowHide: 显示 / 隐藏
+Sprite.Layer.LockUnlock: 锁定 / 解锁
+Sprite.Layer.New: 新建
+Sprite.Button.Duplicate: 复制
+Sprite.Layer.Raise: 上移
+Sprite.Layer.Lower: 下移
+Sprite.Heading.SelectedLayer: 所选图层
+Sprite.Layer.Opacity: 不透明度
+Sprite.Layer.Blend: 混合
+Sprite.Layer.Reference: 参考图层（不导出）
+Sprite.Heading.Tags: 动画标签
+Sprite.Tag.Help: 标签是一个有名称的动画：包含帧范围和播放方式。选中后可预览并导出为 GIF。
+Sprite.Tag.AddHere: 在此帧添加标签
+Sprite.Heading.SelectedTag: 所选标签
+Sprite.Tag.From: 起始帧
+Sprite.Tag.To: 结束帧
+Sprite.Tag.Direction: 方向
+Sprite.Tag.Repeat: 重复
+Sprite.Tag.Forever: 无限
+Sprite.Heading.Timing: 帧时序
+Sprite.Tag.DurationAll: 将所有帧设为此帧的时长
+Sprite.Slice.Help: 区域、攻击框、受击框和挂点，用切片工具 (S) 绘制。游戏从精灵中读取它们。
+Sprite.Slice.FromSelection: 从选区创建
+Sprite.Heading.SelectedSlice: 所选切片
+Sprite.Slice.Kind: 类型
+Sprite.Slice.NineBorders: 九宫格边框
+Sprite.Edge.Left: 左
+Sprite.Edge.Top: 上
+Sprite.Edge.Right: 右
+Sprite.Edge.Bottom: 下
+Sprite.Heading.CanvasSize: 画布大小
+Sprite.Heading.Scale: 缩放
+Sprite.Heading.Transform: 变换
+Sprite.Transform.RotateCw: 顺时针 90°
+Sprite.Transform.RotateCcw: 逆时针 90°
+Sprite.Transform.FlipH: 水平翻转
+Sprite.Transform.FlipV: 垂直翻转
+Sprite.Transform.FlipCelH: 单元格水平翻转
+Sprite.Transform.FlipCelV: 单元格垂直翻转
+Sprite.Heading.Pivot: 轴心与单位
+Sprite.Pivot.Centre: 居中
+Sprite.Pivot.BottomCentre: 底部居中
+Sprite.Pivot.TopLeft: 左上
+Sprite.Pivot.PixelsPerUnit: 像素/单位
+Sprite.Heading.Background: 画布背景
+Sprite.Background.None: 无
+Sprite.Background.Dark: 深色
+Sprite.Background.Light: 浅色
+Sprite.Background.Sky: 天蓝
+Sprite.Background.Magenta: 洋红
+Sprite.Heading.Files: 文件
+Sprite.Files.Export: 导出 png、gif、图集
+Sprite.Files.ImportBeside: 导入同目录图片
+Sprite.Files.SheetHelp: 保存时还会在精灵旁写出 <name>.sheet.png。Sprite Animator 组件会使用它，因此精灵在游戏中的动画与此处一致。
+Sprite.Timeline.Reference: "%{name}（参考）"
+Sprite.Timeline.First: 第一帧
+Sprite.Timeline.Previous: 上一帧 (,)
+Sprite.Timeline.PlayPause: 播放 / 暂停 (Enter)
+Sprite.Timeline.Next: 下一帧 (.)
+Sprite.Timeline.Last: 最后一帧
+Sprite.Timeline.Position: 帧 %{current} / %{total}
+Sprite.Timeline.AddFrame: + 帧
+Sprite.Timeline.OnionBefore: 之前 %{count}
+Sprite.Timeline.OnionAfter: 之后 %{count}
+Sprite.Timeline.PlaysTag: 播放标签“%{name}”
+Sprite.Timeline.PlaysAll: 播放所有帧
+Sprite.Timeline.Duration: "%{ms} ms，共 %{total} ms"
