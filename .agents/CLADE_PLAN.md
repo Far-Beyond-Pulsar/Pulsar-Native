@@ -2877,9 +2877,35 @@ against it, with no deferral and no late phase. Its cost is one phase plus the H
   `full`'s cut with every visibility test passing; GPU (DX12 flags-empty): `plant` and `frustum` emit a superset of
   `full`'s clusters and the same cut levels.
 
-Open in this slice: the ray-traced dense backend places whole instances (a composed instance goes in unthinned and
-not enlarged); portals skip composed instances; `clade.max_composed_rows` (the compose jobs are capped at
-`MAX_COMPOSED_PLANTS` 4096 a frame and count overflow); the stochastic mask (e); the A/B (g).
+Open in this slice: the ray-traced dense backend and portals (below); the stochastic mask (e); the A/B (g).
+
+**Caps, as built (Plugin_Meshes #54).** `MAX_COMPOSED_PLANTS` and `clade.max_composed_rows` are gone. What bounds the
+composed plants, and what a scene past a bound shows:
+
+| Bound | Past it | Reported |
+|---|---|---|
+| The cluster budget (`cs_clade`) | The nearest plants are Clades; the rest are listed far: their impostor, or nothing where they have no atlas | Warning from the stored cull |
+| The device's buffer binding limit on the object rows (`row_limits`) | The buffers stop there and the cluster budget is lowered until the rows fit (`CladeRowBudget`), nearest first as above | The same warning, naming the limit |
+| Compose jobs, while the buffer grows | The plant draws as its proxy; without a resident proxy it is dropped for those frames | No (frames) |
+| Instance and object rows, while the buffers grow | Placements are dropped, in list order, until the read-back grows the buffers (a few frames) | No (frames) |
+| `MAX_PLACEMENTS_PER_PLANT` (65,536) | The plant's remaining placements are not drawn | Warning from the expansion |
+
+**Portals (not built).** Composed instances exist only in `VgRun::FOLIAGE`, which is not drawn through chains. The
+portal run walks the scene's instance BVH, which never holds a composed instance, so the skip in
+`vg_portal_instances.wgsl` is not reached. What is missing is stored plants through portals at all (no stored pass
+reads a chain). Design: a chained foliage run (`VgRun` with registry instances, remaps and composed parts), fed by a
+second stored cull and expansion per live chain against the chain's volume. Cost: one more cell and plant cull and
+one more expansion for every live chain, instance and object-row buffers per chain budget (240 B a row), and remap
+words (4 B an instance); nothing while no portal is live. It should follow the stored cull's budget, shared across
+chains, not add one.
+
+**Ray-traced dense backend (not built).** `vg-dense`'s ray-traced tier traces one bottom-level structure per asset,
+so a composed placement is its whole prototype: no thinning and no enlargement of survivors. The differences show
+only on dense tiles that take this tier. Options: (a) leave composed instances to the compute tier (send a tile with
+a composed cluster there): no memory, the compute tier's cost on those tiles; the smallest. (b) A structure per
+thinning share step (for example 4 steps): matches the shares in steps, 4 times the prototypes' structure memory and
+builds. (c) One structure per part: matches exactly, one top-level instance per part (hundreds per placement), too
+many for a near field. Plugin_Meshes #89 (open) removes `vg-dense`; decide this after it.
 
 #### M2, what is not built
 
