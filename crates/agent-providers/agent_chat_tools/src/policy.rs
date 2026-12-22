@@ -377,7 +377,10 @@ pub fn load_rules() -> PermissionRules {
     let Some(path) = store_path() else {
         return PermissionRules::default();
     };
-    match std::fs::read_to_string(&path) {
+    if !engine_fs::virtual_fs::is_file(&path) {
+        return PermissionRules::default();
+    }
+    match engine_fs::virtual_fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
             tracing::warn!(
                 "[agent_chat] {} is corrupt ({error}); treating it as empty.",
@@ -385,7 +388,6 @@ pub fn load_rules() -> PermissionRules {
             );
             PermissionRules::default()
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => PermissionRules::default(),
         Err(error) => {
             tracing::warn!("[agent_chat] could not read {}: {error}", path.display());
             PermissionRules::default()
@@ -414,9 +416,9 @@ pub fn add_allow_rule(tool_name: &str) {
     match serde_json::to_string_pretty(&rules) {
         Ok(text) => {
             if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = engine_fs::virtual_fs::create_dir_all(parent);
             }
-            if let Err(error) = std::fs::write(&path, text) {
+            if let Err(error) = engine_fs::virtual_fs::write_file(&path, text.as_bytes()) {
                 tracing::warn!("[agent_chat] could not write {}: {error}", path.display());
             }
         }

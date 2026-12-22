@@ -1,6 +1,6 @@
 use gpui::prelude::*;
 use gpui::*;
-use std::path::{Component, PathBuf};
+use std::path::PathBuf;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::git_integration;
@@ -103,171 +103,71 @@ pub fn handle_create_asset(
     action: &CreateAsset,
     cx: &mut Context<FileManagerDrawer>,
 ) {
-    let mut ft = d
+    let ft = d
         .registered_file_types
         .iter()
         .find(|x| x.id.as_str() == action.file_type_id)
         .cloned();
-    if let Some(file_type) = ft.as_mut() {
-        let created_at = chrono::Utc::now().to_rfc3339();
-        instantiate_creation_timestamp(&mut file_type.default_content, &created_at);
-        if let plugin_editor_api::FileStructure::FolderBased {
-            template_structure, ..
-        } = &mut file_type.structure
-        {
-            for template in template_structure {
-                if let plugin_editor_api::PathTemplate::File { content, .. } = template {
-                    *content = content.replace(
-                        plugin_editor_api::CREATION_TIMESTAMP_PLACEHOLDER,
-                        &created_at,
-                    );
+    let has_creation_directory = ft
+        .as_ref()
+        .is_some_and(|file_type| file_type.creation_directory.is_some());
+    let folder = match ft.as_ref() {
+        Some(file_type) => {
+            match file_type.creation_folder(d.project_path.as_deref(), d.selected_folder.as_deref())
+            {
+                Ok(folder) => folder,
+                Err(error) => {
+                    tracing::error!("create_asset: {error}");
+                    return;
                 }
             }
         }
-    }
-    let creation_directory = ft
-        .as_ref()
-        .and_then(|file_type| file_type.creation_directory.clone());
-    let folder = if let Some(directory) = creation_directory.as_deref() {
-        let relative = PathBuf::from(directory);
-        if relative.is_absolute()
-            || relative.components().any(|component| {
-                matches!(
-                    component,
-                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
-                )
-            })
-        {
-            tracing::error!(
-                directory,
-                "Asset creation directory must be project-relative"
-            );
-            return;
-        }
-        let Some(project_root) = d.project_path.as_ref() else {
-            tracing::error!(
-                directory,
-                "Cannot create this asset without an open project"
-            );
-            return;
-        };
-        crate::utils::cloud_join(project_root, directory)
-    } else if let Some(folder) = d.selected_folder.clone() {
-        folder
-    } else {
-        return;
+        None => match d.selected_folder.clone() {
+            Some(folder) => folder,
+            None => return,
+        },
     };
-    let display = ft
-        .as_ref()
-        .map(|x| x.display_name.as_str())
-        .unwrap_or(action.display_name.as_str());
-    let ext = ft
-        .as_ref()
-        .map(|x| x.extension.as_str())
-        .unwrap_or(action.extension.as_str());
-    let mut fp =
-        crate::utils::cloud_join(&folder, &format!("New{}.{}", display.replace(" ", ""), ext));
-    let mut c = 1;
-    while engine_fs::virtual_fs::exists(&fp).unwrap_or(false) {
-        fp = crate::utils::cloud_join(
+    let result = if let Some(def) = ft {
+        // The same creation the agent's `create_file_of_type` tool runs.
+        def.create_asset(&folder, None).map(|_| ())
+    } else {
+        let mut fp = crate::utils::cloud_join(
             &folder,
-            &format!("New{}_{}.{}", display.replace(" ", ""), c, ext),
+            &format!(
+                "New{}.{}",
+                action.display_name.replace(' ', ""),
+                action.extension
+            ),
         );
-        c += 1;
-    }
-    let write = |p: &std::path::Path, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
-        Ok(engine_fs::virtual_fs::write_file(p, data)?)
-    };
-    let mkdir = |p: &std::path::Path| -> Result<(), Box<dyn std::error::Error>> {
-        Ok(engine_fs::virtual_fs::create_dir_all(p)?)
-    };
-    let r = if let Some(def) = ft {
-        match def.structure {
-            plugin_editor_api::FileStructure::Standalone => {
-                let content = if def.default_content.is_null() {
-                    vec![]
-                } else {
-                    serde_json::to_string_pretty(&def.default_content)
-                        .unwrap_or_default()
-                        .into_bytes()
-                };
-                if let Some(parent) = fp.parent() {
-                    mkdir(parent).and_then(|_| write(&fp, &content))
-                } else {
-                    write(&fp, &content)
-                }
-            }
-            plugin_editor_api::FileStructure::FolderBased {
-                marker_file,
-                template_structure,
-            } => mkdir(&fp).and_then(|_| {
-                let mp = fp.join(&marker_file);
-                let mc = if def.default_content.is_null() {
-                    vec![]
-                } else {
-                    serde_json::to_string_pretty(&def.default_content)
-                        .unwrap_or_default()
-                        .into_bytes()
-                };
-                write(&mp, &mc).and_then(|_| {
-                    for t in &template_structure {
-                        match t {
-                            plugin_editor_api::PathTemplate::File { path, content } => {
-                                let tp = fp.join(path);
-                                if let Some(pa) = tp.parent() {
-                                    mkdir(pa)?;
-                                }
-                                write(&tp, content.as_bytes())?;
-                            }
-                            plugin_editor_api::PathTemplate::Folder { path } => {
-                                mkdir(&fp.join(path))?;
-                            }
-                        }
-                    }
-                    Ok(())
-                })
-            }),
+        let mut c = 1;
+        while engine_fs::virtual_fs::exists(&fp).unwrap_or(false) {
+            fp = crate::utils::cloud_join(
+                &folder,
+                &format!(
+                    "New{}_{}.{}",
+                    action.display_name.replace(' ', ""),
+                    c,
+                    action.extension
+                ),
+            );
+            c += 1;
         }
-    } else {
         let content = if action.default_content.is_null() {
             vec![]
         } else {
             action.default_content.to_string().into_bytes()
         };
-        write(&fp, &content)
+        engine_fs::virtual_fs::write_file(&fp, &content).map_err(|error| error.to_string())
     };
-    if let Err(e) = r {
+    if let Err(e) = result {
         tracing::error!("create_asset: {}", e);
     } else {
-        if creation_directory.is_some() {
+        if has_creation_directory {
             d.selected_folder = Some(folder.clone());
         }
         d.refresh_folder_tree(cx);
         d.mark_directory_cache_dirty();
         cx.notify();
-    }
-}
-
-/// Resolve template values at asset creation time, so timestamps describe the
-/// created asset rather than the moment its editor registered the file type.
-fn instantiate_creation_timestamp(value: &mut serde_json::Value, created_at: &str) {
-    match value {
-        serde_json::Value::String(text)
-            if text == plugin_editor_api::CREATION_TIMESTAMP_PLACEHOLDER =>
-        {
-            *text = created_at.to_owned();
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                instantiate_creation_timestamp(item, created_at);
-            }
-        }
-        serde_json::Value::Object(fields) => {
-            for field in fields.values_mut() {
-                instantiate_creation_timestamp(field, created_at);
-            }
-        }
-        _ => {}
     }
 }
 

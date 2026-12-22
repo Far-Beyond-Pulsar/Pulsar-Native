@@ -231,7 +231,10 @@ pub(super) fn is_line_range(segment: &str) -> bool {
 /// path that cannot be canonicalised — missing, or a cloud/virtual path with no
 /// local identity — is treated as outside, so the check fails closed.
 pub(super) fn within_workspace(path: &std::path::Path, root: &std::path::Path) -> bool {
-    let (Ok(canonical_path), Ok(canonical_root)) = (path.canonicalize(), root.canonicalize()) else {
+    let (Ok(canonical_path), Ok(canonical_root)) = (
+        engine_fs::virtual_fs::canonicalize(path),
+        engine_fs::virtual_fs::canonicalize(root),
+    ) else {
         return false;
     };
     let normalise = |p: &std::path::Path| {
