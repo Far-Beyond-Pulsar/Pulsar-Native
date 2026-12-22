@@ -21640,6 +21640,7 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_mcp",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_secrets",
  "pulsar_settings",
@@ -22142,10 +22143,12 @@ dependencies = [
 name = "ui_plugin_manager"
 version = "0.1.0"
 dependencies = [
+ "engine_state",
  "gpui-ce",
  "inventory",
  "plugin_manager",
  "pulsar_plugins",
+ "pulsar_project",
  "tracing",
  "ui",
  "ui_common",

@@ -1,7 +1,12 @@
 //! Project health the editor can see without a renderer: the open project's
 //! plugin problems (a requirement nothing provides, a provider that is off,
-//! two providers of one contract) and the plugin catalog's (a registration no
-//! plugin owns, a duplicate id, an undeclared read).
+//! two providers of one contract), its own plugins' (`extensions/`: one that
+//! cannot be built, or not yet allowed) and the plugin catalog's (a
+//! registration no plugin owns, a duplicate id, an undeclared read).
+
+use std::path::PathBuf;
+
+use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 
 use pulsar_findings::{Action, Category, Finding, Severity};
 
@@ -15,8 +20,25 @@ fn extensions() -> Action {
 
 pub(super) fn collect() -> Vec<Finding> {
     let mut out = Vec::new();
+    let root = engine_state::get_project_path().map(PathBuf::from);
+    let local = root
+        .as_deref()
+        .map(local_plugins::discover)
+        .unwrap_or_default();
+    let allowed = local.plugins.is_empty()
+        || root
+            .as_deref()
+            .is_some_and(|root| TrustStore::user().allows(root));
+    out.extend(project_plugin_findings(&local, allowed));
     if let Some(resolution) = pulsar_plugins::active_resolution() {
         for problem in &resolution.problems {
+            // The editor does not load the project's own plugins, so naming
+            // one in Pulsar.toml is not "not installed".
+            if matches!(problem, pulsar_plugins::Problem::NotInstalled { plugin }
+                if local.plugins.iter().any(|local| &local.descriptor.id == plugin))
+            {
+                continue;
+            }
             let text = problem.to_string();
             out.push(
                 Finding::new(format!("plugin:{text}"), Category::Project, Severity::Error, text)
@@ -44,6 +66,46 @@ pub(super) fn collect() -> Vec<Finding> {
                 .action("Open Extensions", extensions()),
             );
         }
+    }
+    out
+}
+
+/// One finding per project plugin that cannot be built, and one while the
+/// project's plugins wait to be allowed.
+fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> {
+    let mut out: Vec<Finding> = local
+        .broken
+        .iter()
+        .map(|broken| {
+            Finding::new(
+                format!("project-plugin:{}", broken.dir),
+                Category::Project,
+                Severity::Error,
+                format!("{}: {}", broken.dir, broken.message),
+            )
+            .detail(
+                "This plugin of the project is left out of its game until this is fixed. The \
+                 rest of the project is not affected.",
+            )
+            .subject("Plugins")
+            .action("Open Extensions", extensions())
+        })
+        .collect();
+    if !allowed {
+        out.push(
+            Finding::new(
+                "project-plugins:not-allowed",
+                Category::Project,
+                Severity::Warning,
+                "This project's own plugins are not allowed on this machine",
+            )
+            .detail(
+                "Plugins in the project's extensions/ folder are native code, so the game is \
+                 built without them until you allow them in the Extensions window.",
+            )
+            .subject("Plugins")
+            .action("Open Extensions", extensions()),
+        );
     }
     out
 }
