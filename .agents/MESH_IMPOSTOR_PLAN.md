@@ -733,8 +733,12 @@ their atlases per pixel instead. `impostors.traced_shadow_block` 2 traces one pi
   ray-traced sun has none of: with `shadows.sun_mode = rays` nothing was ever traced.) A ray towards the sun is one
   point of that plane, so it reads one cell and walks nothing, whatever the sun's height or the world's up (the
   reference's ground grid with a pyramid of tree tops walks cells, further the lower the sun). A GPU key (sun,
-  window, atlas revision, static caster generation, count) decides through indirect dispatches whether it is
-  built again; otherwise the frame costs four small dispatches.
+  window, atlas revision, caster count, and the object batch's static order word, `SHADOW_CASTER_COUNTS[5]`) decides
+  through indirect dispatches whether it is built again; otherwise the frame costs four small dispatches. The trees
+  name instance rows, so the key must move in the very frame the batch re-sorts them: the order word hashes each
+  static caster with its sorted position, written by that frame's run. The batch's CPU
+  `shadow_static_generation` is a readback frames late and does not see a re-sort of the same casters (a material
+  swap, an object added before them), so the grid marched other objects' rows for every moved tree (#2277).
 - **Trace** (`ImpostorTrace`, Lighting inputs): per G-buffer surface within the cascades' reach, each listed tree's
   sun-facing view marched from the sun's side, front crossings and a coverage decision per 0.12 R layer, 16
   thresholds a march, up to 40 steps and 5 refine steps. Averaged over up to 16 frames through the frame's pixel
