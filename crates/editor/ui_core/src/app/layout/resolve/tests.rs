@@ -228,7 +228,7 @@ impl LeafSources for Script {
         }
     }
 
-    fn singleton(&mut self, name: &str) -> Option<String> {
+    fn singleton(&mut self, name: &str, _file: Option<&str>) -> Option<String> {
         self.calls.push(format!("singleton:{name}"));
         self.singletons
             .contains(&name)
@@ -668,4 +668,23 @@ fn a_shelved_tab_comes_back_when_its_kind_registers() {
         &["b.rs".to_string(), "restored:known.x".to_string()]
     );
     assert!(fake.shelved.is_empty(), "no longer dormant");
+}
+
+/// The startup level's live editor belongs to the tab naming its level, also
+/// when another level's tab is saved ahead of it (#2322).
+#[test]
+fn a_live_panel_is_left_for_the_tab_that_names_its_file() {
+    let saved: std::collections::HashSet<String> =
+        ["city.level", "default.level"].map(String::from).into();
+    let live = Some(std::path::Path::new("default.level"));
+    assert!(!may_claim(Some("city.level"), live, &saved));
+    assert!(may_claim(Some("default.level"), live, &saved));
+
+    // The live tab was switched to a level that is the only one saved.
+    let only_city = ["city.level".to_string()].into();
+    assert!(may_claim(Some("city.level"), live, &only_city));
+
+    // Panels and tabs that name no file claim by name.
+    assert!(may_claim(None, live, &saved));
+    assert!(may_claim(Some("city.level"), None, &saved));
 }
