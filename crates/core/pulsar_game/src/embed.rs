@@ -1211,6 +1211,18 @@ pub fn pie_shutdown() {
             drop(game);
         }
     });
+    stop_library_services();
+}
+
+/// Stop what keeps working after the game is gone. The host never unloads the
+/// library, so otherwise every Play would leave these running. Only this
+/// image's own: each has statics of its own, and what is shared with the host
+/// (Helio's runtime, the parking lot) is left alone. Waits for no thread;
+/// calling it again does nothing.
+fn stop_library_services() {
+    engine_fs::watchers::stop_file_index_watchers();
+    engine_backend::subsystems::render::helio_renderer::pipelines::stop_project_pipeline_watch();
+    editor_task_queue::global().stop_watchdog();
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

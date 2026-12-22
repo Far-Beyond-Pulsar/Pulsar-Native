@@ -248,8 +248,9 @@ it crashed the editor on every Stop (#2348).
 
 - Each load is a new copy under a new name, so a rebuilt game has fresh statics and the next build is not blocked.
 - Cost per Play until the editor exits: one more mapped image (about 120 MB measured for a game with every plugin
-  linked, one copy of that size on disk too on Windows) and about ten idle threads. The copy's file watcher still
-  follows the project.
+  linked, one copy of that size on disk too on Windows) and its idle task-pool threads. `pie_shutdown` stops the
+  copy's project file watcher, render pipeline asset service and task watchdog (`embed::stop_library_services`).
+  A new long-running service the game starts must be stopped there.
 - Stop order: the game's `pie_shutdown`, then the editor's world is restored, then the host releases the game
   (`game_viewport/drive.rs`, `end_session`).
 

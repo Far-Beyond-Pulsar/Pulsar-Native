@@ -194,6 +194,8 @@ pub(crate) struct QueueInner {
     pub(crate) revision: AtomicU64,
     pub(crate) spawned_workers: Mutex<(usize, usize)>,
     pub(crate) thresholds: Mutex<StallThresholds>,
+    /// Set by [`TaskQueue::stop_watchdog`](crate::TaskQueue::stop_watchdog).
+    pub(crate) watchdog_stopped: std::sync::atomic::AtomicBool,
 }
 
 impl QueueInner {

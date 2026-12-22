@@ -292,6 +292,8 @@ impl PieHost {
         drop(scene_path_s);
 
         if ok != INIT_OK {
+            // A failed start may have started services; the game stops them.
+            (entry.shutdown)();
             // Give the transferred count back so the world can drop normally.
             // The guest guarantees the count is still outstanding on this
             // path: `pulsar_game::embed` restores it when its init fails

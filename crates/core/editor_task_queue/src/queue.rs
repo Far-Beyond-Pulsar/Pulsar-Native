@@ -71,11 +71,19 @@ impl TaskQueue {
             revision: AtomicU64::new(0),
             spawned_workers: Mutex::new((0, 0)),
             thresholds: Mutex::new(StallThresholds::default()),
+            watchdog_stopped: Default::default(),
         });
         ensure_worker_threads(&inner, TaskDuration::Short, counts.on_demand);
         ensure_worker_threads(&inner, TaskDuration::Long, counts.dedicated);
         spawn_watchdog(Arc::downgrade(&inner));
         Self { inner }
+    }
+
+    /// Stop looking for stalls: the watchdog thread ends at its next wake,
+    /// without being waited for. For a queue nothing will look at again (a
+    /// game library's own, after Play). Calling it again does nothing.
+    pub fn stop_watchdog(&self) {
+        self.inner.watchdog_stopped.store(true, Ordering::Release);
     }
 
     pub fn worker_counts(&self) -> WorkerCounts {
