@@ -1727,6 +1727,13 @@ impl HelioRenderer {
             .map(|inner| inner.scene.renderer.frame_stats().latest())
     }
 
+    /// What the renderer draws at now; `None` before it is built.
+    pub fn drawn_resolution(&self) -> Option<super::DrawnResolution> {
+        self.inner
+            .as_ref()
+            .map(|inner| super::DrawnResolution::of(&inner.scene.renderer.renderer_config()))
+    }
+
     /// How long a frame should take: the output's refresh interval (`None`:
     /// unpaced). Passes that stream work in size it against this
     /// (`helio::Renderer::set_frame_budget`).

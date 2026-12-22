@@ -122,6 +122,8 @@ pub struct RendererDetails {
     /// project setting, or a plugin's optics that override it. `None` for an
     /// orthographic view.
     pub field_of_view: Option<crate::subsystems::render::DrawnFieldOfView>,
+    /// The internal and output resolutions and the upscaling preset.
+    pub resolution: Option<crate::subsystems::render::DrawnResolution>,
 }
 
 /// The renderer's statistics, for diagnostics overlays.
@@ -379,6 +381,10 @@ impl GpuRenderer {
                 .helio_renderer
                 .as_ref()
                 .and_then(|renderer| renderer.drawn_field_of_view()),
+            resolution: self
+                .helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.drawn_resolution()),
         };
         let health = self
             .helio_renderer
