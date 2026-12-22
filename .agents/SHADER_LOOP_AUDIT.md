@@ -55,7 +55,7 @@ not candidates.
   loop (at most the screen's tiles, a cluster).
 - `plugins/vendor/meshes/feature/impostor/shaders/bake_trace.wgsl:351`: a bare `loop {}` with a data-dependent exit.
 - `plugins/vendor/meshes/feature/vg-raster/shaders/vg_sw_raster.wgsl`: triangle loops over float extents (a huge triangle is one thread's work).
-- `plugins/vendor/water/feature/shaders/underwater_fog.wgsl`, `water_surface_shared.wgsl`: loops over lights that lack the `min(.., 8)` the sibling shaders have.
+- `plugins/vendor/water`: every loop over the volume rows stops at `WATER_MAX_VOLUMES` (`water_volume.wgsl`, Plugin_Water#19). They never looped over lights; water lighting reads the z-binned list (row 4).
 - `plugins/vendor/gi/feature/shaders/gi_gather.wgsl:562`, `:1033`, `plugins/vendor/light2d/feature/radiance-cascades-2d/shaders/rc_scene.wgsl:89`: counts read from buffers.
 - the lens table searches under `plugins/vendor/lens`.
 
