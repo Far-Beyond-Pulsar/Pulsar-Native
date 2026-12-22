@@ -16,8 +16,8 @@ parking_lot = { workspace = true }
 similar = { workspace = true }
 smol = { workspace = true }
 tracing = { workspace = true }
-mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e36ce16e76716b7494a7388e3ba51505111246b8", features = ["native-wgpui"] }
-mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "e36ce16e76716b7494a7388e3ba51505111246b8" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4", features = ["native-wgpui"] }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

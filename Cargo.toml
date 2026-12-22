@@ -1077,11 +1077,3 @@ reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection
 [patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]
 scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
-
-# TEMPORARY: the unpushed editor changes, from the local checkout.
-[patch."https://github.com/Far-Beyond-Pulsar/Mockaco"]
-mockaco-gpui = { path = "D:/GitHub/Mockaco/crates/mockaco-gpui" }
-mockaco-language = { path = "D:/GitHub/Mockaco/crates/mockaco-language" }
-mockaco-core = { path = "D:/GitHub/Mockaco/crates/mockaco-core" }
-mockaco-diff = { path = "D:/GitHub/Mockaco/crates/mockaco-diff" }
-mockaco-renderer = { path = "D:/GitHub/Mockaco/crates/mockaco-renderer" }
