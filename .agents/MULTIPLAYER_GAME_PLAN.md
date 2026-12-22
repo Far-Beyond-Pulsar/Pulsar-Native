@@ -328,6 +328,10 @@ reliable and a state channel). The editor session still uses `stream`; it was no
 - Gate: `pulsar_game/tests/multiplayer.rs` (100 objects, two clients and a late joiner, in one process
   over loopback; packet loss is covered by the `pulsar_net` tests).
 
+**How much it takes**: `tools/net_bots` measures it ([MULTIPLAYER_LOAD_TEST.md](MULTIPLAYER_LOAD_TEST.md)). 30 Hz
+holds to about 50 players with 1,000 moving objects; past that, copying every changed object into every
+player's session is 84 to 94% of the tick.
+
 **Limits, for later phases**
 
 - Marking is Rust only: no editor, Blueprint or script surface (M4).
