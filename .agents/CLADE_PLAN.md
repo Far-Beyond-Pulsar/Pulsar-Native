@@ -130,7 +130,8 @@ against the full-geometry plant:
   3. **208 B per (plant, section)** and `ROWS_PER_PLANT` 4. Per-part rows at this size are impossible: 16 k parts
      x 8 k plants x 208 B = 27 GB. The row size is fine per section and a wall per part.
   4. **No near-geometry shadows.** Near plants cast through their impostor proxies ("Near geometry, as built" (d)).
-  5. **No wind** on stored plants (rows have `prev_transform == transform`).
+  5. **No wind** on stored plants (rows had `prev_transform == transform`; the plant tier has been built since, 3.6
+     "As built").
   6. **Blended and forward-only sections draw nothing here.**
   7. **Plane cards seen from behind are not flipped** (`plane_cards_double_sided` not built).
   8. **Brighter than the impostor.** The mesh lacks the impostor's baked occlusion and sky visibility. The web
@@ -581,6 +582,25 @@ shadow drawer (meshes)          the same buckets from a shadow cull with shadow_
   - Setting `clade.impostor_sway` (default on).
 - **Off:** `clade.wind` (default on). Off makes near plants static and lets their shadows go to the static
   layer.
+
+#### As built: the plant tier of the wind (Plugin_Meshes #47)
+
+- **One wind:** the level's `foliage_wind` row as the foliage placement resolves it (also with no grass), handed to
+  the stored passes (`StoredWind`). No meshes-to-foliage edge was needed.
+- **Sway is a shear of the model about the base**, written by the row producers (`stored_near.wgsl`,
+  `stored_expand.wgsl`) with one function (`helio_foliage_stored_sway`), not by a drawer: classic geometry and the
+  impostor get the same matrices, so no `mesh_wind_sway` in the drawers and no change to the impostor march. It
+  replaces the tiers' amplitude formula above with the sway band of the grass wind model, at most 0.08 m a metre.
+- **Previous frame:** the row's previous transform is the lean at `t - dt`. A ground-conforming row keeps the change
+  of the lean in the field that holds the ground (`instance_prev_model`).
+- **Setting:** `foliage.stored_sway` (default 0, off; 1 is the full sway). No wind or 0: rows are kept and unchanged.
+- **Bounds:** the stored cull's frustum tests and the near sections' test pad by the lean bound while it blows. The
+  bounds sphere that keys the hand-over stays upright.
+- **Does not sway:** shadow casters (`stored_shadow`, traced sun), the ray scene, far points (under a few pixels),
+  layers of virtual geometry (Clade composed parts have no wind yet, so their impostors stand still too), and placed
+  objects that are not stored plants.
+- **Not built:** branch bend and leaf flutter, composed-part wind (M5's remaining work).
+- **Not checked:** in the editor (look, motion vectors under TSR, cost).
 
 ### 3.7 Lighting and transmission consistent with the impostor and point tiers
 
