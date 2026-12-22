@@ -235,7 +235,15 @@ those).
 One root crate, no render pass (decision D2: a plugin owns components, a pass is optional).
 - `RigidBody2DComponent` (dynamic/static/kinematic, gravity scale, damping, fixed rotation) and
   `Collider2DComponent` (box/circle/capsule/polygon/chain, friction, restitution, density, sensor, layer).
-- `Joint2DComponent` (pin, weld, slider, spring, rope; no motor or breaking).
+- `Joint2DComponent` (pin, weld, slider, spring, rope). Pins and sliders have an optional motor (speed and
+  most force, followed during play; positive speed turns the object clockwise or slides it against the axis,
+  as the limits are measured). `break_force`/`break_torque` (0: never) remove the joint until its component
+  begins play again and publish `physics2d::Joint2DComponent.joint_broken`. The load is rebuilt from the
+  solver's impulses of the last substep (Plugin_Physics2D#6).
+- Colliders have an `offset` from their object, turned with it; like the shape sizes it is not scaled.
+- A character rides platforms (kinematic bodies and bodies a joint holds): it walks relative to them and
+  keeps their speed in the air. A loose body is ground like any other.
+- Joint names are looked up in a map rebuilt only when a `Name` changes.
 - Events `physics2d::Collider2DComponent.collision_enter`/`exit`, `trigger_enter`/`exit`; collision layers in
   Project Settings ("Physics 2D").
 - Rapier 2D (`rapier2d 0.35`, added to the workspace beside `rapier3d 0.35`). One `Session` resource per play
@@ -250,8 +258,7 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 - **Unverified**: `a_box_falls_onto_a_static_collider_in_the_plane` fails here before reaching physics
   (`scenedb_impl.dll` cannot be built with this package selection, same as the sprites lib tests). `cargo check`
   and the registration test pass.
-- Not built: joint motors and breaking, drag handles for colliders, a collider offset, a character that
-  rides a moving platform sideways. Gravity is a World Settings field (issue I-9).
+- Not built: drag handles for colliders. Gravity is a World Settings field (issue I-9).
 
 ### 2D lighting (`pulsar.light2d`, `plugins/vendor/light2d`) — built, compiled, never rendered
 
