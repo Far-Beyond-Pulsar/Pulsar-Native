@@ -202,29 +202,35 @@ impl LevelEditorPanel {
     /// (render runs several times a second), then act only on a real change
     /// — i.e. an actual mode switch, a rare, deliberate user action.
     ///
-    /// The shell maps the active mode to a named panel layout. Modes do not
-    /// declare or construct their own dock panels.
+    /// A mode without panels of its own leaves the left dock to the open
+    /// level's kind ([`crate::extend::LevelKindRegistration::build_panels`]).
     pub(super) fn sync_mode_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use ui::dock::{DockItem, DockPlacement};
 
-        let current = self
-            .shared_state
-            .read()
-            .editor
-            .tool_mode_registry
-            .selected_id();
+        let (mode_id, level_kind) = {
+            let state = self.shared_state.read();
+            (
+                state.editor.tool_mode_registry.selected_id(),
+                state
+                    .scene
+                    .current_scene
+                    .as_deref()
+                    .and_then(crate::extend::level_kind_for_path),
+            )
+        };
+        let current = (mode_id, level_kind.map(|kind| kind.id));
         if Some(current) == self.applied_mode_layout {
             return;
         }
 
-        let (layout, mode_id, mode) = {
+        let (layout, mode) = {
             let state = self.shared_state.read();
             let layout = state.editor.tool_mode_registry.selected().layout();
             let mode = state.editor.tool_mode_registry.selected().clone_box();
-            (layout, state.editor.tool_mode_registry.selected_id(), mode)
+            (layout, mode)
         };
 
-        let layout_panels = if let Some(panels) = self.mode_panels.get(&mode_id) {
+        let mut layout_panels = if let Some(panels) = self.mode_panels.get(&mode_id) {
             panels.clone()
         } else {
             let mut panel_context = crate::tool_modes::ModePanelContext {
@@ -238,6 +244,22 @@ impl LevelEditorPanel {
             self.mode_panels.insert(mode_id, panels.clone());
             panels
         };
+
+        if let (true, Some(kind)) = (layout_panels.is_empty(), level_kind) {
+            layout_panels = if let Some(panels) = self.level_panels.get(kind.id) {
+                panels.clone()
+            } else {
+                let mut panel_context = crate::tool_modes::ModePanelContext {
+                    state: self.shared_state.clone(),
+                    owner: cx.entity().downgrade(),
+                    window,
+                    cx,
+                };
+                let panels = (kind.build_panels)(&mut panel_context);
+                self.level_panels.insert(kind.id, panels.clone());
+                panels
+            };
+        }
 
         let Some(workspace) = self.workspace.clone() else {
             return;

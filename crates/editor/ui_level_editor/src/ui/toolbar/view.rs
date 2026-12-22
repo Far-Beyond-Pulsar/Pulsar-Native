@@ -54,6 +54,7 @@ pub struct ToolbarSignature {
     feature_bloom_enabled: bool,
     feature_materials_enabled: bool,
     realtime_viewport: bool,
+    show_grid: bool,
     viewport_debug_mode: u32,
     viewport_debug_views: Vec<ViewportDebugView>,
     transform_tool: u8,
@@ -86,6 +87,7 @@ impl ToolbarSignature {
             feature_bloom_enabled: state.editor.feature_bloom_enabled,
             feature_materials_enabled: state.editor.feature_materials_enabled,
             realtime_viewport: state.editor.realtime_viewport,
+            show_grid: state.editor.show_grid,
             viewport_debug_mode: state.editor.viewport_debug_mode,
             viewport_debug_views: debug_views.to_vec(),
             transform_tool: state.editor.current_tool as u8,
@@ -362,12 +364,13 @@ impl Render for ToolbarView {
         let state = self.state.read();
         drop(_state_scope);
         // The toolbar renders on every change to its state (see the pump), so
-        // this keeps the viewport's Bloom, Realtime and buffer view in step with the
-        // toggles, including their initial values.
+        // this keeps the viewport's Bloom, Realtime, grid and buffer view in step
+        // with the toggles, including their initial values.
         let _mailbox_scope = gpui::render_stats::scope("toolbar: mailbox update");
         if let Some(mailbox) = &self.helio_mailbox {
             mailbox.set_viewport_bloom(state.editor.feature_bloom_enabled);
             mailbox.set_viewport_realtime(state.editor.realtime_viewport);
+            mailbox.set_viewport_grid(state.editor.show_grid);
             let render_debug_mode =
                 crate::extend::viewport::renderer_debug_mode(state.editor.viewport_debug_mode);
             mailbox.set_viewport_debug_mode(render_debug_mode);

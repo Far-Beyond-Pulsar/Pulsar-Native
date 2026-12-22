@@ -101,9 +101,12 @@ pub struct LevelEditorPanel {
     /// a `Copy` id is what keeps it from touching the dock area for nothing.
     /// Mode panel entities are cached by id so their local navigation,
     /// search, collapse and scroll state survives mode switches.
-    applied_mode_layout: Option<crate::tool_modes::ToolModeId>,
+    /// The tool mode and level kind the left dock was last laid out for.
+    applied_mode_layout: Option<(crate::tool_modes::ToolModeId, Option<&'static str>)>,
     mode_panels:
         std::collections::HashMap<crate::tool_modes::ToolModeId, Vec<Arc<dyn ui::dock::PanelView>>>,
+    /// A level kind's panels, by the kind's id (cached like the modes').
+    level_panels: std::collections::HashMap<&'static str, Vec<Arc<dyn ui::dock::PanelView>>>,
 
     // Keeps the polling task alive for the lifetime of the panel.
     _root_input_poller: gpui::Task<()>,
