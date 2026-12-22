@@ -52,6 +52,7 @@ The heart of the engine.
 | `friends_engine` | Multiplayer friends backend |
 | `plugin_editor_api` | Plugin SDK. Runtime cooking/scripting contracts are default and UI-free; editor panels and editor services require its `editor` feature |
 | `plugin_manager` | Plugin host — DLL loading, registries, tool bridge |
+| `pulsar_library_image` | Reads a Windows library's imports and exports from its bytes; `diagnose` names the libraries, symbols and crates another build of the engine lacks. `plugin_manager` (plugin libraries) and `engine_backend`'s Play-in-Editor host (game libraries) word their load errors from it |
 | `pulsar_auth` | Authentication |
 | `pulsar_core` | Core types, math, utilities |
 | `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
