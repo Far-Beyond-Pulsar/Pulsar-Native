@@ -162,7 +162,7 @@ fn of_class(world: &World, class: &str) -> Vec<Entity> {
         .filter_map(|(component, _)| attachments::owner_of(world, component))
         .filter(|entity| !being_destroyed(*entity))
         .collect();
-    found.sort_unstable();
+    found.sort_unstable_by_key(|entity| entity.bits());
     found.dedup();
     found
 }
