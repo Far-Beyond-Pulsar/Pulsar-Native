@@ -9311,7 +9311,9 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_package",
  "pulsar_pie_abi",
+ "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_script_runtime",
  "pulsar_script_vm",
@@ -12112,6 +12114,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",
@@ -12167,12 +12170,16 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "glam 0.33.5",
  "npcs_component",
  "npcs_editor",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
+ "scenedb_api",
  "ui_level_editor",
 ]
 
@@ -14033,7 +14040,6 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_level_editor",
- "wgpu",
 ]
 
 [[package]]
@@ -15445,6 +15451,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
@@ -23101,6 +23108,7 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-data",
+ "helio-voxel-world",
  "helio_component",
  "pulsar_class",
  "pulsar_events",
@@ -23164,6 +23172,7 @@ dependencies = [
  "helio-pass-voxel-planet",
  "helio-presets",
  "helio-voxel-data",
+ "helio-voxel-world",
  "helio_component",
  "image",
  "lights_component",
