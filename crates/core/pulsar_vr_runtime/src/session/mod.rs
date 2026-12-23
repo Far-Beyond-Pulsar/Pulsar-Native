@@ -1,7 +1,6 @@
 //! The headset's session: one thread, paced by the headset, that tracks,
 //! draws both eyes and submits them.
 
-mod controllers;
 mod eyes;
 mod mirror;
 mod report;
@@ -23,7 +22,7 @@ use glam::DVec3;
 use helio_xr::{SessionEvent, XrInput, XrSession, XrSwapchain};
 use parking_lot::Mutex;
 use pulsar_vr::controls::Bindings;
-use pulsar_vr::Pose;
+use pulsar_vr::{xr, Pose};
 
 use crate::boot::{self, Booted};
 use crate::rig::Rig;
@@ -291,9 +290,9 @@ fn run(booted: &Booted, setup: SessionSetup, task: &TaskContext) -> anyhow::Resu
             if tracked && views.len() >= 2 {
                 let controls = {
                     profiling::profile_scope!("VR::read controllers");
-                    controllers::read(&mut input, &session, time)?
+                    xr::read(&mut input, &session, time).context("reading the controllers")?
                 };
-                let head_in_stage = controllers::head(&views);
+                let head_in_stage = xr::head(&views);
                 let rig =
                     rig.get_or_insert_with(|| Rig::aligned(setup.eye, setup.yaw, head_in_stage));
                 let handedness = shared::handedness();

@@ -18,10 +18,7 @@ use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 use super::commands::{queue, WorldCommand};
 use super::driver::GameInstanceEntity;
 use crate::game_control::{HostRequest, InputMode};
-use crate::roles::RoleEntity;
-use pulsar_traits::builtin::{
-    GAME_MODE_ROLE, GAME_STATE_ROLE, PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE,
-};
+use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
 /// module's registrations in every host that builds the engine's runtime.
@@ -145,8 +142,29 @@ inventory::submit! {
     }
 }
 
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::has_authority")
+                .doc(
+                    "Whether this copy of the game decides what happens: true on the server \
+                     and in a game without a network, false on a player's machine that joined \
+                     a server. Scripts run on both; branch on this so that rules (damage, \
+                     score, spawning) run once, on the server, and players see the result \
+                     through replicated variables.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Has Authority")
+                .build(|host: &mut Host<'_>| {
+                    pulsar_class::replication::has_authority(host.world())
+                })
+        },
+    }
+}
+
 /// Queue a gameplay command on the running driver frame; warn outside one.
-fn command(native: &str, command: WorldCommand) {
+pub(super) fn command(native: &str, command: WorldCommand) {
     if !queue(command) {
         tracing::warn!("{native} called outside a script driver frame; ignored");
     }
@@ -195,10 +213,7 @@ fn match_clock(host: &Host<'_>) -> Option<MatchClock> {
 
 /// The session's object for `role`, or none.
 fn role_entity(host: &mut Host<'_>, role: &str) -> Entity {
-    host.world()
-        .query::<&RoleEntity>()
-        .find(|(_, marker)| marker.role == role)
-        .map_or(Entity::DANGLING, |(entity, _)| entity)
+    super::player_natives::role_entity(host.world(), role, None)
 }
 
 inventory::submit! {
@@ -229,55 +244,6 @@ inventory::submit! {
                 .attr("category", "Game")
                 .attr("display_name", "Get Game State")
                 .build(|host: &mut Host<'_>| role_entity(host, GAME_STATE_ROLE))
-        },
-    }
-}
-
-inventory::submit! {
-    NativeRegistration {
-        build: || {
-            NativeFn::builder("game::controller")
-                .doc(
-                    "The local player's controller object: send it events or get its components. A null entity \
-                     when the level names none, or before it spawned.",
-                )
-                .side_effect_free()
-                .attr("category", "Game")
-                .attr("display_name", "Get Player Controller")
-                .build(|host: &mut Host<'_>| role_entity(host, PLAYER_CONTROLLER_ROLE))
-        },
-    }
-}
-
-inventory::submit! {
-    NativeRegistration {
-        build: || {
-            NativeFn::builder("game::player")
-                .doc(
-                    "The local player's character object: send it events or get its components. A null entity \
-                     when the level names none, or before it spawned.",
-                )
-                .side_effect_free()
-                .attr("category", "Game")
-                .attr("display_name", "Get Player Character")
-                .build(|host: &mut Host<'_>| role_entity(host, PLAYER_CHARACTER_ROLE))
-        },
-    }
-}
-
-inventory::submit! {
-    NativeRegistration {
-        build: || {
-            NativeFn::builder("game::respawn_player")
-                .doc(
-                    "Destroy the player's character, if it is still there, and spawn a new one \
-                     at the spawn point (Set Spawn Point, else the level's start), possessed \
-                     again. The new one has its class's values, so full health. Delay it from \
-                     the game mode, not from the dying character, whose script ends with it.",
-                )
-                .attr("category", "Game")
-                .attr("display_name", "Respawn Player")
-                .build(|| command("game::respawn_player", WorldCommand::RespawnPlayer))
         },
     }
 }

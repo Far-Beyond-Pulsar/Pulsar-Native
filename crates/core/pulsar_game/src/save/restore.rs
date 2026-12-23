@@ -7,9 +7,10 @@
 //! differs, so it runs twice: before anything begins, and again after the
 //! scripts' `begin_play`, which sets things up for a new game.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use engine_backend::scene::{
     attachments, hierarchy_transform, ComponentInstance, PreparedLevelFile, SceneWorldExt,
@@ -27,6 +28,7 @@ use super::format::{
     ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData, SpawnedKind,
 };
 use crate::roles::RoleEntity;
+use crate::scripting::driver::PlayerSpawn;
 
 /// Leave the save's destroyed objects out of the level, and put its spawned
 /// ones in.
@@ -41,7 +43,9 @@ pub(crate) fn patch_level(level: &mut PreparedLevelFile, save: &SaveData) {
             .get(&object.id)
             .is_some_and(|state| state.parent.is_some());
         let under_gone = object.parent.as_ref().is_some_and(|p| gone.contains(p));
-        if save.destroyed.contains(&object.id) || (under_gone && !moved) {
+        // One a player took away and brought back is put in below.
+        let replaced = (save.objects.get(&object.id)).is_some_and(|state| state.spawned.is_some());
+        if save.destroyed.contains(&object.id) || replaced || (under_gone && !moved) {
             gone.insert(object.id.clone());
         }
     }
@@ -212,6 +216,11 @@ fn restore_object(
         if world.get::<RoleEntity>(object).is_none() {
             world.insert(object, RoleEntity { role: role.id });
         }
+    }
+
+    let players = state.spawned.as_ref().is_some_and(|s| s.players);
+    if players && world.get::<PlayerSpawn>(object).is_none() {
+        world.insert(object, PlayerSpawn);
     }
 
     // Found before anything is added or removed: the keys count what the

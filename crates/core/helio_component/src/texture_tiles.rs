@@ -51,9 +51,10 @@
 //! A page-table texture that outgrows the store's slot field (a store with more than 4095 physical
 //! slots in use when the first tiled texture arrives) refuses the texture.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::gpu::texture_entry::TILED_BASE_UNIT;
 use pulsar_scenedb::gpu::tile_pool::{
@@ -1559,9 +1560,9 @@ pub fn table_words_in_use(mirror: &GpuMirrorHandle) -> u32 {
 
 /// Milliseconds on the tile clock (monotonic, from the first use).
 pub fn clock_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(crate::clock::Instant::now)
         .elapsed()
         .as_millis() as u64
 }

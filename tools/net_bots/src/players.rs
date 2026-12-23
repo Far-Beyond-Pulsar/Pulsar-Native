@@ -4,6 +4,7 @@
 use pulsar_game::net::Bot;
 use pulsar_net::game::{bind, Client};
 use pulsar_net::link_sim::LinkSim;
+use pulsar_net::player::PlayerKey;
 use pulsar_net::udp::Datagrams;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -159,12 +160,8 @@ impl Group {
         };
         let seed = (self.random.next() * 1e15) as u64;
         let link = LinkSim::new(socket, self.scenario.link(), seed);
-        Ok(Bot::new(Client::new(
-            Box::new(link),
-            self.server,
-            None,
-            TIMEOUT_US,
-        )?))
+        let client = Client::new(Box::new(link), self.server, None, TIMEOUT_US)?;
+        Ok(Bot::new(client, PlayerKey::new()?.0))
     }
 
     fn fill(&mut self, count: usize) -> Result<()> {

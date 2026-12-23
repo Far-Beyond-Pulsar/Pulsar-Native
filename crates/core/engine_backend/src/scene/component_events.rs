@@ -1,5 +1,6 @@
-//! What an asset's events look like to a scripting editor: the catalog an
-//! [`AssetEventSource`](super::asset_event_sources::AssetEventSource) returns.
+//! What an asset's events and calls look like to a scripting editor: the
+//! catalog an [`AssetEventSource`](super::asset_event_sources::AssetEventSource)
+//! returns, and the [`CatalogCall`]s it offers beside it.
 //!
 //! The source knows what its events are and how to present them (the group
 //! they are filed under, their text); the scripting editor draws a component
@@ -32,6 +33,29 @@ pub struct CatalogEvent {
     pub label: String,
     pub descriptor: EventDescriptor,
     pub view: EventView,
+}
+
+/// Something a script can do to the component that shows an asset, because of
+/// what that asset declares: a method the component registers, with some of its
+/// string arguments already filled in. A source offers these with
+/// [`SourceCx::offer_call`](super::asset_event_sources::SourceCx::offer_call).
+///
+/// It carries no pin types: they come from the registered signature of
+/// `method`, so the two cannot disagree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogCall {
+    /// What a saved node holds. Stable across renames, and unique across the
+    /// assets of the source's kind.
+    pub key: String,
+    /// The node's title.
+    pub label: String,
+    /// The palette group under the component, and the node's text.
+    pub view: EventView,
+    /// The registered method of the component, without the class.
+    pub method: String,
+    /// `(parameter name, value)`: the method's arguments the node fills in
+    /// itself. The other parameters are its pins.
+    pub bound: Vec<(String, String)>,
 }
 
 /// The events an asset raises, with the files that could not be read.

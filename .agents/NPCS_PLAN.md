@@ -412,8 +412,8 @@ modules packaging wrote. There is no store of compiled modules on disk in a proj
 
 ### P5 Senses
 
-`SensesComponent` and `NoticeableComponent` (`component/src/senses.rs`): sight with a ray per candidate, hearing, damage reported to it,
-teams. A memory value can be filled by a sense.
+`SensesComponent` and `NoticeableComponent` (`component/src/senses.rs`): sight, hearing, damage reported to it, teams. A memory
+value can be filled by a sense. How it is done for thousands: "Senses at scale" below.
 
 ### P6 Packaging
 
@@ -502,6 +502,44 @@ measured with thousands.
 | 80 in a circle swap sides | 1.18x | 0.0 | 1.5x, 4.4 |
 | 400 every way in the open | 1.16x | 0.3 | 1.1x, 0.0 |
 
+### How an agent moves
+
+An agent gets to its speed, to a stop and to another direction at `acceleration` (20 m/s²; a character at its own), and
+brakes in time for the end of its way. Whoever put a `pulsar_scene_model::motion::Course` on its object, which its
+animation does for motion matching, is told the next four seconds of its way each frame, corners and the end included
+(`agent.rs`, `say_courses`). An agent gives up after 8 s of getting nowhere; time spent among others who are on their way
+counts for less, so a queue may stand for a minute.
+
+At 10 m/s² crowds that cross in a door and a corridor took a tenth longer and came closer to each other (24 crossings
+each); at 20 they took 4 percent longer than with none.
+
+### Senses at scale
+
+Everyone who has senses looks and listens on all cores (`component/src/senses/look.rs`).
+
+- **Turns.** An NPC looks and listens every 0.15 s, not all in the same frame. A frame spends 1.5 ms on it; when there are
+  more than that is enough for, those who waited longest go first, so a battle of thousands makes them slower to notice
+  instead of the frame longer.
+- **Who.** A hashed grid of 8 m squares (`nav/src/squares.rs`, the one crowds use too) gives who is within sight; side,
+  distance and angle are asked before any ray is. An NPC minds the 24 nearest enemies before it: the four nearest at each
+  look, four of the others in turns. With more than 24 before it, those further off go unnoticed.
+- **Through what.** Two questions: the ground's (`nav/src/sight.rs`) and the colliders' (`Physics::raycast`). Physics keeps
+  terrain only around bodies, so the ground answers from a small record of its own per navmesh tile, read from the columns
+  the tile is built from. Where someone digs, a view opens as the way does. It exists where a navmesh is; elsewhere only
+  colliders hide anything. Cells are 30 cm wide, and what is in the same cell as an eye does not hide.
+- **Hearing.** A noise is kept for a second, until everyone has had a turn. Through something solid it
+  carries half as far. An NPC tells of the loudest noise since it last listened, one a turn. The sound engine has no
+  propagation yet; when it says how loud something is at a place, `Looker::hear` is where that goes in.
+- **Tried and dropped.** Asking the voxel world for each ray: 15 to 23 microseconds where bricks are loaded, and it loads
+  those that are not. A question of its own to physics that ends at any hit: a tenth faster than `raycast` on four cores.
+
+Measured in a release build on four cores of 2.1 GHz. 10,000 checks through ground take 3.5 to 7.8 ms on one core for looks of
+up to 10 to 200 m, over 1 km² of hills, woods and houses (`cargo bench -p npcs_nav --bench sight`); that ground is 34 MB
+and is read in 43 microseconds a tile. 10,000 rays among 5,000 colliders take 8.1 ms on one core and 2.0 ms on four. Both
+together: about 3.3 ms on four cores. 10,000 NPCs of two teams mixed over 300 x 300 m, all with enemies in sight, take 2.6 to
+2.9 ms a frame at the median and up to 4.5 ms, and each looks three to four times a second (`npcs_plugin`'s `tests/senses.rs`, `ten_thousand`). A view through a
+ridge opens 135 ms after it is dug away.
+
 ### Checks
 
 In `plugins/installed/tests` (release; how to build them is in `.agents/BUILD_LESSONS.md`): `npcs.rs` (navmesh over real
@@ -509,7 +547,7 @@ colliders, saved and read back; a cart, a character, a link; 50 agents through o
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
 `npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
 Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`; crowds in a corridor and a door:
-`tests/crowd.rs`. The tree alone: `npcs_behavior`. Paths and
+`tests/crowd.rs`; getting going, braking and telling the way: `tests/pace.rs`; hills and walls that hide and muffle: `tests/senses.rs`. The tree alone: `npcs_behavior`. Paths and
 avoidance alone: `npcs_nav`.
 
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its

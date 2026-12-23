@@ -119,6 +119,7 @@ fn a_blueprint_fills_a_bucket() {
         name: "filled".into(),
         type_name: "f64".into(),
         default: Some(json!(0.0)),
+        ..Default::default()
     }];
     let source = ClassSource {
         name: "FillBucket",

@@ -130,6 +130,12 @@ pub(crate) fn register(registry: &mut NativeRegistry) {
         .params(["entity"])
         .build(|host: &mut Host<'_>, e: Entity| host.world().is_alive(e)));
     add(pure("entity::none", "Entity").build(|| Entity::DANGLING));
+    add(NativeFn::builder("entity::this")
+        .doc("The object this script is on.")
+        .flags(reads_world)
+        .attr("category", "Entity")
+        .attr("display_name", "This Object")
+        .build(|host: &mut Host<'_>| host.entity));
     add(NativeFn::builder("entity::spawn")
         .attr("category", "Entity")
         .build(|host: &mut Host<'_>| -> Result<Entity, ScriptError> {

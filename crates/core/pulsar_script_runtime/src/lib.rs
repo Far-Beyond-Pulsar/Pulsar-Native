@@ -25,6 +25,9 @@
 //! `pulsar_script_vm::Continuation::rebase`), and drops it with a warning
 //! naming the class and function otherwise ([`ReloadReport`]).
 //!
+//! Watched variables: [`ScriptRuntime::run_change_handlers`] runs the function
+//! a class names for a variable, once the value changed.
+//!
 //! Errors: a script error carries the class and the VM trace
 //! with each frame's source location from the module's debug info; a link
 //! error the function (and node) that uses what failed to link.
@@ -51,6 +54,14 @@
 // `RuntimeError` carries the VM's rich error site by value; these are cold paths.
 #![allow(clippy::result_large_err)]
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
 mod class;
 mod error;
 mod event_host;
@@ -61,6 +72,8 @@ mod phase;
 mod reload;
 mod runtime;
 mod state;
+mod watched;
+mod wire;
 
 pub use class::{BEGIN_PLAY, END_PLAY, TICK};
 pub use error::{ErrorDetails, RuntimeError};
@@ -73,3 +86,5 @@ pub use runtime::{InstanceRuntimeStats, ScriptRuntime};
 pub use state::{
     value_to_json, CapturedState, EntityName, RestoreReport, SavedState, SavedVariable,
 };
+pub use watched::same_value;
+pub use wire::{write_value, ValueReader, WireEntity};

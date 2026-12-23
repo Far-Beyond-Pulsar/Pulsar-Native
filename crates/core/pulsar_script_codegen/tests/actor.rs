@@ -117,6 +117,45 @@ fn classes_with_custom_events_are_refused_not_silently_degraded() {
 }
 
 #[test]
+fn a_class_with_replicated_variables_is_refused() {
+    let mut door = empty_class("Door");
+    door.variables.push(pulsar_script_vm::Variable {
+        name: "open".into(),
+        ty: Type::Bool,
+        default: None,
+        id: None,
+    });
+    door.replicated.push(pulsar_script_vm::Replicated {
+        variable: 0,
+        to: pulsar_script_vm::ReplicateTo::Everyone,
+    });
+    let error = generate_actor("Door", &door, &[]).unwrap_err();
+    assert!(error.to_string().contains("`open` replicates"), "{error}");
+}
+
+#[test]
+fn a_class_with_calls_between_machines_is_refused() {
+    let mut door = empty_class("Door");
+    door.functions.push(pulsar_script_vm::Function {
+        name: "knock".into(),
+        exported: true,
+        params: vec![],
+        ret: Type::Unit,
+        registers: vec![],
+        code: vec![pulsar_script_vm::Instr::Return { value: None }],
+        debug: None,
+    });
+    door.remote.push(pulsar_script_vm::Remote {
+        function: door.functions.len() as u32 - 1,
+        runs_on: pulsar_script_vm::RunsOn::Server,
+        reliable: true,
+    });
+    let error = generate_actor("Door", &door, &[]).unwrap_err();
+    let said = error.to_string();
+    assert!(said.contains("`knock` runs on another machine"), "{said}");
+}
+
+#[test]
 fn component_event_subscriptions_report_the_unavailable_binding_context() {
     let mut subscribed = empty_class("TerrainListener");
     subscribed.variables.push(pulsar_script_vm::Variable {
