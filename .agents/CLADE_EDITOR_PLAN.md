@@ -90,9 +90,13 @@ at most 16 MiB, holding placement edits by key (the prototype's content hash and
 grid), per-plant overrides and material overrides. An edit whose placement is gone is logged, never dropped silently.
 
 The layer is part of the cook's key, and the composed plant stores that key and the `section` overrides, so a changed
-layer composes the plant again and a packaged game draws the sections without the layer. A material override's
-`alpha_cutoff` and `two_sided` are stored in the `.clade` but change nothing drawn: a composed plant draws with the
-mesh section's material (the cook warns in its task log).
+layer composes the plant again and a packaged game draws the sections without the layer. A material override is a
+`role` (cooked as bark or as foliage) or a `section` (the mesh section whose material draws it). The `alpha_cutoff`
+and `two_sided` overrides are gone (Plugin_Meshes#74: a composed plant draws with the section's material, so they never
+changed the picture); a file that has them still loads, and they are not written again.
+
+Not applied: `level_bias` is read and kept, and nothing that draws uses it. A level viewport that already shows a plant
+keeps the plant it loaded after a rebuild, until its holder is made again; the editor's own view loads the new one.
 
 ## Not here any more
 
