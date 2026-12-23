@@ -7462,6 +7462,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-instance-sets"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
+ "helio-pass-gbuffer",
+ "helio-pass-vg-cull",
+ "helio-pass-vg-shade",
+ "log",
+ "naga",
+ "pollster 0.4.0",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-lens"
 version = "0.1.0"
 dependencies = [
@@ -9317,6 +9338,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_project",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_script_runtime",
  "pulsar_script_vm",
  "pulsar_settings",
@@ -10962,6 +10984,7 @@ dependencies = [
  "helio-pass-forward-lit",
  "helio-pass-gbuffer",
  "helio-pass-impostor",
+ "helio-pass-instance-sets",
  "helio-pass-mesh-rays",
  "helio-pass-object-batch",
  "helio-pass-occlusion-cull",

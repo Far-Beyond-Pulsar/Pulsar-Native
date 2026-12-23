@@ -287,6 +287,7 @@ members = [
     "plugins/vendor/meshes/feature/vg-cull",
     "plugins/vendor/meshes/feature/vg-raster",
     "plugins/vendor/meshes/feature/vg-shade",
+    "plugins/vendor/meshes/feature/instance-sets",
     "plugins/vendor/meshes/impostor/bake",
     "plugins/vendor/meshes/impostor/format",
     "plugins/vendor/meshes/vg/build",
@@ -863,6 +864,7 @@ helio-pass-vg-bvh = { path = "plugins/vendor/meshes/feature/vg-bvh" }
 helio-pass-vg-cull = { path = "plugins/vendor/meshes/feature/vg-cull" }
 helio-pass-vg-raster = { path = "plugins/vendor/meshes/feature/vg-raster" }
 helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
+helio-pass-instance-sets = { path = "plugins/vendor/meshes/feature/instance-sets" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
 helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
