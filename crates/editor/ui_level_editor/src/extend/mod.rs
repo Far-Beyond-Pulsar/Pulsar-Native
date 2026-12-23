@@ -139,8 +139,9 @@ pub struct LevelKindRegistration {
     pub level_components: &'static [&'static str],
     /// The panels a level of this kind shows in the left dock while the
     /// active tool mode has none of its own (a 2D world's layers).
-    pub build_panels:
-        fn(&mut crate::tool_modes::ModePanelContext<'_, '_>) -> Vec<std::sync::Arc<dyn ui::dock::PanelView>>,
+    pub build_panels: fn(
+        &mut crate::tool_modes::ModePanelContext<'_, '_>,
+    ) -> Vec<std::sync::Arc<dyn ui::dock::PanelView>>,
 }
 
 /// Every registered level kind.
