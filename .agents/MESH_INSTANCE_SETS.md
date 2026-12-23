@@ -147,10 +147,13 @@ GPU stages a frame:
 
 *Shadows:* the sets have a drawer of their own in the `ShadowCasters` phase (the shadow drawer of the meshes is not changed). For
 each static face the lights redraw, of every kind of light, it lists cells, then instances, as 8 bytes each into one indexed draw a
-section, from the mesh's fallback. *Classic path:* the same
+section, from the mesh's fallback. A face draws at most 24 million triangles. Past that, the smallest casters are left out: those under 0.75
+texels of the face, then 1.5 times as many a step, up to 32, until every face fits. The size alone decides, so they are the same ones every frame, and
+a finding names it. Only a face still over at 32 texels loses casters by chance, and a second finding says how many. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
 move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
-eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records; each is an instance of the
+eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records, twice as many as are kept, because a
+cell across a jump of the sort order is wide; each is an instance of the
 holder's acceleration structure (the fallback), with no light of its own to sample.
 
 **Many small sets.** Sets of one mesh and materials form a group: they share the mesh's holder, its sections and its draws (one a section and
@@ -208,4 +211,4 @@ In Pulsar-Native: `Cargo.toml` (a member, a dependency), `Cargo.lock`, the submo
 | Rays | `meshes_component::instanced_mesh_rays` |
 | Passes | `helio-pass-instance-sets` |
 | The importer writes the file | `meshes_component::import::instances` |
-| Tests | `helio-pass-instance-sets/tests/{shaders,gpu}.rs`, `plugins/installed/tests/mesh_instance_sets.rs` |
+| Tests | `helio-pass-instance-sets/tests/{shaders,gpu}.rs`, `plugins/installed/tests/mesh_instance_sets.rs` (pictures against single objects, and the costs it prints), `helio-mesh-api/tests/script.meshinstances` (a file the script above wrote, read by the Rust reader) |
