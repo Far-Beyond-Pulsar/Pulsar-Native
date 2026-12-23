@@ -247,7 +247,11 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   renderer draws a mesh's clusters, its full classic geometry leaves the mesh
   pools and an error-bounded cut of its cluster DAG stands in for it (shadows,
   rays, and the instance until its pages are resident). The bound is the mesh
-  asset's (mesh viewer) or `project.virtual_geometry.fallback_relative_error`.
+  asset's (mesh viewer), or the smaller of
+  `project.virtual_geometry.fallback_relative_error` (1 % of the radius) and
+  `fallback_largest_error` (2 cm where the mesh is placed). All copies together
+  stay within `fallback_budget_mb` (256 MiB): over it the length limit doubles
+  until they fit (`meshes_component::copy_budget`).
   The Owners view shows each asset's classic, fallback and page bytes.
 - **That full geometry is never uploaded** for a mesh that stores its cluster
   data: the asset loads with its fallback and virtual-geometry instances are
