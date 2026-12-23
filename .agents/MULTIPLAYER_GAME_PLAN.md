@@ -1,7 +1,7 @@
 # Multiplayer in a game: plan
 
 Status: design; M1 (transport for games), M2 (the server build), M3 and the replication for many players are
-built, see "As built" (sections 13 to 15). Everything else
+built, and so are M4, M5 and the transport for many players: see "As built" (sections 13 to 18). Everything else
 is not built unless "What exists" says so (surveyed 2026-12-17).
 
 Two ways to run a networked game, one netcode:
@@ -270,7 +270,7 @@ Per class (not project wide): prediction mode, relevance (always, owner only, ra
 |---|---|---|
 | Remote calls per second per player | 60 | M4 |
 | Largest remote call (bytes) | 4096 | M4 |
-| Connection attempts per second per address | 5 | M1 |
+| Connection attempts per second per address | 5 (fixed) | M1 |
 | Longest accepted movement (times the class limit) | 1.2 | M5 |
 
 ### Server build
@@ -372,9 +372,8 @@ send orders (channel)                                          per player: copy 
 - **Bounds.** 2^17 segments, 32 versions of each, 64 datagrams in flight per player, 4,096 players, 4,096 destroyed
   level objects remembered for those who join later.
 
-**Not built**: velocity in the blocks (a steadily moving object still changes every send), a repeat time for reliable
-messages that follows the round trip (it is fixed at 100 ms), congestion control, many datagrams per system call,
-and more than one server for one world. Variables and properties are section 16.
+**Not built**: velocity in the blocks (a steadily moving object still changes every send), many datagrams per system
+call, and more than one server for one world. Variables and properties are section 16, the transport section 18.
 
 ## 15. The dedicated server, as built (2026-12-23)
 
@@ -516,3 +515,62 @@ in four directions, jumping and crouching.
 - Where another player looks is not sent, only how their body is turned.
 - Bodies that physics moves (crates) still run in each machine's physics and are put back where the server has them.
 - Rust and plugins that control something other than a character have `Piloted` but no example.
+
+## 18. The transport, as built (2026-12-23)
+
+`pulsar_net::game` is one UDP socket with sealed datagrams between a `Host` and its `Client`s. It has no threads and
+no clock; its owner polls it. The parts, each in a file of `pulsar_net/src/game`:
+
+| Part | What it does |
+|---|---|
+| `door` | Who gets in: a join cookie, limits, the handshake |
+| `link` | One connection: puts channels into datagrams |
+| `path` | Which datagrams arrived, how long a round trip takes, what is lost |
+| `congestion` | How many bytes a second a connection may send |
+| `reliable` (one level up) | Messages that all arrive, in order |
+
+**Joining.** A client says hello and gets a cookie: a MAC of its address and its hello under a secret of the host. Only
+a hello that comes back with its cookie costs a key exchange and memory. Nobody can do that from an address that is
+not theirs. The answer is shorter than the hello, so a host is of no use to flood somebody else. After that an address
+(an IPv6 /64) may begin 5 handshakes a second, 20 at once, and all of them together 2,000 a second. Players on the
+server's own machine have no limit of their own. The cookie costs one more round trip, always: a server that asks
+for it only under attack has a second way to join that is hardly ever tested.
+
+**Datagrams** carry one of three things: pieces of the reliable channels, a state datagram, or a message sent once.
+Each may bring an `Ack` (the newest datagram that came and the 63 before it, and how long the answer waited), so most
+answers cost no datagram of their own. State that is overtaken is dropped on arrival; the others are taken late, and
+once.
+
+**Lost datagrams** are known by three later ones that came, or by 1.25 round trips, or by silence. What is repeated is
+the part of the channel that was in them, at once. Before, everything was repeated every 100 ms.
+
+**Channels.** `Main` has what the game cannot go on without: spawns, calls, the level. `Bulk` has values too long for
+a datagram. A long value does not hold up a call.
+
+**Congestion control.** A game's bytes are few and have to be early, so the queue on the way is watched, not only loss:
+
+- A queue is a round trip more than 30 ms (or a quarter) above the shortest of the last ten seconds. Then less is sent
+  than arrives, until the queue is gone.
+- Loss counts only when it is more than is usual on that link. A radio link that loses 20% whatever is sent keeps its
+  rate.
+- A cut is also a question: when a queue or a loss is the same after five rounds of sending less, somebody else makes
+  it, and the rate goes back.
+- The rate starts at 120 kB/s, grows only while the game has more to send than it may, and stays between 4 kB/s and
+  8 MB/s. "Budget per Player" is a second limit: the project's own.
+- When nothing arrives at all, an eighth of the rate goes on being sent, so the end of an outage shows, and the limit is
+  then looked for anew.
+- Reliable messages get half of the rate at most while state waits, and always their part of it.
+- `Viewer::pack` gets what the link takes now. What does not fit is sent later, the most overdue first.
+
+**Sockets** ask the system for buffers of 8 MB. Linux gives `net.core.rmem_max` at most (often 208 kB), which a busy
+server should raise: `sysctl net.core.rmem_max=8388608`, and `wmem_max` too.
+
+**Measured**: `MULTIPLAYER_LOAD_TEST.md`, "Slow links and fake joins".
+
+**Not built**
+
+- One system call for many datagrams. Measured on Linux: `sendmmsg` saves less than 10% of a send, and segmentation
+  offload (GSO) needs several full datagrams for one player to save more, which a player seldom gets.
+- Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since section 14.
+- A player's identity that lasts from one session to the next.
+- Finding the largest datagram a link takes: it is 1,200 bytes everywhere.

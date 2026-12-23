@@ -28,6 +28,8 @@ const LINK: LinkQuality = LinkQuality {
     loss: 0.05,
     latency: Duration::from_millis(100),
     jitter: Duration::from_millis(10),
+    bytes_per_s: 0,
+    queue: Duration::ZERO,
 };
 const CHARACTER: &str = "CharacterComponent";
 const CONTROLLER: &str = "CharacterControllerComponent";

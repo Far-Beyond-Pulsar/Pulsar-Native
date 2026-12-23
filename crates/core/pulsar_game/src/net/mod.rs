@@ -288,7 +288,8 @@ impl TickLoop {
         let socket = pulsar_net::game::bind(address)
             .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
-        let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us);
+        let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us)
+            .map_err(|e| e.to_string())?;
         let started = Instant::now();
         let server = server::Server::new(host, settings, started)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
@@ -348,7 +349,8 @@ impl TickLoop {
             }
         };
         let connection =
-            pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)?;
+            pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
+                .map_err(|e| e.to_string())?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);

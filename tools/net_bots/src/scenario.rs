@@ -13,6 +13,8 @@ pub const MARGIN: f64 = 20.0;
 pub const CELL: f64 = 50.0;
 /// Fastest walk of a player or an object, in metres a second and axis.
 const SPEED: f64 = 5.0;
+/// How long a narrow link lets a datagram wait: a home router's.
+const LINK_QUEUE: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Debug, Args, Serialize, Deserialize)]
 pub struct Scenario {
@@ -37,6 +39,13 @@ pub struct Scenario {
     /// More delay, at most, each way, in milliseconds.
     #[arg(long, default_value_t = 10)]
     pub jitter: u64,
+    /// The narrowest part of each player's link, in kB a second each way; 0:
+    /// there is none.
+    #[arg(long, default_value_t = 0)]
+    pub link_kb: u64,
+    /// Fake joins that reach the server each second.
+    #[arg(long, default_value_t = 0)]
+    pub flood: u32,
     /// Objects destroyed and replaced each second.
     #[arg(long, default_value_t = 10.0)]
     pub respawns: f64,
@@ -69,6 +78,8 @@ impl Scenario {
             loss: self.loss / 100.0,
             latency: Duration::from_millis(self.latency),
             jitter: Duration::from_millis(self.jitter),
+            bytes_per_s: self.link_kb * 1000,
+            queue: LINK_QUEUE,
         }
     }
 
@@ -89,7 +100,14 @@ impl fmt::Display for Scenario {
             self.loss,
             self.latency,
             self.latency + self.jitter
-        )
+        )?;
+        if self.link_kb > 0 {
+            write!(f, ", {} kB/s a player", self.link_kb)?;
+        }
+        if self.flood > 0 {
+            write!(f, ", {} fake joins a second", self.flood)?;
+        }
+        Ok(())
     }
 }
 

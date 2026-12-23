@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use pulsar_net::game::{Event, HOST};
+use pulsar_net::game::{Channel, Event, HOST};
 use pulsar_scene_model::piloted::Ask;
 use pulsar_state_sync::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
@@ -303,7 +303,7 @@ impl Remote {
     }
 
     pub fn say(&mut self, message: &ClientMessage) {
-        self.connection.send(&encode(message));
+        self.connection.send(Channel::Main, &encode(message));
     }
 
     /// Have the server run `call`.
@@ -336,7 +336,8 @@ impl Remote {
     }
 
     pub fn close(&mut self, now: u64) {
-        self.connection.send(&encode(&ClientMessage::Bye));
+        let bye = encode(&ClientMessage::Bye);
+        self.connection.send(Channel::Main, &bye);
         self.connection.flush(now);
         self.joined = None;
     }
