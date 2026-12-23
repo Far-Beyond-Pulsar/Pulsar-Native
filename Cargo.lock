@@ -8283,6 +8283,8 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-hiz",
  "helio-scene-join",
  "helio-settings",

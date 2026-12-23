@@ -213,6 +213,16 @@ fn deferred_lighting_asks_for_the_maps_while_it_does_not_trace_the_sun() {
     }
 }
 
+/// Built for a frame that traces its shadows, it asks its rays instead.
+#[test]
+fn water_asks_for_the_maps_while_the_level_has_water() {
+    use helio_pass_water_sim::{WaterSettings, WaterSimPass};
+    let mut rig = Rig::new();
+    let settings = WaterSettings::default();
+    let mut water = WaterSimPass::new_for(&rig.device, &rig.storage, 64, 64, HDR, &settings);
+    rig.follows_rows(&mut water, &["water_volumes"]);
+}
+
 /// Fresh, so nothing transparent was drawn.
 #[test]
 fn transparent_surfaces_leave_the_maps_alone_while_nothing_is_drawn() {
