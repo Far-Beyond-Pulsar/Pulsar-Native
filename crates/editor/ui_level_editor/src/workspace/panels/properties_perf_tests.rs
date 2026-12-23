@@ -324,42 +324,49 @@ fn properties_panel_layout_budget(cx: &mut TestAppContext) {
     );
 }
 
-/// A component of a class this build does not register (a retired class, a
-/// disabled plugin's) is passed over by the panel, beside one it shows and
-/// alone, and keeps its data.
-#[gpui::test]
-fn the_panel_passes_over_an_unknown_component(cx: &mut TestAppContext) {
+/// Draws the panel for an object holding `known` and a component of a class this
+/// build does not register (a retired class, a disabled plugin's): the panel
+/// passes over it, and it keeps its data.
+fn panel_passes_over_an_unknown_component(cx: &mut TestAppContext, known: &[String]) {
     use engine_backend::scene::SceneWorldExt as _;
 
     let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    for known in [vec!["LightComponent".to_string()], Vec::new()] {
-        let state = scene_with_components(&known);
-        let data = serde_json::json!({ "file": "a.foliage" });
-        let id = {
-            let state = state.read();
-            let id = state.scene.selected_object().expect("selected");
-            let mut world = state.scene.world_mut();
-            let owner = world.entity_for(&id).expect("the object");
-            pulsar_world_registry::attach_unresolved(
-                &mut world,
-                owner,
-                engine_backend::scene::attachments::NewInstance::new("StoredFoliageComponent"),
-                data.clone(),
-                "not registered".into(),
-            )
-            .expect("attached");
-            id
-        };
-        let mut f = open_fixture_on(cx, state.clone());
-        dirty_frame(&mut f);
-        idle_frame(&mut f);
+    let state = scene_with_components(known);
+    let data = serde_json::json!({ "file": "a.foliage" });
+    let id = {
         let state = state.read();
-        let world = state.scene.world_mut();
-        assert_eq!(
-            crate::scene_edit::components::unresolved_payload(&world, &id, known.len()),
-            Some(data)
-        );
-    }
+        let id = state.scene.selected_object().expect("selected");
+        let mut world = state.scene.world_mut();
+        let owner = world.entity_for(&id).expect("the object");
+        pulsar_world_registry::attach_unresolved(
+            &mut world,
+            owner,
+            engine_backend::scene::attachments::NewInstance::new("StoredFoliageComponent"),
+            data.clone(),
+            "not registered".into(),
+        )
+        .expect("attached");
+        id
+    };
+    let mut f = open_fixture_on(cx, state.clone());
+    dirty_frame(&mut f);
+    idle_frame(&mut f);
+    let state = state.read();
+    let world = state.scene.world_mut();
+    assert_eq!(
+        crate::scene_edit::components::unresolved_payload(&world, &id, known.len()),
+        Some(data)
+    );
+}
+
+#[gpui::test]
+fn the_panel_passes_over_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &["LightComponent".to_string()]);
+}
+
+#[gpui::test]
+fn the_panel_shows_an_object_with_only_an_unknown_component(cx: &mut TestAppContext) {
+    panel_passes_over_an_unknown_component(cx, &[]);
 }
 
 /// Measured at 73 nodes per dirty frame for the five heaviest classes; the
