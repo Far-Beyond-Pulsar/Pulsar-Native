@@ -1,5 +1,5 @@
 //! A web game's content: the packaged folder held in memory, with no disk
-//! behind it, opened and read the way a game does (#2272). The process's
+//! behind it, opened and read the way a game does. The process's
 //! filesystem is replaced, so this is a test of its own.
 
 // std::fs allowed: the test makes the pak set on disk before it loads it
