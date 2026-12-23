@@ -1,0 +1,30 @@
+[package]
+name = "vehicles_component"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vehicles (pulsar.vehicles): the vehicle component, and the driver that runs `vehicles_sim` inside the physics steps"
+
+[features]
+# The asset pickers of this crate's path properties.
+editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
+
+[dependencies]
+vehicles_sim = { workspace = true }
+# Bodies, rays and pushes inside a physics step (`physics_api::drive`).
+physics_api = { workspace = true }
+engine_class_derive = { workspace = true }
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
+pulsar_world_registry = { workspace = true }
+gpui-ce = { workspace = true, optional = true }
+ui_common = { workspace = true, optional = true }
+glam = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# The engine-class derive logs through it.
+tracing = { workspace = true }
+
+[lints]
+workspace = true

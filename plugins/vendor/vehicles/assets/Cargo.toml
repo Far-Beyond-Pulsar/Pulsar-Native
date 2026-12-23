@@ -1,0 +1,17 @@
+[package]
+name = "vehicles_assets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vehicles (pulsar.vehicles): the `.vwheel`, `.vengine` and `.vehicle` files, and the vehicle they make together. No engine crate"
+
+[dependencies]
+vehicles_sim = { workspace = true }
+glam = { workspace = true }
+# The files are JSON.
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

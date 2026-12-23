@@ -169,6 +169,11 @@ members = [
     "plugins/vendor/npcs/component",
     "plugins/vendor/npcs/editor",
     "plugins/vendor/npcs/examples",
+    # Vehicles (`pulsar.vehicles`): in this repository until it has its own.
+    "plugins/vendor/vehicles",
+    "plugins/vendor/vehicles/sim",
+    "plugins/vendor/vehicles/assets",
+    "plugins/vendor/vehicles/component",
     "plugins/vendor/audio",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
@@ -445,6 +450,8 @@ helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
 # So does the fluid world, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And every wheel of every vehicle, many times a physics step.
+vehicles_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -558,6 +565,10 @@ npcs_plugin                        = { path = "plugins/vendor/npcs" }
 npcs_component                     = { path = "plugins/vendor/npcs/component" }
 npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
 npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
+vehicles_plugin                    = { path = "plugins/vendor/vehicles" }
+vehicles_sim                       = { path = "plugins/vendor/vehicles/sim" }
+vehicles_assets                    = { path = "plugins/vendor/vehicles/assets" }
+vehicles_component                 = { path = "plugins/vendor/vehicles/component" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }

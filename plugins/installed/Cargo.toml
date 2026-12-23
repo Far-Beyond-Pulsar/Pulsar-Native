@@ -61,6 +61,7 @@ editor_terminal = { workspace = true, optional = true }
 trait_editor_plugin = { workspace = true, optional = true }
 plugin_typescript = { workspace = true, optional = true }
 ui_editor_plugin = { workspace = true }
+vehicles_plugin = { workspace = true }
 view_icons_plugin = { workspace = true }
 voxel_plugin = { workspace = true }
 water_plugin = { workspace = true }
@@ -124,6 +125,7 @@ editor = [
     "dep:trait_editor_plugin",
     "dep:plugin_typescript",
     "ui_editor_plugin/editor",
+    "vehicles_plugin/editor",
     "view_icons_plugin/editor",
     "voxel_plugin/editor",
     "water_plugin/editor",

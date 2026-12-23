@@ -1,0 +1,30 @@
+[package]
+name = "vehicles_plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vehicles (`pulsar.vehicles`): the plugin's root crate, the one place it registers everything it contributes"
+
+[features]
+# The plugin as a library of its own, loaded by the editor from plugins/editor:
+# cargo build -p <this package> --release --features dll
+dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
+# The editor's registrations. A game links the root without it.
+editor = ["vehicles_component/editor"]
+
+[dependencies]
+# The plugin library's editor plugin entry point (feature `dll`).
+plugin_editor_api = { workspace = true, optional = true }
+# The plugin gate and the builder its registrations go through.
+pulsar_plugins = { workspace = true }
+# The plugin's crates.
+vehicles_component = { workspace = true }
+# The engine seams the plugin registers into.
+engine_backend = { path = "../../../crates/core/engine_backend", default-features = false }
+
+[lints]
+workspace = true
+
+# Also the plugin as a library of its own (feature `dll`, loaded by the editor).
+[lib]
+crate-type = ["cdylib", "rlib"]

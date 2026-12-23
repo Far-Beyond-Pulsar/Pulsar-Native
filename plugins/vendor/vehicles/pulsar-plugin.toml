@@ -1,0 +1,30 @@
+# The `pulsar.vehicles` plugin's descriptor. A project enables or disables it
+# in its Pulsar.toml (`[plugins]`); disabled, its component is absent (see
+# crates/core/pulsar_plugins). Its root crate carries this file
+# (`pulsar_plugins::installed!`).
+id = "pulsar.vehicles"
+name = "Vehicles"
+description = "Cars, trucks and trailers: tires, suspension, engine, gearbox and differentials on a physics body"
+enabled_by_default = true
+provides = [
+    { id = "pulsar.vehicles.classes", kind = "class", members = ["VehicleComponent"], version = 1 },
+]
+# A vehicle is built out of other plugins and does nothing they do, so it does
+# not run without them.
+requires = [
+    # The body and its colliders.
+    { id = "pulsar.physics.classes" },
+    # Rays and pushes inside a physics step.
+    { id = "pulsar.physics.api" },
+    # What shows the body and the wheels.
+    { id = "pulsar.meshes.classes" },
+    # The engine, the tires and the gears are heard through it.
+    { id = "pulsar.audio.classes" },
+    # Who steps on the pedals.
+    { id = "pulsar.input.classes" },
+]
+
+# The plugin's root crate (the package in this directory): the one place it
+# registers everything it contributes. A game links it without its `editor`
+# feature; the editor links it with.
+root = "vehicles_plugin"

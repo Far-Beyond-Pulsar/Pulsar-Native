@@ -1,0 +1,18 @@
+# The vehicles plugin's rows of the SceneDB closure ledger. A plugin owns the
+# rows of what it ships; `cargo test -p scene_inventory` in a Pulsar-Native
+# checkout recomputes every fact column, checks the human columns, and fails on
+# a missing, stale or misplaced row. The columns are described in
+# Pulsar-Native's crates/core/scene_inventory/ledger.toml.
+
+# ── Exposed component classes ───────────────────────────────────
+
+[[class]]
+name = "VehicleComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "vehicles_component::component"
+disposition = "non-render: which vehicle file its object is; the body, the mesh, the engine's sound and the player's input are the components it places with itself, each its own plugin's"
+target_contract = "10-actor-plugin-and-schedule-boundaries.md"
+test = "plugins/installed/tests/plugin_contracts/vehicles.rs"
+status = "unverified"

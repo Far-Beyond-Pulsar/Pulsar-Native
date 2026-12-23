@@ -1,0 +1,17 @@
+[package]
+name = "vehicles_sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vehicles (pulsar.vehicles): tires, suspension, driveline and assists of a wheeled vehicle, as a pure function of what its wheels touch. No engine crate"
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
