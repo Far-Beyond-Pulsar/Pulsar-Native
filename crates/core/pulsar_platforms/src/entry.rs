@@ -26,6 +26,34 @@ use toml::{Table, Value};
 
 use crate::{Preparation, TargetContext, TargetPlatform, tool};
 
+/// The feature that builds a program whose code the editor can change while it
+/// runs (`pulsar_hot_reload::FEATURE`). Only a program has it, and only Build &
+/// Run turns it on.
+const HOT_RELOAD: &str = "hot-reload";
+/// How a program built with [`HOT_RELOAD`] is linked. The editor finds the
+/// program's functions by name, so all are there, each has an address of its
+/// own, and `main` tells where the system loaded it. `/OPT:NOREF` with debug
+/// information turns incremental linking on in MSVC's linker unless it is
+/// refused: it puts padding between the parts of a section, which breaks the
+/// lists `linkme` makes of one, and jumps in front of the functions.
+const BUILD_SCRIPT: &str = r#"fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_none() {
+        return;
+    }
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
+    let arguments: &[&str] = if msvc {
+        &["/EXPORT:main", "/OPT:NOREF,NOICF", "/INCREMENTAL:NO", "/DEBUG:FULL"]
+    } else {
+        &["-Wl,--export-dynamic-symbol=main", "-Wl,--no-gc-sections"]
+    };
+    for argument in arguments {
+        println!("cargo:rustc-link-arg-bins={argument}");
+    }
+}
+"#;
+const BUILD_SCRIPT_FILE: &str = "build.rs";
+
 /// The entry file's name.
 pub const ENTRY_FILE: &str = "pmain.rs";
 /// An entry file holding this is made anew by every build.
@@ -405,6 +433,9 @@ fn prepare_in(
         write(&path, &source(entry, &key))?;
     }
 
+    if entry.kind == EntryKind::Program {
+        write(&folder.join(BUILD_SCRIPT_FILE), BUILD_SCRIPT)?;
+    }
     let manifest = entry_manifest(&workspace, &game, root, &path, entry.kind)?;
     let made = folder.join(MANIFEST);
     write(&made, &manifest)?;
@@ -564,6 +595,14 @@ fn entry_manifest(
     own.insert("version".into(), version.into());
     own.insert("edition".into(), "2021".into());
     own.insert("publish".into(), false.into());
+    if kind == EntryKind::Program {
+        own.insert("build".into(), BUILD_SCRIPT_FILE.into());
+        let turns_on = Value::Array(vec![format!("pulsar_game/{HOT_RELOAD}").into()]);
+        made.insert(
+            "features".into(),
+            Table::from_iter([(HOT_RELOAD.to_owned(), turns_on)]).into(),
+        );
+    }
     made.insert("package".into(), own.into());
 
     let mut target = Table::new();
@@ -720,6 +759,17 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
         );
         assert_eq!(made["profile"]["release"]["lto"].as_str(), Some("thin"));
         assert!(made.get("workspace").is_some());
+    }
+
+    #[test]
+    fn only_a_program_can_be_built_for_hot_reload() {
+        let program = made(EntryKind::Program);
+        assert_eq!(
+            program["features"][HOT_RELOAD][0].as_str(),
+            Some("pulsar_game/hot-reload")
+        );
+        assert_eq!(program["package"]["build"].as_str(), Some("build.rs"));
+        assert!(made(EntryKind::Library).get("features").is_none());
     }
 
     #[test]

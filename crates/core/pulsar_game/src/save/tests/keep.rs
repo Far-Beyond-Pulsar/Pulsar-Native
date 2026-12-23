@@ -323,6 +323,14 @@ fn there_are_no_saved_games() {
     assert!(game.save_store().is_none());
     game.load_game("now");
     assert!(!game.level_load_pending());
+
+    // The host's own is one all the same, and no answer of the store's.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let store = || crate::save::SaveStore::at(elsewhere.path());
+    let answer = game.save_game_in(store(), "host");
+    game.tick_once();
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+    assert!(store().info("host").is_ok());
 }
 
 #[test]

@@ -81,8 +81,8 @@ type SavedWorld = (SlotInfo, SaveData);
 #[derive(Clone, Debug)]
 enum Request {
     Level(String),
-    /// The game saved in this slot.
-    SavedGame(String),
+    /// The game saved in this slot of the game's own store, or of this one.
+    SavedGame(String, Option<SaveStore>),
     /// The world this server kept, as the one before it left it.
     KeptWorld(Arc<SavedWorld>),
 }
@@ -266,8 +266,11 @@ fn prepare(
     let mut others = Vec::new();
     let (level, mut saved) = match request {
         Request::Level(level) => (level.clone(), left.map(|save| SavedLevel::new(None, save))),
-        Request::SavedGame(slot) => {
-            let store = saves.ok_or("the game has no place for saves")?;
+        Request::SavedGame(slot, store) => {
+            let store = store
+                .clone()
+                .or(saves)
+                .ok_or("the game has no place for saves")?;
             let (info, mut save) = store.read(slot).map_err(|e| e.to_string())?;
             others = std::mem::take(&mut save.left);
             let saved = SavedLevel::new(Some(info), Arc::new(save));
@@ -346,9 +349,9 @@ impl TickLoop {
 
     /// Ask for the game saved in `slot`, like a level. See
     /// [`load_game`](Self::load_game), which checks it first.
-    pub(super) fn request_saved_game(&mut self, slot: String) {
+    pub(super) fn request_saved_game(&mut self, slot: String, store: Option<SaveStore>) {
         tracing::info!(%slot, "Saved game requested");
-        self.levels.requested = Some(Request::SavedGame(slot));
+        self.levels.requested = Some(Request::SavedGame(slot, store));
     }
 
     /// Ask for the world this server keeps, as the server before it left it.
@@ -366,7 +369,8 @@ impl TickLoop {
     pub fn requested_level(&self) -> Option<String> {
         let requested = match self.levels.requested.as_ref()? {
             Request::Level(level) => level.clone(),
-            Request::SavedGame(slot) => self.save_store()?.info(slot).ok()?.level,
+            Request::SavedGame(slot, Some(store)) => store.info(slot).ok()?.level,
+            Request::SavedGame(slot, None) => self.save_store()?.info(slot).ok()?.level,
             Request::KeptWorld(kept) => kept.0.level.clone(),
         };
         let requested = requested.as_str();
@@ -451,7 +455,7 @@ impl TickLoop {
     fn request_failed(&mut self, request: Request, error: String) {
         match request {
             Request::Level(level) => self.level_failed(level, error),
-            Request::SavedGame(slot) => {
+            Request::SavedGame(slot, _) => {
                 let level = format!("saved game {slot}");
                 self.game_not_loaded(slot, error.clone());
                 self.no_new_level(level, error);

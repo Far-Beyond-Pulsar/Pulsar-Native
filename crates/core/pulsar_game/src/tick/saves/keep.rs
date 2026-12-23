@@ -54,7 +54,7 @@ pub(super) struct Keep {
     /// What scripts called the saves the cut on its way answers.
     on_its_way: Option<Vec<String>>,
     /// The same, for the next cut.
-    asked: Vec<String>,
+    pub(super) asked: Vec<String>,
     failed: bool,
     /// Who went on from which level since the last cut.
     travelled: Vec<(String, String)>,
@@ -163,11 +163,9 @@ impl TickLoop {
     /// Take what the store answered, ask for the players who came, and make a
     /// cut when it is time.
     pub(crate) fn advance_keep(&mut self) {
-        let requested = std::mem::take(&mut self.saves.requested);
-        let Some(keep) = &mut self.saves.keep else {
+        if self.saves.keep.is_none() {
             return;
-        };
-        keep.asked.extend(requested);
+        }
         while let Some(answer) = self.next_answer() {
             self.take_answer(answer);
         }

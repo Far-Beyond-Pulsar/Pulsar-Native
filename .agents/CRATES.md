@@ -62,6 +62,8 @@ The heart of the engine.
 | `pulsar_events` | Event bus |
 | `pulsar_game` | The game runtime: tick loop, scripting, native script actors on the component lifecycle (`lifecycle::NativeActor`, `register_native_actor`), possession (plugins join through `game_hooks::GameSessionRegistration`), cameras and view targets |
 | `pulsar_world_store` | Where a dedicated server keeps its world: the trait `Store` (keys and values, batches written whole, one writer), a SQLite file and, with the feature `postgres`, a Postgres database. Knows nothing of the engine; what is in the values is `pulsar_game::save`'s (`.agents/SAVE_GAMES.md`, "A server that keeps its world") |
+| `pulsar_hot_code` | The replaced functions of a game whose code changed while it runs, and `current(function)`, which every engine call of game code goes through (`.agents/HOT_RELOAD.md`) |
+| `pulsar_hot_reload` | What the editor and a running game say to each other for hot reload; feature `game`: the game's end and the patch loader |
 | `pulsar_language` | GPUI-free kernel crate: the `Language` registration one plugin makes per language (id, display name, file extensions, `class_markers`, an optional `ScriptLanguage` compiler, an optional `LanguageServerSpec`) and `LanguageRegistry` (`current()` cached against `pulsar_plugins::generation()`: `for_path`, `class_languages`, `is_class_dir`, `compilers`, `with_servers`). A disabled plugin's language, markers and server are absent. The one-language-per-class rule is `pulsar_class::language`; the standard server settings group is derived from each `Language` with a server (`.agents/LANGUAGE_PLUGINS_PLAN.md`) |
 | `pulsar_lsp` | The language-server layer. `LanguageServers` (the service in `EditorServices`) routes a file to its `LanguageServer` (one per server and root: generic client, its own service thread, server requests answered, documents refcounted with incremental sync, readiness by the spec's rule, no timers) through the `LanguageServerSpec` of the `Language` that owns the file (`pulsar_language::LanguageRegistry`; it names no server: each server's plugin brings its spec, rust-analyzer's is `pulsar.rust`; `.agents/LANGUAGE_PLUGINS_PLAN.md`). `DiagnosticsStore` holds diagnostics by file and source; `edit` applies a `WorkspaceEdit` to open buffers and files. Editors attach to the service and never start a server. The service also runs the live compiler checks (`check_source`: debounced per file, an editor task, one in flight, latest text wins, source `Compiler`), a spec's managed install on the person's action (`install`), and `testing` scripts a server on a pipe for tests |
 | `pulsar_macros` | Various derive macros |
@@ -183,6 +185,7 @@ provides a piece of the GPUI-based editor UI shell.
 
 | Crate | Panel / Feature |
 |---|---|
+| `hot_patch` | Hot reload of a running game, the editor's end without UI: patch or new start (`changes`), building a patch (`Program`), following a game (`Session`); `.agents/HOT_RELOAD.md` |
 | `ui_about` | About / credits dialog |
 | `ui_common` | Shared widgets, i18n, styling primitives; the generic asset picker and typed asset-reference editor; the editor tools' seams (`editor_tools`) |
 | `ui_core` | Editor shell — tab management, plugin wiring, statusbar (the tools' buttons from `ui_common::editor_tools`); layout persistence (`app/layout/`, `app/chrome.rs`, see `LAYOUT.md`) |
