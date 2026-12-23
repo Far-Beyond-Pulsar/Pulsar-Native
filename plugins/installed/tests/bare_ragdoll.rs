@@ -1,8 +1,10 @@
 //! A ragdoll on a skinned mesh with no animator, over the
 //! installed plugins: the meshes hold the pose, physics drives it, and an
 //! animator added or removed during play takes the mesh and gives it back.
+//! The example person is a ragdoll only in a project that asks for one.
 //! Headless: the engine's own frame loop, no window and no GPU.
 
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -120,6 +122,56 @@ fn write_project(root: &std::path::Path) -> SkeletalMeshAsset {
     mesh
 }
 
+/// The project is the process's: one test at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn open(project: &tempfile::TempDir) -> (MutexGuard<'static, ()>, std::path::PathBuf) {
+    let one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let root = project.path().canonicalize().unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(root.display().to_string());
+    (one, root)
+}
+
+/// A game with a collider far below: a physics component, which is what starts
+/// the session's simulation. Returns an object of `mesh` in it.
+fn game_with(mesh: &str) -> (TickLoop, Entity, Entity) {
+    let dt = Duration::from_secs_f32(1.0 / 60.0);
+    let game = TickLoop::new(TickMode::Fixed { dt }, 0);
+    let (owner, mesh) = with(&game, |world| {
+        let floor = world
+            .spawn_object(SpawnObject::new("Floor").with_id("floor"))
+            .unwrap();
+        world
+            .get_mut::<Transform>(floor)
+            .unwrap()
+            .get_mut()
+            .position = [0.0, -500.0, 0.0];
+        pulsar_world_registry::attach_value(world, floor, ColliderComponent::default()).unwrap();
+
+        let owner = world
+            .spawn_object(SpawnObject::new("Dummy").with_id("dummy"))
+            .unwrap();
+        let mut component = SkeletalMeshComponent::default();
+        component.mesh = pulsar_reflection::AssetRef::parse(mesh);
+        component.attach_assets();
+        let mesh = pulsar_world_registry::attach_value(world, owner, component).unwrap();
+        (owner, mesh)
+    });
+    (game, owner, mesh)
+}
+
+/// Frames until the mesh and its skeleton are there.
+fn until_loaded(game: &mut TickLoop, mesh: Entity) {
+    let mut waited = 0;
+    while with(game, |world| held_pose(world, mesh)).is_none() {
+        frames(game, 1);
+        std::thread::sleep(Duration::from_millis(5));
+        waited += 1;
+        assert!(waited < 1000, "the skinned mesh never loaded");
+    }
+}
+
 fn frames(game: &mut TickLoop, count: usize) {
     for _ in 0..count {
         game.tick_once();
@@ -154,48 +206,10 @@ fn scales(game: &TickLoop, mesh: Entity) -> Vec<f32> {
 #[test]
 fn a_ragdoll_on_a_mesh_with_no_animator_falls_and_hands_over() {
     let project = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    engine_state::EngineContext::new().set_global();
-    engine_state::set_project_path(root.display().to_string());
+    let (_one, root) = open(&project);
     let asset = write_project(&root);
-
-    let mut game = TickLoop::new(
-        TickMode::Fixed {
-            dt: Duration::from_secs_f32(1.0 / 60.0),
-        },
-        0,
-    );
-    let (owner, mesh) = with(&game, |world| {
-        // A collider far below: a physics component, which is what starts the
-        // session's simulation.
-        let floor = world
-            .spawn_object(SpawnObject::new("Floor").with_id("floor"))
-            .unwrap();
-        world
-            .get_mut::<Transform>(floor)
-            .unwrap()
-            .get_mut()
-            .position = [0.0, -500.0, 0.0];
-        pulsar_world_registry::attach_value(world, floor, ColliderComponent::default()).unwrap();
-
-        let owner = world
-            .spawn_object(SpawnObject::new("Dummy").with_id("dummy"))
-            .unwrap();
-        let mut component = SkeletalMeshComponent::default();
-        component.mesh = Some(asset.id.to_ref());
-        component.attach_assets();
-        let mesh = pulsar_world_registry::attach_value(world, owner, component).unwrap();
-        (owner, mesh)
-    });
-
-    // The mesh and its skeleton load across frames.
-    let mut waited = 0;
-    while with(&game, |world| held_pose(world, mesh)).is_none() {
-        frames(&mut game, 1);
-        std::thread::sleep(Duration::from_millis(5));
-        waited += 1;
-        assert!(waited < 1000, "the skinned mesh never loaded");
-    }
+    let (mut game, owner, mesh) = game_with(asset.id.as_str());
+    until_loaded(&mut game, mesh);
 
     frames(&mut game, 60);
     let fallen = heights(&game, mesh);
@@ -243,4 +257,86 @@ fn a_ragdoll_on_a_mesh_with_no_animator_falls_and_hands_over() {
         "the ragdoll falls on from where the animator left it: {taken_back:?} then {later:?}"
     );
     assert_eq!(simulated_counts(game.session()), ragdoll);
+}
+
+/// The animation plugin's example person.
+const PERSON: &str = "5ce1e7a1-0000-4000-8000-0000000000a1";
+
+/// How far the bones of the example person have come off the bone they hang
+/// on, and where its left elbow is.
+fn person(
+    game: &TickLoop,
+    mesh: Entity,
+    asset: &SkeletalMeshAsset,
+    rest: &Skeleton,
+) -> (f32, glam::Vec3) {
+    let palette = with(game, |world| {
+        let component = world.get::<SkeletalMeshComponent>(mesh).unwrap();
+        component.bone_palette.clone()
+    });
+    let of = |bone: &str| asset.joints.iter().position(|joint| joint.bone == bone);
+    let shown = |joint: usize, place: glam::Vec3| {
+        glam::Mat4::from_cols_array_2d(&palette[joint]).transform_point3(place)
+    };
+    let mut apart = 0.0_f32;
+    let mut elbow = glam::Vec3::ZERO;
+    for bone in &rest.bones {
+        let Some(joint) = of(&bone.id) else { continue };
+        let bind = glam::Mat4::from_cols_array(&asset.joints[joint].inverse_bind).inverse();
+        let place = bind.w_axis.truncate();
+        if let Some(parent) = bone.parent.as_deref().and_then(of) {
+            apart = apart.max(shown(joint, place).distance(shown(parent, place)));
+        }
+        if bone.id == "lower_arm_l" {
+            elbow = shown(joint, place);
+        }
+    }
+    (apart, elbow)
+}
+
+/// Opening a project with the plugins' examples in it makes nobody a ragdoll;
+/// a copy of the example ragdoll that names the person does, in one piece.
+#[test]
+fn the_example_person_is_a_ragdoll_only_when_the_project_says_so() {
+    let file = |path: &str| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+        std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    };
+    let examples = "../vendor/skm_editor/examples_assets/examples";
+    let asset = file(&format!("{examples}/meshes/humanoid_blockout.skmesh"));
+    let asset = SkeletalMeshAsset::decode(&asset).unwrap();
+    let rest = file(&format!("{examples}/skeleton/humanoid.skeleton"));
+    let rest = skeletal_assets::assets::SkeletonAsset::parse(std::str::from_utf8(&rest).unwrap());
+    let rest = rest.unwrap().skeleton();
+    let ragdoll = "../vendor/physics_plugin/examples_assets/examples/skeletal_physics";
+    let ragdoll = file(&format!("{ragdoll}/humanoid_ragdoll.physasset"));
+
+    for falls in [false, true] {
+        let project = tempfile::tempdir().unwrap();
+        let (_one, root) = open(&project);
+        std::fs::write(root.join("Pulsar.toml"), "[project]\nname = \"t\"\n").unwrap();
+        engine_fs::virtual_fs::mount_project(&root);
+        pulsar_content::index_asset_ids(&root).unwrap();
+        if falls {
+            let mut copy: serde_json::Value = serde_json::from_slice(&ragdoll).unwrap();
+            copy["skeletal_mesh"] = PERSON.into();
+            let path = root.join("person.physasset");
+            std::fs::write(&path, copy.to_string()).unwrap();
+            let index = engine_fs::open_project_file_index(&root).unwrap().unwrap();
+            index.refresh_path(&path).unwrap();
+        }
+        let (mut game, _, mesh) = game_with(PERSON);
+        until_loaded(&mut game, mesh);
+        let (_, elbow) = person(&game, mesh, &asset, &rest);
+        let mut widest = 0.0_f32;
+        for _ in 0..180 {
+            frames(&mut game, 1);
+            widest = widest.max(person(&game, mesh, &asset, &rest).0);
+        }
+        let hangs = elbow.y - person(&game, mesh, &asset, &rest).1.y;
+        println!("falls {falls}: {widest} m apart at most, the elbow {hangs} m lower");
+        assert!(widest < 0.05, "its bones come {widest} m apart");
+        assert_eq!(hangs > 0.1, falls, "its elbow is {hangs} m lower");
+        engine_fs::virtual_fs::unmount_project(&root);
+    }
 }

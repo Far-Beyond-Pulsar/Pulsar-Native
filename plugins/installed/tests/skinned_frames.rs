@@ -17,8 +17,8 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_component::skinning::SharedPose;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
-    MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent, StaticMeshComponent,
-    StaticMeshMaterialSlot, StaticMeshMaterialSlots, show_own_pose, show_shared_pose,
+    show_own_pose, show_shared_pose, MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent,
+    StaticMeshComponent, StaticMeshMaterialSlot, StaticMeshMaterialSlots,
 };
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
@@ -320,6 +320,21 @@ fn mean_difference(a: &[u8], b: &[u8]) -> f64 {
     sum as f64 / (a.len() / 4) as f64
 }
 
+/// What `a` has more of than `b`, by channel.
+fn difference(a: &[u8], b: &[u8]) -> Vec<f64> {
+    let channels = a.iter().zip(b).enumerate().filter(|(i, _)| i % 4 != 3);
+    channels
+        .map(|(_, (a, b))| f64::from(*a) - f64::from(*b))
+        .collect()
+}
+
+/// How many times `whole` is in `part`. What has nothing to do with it, as the
+/// noise of traced light from one frame to another, counts for nothing.
+fn share_of(part: &[f64], whole: &[f64]) -> f64 {
+    let dot = |a: &[f64]| a.iter().zip(whole).map(|(a, b)| a * b).sum::<f64>();
+    dot(part) / dot(whole).max(f64::MIN_POSITIVE)
+}
+
 fn save(dir: Option<&std::path::Path>, name: &str, rgba: &[u8]) {
     let Some(dir) = dir else {
         return;
@@ -452,7 +467,11 @@ fn skinned_frames() {
     let share = |angle: f32| {
         let (bones, pose) = bent(angle);
         let mut world = scene.state.scene.world_mut();
-        show_shared_pose(&mut world, scene.tube, &Arc::new(SharedPose::new(bones, pose)))
+        show_shared_pose(
+            &mut world,
+            scene.tube,
+            &Arc::new(SharedPose::new(bones, pose)),
+        )
     };
     renderer.editor_mailbox().set_viewport_debug_mode(0);
     pose(0.0);
@@ -462,7 +481,10 @@ fn skinned_frames() {
     save(dir, &format!("{tag}_lit_bent_shared"), &shared);
     let same = mean_difference(lit_bent.as_ref().expect("the lit bent frame"), &shared);
     println!("bent as a shared pose against its own: {same:.3}");
-    assert!(same < 1.5, "a shared pose is not drawn as its own ({same:.3})");
+    assert!(
+        same < 1.5,
+        "a shared pose is not drawn as its own ({same:.3})"
+    );
     {
         let (bones, pose) = bent(0.0);
         let mut world = scene.state.scene.world_mut();
@@ -506,15 +528,18 @@ fn skinned_frames() {
         assert!(share(0.0));
         let shared = render(&mut renderer, 240);
         save(dir, &format!("{tag}_indirect_traced_shared"), &shared);
-        let same = mean_difference(&seen[2], &shared);
-        println!("traced as a shared pose: indirect view changed by {same:.3}");
+        let lost = share_of(
+            &difference(&seen[2], &shared),
+            &difference(&seen[1], &seen[0]),
+        );
+        println!("traced as a shared pose: {lost:.3} of what the tube does is lost");
         let instances = renderer
             .frame_stats()
             .and_then(|stats| stats.get("meshes.ray_instances"));
         assert_eq!(instances, Some(3), "the ground, the tree and the tube");
         assert!(
-            same < mean_difference(&seen[0], &seen[1]) / 2.0,
-            "rays lost the tube as it showed a shared pose ({same:.3})"
+            lost.abs() < 0.25,
+            "rays lost the tube as it showed a shared pose ({lost:.3} of it)"
         );
         for (k, name) in [(1, "the tube"), (2, "the tree")] {
             let changed = mean_difference(&seen[k - 1], &seen[k]);

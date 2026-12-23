@@ -8,7 +8,7 @@ use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins as _;
 use installed_plugins::skeletal_animation_plugin::animation_component::{
-    run_animation_phase, AnimationComponent,
+    flush_animation_notifies, run_animation_phase, AnimationComponent,
 };
 use npcs_plugin::npcs_component::build::NavmeshBuilder;
 use npcs_plugin::npcs_component::controller::Brain;
@@ -20,7 +20,8 @@ use npcs_plugin::npcs_component::{
 };
 use pulsar_game::scripting::{new_runtime, ScriptDriver};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
+use pulsar_world_registry::pulsar_scene_model::attachments::{self, ComponentOwner, NewInstance};
+use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_world_registry::{attach_value, place_component, ComponentPayload};
 use serde_json::json;
 use skeletal_assets::runtime::graph::Value;
@@ -263,18 +264,48 @@ fn a_new_npc_is_a_person_who_walks() {
         run_animation_phase(world, 0.0);
     }
     game.until_read();
+    let heard = pulsar_events::EventHub::new();
+    pulsar_world_registry::register_component_events(&heard).unwrap();
     let mut paces = Vec::new();
+    // Where each foot landed and for how many frames it stands (nowhere: it is up),
+    // and the furthest one slid before its heel rose.
+    let mut landed = [Some((DVec3::ZERO, u32::MAX)); 2];
+    let (mut steps, mut slid) = (0, 0.0_f64);
     for _ in 0..(6.0 / STEP) as u32 {
         game.frame();
         run_animation_phase(&mut game.world, STEP);
-        let mut players = game.world.query::<&AnimationComponent>();
-        let (_, player) = players.next().expect("its body is animated");
+        flush_animation_notifies(&mut game.world, &heard, |_, _| None);
+        let mut players = game.world.query::<(&AnimationComponent, &ComponentOwner)>();
+        let (_, (player, body)) = players.next().expect("its body is animated");
         let instance = player.animation().expect("its graph runs");
         match instance.parameter("Speed") {
             Some(Value::Float(speed)) => paces.push(*speed),
             other => panic!("{other:?}"),
         }
+        let stands = world_matrix_of(&game.world, body.entity()).unwrap();
+        let walks = paces.iter().rev().take(15);
+        let steady = paces.len() > 15 && walks.clone().all(|pace| (155.0..165.0).contains(pace));
+        for (foot, landed) in ["toe_l", "toe_r"].into_iter().zip(&mut landed) {
+            let bone = instance.skeleton().bone(foot).unwrap();
+            let toe = glam::Mat4::from_cols_array_2d(&player.animated_pose()[bone]).w_axis;
+            let place = stands.transform_point3(toe.truncate().as_dvec3());
+            // A toe rests on the ground while its foot is down.
+            if !steady {
+                *landed = Some((place, u32::MAX));
+            } else if place.y > 0.004 {
+                *landed = None;
+            } else {
+                steps += usize::from(landed.is_none());
+                let (at, frames) = landed.get_or_insert((place, 0));
+                *frames = frames.saturating_add(1);
+                if *frames < 10 {
+                    slid = slid.max(at.distance(place));
+                }
+            }
+        }
     }
+    assert!(steps > 2, "{steps} steps");
+    assert!(slid < 0.05, "a foot slides {slid} m on the ground");
     // It walks 1.6 m a second and waits at its corners.
     let fastest = paces.iter().copied().fold(0.0, f32::max);
     assert!((150.0..170.0).contains(&fastest), "{fastest} cm/s");

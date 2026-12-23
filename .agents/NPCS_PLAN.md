@@ -617,8 +617,9 @@ joins after the group's first is gone still gets the other five whole.
 NPCs take; `npcs_component::budget` divides it: walking half, finding ways a quarter meanwhile, looking and deciding three
 sixteenths each, cutting the navmesh an eighth. Looking, deciding, finding ways and cutting stop when their time is up and
 go on in the next frame with who waited longest. Walking cannot stop: when a frame of it took longer than its half, NPCs more
-than 15 m from every player move in fewer, longer steps (`agent/turns.rs`), at most a quarter of a second apart, until it
-fits, and in more again when a quarter of the time is left. Up to 500 walkers all move every frame.
+than 15 m from every player look around less often (`agent/turns.rs`), at most a quarter of a second apart, until it
+fits, and more often again when a quarter of the time is left. Between those turns they go on over the navmesh as they did,
+in steps as small as ever, so nobody is seen to jump. Up to 500 walkers all move every frame.
 Measured on four cores with 10,000 on their way and a player among them: 1.8 ms at 4 ms and at 16 ms, 1.3 ms at 1 ms, which
 is the least they can take.
 
