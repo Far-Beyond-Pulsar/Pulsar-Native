@@ -99,6 +99,10 @@ impl HelioRenderer {
                     if let Some(lines) = lines.poll(&scene_store.world) {
                         inner.scene.renderer.debug_set_editor_lines(name, lines);
                     }
+                    if let Some(triangles) = lines.poll_triangles(&scene_store.world) {
+                        let renderer = &mut inner.scene.renderer;
+                        renderer.debug_set_editor_triangles(name, triangles);
+                    }
                 }
             }
             // SceneDB steps, with the subsystems plugins add to scenes
