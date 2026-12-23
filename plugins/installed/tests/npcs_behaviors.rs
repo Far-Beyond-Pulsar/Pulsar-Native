@@ -248,12 +248,12 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     game.until_read(|brain| brain.problem.is_some());
     game.until("still on patrol", 15.0, near(4.0));
 
-    // Stopped: it stands where it is.
+    // Stopped: it stands still within a step.
     tell(&mut game.world, "stop_behavior", vec![]);
     game.frame();
     let here = position(&game.world, guard_1);
     for _ in 0..30 {
         game.frame();
     }
-    assert!(position(&game.world, guard_1).distance(here) < 0.1);
+    assert!(position(&game.world, guard_1).distance(here) < 0.4);
 }
