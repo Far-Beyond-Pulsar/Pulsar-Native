@@ -80,8 +80,13 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
      `touch()` on a worker first (mesh upload), or runs on one (a pick whose test would read:
      `RayTest::Deferred`). `content_triangles` takes the objects wanted, so nothing else is read.
    - Only files on a local disk are mapped (`open_disk_file`); network, FUSE, remote and pak files
-     are read to the heap, and so is a `.mesh` of an older format, which is not rewritten because a
-     level was opened (but a version 1 file, which stores no content id, always was). The Problems panel offers the rewrite when a project has much of it.
+     are read to the heap.
+   - A `.mesh` of an older format is not rewritten because a level was opened (but a version 1 file,
+     which stores no content id, always was). Its converted geometry is kept in the derived cache and
+     mapped from there (`meshes_component::stored_geometry`, kind `mesh_geometry`, from 1 MiB of
+     geometry), and so is a virtual-geometry mesh's fallback cut (kind `vg_fallback`). That costs disk
+     a second time, within `streaming.derived_cache_mb`; rewriting the file saves it. Where neither
+     is possible the geometry is on the heap, and the Problems panel offers the rewrite.
    - A mapped file is replaced by rename, never truncated: Windows refuses the truncation, on
      Linux and macOS it would end the process. The engine's own writers do this.
    - **Limit on Linux and macOS:** another program that truncates a mapped file in place ends the
@@ -90,7 +95,7 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
 8. **State goes through the runtime.** The residency and derived caches live in
    `AssetRegistries`, so every statically linked copy of SceneDB shares one (see
    `PLUGIN_SYSTEM.md`, "Plugin components and the World"). Adding a `static`
-   there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 6).
+   there fails `tests/world_state.rs`; adding a field bumps `ABI_VERSION`.
 
 ## Per-view buffers that wait for content
 
