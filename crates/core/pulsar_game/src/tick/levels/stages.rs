@@ -60,7 +60,7 @@ impl TickLoop {
             Some(Request::Level(_)) => self
                 .requested_level()
                 .is_some_and(|level| self.is_leaving(&level)),
-            None => false,
+            Some(Request::KeptWorld(_)) | None => false,
         };
         if wait {
             if !self.levels.blocking {
@@ -184,7 +184,7 @@ impl TickLoop {
         }
         let left = match &request {
             Request::Level(level) => self.left_level(level),
-            Request::SavedGame(..) => None,
+            Request::SavedGame(..) | Request::KeptWorld(_) => None,
         };
         let sources = self.levels.sources.clone();
         let saves = self.save_store();

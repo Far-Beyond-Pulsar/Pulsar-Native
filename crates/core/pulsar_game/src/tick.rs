@@ -888,6 +888,7 @@ impl TickLoop {
     /// ends the rest.
     pub fn end_session(&mut self) {
         profiling::profile_scope!("TickLoop::end_session");
+        self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
         self.pace_sublevels(false);

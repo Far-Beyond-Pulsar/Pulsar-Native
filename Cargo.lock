@@ -15535,6 +15535,7 @@ dependencies = [
  "pulsar_traits",
  "pulsar_vr",
  "pulsar_world_registry",
+ "pulsar_world_store",
  "rayon",
  "scenedb_api",
  "serde",
@@ -17048,6 +17049,19 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "wgpu",
+]
+
+[[package]]
+name = "pulsar_world_store"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "rusqlite",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

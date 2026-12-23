@@ -14,6 +14,10 @@
 //! terminate signal, a script that quits, or `--ticks`). It then says goodbye
 //! to its players and ends the session.
 //!
+//! With `--world` the world outlives the server: it is written to a file or a
+//! database as it is played, and the next server goes on with it
+//! ([`TickLoop::keep_world`]).
+//!
 //! What it prints goes to standard output; `--log FILE` also writes it to a
 //! file that never takes more disk than the project's limit.
 
@@ -102,6 +106,16 @@ pub fn serve(
     // them up.
     game.collect_script_problems(options.ticks.is_some());
 
+    // Before anyone can join: another server may have the world.
+    let known = match options.world() {
+        Some(world) => {
+            let every = Duration::from_secs(setting(keys::KEEP_WORLD_S));
+            game.keep_world(&world, every)
+                .map_err(|error| format!("--world: {error}"))?
+        }
+        None => false,
+    };
+
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
     let address = game.serve(
@@ -115,18 +129,24 @@ pub fn serve(
         password = password.is_some(),
         "Dedicated server"
     );
-    run_level(&mut game, &content, &options, step)
+    run_level(&mut game, &content, &options, step, known)
 }
 
-/// Load the first level and tick until the server is told to stop.
+/// Load the first level, or with `known` the world that was kept, and tick until the server is told to stop.
 fn run_level(
     game: &mut TickLoop,
     content: &ContentRoot,
     options: &ServerOptions,
     step: Duration,
+    known: bool,
 ) -> Result<HeadlessReport, String> {
     let stop = stop_signal();
     let level = match &options.level {
+        _ if known => {
+            standalone::start_game_instance(game, content);
+            game.request_kept_world();
+            game.requested_level()
+        }
         Some(level) => {
             if !content.exists(level) {
                 return Err(format!("--level: the content has no `{level}`"));
@@ -147,6 +167,11 @@ fn run_level(
     while options.ticks.is_none_or(|ticks| ran < ticks) {
         if stop.load(Ordering::Relaxed) || control.quit_requested() {
             break;
+        }
+        if let Some(error) = game.world_lost().map(str::to_owned) {
+            // What it goes on with would not be kept.
+            game.end_session();
+            return Err(error);
         }
         let started = Instant::now();
         game.tick_once();
