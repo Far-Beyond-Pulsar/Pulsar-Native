@@ -86,8 +86,9 @@ whatever its size is.
 
 Per tick, after the frame's scripts:
 
-1. Read the sources. If none moved more than a sixteenth of a cell since the last
-   look, nothing is searched.
+1. Read the sources, under the world's read lock. If none moved more than a sixteenth of a
+   cell since everything was in its place (`LevelStreaming::is_settled`), the tick is done:
+   the write lock, which the renderer would wait for, is not taken.
 2. Pick the nearest wanted cell not in the world, or the furthest unwanted one.
 3. Hydrate or take out, within `STREAMING_BUDGET` (2 ms); a cell can span ticks.
 
@@ -177,5 +178,34 @@ Measured on a cloud machine (release, CPU only, no assets or renderer): 99,856 o
 
 Reading and checking the file is the same for both (2.2 s here, on the worker).
 
-Not verified: a real level, the renderer, the look at the range edge, VRAM and RAM on a real
-level.
+### What arriving objects cost the frame
+
+The first check on a real PC (20,000 meshes and 500 lights, crossed at 100 m/s, about 136
+objects a second in and out) loaded faster and used less memory than the whole level, but the
+median frame went from 19.8 to 29.5 ms while cells came and went. Four causes, none of them in
+the choice of cells:
+
+| Cause | Fix |
+|---|---|
+| A new object that names a loaded asset made SceneDB bind the asset to **every** object that names it, so one tree in marked every tree's rows changed | the asset is bound to the new holders only (`scenedb_impl::assets`, `take_touched_assets`) |
+| Each changed column was its own buffer writes, encoder and submit | all scattered columns of a flush share one upload, one compute pass and one submit (`ScatterBatch`) |
+| Decoding a mesh component looked its file up on disk each time, while the world was locked | `mesh_source` remembers the files it found (`meshes_component`) |
+| The write lock was taken every tick | step 1 above |
+
+Measured on a cloud machine (release, software adapter, SceneDB and the mesh class only, no
+renderer): 20,164 mesh objects sharing a few files, 600 frames at 3.33 m a frame.
+
+| ms per frame | Before, mean / p95 / worst | After, mean / p95 / worst |
+|---|---|---|
+| Streaming step | 0.24 / 1.25 / 2.0 | 0.22 / 1.07 / 2.8 |
+| Asset pump | 0.84 / 5.65 / 7.8 | 0.05 / 0.28 / 0.6 |
+| Changes to the GPU | 0.84 / 4.75 / 9.7 | 0.07 / 0.28 / 2.1 |
+
+The disk lookups cost little on that machine; on the PC one object took 0.42 ms to put in,
+most of the step. A step still ends only between objects, so one slow object overruns the
+budget by itself.
+
+**Any change to the scene re-runs what is derived from it** (scene derivations, joins): a cost
+of the frame's design that one moving object pays as well, not of streaming.
+
+Not verified: the frame time on a PC after these fixes, the look at the range edge.
