@@ -478,6 +478,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -2389,6 +2390,7 @@ dependencies = [
  "plugin_manager",
  "pulsar_install_layout",
  "rayon",
+ "rust-i18n",
  "serde",
  "serde_json",
  "smol",
@@ -5148,6 +5150,7 @@ name = "fog_editor"
 version = "0.1.0"
 dependencies = [
  "fog_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -5647,6 +5650,7 @@ dependencies = [
  "helio_component",
  "inventory",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -6950,6 +6954,7 @@ dependencies = [
  "glam 0.33.5",
  "helio-components",
  "helio-core",
+ "helio-feature-api",
  "helio-frame-api",
  "helio-settings",
  "lights_ltc_gen",
@@ -7849,8 +7854,6 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "helio-mats",
- "helio-mesh-api",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -7960,6 +7963,7 @@ name = "helio-pass-transparent"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
@@ -8138,6 +8142,8 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-mats",
+ "helio-mesh-api",
  "helio-pass-post-volumes",
  "helio-pass-volumetric-fog",
  "helio-portal-api",
@@ -8594,6 +8600,8 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-denoise",
+ "helio-pass-history",
  "helio-pass-light-tree",
  "helio-pass-reference",
  "pollster 0.4.0",
@@ -9152,6 +9160,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -9294,9 +9303,12 @@ dependencies = [
  "pulsar_game",
  "pulsar_language",
  "pulsar_lsp",
+ "pulsar_net",
  "pulsar_package",
  "pulsar_pie_abi",
+ "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_project",
  "pulsar_reflection",
  "pulsar_script_runtime",
  "pulsar_script_vm",
@@ -11742,6 +11754,7 @@ name = "neural_fluids_editor"
 version = "0.1.0"
 dependencies = [
  "neural_fluids_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -11798,6 +11811,7 @@ name = "neural_fog_editor"
 version = "0.1.0"
 dependencies = [
  "neural_fog_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -12094,6 +12108,7 @@ dependencies = [
 name = "npcs_component"
 version = "0.1.0"
 dependencies = [
+ "atomic_refcell",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -12110,6 +12125,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",
@@ -12165,12 +12181,16 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "glam 0.33.5",
  "npcs_component",
  "npcs_editor",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
+ "scenedb_api",
  "ui_level_editor",
 ]
 
@@ -13979,6 +13999,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
+ "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -14036,7 +14057,6 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_level_editor",
- "wgpu",
 ]
 
 [[package]]
@@ -14240,6 +14260,8 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_settings",
+ "smol",
+ "tempfile",
 ]
 
 [[package]]
@@ -14696,6 +14718,7 @@ name = "post_editor"
 version = "0.1.0"
 dependencies = [
  "post_component",
+ "rust-i18n",
  "ui_level_editor",
 ]
 
@@ -15445,6 +15468,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
@@ -15557,6 +15581,7 @@ version = "0.1.0"
 dependencies = [
  "parking_lot 0.12.5",
  "ring",
+ "socket2 0.5.10",
 ]
 
 [[package]]
@@ -22037,6 +22062,7 @@ dependencies = [
  "image",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -23096,6 +23122,7 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-data",
+ "helio-voxel-world",
  "helio_component",
  "pulsar_class",
  "pulsar_events",
@@ -23159,6 +23186,7 @@ dependencies = [
  "helio-pass-voxel-planet",
  "helio-presets",
  "helio-voxel-data",
+ "helio-voxel-world",
  "helio_component",
  "image",
  "lights_component",
@@ -23395,6 +23423,7 @@ dependencies = [
 name = "water_editor"
 version = "0.1.0"
 dependencies = [
+ "rust-i18n",
  "ui_level_editor",
  "water_component",
 ]
@@ -23937,6 +23966,7 @@ name = "widget_asset"
 version = "0.1.1"
 dependencies = [
  "engine_fs",
+ "pulsar_findings",
  "pulsar_reflection",
  "serde",
  "serde_json",

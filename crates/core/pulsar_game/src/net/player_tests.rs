@@ -1,0 +1,444 @@
+//! Players of a server: what they control, what is theirs, and what they call
+//! on each other's machines.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::SceneWorldExt;
+use pulsar_class::replication::{identity_of, owner_of, set_owner, PlayerId};
+use pulsar_scene_model::piloted::{Ask, Held, Piloted};
+use pulsar_scenedb::Entity;
+use pulsar_script_vm::{Module, ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn, Type, Value};
+use pulsar_traits::builtin::{PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE};
+
+use super::protocol::{Call, ClientMessage};
+use crate::tick::TickLoop;
+
+#[path = "../scripting/test_fixtures.rs"]
+mod fixtures;
+
+const BUTTON: (&str, &str) = ("Button-guid", "Button");
+
+/// Three events that each remember their argument, and a `secret` for the
+/// owner.
+fn button() -> Module {
+    let natives = NativeRegistry::new();
+    let mut module = ModuleBuilder::new("Button", &natives);
+    let secret = module
+        .add_variable("secret", Type::Int, None, None)
+        .expect("new");
+    module.replicate_variable(secret, ReplicateTo::Owner);
+    let events = [
+        ("ask", "asked", RunsOn::Server, true),
+        ("tell", "told", RunsOn::Owner, true),
+        ("shout", "shouted", RunsOn::Everyone, false),
+    ];
+    for (event, variable, runs_on, reliable) in events {
+        let variable = module
+            .add_variable(variable, Type::Int, None, None)
+            .expect("new");
+        let function = module
+            .declare_function(event, vec![Type::Int], Type::Unit, true)
+            .expect("new");
+        let mut f = module.begin_function(function);
+        let opened = module.open_remote(&mut f, function, runs_on, reliable);
+        opened.expect("registers");
+        let argument = f.param_reg(0);
+        module
+            .store_var(&mut f, variable, argument)
+            .expect("an int");
+        f.ret(None);
+        module.finish_function(function, f).expect("whole");
+    }
+    module.finish().expect("a module")
+}
+
+fn project() -> tempfile::TempDir {
+    let project = fixtures::role_project();
+    fixtures::write_class(project.path(), BUTTON.1, BUTTON.0, Some(button()), None);
+    project
+}
+
+fn start(root: &Path) -> TickLoop {
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    let level = fixtures::level(root, &[("button", None, Some(BUTTON))]);
+    let (mut game, _) = fixtures::standalone(root, &level);
+    game.set_world_roles(fixtures::all_roles());
+    game
+}
+
+fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(games) {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        for game in games.iter_mut() {
+            game.tick_once();
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+/// A moment for what must not happen.
+fn wait(games: &mut [TickLoop]) {
+    let until = Instant::now() + Duration::from_millis(300);
+    run_until(games, "a moment", |_| Instant::now() > until);
+}
+
+fn role(game: &TickLoop, role: &str, player: PlayerId) -> Option<Entity> {
+    let driver = game.scripts.as_ref()?.lock().ok()?;
+    driver.role_of(role, Some(player))
+}
+
+fn pawn(game: &TickLoop) -> Option<Entity> {
+    game.scripts.as_ref()?.lock().ok()?.possessed_pawn()
+}
+
+fn count(game: &TickLoop, class: &str) -> usize {
+    let store = game.scene_store.read_traced();
+    let instances = store.world.query::<&pulsar_class::ClassInstance>();
+    instances.filter(|(_, i)| i.class_name == class).count()
+}
+
+fn id(game: &TickLoop, entity: Entity) -> Option<String> {
+    let store = game.scene_store.read_traced();
+    Some(store.world.stable_id_of(entity)?.to_owned())
+}
+
+fn the_button(game: &TickLoop) -> Entity {
+    let store = game.scene_store.read_traced();
+    store.world.entity_for("button").expect("in the level")
+}
+
+fn value(game: &TickLoop, name: &str) -> i64 {
+    let entity = the_button(game);
+    let driver = game.scripts.as_ref().expect("scripts").lock().expect("ok");
+    let instance = driver.instance_of(entity).expect("it runs");
+    let value = driver.runtime().variable(instance, name).cloned();
+    value.and_then(|value| value.as_int()).expect("an int")
+}
+
+fn call(game: &TickLoop, function: &str, argument: i64) {
+    let entity = the_button(game);
+    let mut store = game.scene_store.write_traced();
+    let mut driver = game.scripts.as_ref().expect("scripts").lock().expect("ok");
+    driver.call_now(&mut store.world, entity, function, &[Value::Int(argument)]);
+}
+
+fn give(game: &TickLoop, player: Option<PlayerId>) {
+    let entity = the_button(game);
+    set_owner(&mut game.scene_store.write_traced().world, entity, player);
+}
+
+/// A server, whose own player is 0, and players 1 and 2.
+fn session(project: &Path) -> Vec<TickLoop> {
+    let mut server = start(project);
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut games = vec![server];
+    for player in 1..3 {
+        let mut client = start(project);
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(&mut games, "a player joins", |g| {
+            g.last().is_some_and(|game| pawn(game).is_some())
+                && role(&g[0], PLAYER_CHARACTER_ROLE, player).is_some()
+        });
+    }
+    games
+}
+
+#[test]
+fn everyone_who_joins_controls_a_character() {
+    let project = project();
+    let mut games = session(project.path());
+    run_until(&mut games, "everyone sees everyone", |g| {
+        g.iter().all(|game| count(game, "Hero") == 3)
+    });
+    for player in 1..3 {
+        let game = &games[player];
+        let player = player as PlayerId;
+        let theirs = role(&games[0], PLAYER_CHARACTER_ROLE, player).expect("spawned");
+        let pad = role(&games[0], PLAYER_CONTROLLER_ROLE, player).expect("spawned");
+        let mine = pawn(game).expect("possessed");
+        assert_eq!(id(game, mine), id(&games[0], theirs), "the same object");
+        let my_pad = role(game, PLAYER_CONTROLLER_ROLE, player).expect("adopted");
+        assert_eq!(id(game, my_pad), id(&games[0], pad));
+        let world = &game.scene_store.read_traced().world;
+        assert_eq!(owner_of(world, mine), Some(player));
+        assert_eq!(owner_of(world, my_pad), Some(player));
+        assert_eq!(count(game, "Pad"), 1, "no one else's controller");
+        assert_eq!(count(game, "Mode"), 0);
+    }
+    // Nobody stands inside another.
+    let places: Vec<[f64; 3]> = (0..3)
+        .map(|player| {
+            let pawn = role(&games[0], PLAYER_CHARACTER_ROLE, player).expect("spawned");
+            let store = games[0].scene_store.read_traced();
+            let transform = store.world.get::<pulsar_scene_model::Transform>(pawn);
+            pulsar_scenedb::SharedCell::load(transform.expect("it has one")).position
+        })
+        .collect();
+    assert!(places[0] != places[1] && places[1] != places[2] && places[0] != places[2]);
+
+    // What a save of the server's level leaves out.
+    let left_out = {
+        let store = games[0].scene_store.read_traced();
+        let driver = games[0]
+            .scripts
+            .as_ref()
+            .expect("scripts")
+            .lock()
+            .expect("ok");
+        driver.remote_player_objects(&store.world)
+    };
+    let theirs = |player| {
+        [PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE]
+            .map(|id| left_out.contains(&role(&games[0], id, player).expect("spawned")))
+    };
+    assert_eq!(
+        [theirs(0), theirs(1), theirs(2)],
+        [[false; 2], [true; 2], [true; 2]]
+    );
+
+    // A player leaves: their objects go, for everyone.
+    let mut left = games.pop().expect("the last one");
+    left.end_net();
+    run_until(&mut games, "the player is gone", |g| {
+        g.iter().all(|game| count(game, "Hero") == 2) && count(&g[0], "Pad") == 2
+    });
+    assert_eq!(role(&games[0], PLAYER_CHARACTER_ROLE, 2), None);
+}
+
+/// What `game` knows `player` by.
+fn identity(game: &TickLoop, player: PlayerId) -> Option<String> {
+    let store = game.scene_store.read_traced();
+    identity_of(&store.world, player).map(str::to_owned)
+}
+
+#[test]
+fn a_player_who_comes_back_is_the_same_one() {
+    let project = project();
+    let homes: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().expect("a folder"));
+    let mut server = start(project.path());
+    server.set_save_dir(homes[0].path());
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut games = vec![server];
+    let mut join = |home: usize, number: PlayerId| {
+        let mut client = start(project.path());
+        client.set_save_dir(homes[home].path());
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(&mut games, "the server knows the player", |g| {
+            identity(&g[0], number).is_some() && identity(&g[1], number).is_some()
+        });
+        let known = identity(&games[0], number);
+        assert_eq!(identity(&games[1], number), known, "both say the same");
+        assert_ne!(identity(&games[0], 0), known, "the host is someone else");
+        assert_eq!(identity(&games[1], 0), None, "others are not told");
+        games.pop().expect("the player").end_net();
+        run_until(&mut games, "the player is forgotten", |g| {
+            identity(&g[0], number).is_none()
+        });
+        known
+    };
+    let first = join(1, 1);
+    let other = join(2, 2);
+    let again = join(1, 3);
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+}
+
+#[test]
+fn a_player_cannot_become_another_one() {
+    let project = project();
+    let mut games = session(project.path());
+    let honest = identity(&games[0], 1);
+    // One that holds, but of another connection.
+    let (stolen, _) = pulsar_net::player::PlayerKey::new().expect("entropy");
+    let proof = stolen.prove(&[7; 32]).to_vec();
+    let super::Side::Client(client) = &mut games[2].net.as_mut().expect("joined").side else {
+        panic!("a client");
+    };
+    client.forge(&ClientMessage::Player { proof });
+    run_until(&mut games, "it is turned away", |g| {
+        identity(&g[0], 2).is_none() && g[0].net_status().peers == 1
+    });
+    assert_eq!(identity(&games[0], 1), honest);
+}
+
+#[test]
+fn a_new_character_is_controlled_again() {
+    let project = project();
+    let mut games = session(project.path());
+    let before = pawn(&games[1]).expect("possessed");
+    {
+        let mut driver = games[0].scripts.as_ref().expect("scripts").lock();
+        let driver = driver.as_mut().expect("ok");
+        driver.respawn_now(&mut games[0].scene_store.write_traced().world, 1);
+    }
+    run_until(&mut games, "the new character", |g| {
+        pawn(&g[1]).is_some_and(|pawn| pawn != before) && count(&g[1], "Hero") == 3
+    });
+    let theirs = role(&games[0], PLAYER_CHARACTER_ROLE, 1).expect("spawned");
+    let mine = pawn(&games[1]).expect("possessed");
+    assert_eq!(id(&games[1], mine), id(&games[0], theirs));
+    assert_ne!(pawn(&games[0]), Some(theirs), "the host keeps its own");
+}
+
+#[test]
+fn a_call_runs_where_it_should() {
+    let project = project();
+    let mut games = session(project.path());
+
+    // Nobody's object: a player cannot call the server.
+    call(&games[1], "ask", 1);
+    wait(&mut games);
+    assert_eq!(
+        [value(&games[0], "asked"), value(&games[1], "asked")],
+        [0; 2]
+    );
+
+    give(&games[0], Some(1));
+    {
+        let entity = the_button(&games[0]);
+        let mut driver = games[0].scripts.as_ref().expect("scripts").lock();
+        let driver = driver.as_mut().expect("ok");
+        let instance = driver.instance_of(entity).expect("it runs").to_owned();
+        let set = driver
+            .runtime_mut()
+            .set_variable(&instance, "secret", Value::Int(7));
+        set.expect("an int");
+    }
+    run_until(&mut games, "it is player 1's", |g| {
+        value(&g[1], "secret") == 7
+    });
+    let own = |game: &TickLoop| owner_of(&game.scene_store.read_traced().world, the_button(game));
+    run_until(&mut games, "they know", |g| own(&g[1]) == Some(1));
+    assert_eq!((own(&games[2]), value(&games[2], "secret")), (None, 0));
+
+    call(&games[1], "ask", 2);
+    call(&games[0], "tell", 3);
+    call(&games[0], "shout", 4);
+    run_until(&mut games, "all three", |g| {
+        value(&g[0], "asked") == 2
+            && value(&g[1], "told") == 3
+            && g.iter().all(|game| value(game, "shouted") == 4)
+    });
+    wait(&mut games);
+    assert_eq!(
+        [value(&games[1], "asked"), value(&games[2], "asked")],
+        [0; 2]
+    );
+    assert_eq!([value(&games[0], "told"), value(&games[2], "told")], [0; 2]);
+    // On a player's machine, only there.
+    call(&games[2], "shout", 5);
+    wait(&mut games);
+    assert_eq!(
+        [value(&games[2], "shouted"), value(&games[0], "shouted")],
+        [5, 4]
+    );
+
+    // It changes hands, and the secret with it.
+    give(&games[0], Some(2));
+    run_until(&mut games, "it is player 2's", |g| {
+        value(&g[2], "secret") == 7 && own(&g[2]) == Some(2) && own(&g[1]).is_none()
+    });
+    call(&games[1], "ask", 6);
+    wait(&mut games);
+    assert_eq!(value(&games[0], "asked"), 2);
+}
+
+#[test]
+fn a_forged_call_is_refused() {
+    let project = project();
+    let mut games = session(project.path());
+    let net = |game: &TickLoop, entity: Entity| {
+        let driver = game.scripts.as_ref().expect("scripts").lock().expect("ok");
+        (1..100).find(|net| driver.numbered(*net) == Some(entity))
+    };
+    let button = net(&games[0], the_button(&games[0])).expect("replicated");
+    give(&games[0], Some(1));
+    // A client that does not ask its own rules.
+    let forge = |game: &mut TickLoop, function: u16, args: Vec<u8>| {
+        let call = Call {
+            net: button,
+            function,
+            args,
+        };
+        let super::Side::Client(client) = &mut game.net.as_mut().expect("joined").side else {
+            unreachable!("it joined");
+        };
+        client.forge(&ClientMessage::Call(call));
+    };
+    // Player 2 does not own it. (4 is 2, as it is sent.)
+    forge(&mut games[2], 0, vec![4]);
+    // Its owner: an event for the others, none at all, and arguments that are
+    // none.
+    forge(&mut games[1], 1, vec![4]);
+    forge(&mut games[1], 2, vec![4]);
+    forge(&mut games[1], 9, vec![4]);
+    forge(&mut games[1], 0, vec![]);
+    forge(&mut games[1], 0, vec![4, 4]);
+    wait(&mut games);
+    for name in ["asked", "told", "shouted"] {
+        assert_eq!(value(&games[0], name), 0, "{name}");
+    }
+    forge(&mut games[1], 0, vec![4]);
+    run_until(&mut games, "a real one", |g| value(&g[0], "asked") == 2);
+}
+
+/// What the server has `player`'s character do for the next second.
+fn asked_of(game: &TickLoop, player: PlayerId) -> Vec<Ask> {
+    let pawn = role(game, PLAYER_CHARACTER_ROLE, player).expect("spawned");
+    let mut store = game.scene_store.write_traced();
+    let mut piloted = store.world.get_mut::<Piloted>(pawn).expect("controlled");
+    let asks = piloted.next_asks(1.0, Ask::default());
+    asks.into_iter().map(|(_, ask)| ask).collect()
+}
+
+#[test]
+fn a_player_asks_only_of_their_own_character() {
+    let project = project();
+    let mut games = session(project.path());
+    let forge = |game: &mut TickLoop, turns_later: u32, numbers: std::ops::Range<u32>| {
+        let net = game.net.as_mut().expect("joined");
+        let now = net.started.elapsed().as_micros() as u64;
+        let super::Side::Client(client) = &mut net.side else {
+            unreachable!("it joined");
+        };
+        let ask = Ask::new([1.0, 0.0, 0.0], 45.0, 0.0, Held::default());
+        let asks: Vec<_> = numbers.map(|number| (number, ask)).collect();
+        client.forge_asks(client.turn() + turns_later, &asks, now);
+    };
+    let east = |asks: Vec<Ask>| asks.iter().filter(|a| a.direction()[0] > 0.9).count();
+    wait(&mut games);
+    for player in 1..3 {
+        asked_of(&games[0], player);
+    }
+
+    // For a character they do not have.
+    forge(&mut games[2], 1, 1..4);
+    wait(&mut games);
+    assert_eq!([1, 2].map(|p| east(asked_of(&games[0], p))), [0, 0]);
+
+    // For their own: player 2's walks, and player 1's stands.
+    forge(&mut games[2], 0, 1..4);
+    let mut asks = 0;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while asks == 0 && Instant::now() < deadline {
+        wait(&mut games);
+        asks += east(asked_of(&games[0], 2));
+        assert_eq!(east(asked_of(&games[0], 1)), 0);
+    }
+    assert_eq!(asks, 3);
+    // Said again, they are not played again.
+    forge(&mut games[2], 0, 1..4);
+    wait(&mut games);
+    assert_eq!(east(asked_of(&games[0], 2)), 0);
+}

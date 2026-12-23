@@ -79,6 +79,9 @@ pub enum EntryKind {
     Program,
     /// A shared library something else loads.
     Library,
+    /// A dedicated server: a program made of the game without its default
+    /// features, so without what draws it.
+    Server,
 }
 
 /// The entry point a platform gives a game.
@@ -123,6 +126,42 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
 }}
 "#
     )
+}
+
+/// The dedicated server of every platform a server runs on.
+const SERVER: Entry = Entry {
+    platform: "server",
+    kind: EntryKind::Server,
+    attributes: "",
+    main: server_main,
+};
+
+/// The `main` of a game's dedicated server (`pulsar_game::server`).
+fn server_main(key: &str) -> String {
+    format!(
+        r#"fn main() {{
+    // The project's content key (`.pulsar/content.key`): opens the packed
+    // content next to the executable.
+    pulsar_game::standalone::install_content_key(pulsar_game::standalone::ContentKey([
+        {key}
+    ]));
+
+    // Content discovery, `game::setup`, then the level, for players who join.
+    // `--help` lists the options.
+    std::process::exit(pulsar_game::server::run(game::setup));
+}}
+"#
+    )
+}
+
+/// Make the package of the dedicated server of the project of `context`.
+pub fn prepare_server(context: &TargetContext<'_>) -> Result<Preparation, String> {
+    prepare(context, &SERVER)
+}
+
+/// The executable [`prepare_server`]'s package builds for the game `name`.
+pub fn server_program(name: &str) -> String {
+    format!("{name}-server")
 }
 
 /// Make the package to build for the project of `context`, with `entry`.
@@ -426,6 +465,47 @@ fn source(entry: &Entry, key: &ContentKey) -> String {
     )
 }
 
+/// What the package depends on: the game, and the engine crates its `main`
+/// calls, as the project's workspace has them.
+fn entry_dependencies(
+    workspace: &Table,
+    game: &Table,
+    name: &str,
+    root: &Path,
+    kind: EntryKind,
+) -> Result<Table, String> {
+    let provided = workspace
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"));
+    let mut dependencies = Table::new();
+    let mut library = Table::new();
+    library.insert("package".into(), name.into());
+    library.insert("path".into(), slashes(&root.join(GAME_DIR)).into());
+    if kind == EntryKind::Server {
+        library.insert("default-features".into(), false.into());
+    }
+    dependencies.insert(GAME.into(), library.into());
+    for dependency in ENTRY_DEPENDENCIES {
+        let mut spec = match provided.and_then(|provided| provided.get(dependency)) {
+            Some(Value::Table(spec)) => spec.clone(),
+            Some(Value::String(version)) => {
+                Table::from_iter([("version".to_owned(), version.clone().into())])
+            }
+            _ => return Err(format!("the project's workspace has no {dependency}")),
+        };
+        // The features the game asks of it.
+        if let Some(features) = game
+            .get("dependencies")
+            .and_then(|own| own.get(dependency)?.get("features"))
+        {
+            spec.insert("features".into(), features.clone());
+        }
+        absolute_value(root, spec.get_mut("path"));
+        dependencies.insert(dependency.into(), spec.into());
+    }
+    Ok(dependencies)
+}
+
 /// The manifest of the package: `entry` over the game library, with what the
 /// project's `workspace` manifest says about where crates come from and how
 /// they are built. A program is named after the game with a suffix, so that it
@@ -453,7 +533,11 @@ fn entry_manifest(
 
     let mut made = Table::new();
     let mut own = Table::new();
-    own.insert("name".into(), format!("{name}_entry").into());
+    let suffix = match kind {
+        EntryKind::Server => "server",
+        EntryKind::Program | EntryKind::Library => "entry",
+    };
+    own.insert("name".into(), format!("{name}_{suffix}").into());
     own.insert("version".into(), version.into());
     own.insert("edition".into(), "2021".into());
     own.insert("publish".into(), false.into());
@@ -466,6 +550,10 @@ fn entry_manifest(
             target.insert("name".into(), format!("{name}_game").into());
             made.insert("bin".into(), Value::Array(vec![target.into()]));
         }
+        EntryKind::Server => {
+            target.insert("name".into(), server_program(name).into());
+            made.insert("bin".into(), Value::Array(vec![target.into()]));
+        }
         EntryKind::Library => {
             target.insert("name".into(), name.into());
             target.insert("crate-type".into(), Value::Array(vec!["cdylib".into()]));
@@ -473,32 +561,7 @@ fn entry_manifest(
         }
     }
 
-    let provided = workspace
-        .get("workspace")
-        .and_then(|workspace| workspace.get("dependencies"));
-    let mut dependencies = Table::new();
-    let mut library = Table::new();
-    library.insert("package".into(), name.into());
-    library.insert("path".into(), slashes(&root.join(GAME_DIR)).into());
-    dependencies.insert(GAME.into(), library.into());
-    for dependency in ENTRY_DEPENDENCIES {
-        let mut spec = match provided.and_then(|provided| provided.get(dependency)) {
-            Some(Value::Table(spec)) => spec.clone(),
-            Some(Value::String(version)) => {
-                Table::from_iter([("version".to_owned(), version.clone().into())])
-            }
-            _ => return Err(format!("the project's workspace has no {dependency}")),
-        };
-        // The features the game asks of it.
-        if let Some(features) = game
-            .get("dependencies")
-            .and_then(|own| own.get(dependency)?.get("features"))
-        {
-            spec.insert("features".into(), features.clone());
-        }
-        absolute_value(root, spec.get_mut("path"));
-        dependencies.insert(dependency.into(), spec.into());
-    }
+    let dependencies = entry_dependencies(&workspace, &game, name, root, kind)?;
     made.insert("dependencies".into(), dependencies.into());
 
     if let Some(Value::Table(mut patch)) = workspace.remove("patch") {
@@ -634,6 +697,20 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
         );
         assert_eq!(made["profile"]["release"]["lto"].as_str(), Some("thin"));
         assert!(made.get("workspace").is_some());
+    }
+
+    #[test]
+    fn a_server_is_a_program_of_the_game_without_its_client() {
+        let server = made(EntryKind::Server);
+        assert_eq!(server["package"]["name"].as_str(), Some("star_fall_server"));
+        assert_eq!(server["bin"][0]["name"].as_str(), Some("star_fall-server"));
+        let of_the_game = |made: &Table| {
+            made["dependencies"]["game"]
+                .get("default-features")
+                .and_then(Value::as_bool)
+        };
+        assert_eq!(of_the_game(&server), Some(false));
+        assert_eq!(of_the_game(&made(EntryKind::Program)), None);
     }
 
     #[test]

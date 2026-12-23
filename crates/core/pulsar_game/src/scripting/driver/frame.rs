@@ -120,6 +120,7 @@ impl ScriptDriver {
             self.reconcile_into(world, report);
         }
         self.restore_variables(world);
+        self.take_mirrored(world);
         if !report.started.is_empty() {
             tracing::info!(
                 instances = report.started.len(),
@@ -132,6 +133,8 @@ impl ScriptDriver {
                 .script_errors
                 .extend(self.runtime.dispatch_pending_begin_play(world));
         }
+        self.overrule_mirrored();
+        self.run_arrived(world, report);
         for id in &report.started {
             if let Some(entity) = self.by_instance.get(id) {
                 self.publish(
@@ -172,6 +175,9 @@ impl ScriptDriver {
         mut scope: CommandScope,
         report: &mut DriverReport,
     ) {
+        report
+            .script_errors
+            .extend(self.runtime.run_change_handlers(world));
         self.plugin_scripts.note_failures(&report.script_errors);
         if let Some(events) = &self.events {
             events.bridge().fire_timers(self.runtime.time());

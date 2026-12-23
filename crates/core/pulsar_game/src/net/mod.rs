@@ -1,11 +1,20 @@
 //! Multiplayer in a game: one server holds the world, clients mirror it
 //! (`.agents/MULTIPLAYER_GAME_PLAN.md`, phase M3).
 //!
-//! A listen server is a game that [`host`](TickLoop::host)s and plays; a
-//! client [`connect`](TickLoop::connect)s. Objects the server marks
+//! A listen server is a game that [`host`](TickLoop::host)s and plays, a
+//! dedicated server ([`crate::server`]) one that only
+//! [`serve`](TickLoop::serve)s; a client [`connect`](TickLoop::connect)s. Objects the server marks
 //! [`Replicated`] ([`TickLoop::replicate`]) are spawned, moved and destroyed
 //! on every client they are relevant to. Level-placed objects are matched by
-//! their stable id. Nothing else replicates yet.
+//! their stable id. An object whose class has a replicated variable, or that
+//! has a `ReplicationComponent`, needs no mark; its replicated variables and
+//! component properties follow it ([`fields`]).
+//!
+//! Whoever joins has a controller and a character on the server. Events that
+//! run on another machine are passed on as calls, and the server takes from a
+//! player only those on what is theirs. A player's character walks on their
+//! machine at once and on the server by the same asks
+//! (`pulsar_scene_model::piloted`); where the two differ, the server is right.
 //!
 //! The server's game thread only publishes what changed, into the segments of
 //! `pulsar_state_sync::cells`, and never waits for the network: a thread of
@@ -15,6 +24,10 @@
 mod bot;
 mod client;
 mod delivery;
+mod fields;
+mod identity;
+#[cfg(test)]
+mod player_tests;
 mod protocol;
 mod remote;
 mod server;
@@ -28,6 +41,8 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+use pulsar_net::link_sim::{LinkQuality, LinkSim};
+use pulsar_net::udp::Datagrams;
 use pulsar_settings::project::multiplayer as keys;
 use pulsar_state_sync::cells::Layout;
 use pulsar_state_sync::{Lane, Schema};
@@ -47,6 +62,8 @@ pub enum NetRole {
     Standalone,
     /// The server, with a local player.
     ListenServer,
+    /// The server, with no player of its own.
+    DedicatedServer,
     /// A player on someone else's server.
     Client,
 }
@@ -82,6 +99,9 @@ pub struct NetStatus {
     pub peers: usize,
     /// Objects replicated (server) or mirrored (client).
     pub objects: usize,
+    /// How often the player's own character was not where the server had it,
+    /// and went back (client).
+    pub corrections: usize,
 }
 
 /// What serving players costs, and what was sent so far.
@@ -136,17 +156,21 @@ pub(crate) struct NetSettings {
     pub cell_size: f64,
 }
 
+/// One of the project's multiplayer settings, or its default.
+pub(crate) fn setting(
+    (key, _, _, _, default, min, max): (&str, &str, &str, &str, i64, i64, i64),
+) -> u64 {
+    engine_state::settings::global_config()
+        .get(keys::NS, keys::OWNER, key)
+        .ok()
+        .and_then(|value| value.as_int().ok())
+        .unwrap_or(default)
+        .clamp(min, max) as u64
+}
+
 impl NetSettings {
     pub fn load() -> Self {
-        let config = engine_state::settings::global_config();
-        let read = |(key, _, _, _, default, min, max): (&str, &str, &str, &str, i64, i64, i64)| {
-            config
-                .get(keys::NS, keys::OWNER, key)
-                .ok()
-                .and_then(|value| value.as_int().ok())
-                .unwrap_or(default)
-                .clamp(min, max) as u64
-        };
+        let read = setting;
         Self {
             port: read(keys::PORT) as u16,
             timeout_us: read(keys::TIMEOUT_S) * 1_000_000,
@@ -199,7 +223,10 @@ pub(crate) fn layout(position_step: f64, cell_size: f64) -> Arc<Layout> {
 }
 
 enum Side {
-    Server(Box<server::Server>),
+    Server {
+        server: Box<server::Server>,
+        dedicated: bool,
+    },
     Client(Box<client::Client>),
 }
 
@@ -225,16 +252,61 @@ impl TickLoop {
         address: SocketAddr,
         password: Option<&str>,
     ) -> Result<SocketAddr, String> {
-        let settings = NetSettings::load();
+        let identity = self.player_key()?.identity();
+        let bound = self.open_server(address, password, NetSettings::load(), false)?;
+        let mut store = self.scene_store.write_traced();
+        pulsar_class::replication::set_identity(&mut store.world, 0, Some(identity));
+        Ok(bound)
+    }
+
+    /// Become a dedicated server on `address`, for `max_players` (`None`: the
+    /// project's number). Call after scripting is enabled and before the first
+    /// level: nobody plays here, so no player is spawned. Returns the address
+    /// bound.
+    pub fn serve(
+        &mut self,
+        address: SocketAddr,
+        password: Option<&str>,
+        max_players: Option<usize>,
+    ) -> Result<SocketAddr, String> {
+        let mut settings = NetSettings::load();
+        if let Some(max_players) = max_players {
+            settings.max_players = max_players;
+        }
+        let bound = self.open_server(address, password, settings, true)?;
+        if let Some(driver) = &self.scripts {
+            driver
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set_local_player(false);
+        }
+        Ok(bound)
+    }
+
+    fn open_server(
+        &mut self,
+        address: SocketAddr,
+        password: Option<&str>,
+        settings: NetSettings,
+        dedicated: bool,
+    ) -> Result<SocketAddr, String> {
         let socket = pulsar_net::game::bind(address)
             .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
-        let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us);
+        let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us)
+            .map_err(|e| e.to_string())?;
         let started = Instant::now();
         let server = server::Server::new(host, settings, started)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
+        if let Some(driver) = &self.scripts {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_networked();
+        }
         self.net = Some(Box::new(NetSession {
-            side: Side::Server(Box::new(server)),
+            side: Side::Server {
+                server: Box::new(server),
+                dedicated,
+            },
             started,
         }));
         tracing::info!(%bound, "Listening for players");
@@ -245,6 +317,26 @@ impl TickLoop {
     /// enabled and before the first level: a client spawns no game mode and
     /// loads the server's level.
     pub fn connect(&mut self, address: &str, password: Option<&str>) -> Result<(), String> {
+        self.join(address, password, None)
+    }
+
+    /// [`Self::connect`] over a worse network than there is, to see how the
+    /// game plays on it.
+    pub fn connect_over(
+        &mut self,
+        address: &str,
+        password: Option<&str>,
+        link: LinkQuality,
+    ) -> Result<(), String> {
+        self.join(address, password, Some(link))
+    }
+
+    fn join(
+        &mut self,
+        address: &str,
+        password: Option<&str>,
+        link: Option<LinkQuality>,
+    ) -> Result<(), String> {
         let server = resolve(address)?;
         let settings = NetSettings::load();
         let local: SocketAddr = if server.is_ipv4() {
@@ -254,16 +346,25 @@ impl TickLoop {
         };
         let socket =
             pulsar_net::game::bind(local).map_err(|e| format!("Cannot open a socket: {e}"))?;
+        let socket: Box<dyn Datagrams> = match link {
+            None => Box::new(socket),
+            Some(link) => {
+                let seed = socket.local_addr().map_or(0, |bound| bound.port());
+                Box::new(LinkSim::new(socket, link, seed.into()))
+            }
+        };
         let connection =
-            pulsar_net::game::Client::new(Box::new(socket), server, password, settings.timeout_us)?;
+            pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
+                .map_err(|e| e.to_string())?;
+        let key = self.player_key()?;
         if let Some(driver) = &self.scripts {
-            driver
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .set_authority(false);
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.set_authority(false);
+            driver.set_networked();
         }
+        pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
-            side: Side::Client(Box::new(client::Client::new(connection))),
+            side: Side::Client(Box::new(client::Client::new(connection, key))),
             started: Instant::now(),
         }));
         tracing::info!(%server, "Joining");
@@ -298,7 +399,10 @@ impl TickLoop {
     pub fn net_role(&self) -> NetRole {
         match self.net.as_ref().map(|net| &net.side) {
             None => NetRole::Standalone,
-            Some(Side::Server(_)) => NetRole::ListenServer,
+            Some(Side::Server {
+                dedicated: true, ..
+            }) => NetRole::DedicatedServer,
+            Some(Side::Server { .. }) => NetRole::ListenServer,
             Some(Side::Client(_)) => NetRole::Client,
         }
     }
@@ -307,20 +411,25 @@ impl TickLoop {
     pub fn net_status(&self) -> NetStatus {
         let (peers, objects) = match self.net.as_ref().map(|net| &net.side) {
             None => (0, 0),
-            Some(Side::Server(server)) => server.counts(),
+            Some(Side::Server { server, .. }) => server.counts(),
             Some(Side::Client(client)) => client.counts(),
+        };
+        let corrections = match self.net.as_ref().map(|net| &net.side) {
+            Some(Side::Client(client)) => client.corrections(),
+            _ => 0,
         };
         NetStatus {
             role: self.net_role(),
             peers,
             objects,
+            corrections,
         }
     }
 
     /// What serving players costs (`None` when this game is not a server).
     pub fn server_stats(&self) -> Option<ServerStats> {
         match self.net.as_ref().map(|net| &net.side) {
-            Some(Side::Server(server)) => Some(server.stats()),
+            Some(Side::Server { server, .. }) => Some(server.stats()),
             _ => None,
         }
     }
@@ -343,7 +452,7 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::net");
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
-            Side::Server(server) => server.tick(self, now, loading),
+            Side::Server { server, .. } => server.tick(self, now, loading),
             Side::Client(client) => client.tick(self, now, loading),
         }
         self.net = Some(net);
@@ -356,7 +465,7 @@ impl TickLoop {
         };
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
-            Side::Server(server) => server.close(),
+            Side::Server { server, .. } => server.close(),
             Side::Client(client) => client.close(now),
         }
     }

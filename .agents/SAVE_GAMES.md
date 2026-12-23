@@ -151,6 +151,7 @@ warning. A file of a newer format is refused and left alone.
 | Play in the editor, `cargo run` | `<project>/.pulsar/saves/` (declared in `engine_fs::disk_budget`) |
 
 Player saves are never deleted by the engine. The declared limit of `.pulsar/saves` only warns.
+`player.key` beside them is who the player is to servers (`MULTIPLAYER_GAME_PLAN.md`, section 19).
 
 ## Cost
 

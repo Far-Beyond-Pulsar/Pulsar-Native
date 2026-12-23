@@ -200,7 +200,7 @@ impl ScriptDriver {
         profiling::profile_scope!("Script::end_level");
         let mut report = DriverReport::default();
         let scope = self.command_scope();
-        self.end_possession(world, &mut report);
+        self.end_possessions(world, &mut report);
         if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
             self.call_trait(
                 world,
