@@ -127,7 +127,7 @@ pub fn cpu_cache_bytes(configured_mb: u64) -> usize {
 /// The system is short of memory: halve the budgets (textures drop detail within
 /// a few frames) for the rest of the run.
 pub fn report_low_memory() {
-    let _ = HALVINGS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |halvings| {
+    let _ = HALVINGS.try_update(Ordering::Relaxed, Ordering::Relaxed, |halvings| {
         (halvings < MAX_HALVINGS).then_some(halvings + 1)
     });
     crate::texture_policy::reapply();

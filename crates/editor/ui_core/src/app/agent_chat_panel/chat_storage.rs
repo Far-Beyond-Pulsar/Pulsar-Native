@@ -279,7 +279,7 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
             });
         }
 
-        entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
         entries
     }
 
@@ -385,7 +385,7 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
             updated_at: chat.updated_at,
         });
         self.chat_history_entries
-            .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            .sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
         self.chat_history_list.update(cx, |list, cx| {
             list.set_items(self.chat_history_entries.clone(), cx);
         });

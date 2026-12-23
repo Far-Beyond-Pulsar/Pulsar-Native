@@ -14,7 +14,7 @@ use engine_backend::scene::lock::{WorldReadGuard, WorldWriteGuard};
 use engine_backend::scene::{SceneWorldExt as _, SharedScene};
 use parking_lot::RwLock;
 use plugin_editor_api::undo::{lock, DocumentId, History, SharedHistory, UndoEntry, UndoService};
-use pulsar_scenedb::{Entity, World};
+use pulsar_scenedb::Entity;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -118,7 +118,7 @@ pub struct SceneDomain {
 #[derive(Debug)]
 pub enum SceneEdit {
     /// A command's before/after state of the objects it touched.
-    Scene(SceneHistoryDelta),
+    Scene(Box<SceneHistoryDelta>),
     /// A plugin's own undo step (a sculpt stroke: the edits it appended).
     Extension(Box<dyn crate::extend::ExtensionUndo>),
 }
@@ -429,11 +429,11 @@ impl SceneDomain {
         label: Option<scene_edit::history::UndoLabel>,
     ) {
         let mut history = lock(&self.history);
-        history.push(SceneEdit::Scene(SceneHistoryDelta {
+        history.push(SceneEdit::Scene(Box::new(SceneHistoryDelta {
             before: pre_state,
             after: post_state,
             label,
-        }));
+        })));
         history.seal();
     }
 

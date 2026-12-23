@@ -16,7 +16,6 @@ use super::config::{global_instance_id, instance_id_for};
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver, Tracked};
 use crate::scripting::bind_class_slots;
-use crate::scripting::commands::CommandScope;
 use pulsar_events::builtin::{EndPlay, EntityDestroyed};
 use pulsar_events::entity_channel;
 
