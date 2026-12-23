@@ -251,13 +251,17 @@ fn place(
 }
 
 fn sun(world: &mut pulsar_scenedb::World, rotation: [f64; 3]) {
+    sun_of(world, rotation, 6.0);
+}
+
+fn sun_of(world: &mut pulsar_scenedb::World, rotation: [f64; 3], intensity: f32) {
     let object = world
         .spawn_object(engine_backend::scene::SpawnObject::new("sun"))
         .expect("spawn");
     let mut light = installed_plugins::lights_plugin::lights_component::LightComponent::default();
     light.general.light_type =
         installed_plugins::lights_plugin::lights_component::LightType::Directional;
-    light.intensity.intensity = 6.0;
+    light.intensity.intensity = intensity;
     pulsar_world_registry::attach_value(world, object, light).unwrap();
     world
         .get_mut::<engine_backend::scene::Transform>(object)
@@ -909,4 +913,133 @@ fn no_ray_query_tier_shadows_opaque_and_transparent_surfaces() {
         slab_shadowed.length() < slab_sunlit.length() * 0.75,
         "[no_rq] forward slab did not receive sun shadow: shadowed={slab_shadowed}, sunlit={slab_sunlit}"
     );
+}
+
+/// Puts an effect on an object.
+type PlaceEffect = fn(&mut pulsar_scenedb::World, pulsar_scenedb::Entity);
+
+fn puff(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
+    use installed_plugins::particles_plugin::particles_component::{
+        ParticleEmitterComponent, ParticleEmitterShape,
+    };
+    let puff = ParticleEmitterComponent {
+        max_particles: 2000,
+        emit_rate: 20_000.0,
+        lifetime: 600.0,
+        lifetime_variation: 0.0,
+        shape: ParticleEmitterShape::Sphere,
+        spawn_radius: 0.4,
+        velocity: [0.0; 3],
+        velocity_variation: [0.0; 3],
+        gravity: 0.0,
+        turbulence: 0.0,
+        start_size: 0.12,
+        end_size: 0.12,
+        start_color: [0.9, 0.9, 0.9, 1.0],
+        end_color: [0.9, 0.9, 0.9, 1.0],
+        lighting: 1.0,
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(world, object, puff).unwrap();
+}
+
+fn neural_fog(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
+    use installed_plugins::neural_fog_plugin::neural_fog_component::NeuralFogVolumeComponent;
+    let fog = NeuralFogVolumeComponent {
+        density: 6.0,
+        size: [1.2; 3],
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(world, object, fog).unwrap();
+}
+
+fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
+    use installed_plugins::neural_fluids_plugin::neural_fluids_component::FluidVolumeComponent;
+    let smoke = FluidVolumeComponent {
+        density: 6.0,
+        size: [1.2; 3],
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(world, object, smoke).unwrap();
+}
+
+/// Each effect twice, before a tall black wall that hides the sun from the
+/// left copy only: what it adds to the frame there is far less than what the
+/// copy in the open adds.
+fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
+    let effects: [(&str, PlaceEffect); 3] = [
+        ("particles", puff),
+        ("neural_fog", neural_fog),
+        ("neural_fluids", neural_fluid),
+    ];
+    let frames = Frames::new(device, queue);
+    let (hidden, open) = (Vec3::new(-1.6, 1.5, 0.6), Vec3::new(1.6, 1.5, 0.6));
+    for (name, attach) in effects {
+        let state = LevelEditorState::new();
+        {
+            let mut world = state.scene.world_mut();
+            place(
+                &mut world,
+                "wall",
+                [0.0; 3],
+                mesh_box(
+                    0x510a_0010,
+                    Vec3::new(-2.0, 3.0, -1.0),
+                    Vec3::new(2.0, 3.0, 0.1),
+                    "",
+                    [0.0; 3],
+                ),
+            );
+            // Bright: an effect scatters little of it toward the eye.
+            sun_of(&mut world, [-50.0, 0.0, 0.0], 40.0);
+        }
+        let mut renderer = renderer_for(&state);
+        let without = frames.render(&mut renderer, 8);
+        {
+            let mut world = state.scene.world_mut();
+            for at in [hidden, open] {
+                let object = world
+                    .spawn_object(engine_backend::scene::SpawnObject::new(name))
+                    .expect("spawn");
+                world
+                    .get_mut::<engine_backend::scene::Transform>(object)
+                    .unwrap()
+                    .get_mut()
+                    .position = at.to_array().map(f64::from);
+                attach(&mut world, object);
+            }
+        }
+        let with = frames.render(&mut renderer, 24);
+        dump(&format!("{tier}_{name}_shadow"), &with);
+        // Each half of the frame without its middle, where the axes are drawn:
+        // an effect covers part of it, in a shape of its own.
+        let added = |x| {
+            let light = |rgba| mean_in(rgba, x, (20, 106)).element_sum() / 3.0;
+            (light(&with) - light(&without)) * 100.0
+        };
+        let (shadowed, sunlit) = (added((8, 150)), added((170, 312)));
+        eprintln!("[{tier}] {name} adds {shadowed:.2} behind the wall, {sunlit:.2} in the open");
+        assert!(sunlit > 0.3, "[{tier}] {name} is dark in the sun: {sunlit}");
+        assert!(
+            shadowed < sunlit * 0.5,
+            "[{tier}] {name} is lit through the wall: {shadowed} behind it, {sunlit} in the open"
+        );
+    }
+}
+
+/// With ray tracing there are no shadow maps: the effects ask the meshes'
+/// rays.
+#[test]
+fn a_wall_shadows_the_effects_by_rays() {
+    if let Some((device, queue)) = device() {
+        a_wall_shadows_the_effects("rays", device, queue);
+    }
+}
+
+/// Without it, the effects read the shadow maps.
+#[test]
+fn a_wall_shadows_the_effects_by_maps() {
+    if let Some((device, queue)) = device_without_ray_queries() {
+        a_wall_shadows_the_effects("maps", device, queue);
+    }
 }
