@@ -247,3 +247,113 @@ fn a_score_is_changed_and_read_from_another_object() {
         );
     }
 }
+
+#[test]
+fn objects_are_found_by_class_and_destroyed_ones_are_not_counted() {
+    // Three coins, the nearest to the mode's marker destroyed.
+    let mut mode = mode_graph();
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    mode.node(
+        "marker",
+        "find_object_by_name",
+        json!({}),
+        &[("name", "String")],
+        &[("result", "entity")],
+    );
+    mode.node(
+        "marker_name",
+        "string_concat",
+        json!({ "a": "mar", "b": "ker" }),
+        &[("a", "String"), ("b", "String")],
+        &[("result", "String")],
+    );
+    mode.wire("marker_name", "result", "marker", "name");
+    value_node(
+        &mut mode,
+        "coins",
+        "world::count_of_class",
+        &[("class", "String")],
+        "i64",
+    );
+    mode.property("coins", "class", json!("Coin"));
+    mode.set("before", "before", "i64", json!({}));
+    mode.wire("coins", "result", "before", "value");
+    mode.then("third", "True", "before");
+    value_node(
+        &mut mode,
+        "closest",
+        "world::nearest_of_class",
+        &[("class", "String"), ("from", "entity")],
+        "entity",
+    );
+    mode.property("closest", "class", json!("Coin"));
+    mode.wire("marker", "result", "closest", "from");
+    mode.native("take", "world::destroy", json!({}), &[("entity", "entity")]);
+    mode.wire("closest", "result", "take", "entity");
+    mode.then("before", "exec_out", "take");
+    value_node(
+        &mut mode,
+        "left",
+        "world::count_of_class",
+        &[("class", "String")],
+        "i64",
+    );
+    mode.property("left", "class", json!("Coin"));
+    mode.set("after", "after", "i64", json!({}));
+    mode.wire("left", "result", "after", "value");
+    mode.then("take", "exec_out", "after");
+
+    let coin = |id: &str, x: f64| {
+        let mut coin = object(id, 0.0);
+        coin["transform"]["position"] = json!([x, 0.0, 0.0]);
+        coin
+    };
+    let is_coin = || {
+        json!([component(
+            "ClassInstance",
+            json!({ "class": "", "class_name": "Coin" })
+        )])
+    };
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("before", "i64", "0"),
+                        ("after", "i64", "0"),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([]),
+            },
+            Class {
+                name: "Coin",
+                graph: Graph::default().blueprint(&[], &[]),
+                components: json!([]),
+            },
+        ],
+        vec![
+            object("marker", 0.0),
+            coin("near", 1.0),
+            coin("middle", 5.0),
+            coin("far", 9.0),
+        ],
+        json!({ "near": is_coin(), "middle": is_coin(), "far": is_coin() }),
+        json!({ "game_mode_blueprint": SETTINGS_MODE }),
+        8,
+        &[(GAME_MODE_ROLE, "before"), (GAME_MODE_ROLE, "after")],
+    );
+    assert_eq!(
+        seen.get(&(GAME_MODE_ROLE, "before".to_owned())),
+        Some(&Script::Int(3)),
+        "{seen:?}"
+    );
+    assert_eq!(
+        seen.get(&(GAME_MODE_ROLE, "after".to_owned())),
+        Some(&Script::Int(2)),
+        "{seen:?}"
+    );
+}

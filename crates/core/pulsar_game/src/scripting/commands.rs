@@ -33,7 +33,10 @@
 
 use std::cell::RefCell;
 
-use pulsar_scenedb::Entity;
+use engine_backend::scene::attachments;
+use engine_backend::scene::hierarchy_transform::world_transform_of;
+use pulsar_class::ClassInstance;
+use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
 /// One deferred world change.
@@ -132,6 +135,51 @@ pub(crate) fn queue(command: WorldCommand) -> bool {
         }
         None => false,
     })
+}
+
+/// Whether this driver frame will destroy `entity` when it ends.
+fn being_destroyed(entity: Entity) -> bool {
+    QUEUE.with(|q| {
+        q.borrow().as_ref().is_some_and(|queue| {
+            queue
+                .iter()
+                .any(|command| *command == WorldCommand::Destroy { entity })
+        })
+    })
+}
+
+/// The objects of `class` (its name or GUID), in entity order. One queued
+/// for destruction is gone already; one spawned in this script phase is not
+/// an instance yet.
+fn of_class(world: &World, class: &str) -> Vec<Entity> {
+    let mut found: Vec<Entity> = world
+        .query::<&ClassInstance>()
+        .filter(|(_, instance)| {
+            instance.class_name.trim_end_matches(".class") == class
+                || instance.class.as_str() == class
+        })
+        // `ClassInstance` is a component of the object.
+        .filter_map(|(component, _)| attachments::owner_of(world, component))
+        .filter(|entity| !being_destroyed(*entity))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The object of `class` nearest to `from`, other than `from` itself.
+fn nearest_of_class(world: &World, class: &str, from: Entity) -> Entity {
+    let position = |entity| world_transform_of(world, entity).map(|t| t.position);
+    let Some(origin) = position(from) else {
+        return Entity::DANGLING;
+    };
+    let distance = |p: [f64; 3]| (0..3).map(|i| (p[i] - origin[i]).powi(2)).sum::<f64>();
+    of_class(world, class)
+        .into_iter()
+        .filter(|entity| *entity != from)
+        .filter_map(|entity| Some((distance(position(entity)?), entity)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(Entity::DANGLING, |(_, entity)| entity)
 }
 
 fn has_queue() -> bool {
@@ -240,6 +288,62 @@ inventory::submit! {
                     if !queue(WorldCommand::SetViewTarget { entity }) {
                         tracing::warn!("world::set_view_target called outside a script driver frame; the view is unchanged");
                     }
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::find_all_of_class")
+                .doc(
+                    "Every object in the world that is an instance of a class (its name or \
+                     its GUID): every door, every enemy left. Objects destroyed this frame \
+                     are left out; ones spawned this frame appear next frame.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Find All Objects of Class")
+                .params(["class"])
+                .build(|host: &mut Host<'_>, class: String| of_class(host.world(), &class))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::count_of_class")
+                .doc(
+                    "How many instances of a class (its name or its GUID) are in the world, \
+                     counted as Find All Objects of Class does.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Count Objects of Class")
+                .params(["class"])
+                .build(|host: &mut Host<'_>, class: String| {
+                    of_class(host.world(), &class).len() as i64
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::nearest_of_class")
+                .doc(
+                    "The instance of a class nearest to an object (not the object itself); a \
+                     null entity when there is none.",
+                )
+                .side_effect_free()
+                .attr("category", "World")
+                .attr("display_name", "Find Nearest Object of Class")
+                .params(["class", "from"])
+                .build(|host: &mut Host<'_>, class: String, from: Entity| {
+                    nearest_of_class(host.world(), &class, from)
                 })
         },
     }
