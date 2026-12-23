@@ -564,8 +564,10 @@ four cores that the players' side of the test uses too: a tick takes 23 ms at th
 Someone new gets an NPC that does something without learning the plugin first.
 
 - **Create menu** (`component/src/presets.rs`, `editor/src/create.rs`). *NPC* strolls about, *NPC guard* walks a square of 4 m and
-  chases the player. Each has senses, a team ("NPCs"), a body of two of the engine's own meshes and, when the level has none, a
-  navmesh object beside it. One undo step.
+  chases the player. Each has senses, a team ("NPCs"), the animation plugin's example person for a body and, when the level has
+  none, a navmesh object beside it. One undo step. The person's graph fills its `Speed` from how the NPC moves
+  (`ANIMATION.md`, "Parameters that follow the character"), so nothing connects the two. Without that plugin the body is two of
+  the engine's own meshes.
 - **A navmesh that fits** (`NavmeshComponent::fits_level`, `component/src/build.rs`). Its box follows the level's colliders and,
   over ground that is not colliders, 96 m around its NPCs, up to 1,024 m from the object in each direction. It grows in steps of 32 m
   on the tiles' own grid, so the tiles it had are kept. The editor writes the box into the component; a game reads it.

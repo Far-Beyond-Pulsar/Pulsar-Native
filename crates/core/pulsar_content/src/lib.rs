@@ -26,7 +26,7 @@
 //!
 //! | Module | What |
 //! |--------|------|
-//! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the cook |
+//! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook |
 //! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
 //! | [`root`] | [`ContentRoot`]: where content comes from, found at startup ([`ContentRoot::discover`]) |
@@ -46,7 +46,7 @@ pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use asset_ids::{AssetIdReader, FileAssetId};
+pub use asset_ids::{index_asset_ids, AssetIdReader, FileAssetId};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
     install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,

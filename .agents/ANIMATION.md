@@ -597,6 +597,18 @@ name, rate, section; returns an instance handle; the group policy may refuse),
 reverse), `anim_is_montage_playing`. Commands apply in the next animation phase, in call
 order.
 
+### Parameters that follow the character
+
+A float parameter can say what fills it (`GraphParameter::follows`, "Filled by" in the graph editor): how fast the character
+goes over the ground (cm/s) or which way it goes (degrees from the way it faces, positive to its right). The animation phase
+fills it from where the object that shows the character is, whoever moves it: an NPC, physics, a sequence, a moving
+platform. Nothing connects the two. A script that sets such a parameter has it from then on, so a character that sets its own
+`Speed` works as before.
+
+`runtime::trajectory::Pace` measures from place to place and not from frame to frame: what moves in steps some frames
+apart (a far NPC, a physics tick) has one steady speed. Falling is no speed, and being put elsewhere is none either. Another engine's
+templates compute both in an event graph every project copies; here a graph brings them.
+
 ### Reverse playback
 
 - **Sequence Player / Blend Space nodes**: a negative `play_rate` plays backwards. A

@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins as _;
+use installed_plugins::skeletal_animation_plugin::animation_component::{
+    run_animation_phase, AnimationComponent,
+};
 use npcs_plugin::npcs_component::build::NavmeshBuilder;
 use npcs_plugin::npcs_component::controller::Brain;
 use npcs_plugin::npcs_component::navigation::{self, follow};
@@ -20,6 +23,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{attach_value, place_component, ComponentPayload};
 use serde_json::json;
+use skeletal_assets::runtime::graph::Value;
 
 const STEP: f32 = 1.0 / 30.0;
 
@@ -192,7 +196,7 @@ fn a_new_guard_patrols_and_chases_and_a_group_strolls() {
     let places: Vec<DVec3> = group.iter().map(|&npc| at(&game.world, npc)).collect();
     for (index, &npc) in group.iter().enumerate() {
         assert!(places[index].distance(DVec3::new(40.0, 0.0, 40.0)) < 30.0);
-        assert_eq!(game.world.children_of(Some(npc)).len(), 2, "its body");
+        assert_eq!(game.world.children_of(Some(npc)).len(), 1, "its body");
     }
     for _ in 0..200 {
         game.frame();
@@ -233,6 +237,49 @@ fn a_new_guard_patrols_and_chases_and_a_group_strolls() {
         branches.iter().any(|branch| branch.starts_with("Fight")),
         "{branches:?}"
     );
+    engine_fs::virtual_fs::unmount_project(project.path());
+}
+
+/// Its body is the animation plugin's example person, in a project where
+/// nobody opened an animation yet, and walks as fast as the NPC goes.
+#[test]
+fn a_new_npc_is_a_person_who_walks() {
+    let _one = ONE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    // As the editor does when it opens the project; again, there is nothing new.
+    let read = pulsar_content::index_asset_ids(project.path()).unwrap();
+    assert!(read > 10, "{read} files of the plugins' own");
+    assert_eq!(pulsar_content::index_asset_ids(project.path()).unwrap(), 0);
+    let mut world = level();
+    let mut builder = NavmeshBuilder::default();
+    floor(&mut world, "floor", [0.0, -0.5, 0.0], 30.0);
+    presets::add(&mut world, Preset::Guard, [0.0; 3]).unwrap();
+    settle(&mut builder, &mut world);
+    let mut game = play(world, project.path());
+    // The mesh, and then the skeleton it says.
+    for _ in 0..2 {
+        let world = &mut game.world;
+        assert!(world.resolve_assets_blocking(Duration::from_secs(30)));
+        run_animation_phase(world, 0.0);
+    }
+    game.until_read();
+    let mut paces = Vec::new();
+    for _ in 0..(6.0 / STEP) as u32 {
+        game.frame();
+        run_animation_phase(&mut game.world, STEP);
+        let mut players = game.world.query::<&AnimationComponent>();
+        let (_, player) = players.next().expect("its body is animated");
+        let instance = player.animation().expect("its graph runs");
+        match instance.parameter("Speed") {
+            Some(Value::Float(speed)) => paces.push(*speed),
+            other => panic!("{other:?}"),
+        }
+    }
+    // It walks 1.6 m a second and waits at its corners.
+    let fastest = paces.iter().copied().fold(0.0, f32::max);
+    assert!((150.0..170.0).contains(&fastest), "{fastest} cm/s");
+    let waits = paces.iter().rev().any(|pace| *pace == 0.0);
+    assert!(waits, "{paces:?}");
     engine_fs::virtual_fs::unmount_project(project.path());
 }
 

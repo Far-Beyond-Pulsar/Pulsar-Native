@@ -416,9 +416,6 @@ fn the_cost_of_looking_at_a_crowd() {
                 let mut animator = world
                     .get_mut::<AnimationComponent>(person.animator)
                     .expect("alive");
-                animator
-                    .set_animation_float("Speed", person.speed.abs() as f32 * 100.0)
-                    .expect("the graph's parameter");
                 animator.advance((i as f32 * 0.618_034).fract() * 2.0);
             }
         }
