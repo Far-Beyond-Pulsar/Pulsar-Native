@@ -119,6 +119,7 @@ def write_meshinstances(path, sets):
 | `set` | which set of the file, 0 the first |
 | `virtual_geometry` | draw its clusters (default); off, or a mesh that cannot be virtual geometry: the classic path |
 | `cast_shadows` | default on |
+| `receives_decals` | default on; off, no decal paints the set's placements (`MESH_SET_NO_DECALS`). A set whose placements differ in it is two sets |
 | `reverse_culling` | show the faces that point away from the camera instead of the ones that point at it (off by default). A mirrored placement of such a set shows its own faces again. Normals stay the mesh's |
 | `fade_start`, `draw_distance` | metres from the camera to an instance's bound: it dissolves from the first to the second and is not drawn past the second. Equal (or a start past the end): a hard cut. `draw_distance` 0: never. Its shadow ends at `draw_distance`, without a dissolve |
 
