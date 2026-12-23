@@ -132,7 +132,7 @@ impl HierarchyPanelWrapper {
                         .icon(icon())
                         .ghost()
                         .xsmall()
-                        .tooltip(tooltip)
+                        .tooltip(tooltip())
                         .on_click(move |_, _, _cx| {
                             (entry.create)(&mut state.write());
                         })
