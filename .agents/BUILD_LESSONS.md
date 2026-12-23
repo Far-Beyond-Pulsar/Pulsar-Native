@@ -179,7 +179,7 @@ None of these showed on Windows x86_64:
   `pre-build` installs both and must fail when it cannot (a `|| true` there hid a half-installed image).
 - **32-bit** `usize` overflowed in `1 << 36` (parking-lot layout fingerprint); use `u64` for fingerprints.
 - **Windows i686** does not build: `mach-dxcompiler-rs` (wgpu's static DX12 shader compiler) ships no 32-bit
-  binaries, and our wgpu fork's `wgpu-hal` still depends on it there (it excludes aarch64 only). The library and plugin matrices have five platforms.
+  binaries, and our wgpu fork's `wgpu-hal` still depends on it there (it excludes aarch64 only). The library and plugin matrices have five platforms, and the editor is not packaged for it.
 - **`-D warnings`** is part of every crate's hash and turned a deprecated `i64::max_value()` into a failed Unix
   release. The setup action sets it by default; release builds set `rustflags: ""` so the SDK and its consumers
   agree.

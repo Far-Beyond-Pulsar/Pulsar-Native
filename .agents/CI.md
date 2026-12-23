@@ -96,7 +96,8 @@ other asset may carry both: the relay is `pulsar-relay-{win-x64,gnu-x64,gnu-arm6
 `scripts/package-release.sh` is the one place that builds and lays out the package; a new shared library is
 added to its list. `scripts/smoke-release.sh <archive>` unpacks it elsewhere and checks the editor loads.
 Locally, for this machine, in Git Bash: `scripts/package-release.sh --platform windows-x86_64`. A release
-requires Windows x64; i686 (Windows and Linux) and armv7 are experimental in the matrix.
+requires Windows x64; Linux i686 and armv7 are experimental in the matrix. The editor is not released for 32-bit
+Windows (games can still be built for it).
 
 ## Shared library releases
 
