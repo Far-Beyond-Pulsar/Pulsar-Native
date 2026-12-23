@@ -451,7 +451,7 @@ pub fn get_cursor_position() -> Option<(i32, i32)> {
                 &mut mask,
             )
         };
-        (status != 0).then_some((root_x as i32, root_y as i32))
+        (status != 0).then_some((root_x, root_y))
     })
     .flatten()
 }
@@ -483,7 +483,7 @@ pub fn window_to_screen_position(
                 &mut child,
             )
         };
-        (ok != 0).then_some((dest_x as i32, dest_y as i32))
+        (ok != 0).then_some((dest_x, dest_y))
     })
     .flatten()
 }

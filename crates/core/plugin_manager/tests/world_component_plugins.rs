@@ -87,7 +87,18 @@ fn built_with_other_features() -> &'static Path {
 fn run_host(plugin_dir: &Path, mode: &str) -> Output {
     let host = built_together().join(format!("world_plugin_host{}", std::env::consts::EXE_SUFFIX));
     let library = plugin_dir.join(libloading::library_filename("world_static_plugin"));
-    Command::new(host)
+    let mut command = Command::new(host);
+    // `cargo test` puts this test's own build on the loader's path, which on
+    // Linux wins over the libraries beside the host: a test run of other
+    // packages has shared libraries of the same names and other contents.
+    #[cfg(target_os = "linux")]
+    {
+        let inherited = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+        let paths = std::iter::once(built_together().to_path_buf())
+            .chain(std::env::split_paths(&inherited));
+        command.env("LD_LIBRARY_PATH", std::env::join_paths(paths).unwrap());
+    }
+    command
         .arg(&library)
         .arg(mode)
         .output()
@@ -181,6 +192,7 @@ fn a_library_registers_through_its_root_build() {
     assert_eq!(report["refused"], "0", "{report:?}");
     assert_eq!(report["installed_library"], "true", "{report:?}");
     assert_eq!(report["host_sees_library_class"], "true", "{report:?}");
+    assert_eq!(report["host_sees_library_companion"], "true", "{report:?}");
 }
 
 /// Built on its own, the library's registration types have the host's
@@ -190,6 +202,7 @@ fn a_library_built_separately_registers_through_its_root_build() {
     let report = host_report(built_separately(), "import");
     assert_eq!(report["refused"], "0", "{report:?}");
     assert_eq!(report["host_sees_library_class"], "true", "{report:?}");
+    assert_eq!(report["host_sees_library_companion"], "true", "{report:?}");
 }
 
 /// A plugin built with other engine crate features names symbols the host's

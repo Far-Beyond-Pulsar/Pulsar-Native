@@ -572,7 +572,7 @@ fn sync_numeric_input(
     cx: &mut Context<WorldSettingsPanel>,
 ) {
     input.update(cx, |input, cx| {
-        if !input.focus_handle(cx).is_focused(window) && input.text().to_string() != expected {
+        if !input.focus_handle(cx).is_focused(window) && *input.text() != expected {
             input.set_value(expected, window, cx);
         }
     });

@@ -72,3 +72,15 @@ inventory::submit! {
         },
     }
 }
+
+// Every editor task, in the sidebar's Tasks pane.
+inventory::submit! {
+    ui_common::editor_tools::TasksViewRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        id: "tool.mission_control.tasks",
+        view: |window, cx| {
+            use gpui::AppContext as _;
+            cx.new(|cx| TaskQueuePanel::new_embedded(window, cx)).into()
+        },
+    }
+}

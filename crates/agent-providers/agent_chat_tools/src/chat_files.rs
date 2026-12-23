@@ -106,7 +106,7 @@ impl ChatTool for FileTool {
                 Err(error) if project_temp::is_missing(&error) && matches!(self, Self::List) => {
                     return Ok(json!([]))
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             };
         let local = LocalFsProvider::with_root(folder.clone())?;
         if matches!(self, Self::List) {
@@ -204,7 +204,7 @@ fn check_quota(
     match project_temp::regular_file(destination) {
         Ok(_) => {}
         Err(error) if project_temp::is_missing(&error) => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     }
     let mut total = size;
     let mut count = 1;

@@ -220,7 +220,7 @@ impl PulsarApp {
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
         let (bindings, _) =
-            keymap.bindings_for_input(&[event.keystroke.clone()], &event.context_stack);
+            keymap.bindings_for_input(std::slice::from_ref(&event.keystroke), &event.context_stack);
         bindings
             .first()
             .is_none_or(|binding| binding.action().name() == "root::Tab")
