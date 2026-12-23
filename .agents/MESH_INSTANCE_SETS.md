@@ -26,7 +26,9 @@ import the source again; nothing ever placed it.
 
 **Set**, 32 bytes: `name_offset u32` (from the start of the names), `name_length u32` (UTF-8 bytes; the mesh's path
 relative to the file's own folder, or empty), `first_cell u32`, `cell_count u32`, `first_record u32`,
-`record_count u32`, `0 u32`, `0 u32`. Sets follow each other: set *i+1* starts where set *i* ends, in cells and in records.
+`record_count u32`, `custom_at u32`, `custom_floats u32`. The last two are room for real per-instance data: an optional side column of
+`custom_floats` f32 a record, in the records' order, starting `4 * custom_at` bytes into the file. No reader uses it yet: write 0 and 0
+(a reader ignores a column it does not know). Sets follow each other: set *i+1* starts where set *i* ends, in cells and in records.
 
 **Cell**, 32 bytes: `min f32 x3`, `first u32`, `max f32 x3`, `count u32`. The box of the *positions* of its records (not of
 the mesh), its first record counted **from the set's first record**, and how many it has: **1 to 64**. The cells of a set
@@ -40,13 +42,14 @@ position, then cut every 64): it is the unit the renderer culls by.
 | 0 | f32 x3 | position, in the component's object space, metres |
 | 12 | i16 x9 | the three columns of the 3x3 matrix (x axis xyz, y axis xyz, z axis xyz), each `round(value / 2^e * 32767)` |
 | 30 | i8 | `e`: the smallest integer with every abs(value) <= 2^e (-126 to 127) |
-| 31 | u8 | 0 (reserved) |
+| 31 | u8 | the instance's random value, 0 to 255: what a material's per-instance variation is keyed by. Write one that belongs to the piece (a hash of its position), not to its place in the file |
 
 `p_world = object * (M * p_mesh + position)`. Any affine matrix fits: rotation, stretch, shear, mirror (negative
 determinant). The error of a value is at most 1.6e-5 of the largest value's power of two: under 0.7 mm at 20 m from the pivot of an
 unscaled piece.
 
-Python writer (numpy); `sets` is a list of `(name, positions (n,3) float, matrices (n,3,3) float with the axes in COLUMNS)`:
+Python writer (numpy); `sets` is a list of
+`(name, positions (n,3) float, matrices (n,3,3) float with the axes in COLUMNS, randoms (n,) uint8 or None)`:
 
 ```python
 import numpy as np
@@ -61,13 +64,20 @@ def morton(p):
         return v
     return spread(q[:, 0]) | (spread(q[:, 1]) << np.uint64(1)) | (spread(q[:, 2]) << np.uint64(2))
 
-RECORD = np.dtype([("position", "<f4", 3), ("axes", "<i2", 9), ("exponent", "i1"), ("pad", "u1")])
+RECORD = np.dtype([("position", "<f4", 3), ("axes", "<i2", 9), ("exponent", "i1"), ("random", "u1")])
 CELL = np.dtype([("min", "<f4", 3), ("first", "<u4"), ("max", "<f4", 3), ("count", "<u4")])
+
+def random_of(positions):
+    w = np.asarray(positions, "<f4").view("<u4").astype(np.uint64).reshape(-1, 3)
+    h = (w[:, 0] * np.uint64(0x9e3779b1)) & np.uint64(0xffffffff)
+    for k in (1, 2):
+        h = ((h ^ (h >> np.uint64(15)) ^ w[:, k]) * np.uint64(0x85ebca6b)) & np.uint64(0xffffffff)
+    return ((h ^ (h >> np.uint64(16))) & np.uint64(0xff)).astype(np.uint8)
 
 def write_meshinstances(path, sets):
     table, cells, records, names = [], [], [], b""
     cell_total = record_total = 0
-    for name, positions, matrices in sets:
+    for name, positions, matrices, randoms in sets:
         order = np.argsort(morton(np.asarray(positions, "f8")), kind="stable")
         p = np.asarray(positions, "<f4")[order]
         axes = np.asarray(matrices, "f8")[order].transpose(0, 2, 1).reshape(-1, 9)  # x axis, y axis, z axis
@@ -77,6 +87,7 @@ def write_meshinstances(path, sets):
         exponent = np.clip(exponent - (mantissa == 0.5), -126, 127)
         r = np.zeros(len(p), RECORD)
         r["position"], r["exponent"] = p, exponent
+        r["random"] = random_of(p) if randoms is None else np.asarray(randoms, np.uint8)[order]
         r["axes"] = np.rint(axes / np.exp2(exponent.astype("f8"))[:, None] * 32767)
         starts = np.arange(0, len(p), 64)
         c = np.zeros(len(starts), CELL)
@@ -108,7 +119,7 @@ def write_meshinstances(path, sets):
 | `set` | which set of the file, 0 the first |
 | `virtual_geometry` | draw its clusters (default); off, or a mesh that cannot be virtual geometry: the classic path |
 | `cast_shadows` | default on |
-| `draw_distance` | metres from the camera to an instance's box past which it is not drawn; 0: no limit |
+| `fade_start`, `draw_distance` | metres from the camera to an instance's bound: it dissolves from the first to the second and is not drawn past the second. Equal (or a start past the end): a hard cut. `draw_distance` 0: never. Its shadow ends at `draw_distance`, without a dissolve |
 
 ## Design
 
@@ -126,7 +137,8 @@ GPU stages a frame:
    depth rejects is set aside whole.
 2. *Instances, early.* One workgroup a cell that passed, one lane an instance: the mesh's own box under the instance's matrix (exact for
    stretched ones) against the same tests; one hidden by depth is set aside as a bit. Survivors get a `GpuVgInstance` and an
-   object row a section, or a classic draw.
+   object row a section, or a classic draw. The row carries the random value and the dissolve's level, which the raster tests with the
+   engine's dissolve (`mesh_dissolve_keeps_geometry`).
 3. The run's early cull, raster and depth pyramid (existing).
 4. *Late.* What was set aside, against this frame's depth; survivors are appended and queued for the run's late cull. So nothing is
    drawn a frame late, and nothing hidden costs a row.
