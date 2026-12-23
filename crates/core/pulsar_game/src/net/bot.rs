@@ -3,6 +3,7 @@
 //! Hundreds fit in one process, which is what a load test needs.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use pulsar_net::player::PlayerKey;
 
@@ -35,7 +36,7 @@ impl Bot {
     /// The player with this key, joining through `connection`.
     pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
         Self {
-            remote: Remote::new(connection, key),
+            remote: Remote::new(connection, Arc::new(key)),
             objects: HashMap::new(),
             refused: None,
         }

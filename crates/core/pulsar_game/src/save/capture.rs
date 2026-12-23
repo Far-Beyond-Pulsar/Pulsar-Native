@@ -4,6 +4,7 @@
 //! nothing and reads no file: [`super::encode`] does that on a worker.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
@@ -15,11 +16,11 @@ use pulsar_script_runtime::CapturedState;
 use pulsar_world_registry::pulsar_scene_model::Transient;
 use pulsar_world_registry::InstanceValue;
 
-use super::format::{ComponentKey, ParentState, Spawned, SpawnedKind, TransformState};
+use super::format::{ComponentKey, ParentState, SaveData, Spawned, SpawnedKind, TransformState};
 use super::sublevels::Shown;
 use super::track::ChangeTracker;
 use crate::roles::RoleEntity;
-use crate::scripting::driver::PossessionAttachment;
+use crate::scripting::driver::{PlayerSpawn, PossessionAttachment};
 
 /// Everything of a save, before it is compared with the level file.
 #[derive(Default)]
@@ -37,6 +38,12 @@ pub(crate) struct Capture {
     pub viewed_from: Vec<[f64; 3]>,
     /// The levels shown inside this one.
     pub sublevels: Shown,
+    /// The players on other machines, by who they are.
+    pub players: Vec<(String, Capture)>,
+    /// Those who are not here now, as they left.
+    pub away: Vec<(String, Arc<SaveData>)>,
+    /// How many objects play spawned.
+    pub spawn_serial: u64,
 }
 
 /// An object a script variable refers to.
@@ -78,8 +85,10 @@ pub(crate) struct Savable<'w> {
     world: &'w World,
     /// Objects of the session, not of the level (the game instance's).
     session: HashSet<Entity>,
-    /// The level is being left, and these objects go with the player.
-    players: Option<HashSet<Entity>>,
+    /// Objects that go with a player: the level is kept without them.
+    players: HashSet<Entity>,
+    /// The level is being left.
+    leaving: bool,
     /// Whether anything in the world has a rule of its own.
     has_rules: bool,
 }
@@ -89,7 +98,8 @@ impl<'w> Savable<'w> {
         Self {
             world,
             session,
-            players: None,
+            players: HashSet::new(),
+            leaving: false,
             has_rules: world
                 .query::<&pulsar_class::SaveGameComponent>()
                 .next()
@@ -97,23 +107,27 @@ impl<'w> Savable<'w> {
         }
     }
 
-    /// The level is being left, and `players` go with the player: it is
-    /// remembered without them.
-    pub(crate) fn leaving(mut self, players: HashSet<Entity>) -> Self {
-        self.players = Some(players);
+    /// `players` go with a player, and what of the level is among them is not
+    /// there when the level comes back.
+    pub(crate) fn without(mut self, players: HashSet<Entity>) -> Self {
+        self.players = players;
+        self
+    }
+
+    /// The level is being left, and the session goes on without it.
+    pub(crate) fn leaving(mut self) -> Self {
+        self.leaving = true;
         self
     }
 
     pub(crate) fn is_leaving(&self) -> bool {
-        self.players.is_some()
+        self.leaving
     }
 
-    /// Whether `object` leaves the level alive: the player's, or under the
-    /// game instance.
+    /// Whether `object` leaves the level alive: a player's, or under the game
+    /// instance.
     fn is_taken_along(&self, object: Entity) -> bool {
-        self.players
-            .as_ref()
-            .is_some_and(|players| players.contains(&object) || self.is_session(object))
+        self.is_players(object) || (self.leaving && self.is_session(object))
     }
 
     pub(crate) fn is(&self, object: Entity) -> bool {
@@ -133,6 +147,11 @@ impl<'w> Savable<'w> {
             } else {
                 pulsar_class::save_rule::SAVED_BY_DEFAULT
             }
+    }
+
+    /// Whether `object` goes with a player.
+    pub(crate) fn is_players(&self, object: Entity) -> bool {
+        self.players.contains(&object)
     }
 
     pub(crate) fn is_session(&self, object: Entity) -> bool {
@@ -202,8 +221,16 @@ pub(crate) fn capture_objects(
         if !savable.is(object) {
             continue;
         }
-        let written = written.get(&object);
-        if let Some(captured) = capture_object(world, tracker, object, written) {
+        let touched = Touched {
+            among: None,
+            appeared: tracker.appeared.contains(&object),
+            moved: tracker.moved.contains(&object),
+            shown: tracker.shown.contains(&object),
+            reparented: tracker.reparented.contains(&object),
+            restructured: tracker.restructured.contains(&object),
+            written: written.get(&object),
+        };
+        if let Some(captured) = capture_object(world, object, &touched) {
             if tracker.appeared.contains(&object) {
                 capture.appeared.insert(captured.id.clone());
             }
@@ -213,15 +240,48 @@ pub(crate) fn capture_objects(
     capture
 }
 
-fn capture_object(
-    world: &World,
-    tracker: &ChangeTracker,
-    object: Entity,
-    written: Option<&HashSet<Entity>>,
-) -> Option<CapturedObject> {
+/// `objects`, a player's, whole: what they are made from and all they hold.
+/// No level brings them back. The scripts are the driver's to add.
+pub(crate) fn capture_player(savable: &Savable, objects: &HashSet<Entity>) -> Capture {
+    profiling::profile_scope!("save::capture_player");
+    let whole = Touched {
+        among: Some(objects),
+        appeared: true,
+        moved: true,
+        shown: true,
+        reparented: true,
+        restructured: true,
+        written: None,
+    };
+    let kept = objects.iter().filter(|object| savable.is(**object));
+    let objects: Vec<_> = kept
+        .filter_map(|object| capture_object(savable.world, *object, &whole))
+        .collect();
+    Capture {
+        appeared: objects.iter().map(|object| object.id.clone()).collect(),
+        objects,
+        ..Capture::default()
+    }
+}
+
+/// What of an object changed since its level loaded.
+struct Touched<'t> {
+    /// What comes back with it; `None`: the level.
+    among: Option<&'t HashSet<Entity>>,
+    appeared: bool,
+    moved: bool,
+    shown: bool,
+    reparented: bool,
+    restructured: bool,
+    /// Its component instances that were written.
+    written: Option<&'t HashSet<Entity>>,
+}
+
+fn capture_object(world: &World, object: Entity, touched: &Touched) -> Option<CapturedObject> {
     let id = world.stable_id_of(object)?.to_owned();
-    let appeared = tracker.appeared.contains(&object);
-    let generator = generated_by(world, &id);
+    let appeared = touched.appeared;
+    let generator = generated_by(world, &id)
+        .filter(|root| touched.among.is_none_or(|among| among.contains(root)));
     // A generated child outlives its class instance only when play moved it
     // elsewhere: nothing would generate it again.
     let orphan = generator.is_none() && id.contains('#') && !appeared;
@@ -233,8 +293,8 @@ fn capture_object(
         None => own_class,
     };
 
-    let reparented = spawned.is_some() || tracker.reparented.contains(&object);
-    let transform = (reparented || tracker.moved.contains(&object))
+    let reparented = spawned.is_some() || touched.reparented;
+    let transform = (reparented || touched.moved)
         .then(|| world.get::<Transform>(object).map(|t| t.load()))
         .flatten()
         .and_then(|now| {
@@ -244,16 +304,16 @@ fn capture_object(
             }
             state
         });
-    let visible = (spawned.is_some() || tracker.shown.contains(&object))
+    let visible = (spawned.is_some() || touched.shown)
         .then(|| world.get::<Visibility>(object).map(|v| v.visible))
         .flatten();
 
-    let whole = spawned.is_some() || tracker.restructured.contains(&object);
+    let whole = spawned.is_some() || touched.restructured;
     let has_class = class.is_some();
     let keys = component_keys(world, object, has_class);
     let components = keys
         .iter()
-        .filter(|(instance, _)| whole || written.is_some_and(|w| w.contains(instance)))
+        .filter(|(instance, _)| whole || touched.written.is_some_and(|w| w.contains(instance)))
         .filter_map(|(instance, key)| {
             let snapshot = pulsar_world_registry::snapshot_instance(world, *instance)?;
             Some(CapturedComponent {
@@ -296,6 +356,7 @@ fn capture_spawned(world: &World, object: Entity, class: Option<&ClassInstance>)
             Some(ObjectType::Empty | ObjectType::Blueprint) | None => SpawnedKind::Empty,
         },
         class: class.map(ClassInstance::to_value),
+        players: world.get::<PlayerSpawn>(object).is_some(),
         role: world
             .get::<RoleEntity>(object)
             .map(|role| role.role.to_owned()),

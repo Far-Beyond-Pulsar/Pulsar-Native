@@ -408,7 +408,15 @@ impl Delivery {
         match proven {
             Some(identity) => {
                 tracing::info!(player = id, identity, "Player known");
-                player.identity = Some(identity);
+                player.identity = Some(identity.clone());
+                // Whoever plays has what is theirs once. The other one is
+                // gone before this one is let in.
+                let others = self.players.iter().filter(|(other, player)| {
+                    **other != id && player.identity.as_ref() == Some(&identity)
+                });
+                for other in others.map(|(other, _)| *other).collect::<Vec<_>>() {
+                    self.turn_away(other, "You joined again from somewhere else");
+                }
             }
             None => self.turn_away(id, "The proof of who you are does not hold"),
         }

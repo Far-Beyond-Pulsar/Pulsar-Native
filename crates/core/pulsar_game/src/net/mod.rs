@@ -36,6 +36,7 @@ mod shown;
 mod tests;
 
 pub use bot::{Bot, Seen};
+pub(crate) use identity::HeldKey;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
