@@ -595,15 +595,27 @@ avoidance alone: `npcs_nav`.
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its
 standalone example.
 
+### NPCs in a multiplayer game
+
+Every NPC with a controller, or that was sent somewhere, is one players near it have; nobody sets that up
+(`pulsar_class::replication::Replicated`, which the plugin puts on it; a Replication component on the object can say
+otherwise). Players' machines do no AI work.
+
+The copies a group makes are not in the level, so each says which object it is a copy of (`CopyOf`), and a player's
+machine makes it from its own level file with all that is on it and in it (`MULTIPLAYER_GAME_PLAN.md`, section 18).
+Players on other machines are noticed like the one here, and NPCs near any of them move most often.
+
+`plugins/installed/tests/npcs_multiplayer.rs`: a server and two players over 50 ms each way with one datagram in
+twenty lost. A guard on patrol and a group of six stay within 0.27 m of where the server has them, and a player who
+joins after the group's first is gone still gets the other five whole.
+
 ### Not built
 
 - Watching a run in the behavior editor, and the timeline of decisions: a game is its own process and nothing carries this to
   the editor yet. In the game itself F9 shows it.
 - An editor for `Navigation.navtypes`; a change of it is seen when the level is opened again.
 - Senses and routes are drawn for a selected NPC but cannot be dragged; an editor for one NPC's own memory values.
-- MCP tools, one number per project for the time NPCs may take. NPCs are not replicated by themselves yet.
-- Multiplayer is not tested. Behaviors run only with authority (the kernel skips plugin script phases on a client); that
-  clients see the movement has not been checked.
+- MCP tools, one number per project for the time NPCs may take.
 - Class macros are not offered inside task graphs.
 - Test Path shows length, not time. Crossing a link plays no animation.
 - An idle agent pushed aside does not walk back.

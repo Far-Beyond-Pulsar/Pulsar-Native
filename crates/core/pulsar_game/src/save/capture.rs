@@ -9,6 +9,7 @@ use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
     Transform, Visibility,
 };
+use pulsar_class::replication::CopyOf;
 use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::CapturedState;
@@ -296,6 +297,7 @@ fn capture_spawned(world: &World, object: Entity, class: Option<&ClassInstance>)
             Some(ObjectType::Empty | ObjectType::Blueprint) | None => SpawnedKind::Empty,
         },
         class: class.map(ClassInstance::to_value),
+        copy_of: world.get::<CopyOf>(object).map(|copy| copy.0.clone()),
         role: world
             .get::<RoleEntity>(object)
             .map(|role| role.role.to_owned()),

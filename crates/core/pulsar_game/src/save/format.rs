@@ -98,6 +98,10 @@ pub struct Spawned {
     /// rest again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<Value>,
+    /// The object of the level it is a copy of
+    /// ([`CopyOf`](pulsar_class::replication::CopyOf)).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
     /// The session role it plays (`pulsar.player_character`, ...).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,

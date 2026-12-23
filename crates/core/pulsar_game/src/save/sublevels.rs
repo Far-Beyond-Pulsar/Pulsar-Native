@@ -29,13 +29,11 @@ fn displays_of(id: &str) -> impl Iterator<Item = &str> {
     id.match_indices('/').map(|(at, _)| &id[..at])
 }
 
-fn read(level: &str, registry: &ClassRegistry) -> Result<Arc<PreparedLevelFile>, String> {
+pub(crate) fn read(level: &str, registry: &ClassRegistry) -> Result<PreparedLevelFile, String> {
     let failed = |error: String| format!("the sublevel '{level}' could not be read: {error}");
     let path =
         sublevel_display::resolve(level).ok_or_else(|| failed("no project is open".into()))?;
-    RuntimeLevel::prepare(&path, registry)
-        .map(Arc::new)
-        .map_err(|error| failed(error.to_string()))
+    RuntimeLevel::prepare(&path, registry).map_err(|error| failed(error.to_string()))
 }
 
 impl Shown {
@@ -72,7 +70,7 @@ impl Shown {
             let file = match files.get(name) {
                 Some(file) => Arc::clone(file),
                 None => {
-                    let file = read(name, &registry)?;
+                    let file = Arc::new(read(name, &registry)?);
                     files.insert(name, Arc::clone(&file));
                     file
                 }
@@ -122,6 +120,7 @@ pub(crate) fn prepare(save: &SaveData, registry: &ClassRegistry) -> Vec<Sublevel
         .filter_map(|(owner, level)| {
             let file = files.entry(level).or_insert_with(|| {
                 read(level, registry)
+                    .map(Arc::new)
                     .map_err(|error| tracing::warn!("Saved changes left out: {error}"))
                     .ok()
             });

@@ -446,7 +446,7 @@ fn take_units(
 }
 
 /// `objects` as a level file of their own, in `level`'s format.
-pub(super) fn part_of(
+pub(in crate::scene) fn part_of(
     level: &SceneFile,
     objects: Vec<SceneObject>,
     components: Value,

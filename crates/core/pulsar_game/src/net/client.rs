@@ -11,6 +11,7 @@ use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
 
+use super::copies::Copies;
 use super::fields;
 use super::protocol::{Call, ClientMessage, ServerMessage};
 use super::remote::Remote;
@@ -34,6 +35,7 @@ struct Expected {
     stable_id: String,
     name: String,
     class: String,
+    copy_of: String,
     role: String,
     /// How many values it needs.
     values: u16,
@@ -44,6 +46,7 @@ pub(super) struct Client {
     remote: Remote,
     expected: HashMap<u32, Expected>,
     objects: HashMap<u32, Object>,
+    copies: Copies,
     /// Since this side joined.
     shown: Option<Shown>,
     /// The number of the player here.
@@ -73,6 +76,7 @@ impl Client {
             remote: Remote::new(connection),
             expected: HashMap::new(),
             objects: HashMap::new(),
+            copies: Copies::default(),
             shown: None,
             player: 0,
             ready: None,
@@ -112,6 +116,7 @@ impl Client {
     fn spawn(
         game: &mut TickLoop,
         world: &mut World,
+        copies: &Copies,
         object: Expected,
         lanes: &Lanes,
     ) -> Option<Object> {
@@ -119,12 +124,19 @@ impl Client {
             stable_id,
             name,
             class,
+            copy_of,
             ..
         } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Object {
                 entity,
                 created: false,
+            });
+        }
+        if let Some(entity) = copies.make(world, &copy_of, &stable_id) {
+            return Some(Object {
+                entity,
+                created: true,
             });
         }
         let entity = match (&game.scripts, class.is_empty()) {
@@ -184,6 +196,7 @@ impl Client {
                     stable_id,
                     name,
                     class,
+                    copy_of,
                     role,
                     values,
                     schema,
@@ -193,6 +206,7 @@ impl Client {
                         stable_id,
                         name,
                         class,
+                        copy_of,
                         role,
                         values,
                         schema,
@@ -386,6 +400,7 @@ impl Client {
         self.expected.clear();
         self.owned.clear();
         self.held.clear();
+        self.copies = Copies::default();
         self.pawn = 0;
         self.piloted = None;
         self.shown = None;
@@ -412,14 +427,17 @@ impl Client {
 
     /// Make the expected objects whose state and values have arrived.
     fn spawn_arrived(&mut self, game: &mut TickLoop) {
-        let remote = &self.remote;
-        let arrived: Vec<_> = self
+        let (remote, copies) = (&self.remote, &mut self.copies);
+        let mut arrived: Vec<_> = self
             .expected
             .extract_if(|net, object| {
                 remote.state(*net).is_some()
                     && remote.values(*net).count() >= usize::from(object.values)
+                    && (object.copy_of.is_empty() || copies.ready(game, &object.copy_of))
             })
             .collect();
+        // An object before what the server made in it.
+        arrived.sort_unstable_by_key(|(net, _)| *net);
         if arrived.is_empty() {
             return;
         }
@@ -432,7 +450,7 @@ impl Client {
             };
             let (role, schema) = (object.role.clone(), object.schema);
             let world = &mut store.world;
-            let Some(object) = Self::spawn(game, world, object, lanes) else {
+            let Some(object) = Self::spawn(game, world, &self.copies, object, lanes) else {
                 continue;
             };
             world.insert(object.entity, Mirrored::default());

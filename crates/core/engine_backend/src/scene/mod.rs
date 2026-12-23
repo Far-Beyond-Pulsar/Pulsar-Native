@@ -15,6 +15,7 @@ pub mod level_view;
 /// Taking the shared scene's lock where the profiler can see it.
 pub mod lock;
 pub mod runtime_level;
+mod level_part;
 use lock::SceneLockExt as _;
 
 /// Placed class instances follow class edits in every world (SceneDB#84).
@@ -102,6 +103,7 @@ pub use pulsar_scene_model::{
     SiblingIndex, SpawnObject, StableId, Transform, TransformValue, Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
+pub use level_part::LevelPart;
 pub use runtime_level::{
     EditorCamera, HydrationProgress, LevelExtras, LevelHydration, PreparedLevelFile, RuntimeLevel,
     RuntimeLevelError,
