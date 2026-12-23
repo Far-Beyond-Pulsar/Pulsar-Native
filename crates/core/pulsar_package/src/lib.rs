@@ -37,6 +37,7 @@ mod content;
 pub mod cook;
 mod project_natives;
 mod saved_settings;
+mod shipped;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.
@@ -45,6 +46,7 @@ use installed_plugins as _;
 
 use content::cook_content;
 pub use content::machine_path_in;
+use shipped::{AssetHashes, Content};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,8 +55,8 @@ use std::process::{Command, Stdio};
 use engine_fs::virtual_fs;
 use engine_state::build_config::TargetPlatform;
 use pulsar_content::{
-    write_pak_set, BuildProfile, ContentKey, PackSettings, ProjectSettings, CONTENT_DIR_NAME,
-    PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
+    write_pak_set_from, BuildProfile, ContentKey, PackSettings, PakError, ProjectSettings,
+    CONTENT_DIR_NAME, PROJECT_SETTINGS_FILE, TOC_FILE_NAME,
 };
 pub use pulsar_content::{PackEvent, PackReport};
 use serde::Serialize;
@@ -112,6 +114,9 @@ pub enum PackageError {
     AbsolutePaths(Vec<String>),
     #[error("writing content failed: {0}")]
     Write(String),
+    /// A file was edited between the cook and the write.
+    #[error("`{0}` changed while the project was packed; build again")]
+    Changed(String),
     #[error("building the game failed: {0}")]
     Build(String),
     #[error("cancelled")]
@@ -235,27 +240,30 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if options.loose {
         reset_output_dir(&content_dir)
             .map_err(|e| PackageError::Write(format!("{}: {e}", content_dir.display())))?;
-        for (rel, bytes) in &content {
-            write_loose(&content_dir, rel, bytes)?;
+        for (rel, file) in &content {
+            let bytes = file
+                .load()
+                .map_err(|e| PackageError::Write(e.to_string()))?;
+            if !file.is(&bytes) {
+                AssetHashes::forget(&project);
+                return Err(PackageError::Changed(rel.clone()));
+            }
+            write_loose(&content_dir, rel, &bytes)?;
         }
     } else {
-        let key =
-            ContentKey::load_or_create(&project).map_err(|e| PackageError::Write(e.to_string()))?;
-        let pack = write_pak_set(
+        write_pack(
+            &project,
             &content_dir,
             &content,
-            key,
-            pack_settings(options.profile),
-            &mut |event| log_pack_event(&event),
+            options.profile,
+            &mut |_| {},
             &|| false,
-        )
-        .map_err(|e| PackageError::Write(e.to_string()))?;
-        log_pack_report(&pack);
+        )?;
         report.pak = Some(content_dir.join(TOC_FILE_NAME));
     }
     report.files = content
         .iter()
-        .map(|(rel, bytes)| (rel.clone(), bytes.len() as u64))
+        .map(|(rel, file)| (rel.clone(), file.len))
         .collect();
     report.out = options.out.clone();
 
@@ -273,6 +281,44 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         )?);
     }
     Ok(report)
+}
+
+/// Write `content` as the pak set in `content_dir`, logging what is done.
+fn write_pack(
+    project: &Path,
+    content_dir: &Path,
+    content: &Content,
+    profile: BuildProfile,
+    on_event: &mut dyn FnMut(&PackEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PackReport, PackageError> {
+    let key =
+        ContentKey::load_or_create(project).map_err(|e| PackageError::Write(e.to_string()))?;
+    let inputs = content
+        .iter()
+        .map(|(rel, file)| (rel.as_str(), file.pak_input()))
+        .collect();
+    let pack = write_pak_set_from(
+        content_dir,
+        &inputs,
+        key,
+        pack_settings(profile),
+        &mut |event| {
+            log_pack_event(&event);
+            on_event(&event);
+        },
+        cancelled,
+    )
+    .map_err(|error| match error {
+        PakError::Changed(rel) => {
+            // The record may be what is wrong: the next cook reads every file.
+            AssetHashes::forget(project);
+            PackageError::Changed(rel)
+        }
+        error => PackageError::Write(error.to_string()),
+    })?;
+    log_pack_report(&pack);
+    Ok(pack)
 }
 
 /// What [`pack_content`] did.
@@ -317,21 +363,14 @@ pub fn pack_content(
         report.assets,
         content.len()
     );
-    let key =
-        ContentKey::load_or_create(&project).map_err(|e| PackageError::Write(e.to_string()))?;
-    let pack = write_pak_set(
+    let pack = write_pack(
+        &project,
         content_dir,
         &content,
-        key,
-        pack_settings(profile),
-        &mut |event| {
-            log_pack_event(&event);
-            on_event(&event);
-        },
+        profile,
+        on_event,
         cancelled,
-    )
-    .map_err(|e| PackageError::Write(e.to_string()))?;
-    log_pack_report(&pack);
+    )?;
     Ok(PackContentReport {
         pack,
         warnings: report.warnings,
