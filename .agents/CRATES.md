@@ -76,6 +76,7 @@ The heart of the engine.
 | `pulsar_script_math` | glam math types (Vec2/3/4, DVec3, Quat, Mat4) as script value types with natives |
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
 | `pulsar_script_conformance` | Runs modules interpreted and as generated Rust and compares everything observable (`just conformance`) |
+| `pulsar_download` | The one HTTPS downloader for what the engine installs when asked (language servers, a platform's tools), with the check against a pinned size and SHA-256 |
 | `pulsar_std` | Blueprint standard library (kind-neutral domains; a kind's script API is its component methods) |
 | `pulsar_vr` | VR rules: poses, hands, panels, the hand dock, pointers, a game's gamepad and seat; glam only unless its `openxr` feature reads the controllers and head (`.agents/VR_EDITOR.md`) |
 | `pulsar_vr_overlay` | What VR draws in the scene, and the Helio pass that draws it |
