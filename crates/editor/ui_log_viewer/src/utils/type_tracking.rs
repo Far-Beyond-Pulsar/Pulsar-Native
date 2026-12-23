@@ -171,7 +171,7 @@ impl TypeTracker {
             .filter(|site| site.total_bytes > 0 && site.count > 0)
             .collect();
 
-        sites.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
+        sites.sort_by_key(|site| std::cmp::Reverse(site.total_bytes));
         sites.truncate(100); // Keep top 100
         sites
     }

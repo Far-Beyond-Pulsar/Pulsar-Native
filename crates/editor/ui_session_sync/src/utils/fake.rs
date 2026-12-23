@@ -112,7 +112,7 @@ impl FakeJoinBackend {
                 Some((b"{\"v\":3}", ago(400))),
             )
             .file(
-                "assets/old_prop.mesh",
+                "assets/old_prop.bin",
                 Some(b"old"),
                 None,
                 Some((b"changed", ago(30))),
@@ -129,7 +129,7 @@ impl FakeJoinBackend {
                 Some((b"a", ago(900))),
                 Some((b"mine", ago(10))),
             )
-            .file("assets/sky.hdr", None, Some((b"sky", ago(1000))), None)
+            .file("assets/dawn.hdr", None, Some((b"dawn", ago(1000))), None)
             .file(
                 "src/game.rs",
                 Some(old),

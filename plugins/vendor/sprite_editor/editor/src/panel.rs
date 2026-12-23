@@ -182,7 +182,7 @@ impl SpriteEditor {
                 window,
                 cx,
                 Field::LayerName,
-                &t!("Sprite.Placeholder.LayerName").to_string(),
+                t!("Sprite.Placeholder.LayerName").as_ref(),
                 &mut subs,
             ),
             frame_ms: make(window, cx, Field::FrameMs, "ms", &mut subs),
@@ -190,56 +190,56 @@ impl SpriteEditor {
                 window,
                 cx,
                 Field::TagName,
-                &t!("Sprite.Placeholder.TagName").to_string(),
+                t!("Sprite.Placeholder.TagName").as_ref(),
                 &mut subs,
             ),
             slice_name: make(
                 window,
                 cx,
                 Field::SliceName,
-                &t!("Sprite.Placeholder.SliceName").to_string(),
+                t!("Sprite.Placeholder.SliceName").as_ref(),
                 &mut subs,
             ),
             canvas_w: make(
                 window,
                 cx,
                 Field::CanvasW,
-                &t!("Sprite.Field.Width").to_string(),
+                t!("Sprite.Field.Width").as_ref(),
                 &mut subs,
             ),
             canvas_h: make(
                 window,
                 cx,
                 Field::CanvasH,
-                &t!("Sprite.Field.Height").to_string(),
+                t!("Sprite.Field.Height").as_ref(),
                 &mut subs,
             ),
             scale_w: make(
                 window,
                 cx,
                 Field::ScaleW,
-                &t!("Sprite.Field.Width").to_string(),
+                t!("Sprite.Field.Width").as_ref(),
                 &mut subs,
             ),
             scale_h: make(
                 window,
                 cx,
                 Field::ScaleH,
-                &t!("Sprite.Field.Height").to_string(),
+                t!("Sprite.Field.Height").as_ref(),
                 &mut subs,
             ),
             grid_w: make(
                 window,
                 cx,
                 Field::GridW,
-                &t!("Sprite.Placeholder.GridW").to_string(),
+                t!("Sprite.Placeholder.GridW").as_ref(),
                 &mut subs,
             ),
             grid_h: make(
                 window,
                 cx,
                 Field::GridH,
-                &t!("Sprite.Placeholder.GridH").to_string(),
+                t!("Sprite.Placeholder.GridH").as_ref(),
                 &mut subs,
             ),
         };
@@ -386,7 +386,7 @@ impl SpriteEditor {
                     }
                 }
                 if n == 3 {
-                    self.doc.status = t!("Sprite.Status.Exported").to_string().into();
+                    self.doc.status = t!("Sprite.Status.Exported").to_string();
                 }
             }
             Err(e) => self.doc.status = e,
@@ -1017,8 +1017,7 @@ impl Render for SpriteEditor {
             t!(
                 "Sprite.Status.Zoom",
                 percent = (self.view.zoom * 100.0 / Self::device_scale(window)).round()
-            )
-            .to_string(),
+            ),
             self.hover
                 .map(|p| format!("x {} y {}   ", p.0, p.1))
                 .unwrap_or_default(),
@@ -1027,7 +1026,7 @@ impl Render for SpriteEditor {
                 .and_then(|m| m.bounds())
                 .map(|b| format!(
                     "{}   ",
-                    t!("Sprite.Status.Selection", width = b[2], height = b[3]).to_string()
+                    t!("Sprite.Status.Selection", width = b[2], height = b[3])
                 ))
                 .unwrap_or_default(),
             doc.status,
@@ -1056,7 +1055,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "save",
                 IconName::FloppyDisk,
-                &t!("Sprite.Button.SaveShortcut").to_string(),
+                t!("Sprite.Button.SaveShortcut").as_ref(),
                 false,
                 cx,
                 |this, _, cx| this.save(cx),
@@ -1064,7 +1063,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "undo",
                 IconName::Undo,
-                &t!("Sprite.Menu.Undo").to_string(),
+                t!("Sprite.Menu.Undo").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.undo(w, cx),
@@ -1072,7 +1071,7 @@ impl Render for SpriteEditor {
             .child(icon_button(
                 "redo",
                 IconName::Redo,
-                &t!("Sprite.Menu.Redo").to_string(),
+                t!("Sprite.Menu.Redo").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.redo(w, cx),
@@ -1282,7 +1281,7 @@ impl SpriteEditor {
                     .child(icon_button(
                         "swap-colors",
                         IconName::Undo,
-                        &t!("Sprite.Button.SwapColors").to_string(),
+                        t!("Sprite.Button.SwapColors").as_ref(),
                         false,
                         cx,
                         |this, w, cx| this.act_w(w, cx, |d| std::mem::swap(&mut d.fg, &mut d.bg)),
@@ -1369,7 +1368,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "zoom-out",
                 IconName::Minus,
-                &t!("Sprite.Button.ZoomOut").to_string(),
+                t!("Sprite.Button.ZoomOut").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -1385,7 +1384,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "zoom-in",
                 IconName::Plus,
-                &t!("Sprite.Button.ZoomIn").to_string(),
+                t!("Sprite.Button.ZoomIn").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {

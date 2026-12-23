@@ -3,7 +3,6 @@
 //! pixels under a cursor.
 
 use super::*;
-use crate::scene::lock::SceneLockExt as _;
 use glam::Mat4;
 
 /// An eye the headset places: the view this renderer draws from while set,

@@ -373,13 +373,18 @@ impl NavSidebar {
                     .into_any_element()
             }
             SidebarSection::Tasks => {
-                let view = self.tasks_view.get_or_insert_with(|| {
-                    cx.new(|cx| ui_log_viewer::TaskQueuePanel::new_embedded(window, cx))
-                });
-                div()
-                    .size_full()
-                    .child(gpui::AnyView::from(view.clone()))
-                    .into_any_element()
+                if self.tasks_view.is_none() {
+                    self.tasks_view = ui_common::editor_tools::tasks_view(window, cx);
+                }
+                match &self.tasks_view {
+                    Some(view) => div().size_full().child(view.clone()).into_any_element(),
+                    None => div()
+                        .p_3()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No tool that shows tasks is installed.")
+                        .into_any_element(),
+                }
             }
             SidebarSection::Files => div().into_any_element(),
         }

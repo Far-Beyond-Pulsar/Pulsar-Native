@@ -4,9 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    actions, div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext, Context, Entity,
-    InteractiveElement as _, IntoElement, Menu, MenuItem, MouseButton, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window,
+    actions, div, px, AnyElement, App, AppContext, Context, Entity, InteractiveElement as _,
+    IntoElement, Menu, MenuItem, MouseButton, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window,
 };
 use ui::{
     badge::Badge,

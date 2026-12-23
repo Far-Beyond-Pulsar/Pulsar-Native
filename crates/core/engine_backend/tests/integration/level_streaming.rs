@@ -180,8 +180,12 @@ fn a_walk_brings_objects_in_and_out_and_back_as_they_were() {
     let (mut world, cells) = load(objects);
     let mut streaming = LevelStreaming::new(cells.unwrap());
     assert!(ids(&world).is_empty());
+    assert!(!streaming.is_settled(&[[0.0; 3]]), "nothing is in yet");
 
     go(&mut streaming, &mut world, 0.0);
+    // The game takes the world's write lock only when this is false.
+    assert!(streaming.is_settled(&[[0.0; 3]]));
+    assert!(!streaming.is_settled(&[[1000.0, 0.0, 0.0]]));
     // Within 100 of a cell's box: a radius of 1 around each centre.
     assert_eq!(ids(&world), ["o00", "o01", "o02", "o03", "o04", "o05"]);
     assert!(streaming.is_streamed_out("o50"));
@@ -305,6 +309,7 @@ fn a_budget_spreads_a_cell_over_ticks() {
     let mut streaming = LevelStreaming::new(cells.unwrap());
     let mut steps = 1;
     while !streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO) {
+        assert!(!streaming.is_settled(&[[0.0; 3]]), "part of a cell is in");
         steps += 1;
         assert!(steps < 1000);
     }

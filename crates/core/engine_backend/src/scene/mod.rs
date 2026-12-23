@@ -216,7 +216,7 @@ pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
         } else {
             kb as usize * 1024
         },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
@@ -262,7 +262,7 @@ pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },
-        time: (ms > 0).then(|| std::time::Duration::from_millis(ms as u64)),
+        time: (ms > 0).then(|| std::time::Duration::from_millis(ms)),
     }
 }
 
