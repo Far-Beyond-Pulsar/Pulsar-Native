@@ -137,6 +137,7 @@ impl PulsarApp {
             },
         };
 
+        super::event_handlers::show_current_diagnostics(&mut app, cx);
         app.state.task_queue_watch = Some(watch_task_queue(cx));
         sync_file_types_into_drawer(&mut app, cx);
         if has_project {
