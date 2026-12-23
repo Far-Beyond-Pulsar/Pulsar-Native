@@ -668,6 +668,7 @@ fn spawning_an_unknown_class_releases_the_entity() {
             class: "Nope".into(),
             parent: None,
             position: [0.0; 3],
+            by: None,
         }],
         &mut report,
     );
@@ -1023,6 +1024,7 @@ mod script_events {
                 entity: a.bits(),
                 other: b.bits(),
                 impulse: 3.0,
+                ..Default::default()
             },
         );
         game.tick_once();
@@ -1101,6 +1103,7 @@ mod script_events {
                 entity: b.bits(),
                 other: 0,
                 impulse: 1.0,
+                ..Default::default()
             },
         );
         game.scene_store.write().world.despawn_tree(b);
@@ -1173,6 +1176,7 @@ mod script_events {
                     entity: a.bits(),
                     other: 0,
                     impulse: 1.0,
+                    ..Default::default()
                 },
             );
             game.end_scripts();
@@ -1264,6 +1268,7 @@ mod script_events {
 
 // ---- Play-in-Editor sessions ------------------------------------------
 
+#[cfg(feature = "client")]
 mod pie_session {
     use super::*;
     use crate::embed::PieSession;

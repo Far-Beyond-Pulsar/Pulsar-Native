@@ -48,6 +48,7 @@ pub struct NumberFieldBinding {
     setter: Option<Arc<dyn Fn(&mut SceneObjectData, f64) + Send + Sync>>,
     getter_db: Option<Arc<dyn Fn(&ObjectId, &SharedScene) -> Option<f64> + Send + Sync>>,
     setter_db: Option<Arc<dyn Fn(&ObjectId, f64, &SharedScene) -> bool + Send + Sync>>,
+    snap: Option<Arc<dyn Fn() -> Option<f64> + Send + Sync>>,
 }
 
 impl NumberFieldBinding {
@@ -61,7 +62,23 @@ impl NumberFieldBinding {
             setter: None,
             getter_db: Some(Arc::new(getter)),
             setter_db: Some(Arc::new(setter)),
+            snap: None,
         }
+    }
+
+    /// Round a typed (on commit, not per keystroke) or stepped value to the
+    /// step `snap` returns, while it returns one.
+    pub fn snapped_to<F>(mut self, snap: F) -> Self
+    where
+        F: Fn() -> Option<f64> + Send + Sync + 'static,
+    {
+        self.snap = Some(Arc::new(snap));
+        self
+    }
+
+    /// The step committed values are rounded to now, if any.
+    pub fn snap_step(&self) -> Option<f64> {
+        self.snap.as_ref().and_then(|snap| snap())
     }
 }
 
@@ -231,5 +248,28 @@ impl FieldBinding for BoolFieldBinding {
             "false" | "0" | "no" | "off" => Ok(false),
             _ => Err(format!("Invalid boolean: {}", s)),
         }
+    }
+}
+
+/// `value` rounded to a whole number of `step`s (as it is for no step), as
+/// the viewport's gizmo snaps a drag.
+pub fn snap_to_step(value: f64, step: Option<f64>) -> f64 {
+    match step {
+        Some(step) if step.is_finite() && step > 0.0 => (value / step).round() * step,
+        _ => value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snap_to_step;
+
+    #[test]
+    fn a_committed_value_rounds_to_the_step() {
+        assert_eq!(snap_to_step(7.4, Some(5.0)), 5.0);
+        assert_eq!(snap_to_step(-7.6, Some(5.0)), -10.0);
+        assert_eq!(snap_to_step(1.26, Some(0.5)), 1.5);
+        assert_eq!(snap_to_step(7.4, None), 7.4);
+        assert_eq!(snap_to_step(7.4, Some(0.0)), 7.4);
     }
 }

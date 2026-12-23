@@ -142,7 +142,7 @@ the editor on every input change.
 | `.pulsar/sdk/**` | generator, per machine | no | the engine SDK mirror: the only thing rebuilt per machine (2.3) |
 | `.pulsar/build/game/**` | generator | no | the game crate: `Cargo.toml`, `src/{main,lib,plugins,scripts}.rs`, nativized classes |
 | `.pulsar/build/generated.json` | generator | no | the record (2.4) |
-| `.gitignore` entries | generator adds once | yes | `/target`, `/.pulsar/sdk/`, `/.pulsar/build/` |
+| `.gitignore` entries | generator adds once | yes | `/target`, `/.pulsar/sdk/`, `/.pulsar/build/`, `/.pulsar/saves/` |
 
 No marker comments, no opt-outs. A user who wants different launcher code
 writes it in a scripts crate (2.6); a user who wants a different build setting

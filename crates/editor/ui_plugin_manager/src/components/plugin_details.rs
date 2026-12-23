@@ -143,6 +143,8 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
     let state = match (entry.kind, entry.enabled) {
         (EntryKind::Engine, _) => "Always present",
         (EntryKind::Library, _) => "Loaded",
+        (EntryKind::Project, true) => "Built into this project's game",
+        (EntryKind::Project, false) => "Not built into this project's game",
         (_, true) => "Enabled by this project",
         (_, false) => "Disabled for this project",
     };

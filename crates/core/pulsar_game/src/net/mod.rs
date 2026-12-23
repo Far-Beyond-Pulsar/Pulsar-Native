@@ -6,17 +6,32 @@
 //! [`Replicated`] ([`TickLoop::replicate`]) are spawned, moved and destroyed
 //! on every client they are relevant to. Level-placed objects are matched by
 //! their stable id. Nothing else replicates yet.
+//!
+//! The server's game thread only publishes what changed, into the segments of
+//! `pulsar_state_sync::cells`, and never waits for the network: a thread of
+//! its own ([`delivery`]) holds the connections and decides what each player
+//! is sent. The world itself is not shared between them.
 
+mod bot;
 mod client;
+mod delivery;
 mod protocol;
+mod remote;
 mod server;
+mod shown;
+#[cfg(test)]
+mod tests;
+
+pub use bot::{Bot, Seen};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use pulsar_settings::project::multiplayer as keys;
-use pulsar_state_sync::{GroupSpec, Lane, Reliability, Schema, SessionConfig};
+use pulsar_state_sync::cells::Layout;
+use pulsar_state_sync::{Lane, Schema};
+use std::sync::Arc;
 
 use crate::tick::TickLoop;
 
@@ -69,6 +84,42 @@ pub struct NetStatus {
     pub objects: usize,
 }
 
+/// What serving players costs, and what was sent so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServerStats {
+    /// Sends so far: one goes to every player when something is due.
+    pub sends: u32,
+    /// The latest send, part by part.
+    pub times: StepTimes,
+    /// The socket's totals.
+    pub traffic: pulsar_net::game::Traffic,
+}
+
+/// Where the time of one send went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepTimes {
+    /// Finding what changed in the world and publishing it. The only part
+    /// that is in the game's tick; the rest is the network thread's.
+    pub capture: Duration,
+    /// Reading datagrams, and taking in players who join, since the last send.
+    pub receive: Duration,
+    /// Deciding what each player is told about and is due.
+    pub interest: Duration,
+    /// Encoding each segment once for every baseline in use.
+    pub encode: Duration,
+    /// Putting datagrams together, sealing and sending them.
+    pub state: Duration,
+    /// Sending reliable messages, repeats and keepalives.
+    pub reliable: Duration,
+}
+
+impl StepTimes {
+    /// What the network thread did.
+    pub fn network(&self) -> Duration {
+        self.receive + self.interest + self.encode + self.state + self.reliable
+    }
+}
+
 /// The project's `project.multiplayer` settings.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct NetSettings {
@@ -82,6 +133,7 @@ pub(crate) struct NetSettings {
     pub margin: f32,
     pub max_entities: usize,
     pub position_step: f64,
+    pub cell_size: f64,
 }
 
 impl NetSettings {
@@ -109,6 +161,7 @@ impl NetSettings {
                 n => n as usize,
             },
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
+            cell_size: read(keys::CELL_M) as f64,
         }
     }
 }
@@ -131,21 +184,23 @@ pub(crate) fn transform_of(l: &Lanes) -> pulsar_scene_model::TransformValue {
     }
 }
 
-/// The one state group: transforms. Both ends build it from the server's step.
-pub(crate) fn session_config(position_step: f64) -> SessionConfig {
+/// How a transform is rounded, given the server's position step.
+pub(crate) fn schema(position_step: f64) -> Arc<Schema> {
     let mut lanes = vec![Lane::linear(position_step); 3];
     lanes.extend([Lane::angle_degrees(360.0 / 65536.0); 3]);
     lanes.extend([Lane::linear(1.0 / 4096.0); 3]);
-    let mut group = GroupSpec::new("transform", Schema::new(lanes), Reliability::Reliable);
-    group.resend_us = 100_000;
-    let mut config = SessionConfig::new(vec![group]);
-    config.mtu = pulsar_net::game::MAX_STATE;
-    config
+    Schema::new(lanes)
+}
+
+/// What both ends build from the server's settings.
+pub(crate) fn layout(position_step: f64, cell_size: f64) -> Arc<Layout> {
+    let rest = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    Arc::new(Layout::new(schema(position_step), cell_size, &rest))
 }
 
 enum Side {
-    Server(server::Server),
-    Client(client::Client),
+    Server(Box<server::Server>),
+    Client(Box<client::Client>),
 }
 
 /// A game's network session; the tick loop pumps it.
@@ -175,9 +230,12 @@ impl TickLoop {
             .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
         let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us);
+        let started = Instant::now();
+        let server = server::Server::new(host, settings, started)
+            .map_err(|e| format!("Cannot start the network thread: {e}"))?;
         self.net = Some(Box::new(NetSession {
-            side: Side::Server(server::Server::new(host, settings)),
-            started: Instant::now(),
+            side: Side::Server(Box::new(server)),
+            started,
         }));
         tracing::info!(%bound, "Listening for players");
         Ok(bound)
@@ -205,7 +263,7 @@ impl TickLoop {
                 .set_authority(false);
         }
         self.net = Some(Box::new(NetSession {
-            side: Side::Client(client::Client::new(connection)),
+            side: Side::Client(Box::new(client::Client::new(connection))),
             started: Instant::now(),
         }));
         tracing::info!(%server, "Joining");
@@ -259,6 +317,14 @@ impl TickLoop {
         }
     }
 
+    /// What serving players costs (`None` when this game is not a server).
+    pub fn server_stats(&self) -> Option<ServerStats> {
+        match self.net.as_ref().map(|net| &net.side) {
+            Some(Side::Server(server)) => Some(server.stats()),
+            _ => None,
+        }
+    }
+
     /// Replicate `entity` (server): clients it is relevant to get it, its
     /// moves and its destruction.
     pub fn replicate(&mut self, entity: pulsar_scenedb::Entity) {
@@ -290,7 +356,7 @@ impl TickLoop {
         };
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
-            Side::Server(server) => server.close(now),
+            Side::Server(server) => server.close(),
             Side::Client(client) => client.close(now),
         }
     }

@@ -24,17 +24,18 @@
 //! | [`EntitySpawned`] / [`EntityDestroyed`] | global | the script driver (`world::spawn` / `world::destroy`, objects removed from the world) |
 //! | [`KeyDown`] / [`KeyUp`], [`MouseButtonDown`] / [`MouseButtonUp`] | global | the game window / Play-in-Editor input forwarding |
 //! | [`PointerClaimedDown`] / [`PointerClaimedUp`] | global | the same, for a press something on screen claimed |
-//! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | physics (see below) |
+//! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | contact producers (see below) |
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
+//! | [`MatchEnded`] | global | `game::end_match`, once per level |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
+//! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
-//! Physics: nothing publishes `Hit` / `BeginOverlap` / `EndOverlap` today;
-//! the physics plugin publishes its own contact events
-//! (`physics::ColliderComponent.collision_enter`, ...). TODO(#924): publish
-//! one set of contact events, on the entity channel of each body involved.
+//! Contacts: [`Hit`], [`BeginOverlap`] and [`EndOverlap`] are raised only by
+//! contact producers, the plugins that simulate
+//! ([`crate::contacts`]); without one they never fire.
 
 use gamma::{Event, EventDescriptor, pulsar_event};
 
@@ -128,13 +129,24 @@ pub struct MouseWheel {
 }
 
 /// `entity` hit `other` (blocking contact). Published on `entity`'s channel.
+///
+/// Later fields are added at the end, so a handler of the first ones keeps
+/// working.
 #[pulsar_event(dynamic, name = "Hit", crate = gamma)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hit {
     pub entity: u64,
     pub other: u64,
     /// Magnitude of the contact impulse.
     pub impulse: f64,
+    /// Where they touched, in the world.
+    pub point_x: f64,
+    pub point_y: f64,
+    pub point_z: f64,
+    /// Unit normal of the surface hit, pointing from `other` into `entity`.
+    pub normal_x: f64,
+    pub normal_y: f64,
+    pub normal_z: f64,
 }
 
 /// `entity` started overlapping `other`. Published on `entity`'s channel.
@@ -169,6 +181,14 @@ pub struct Damage {
     pub target: u64,
     pub amount: f64,
     pub instigator: u64,
+}
+
+/// The level's match was won or lost (`game::end_match`); the first result
+/// counts until the level is loaded again.
+#[pulsar_event(dynamic, name = "MatchEnded", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MatchEnded {
+    pub won: bool,
 }
 
 /// Play started: every role the level selected was spawned (the player's
@@ -206,6 +226,24 @@ pub struct PossessionChanged {
     pub controller: u64,
     pub pawn: u64,
     pub possessed: bool,
+}
+
+/// The game was saved to `slot`, or could not be: `error` says why, and is
+/// empty when it worked.
+#[pulsar_event(dynamic, name = "GameSaved", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameSaved {
+    pub slot: String,
+    pub error: String,
+}
+
+/// The saved game `slot` is running again, or could not be loaded: `error`
+/// says why (the game being played goes on), and is empty when it worked.
+#[pulsar_event(dynamic, name = "GameLoaded", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameLoaded {
+    pub slot: String,
+    pub error: String,
 }
 
 /// A mouse button went down on something that takes the pointer for itself
@@ -258,10 +296,13 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<EndOverlap>(C::Physics),
         d::<TimerFired>(C::Gameplay),
         d::<Damage>(C::Gameplay),
+        d::<MatchEnded>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
         d::<PossessionChanged>(C::Gameplay),
+        d::<GameSaved>(C::Lifecycle),
+        d::<GameLoaded>(C::Lifecycle),
     ]
 }
 
@@ -274,8 +315,9 @@ mod tests {
     fn descriptors_use_script_friendly_fields() {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
-        // RoleSpawned, PossessionChanged).
-        assert_eq!(events.len(), 22);
+        // RoleSpawned, PossessionChanged) and the two of saved games
+        // (GameSaved, GameLoaded), and MatchEnded.
+        assert_eq!(events.len(), 25);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
@@ -283,7 +325,13 @@ mod tests {
             vec![
                 ("entity".to_owned(), FieldType::U64),
                 ("other".to_owned(), FieldType::U64),
-                ("impulse".to_owned(), FieldType::F64)
+                ("impulse".to_owned(), FieldType::F64),
+                ("point_x".to_owned(), FieldType::F64),
+                ("point_y".to_owned(), FieldType::F64),
+                ("point_z".to_owned(), FieldType::F64),
+                ("normal_x".to_owned(), FieldType::F64),
+                ("normal_y".to_owned(), FieldType::F64),
+                ("normal_z".to_owned(), FieldType::F64)
             ]
         );
         let names: std::collections::HashSet<_> = events.iter().map(|(d, _)| &d.name).collect();

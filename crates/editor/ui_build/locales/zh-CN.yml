@@ -36,7 +36,6 @@ Build.Configurator.SetActiveTooltip: "构建按钮使用此配置"
 Build.Configurator.Active: "活动"
 Build.Configurator.Duplicate: "复制"
 Build.Configurator.Delete: "删除"
-Build.Configurator.ConfirmDelete: "再次点击以删除"
 
 # General section
 Build.General.Title: "常规"

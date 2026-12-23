@@ -52,6 +52,9 @@ pulsar_findings::publish("My source", vec![
 - `Action::OpenFile` opens through the panel's navigation event.
   `OpenSettings` and `OpenWindow` (by registered window name) are carried out
   by `ui_core` (`construction.rs`, `run_finding_action`).
+- `Action::Run(Callback)` is for what only the publisher can do: the panel calls
+  it on the UI thread, and it only sends a request (on a channel) to whoever
+  published it. The callback's id must say everything it does.
 
 ### Who publishes today
 
@@ -62,9 +65,13 @@ pulsar_findings::publish("My source", vec![
 | Texture slots | `helio_component/src/texture_slots.rs`, a `FindingSource` with the engine's origin, collected about once a second | A scene's texture table at 90 percent (Warning) and each image that got no slot (Error, subject the image, with its attempts): the count is kept as binds are refused (no log per attempt; one log line when the table becomes full), the last 8 images are named |
 | Plugins | `ui_core/src/app/findings/project.rs` | The project's plugin resolution problems and the plugin catalog's problems |
 | Editor tasks | `ui_core/src/app/findings/editor.rs` | Stalled tasks, recent failed tasks, UI freezes and slow UI work |
+| Blueprint event nodes | `blueprint_editor_plugin` (`features/events/retarget.rs`), one source per open graph canvas | A family node whose action (Error) or component (Warning) is gone (Project), with Show node and Retarget actions. Listed only while the class is open |
 | Virtual geometry | `meshes_component::virtual_geometry_host`: a mesh whose virtual geometry could not be built (Performance) |
 | Mesh and foliage settings | `meshes_component::settings_findings`, `foliage_component::settings_findings` | Settings that contradict each other (Project): Mesh Impostors off with a hand-over chosen, Clade or Full Trees Up Close off while a foliage layer asks for it, a thinning or occlusion setting that reaches nothing. Published when the settings change |
+| Mesh LOD | `meshes_component::lod_findings` | An authored LOD level that cannot be drawn over its mesh (Project): its materials are not the mesh's and the section counts differ (`.agents/LOD.md`). Checked when a level mesh becomes resident or a LOD or mesh component changes |
+| Small meshes on virtual geometry | `meshes_component::small_vg_findings` (mesh objects) and `foliage_component::small_vg_findings` (stored layers with Virtual Geometry on) | Many small meshes drawn as virtual geometry, which costs more than impostors (Performance). Limits and their reasoning: `helio_mesh_api::vg_cost` |
 | Clade | `meshes_component::clade_store` (`report_derivation`) | A mesh whose derived Clade was refused (Project, Error): the plant source derived from the mesh could not be made, or its cook did not match the mesh at the fidelity gate's cameras. The detail carries the gate's numbers and the stage that lost the picture. Nothing is stored in its place; listed until that mesh derives, and said again in a later session from the stamp beside the derived source |
+| Material import | `materials_graph_editor` (`unstated_sidedness`), one source per imported FBX or OBJ | A material whose name says double sided although its format states no sidedness, so it is drawn one-sided (Project). Published by each import and re-import; gone once the graph says `double_sided`, and until the next import after a restart |
 | A plugin's own check | `pulsar_findings::FindingSource { origin, id, label, collect }` from its root `build` | Whatever the plugin knows. The editor runs `collect` on a worker about once a second while the plugin is enabled |
 
 A render pass that wants to report something only needs a `WARNING:` line in

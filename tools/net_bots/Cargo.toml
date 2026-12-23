@@ -1,0 +1,23 @@
+[package]
+name = "net_bots"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Load-tests a game's multiplayer server: a headless server and many headless players in processes of their own, over the real transport with simulated loss and latency, and a report of tick time, bytes and memory. Run: just net-bots"
+
+[dependencies]
+clap = { workspace = true }
+engine_backend = { path = "../../crates/core/engine_backend", default-features = false, features = ["render"] }
+engine_fs = { workspace = true }
+engine_state = { workspace = true }
+pulsar_core = { workspace = true }
+pulsar_game = { workspace = true }
+pulsar_net = { path = "../../crates/core/pulsar_net" }
+pulsar_scenedb = { workspace = true }
+pulsar_settings = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+
+[lints]
+workspace = true

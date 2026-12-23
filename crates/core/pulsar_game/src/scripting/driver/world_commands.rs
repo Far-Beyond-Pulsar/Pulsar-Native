@@ -10,6 +10,7 @@ use pulsar_scenedb::{Entity, World};
 
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::commands::WorldCommand;
+use crate::scripting::traits::TraitCheck;
 use pulsar_events::builtin::{EntityDestroyed, EntitySpawned};
 
 /// Release what dropped commands reserved.
@@ -37,6 +38,7 @@ impl ScriptDriver {
                     class,
                     parent,
                     position,
+                    by: _,
                 } => self.apply_spawn(world, entity, &class, parent, position, report),
                 WorldCommand::Destroy { entity } => self.apply_destroy(world, entity, report),
                 WorldCommand::SetViewTarget { entity } => {
@@ -44,8 +46,46 @@ impl ScriptDriver {
                     self.set_view_target(world, target);
                 }
                 WorldCommand::Host(request) => self.host_requests.push(request),
+                WorldCommand::CallTrait {
+                    target,
+                    trait_ref,
+                    method,
+                    args,
+                } => self.apply_trait_call(world, target, &trait_ref, &method, &args, report),
+                WorldCommand::RespawnPlayer => self.respawn_player(world, report),
+                WorldCommand::SetSpawnPoint { position } => self.spawn_point = Some(position),
+                WorldCommand::EndMatch { won } => self.end_match(world, won),
             }
         }
+    }
+
+    /// A script's `trait::call`. Calling on an object that does not implement
+    /// the trait does nothing; a trait nobody knows is reported.
+    fn apply_trait_call(
+        &mut self,
+        world: &mut World,
+        target: Entity,
+        trait_ref: &str,
+        method: &str,
+        args: &[pulsar_script_vm::Value],
+        report: &mut DriverReport,
+    ) {
+        if !world.is_alive(target) {
+            tracing::debug!(%trait_ref, %method, "trait call on an object that is gone");
+            return;
+        }
+        let known = self
+            .traits
+            .trait_id(&self.project_root, trait_ref)
+            .is_some();
+        if known
+            && !self.entity_implements_any(world, target, trait_ref)
+            && self.entity_trait_check(world, target, trait_ref) != TraitCheck::Unknown
+        {
+            tracing::debug!(%trait_ref, %method, "the object does not implement the trait");
+            return;
+        }
+        self.call_trait(world, target, trait_ref, method, args, report);
     }
 
     pub(super) fn apply_spawn(
@@ -165,12 +205,7 @@ impl ScriptDriver {
         // Parents before children; every script on the tree ends while its
         // components are still there.
         let mut tree = vec![entity];
-        let mut next = 0;
-        while next < tree.len() {
-            let children = world.children_of(Some(tree[next]));
-            tree.extend(children);
-            next += 1;
-        }
+        tree.extend(world.descendants_of(Some(entity)));
         for &node in &tree {
             self.stop(world, node, report);
         }

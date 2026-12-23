@@ -43,6 +43,7 @@ pub struct SourceCx<'a> {
     index: Option<Arc<engine_fs::ProjectFileIndex>>,
     files: Vec<PathBuf>,
     extensions: Vec<&'static str>,
+    assets: Vec<AssetKey>,
 }
 
 impl<'a> SourceCx<'a> {
@@ -52,6 +53,7 @@ impl<'a> SourceCx<'a> {
             index: engine_fs::open_project_file_index(root).ok().flatten(),
             files: Vec::new(),
             extensions: Vec::new(),
+            assets: Vec::new(),
         }
     }
 
@@ -64,7 +66,7 @@ impl<'a> SourceCx<'a> {
     /// path, see [`AssetPathSlot`]).
     pub fn resolve(&self, kind: &str, reference: &str) -> Option<PathBuf> {
         let reference = reference.trim();
-        if reference.contains(['/', '\\', '.']) {
+        if names_a_path(reference) {
             let path = self.root.join(reference.replace('\\', "/"));
             return engine_fs::virtual_fs::is_file(&path).then_some(path);
         }
@@ -105,6 +107,33 @@ impl<'a> SourceCx<'a> {
             self.extensions.push(extension);
         }
     }
+
+    /// The catalog declares events of the asset `id` of `kind`: what a script
+    /// that uses one of them depends on ([`AssetEvents::assets`]). A source
+    /// that names none depends on the asset it was asked about, when that was
+    /// named by id; one that is asked by path, or whose events come from
+    /// further assets, names them here.
+    pub fn depend_on_asset(&mut self, kind: &'static str, id: &str) {
+        let key = AssetKey {
+            kind,
+            id: id.to_owned(),
+        };
+        if !self.assets.contains(&key) {
+            self.assets.push(key);
+        }
+    }
+}
+
+/// An asset by its kind and stable id.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AssetKey {
+    pub kind: &'static str,
+    pub id: String,
+}
+
+/// Whether an asset reference is a project-relative path, not an asset id.
+fn names_a_path(reference: &str) -> bool {
+    reference.contains(['/', '\\', '.'])
 }
 
 /// The catalog of events an asset of one kind raises. Registered once by the
@@ -168,6 +197,7 @@ type Key = (PathBuf, &'static str, String);
 
 struct Entry {
     catalog: Arc<ComponentEventCatalog>,
+    assets: Arc<[AssetKey]>,
     /// Normalised absolute paths the catalog was built from.
     files: HashSet<String>,
     extensions: Vec<&'static str>,
@@ -231,22 +261,37 @@ impl EventCache {
         root: &Path,
         id: &str,
     ) -> Arc<ComponentEventCatalog> {
+        self.catalog_and_assets(source, root, id).0
+    }
+
+    /// [`catalog`](Self::catalog), with the assets whose events it declares.
+    fn catalog_and_assets(
+        &self,
+        source: &AssetEventSource,
+        root: &Path,
+        id: &str,
+    ) -> (Arc<ComponentEventCatalog>, Arc<[AssetKey]>) {
         let key: Key = (root.to_path_buf(), source.kind, id.to_owned());
         {
             let mut inner = lock(&self.inner);
             Self::drain(&mut inner, root);
             if let Some(entry) = inner.entries.get(&key) {
-                let catalog = entry.catalog.clone();
+                let found = (entry.catalog.clone(), entry.assets.clone());
                 inner.hits += 1;
-                return catalog;
+                return found;
             }
             inner.misses += 1;
         }
         // The source runs unlocked: it reads files, and may be slow.
         let mut cx = SourceCx::new(root);
         let catalog = Arc::new((source.declare)(&mut cx, id));
+        if cx.assets.is_empty() && !names_a_path(id) {
+            cx.depend_on_asset(source.kind, id);
+        }
+        let assets: Arc<[AssetKey]> = cx.assets.into();
         let entry = Entry {
             catalog: catalog.clone(),
+            assets: assets.clone(),
             files: cx.files.iter().map(|file| normal(file)).collect(),
             extensions: cx.extensions,
         };
@@ -254,7 +299,7 @@ impl EventCache {
         // A change that arrived while the source ran may have made this stale.
         Self::drain(&mut inner, root);
         inner.entries.insert(key, entry);
-        catalog
+        (catalog, assets)
     }
 
     /// The catalog a component's own values add (`#[bp_event_source]`), built
@@ -474,6 +519,10 @@ pub fn referenced_assets(
 pub struct AssetEvents {
     pub used: AssetUse,
     pub catalog: Arc<ComponentEventCatalog>,
+    /// The assets whose events the catalog declares
+    /// ([`SourceCx::depend_on_asset`]). Empty for the events of a component's
+    /// own values.
+    pub assets: Arc<[AssetKey]>,
 }
 
 /// The events the enabled components in `components` raise because of the
@@ -504,8 +553,12 @@ pub fn component_events_with(
                 else {
                     continue;
                 };
-                let catalog = cache.catalog(source, root, &used.asset_id);
-                out.push(AssetEvents { used, catalog });
+                let (catalog, assets) = cache.catalog_and_assets(source, root, &used.asset_id);
+                out.push(AssetEvents {
+                    used,
+                    catalog,
+                    assets,
+                });
             }
         }
         // Events the component's own values add (`#[bp_event_source]`).
@@ -525,6 +578,7 @@ pub fn component_events_with(
                     asset_id: String::new(),
                 },
                 catalog,
+                assets: Arc::from([]),
             });
         }
     }
@@ -616,6 +670,32 @@ mod tests {
                 entries: 2
             }
         );
+    }
+
+    fn naming(cx: &mut SourceCx<'_>, _: &str) -> ComponentEventCatalog {
+        cx.depend_on_asset("inputaction", "jump");
+        cx.depend_on_asset("inputaction", "jump");
+        ComponentEventCatalog::default()
+    }
+
+    #[test]
+    fn the_assets_a_catalog_depends_on_are_the_sources_or_the_asset_asked_for() {
+        let cache = EventCache::new();
+        let assets = |declare, id: &str| {
+            let (_, assets) = cache.catalog_and_assets(&source(declare), &root(), id);
+            assets
+                .iter()
+                .map(|asset| (asset.kind, asset.id.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(assets(declare, "map"), [("inputmap", "map".to_owned())]);
+        assert!(
+            assets(declare, "maps/map.inputmap").is_empty(),
+            "a path is not an asset id"
+        );
+        let named = [("inputaction", "jump".to_owned())];
+        assert_eq!(assets(naming, "named"), named, "once each");
+        assert_eq!(assets(naming, "named"), named, "from the cache too");
     }
 
     #[test]

@@ -264,6 +264,39 @@ fn records_round_trip_and_keep_undecodable_payloads() {
     assert_eq!(saved[3].data["value"], serde_json::json!("not a number"));
 }
 
+/// A level naming a class whose plugin is not loaded (a project's own plugin,
+/// still building or not allowed) keeps that component exactly as it was,
+/// however many times it is loaded and saved.
+#[test]
+fn a_component_of_a_plugin_that_is_not_loaded_is_saved_unchanged() {
+    let records = [Record {
+        class_name: "SpinnerFromAnUnloadedPlugin".into(),
+        enabled: false,
+        data: serde_json::json!({
+            "speed": 2.5,
+            "nested": { "list": [1, null, "x"] },
+            "__instance_id": "0000000000000000000000000000002a",
+        }),
+    }];
+    let mut saved = records.to_vec();
+    for _ in 0..2 {
+        let mut world = World::new();
+        let object = world.spawn();
+        let attached = pulsar_world_registry::attach_records(&mut world, object, &saved).unwrap();
+        assert!(world.get::<UnresolvedComponent>(attached[0]).is_some());
+        saved = pulsar_world_registry::component_records(&world, object);
+    }
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].class_name, records[0].class_name);
+    assert!(!saved[0].enabled);
+    assert_eq!(saved[0].data["speed"], serde_json::json!(2.5));
+    assert_eq!(saved[0].data["nested"], records[0].data["nested"]);
+    assert_eq!(
+        saved[0].data["__instance_id"],
+        records[0].data["__instance_id"]
+    );
+}
+
 #[test]
 fn a_refused_attach_writes_nothing() {
     let mut world = World::new();

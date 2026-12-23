@@ -153,7 +153,12 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
     }
 
     let gitignore = read(&f.project.join(".gitignore"));
-    for line in ["/target/", "/.pulsar/sdk/", "/.pulsar/build/"] {
+    for line in [
+        "/target/",
+        "/.pulsar/sdk/",
+        "/.pulsar/build/",
+        "/.pulsar/saves/",
+    ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }
 
@@ -463,7 +468,10 @@ fn the_sources_in_src_are_built_as_a_crate_of_the_game() {
         "{lib}"
     );
     assert!(
-        lib.contains("pub mod plugins {\n    pub use lights_component::*;\n}"),
+        lib.contains(
+            "pub mod plugins {\n    pub use lights_component::*;\n    \
+             pub use weight_plugin::*;\n}"
+        ),
         "{lib}"
     );
     let code = read(&f.project.join(".pulsar/build/code/Cargo.toml"));

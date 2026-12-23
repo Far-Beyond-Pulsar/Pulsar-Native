@@ -511,7 +511,7 @@
             "continentality_km": 2000.0,
             "rain_shadow_m": 2000.0,
             "ocean": true,
-            "texel_km": 25.0
+            "texel_km": 50.0
           },
           "soil_depth_m": 1.0,
           "surface": "Grass",

@@ -22,8 +22,8 @@ use std::cmp::Reverse;
 
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_reflection::Reflectable;
+use pulsar_scene_model::SceneWorldExt as _;
 use pulsar_scene_model::attachments;
-use pulsar_scene_model::hierarchy_transform::descendants_of;
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -242,6 +242,28 @@ impl CameraComponent {
     }
 }
 
+impl CameraRig {
+    /// Where the eye is and how it is turned for a camera whose owner has this
+    /// world rotation and position. The camera looks down the returned
+    /// rotation's -Z with its +Y up.
+    pub fn stand(
+        &self,
+        owner_rotation: glam::Quat,
+        owner_position: glam::DVec3,
+    ) -> (glam::Quat, glam::DVec3) {
+        // Following the control rotation, the view's yaw is the controller's
+        // (about the world's up) and the owner's own rotation is not the view's.
+        let base = match self.control_yaw {
+            Some(yaw) => glam::Quat::from_rotation_y(yaw),
+            None => owner_rotation,
+        };
+        let pitched = base * glam::Quat::from_rotation_x(self.pitch);
+        let eye = owner_position + (base * glam::Vec3::from(self.eye_offset)).as_dvec3();
+        let back = (pitched * glam::Vec3::NEG_Z).as_dvec3() * f64::from(self.arm_length);
+        (pitched, eye - back)
+    }
+}
+
 /// The camera's script surface: what a look input drives.
 #[pulsar_scenedb::component_methods]
 impl CameraComponent {
@@ -346,11 +368,14 @@ pub fn camera_on_object(world: &World, root: Entity) -> Option<SelectedCamera> {
     ) {
         return Some(found);
     }
-    let below = descendants_of(world, root).into_iter().flat_map(|owner| {
-        attachments::enabled_components_of::<CameraComponent>(world, owner)
-            .into_iter()
-            .map(move |(instance, camera)| (instance, owner, camera))
-    });
+    let below = world
+        .descendants_of(Some(root))
+        .into_iter()
+        .flat_map(|owner| {
+            attachments::enabled_components_of::<CameraComponent>(world, owner)
+                .into_iter()
+                .map(move |(instance, camera)| (instance, owner, camera))
+        });
     best(below)
 }
 

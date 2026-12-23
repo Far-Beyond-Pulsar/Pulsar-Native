@@ -42,7 +42,7 @@ pub const MAX_PLAYERS: Entry = (
     "Multiplayer / Session",
     16,
     1,
-    256,
+    4096,
 );
 pub const SEND_RATE_HZ: Entry = (
     "send_rate_hz",
@@ -89,10 +89,19 @@ pub const MARGIN_M: Entry = (
     0,
     1_000_000,
 );
+pub const CELL_M: Entry = (
+    "relevance_cell_m",
+    "Cell Size (m)",
+    "Objects are sent by cells this big, whole cells at a time; about a third of the radius is best",
+    "Multiplayer / Interest",
+    50,
+    1,
+    100_000,
+);
 pub const MAX_ENTITIES: Entry = (
     "max_entities_per_player",
     "Most Objects per Player",
-    "The nearest win; 0 is no limit",
+    "The nearest cells win; 0 is no limit",
     "Multiplayer / Interest",
     0,
     0,
@@ -119,6 +128,7 @@ pub fn register(cfg: &'static ConfigManager) {
         BURST_KB,
         RADIUS_M,
         MARGIN_M,
+        CELL_M,
         MAX_ENTITIES,
         POSITION_STEP_MM,
     ] {

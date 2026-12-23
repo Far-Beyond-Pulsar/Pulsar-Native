@@ -3,25 +3,16 @@ mod drag_update;
 mod gizmo_draw;
 mod math;
 mod nudge;
-mod pick;
 mod picking;
-mod proxy;
 mod registrations;
 #[cfg(test)]
 mod tests;
 
-pub use pick::{
-    content_triangles, describe_sub_object, sub_object_summary, InstanceInfo, PickHit,
-    PickRegistration, PickShape, SubObjectFns, SubObjectSummary,
-};
-pub use proxy::{
-    commit_instance_edit, despawn_instance_proxies, spawn_instance_proxy, EditError, InstanceEdit,
-    InstanceProxy,
-};
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
+use crate::scene::pick;
 use crate::scene::pivots::{pivot_offset_of, pivot_point};
 use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue, Visibility};
 use glam::{DVec3, Mat3, Mat4, Vec2, Vec3};
@@ -35,6 +26,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 static LOCATION_SNAP: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ROTATION_SNAP: AtomicU32 = AtomicU32::new(15.0f32.to_bits());
 static SCALE_SNAP: AtomicU32 = AtomicU32::new(0.1f32.to_bits());
+
+/// The translation snap step in world units.
+pub(super) fn location_snap() -> f32 {
+    f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed))
+}
 
 pub(super) fn set_snap_settings(location: f32, rotation: f32, scale: f32) {
     if location.is_finite() && location > 0.0 {
@@ -258,10 +254,20 @@ impl SceneInteraction {
     fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
         let movable = |entity: Entity| {
-            world
-                .get::<Visibility>(entity)
-                .is_some_and(|v| v.visible && !v.locked)
+            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
         };
+        // Sub-objects selected inside the one selected object are what moves: their proxy.
+        if let &[only] = selection.as_slice() {
+            if movable(only) {
+                if let Some(proxy) = pick::proxy_of(world, only) {
+                    let transform = world_transform_of(world, proxy)?;
+                    return Some(GizmoTargets {
+                        objects: vec![(proxy, transform)],
+                        pivot: transform,
+                    });
+                }
+            }
+        }
         // A selected object inside another selected one moves with it.
         let inside_selected = |entity: Entity| {
             let mut at = world.parent_of(entity);

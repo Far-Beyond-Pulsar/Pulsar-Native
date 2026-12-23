@@ -64,6 +64,7 @@ impl GpuRendererBuilder {
             details_published: None,
             gpu_memory: None,
             findings: super::renderer_findings::RendererFindings::default(),
+            overrides: Default::default(),
             frame_budget_ms: None,
         }
     }
@@ -117,6 +118,12 @@ pub struct RendererDetails {
     /// GPU pass stepping is on (`gpu_pass_stepping`): every pass waits for
     /// the GPU, so the frame time is far above what its passes add up to.
     pub pass_stepping: bool,
+    /// The field of view the newest frame drew with and what set it: the
+    /// project setting, or a plugin's optics that override it. `None` for an
+    /// orthographic view.
+    pub field_of_view: Option<crate::subsystems::render::DrawnFieldOfView>,
+    /// The internal and output resolutions and the upscaling preset.
+    pub resolution: Option<crate::subsystems::render::DrawnResolution>,
 }
 
 /// The renderer's statistics, for diagnostics overlays.
@@ -187,6 +194,9 @@ pub struct GpuRenderer {
     gpu_memory: Option<(Instant, Option<u64>)>,
     /// What this renderer reports to the Problems panel.
     findings: super::renderer_findings::RendererFindings,
+    /// What the Project Settings window is told this renderer's scene
+    /// overrides.
+    overrides: pulsar_settings::overrides::Publisher,
     /// How long a frame may take (its output's refresh interval), in ms.
     frame_budget_ms: Option<f32>,
 }
@@ -367,6 +377,14 @@ impl GpuRenderer {
                 .helio_renderer
                 .as_ref()
                 .is_some_and(|renderer| renderer.pass_stepping()),
+            field_of_view: self
+                .helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.drawn_field_of_view()),
+            resolution: self
+                .helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.drawn_resolution()),
         };
         let health = self
             .helio_renderer
@@ -378,6 +396,11 @@ impl GpuRenderer {
             self.frame_budget_ms,
             health.as_ref(),
             details.pass_stepping,
+        );
+        self.overrides.publish(
+            self.helio_renderer
+                .as_ref()
+                .and_then(|renderer| renderer.field_of_view_override()),
         );
         self.stats_feed.publish_details(details);
     }
@@ -447,6 +470,23 @@ impl GpuRenderer {
             .as_ref()
             .map(|r| r.is_initialized())
             .unwrap_or(false)
+    }
+
+    /// Moves when another graph is installed
+    /// (`HelioRenderer::graph_revision`); `None` before the renderer is built.
+    /// Read-only diagnostics: lets a test see a rebuild land.
+    pub fn graph_revision(&self) -> Option<u64> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.graph_revision())
+    }
+
+    /// Whether a pipeline renders, rather than the status screen.
+    pub fn pipeline_ready(&self) -> bool {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|renderer| renderer.health())
+            .is_some_and(|(status, _)| status.is_ready())
     }
 
     /// The scene renderer's host part of type `T` (a plugin's), read through `f`, once the renderer is built.

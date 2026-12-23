@@ -4,6 +4,10 @@
 //! to it). Both are one `SettingsScreen`: a searchable navigation tree and a
 //! virtualized page of sections.
 
+use ui::confirm::ConfirmHost;
+
+rust_i18n::i18n!("locales", fallback = "en");
+
 pub mod components;
 mod handlers;
 pub mod utils;
@@ -14,15 +18,15 @@ pub use utils::game::set_level_extensions;
 pub use utils::model::WindowKind;
 pub use window::{EditorSettingsWindow, ProjectSettingsWindow, SettingsParams};
 
+/// Builds the provider controls, given the host of the settings window's prompts.
+type AiConnectionsBuilder = fn(ConfirmHost, &mut gpui::Window, &mut gpui::App) -> gpui::AnyView;
+
 /// The editor supplies its live provider controls without introducing a dependency on ui_core.
 #[derive(Clone, Copy)]
-struct AiConnectionsFactory(fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView);
+struct AiConnectionsFactory(AiConnectionsBuilder);
 
 impl gpui::Global for AiConnectionsFactory {}
 
-pub fn register_ai_connections(
-    factory: fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView,
-    cx: &mut gpui::App,
-) {
+pub fn register_ai_connections(factory: AiConnectionsBuilder, cx: &mut gpui::App) {
     cx.set_global(AiConnectionsFactory(factory));
 }

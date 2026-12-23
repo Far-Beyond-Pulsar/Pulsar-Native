@@ -8,7 +8,7 @@
 //! tick loop after the script phase.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use engine_backend::scene::EditorCamera;
@@ -43,6 +43,20 @@ pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
     SetInputMode(InputMode),
+    /// Draw at most this many frames a second; 0 for no cap.
+    SetFrameRateCap(u32),
+    /// Save the game to this slot.
+    SaveGame(String),
+    /// Load the game saved in this slot.
+    LoadGame(String),
+    /// Delete the save in this slot.
+    DeleteSave(String),
+    /// Forget how the player left this level.
+    ForgetLevel(String),
+    /// Forget how the player left every level.
+    ForgetLevels,
+    /// Load the level being played again, from its file.
+    RestartLevel,
     /// End the game.
     Quit,
 }
@@ -71,6 +85,8 @@ struct State {
     input_mode: AtomicU8,
     quit: AtomicBool,
     in_background: AtomicBool,
+    /// 0: the game has not set a cap; else the cap plus one.
+    frame_rate_cap: AtomicU64,
     levels: Mutex<VecDeque<LevelEvent>>,
 }
 
@@ -92,6 +108,21 @@ impl GameControl {
             .store(u8::from(mode == InputMode::Ui), Ordering::SeqCst);
     }
 
+    /// The frame rate cap the game set at run time (0: no cap), or `None`
+    /// while the project's setting (`graphics.frame_rate_cap`) applies.
+    pub fn frame_rate_cap(&self) -> Option<u32> {
+        let stored = self.0.frame_rate_cap.load(Ordering::SeqCst);
+        stored.checked_sub(1).map(|fps| fps as u32)
+    }
+
+    /// Cap a standalone game's frame rate (0: no cap), over the project's
+    /// setting.
+    pub fn set_frame_rate_cap(&self, fps: u32) {
+        self.0
+            .frame_rate_cap
+            .store(u64::from(fps) + 1, Ordering::SeqCst);
+    }
+
     /// Whether the game asked to end.
     pub fn quit_requested(&self) -> bool {
         self.0.quit.load(Ordering::SeqCst)
@@ -107,6 +138,7 @@ impl GameControl {
         self.0.in_background.load(Ordering::SeqCst)
     }
 
+    #[cfg(feature = "client")]
     pub(crate) fn set_in_background(&self, in_background: bool) {
         self.0.in_background.store(in_background, Ordering::SeqCst);
     }
@@ -141,5 +173,15 @@ mod tests {
         assert_eq!(InputMode::parse("UI"), Some(InputMode::Ui));
         assert_eq!(InputMode::parse(" game "), Some(InputMode::Game));
         assert_eq!(InputMode::parse("menu"), None);
+    }
+
+    #[test]
+    fn a_cap_of_zero_set_at_run_time_is_not_the_projects_setting() {
+        let control = GameControl::default();
+        assert_eq!(control.frame_rate_cap(), None);
+        control.set_frame_rate_cap(0);
+        assert_eq!(control.frame_rate_cap(), Some(0));
+        control.clone().set_frame_rate_cap(60);
+        assert_eq!(control.frame_rate_cap(), Some(60));
     }
 }

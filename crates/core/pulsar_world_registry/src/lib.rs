@@ -84,6 +84,10 @@ pub use pulsar_component_lifecycle::{
 pub mod asset_path;
 mod classes;
 mod component_events;
+mod component_status;
+pub use component_status::{component_status_watch, ComponentStatus, ComponentStatusRegistration};
+mod component_warnings;
+pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
 pub mod input_mode;
@@ -109,6 +113,7 @@ pub mod values;
 // Linked so the math value types and natives are in every host that builds
 // the script registry; nothing references them by name.
 use pulsar_script_math as _;
+pub mod script_functions;
 mod script_natives;
 
 // The unified reflection dispatcher and its property accessors --
@@ -149,6 +154,7 @@ pub use change_watch::ComponentWatch;
 pub use object_feed::{ObjectDelta, ObjectFeed, ObjectUpdate};
 pub use scene_payloads::{scene_payloads, scene_settling, ScenePayloadRegistration, ScenePayloads};
 pub use scene_subsystems::{install_scene_subsystems, SceneSubsystemRegistration};
+pub use script_functions::ScriptFunctionsRegistration;
 pub use systems::{System, SystemContext, SystemRegistration};
 
 pub use classes::{
@@ -159,10 +165,10 @@ pub use classes::{
 };
 pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{
-    component_event_registrations, component_event_sources, flush_component_events,
-    queue_component_event, register_component_events, ComponentContext, ComponentEventOutbox,
-    ComponentEventRegistration, ComponentEventSourceRegistration, ComponentEventWriter,
-    DynamicEvent, QueuedComponentEvent,
+    component_event_registrations, component_event_sources, explain_disabled_plugin,
+    flush_component_events, queue_component_event, register_component_events, ComponentContext,
+    ComponentEventOutbox, ComponentEventRegistration, ComponentEventSourceRegistration,
+    ComponentEventWriter, DynamicEvent, QueuedComponentEvent,
 };
 pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
 pub use registration::{Presentation, WorldComponentClass, WorldComponentRegistration};

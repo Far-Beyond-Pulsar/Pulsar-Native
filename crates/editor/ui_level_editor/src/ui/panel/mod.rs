@@ -28,6 +28,7 @@ use super::viewport::helio_viewport::HelioViewport;
 
 use engine_backend::services::gpu_renderer::{GpuRenderer, GpuRendererBuilder};
 use std::sync::{Arc, Mutex};
+use ui::confirm::ConfirmHost;
 use ui::settings::EngineSettings;
 use ui::{notification::Notification, ContextModal as _};
 
@@ -51,6 +52,8 @@ use plugin_manager;
 /// `frame_pump`'s doc for why polling beats cross-panel notify cascades here.
 pub struct LevelEditorPanel {
     focus_handle: FocusHandle,
+    /// Asks before another scene replaces unsaved changes.
+    confirm: ConfirmHost,
 
     // UI components are separate entities rendered with `AnyView::cached`.
     toolbar: Entity<ToolbarView>,
@@ -101,9 +104,12 @@ pub struct LevelEditorPanel {
     /// a `Copy` id is what keeps it from touching the dock area for nothing.
     /// Mode panel entities are cached by id so their local navigation,
     /// search, collapse and scroll state survives mode switches.
-    applied_mode_layout: Option<crate::tool_modes::ToolModeId>,
+    /// The tool mode and level kind the left dock was last laid out for.
+    applied_mode_layout: Option<(crate::tool_modes::ToolModeId, Option<&'static str>)>,
     mode_panels:
         std::collections::HashMap<crate::tool_modes::ToolModeId, Vec<Arc<dyn ui::dock::PanelView>>>,
+    /// A level kind's panels, by the kind's id (cached like the modes').
+    level_panels: std::collections::HashMap<&'static str, Vec<Arc<dyn ui::dock::PanelView>>>,
 
     // Keeps the polling task alive for the lifetime of the panel.
     _root_input_poller: gpui::Task<()>,
@@ -147,7 +153,7 @@ impl LevelEditorPanel {
             profiling::profile_scope!("LevelEditorPanel::tab_decoration (state busy: last copy)");
             return self.decoration.lock().clone();
         };
-        let file = state.scene.current_scene.clone();
+        let file = state.scene.tab_file().map(ToOwned::to_owned);
         let unsaved = state.scene.has_unsaved_changes;
         drop(state);
         let mut cached = self.decoration.lock();
@@ -217,6 +223,9 @@ impl Panel for LevelEditorPanel {
     }
 
     fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut App) {
+        if active {
+            crate::core::collab::carets::SessionCarets::install(&self.shared_state, cx);
+        }
         self.viewport
             .update(cx, |v, _| v.set_tab_active(true, active));
         // Split-off viewports are inside this tab too.
@@ -228,7 +237,15 @@ impl Panel for LevelEditorPanel {
     }
 }
 
-ui_common::panel_boilerplate!(LevelEditorPanel);
+impl Focusable for LevelEditorPanel {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.confirm
+            .focus_handle(cx)
+            .unwrap_or_else(|| self.focus_handle.clone())
+    }
+}
+
+impl EventEmitter<ui_common::panel::PanelEvent> for LevelEditorPanel {}
 
 impl EventEmitter<PanelEvent> for LevelEditorPanel {}
 
@@ -250,6 +267,15 @@ impl Render for LevelEditorPanel {
         if self.shared_state.read().play.pie.play_requested {
             self.shared_state.write().play.pie.play_requested = false;
             self.on_play_scene(&PlayScene, window, cx);
+        }
+
+        // Why a command did nothing (Delete with sub-objects selected).
+        let notice = self
+            .shared_state
+            .try_write()
+            .and_then(|mut state| state.scene.pending_notice.take());
+        if let Some(notice) = notice {
+            window.push_notification(Notification::warning(notice), cx);
         }
 
         if let Some(warning) = self.pending_static_drag_warning.take() {
@@ -287,7 +313,7 @@ impl Render for LevelEditorPanel {
         // itself via its own frame pump. Render only builds this panel's own
         // element tree.
 
-        v_flex()
+        let content = v_flex()
             .size_full()
             // NO BACKGROUND - allow transparency for viewport
             .key_context("LevelEditor")
@@ -506,7 +532,8 @@ impl Render for LevelEditorPanel {
                 } else {
                     div().child("Loading workspace...").into_any_element()
                 },
-            )
+            );
+        self.confirm.wrap(content)
     }
 }
 

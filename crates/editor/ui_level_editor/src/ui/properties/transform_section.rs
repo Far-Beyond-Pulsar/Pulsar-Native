@@ -44,7 +44,8 @@ fn axis_binding(
 ) -> super::bindings::field_bindings::NumberFieldBinding {
     use super::bindings::field_bindings::NumberFieldBinding;
 
-    NumberFieldBinding::new_with_db(
+    let snap_state = state_arc.clone();
+    let binding = NumberFieldBinding::new_with_db(
         move |id, db| {
             // Targeted component read, not `get_object`: this getter runs on
             // every scene revision bump under the current selection (gizmo
@@ -98,7 +99,18 @@ fn axis_binding(
             )
             .changed
         },
-    )
+    );
+    if !matches!(axis, Axis::Position) {
+        return binding;
+    }
+    binding.snapped_to(move || {
+        let state = snap_state.try_read()?;
+        state
+            .editor
+            .snap_typed_values
+            // The step as typed (0.1, not 0.1f32's digits).
+            .then(|| (f64::from(state.editor.location_snap) * 1e6).round() / 1e6)
+    })
 }
 
 /// Transform section component for the properties panel

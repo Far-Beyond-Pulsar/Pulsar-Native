@@ -9,7 +9,9 @@ pub mod view_model;
 
 pub use overrides::{Binding, Clash, ClashKind, Entry, Override};
 pub use registry::ActionInfo;
-pub use store::{KeybindingStore, apply_project_keybindings};
+pub use store::{
+    KeybindingStore, ProjectKeybindings, apply_project_keybindings, read_project_keybindings,
+};
 pub use view_model::{ActionEntry, BindingView, Filter};
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use crate::panel::SpriteEditor;
 use gpui::{App, AppContext as _, Window};
 use plugin_editor_api::*;
 use plugin_manager::{BuiltinEditorProvider, EditorContext};
+use rust_i18n::t;
 use std::path::PathBuf;
 use std::sync::Arc;
 use ui::dock::PanelView;
@@ -74,7 +75,12 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
         let document =
             sprite_format::document::Document::from_file(Some(&file_path), bytes.as_deref())
                 .map_err(|message| PluginError::Other {
-                    message: format!("Failed to open sprite {file_path:?}: {message}"),
+                    message: t!(
+                        "Sprite.Error.Open",
+                        path = format!("{file_path:?}"),
+                        error = message
+                    )
+                    .to_string(),
                 })?;
         let undo = editor_context.services.undo.clone();
         let readable = bytes.is_some();

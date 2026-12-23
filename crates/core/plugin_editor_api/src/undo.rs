@@ -11,7 +11,8 @@
 //!
 //! The pieces:
 //! - [`History`]: the undo and redo stacks of one document, generic over an
-//!   editor's own entry type (its commands or deltas). Capped, with
+//!   editor's own entry type (its commands or deltas). Capped in entries and
+//!   in the memory they say they hold ([`UndoEntry::bytes`]), with
 //!   optional merging of consecutive entries (a drag, typing) and a save
 //!   point for dirty tracking. It never applies an entry itself; the editor
 //!   does, given the entry ([`History::undo`] / [`History::redo`]).
@@ -110,6 +111,14 @@ pub trait UndoEntry: Send + 'static {
     fn merge(&mut self, _next: &Self) -> bool {
         false
     }
+
+    /// The memory this entry holds, for one that keeps a copy of large data
+    /// (an image). A history drops its oldest entries when they hold more
+    /// than [`History::DEFAULT_BYTES`] together; an entry that answers 0, as
+    /// small ones may, counts only against the number of entries.
+    fn bytes(&self) -> usize {
+        0
+    }
 }
 
 /// The undo and redo stacks of one document.
@@ -117,6 +126,7 @@ pub struct History<E> {
     undo: VecDeque<E>,
     redo: Vec<E>,
     capacity: usize,
+    byte_budget: usize,
     /// The undo depth the document was last saved at; `None` once that
     /// state can no longer be reached (it was dropped by the cap, or a new
     /// change was made after undoing past it).
@@ -136,15 +146,26 @@ impl<E: UndoEntry> History<E> {
     /// How many entries a history keeps by default.
     pub const DEFAULT_CAPACITY: usize = 100;
 
+    /// How much memory the entries of a history may hold by default. The
+    /// latest entry stays whatever it holds.
+    pub const DEFAULT_BYTES: usize = 512 << 20;
+
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             undo: VecDeque::new(),
             redo: Vec::new(),
             capacity: capacity.max(1),
+            byte_budget: Self::DEFAULT_BYTES,
             saved_at: Some(0),
             merging: false,
             revision: 0,
         }
+    }
+
+    /// Keep at most `bytes` of what the entries hold ([`UndoEntry::bytes`]).
+    pub fn with_byte_budget(mut self, bytes: usize) -> Self {
+        self.byte_budget = bytes;
+        self
     }
 
     /// Record a change that was just applied. Clears the redo stack.
@@ -159,19 +180,44 @@ impl<E: UndoEntry> History<E> {
         if self.merging && self.saved_at != Some(self.undo.len()) {
             if let Some(last) = self.undo.back_mut() {
                 if last.merge(&entry) {
+                    self.fit();
                     return;
                 }
             }
         }
         self.undo.push_back(entry);
         self.merging = true;
-        if self.undo.len() > self.capacity {
-            self.undo.pop_front();
-            self.saved_at = match self.saved_at {
-                Some(0) | None => None,
-                Some(saved) => Some(saved - 1),
-            };
+        self.fit();
+    }
+
+    /// Drop the oldest entries past the cap, in number or in memory. The redo
+    /// stack is empty here: a push just cleared it.
+    fn fit(&mut self) {
+        let mut held = 0usize;
+        let kept = self
+            .undo
+            .iter()
+            .rev()
+            .take(self.capacity)
+            .take_while(|entry| {
+                held = held.saturating_add(entry.bytes());
+                held <= self.byte_budget
+            })
+            .count()
+            .max(1);
+        self.forget_oldest(self.undo.len().saturating_sub(kept));
+    }
+
+    /// Drop the `count` oldest entries that can be undone (an editor whose
+    /// own store of the changes let go of them).
+    pub fn forget_oldest(&mut self, count: usize) {
+        let count = count.min(self.undo.len());
+        if count == 0 {
+            return;
         }
+        self.undo.drain(..count);
+        self.saved_at = self.saved_at.and_then(|saved| saved.checked_sub(count));
+        self.revision += 1;
     }
 
     /// End the run of entries that may merge: the next push starts a new
@@ -500,6 +546,37 @@ mod tests {
         assert_eq!(history.len(), 2);
         let labels: Vec<_> = history.undo_entries().map(UndoEntry::label).collect();
         assert_eq!(labels, ["add b", "add c"]);
+    }
+
+    /// An entry holding this many bytes.
+    impl UndoEntry for usize {
+        fn bytes(&self) -> usize {
+            *self
+        }
+    }
+
+    #[test]
+    fn the_memory_cap_drops_the_oldest_and_keeps_the_latest() {
+        let mut history = History::<usize>::default().with_byte_budget(100);
+        for bytes in [40, 40, 20] {
+            history.push(bytes);
+        }
+        assert_eq!(history.len(), 3, "exactly the budget fits");
+        history.mark_saved();
+        history.push(50);
+        assert_eq!(
+            history.undo_entries().copied().collect::<Vec<_>>(),
+            [20, 50]
+        );
+        // The save point moves with the entries that went.
+        history.undo(|_| true);
+        assert!(!history.is_dirty());
+        // One entry past the budget by itself can still be undone, back to the
+        // saved state right before it.
+        history.push(1000);
+        assert_eq!(history.undo_entries().copied().collect::<Vec<_>>(), [1000]);
+        history.undo(|_| true);
+        assert!(!history.is_dirty());
     }
 
     #[test]

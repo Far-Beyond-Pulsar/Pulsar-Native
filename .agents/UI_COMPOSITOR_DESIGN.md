@@ -420,6 +420,8 @@ Today `Resized` reconfigures on the UI thread and then lays out
 (`renderer.rs:2945`), so it waits for a Helio encode in progress, now on the
 compositor instead of the UI. The compositor takes the read side around submit
 and present as today (`renderer.rs:5240`).
+Screenshots and thumbnails (`helio_viewport/thumbnail.rs`) take the read side
+per submit too; any new code that submits on this queue must.
 
 DXGI hazard: `ResizeBuffers` and fullscreen changes can send messages to the
 window's thread. The UI thread must therefore never wait unbounded on the

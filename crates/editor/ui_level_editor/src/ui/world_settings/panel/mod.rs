@@ -302,11 +302,13 @@ impl WorldSettingsPanelImpl {
         );
         let mut cards = vec![world_settings_card("pipeline", "Render Pipeline")];
         cards.extend(
-            crate::extend::level_component_sections()
-                .into_iter()
-                .map(|section| {
-                    world_settings_card(&format!("component:{}", section.class_name), section.title)
-                }),
+            crate::extend::level_component_sections_for(
+                self.state.read().scene.current_scene.as_deref(),
+            )
+            .into_iter()
+            .map(|section| {
+                world_settings_card(&format!("component:{}", section.class_name), section.title)
+            }),
         );
         cards.extend([
             world_settings_card("environment", "Environment Mixer"),

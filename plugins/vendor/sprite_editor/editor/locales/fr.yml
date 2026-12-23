@@ -1,0 +1,287 @@
+# sprite_editor plugin, editor UI - fr
+
+Sprite.History.SetPivot: Définir le pivot
+Sprite.History.AddSlice: Ajouter une découpe
+Sprite.History.Draw: Dessin
+Sprite.History.Erase: Gommer
+Sprite.History.Line: Ligne
+Sprite.History.Rectangle: Rectangle
+Sprite.History.Ellipse: Ellipse
+Sprite.History.Fill: Remplir
+Sprite.History.Move: Déplacer
+Sprite.History.Edit: Modifier
+Sprite.History.FlipHorizontal: Retourner horizontalement
+Sprite.History.FlipVertical: Retourner verticalement
+Sprite.History.AdjustColors: Ajuster les couleurs
+Sprite.History.ReplaceColor: Remplacer la couleur
+Sprite.History.Outline: Contour
+Sprite.History.Delete: Supprimer
+Sprite.History.FillSelection: Remplir la sélection
+Sprite.History.Paste: Coller
+Sprite.History.Trim: Rogner
+Sprite.History.Crop: Recadrer
+Sprite.History.Rotate: Pivoter
+Sprite.History.Flip: Retourner
+Sprite.History.NewLayer: Nouveau calque
+Sprite.History.DuplicateLayer: Dupliquer le calque
+Sprite.History.DeleteLayer: Supprimer le calque
+Sprite.History.MergeDown: Fusionner vers le bas
+Sprite.History.NewFrame: Nouvelle image
+Sprite.History.DuplicateFrame: Dupliquer l'image
+Sprite.History.DeleteFrame: Supprimer l'image
+Sprite.History.ReverseFrames: Inverser les images
+Sprite.History.Import: Importer
+Sprite.History.RenameLayer: Renommer le calque
+Sprite.History.FrameDuration: Durée de l'image
+Sprite.History.RenameTag: Renommer l'étiquette
+Sprite.History.RenameSlice: Renommer la découpe
+Sprite.History.GridSize: Taille de la grille
+Sprite.History.RemoveColor: Retirer la couleur
+Sprite.History.AddColor: Ajouter une couleur
+Sprite.History.PaletteFromSprite: Palette depuis le sprite
+Sprite.History.ColorRamp: Dégradé de couleurs
+Sprite.History.LoadPalette: Charger la palette
+Sprite.History.LayerVisibility: Visibilité du calque
+Sprite.History.LayerLock: Verrouillage du calque
+Sprite.History.MoveLayer: Déplacer le calque
+Sprite.History.LayerOpacity: Opacité du calque
+Sprite.History.BlendMode: Mode de fusion
+Sprite.History.ReferenceLayer: Calque de référence
+Sprite.History.AddTag: Ajouter une étiquette
+Sprite.History.DeleteTag: Supprimer l'étiquette
+Sprite.History.EditTag: Modifier l'étiquette
+Sprite.History.FrameDurations: Durées des images
+Sprite.History.DeleteSlice: Supprimer la découpe
+Sprite.History.EditSlice: Modifier la découpe
+Sprite.History.NineSlice: Neuf tranches
+Sprite.History.NineSliceBorder: Bord des neuf tranches
+Sprite.History.ResizeCanvas: Redimensionner la zone de travail
+Sprite.History.ScaleSprite: Mettre le sprite à l'échelle
+Sprite.History.PixelsPerUnit: Pixels par unité
+Sprite.History.Background: Arrière-plan
+Sprite.History.ToggleVisibility: Basculer la visibilité
+Sprite.History.ToggleLock: Basculer le verrouillage
+Sprite.Tool.Pencil: Crayon (B)
+Sprite.Tool.Eraser: Gomme (E)
+Sprite.Tool.Line: Ligne (L)
+Sprite.Tool.Rect: Rectangle (R)
+Sprite.Tool.Ellipse: Ellipse (O)
+Sprite.Tool.Fill: Remplissage (G)
+Sprite.Tool.Eyedropper: Pipette (I)
+Sprite.Tool.SelectRect: Sélection rectangulaire (M)
+Sprite.Tool.SelectEllipse: Sélection elliptique
+Sprite.Tool.Lasso: Lasso (Q)
+Sprite.Tool.Wand: Baguette magique (W)
+Sprite.Tool.Move: Déplacer la sélection (V)
+Sprite.Tool.Slice: Découpe (S)
+Sprite.Tool.Pivot: Pivot (P)
+Sprite.Tool.Pan: Panoramique (H)
+Sprite.Ink.Normal: Normal
+Sprite.Ink.LockAlpha: Verrouiller l'alpha
+Sprite.Ink.Lighten: Éclaircir
+Sprite.Ink.Darken: Assombrir
+Sprite.Ink.Dither: Tramage
+Sprite.Direction.Forward: Avant
+Sprite.Direction.Reverse: Arrière
+Sprite.Direction.PingPong: Aller-retour
+Sprite.Direction.PingPongReverse: Aller-retour inversé
+Sprite.SliceKind.Region: Région
+Sprite.SliceKind.Hitbox: Boîte d'attaque
+Sprite.SliceKind.Hurtbox: Boîte de dégâts
+Sprite.SliceKind.Socket: Point d'attache
+Sprite.Blend.Normal: Normal
+Sprite.Blend.Multiply: Produit
+Sprite.Blend.Screen: Superposition écran
+Sprite.Blend.Overlay: Incrustation
+Sprite.Blend.Darken: Obscurcir
+Sprite.Blend.Lighten: Éclaircir
+Sprite.Blend.Add: Addition
+Sprite.Blend.Subtract: Soustraction
+Sprite.Blend.Difference: Différence
+Sprite.Panel.Tools: Outils
+Sprite.Panel.Canvas: Zone de travail
+Sprite.Panel.Timeline: Chronologie
+Sprite.Panel.Tool: Outil
+Sprite.Panel.Color: Couleur
+Sprite.Panel.Layers: Calques
+Sprite.Panel.Tags: Étiquettes
+Sprite.Panel.Slices: Découpes
+Sprite.Panel.Sprite: Sprite
+Sprite.Panel.Preview: Aperçu
+Sprite.Status.PanelOpen: Le panneau %{panel} est déjà ouvert
+Sprite.Placeholder.LayerName: Nom du calque
+Sprite.Placeholder.TagName: Nom de l'étiquette
+Sprite.Placeholder.SliceName: Nom de la découpe
+Sprite.Field.Width: Largeur
+Sprite.Field.Height: Hauteur
+Sprite.Placeholder.GridW: Grille L
+Sprite.Placeholder.GridH: Grille H
+Sprite.Status.CouldNotWrite: "Impossible d'écrire %{path} : %{error}"
+Sprite.Status.Exported: .png, .gif et .atlas.json exportés à côté du sprite
+Sprite.Status.PutImage: Placez à côté du sprite une image nommée %{name}
+Sprite.Menu.Edit: Édition
+Sprite.Menu.File: Fichier
+Sprite.Menu.Layer: Calque
+Sprite.Menu.Frame: Image
+Sprite.Menu.View: Affichage
+Sprite.Menu.Undo: Annuler
+Sprite.Menu.Redo: Rétablir
+Sprite.Menu.CutPixels: Couper
+Sprite.Menu.CopyPixels: Copier
+Sprite.Menu.SelectAll: Tout sélectionner
+Sprite.Menu.Deselect: Désélectionner
+Sprite.Menu.InvertSelection: Inverser la sélection
+Sprite.Menu.GrowSelection: Étendre la sélection
+Sprite.Menu.ShrinkSelection: Réduire la sélection
+Sprite.Menu.Save: Enregistrer
+Sprite.Menu.ExportAll: Exporter png, gif et atlas
+Sprite.Menu.ImportBeside: Importer <name>.import.png/gif
+Sprite.Menu.TrimCanvas: Rogner au contenu
+Sprite.Menu.CropToSelection: Recadrer sur la sélection
+Sprite.Menu.RotateCw: Pivoter de 90° dans le sens horaire
+Sprite.Menu.RotateCcw: Pivoter de 90° dans le sens antihoraire
+Sprite.Menu.FlipCanvasH: Retourner horizontalement (toutes les images)
+Sprite.Menu.FlipCanvasV: Retourner verticalement (toutes les images)
+Sprite.Menu.InvertColors: Inverser les couleurs
+Sprite.Menu.Grayscale: Niveaux de gris
+Sprite.Menu.ReverseFrames: Inverser toutes les images
+Sprite.Menu.TogglePlay: Lecture / pause
+Sprite.Menu.ShowTools: Afficher les outils
+Sprite.Menu.ShowCanvas: Afficher la zone de travail
+Sprite.Menu.ShowTimeline: Afficher la chronologie
+Sprite.Menu.ShowTool: Afficher les options d'outil
+Sprite.Menu.ShowColor: Afficher la couleur
+Sprite.Menu.ShowLayers: Afficher les calques
+Sprite.Menu.ShowTags: Afficher les étiquettes
+Sprite.Menu.ShowSlices: Afficher les découpes
+Sprite.Menu.ShowSprite: Afficher le sprite
+Sprite.Menu.ShowPreview: Afficher l'aperçu
+Sprite.Menu.ResetLayout: Réinitialiser la disposition
+Sprite.Menu.FitView: Ajuster à la fenêtre
+Sprite.Status.Zoom: zoom %{percent}%
+Sprite.Status.Selection: sélection %{width}x%{height}
+Sprite.Button.SaveShortcut: Enregistrer (Ctrl+S)
+Sprite.Button.SwapColors: Échanger les couleurs (X)
+Sprite.View.PixelGrid: Grille de pixels
+Sprite.View.Grid: Grille
+Sprite.View.Tile: Mosaïque
+Sprite.View.OnionSkin: Pelure d'oignon
+Sprite.Button.ZoomOut: Zoom arrière (-)
+Sprite.Button.ZoomIn: Zoom avant (+)
+Sprite.Button.Fit: Ajuster
+Sprite.Error.Open: "Impossible d'ouvrir le sprite %{path} : %{error}"
+Sprite.Tool.Size: Taille
+Sprite.Tool.Round: Rond
+Sprite.Tool.Square: Carré
+Sprite.Heading.Ink: Encre
+Sprite.Tool.Amount: Intensité
+Sprite.Heading.Drawing: Dessin
+Sprite.Tool.PixelPerfect: Pixel parfait
+Sprite.Tool.MirrorH: Miroir horizontal
+Sprite.Tool.MirrorV: Miroir vertical
+Sprite.Tool.Tiled: Dessin en mosaïque (bords raccordés)
+Sprite.Tool.Filled: Formes pleines
+Sprite.Heading.FillWand: Remplissage et baguette
+Sprite.Tool.Tolerance: Tolérance
+Sprite.Tool.Contiguous: Contigu
+Sprite.Tool.SampleAll: Échantillonner tous les calques
+Sprite.Heading.Selection: Sélection
+Sprite.Select.Replace: Remplacer
+Sprite.Select.Add: Ajouter
+Sprite.Select.Subtract: Soustraire
+Sprite.Select.Intersect: Intersecter
+Sprite.Select.All: Tout
+Sprite.Select.None: Rien
+Sprite.Select.Invert: Inverser
+Sprite.Select.Grow: Étendre
+Sprite.Select.Shrink: Réduire
+Sprite.Tool.NoOptions: Cet outil n'a pas d'options. La molette zoome sur le pointeur ; espace ou le bouton central déplacent la vue.
+Sprite.Heading.FgBg: Premier plan et arrière-plan
+Sprite.Palette.Swap: Échanger
+Sprite.Heading.Palette: Palette
+Sprite.Palette.Help: "Clic : premier plan. Clic droit : arrière-plan. Alt+clic : retirer."
+Sprite.Palette.AddForeground: Ajouter le premier plan
+Sprite.Palette.FromSprite: Depuis le sprite
+Sprite.Palette.Ramp: Dégradé premier → arrière-plan
+Sprite.Heading.Presets: Préréglages
+Sprite.Palette.To: par
+Sprite.Palette.ReplaceInLayer: Remplacer dans le calque
+Sprite.Heading.Adjust: Ajuster les couleurs du calque
+Sprite.Adjust.HueUp: Teinte +30
+Sprite.Adjust.HueDown: Teinte -30
+Sprite.Adjust.Saturate: Saturer
+Sprite.Adjust.Desaturate: Désaturer
+Sprite.Adjust.Brighter: Plus clair
+Sprite.Adjust.Darker: Plus sombre
+Sprite.Adjust.ContrastUp: Contraste +
+Sprite.Adjust.ContrastDown: Contraste -
+Sprite.Adjust.Posterize: Postériser 4
+Sprite.Adjust.HardAlpha: Alpha net
+Sprite.Layer.OutlineForeground: Contour avec le premier plan
+Sprite.Layer.ShowHide: Afficher / masquer
+Sprite.Layer.LockUnlock: Verrouiller / déverrouiller
+Sprite.Layer.New: Nouveau
+Sprite.Button.Duplicate: Dupliquer
+Sprite.Layer.Raise: Monter
+Sprite.Layer.Lower: Descendre
+Sprite.Heading.SelectedLayer: Calque sélectionné
+Sprite.Layer.Opacity: Opacité
+Sprite.Layer.Blend: Fusion
+Sprite.Layer.Reference: Calque de référence (non exporté)
+Sprite.Heading.Tags: Étiquettes d'animation
+Sprite.Tag.Help: "Une étiquette est une animation nommée : une plage d'images et son mode de lecture. Sélectionnez-en une pour la prévisualiser et l'exporter en GIF."
+Sprite.Tag.AddHere: Ajouter une étiquette à cette image
+Sprite.Heading.SelectedTag: Étiquette sélectionnée
+Sprite.Tag.From: De l'image
+Sprite.Tag.To: À l'image
+Sprite.Tag.Direction: Direction
+Sprite.Tag.Repeat: Répétition
+Sprite.Tag.Forever: sans fin
+Sprite.Heading.Timing: Durée des images
+Sprite.Tag.DurationAll: Donner à toutes les images la durée de celle-ci
+Sprite.Slice.Help: Régions, boîtes d'attaque, boîtes de dégâts et points d'attache, dessinés avec l'outil Découpe (S). Les jeux les lisent dans le sprite.
+Sprite.Slice.FromSelection: Depuis la sélection
+Sprite.Heading.SelectedSlice: Découpe sélectionnée
+Sprite.Slice.Kind: Type
+Sprite.Slice.NineBorders: Bords des neuf tranches
+Sprite.Edge.Left: Gauche
+Sprite.Edge.Top: Haut
+Sprite.Edge.Right: Droite
+Sprite.Edge.Bottom: Bas
+Sprite.Heading.CanvasSize: Taille de la zone de travail
+Sprite.Heading.Scale: Échelle
+Sprite.Heading.Transform: Transformer
+Sprite.Transform.RotateCw: Pivoter 90° horaire
+Sprite.Transform.RotateCcw: Pivoter 90° antihor.
+Sprite.Transform.FlipH: Retourner H
+Sprite.Transform.FlipV: Retourner V
+Sprite.Transform.FlipCelH: Retourner le cel H
+Sprite.Transform.FlipCelV: Retourner le cel V
+Sprite.Heading.Pivot: Pivot et unités
+Sprite.Pivot.Centre: Centre
+Sprite.Pivot.BottomCentre: Bas au centre
+Sprite.Pivot.TopLeft: En haut à gauche
+Sprite.Pivot.PixelsPerUnit: Pixels/unité
+Sprite.Heading.Background: Fond de la zone de travail
+Sprite.Background.None: Aucun
+Sprite.Background.Dark: Sombre
+Sprite.Background.Light: Clair
+Sprite.Background.Sky: Ciel
+Sprite.Background.Magenta: Magenta
+Sprite.Heading.Files: Fichiers
+Sprite.Files.Export: Exporter png, gif, atlas
+Sprite.Files.ImportBeside: Importer le fichier voisin
+Sprite.Files.SheetHelp: "L'enregistrement écrit aussi <name>.sheet.png à côté du sprite. Un composant Sprite Animator l'utilise : le sprite s'anime dans le jeu comme ici."
+Sprite.Timeline.Reference: "%{name} (réf.)"
+Sprite.Timeline.First: Première image
+Sprite.Timeline.Previous: Image précédente (,)
+Sprite.Timeline.PlayPause: Lecture / pause (Entrée)
+Sprite.Timeline.Next: Image suivante (.)
+Sprite.Timeline.Last: Dernière image
+Sprite.Timeline.Position: Image %{current} / %{total}
+Sprite.Timeline.AddFrame: + Image
+Sprite.Timeline.OnionBefore: Avant %{count}
+Sprite.Timeline.OnionAfter: Après %{count}
+Sprite.Timeline.PlaysTag: Lit l'étiquette « %{name} »
+Sprite.Timeline.PlaysAll: Lit toutes les images
+Sprite.Timeline.Duration: "%{ms} ms, total %{total} ms"

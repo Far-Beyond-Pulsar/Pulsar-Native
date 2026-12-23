@@ -482,7 +482,10 @@ fn level_editor_ui(present: bool) {
         .into_iter()
         .map(|section| section.class_name)
         .collect();
-    assert_eq!(sections, ["AtmosphereComponent", "WindComponent"]);
+    assert_eq!(
+        sections,
+        ["AtmosphereComponent", "WindComponent", "World2DComponent"]
+    );
 }
 
 fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
@@ -650,20 +653,23 @@ fn render_with_stand_ins(scene: &SharedScene) {
         },
         crop: None,
     };
-    // Frames until one starts and ends with no pipeline compile in flight
-    // (they compile off the frame: `helio_core::compile::in_flight`, the
-    // readiness `helio_capture` waits on): that frame ran every pass with its
-    // pipelines ready and asked for none, however long the compiles took.
+    // Frames until one starts with no pipeline compile in flight and starts none
+    // (they compile off the frame: `helio_core::compile`): that frame ran every
+    // pass with its pipelines ready, however long the compiles took. Nothing in
+    // flight at both ends is not enough, as a draw's variant is asked for while
+    // the frame records and can be built before it ends, after its draw was
+    // skipped.
     let started = std::time::Instant::now();
     let mut frames = 0;
     loop {
         let before = frames > 0 && helio_core::compile::in_flight() == 0;
+        let started_before = helio_core::compile::started();
         renderer.step_scene(&mut scene.write());
         let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
         renderer.render(&frame.camera, &view).expect("render");
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         frames += 1;
-        if before && helio_core::compile::in_flight() == 0 {
+        if before && helio_core::compile::started() == started_before {
             break;
         }
         assert!(

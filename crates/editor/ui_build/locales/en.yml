@@ -71,7 +71,8 @@ Build.Configurator.SetActiveTooltip: "Use this configuration for the Build butto
 Build.Configurator.Active: "Active"
 Build.Configurator.Duplicate: "Duplicate"
 Build.Configurator.Delete: "Delete"
-Build.Configurator.ConfirmDelete: "Click again to delete"
+Build.Configurator.DeleteTitle: "Delete the configuration %{name}?"
+Build.Configurator.DeleteMessage: "This cannot be undone."
 
 # General section
 Build.General.Title: "General"
@@ -242,6 +243,7 @@ Build.Plan.RunSkipped: "Run was skipped: none of the selected platforms can run 
 # Progress
 Build.Progress.Starting: "Starting"
 Build.Progress.Resolving: "Resolving dependencies"
+Build.Progress.UpToDate: "Rust build is up to date"
 Build.Progress.Compiling: "Compiling %{name}"
 Build.Progress.Updating: "Updating %{what}"
 Build.Progress.FindingOutput: "Finding the build output folder"

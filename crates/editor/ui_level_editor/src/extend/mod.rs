@@ -133,6 +133,15 @@ pub struct LevelKindRegistration {
     /// The pipeline a level of this kind runs when its file names none: the id
     /// a new file of the kind is written with.
     pub render_pipeline: fn() -> String,
+    /// The level components ([`LevelComponentSection::class_name`]) that only
+    /// make sense in a level of this kind: World Settings offers their
+    /// sections in such a level and in no other.
+    pub level_components: &'static [&'static str],
+    /// The panels a level of this kind shows in the left dock while the
+    /// active tool mode has none of its own (a 2D world's layers).
+    pub build_panels: fn(
+        &mut crate::tool_modes::ModePanelContext<'_, '_>,
+    ) -> Vec<std::sync::Arc<dyn ui::dock::PanelView>>,
 }
 
 /// Every registered level kind.
@@ -396,6 +405,31 @@ pub fn level_component_sections() -> Vec<&'static LevelComponentSection> {
     sorted::<LevelComponentSection>(|section| section.order)
 }
 
+/// The level component sections World Settings offers for the level at
+/// `current_scene`: every section, less those another level kind claims
+/// ([`LevelKindRegistration::level_components`]).
+pub fn level_component_sections_for(
+    current_scene: Option<&std::path::Path>,
+) -> Vec<&'static LevelComponentSection> {
+    let current = current_scene
+        .and_then(level_kind_for_path)
+        .map_or(&[][..], |kind| kind.level_components);
+    let claimed: Vec<&str> = level_kinds()
+        .into_iter()
+        .flat_map(|kind| kind.level_components.iter().copied())
+        .collect();
+    level_component_sections()
+        .into_iter()
+        .filter(|section| offered_in(section.class_name, &claimed, current))
+        .collect()
+}
+
+/// Whether a level whose kind claims `current` offers the section of
+/// `class_name`, `claimed` being every class some kind claims.
+fn offered_in(class_name: &str, claimed: &[&str], current: &[&str]) -> bool {
+    !claimed.contains(&class_name) || current.contains(&class_name)
+}
+
 /// Where a level's component lives: the object holding it and the
 /// component's index in that object's list (the properties panel's
 /// addressing).
@@ -431,19 +465,19 @@ pub fn level_component(
 
 // ── Saving and loading ──────────────────────────────────────────────────────
 
-/// Work a level save does first, on the scene it saves (the voxel worlds
-/// fold old edits into their journals and keep their drawn chunks).
+/// Work a level save does first, on the scene it saves and with the level
+/// file's path (the voxel worlds write their new edits into files beside it).
 pub struct SaveHook {
     pub origin: &'static str,
-    /// Stable id within the plugin (`"voxel.journals"`): what the plugin catalog lists it by.
+    /// Stable id within the plugin (`"voxel.edits"`): what the plugin catalog lists it by.
     pub id: &'static str,
-    pub before_save: fn(&engine_backend::scene::SharedScene),
+    pub before_save: fn(&engine_backend::scene::SharedScene, &std::path::Path),
 }
 
-/// Run every registered save hook.
-pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene) {
+/// Run every registered save hook for the level saved to `path`.
+pub fn run_save_hooks(scene: &engine_backend::scene::SharedScene, path: &std::path::Path) {
     for hook in pulsar_plugins::registered::<SaveHook>() {
-        (hook.before_save)(scene);
+        (hook.before_save)(scene, path);
     }
 }
 
@@ -722,5 +756,16 @@ mod tests {
             save_as_default_name(Some(std::path::Path::new("scene.level.json"))),
             "untitled.level"
         );
+    }
+
+    /// A section one level kind claims is offered in that kind's levels only;
+    /// an unclaimed one (the sky) in every level.
+    #[test]
+    fn a_claimed_level_section_shows_only_in_its_kind() {
+        let claimed = ["World2DComponent"];
+        assert!(offered_in("AtmosphereComponent", &claimed, &[]));
+        assert!(offered_in("AtmosphereComponent", &claimed, &claimed));
+        assert!(offered_in("World2DComponent", &claimed, &claimed));
+        assert!(!offered_in("World2DComponent", &claimed, &[]));
     }
 }

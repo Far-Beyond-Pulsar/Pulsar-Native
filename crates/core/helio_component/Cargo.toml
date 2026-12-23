@@ -4,17 +4,20 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# `#[derive(SceneStore)]`'s generated GPU-column methods (`register_gpu_
-# columns`/`register_gpu_columns_growable`/the world-mirror dispatch
-# registration, ...) are wrapped in `#[cfg(feature = "gpu")]`. That `cfg`,
-# spliced into THIS crate by `#[engine_class(scene_store, ...)]`'s macro
-# expansion on `StaticMeshComponent` (Pulsar-Native#561 Phase D), checks
-# THIS crate's own Cargo features -- not `pulsar_scenedb`'s (already on via
-# the `features = ["gpu"]` on its root-workspace dependency spec) -- so a
-# crate defining `scene_store` components needs its own feature of exactly
-# this name too. On by default.
-default = ["gpu"]
-gpu = []
+# The texture runtime (loading, residency, the pool the GPU samples) and the
+# conversions to Helio's types: what draws a scene asks for it
+# (`engine_backend/render`). A server has the components without it.
+gpu = [
+    "dep:helio",
+    "dep:helio-core",
+    "dep:helio-tasks",
+    "dep:image",
+    "dep:image_dds",
+    "dep:intel_tex_2",
+    "dep:wgpu",
+    "engine_state/gpu",
+    "pulsar_scenedb/gpu",
+]
 
 [dependencies]
 # CPU scopes of the texture path (residency, cooking, upload).
@@ -42,18 +45,22 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 glam = { workspace = true, features = ["serde"] }
-helio.workspace = true
-helio-core.workspace = true
-image.workspace = true
-image_dds = { workspace = true }
-# BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
-# textures; see src/cooked_texture.rs.
-intel_tex_2 = "0.5"
-wgpu.workspace = true
+helio = { workspace = true, optional = true }
+helio-core = { workspace = true, optional = true }
+# The tile loader thread runs as a task of the host (`texture_tile_loader`).
+helio-tasks = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+image_dds = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
 # The asset-kind vocabulary (GPUI-free; the editor SDK re-exports it).
 ui_types_common = { workspace = true }
 engine_state.workspace = true
 engine_fs = { workspace = true }
+
+# BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
+# textures; see src/cooked_texture.rs. There are no web kernels.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+intel_tex_2 = { version = "0.5", optional = true }
 
 [dev-dependencies]
 pollster = "=0.4.0"

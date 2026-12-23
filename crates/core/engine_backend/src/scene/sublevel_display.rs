@@ -15,16 +15,20 @@
 //! Run it whenever displays may have changed: after a load, after an edit (the
 //! editor's command executor does), and from the game's tick. It is idempotent
 //! and [`needs_level_instance_sync`] is a cheap read-only check.
+//!
+//! In a game, only the game's tick does it ([`set_game_paced`]): a sublevel
+//! comes and goes between two ticks, never while a level is still loading, and
+//! a saved game knows it from what play did.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use helio_component::components::SubLevelDisplayComponent;
 use pulsar_scene_model::attachments::enabled_components;
 use pulsar_scene_model::frames::{sync_spaces, SpaceDefiner};
-use pulsar_scene_model::level_instances::{clear_members, mark_member};
+use pulsar_scene_model::level_instances::{clear_members, mark_member, LevelInstanceMember};
 use pulsar_scene_model::world_ext::SceneWorldExt;
 use pulsar_scene_model::Parent;
 use pulsar_scenedb::{Entity, World};
@@ -107,23 +111,62 @@ enum Slot {
 
 type Fetched = Result<Arc<PreparedLevelFile>, String>;
 
-fn cache() -> MutexGuard<'static, HashMap<PathBuf, Slot>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Slot>>> = OnceLock::new();
-    CACHE
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The files on their way for one world's displays (its extension, so they go
+/// with it). A file no display wants any more is dropped by the next sync
+/// ([`unwanted`]): kept, it would hold a whole level and show an old
+/// version of the file to whoever asked for it next.
+#[derive(Default)]
+struct OnTheWay(Mutex<HashMap<PathBuf, Slot>>);
+
+impl OnTheWay {
+    fn slots(&self) -> MutexGuard<'_, HashMap<PathBuf, Slot>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A worker's result, unless nobody waits for it any more.
+    fn arrived(&self, path: &Path, slot: Slot) {
+        if let Some(waiting) = self.slots().get_mut(path) {
+            *waiting = slot;
+        }
+    }
 }
 
 /// Whether the display of `level` has nothing to do yet because its file is
 /// still being prepared.
-fn is_waiting(level: &str) -> bool {
-    resolve(level).is_some_and(|path| matches!(cache().get(&path), Some(Slot::Pending)))
+fn is_waiting(world: &World, level: &str) -> bool {
+    resolve(level).is_some_and(|path| {
+        matches!(
+            world.extension::<OnTheWay>().slots().get(&path),
+            Some(Slot::Pending)
+        )
+    })
+}
+
+/// The files on their way that none of the `stale` displays waits for: the
+/// display went, or names another level now.
+fn unwanted(world: &World, want: &HashMap<Entity, String>, stale: &[Entity]) -> Vec<PathBuf> {
+    let on_the_way = world.extension::<OnTheWay>();
+    let slots = on_the_way.slots();
+    if slots.is_empty() {
+        return Vec::new();
+    }
+    let wanted: HashSet<PathBuf> = stale
+        .iter()
+        .filter_map(|owner| resolve(want.get(owner)?))
+        .collect();
+    slots
+        .keys()
+        .filter(|path| !wanted.contains(*path))
+        .cloned()
+        .collect()
 }
 
 /// Start preparing `path` on a worker (once: the slot is already `Pending`).
-fn start_prepare(path: PathBuf) {
+fn start_prepare(on_the_way: &Arc<OnTheWay>, path: PathBuf) {
     let worker_path = path.clone();
+    let asked = Arc::downgrade(on_the_way);
     let spawned = editor_task_queue::spawn_thread(
         editor_task_queue::ThreadSpec::new("sublevel-prepare", editor_task_queue::ThreadRole::Io)
             .owner("engine_backend"),
@@ -132,11 +175,16 @@ fn start_prepare(path: PathBuf) {
                 Ok(prepared) => Slot::Ready(Arc::new(prepared)),
                 Err(error) => Slot::Failed(error.to_string()),
             };
-            cache().insert(worker_path, slot);
+            if let Some(on_the_way) = asked.upgrade() {
+                on_the_way.arrived(&worker_path, slot);
+            }
         },
     );
     if let Err(error) = spawned {
-        cache().insert(path, Slot::Failed(format!("no thread to load it: {error}")));
+        on_the_way.arrived(
+            &path,
+            Slot::Failed(format!("no thread to load it: {error}")),
+        );
     }
 }
 
@@ -151,7 +199,12 @@ enum Mode {
 
 /// The prepared level at `path`, or `None` while a worker still has it (the
 /// display keeps what it shows and is looked at again next sync).
-fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Option<Fetched> {
+fn fetch(
+    world: &World,
+    path: &Path,
+    mode: Mode,
+    taken: &mut HashMap<PathBuf, Fetched>,
+) -> Option<Fetched> {
     if let Some(done) = taken.get(path) {
         return Some(done.clone());
     }
@@ -160,18 +213,19 @@ fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Opti
             .map(Arc::new)
             .map_err(|error| error.to_string()),
         Mode::Deferred => {
-            let mut cache = cache();
-            match cache.remove(path) {
+            let on_the_way = world.extension::<OnTheWay>();
+            let mut slots = on_the_way.slots();
+            match slots.remove(path) {
                 Some(Slot::Ready(prepared)) => Ok(prepared),
                 Some(Slot::Failed(error)) => Err(error),
                 Some(Slot::Pending) => {
-                    cache.insert(path.to_path_buf(), Slot::Pending);
+                    slots.insert(path.to_path_buf(), Slot::Pending);
                     return None;
                 }
                 None => {
-                    cache.insert(path.to_path_buf(), Slot::Pending);
-                    drop(cache);
-                    start_prepare(path.to_path_buf());
+                    slots.insert(path.to_path_buf(), Slot::Pending);
+                    drop(slots);
+                    start_prepare(&on_the_way, path.to_path_buf());
                     return None;
                 }
             }
@@ -186,15 +240,35 @@ fn fetch(path: &Path, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> Opti
 /// until it arrives, and this is polled every frame.
 pub fn needs_level_instance_sync(world: &World) -> bool {
     let want = desired(world);
-    out_of_date(world).into_iter().any(|owner| {
-        want.get(&owner)
+    let stale = out_of_date(world);
+    stale.iter().any(|owner| {
+        want.get(owner)
             .filter(|level| !level.is_empty())
-            .is_none_or(|level| !is_waiting(level))
-    })
+            .is_none_or(|level| !is_waiting(world, level))
+    }) || !unwanted(world, &want, &stale).is_empty()
+}
+
+/// Whether a running game says when displays bring their levels in.
+#[derive(Default)]
+struct GamePaced(AtomicBool);
+
+/// A game runs in `world` and syncs its displays itself (`true`), or no longer
+/// does.
+pub fn set_game_paced(world: &World, paced: bool) {
+    world
+        .extension::<GamePaced>()
+        .0
+        .store(paced, Ordering::Relaxed);
+}
+
+/// Whether a renderer that draws `world` has to sync its displays: there is
+/// something to do ([`needs_level_instance_sync`]) and no game that does it.
+pub fn renderer_must_sync(world: &World) -> bool {
+    needs_level_instance_sync(world) && !world.extension::<GamePaced>().0.load(Ordering::Relaxed)
 }
 
 /// The path of a level file named by a display: project-relative, or absolute.
-fn resolve(level: &str) -> Option<PathBuf> {
+pub fn resolve(level: &str) -> Option<PathBuf> {
     let path = Path::new(level);
     if path.is_absolute() {
         return Some(path.to_path_buf());
@@ -228,8 +302,17 @@ fn refused(world: &World, owner: Entity, level: &str) -> Option<&'static str> {
 /// anything changed.
 fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) -> bool {
     let want = desired(world);
+    let stale = out_of_date(world);
+    let gone = unwanted(world, &want, &stale);
+    if !gone.is_empty() {
+        let on_the_way = world.extension::<OnTheWay>();
+        let mut slots = on_the_way.slots();
+        for path in gone {
+            slots.remove(&path);
+        }
+    }
     let mut changed = false;
-    for owner in out_of_date(world) {
+    for owner in stale {
         let Some(level) = want.get(&owner).filter(|level| !level.is_empty()) else {
             // Removed, disabled or emptied: its contents go.
             clear_members(world, owner);
@@ -246,7 +329,7 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
         // The level file, from a worker in deferred mode. While it is not
         // there, the display keeps what it shows and is visited again.
         let fetched = match &path {
-            Some(path) => match fetch(path, mode, taken) {
+            Some(path) => match fetch(world, path, mode, taken) {
                 Some(fetched) => Some(fetched),
                 None => continue,
             },
@@ -269,18 +352,8 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
             world.insert(owner, state(false));
             continue;
         };
-        let prefix = format!("{}/", world.stable_id_of(owner).unwrap_or("instance"));
-        let applied = fetched.and_then(|prepared| {
-            RuntimeLevel::apply_prepared_under(&prepared, world, owner, &prefix)
-                .map_err(|error| error.to_string())
-        });
-        match applied {
-            Ok(spawned) => {
-                for entity in spawned {
-                    mark_member(world, owner, entity);
-                }
-                world.insert(owner, state(true));
-            }
+        match fetched {
+            Ok(prepared) => show(world, owner, level, &prepared),
             Err(error) => {
                 tracing::warn!(level = %level, "sublevel display could not load its level: {error}");
                 world.insert(owner, state(false));
@@ -288,6 +361,72 @@ fn pass(world: &mut World, mode: Mode, taken: &mut HashMap<PathBuf, Fetched>) ->
         }
     }
     changed
+}
+
+/// What precedes the ids of the objects the display on `owner` shows.
+pub fn member_prefix(owner: &str) -> String {
+    format!("{owner}/")
+}
+
+/// Bring `prepared`, the file of `level`, in under `owner`, whose display shows
+/// nothing yet. A sync with nothing else to show then leaves it as it is. The
+/// caller brings the spaces up to date (`frames::sync_spaces`).
+pub fn show(world: &mut World, owner: Entity, level: &str, prepared: &PreparedLevelFile) {
+    let prefix = member_prefix(world.stable_id_of(owner).unwrap_or("instance"));
+    let applied = RuntimeLevel::apply_prepared_under(prepared, world, owner, &prefix);
+    let loaded = applied.is_ok();
+    match applied {
+        Ok(spawned) => {
+            for entity in spawned {
+                mark_member(world, owner, entity);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(level = %level, "sublevel display could not load its level: {error}");
+        }
+    }
+    world.insert(
+        owner,
+        LevelInstanceState {
+            level: level.to_owned(),
+            loaded,
+        },
+    );
+}
+
+/// Whether `object` belongs to a level shown from its file, whose objects a
+/// load brings back under the same ids; not to one made in memory, or in one.
+pub fn is_from_file(world: &World, object: Entity) -> bool {
+    let root_of = |object| world.get::<LevelInstanceMember>(object).map(|m| m.root);
+    let Some(mut root) = root_of(object) else {
+        return false;
+    };
+    loop {
+        let shown = world
+            .get::<LevelInstanceState>(root)
+            .is_some_and(|state| state.loaded);
+        if !shown {
+            return false;
+        }
+        match root_of(root) {
+            Some(outer) => root = outer,
+            None => return true,
+        }
+    }
+}
+
+/// The levels displays show now: each display's object id, and its level.
+pub fn shown(world: &World) -> Vec<(String, String)> {
+    world
+        .query::<&LevelInstanceState>()
+        .filter(|(_, state)| state.loaded)
+        .filter(|(owner, _)| {
+            world.get::<LevelInstanceMember>(*owner).is_none() || is_from_file(world, *owner)
+        })
+        .filter_map(|(owner, state)| {
+            Some((world.stable_id_of(owner)?.to_owned(), state.level.clone()))
+        })
+        .collect()
 }
 
 static APPLIED: AtomicU64 = AtomicU64::new(0);
@@ -338,182 +477,4 @@ pub fn sync_level_instances_deferred(world: &mut World) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use pulsar_scene_model::level_instances::{is_member, members_of};
-    use pulsar_scene_model::world_ext::SpawnObject;
-    use pulsar_scene_model::{Transform, TransformValue};
-
-    fn display_on(world: &mut World, name: &str, level: &str, at: [f64; 3]) -> Entity {
-        let object = world
-            .spawn_object(SpawnObject::new(name).with_transform(TransformValue {
-                position: at,
-                ..TransformValue::default()
-            }))
-            .unwrap();
-        pulsar_world_registry::attach_value(
-            world,
-            object,
-            SubLevelDisplayComponent {
-                level: level.into(),
-                ..SubLevelDisplayComponent::default()
-            },
-        )
-        .unwrap();
-        object
-    }
-
-    /// A level file with a root object, a child of it and a loose object.
-    fn write_level(dir: &Path, name: &str, extra: &str) -> String {
-        let json = format!(
-            r#"{{
-            "version": "2.2",
-            "objects": [
-                {{"id": "hall", "name": "Hall", "object_type": "Folder",
-                  "transform": {{"position": [5.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}},
-                  "parent": null, "visible": true, "locked": false, "props": {{}}}},
-                {{"id": "lamp", "name": "Lamp", "object_type": "Empty",
-                  "transform": {{"position": [1.0, 2.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}},
-                  "parent": "hall", "visible": true, "locked": false, "props": {{}}}}
-                {extra}
-            ],
-            "components": {{}}, "metadata": {{}}
-        }}"#
-        );
-        let file = dir.join(name);
-        std::fs::write(&file, json).unwrap();
-        file.to_string_lossy().into_owned()
-    }
-
-    #[test]
-    fn a_display_shows_its_level_at_the_objects_origin_and_cleans_up() {
-        let dir = tempfile::tempdir().unwrap();
-        let level = write_level(dir.path(), "room.level", "");
-        let mut world = World::new();
-        let shown = display_on(&mut world, "door", &level, [100.0, 0.0, 0.0]);
-        let other = display_on(&mut world, "window", &level, [-50.0, 0.0, 0.0]);
-
-        assert!(needs_level_instance_sync(&world));
-        assert!(sync_level_instances(&mut world));
-        assert!(!needs_level_instance_sync(&world));
-
-        // Each display got its own copy of the level's two objects.
-        assert_eq!(members_of(&world, shown).len(), 2);
-        assert_eq!(members_of(&world, other).len(), 2);
-        let door_id = world.stable_id_of(shown).unwrap().to_string();
-        let hall = world
-            .entity_for(&format!("{door_id}/hall"))
-            .expect("ids are prefixed by the display's id");
-        assert!(is_member(&world, hall));
-        assert_eq!(
-            world.parent_of(hall),
-            Some(shown),
-            "the level's origin is the object's origin"
-        );
-        // The level's own transforms are kept, relative to that origin.
-        assert_eq!(
-            world.get::<Transform>(hall).unwrap().load().position,
-            [5.0, 0.0, 0.0]
-        );
-        let lamp = world.entity_for(&format!("{door_id}/lamp")).unwrap();
-        assert_eq!(world.parent_of(lamp), Some(hall));
-        // Placed by one matrix: the display object is a space.
-        assert!(world.get::<pulsar_scene_model::SpaceSlot>(shown).is_some());
-
-        // Disabling the display removes its contents.
-        let attached = pulsar_scene_model::attachments::instances(&world, shown)[0];
-        world
-            .get_mut::<SubLevelDisplayComponent>(attached)
-            .unwrap()
-            .enabled = false;
-        assert!(sync_level_instances(&mut world));
-        assert!(members_of(&world, shown).is_empty());
-        assert_eq!(
-            members_of(&world, other).len(),
-            2,
-            "the other display is untouched"
-        );
-        assert!(world.entity_for(&format!("{door_id}/hall")).is_none());
-    }
-
-    /// The frame-thread sync never waits for the file: the first call only asks a
-    /// worker, nothing is shown yet, and the display shows its level once a
-    /// later call finds the file ready.
-    #[test]
-    fn a_deferred_sync_asks_a_worker_and_applies_the_level_when_it_is_ready() {
-        let dir = tempfile::tempdir().unwrap();
-        let level = write_level(dir.path(), "deferred.level", "");
-        let mut world = World::new();
-        let shown = display_on(&mut world, "door", &level, [0.0; 3]);
-
-        assert!(
-            !sync_level_instances_deferred(&mut world),
-            "the file is not there on the first call"
-        );
-        assert!(members_of(&world, shown).is_empty());
-
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while members_of(&world, shown).is_empty() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the worker never delivered the level"
-            );
-            if needs_level_instance_sync(&world) {
-                sync_level_instances_deferred(&mut world);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert_eq!(members_of(&world, shown).len(), 2);
-        assert!(!needs_level_instance_sync(&world));
-    }
-
-    #[test]
-    fn a_missing_level_is_remembered_not_retried_until_the_path_changes() {
-        let mut world = World::new();
-        let object = display_on(&mut world, "door", "no/such.level", [0.0; 3]);
-        assert!(sync_level_instances(&mut world));
-        assert_eq!(
-            world.get::<LevelInstanceState>(object),
-            Some(&LevelInstanceState {
-                level: "no/such.level".into(),
-                loaded: false
-            })
-        );
-        assert!(
-            !needs_level_instance_sync(&world),
-            "not retried every frame"
-        );
-    }
-
-    #[test]
-    fn a_level_that_shows_itself_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("loop.level");
-        // The level's own object holds a display of the very same file.
-        let level = path.to_string_lossy().replace('\\', "/");
-        let json = format!(
-            r#"{{"version": "2.2", "objects": [
-                {{"id": "self", "name": "Self", "object_type": "Empty",
-                  "transform": {{"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]}},
-                  "parent": null, "visible": true, "locked": false, "props": {{}}}}],
-               "components": {{"self": [{{"class_name": "SubLevelDisplayComponent", "enabled": true,
-                  "data": {{"enabled": true, "level": "{level}"}}}}]}}, "metadata": {{}}}}"#
-        );
-        std::fs::write(&path, json).unwrap();
-
-        let mut world = World::new();
-        let door = display_on(&mut world, "door", &path.to_string_lossy(), [0.0; 3]);
-        sync_level_instances(&mut world);
-        // One level of contents, and the nested display refused rather than endless.
-        let door_id = world.stable_id_of(door).unwrap().to_string();
-        let inner = world
-            .entity_for(&format!("{door_id}/self"))
-            .expect("the first level loaded");
-        assert!(is_member(&world, inner));
-        assert!(
-            members_of(&world, inner).is_empty(),
-            "the nested display did not expand"
-        );
-        assert_eq!(members_of(&world, door).len(), 1);
-    }
-}
+mod tests;

@@ -72,6 +72,7 @@
 //! onto this system (it replaced a single-consumer `smol::channel` bus with
 //! multi-listener [`ResourceHandle::changed`]).
 
+#[cfg_attr(target_arch = "wasm32", path = "discord_web.rs")]
 mod discord;
 mod multiuser;
 
@@ -171,6 +172,33 @@ pub fn set_project_path(path: String) {
         ctx.set_project(project_ctx);
         playback::load_multiplayer_settings(&project_path);
     }
+}
+
+/// The project whose saved settings [`open_project`] has read.
+static OPENED_PROJECT: parking_lot::Mutex<Option<std::path::PathBuf>> =
+    parking_lot::Mutex::new(None);
+
+/// [`set_project_path`], then read the project's saved settings and build
+/// configurations. Every file the editor needs from the project before its
+/// first frame is read here: call it off the UI thread (the loading screen
+/// does), so the window that follows finds them already in memory.
+pub fn open_project(project: &std::path::Path) {
+    set_project_path(project.to_string_lossy().into_owned());
+    // Unloaded, the editor runs on defaults, and saving from Project Settings
+    // writes those defaults over the project's files.
+    if let Some(settings) = ProjectSettings::new(project) {
+        settings.load_all();
+    }
+    if EngineContext::global().is_some() {
+        build_config::ensure_loaded();
+    }
+    *OPENED_PROJECT.lock() = Some(project.to_path_buf());
+}
+
+/// Whether `project` is the current project and [`open_project`] read it.
+pub fn is_project_open(project: &std::path::Path) -> bool {
+    OPENED_PROJECT.lock().as_deref() == Some(project)
+        && get_project_path().as_deref() == Some(project.to_string_lossy().as_ref())
 }
 
 /// The plugin list of the project at `project_root` (its `Pulsar.toml`

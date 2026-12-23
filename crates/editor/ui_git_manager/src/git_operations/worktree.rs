@@ -2,6 +2,7 @@
 //! revealing a path in the OS file manager.
 
 use super::repository::open_repo;
+use crate::models::{ChangeStatus, RepositoryState};
 use engine_fs::{FsProvider as _, LocalFsProvider};
 use git2::StatusOptions;
 use std::path::Path;
@@ -36,6 +37,33 @@ pub fn stage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
     index.update_all(["*"].iter(), None)?;
     index.write()?;
     Ok(())
+}
+
+/// What discarding a file's changes destroys for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscardLoss {
+    /// The file is deleted: it is untracked, or added and never committed.
+    File,
+    /// Edits that are only in the working tree are overwritten.
+    Edits,
+}
+
+/// What [`discard_file_changes`] would lose for `path`; `None` when it only
+/// brings a deleted file back or what it overwrites is still in the index.
+pub fn discard_loss(state: &RepositoryState, path: &str) -> Option<DiscardLoss> {
+    let new_file = state.untracked_files.iter().any(|file| file == path)
+        || state
+            .staged_files
+            .iter()
+            .any(|file| file.path == path && file.status == ChangeStatus::Added);
+    if new_file {
+        return Some(DiscardLoss::File);
+    }
+    state
+        .unstaged_files
+        .iter()
+        .any(|file| file.path == path && file.status != ChangeStatus::Deleted)
+        .then_some(DiscardLoss::Edits)
 }
 
 /// Discard working-tree changes for a file (blocking — run on background executor).
@@ -200,4 +228,34 @@ pub fn unstage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::FileChange;
+
+    #[test]
+    fn a_discard_asks_only_when_something_is_lost() {
+        let state = RepositoryState {
+            staged_files: vec![
+                FileChange::new("added.rs", ChangeStatus::Added),
+                FileChange::new("staged.rs", ChangeStatus::Modified),
+            ],
+            unstaged_files: vec![
+                FileChange::new("edited.rs", ChangeStatus::Modified),
+                FileChange::new("removed.rs", ChangeStatus::Deleted),
+            ],
+            untracked_files: vec!["new.rs".into()],
+            ..Default::default()
+        };
+
+        assert_eq!(discard_loss(&state, "new.rs"), Some(DiscardLoss::File));
+        assert_eq!(discard_loss(&state, "added.rs"), Some(DiscardLoss::File));
+        assert_eq!(discard_loss(&state, "edited.rs"), Some(DiscardLoss::Edits));
+        // Restoring a deleted file loses nothing, and the index keeps what
+        // was only staged.
+        assert_eq!(discard_loss(&state, "removed.rs"), None);
+        assert_eq!(discard_loss(&state, "staged.rs"), None);
+    }
 }

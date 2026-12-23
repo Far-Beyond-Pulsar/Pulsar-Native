@@ -60,8 +60,7 @@ const PIXEL_THRESHOLD: u32 = 48;
 const RADIUS: f32 = 40.0;
 
 fn device(rt: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor().with_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     // With `rt`, the hardware ray queries the editor uses when the adapter
     // has them (the ray-traced scene, its proxies).

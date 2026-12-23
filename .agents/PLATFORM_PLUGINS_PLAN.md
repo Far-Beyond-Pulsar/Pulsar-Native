@@ -42,10 +42,14 @@ Done when: all pass. Estimate: under a day.
    space twice on the device, and a build packs the whole project whatever the startup level uses.
 2. Confirm in the Build Dashboard: the "Running the game" line, the game's lines, Stop, a quit from a
    script, a forced panic, a native crash, unplugging the cable.
-3. Leave and return to the app: surface recreation, simulation pause.
-4. Touch input. Decision needed first: first finger as the pointer (menus work, drag looks), on-screen
-   sticks, or raw touch events for the input plugin to bind.
-5. Audio pauses in the background (an app lifecycle event the audio plugin hears).
+3. Leave and return to the app: surface recreation (retried if it fails), simulation pause and the
+   low-memory callback (asset budgets halve, unused payloads drop) are written; run them on a device.
+   The memory budgets follow the phone (`.agents/MEMORY.md`, `shared_memory_budget_percent`).
+4. Touch: the first finger is the pointer (`pulsar_game::touch`): menus and buttons work, a drag
+   looks, a press is the primary button. There is no way to walk yet: on-screen sticks, or raw touch
+   events for the input plugin to bind.
+5. Audio pauses in the background: the audio service holds every voice 500 ms after the ticks stop;
+   check on a device.
 6. Release readiness: release keystore setting, `.aab` for store upload. (Icon and target SDK settings
    are written; the target stays 30 unless the project says otherwise.)
 
@@ -92,31 +96,92 @@ Needs: a Mac, an iPhone, a developer account. Estimate: 1-3 weeks; unknown until
 
 ## 6. Meta Quest
 
-First: run today's flat APK on a headset (days). Then VR:
+A Quest build is the flat Android app (`platform_android_api`, entry folder `quest`), which the headset
+shows as a 2D panel. It does not run in VR (#2271), and the launch log says so. Followed from the
+package to the first headset frame on 2026-12-22, from the code only (nothing was run):
 
-1. A game-side XR host: `pulsar_game` has no OpenXR path, and `pulsar_vr_runtime` depends on the editor's
-   renderer and a desktop device. Split what a game can use out of it.
-2. `helio-xr` on Android: `XR_KHR_loader_init_android`, `XR_KHR_android_create_instance`, the activity
-   handle, the SDK version. Touches Helio: load the `helio-architecture` skill.
-3. Package `libopenxr_loader.so`; manifest entries for head tracking, the VR intent category,
-   permissions and supported devices. Not before 1 and 2: a VR manifest without a VR runtime hangs on
-   the headset.
-4. Controllers into the input plugin; a pipeline and settings that hold the headset's frame rate.
+| Step | What is missing for VR |
+|---|---|
+| Manifest | None of the immersive entries: the `com.oculus.intent.category.VR` and `org.khronos.openxr.intent.category.IMMERSIVE_HMD` categories on a `MAIN` intent filter, `uses-feature android.hardware.vr.headtracking`, the `com.oculus.supportedDevices` meta-data. `cargo-apk` 0.10 takes all of them from `[package.metadata.android]`; it adds its own `MAIN`/`LAUNCHER` filter only when none has `MAIN`. Add them in the same change as the XR host: an app declared immersive that submits no frames stays on the loading screen |
+| Loader | `libopenxr_loader.so` is not in the APK: nothing links it (`openxr::Entry::load` opens it by name), so `apk::Tools::libraries` cannot find it from `NEEDED`. It has to come from the Khronos or headset vendor's loader package, which the engine does not carry |
+| Instance | `helio_xr::XrInstance::create` never calls `Entry::initialize_android_loader` (`XR_KHR_loader_init_android`) and does not enable `khr_android_create_instance`. The `openxr` 0.21 crate fills the create info's activity from `ndk_context`, where `android-activity` 0.6.1 puts the **Application**, not the activity: the host has to hand helio-xr `AndroidApp::activity_as_ptr()` and helio-xr has to chain the create info itself (or `ndk_context` has to hold the activity) |
+| Device and session | The game makes its device for a window surface (`pulsar_game::windowed_app`); OpenXR has to make it (`helio_xr::create_wgpu_device_for`, as `pulsar_vr_runtime::boot` does for the editor) |
+| Frame loop | `pulsar_game` has none. `pulsar_vr_runtime::session` draws the editor viewport's `GpuRenderer`; its eye renderers, turns and timing have to be split from it for a game's level and camera. An immersive app is paced by `xrWaitFrame`, not by window redraws |
+| Stereo | The editor session draws each eye with its own renderer (twice the cost). Helio's single-pass `render_xr` needs `MULTIVIEW`, refuses graphs that trace rays, and has not run on a headset |
+| Controllers | The input plugin polls `gilrs`, which has no Android backend, and nothing feeds it `helio_xr::XrInput`. In the flat app only the panel pointer (as touch) reaches the game |
 
-Estimate: 3-5 weeks to a head-tracked game; performance work on top.
+Then a pipeline and settings that hold the headset's frame rate. Estimate: 3-5 weeks to a head-tracked
+game; performance work on top.
+
+To try on a headset, in order (stop at the first failure and read its log):
+
+1. The flat app as it is: the headset appears in the device list as "Meta Quest ...", Build & Run
+   installs it, the panel opens with the headset worn, the content unpacks and the log arrives.
+2. The panel pointer: menus and buttons, drag to look; leave the app and return to it.
+3. Memory and frame time of the running game (the Galaxy S25 run was killed for memory).
+4. With the loader, instance and activity work done: log `OpenXR ready` and the runtime's name from a
+   build still without VR manifest entries, or note that the runtime refuses it until they are there.
+5. With the host and manifest: a cleared colour in both eyes, then head tracking, then the level, then
+   controllers, then frame rate.
 
 ## 7. Web
 
-The engine does not build for `wasm32`. In order:
+The engine does not build for `wasm32` yet, and the platform plugin still refuses the build. The goal
+is a standalone game, not the editor.
 
-1. Link implementations statically: `scenedb_api`, `profiling_api` and the reflection dylib are shared
-   libraries, and the implementations are loaded at run time.
-2. Gate or replace what a browser lacks: SQLite (`engine_fs`, profiling), native texture compression,
-   `tokio`/`smol` processes and blocking, HTTP clients, `linkme`/inventory registration, `Instant`.
-3. Content over HTTP or origin storage instead of the disk.
-4. Threads (web workers, cross-origin isolation) or a single-threaded loop.
-5. Package: `wasm-bindgen`, a page, a local server; launch in a browser and relay the console as the log.
-6. Renderer limits on WebGPU.
+Done (#2272, the dependency graph; `pulsar_game/tests/web_dependencies.rs` keeps it): what a browser
+lacks is a target-specific dependency of the crate that owns it, so native graphs are unchanged.
+
+| Owner | On the web |
+|---|---|
+| `engine_fs` | no SQLite file index (`file_index_web.rs`: no project has one) |
+| `profiling_api` | no `database` module |
+| `engine_backend`, `editor_task_queue`, `engine_fs` | tokio's channels only; no runtime, no `ash` |
+| `pulsar_core` | `TaskPool` runs on the browser's event loop |
+| `engine_state`, `pulsar_auth` | no Discord, no sign-in or credential store (types only) |
+| `pulsar_language` | no managed downloads |
+| `helio_component` | cooks RGBA8 only (no block encoder) |
+| `pulsar_script_vm`, `pulsar_boundary` | no library loading |
+| `pulsar_std` | no Blueprint node registry (`linkme` has no wasm32 support) |
+
+Building needs LLVM (`clang`, `llvm-ar`): `zstd-sys` and `ring` are C.
+
+Check: `cargo check -p pulsar_game --target wasm32-unknown-unknown --keep-going --locked`.
+
+What still stands between `pulsar_game` and the browser, from `cargo tree --target
+wasm32-unknown-unknown` and a text search of the sources (2026-12-22; nothing was compiled, and the
+search includes test code):
+
+| Blocker | Where | Why | Stops |
+|---|---|---|---|
+| `zstd-sys` (C) | `zstd`: saves and packed content | needs `clang` and `llvm-ar` for wasm32 | the build, without LLVM |
+| `ring` (C and assembly) | `pulsar_net` | same | the build, without LLVM |
+| `dylib` crates | `scenedb_api`, `profiling_api`, `reflection_dylib` | no dynamic libraries on wasm32 | `cargo build` (not `check`) |
+| `Instant::now`, `SystemTime::now` | mostly `pulsar_game`, `engine_backend`, `helio_component`, `pulsar_net`, `pulsar_std`, `helio-core` | panic in a browser | run time |
+| threads and `thread::sleep` | `editor_task_queue`, `helio_component`, `engine_backend`, `pulsar_net`, `pulsar_game`, `helio-tasks`, `rayon` | cannot spawn | run time |
+| `pollster`, `block_on` | `helio-core`, `helio-pass-tsr`, `engine_fs`, `engine_backend`, `helio-pass-postprocess` | the browser's thread may not block | run time (adapter and device first) |
+| `std::fs` | `engine_fs`, `engine_state`, `pulsar_class`, `pulsar_game`, `pulsar_content` | no disk | run time |
+| `notify` | `engine_fs` watchers | nothing to watch | unverified whether it compiles |
+| `inventory` registrations | the whole engine | wasm32 runs them only if the module's constructors are called | unverified |
+
+Order: (1) LLVM, then the check below until it is clean; (2) decide how the three `dylib` crates link
+statically, then `cargo build`; (3) the renderer comes up (clock, adapter and device without
+blocking); (4) content and settings without a disk; (5) no threads; (6) registrations, then packaging.
+
+Left, in order:
+
+1. Whatever that check still reports in Rust.
+2. Link implementations statically: `scenedb_api`, `profiling_api` and `reflection_dylib` are `dylib`
+   crates, which `cargo build` refuses for wasm32 (`cargo check` does not), and their implementations
+   are loaded at run time. A crate type cannot differ by target, so this needs a decision. A web
+   program then calls `install` before the first use (and `profiling_impl` drops its `database` table).
+3. Run time: `std::time::Instant` and `SystemTime` panic (`web-time`), threads fail to spawn
+   (task queue services, rayon, watchers), `pollster::block_on` cannot wait for the adapter or device.
+4. Content over HTTP or origin storage instead of the disk.
+5. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
+   has none of `pulsar_std`'s yet.
+6. Package: `wasm-bindgen`, a page, a local server; launch in a browser and relay the console as the log.
+7. Renderer limits on WebGPU.
 
 Estimate: 6-8 weeks to a rendered level, 10-14 to a usable game. Decide whether it is wanted at all.
 

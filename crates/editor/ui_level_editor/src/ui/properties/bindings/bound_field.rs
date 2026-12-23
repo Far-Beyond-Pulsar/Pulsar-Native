@@ -13,6 +13,7 @@ use ui::{
     ActiveTheme, Sizable,
 };
 
+use super::field_bindings::snap_to_step;
 use super::field_bindings::{
     BoolFieldBinding, FieldBinding, NumberFieldBinding, StringFieldBinding,
 };
@@ -97,6 +98,12 @@ impl NumberBoundField {
                             }
                         });
                     }
+                    // Enter commits a snapped field as leaving it does.
+                    InputEvent::PressEnter { .. } if this.binding.snap_step().is_some() => {
+                        if std::mem::take(&mut this.user_edited) {
+                            this.commit(window, cx);
+                        }
+                    }
                     InputEvent::Blur => {
                         // Focusing and leaving without typing must not
                         // write the displayed (rounded) text into the scene.
@@ -104,18 +111,7 @@ impl NumberBoundField {
                             return;
                         }
                         // On blur, parse, update, and reformat to canonical form
-                        this.input.update(cx, |state, cx| {
-                            let text = state.text().to_string();
-                            if let Ok(value) = this.binding.from_string(&text) {
-                                if this.binding.validate(&value).is_ok() {
-                                    // Update scene database
-                                    this.binding.set(&this.object_id, value, &this.scene_db);
-                                    // Reformat to canonical display
-                                    let formatted = this.binding.to_string(&value);
-                                    state.set_value(&formatted, window, cx);
-                                }
-                            }
-                        });
+                        this.commit(window, cx);
                     }
                     _ => {}
                 }
@@ -132,11 +128,15 @@ impl NumberBoundField {
                         this.input.update(cx, |state, cx| {
                             let text = state.text().to_string();
                             if let Ok(mut value) = this.binding.from_string(&text) {
-                                let step = if *fine { 0.1 } else { 1.0 };
+                                // A snapped field's buttons move by the snap
+                                // step; a fine step stays free.
+                                let snap = this.binding.snap_step().filter(|_| !*fine);
+                                let step = snap.unwrap_or(if *fine { 0.1 } else { 1.0 });
                                 match action {
                                     StepAction::Increment => value += step,
                                     StepAction::Decrement => value -= step,
                                 }
+                                value = snap_to_step(value, snap);
 
                                 if this.binding.validate(&value).is_ok() {
                                     // Update scene database
@@ -162,6 +162,22 @@ impl NumberBoundField {
             _subscription: subscription,
             _step_subscription: step_subscription,
         }
+    }
+
+    /// Write the typed text, rounded to the snap step if the field has one,
+    /// and show it in canonical form.
+    fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |state, cx| {
+            let text = state.text().to_string();
+            if let Ok(value) = self.binding.from_string(&text) {
+                let value = snap_to_step(value, self.binding.snap_step());
+                if self.binding.validate(&value).is_ok() {
+                    self.binding.set(&self.object_id, value, &self.scene_db);
+                    let formatted = self.binding.to_string(&value);
+                    state.set_value(&formatted, window, cx);
+                }
+            }
+        });
     }
 
     /// Show `value`, delivered by the object's subscription, without

@@ -1,0 +1,13 @@
+# What the events of a component's assets may cost (`event_budgets.rs` measures and checks).
+# `what | sources asked | microseconds`: the count is exact, the time is a ceiling of an
+# optimized build. This file may only tighten: lower a line when the code gets better, never
+# raise one to get a change through.
+
+cold, 1 action | 1 | 10000
+hit, 1 action | 0 | 1000
+cold, 100 actions | 1 | 10000
+hit, 100 actions | 0 | 1000
+cold, 50 components | 50 | 200000
+hit, 50 components | 0 | 1000
+palette rebuild, hit | - | 1000
+compile the project, hit | - | 50000

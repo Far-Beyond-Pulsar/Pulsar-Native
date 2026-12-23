@@ -5,7 +5,6 @@ use super::tick::lifecycles;
 use pulsar_component_lifecycle::{ActorCx, ActorRegistration, ConstructInfo, ConstructReason};
 use pulsar_events::EventHub;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
-use std::collections::HashSet;
 
 /// The classes with a `construct`, in the frame's order.
 fn constructible() -> Vec<&'static ActorRegistration> {
@@ -17,7 +16,7 @@ fn constructible() -> Vec<&'static ActorRegistration> {
 }
 
 /// Every enabled instance of `registration`'s class is to construct.
-fn full_scan(world: &mut World, state: &mut Session, registration: &ActorRegistration) {
+fn full_scan(world: &World, state: &mut Session, registration: &ActorRegistration) {
     let table = &registration.table;
     let mut instances = Vec::new();
     (table.instances)(world, &mut instances);
@@ -39,13 +38,13 @@ fn full_scan(world: &mut World, state: &mut Session, registration: &ActorRegistr
 }
 
 /// Read the class's construct cursor into the pending set, skipping what
-/// `own` names (the framework's own callbacks' writes). Returns whether the
+/// `own` accepts (the framework's own callbacks' writes). Returns whether the
 /// journal overflowed, which needs a full scan.
 pub(super) fn absorb_construct_changes(
     world: &World,
     state: &mut Session,
     registration: &ActorRegistration,
-    own: Option<&HashSet<Entity>>,
+    own: impl Fn(Entity) -> bool,
 ) -> bool {
     let component_type = (registration.table.component_type)();
     let construct = &mut state.construct;
@@ -63,7 +62,7 @@ pub(super) fn absorb_construct_changes(
                 pending.remove(&change.entity.bits());
             }
             kind => {
-                if own.is_some_and(|own| own.contains(&change.entity)) {
+                if own(change.entity) {
                     continue;
                 }
                 let reason = if kind == ComponentChangeKind::Inserted {
@@ -126,7 +125,7 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
             state.construct.cursors.insert(component_type, cursor);
             full_scan(world, state, registration);
             scanned = true;
-        } else if absorb_construct_changes(world, state, registration, None) {
+        } else if absorb_construct_changes(world, state, registration, |_| false) {
             full_scan(world, state, registration);
             scanned = true;
         }
@@ -146,12 +145,9 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
             Some(pending) if !pending.is_empty() => std::mem::take(pending),
             _ => continue,
         };
-        let mut enabled = Vec::new();
-        (table.instances)(world, &mut enabled);
-        let enabled: HashSet<Entity> = enabled.into_iter().collect();
         for pending in batch.into_values() {
             let instance = pending.entity;
-            if !enabled.contains(&instance) {
+            if !(table.is_instance)(world, instance) {
                 continue;
             }
             let Some(link) = world
@@ -180,8 +176,7 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
             state.construct.stats.delivered += 1;
             // Its own writes are not changes (D4): read them past. Others'
             // writes it made stay pending for the next pump.
-            let own = HashSet::from([instance]);
-            if absorb_construct_changes(world, state, registration, Some(&own)) {
+            if absorb_construct_changes(world, state, registration, |entity| entity == instance) {
                 full_scan(world, state, registration);
                 state.construct.stats.rescans += 1;
             }

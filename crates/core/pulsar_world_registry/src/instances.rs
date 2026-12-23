@@ -683,11 +683,18 @@ fn spec_of(record: &ComponentRecord, split: &SplitRecord, index: Option<usize>) 
 /// loader preparing a level on a worker checks it before it gives up the
 /// level it is playing.
 pub fn check_record(record: &ComponentRecord) -> Result<(), String> {
-    let Some(registration) = crate::world_component(&record.class_name) else {
-        return Ok(());
-    };
-    let split = split_record(&record.data);
-    (registration.decode)(&split.body).map(drop)
+    decode_record(record).map(drop)
+}
+
+/// A record's value as its class decodes it; `None` for a class this build does
+/// not register. Needs no world, so a loader can look into a level on any
+/// thread.
+pub fn decode_record(
+    record: &ComponentRecord,
+) -> Result<Option<Box<dyn std::any::Any + Send + Sync>>, String> {
+    crate::world_component(&record.class_name)
+        .map(|registration| (registration.decode)(&split_record(&record.data).body))
+        .transpose()
 }
 
 /// Attach one record as a live instance: the registered class decodes its

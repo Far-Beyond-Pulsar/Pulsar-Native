@@ -122,7 +122,8 @@ are the frame's, `Phase` drawers and `before_phase` compute as placed by the fea
 | foliage | `foliage_place` | Foliage: Place Blades | before `GBuffer`, 0 |
 | foliage | `foliage_boxes` | Foliage: Expand Boxes | before `GBuffer`, 5 (takes what placement made) |
 | foliage | `foliage_gbuffer` | Foliage: Draw to GBuffer | `GBuffer` drawer 20 (takes what placement made) |
-| particles | `corona` | Overlay: Light Coronas | `Overlay` drawer 10 |
+| particles | `corona` | Particles | `Transparent` drawer 60 |
+| particles | `corona_feedback` | Feedback: Particle Textures | `Feedback` 60 |
 
 The water plugin requests its planar reflection as a mirrored capture through
 `ViewContext::render_view` (`reflection_capture.rs`). The capture uses the frame's
@@ -705,7 +706,33 @@ now has no pipeline until one is picked. Every load then runs the enabled plugin
 ## The Canvas slot and the 2D pipeline
 
 `Slot::Canvas` (before `Display`) is where a 2D world is drawn straight into the frame image. Only the
-`Sprites2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
+`Canvas2D` preset (`pulsar.default_pipelines`, role `world2d`) runs it, so a 3D frame never clears or
 draws a canvas. The sprites plugin's `helio.pass.sprite2d_world` node ("Canvas: 2D World") is its content:
 cull and batch passes over the `sprite2d_instances` rows, following the frame's orthographic camera. A `.level2d`
 file selects this pipeline. Design, issues and what is unverified: `.agents/2D_PLAN.md`.
+While a 2D sprite is unlit or on a light layer above 0, `helio.pass.sprite2d_lit_mask` draws the culled sprites
+again into the `canvas_lit_mask` the 2D lighting reads (`helio_frame_api::canvas`).
+
+## Cut-away meshes
+
+A static mesh can have a box of its surface removed from the camera's view, to
+look into an interior (Pulsar-Native#2464). `StaticMeshComponent`: `cut_away`,
+`cut_away_center`, `cut_away_size` (the mesh's own space, so it follows the
+object), and the Blueprint methods `set_cut_away` / `clear_cut_away`.
+
+- Cut: the classic G-buffer (the camera, its portal occurrences, planar
+  captures) and the forward drawer discard fragments inside the box.
+- Whole: shadows, ray-traced effects and GI, reflections that trace rays,
+  physics, editor picking and the selection outline. The cut has no caps.
+- Not covered: blended materials, skeletal meshes, voxels, foliage, Clade. A
+  cut-away mesh draws classically: no virtual geometry, no impostor.
+- Cost when unused: none. `INSTANCE_FLAG_CUT_AWAY` puts such instances in
+  their own draw segments (`RASTER_FLAG_CUT_AWAY`), and only those pipelines
+  compile the test (`MESH_CUT_AWAY`); they lose early depth.
+- Data: the derived row `static_mesh_draw_cut_away` (`StaticMeshCut`, ledger),
+  read by the G-buffer's fragment stage and the forward drawer's vertex stage
+  (the other stage of each is at baseline WebGPU's 8 storage buffers).
+- Moving or clearing the box costs a row write. Turning `cut_away` itself on
+  at runtime moves the mesh to a new segment, which the draw segment table
+  learns a few frames later (the mesh can be missing until then): tick it in
+  the level.

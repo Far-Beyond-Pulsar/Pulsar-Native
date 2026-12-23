@@ -36,7 +36,7 @@ pub fn space_of(world: &World, entity: Entity) -> u32 {
 /// Tag `root` and everything beneath it with `space` (0 clears the tag), and
 /// keep the saved prop in step.
 pub fn assign_space(world: &mut World, root: Entity, space: u32) {
-    let mut everything = crate::hierarchy_transform::descendants_of(world, root);
+    let mut everything = world.descendants_of(Some(root));
     everything.push(root);
     for entity in everything {
         if space == 0 {

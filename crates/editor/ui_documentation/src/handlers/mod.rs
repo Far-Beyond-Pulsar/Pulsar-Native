@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use gpui::*;
+use ui::confirm::Confirmation;
 
 use crate::DocumentationWindow;
 use crate::utils::{DocCategory, RowAction, ViewMode};
@@ -25,7 +26,7 @@ pub fn activate_row(
     window: &mut DocumentationWindow,
     action: RowAction,
     window_handle: &mut Window,
-    cx: &mut App,
+    cx: &mut Context<DocumentationWindow>,
 ) {
     match (window.current_category, action) {
         (DocCategory::Engine, RowAction::Toggle(path)) => window.engine_docs.toggle_expansion(path),
@@ -38,11 +39,35 @@ pub fn activate_row(
             window.manual_docs.toggle_folder(PathBuf::from(path))
         }
         (DocCategory::Manual, RowAction::Open(path)) => {
-            window
-                .manual_docs
-                .select_file(PathBuf::from(path), window_handle, cx)
+            open_guide(window, PathBuf::from(path), window_handle, cx)
         }
     }
+}
+
+/// Open the guide at `path`, asking first when the open one has unsaved text.
+fn open_guide(
+    window: &mut DocumentationWindow,
+    path: PathBuf,
+    window_handle: &mut Window,
+    cx: &mut Context<DocumentationWindow>,
+) {
+    let Some(name) = window.manual_docs.unsaved_file_name() else {
+        window.manual_docs.select_file(path, window_handle, cx);
+        return;
+    };
+    // Opening it again would read the disk over the edits.
+    if window.manual_docs.selected_file.as_ref() == Some(&path) {
+        return;
+    }
+    window.confirm.ask(
+        Confirmation::discard_unsaved(&[name.into()]),
+        window_handle,
+        cx,
+        move |this, window, cx| {
+            this.manual_docs.select_file(path, window, cx);
+            cx.notify();
+        },
+    );
 }
 
 pub fn open_new_file_dialog(window: &mut DocumentationWindow) {
@@ -54,11 +79,32 @@ pub fn close_new_file_dialog(window: &mut DocumentationWindow) {
     window.new_file_name.clear();
 }
 
-pub fn create_new_file(window: &mut DocumentationWindow, window_handle: &mut Window, cx: &mut App) {
-    let file_name = window.new_file_name.trim().to_string();
-    if file_name.is_empty() {
+pub fn create_new_file(
+    window: &mut DocumentationWindow,
+    window_handle: &mut Window,
+    cx: &mut Context<DocumentationWindow>,
+) {
+    if window.new_file_name.trim().is_empty() {
         return;
     }
+    // The new file opens over the current one.
+    let Some(name) = window.manual_docs.unsaved_file_name() else {
+        create_and_open(window, window_handle, cx);
+        return;
+    };
+    window.confirm.ask(
+        Confirmation::discard_unsaved(&[name.into()]),
+        window_handle,
+        cx,
+        |this, window, cx| {
+            create_and_open(this, window, cx);
+            cx.notify();
+        },
+    );
+}
+
+fn create_and_open(window: &mut DocumentationWindow, window_handle: &mut Window, cx: &mut App) {
+    let file_name = window.new_file_name.trim().to_string();
     if let Err(e) = window
         .manual_docs
         .create_new_file(file_name, window_handle, cx)

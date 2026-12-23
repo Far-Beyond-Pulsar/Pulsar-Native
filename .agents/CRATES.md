@@ -14,8 +14,9 @@ crates/
   graphics/          Graphics-related docs and integration notes
   third-party/       Vendored smaller deps (graphy, pulsar-config)
   external/          Shared Far-Beyond-Pulsar crates Helio and SceneDB also pin
-                     by git rev (submodules, patched onto by the root manifest):
-                     pulsar-reflection, pulsar-profiling
+                     by git (submodules, patched onto by the root manifest):
+                     pulsar-reflection, pulsar-profiling (which also holds
+                     pulsar_boundary), scenedb
 ```
 
 ## The layers (`architecture/layers.toml`, `just arch`)
@@ -41,6 +42,7 @@ The heart of the engine.
 
 | Crate | Responsibility |
 |---|---|
+| `asset_export` | Writing native assets as standard files: the `Exporter` and `SurfaceReader` registrations, the export task (see below) |
 | `asset_import` | Source-asset import (FBX, OBJ, …): import database, project scan, per-format importers, conversions as editor tasks (see below) |
 | `editor_task_queue` | The editor's task system behind the Tasks window: async/blocking/inline tasks, per-task span-scoped logs (`TaskLogLayer`), progress, phases, cancellation, stall diagnosis. Tab creation and Helio init are enforced through it (`.agents/EDITOR_TASKS.md`) |
 | `engine` | Binary entry point, startup graph, GPUI `App` creation |
@@ -52,6 +54,7 @@ The heart of the engine.
 | `friends_engine` | Multiplayer friends backend |
 | `plugin_editor_api` | Plugin SDK. Runtime cooking/scripting contracts are default and UI-free; editor panels and editor services require its `editor` feature |
 | `plugin_manager` | Plugin host — DLL loading, registries, tool bridge |
+| `pulsar_library_image` | Reads a Windows library's imports and exports from its bytes; `diagnose` names the libraries, symbols and crates another build of the engine lacks. `plugin_manager` (plugin libraries) and `engine_backend`'s Play-in-Editor host (game libraries) word their load errors from it |
 | `pulsar_auth` | Authentication |
 | `pulsar_core` | Core types, math, utilities |
 | `pulsar_platforms` | The build target platform contract, implemented by platform plugins (`PlatformSupport`): requirement checks, build settings, entry points, packaging (desktop folders: `folder`), device discovery, shipping and running. Owns the entry package a game is built from (`entry`, `pmain.rs`) and running a game on this machine (`ship_here`). Owns the device model and the editor's device list, the Rust target check and bounded tool runs. No UI, and no platform's tools: those are the plugins' (`.agents/GAMEPLAY.md`, "Target platforms and devices") |
@@ -66,6 +69,7 @@ The heart of the engine.
 | `pulsar_scene_model` | Scene object components (`StableId`, `Name`, `Transform`, `Visibility`, hierarchy), component-instance entities (`attachments`) and sublevel placements (`sublevels`) |
 | `pulsar_component_lifecycle` | The component lifecycle capability registry (L1): the `Actor`/`WorldActor` traits (`construct`, `begin_play`, `tick`, `end_play`), `ActorTable`, `ActorRegistration` (category `component.lifecycle`), `ActorIndex`. Depends on SceneDB, events and the plugin gate only, never reflection or the script VM, so no lifecycle function is reachable from Blueprints (its `crate_edges` test pins it; `just arch` checks layers, not crate pairs) |
 | `pulsar_world_registry` | Typed component classes in SceneDB's `World`: registration, boundary decode, object feeds, change watches, component lifecycles |
+| `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread; what walks (NPCs) asks for the footing, which counts what stands on the ground and names what is still loading; what collides (physics) takes a source's surface instead, as blocks of triangles around its bodies |
 | `pulsar_settings` | Settings store (wraps `pulsar-config`) |
 | `pulsar_script_vm` | Language-neutral script bytecode: module format, verifier, linker, VM, natives, shared `exec` semantics, `compiled` code contract, `migrate` planner, and `module_builder` (`ModuleBuilder`/`FunctionBuilder`: typed registers, labels and loops, constants and imports, native calls checked against the registry, variables with stable ids, events, debug info; what a text language's lowering emits through, `.agents/SCRIPT_LANGUAGES.md`) |
 | `pulsar_script_runtime` | Runs script classes on entities: lifecycle, events, transactional hot reload with state migration, saved state |
@@ -81,6 +85,17 @@ The heart of the engine.
 | `scene_inventory` | Scene-data closure ledger (the engine's rows; each plugin's in its `ledger.toml`) and architecture checks (`cargo test -p scene_inventory`); a host |
 | `ui_gen_macros` | Proc macros for UI boilerplate |
 | `window_manager` | Multi-window management, window definitions |
+
+### Asset export
+
+The file manager offers "Export as <format>..." on an asset whose file type a
+registered `asset_export::Exporter` handles. An exporter turns one asset into
+the bytes of one self-contained file and lists what the format does not carry;
+`submit_export` runs it as an editor task and writes the file in one step. A
+destination is replaced only when the save dialog asked. Registered today: `.mesh`
+to binary glTF (`pulsar.meshes`) and image files to PNG (`pulsar.materials`). A
+surface asset is described for the glTF exporter by the materials' `SurfaceReader`,
+so neither plugin links the other. Not done: skeletal meshes and animations.
 
 ### Asset import
 
@@ -288,6 +303,8 @@ cargo cannot load the workspace without them.
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
+| `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
+| `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
 | `neural_fog` | [Plugin_NeuralFog](https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFog) | `pulsar.neural_fog`: box volumes of fog whose multiple scattering comes from a small neural network |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |
 | `lens` | [Plugin_Lens](https://github.com/Far-Beyond-Pulsar/Plugin_Lens) | `pulsar.lens`: the camera lens and flare (`.agents/LENS.md`) |
@@ -295,13 +312,14 @@ cargo cannot load the workspace without them.
 | `foliage` | [Plugin_Foliage](https://github.com/Far-Beyond-Pulsar/Plugin_Foliage) | `pulsar.foliage`: foliage and the level's wind |
 | `voxel` | [Plugin_Voxel](https://github.com/Far-Beyond-Pulsar/Plugin_Voxel) | `pulsar.voxel`: destructible voxel worlds (`.agents/VOXEL_STREAMING.md`) |
 | `decals` | [Plugin_Decals](https://github.com/Far-Beyond-Pulsar/Plugin_Decals) | `pulsar.decals`: projected decals |
-| `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particle emitters (Corona) |
+| `particles` | [Plugin_Particles](https://github.com/Far-Beyond-Pulsar/Plugin_Particles) | `pulsar.particles`: GPU particles (Corona): effect files (`.particles`), their editor and the emitter component that plays them |
 | `view_icons` | [Plugin_ViewIcons](https://github.com/Far-Beyond-Pulsar/Plugin_ViewIcons) | `pulsar.view_icons`: the editor viewport's icons, drawn for any plugin that registers an image |
 | `sprites` | [Plugin_Sprites](https://github.com/Far-Beyond-Pulsar/Plugin_Sprites) | `pulsar.sprites`: 2D sprites over the scene |
 | `portals` | [Plugin_Portals](https://github.com/Far-Beyond-Pulsar/Plugin_Portals) | `pulsar.portals`: portals, their pairing, projection and draws |
 | `splines` | [Plugin_Splines](https://github.com/Far-Beyond-Pulsar/Plugin_Splines) | `pulsar.splines`: authored curves and their editor lines |
 | `physics_plugin` | [Plugin_Physics](https://github.com/Far-Beyond-Pulsar/Plugin_Physics) | `pulsar.physics`: physics components and the Rapier simulation, the first model's components (`legacy`), the `.physasset` schema (`api`, `physics_api`) |
 | `physics2d_plugin` | in-tree (`plugins/vendor/physics2d`, not yet its own repository) | `pulsar.physics2d`: 2D rigid body and collider components and their Rapier 2D simulation; no render pass (`.agents/2D_PLAN.md`) |
+| `plant_species_plugin` | `Plugin_PlantSpecies` (`plugins/vendor/plant_species`) | `pulsar.plant_species`: editor only; the species panel over the plant generator, saving Clade plant sources (`.agents/CLADE_PLAN.md`, M1.C) |
 | `light2d_plugin` | in-tree (`plugins/vendor/light2d`, not yet its own repository) | `pulsar.light2d`: 2D light and occluder components, their rows, and the radiance cascades pass (`feature/radiance-cascades-2d`, moved from sprites) |
 | `skm_editor` | [Plugin_SKM](https://github.com/Far-Beyond-Pulsar/Plugin_SKM) | Animation: skeletal assets, the animator (`animation_component`) and its editors (`.agents/ANIMATION.md`) |
 | `input_plugin` | [Plugin_Input](https://github.com/Far-Beyond-Pulsar/Plugin_Input) | Input actions and mappings, their editors and runtime |

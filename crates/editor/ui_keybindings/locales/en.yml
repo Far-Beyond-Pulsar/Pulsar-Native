@@ -1,0 +1,6 @@
+# Keyboard shortcuts window translations - en
+
+# Confirmations
+Keybindings.ResetAll.Title: "Reset every shortcut?"
+Keybindings.ResetAll.Message: "Your changes to the keyboard shortcuts of this project are removed."
+Keybindings.ResetAll.Reset: "Reset all"

@@ -25,6 +25,27 @@ fn every_cross_kind_concept_has_one_owner() {
         sources.iter().any(|s| s.path.ends_with("prelude.wgsl")),
         "the Helio submodule is not checked out"
     );
+    // A plugin whose submodule is not checked out would pass unread.
+    let unread: Vec<&str> = include_str!("../../../../.gitmodules")
+        .lines()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("path")?
+                .trim_start()
+                .strip_prefix('=')
+        })
+        .map(str::trim)
+        .filter(|path| path.starts_with("plugins/vendor/"))
+        .filter(|path| {
+            !sources
+                .iter()
+                .any(|s| s.path.starts_with(&format!("{path}/")))
+        })
+        .collect();
+    assert!(
+        unread.is_empty(),
+        "plugin submodules with no source read (`just submodule-init`): {unread:?}"
+    );
     let recorded = exceptions(include_str!("../exceptions.txt"));
     let found = copies(&sources);
     let new: Vec<String> = found

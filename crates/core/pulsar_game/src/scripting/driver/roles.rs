@@ -10,6 +10,7 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use super::{DriverReport, ScriptDriver};
 use crate::roles::RoleEntity;
 use crate::scripting::commands::WorldCommand;
+use crate::scripting::game_natives::MatchClock;
 use crate::scripting::traits::{DispatchTarget, HookOutcome, ScriptTarget, TraitCheck};
 
 // ---- roles ----------------------------------------------------------------------
@@ -78,7 +79,7 @@ pub(super) struct Possessed {
 /// session over the same world can tell it from one the pawn's class placed
 /// itself.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct PossessionAttachment;
+pub(crate) struct PossessionAttachment;
 
 /// The id of the one local player the session starts.
 pub(super) const LOCAL_PLAYER: i64 = crate::view_target::LOCAL_PLAYER;
@@ -188,6 +189,18 @@ impl ScriptDriver {
         self.entity_trait_check(world, entity, trait_ref) == TraitCheck::Implements
     }
 
+    /// Whether the entity implements the trait through its script class or a
+    /// component.
+    pub(super) fn entity_implements_any(
+        &mut self,
+        world: &World,
+        entity: Entity,
+        trait_ref: &str,
+    ) -> bool {
+        let view = self.traits.view(&self.project_root, &self.registry);
+        view.implements(world, entity, trait_ref)
+    }
+
     /// [`entity_implements`](Self::entity_implements) keeping "cannot tell"
     /// apart from "no".
     pub fn entity_trait_check(
@@ -242,6 +255,10 @@ impl ScriptDriver {
                 .map(|(_, entity)| *entity)
         };
         let mode = entity_of(GAME_MODE_ROLE);
+        // The match's clock starts with its rules; one kept with them runs on.
+        if let Some(entity) = mode.filter(|&e| world.get::<MatchClock>(e).is_none()) {
+            world.insert(entity, MatchClock::new(self.runtime.time()));
+        }
         let state = entity_of(GAME_STATE_ROLE);
         let controller = entity_of(PLAYER_CONTROLLER_ROLE);
         let character = entity_of(PLAYER_CHARACTER_ROLE);
@@ -318,7 +335,11 @@ impl ScriptDriver {
                     entity,
                     class: entry.id.as_str().to_owned(),
                     parent: None,
-                    position: player_start(roles, role),
+                    position: self
+                        .spawn_point
+                        .filter(|_| role == PLAYER_CHARACTER_ROLE)
+                        .unwrap_or_else(|| player_start(roles, role)),
+                    by: None,
                 };
                 self.role_entities.push(SessionRole { role, entity });
                 if now {
@@ -353,6 +374,65 @@ impl ScriptDriver {
         Some(entity)
     }
 
+    /// Replace the local player's character (`game::respawn_player`): the
+    /// possession ends, the old character is destroyed, and a new one of the
+    /// level's class is queued at the spawn point; possession follows when it
+    /// runs. The server alone does it.
+    pub(super) fn respawn_player(&mut self, world: &mut World, report: &mut DriverReport) {
+        if !self.authority {
+            return;
+        }
+        let roles = self.world_roles.clone();
+        if roles.usable(PLAYER_CHARACTER_ROLE).is_none() {
+            tracing::warn!("game::respawn_player: the level has no player character");
+            return;
+        }
+        self.end_possession(world, report);
+        self.pending_possession = None;
+        if let Some(old) = self.role_entity(PLAYER_CHARACTER_ROLE) {
+            self.role_entities.retain(|owned| owned.entity != old);
+            self.apply_destroy(world, old, report);
+        }
+        let Some(character) = self.spawn_role(&roles, PLAYER_CHARACTER_ROLE, world, false, report)
+        else {
+            return;
+        };
+        self.publish(
+            pulsar_events::gamma::Channel::Global,
+            pulsar_events::builtin::RoleSpawned {
+                role: PLAYER_CHARACTER_ROLE.to_owned(),
+                entity: character.bits(),
+            },
+        );
+        self.pending_possession = Some(Possession {
+            character,
+            controller: self.role_entity(PLAYER_CONTROLLER_ROLE),
+        });
+    }
+
+    /// The level's match ended (`game::end_match`): the first result counts.
+    /// The server alone decides it.
+    pub(super) fn end_match(&mut self, world: &mut World, won: bool) {
+        if !self.authority || self.match_result.is_some() {
+            return;
+        }
+        self.match_result = Some(won);
+        if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
+            if let Some(mut clock) = world.get_mut::<MatchClock>(mode) {
+                clock.end(self.runtime.time(), won);
+            }
+        }
+        self.publish(
+            pulsar_events::gamma::Channel::Global,
+            pulsar_events::builtin::MatchEnded { won },
+        );
+    }
+
+    /// The level's match result, once one was decided.
+    pub fn match_result(&self) -> Option<bool> {
+        self.match_result
+    }
+
     /// The class a role's binding names, by where its asset is: the class whose
     /// folder holds the asset, found through the class registry (the content's
     /// class index when shipped). The registry, not a guess from the file name, says
@@ -384,10 +464,12 @@ impl ScriptDriver {
         world: &mut World,
         roles: &pulsar_traits::WorldRoles,
     ) {
-        let leftovers: Vec<(Entity, &'static str)> = world
+        let mut leftovers: Vec<(Entity, &'static str)> = world
             .query::<&RoleEntity>()
             .map(|(entity, marker)| (entity, marker.role))
             .collect();
+        // A query goes archetype by archetype: take them as they were spawned.
+        leftovers.sort_by_key(|(entity, _)| entity.bits());
         for (entity, role) in leftovers {
             if self
                 .role_entities
@@ -432,6 +514,8 @@ impl ScriptDriver {
     /// session's: nothing of them may outlive it in a world it borrowed.
     pub(super) fn despawn_role_entities(&mut self, world: &mut World) {
         self.role_hooks.clear();
+        self.spawn_point = None;
+        self.match_result = None;
         self.pending_possession = None;
         self.possessed = None;
         self.possession_gate.set(false);

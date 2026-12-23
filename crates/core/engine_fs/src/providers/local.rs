@@ -14,6 +14,22 @@ use crate::{events, FsChangeKind};
 
 static STAGING_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Take the exclusive lock of the file at `path`, creating it: `None` while
+/// someone else holds it. Released when the file is dropped or the process ends.
+pub fn try_lock_file(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// Standard local-disk implementation of [`FsProvider`].
 ///
 /// # Security

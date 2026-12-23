@@ -63,8 +63,8 @@ pub const RETIRED_PATTERNS: &[(&str, &str)] = &[
 ];
 
 /// The only files that decode a JSON component record into a live
-/// component (`json-hydrate`, `record-attach`): the level-file, migration and
-/// record-tool boundary. Live edits, history, class instantiation and
+/// component (`json-hydrate`, `record-attach`): the level-file, saved-game,
+/// migration and record-tool boundary. Live edits, history, class instantiation and
 /// scripts use typed values.
 pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
     (
@@ -78,6 +78,10 @@ pub const RECORD_BOUNDARY_FILES: &[(&str, &str)] = &[
     (
         "crates/core/pulsar_class/src/world.rs",
         "attach_components: a record-boundary helper (level-load tests); instantiation clones typed template values",
+    ),
+    (
+        "crates/core/pulsar_game/src/save/restore.rs",
+        "saved game load: a component added in play is a record in the save",
     ),
     (
         "crates/core/pulsar_world_registry/src/instances.rs",
@@ -120,7 +124,7 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
     (
         "crates/core/engine_backend/src/subsystems/render/helio_renderer/camera_ground.rs",
         1,
-        "the camera's ground: the instances of components with a `ground_altitude` method (by method, no kind named), found again only when the world revision changes",
+        "the camera's ground: the instances of components with a `ground_altitude` method (by method, no kind named), found again only when a change journal says an instance of such a kind could have come, gone or changed",
     ),
     (
         "plugins/vendor/bake/host/src/lib.rs",
@@ -269,6 +273,16 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "per-copy cache of class properties, built from the shared registries",
     ),
     (
+        "crates/core/pulsar_world_registry/src/component_status.rs",
+        1,
+        "the plugins' component status list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
+        "crates/core/pulsar_world_registry/src/component_warnings.rs",
+        1,
+        "the plugins' component warning list, read through pulsar_plugins::registered (the plugin gate; a plugin library's copy reads the host's store)",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/component_events.rs",
         3,
         "the event and event-source inventory lists, read through the runtime; \
@@ -299,6 +313,11 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "crates/core/pulsar_world_registry/src/scene_subsystems.rs",
         1,
         "the scene subsystem inventory list, read through pulsar_plugins::registered (the plugin gate); statically linked plugins only",
+    ),
+    (
+        "crates/core/pulsar_world_registry/src/script_functions.rs",
+        1,
+        "the plugins' script functions list, read through pulsar_plugins::registered (the plugin gate)",
     ),
     (
         "crates/core/pulsar_world_registry/src/unfinished.rs",

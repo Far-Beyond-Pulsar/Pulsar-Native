@@ -80,6 +80,11 @@
 
 // ── Modules ──────────────────────────────────────────────────────────────────
 
+/// Whether this program links the shared libraries a plugin library links: a
+/// static bundle does not, and must not load one (it would bring a second copy
+/// of the engine's statics).
+pub const SHARED_DYLIBS: bool = cfg!(feature = "shared-dylibs");
+
 #[cfg(feature = "editor")]
 pub mod actions;
 #[cfg(feature = "editor")]
@@ -87,6 +92,9 @@ pub mod ai;
 pub mod asset_events;
 #[cfg(feature = "editor")]
 pub mod asset_payload;
+/// Plugin-owned settings of assets, offered on a selection.
+#[cfg(feature = "editor")]
+pub mod asset_switches;
 pub mod component_events;
 #[cfg(feature = "editor")]
 pub mod components;
@@ -141,6 +149,8 @@ pub use ai::*;
 pub use asset_events::*;
 #[cfg(feature = "editor")]
 pub use asset_payload::*;
+#[cfg(feature = "editor")]
+pub use asset_switches::*;
 pub use component_events::*;
 #[cfg(feature = "editor")]
 pub use components::*;
@@ -197,6 +207,7 @@ pub use engine_fs;
 /// `export_plugin!` binds a library's copy of the engine state to the host's engine context.
 pub use engine_state;
 /// `export_plugin_build!` exports the library's Helio attach through it.
+#[cfg(feature = "editor")]
 pub use helio_core;
 /// The shared UI framework, reflection, SceneDB and renderer libraries, linked through this crate when `shared-dylibs`
 /// is on: a crate that references them links them dynamically instead of embedding a copy.

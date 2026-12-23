@@ -516,79 +516,13 @@ Files: `core/collab/secure.rs` (handshake, records, credentials), `udp.rs` (data
 - **To make it live** (files outside this change): `control.rs` `host` builds `Roster::new(Some(&token))`, calls `listen_secure(addr, 16, roster, true)`, keeps `wire.roster()` for the controls, and `join` calls `connect_secure(addr, timeout, token_or_credential, ClientOpts::default())`; `mod.rs` re-exports them; the `#[allow(dead_code)]` in `tcp.rs` goes. `TokenAuth` keeps working unchanged (the token inside the encrypted Hello). The relay's `RelayLink` is not changed here: it has TLS to the relay but no end-to-end encryption between participants, and no UDP.
 - **Unverified**: NAT traversal and firewalls (loss, reordering and a blocked path are simulated, not real networks); a mixed-version host and guest; behaviour in a running editor (nothing is wired to the editor yet); Windows-specific UDP reset behaviour is handled (`ConnectionReset` ignored) but only exercised on loopback. A PSK exchange is not a PAKE (offline guessing of short custom tokens); no certificate or key pinning.
 
-### 17.8 The game layer of `pulsar_state_sync` (2026-12-17)
+### 17.8 Games (2026-12-22)
 
-What 17.6 listed as missing is built in the crate, additively (the editor's `Endpoint`, `Interp`, `StateSender` calls are
-unchanged; the frame header gained a tick varint and each entry a flag bit, so peers must run the same build). Nothing
-here is wired into the editor session. Nothing is written to disk. Every buffer has a bound (frames 64 in flight,
-8 versions per entity and per field, 4096-byte fields, 32 inputs, 65,536 pending interest changes, 32 interpolation
-samples per entity, 256 unacknowledged inputs in a predictor).
-
-| Need | Where | How it works |
-|---|---|---|
-| Interest management | `interest.rs`, `Session::update_interest` | `InterestMap` (position, priority, owner per key) shared by all peers; per peer `PeerInterest` with a `Viewer` (enter/exit radius = hysteresis, nearest-N cap, distance falloff, owner boost) and a `RelevanceSet` (`always`, `never`; SceneDB's vocabulary, no dependency). Enter/exit comes back as `Change`s: the host tells the peer about exits on the reliable path. An exit `park`s the entity (it leaves the sender's pending set, so it costs nothing per frame); an entry `resume`s it and sends it in full |
-| Bandwidth budget + priority | `sender.rs` (`Select`, `build_with`), `Session` | Per peer token bucket (`rate_bytes_per_s`, `burst_bytes`); a datagram is built within `min(mtu, tokens)` and its true size is charged. Inside a frame entities go by accumulated priority: each frame an entity is due and allowed it gains `weight` (interest weight times group weight), highest first, reset when sent, so a starved entity overtakes. The frame limit is now exact (header included), not soft |
-| Tick snapshots | `StateSender::set_tick`, `receive_ticked`, `TickInterp` | Every state carries the tick at which it was *set* (delta from the frame tick, free when equal). `TickInterp` keys samples by tick; a render tick runs at the tick rate on the local clock, steered toward `newest tick - delay_ticks` (slew, snap beyond 30 ticks), so loss, jitter, resends and reordering change when a sample arrives, not where it sits. Capped extrapolation along the last pair; exact settle |
-| Prediction and reconciliation | `predict.rs`, `Session::{push_input,take_inputs,last_datagram_input_ack}` | `Predictor<Simulation>`: apply input locally, keep a bounded history; on a server state with its `input_ack`, drop acknowledged inputs, replay the rest on the server state, add (old - new) to a visual offset that halves every `smooth_half_life_s`; snap beyond `snap_distance`, ignore below `deadband`. Inputs ride every datagram redundantly until acknowledged (no retransmit queue); the server's `take_inputs` is what advances `input_ack`. The ack used to reconcile is the one of the datagram that carried the state |
-| Per-property policy | `Session` groups, `GroupSpec`, `Reliability` | A property is a group with its own `Schema` (quantisation per lane), `Reliable` (resend until acked) or `Lossy { max_sends, refresh_us }` (sent at most `max_sends` times per value, then only refreshed), a weight and a `min_share` of each datagram kept for later groups |
-| Non-numeric fields | `fields.rs` | `(key, field)` byte strings, reliable, versioned; against the last acknowledged version only the changed middle is sent (common prefix and suffix lengths). A 1-letter edit of a 52-byte path costs under 24 bytes including headers; full value is the fallback when a delta is not smaller |
-
-**Shared multithreaded access (SceneDB `SharedWorld`).** The crate has no SceneDB dependency; `shared.rs` holds the
-seams and a host adapts them (the adapters are in `tests/scenedb_shared.rs`, where SceneDB is a dev-dependency only):
-
-| Phase | Trait / helper | SceneDB call behind it | Lock held |
-|---|---|---|---|
-| Capture ("what changed since the last snapshot") | `ChangeSource::poll` into a reused `SnapshotBuf` (`Poll::Full` when the cursor lost its place) | `open_change_cursor_coalesced`, `read_changes`, `SharedView::read` | shared gate only; one record per entity however often written |
-| Fan out to peers | `par_fan_out` / `Session::set_snapshot` | none (sessions are independent `&mut`) | none |
-| Apply remote state | `StateStore::apply(&self)`, `par_apply` | `SharedWorld::write_many` | shared gate, per chunk of 64 writes |
-| Interest | `SpatialSource::par_scan`, `par_update_interest` (judged per entity inside the visit, committed per peer in parallel) | `World::par_for_each` | exclusive for the one pass (the only phase that takes the world; queries need `&mut World`) |
-| Reconciliation | `par_for_each_mut` over predictors | none | none |
-
-**Verified** (release, this machine, 2026-12-17):
-
-- `cargo test --release -p pulsar_state_sync` without the SceneDB libraries: the original 10 tests and 14 new
-  ones in `tests/game_sim.rs` pass (deterministic LCG, simulated clock, a link with loss 10 to 30 %, duplication 5 to
-  10 %, jitter up to 40 ms): interest (a peer gets only entities it was ever interested in, and the relevant ones
-  exactly; hysteresis, cap, always/never), budget (no 1 s or 100 ms window over `burst + rate * window`, no entity starved,
-  near entities refreshed more often), tick interpolation (deviation under 0.02 units from the true path at 20 % loss,
-  never backwards; capped extrapolation; exact settle), prediction (with a correct model the error stays under 1e-3
-  at 25 % loss; with a hidden force the error is noticed, replayed, smoothed and the visual error ends under 1e-3; a
-  teleport snaps; history bounded), per-property policy, fields (converge under 10 to 50 % loss with random edits; deltas
-  smaller than full values), decoders never panic (30,000 random datagrams, every truncation and bit flip), and a
-  3-peer soak of everything together.
-- `tests/scenedb_shared.rs` against a real `World` (5 tests pass, three runs): coalesced capture gives one record per
-  entity for three writes each, nothing when idle, a full snapshot when the cursor lost its place; 8 threads apply
-  400,000 states with `write_many` while a renderer takes the world exclusively 25 times (worst wait 5 to 11 us), the world
-  ends equal to the quantised truth; `par_update_interest` gives the same relevant sets as the single-threaded update
-  (except at most 40 ties at the nearest-500 cap) and nothing on a second pass.
-- Measured, SceneDB paths, single thread against threads (median-ish of three runs): fan out of 4,996 changes to 16
-  peers 9.0 to 9.4 ms against 2.5 to 3.1 ms on 8 threads; interest for 40,000 entities and 8 peers 4.3 to 5.4 ms against
-  2.3 to 2.5 ms; reconciliation of 4,000 predictors x 10 rounds with a ~20 step replay 335 ms against 49 ms; capture of
-  4,996 changed of 20,000 entities 0.2 ms. **Apply is not faster**: 8 threads with `write_many` 31.6 to 33.8 M states/s
-  against 29.3 to 30.0 M/s for one thread with exclusive `get_mut` (a memory-bound loop of 400,000 small writes); what
-  it buys is that the renderer is never locked out for more than 64 writes and that several receiving threads can apply
-  at once.
-- Bytes and CPU (`cargo bench -p pulsar_state_sync --bench replication`; one run, release, 60 Hz, instant acknowledgement, lossless, 9-lane transform; includes the ack datagrams): 1,000 entities all moving at steady velocity **5.9 bytes per entity per snapshot**, random walk of 10 cm per step 8.3, 10 % moving 6.0 per moving entity (0.6 per entity), 10,000 entities with 5 % moving 6.4 per moving entity, idle 0. CPU per 1,000 entities per snapshot, all moving: `set` 69 to 72 us, build 67 to 76 us, receive 96 to 98 us (about 0.23 ms per 1,000 entities end to end); 10 % moving: 9.5 + 6.2 + 13.1 us; idle: 1.9 + 0.9 + 1.0 us. Interest update on one thread: 21 to 25 ns per entity (10,000 entities 0.21 ms, 100,000 entities 2.5 ms per peer).
-
-**Not verified, not built, or traded off:**
-
-- Nothing is wired into the editor session or a game server; no transport (UDP, auth, NAT) exists. The datagram has no
-  authentication or encryption.
-- No live network: only the deterministic simulated link. Real clocks, NIC batching and real loss patterns (bursts) are
-  not exercised; the loss model is independent per datagram.
-- Tick time: the render tick steering assumes a fixed server tick rate and a local clock within a few percent; a
-  server that changes its rate needs a new `TickInterp`. Ticks are `u32` and do not wrap (388 days at 128 Hz).
-- Prediction needs a deterministic `Simulation` shared by both sides; physics with floating point differences across
-  CPUs will show as constant corrections (the deadband hides small ones). The server must set each state and call
-  `take_inputs` in the same step as it builds the datagram for the ack to be exact. Lag compensation (rewinding the
-  server for hit checks) is not built.
-- Interest evaluation is O(entities) per peer per evaluation (no spatial grid); 100,000 entities cost the bench's
-  number per peer. Run it at about 10 Hz, not per frame. A peer that stops acknowledging keeps its in-flight record
-  bounded (64 frames) but is not disconnected by the crate.
-- A `Lossy` value can stay missing up to `refresh_us` (plus a round trip) after its datagram is lost; a transform at
-  rest that is lost converges only by refresh.
-- `Session` requires both ends to set `fields` the same way; `StateKey` now also requires `Sync`.
-- The SceneDB tests are behind the crate feature `scenedb` (an optional dependency; the library never depends on SceneDB) and need the implementation libraries next to the test executable: `cargo test --release -p pulsar_state_sync -p scenedb_impl -p profiling_impl --features pulsar_state_sync/scenedb,scenedb_impl/gpu --test scenedb_shared`. They were run in the pool slot `D:/cargo-target/pulsar-2`, because changing the package selection in the shared `D:/cargo-target/pulsar` directory rewrites the hash-less shared libraries (`scenedb_api.dll`, `reflection_dylib.dll`, ...) that other builds there load (see `.agents/BUILD_LESSONS.md`). The 24 other tests do not load SceneDB and run with plain `cargo test --release -p pulsar_state_sync`.
+A game does not use the parts above: a copy of every changed object per player does not scale past about 50 players
+(`MULTIPLAYER_LOAD_TEST.md`). `pulsar_state_sync::cells` replaced the game layer that was here (`Session`,
+`InterestMap`, `FieldSender`, `shared`), see `MULTIPLAYER_GAME_PLAN.md` section 14. `TickInterp` and `Predictor`
+stayed. The editor keeps `Endpoint` and `Interp`: a few peers that each send what they change, with string keys and
+no positions to divide the world by.
 
 ## 18. Open items closed (2026-12-17)
 

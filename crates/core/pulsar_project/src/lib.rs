@@ -5,6 +5,7 @@
 //! <project>/
 //!   Pulsar.toml              user: name, version, plugins
 //!   scripts/<crate>/         user: gameplay crates (engine crates as { workspace = true })
+//!   extensions/<plugin>/     user: the project's own plugins ([`local_plugins`])
 //!   Cargo.toml               generated, committed: the virtual workspace, every path relative
 //!   Cargo.lock               seeded from the engine's, then Cargo's; committed
 //!   .pulsar/sdk/             generated per machine: the engine SDK mirror (sdk)
@@ -27,7 +28,9 @@ pub mod error;
 pub mod generated;
 mod hash;
 mod legacy;
+pub mod local_plugins;
 pub mod model;
+pub mod native;
 pub mod paths;
 pub mod render;
 pub mod sdk;
@@ -37,4 +40,4 @@ mod toml_out;
 pub use error::SyncError;
 pub use model::has_code;
 pub use sdk::EngineSdk;
-pub use sync::{sync, sync_with, SyncOptions, SyncReport};
+pub use sync::{sync, sync_trusting, sync_with, SyncOptions, SyncReport};

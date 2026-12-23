@@ -267,7 +267,7 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
 
 ### Component classes
 
-`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, presentation })`
+`p.components().class::<T>(ClassSpec { requires, systems, actor, gpu, streams, presentation })`
 (`engine_backend::scene::class_spec`):
 
 - **requires**: classes placed with it. Placing it (`pulsar_world_registry::place_component`:
@@ -284,6 +284,10 @@ native implementer) is a requirement of its `trait` contract; a class requiremen
   or `of_world::<T>()`; a registry of its own, never reflected methods ("Component lifecycle
   registrations" below, `.agents/ECS.md`).
 - **gpu**: the class's source rows and their join (a `SceneRowsRegistration`).
+- **streams**: `Some(reach)` lets a streaming level take an object that carries it out of
+  the world while it is far away; `reach` is how far the component matters around its
+  object (`None`: not known, the object stays). Leave it out for a class with state or
+  behaviour that must go on unseen (`.agents/LEVEL_STREAMING_PLAN.md`).
 - **presentation**: `Facade` shows one card in the inspector and one entry in the
   component tree over the class and its nested members (each member's properties a section
   of the card); the members stay real components of their own plugins. The script surface
@@ -311,6 +315,7 @@ the render, scene and editor ones above, the kernel's seams for what used to be 
 | `AssetChangeKind` | `engine_fs::watchers` | which files changed on disk are an asset update of which kind (the animation plugin's files, the materials' images) |
 | `RoleRegistration` | `pulsar_traits::roles` | a gameplay role: its trait, its World Settings key, its spawn order (`.agents/TRAITS.md`, "Roles") |
 | `TraitImplementerSource` | `pulsar_traits::sources` | a kind of trait implementer: which files it reads and what they declare, or the implementers it lists (Blueprints) |
+| `ScriptFunctionsRegistration` | `pulsar_world_registry` | functions for scripts and Blueprints that belong to no component (physics' `physics::raycast`), as `NativeFn`s under the plugin's namespace; a disabled plugin's are absent. A component's own are its `#[component_methods]` |
 | `NativeTraitImpl` (`pulsar_traits::implements!`) | `pulsar_traits::sources` | a component class implements a trait through its registered methods |
 | `WorldSettingField` | `ui_level_editor::extend` | a setting the plugin keeps in each level's `world_settings`, edited by kind in World Settings (the input mapping, gravity) |
 | `RecordMigrationRegistration::retired_fields` | `pulsar_class::records` | fields a plugin's classes retired, removed from saved data |
@@ -456,7 +461,7 @@ graph that puts wgpu in two libraries fails to compile ("only shows up once"). C
 `profiling_api` is a **native module**: it holds only the public types, signatures and function
 tables. The bodies and the profiler's state are in `profiling_impl` (`crates/profiling_impl`), a
 cdylib that nothing depends on. The first call loads it from beside the executable, or one folder
-up (`crates/external/pulsar-boundary`), so every program that links `profiling_api` needs it
+up (`crates/external/pulsar-profiling/crates/pulsar_boundary`), so every program that links `profiling_api` needs it
 there. Build it in the same cargo invocation as the programs that load it (`plugin_builder`,
 `IMPLEMENTATION_LIBRARIES`); `cargo test` does not build it. A change to a body rebuilds only
 `profiling_impl`; after a change to a shared type, rebuild both.
@@ -584,6 +589,120 @@ from the descriptors) plus `render_bps`. It is opt-in; the default build is the 
 - **Costs.** One binary and no plugin DLLs to build or keep in step with the editor, but a plugin is no
   longer separately attributable in memory (see "One library per plugin"), and the editor relinks
   whenever any plugin changes. The nightly keeps testing the libraries.
+
+## A project's own plugins (`extensions/`)
+
+A project adds to the engine without changing it: a plugin folder in the project,
+`<project>/extensions/<folder>/`, with `pulsar-plugin.toml` and the root crate's
+`Cargo.toml` beside it, written like an engine plugin ("The root crate" above).
+`pulsar_project::local_plugins` owns discovery and consent. The folder is not
+`plugins/`, which in every project is the virtual folder of plugin-provided files.
+
+- **Consent.** A plugin is native code: building it runs its build script and the
+  game runs it with the user's rights. `TrustStore` (app data,
+  `project_plugin_trust.json`, by canonical project folder, nothing inside the
+  project counts) says which projects the user allowed. Until then the generated
+  game does not name the plugins, so Cargo never reads them. Allowed once per
+  project folder: later changes to the plugins are not asked about again.
+  Allow or stop in the Extensions window; `pulsar package` refuses to build
+  without it, or takes `--allow-project-plugins`.
+- **Game.** `sync` adds each usable, enabled one to the game crate as a path
+  dependency (`use root as _;`), so Play, Build & Run and packaging link it, in
+  the project's own target directory. `Pulsar.toml` `[plugins]` turns one off,
+  and `requires` pulls in engine providers. Take engine crates with
+  `{ workspace = true }`.
+- **Broken.** A bad descriptor or manifest, an engine plugin's id or crate name,
+  an engine dependency the SDK does not give games, a `[workspace]` or inherited
+  package field: the plugin is left out with a problem (build log, Problems panel,
+  Extensions window) and the project opens and builds without it. A compile error
+  in one fails the game build, as one in `src/` does.
+- **Editor.** See below. Without it (an installed editor, or a plugin not set
+  up as a library) their components cannot be placed, and `src/` code gets no
+  `crate::plugins` re-export of them in either case.
+
+### Loading them into the editor
+
+`pulsar_project::local_plugins::editor` and `ui_core::app::project_plugins`.
+
+- **Opening a project never builds.** After the editor's plugins are installed
+  (and after Allow or Refresh in the Extensions window) an editor task loads
+  each enabled plugin whose library was already built from the same key: its
+  folder's files, the engine version, the toolchain and the profile
+  (`library_key`; the key is in a file beside the library). Any other shows
+  "needs building" in the Extensions window and the Problems panel.
+- **Building** runs only from "Build for the editor" in the Extensions window,
+  because it edits the checkout's `Cargo.toml` and `Cargo.lock` for its
+  duration. An unchanged plugin is not built again. It is refused while either
+  file has uncommitted changes or a Cargo build holds a lock of the target
+  directory (another target directory is not seen).
+- **A killed build.** The builder keeps copies of both files in a journal in the
+  app data (`engine_fs::edit_journal`); the next editor start or build restores
+  them. A manifest changed by someone else since is left alone and reported.
+- **Permission.** The game's, unchanged (`TrustStore`): without it nothing is
+  built or loaded. Checked again after the build.
+- **Source checkout only.** A library's symbols carry hashes that depend on the
+  Cargo workspace it was built in, so it must be built in the workspace the
+  running editor's shared libraries came from: the checkout the editor was
+  compiled from (found by the path it was compiled at), with its toolchain, and
+  the editor's target directory and profile (from the executable's path). An
+  **installed editor cannot do this**: it ships no engine workspace
+  (`Cargo.toml`, `Cargo.lock`, the crates at their paths), and the exported SDK
+  is a different workspace with different hashes. It says so and loads nothing,
+  as does a static-bundle editor (no shared libraries to link).
+- **Build.** `cargo run -p plugin_builder -- [--release] --plugin-dir <folder>
+  --out <app data>/project_plugins/<project>/<root crate>`: the folder is copied to
+  `plugins/.project/`, listed in the root `Cargo.toml`'s members and built with
+  the plugin builder's selection without the editor; the lines, the copy and
+  `Cargo.lock` are undone afterwards. A plugin that would change the features of a package the
+  shared libraries use is refused before anything is built (it would rebuild
+  them under the running editor). The plugin's folder must hold all its crates.
+- **Set up as a library**, like an engine plugin ("One library per plugin"):
+  `[lib] crate-type = ["cdylib", "rlib"]`, a `dll` feature (`dll =
+  ["dep:plugin_editor_api", "plugin_editor_api/editor",
+  "plugin_editor_api/shared-dylibs"]`, `plugin_editor_api = { workspace = true,
+  optional = true }`) and `#[cfg(feature = "dll")]
+  plugin_editor_api::export_library_plugin!();` in its `src/lib.rs`.
+- **Loading** is the plugin loader's (integrity manifest, engine and compiler
+  version), and stricter: the library is refused whole if it exports another
+  plugin or a registration this engine reads differently
+  (`PluginManager::install_project_plugin`). A loaded one is never unloaded;
+  `pulsar_plugins::restrict_to_project` turns it off in every other project of
+  the same process. Restart the editor to load changed plugin code.
+- **Levels.** A component of a plugin not loaded (yet) loads unresolved and is
+  saved unchanged. A level opened before the plugin loaded is opened again to
+  make those components live.
+- **Shown** in the Tasks window (Cargo's output in the task's log), the Problems
+  panel and the Extensions window.
+- **Not there:** editor tools. `editor_only` plugins are still refused, and an
+  `editor` feature needing editor crates the SDK does not give games fails the
+  game build ("Broken" above).
+
+## Translations
+
+A plugin ships its own text. The crate that draws it (the root, or its editor crate) has:
+
+- `locales/<locale>.yml`: flat `Key: text` lines, `%{name}` placeholders, keys dotted PascalCase
+  under the plugin's own group (`Mocap.Recorder.Start`);
+- `rust-i18n.workspace = true` in its `Cargo.toml`;
+- `rust_i18n::i18n!("locales", fallback = "en");` in its `lib.rs`;
+- `rust_i18n::t!("Key")` where the text is drawn. `t!` gives a `Cow<str>`; call it while drawing,
+  so a change of language applies without a restart.
+
+The files are compiled into the crate, so nothing is read from disk or installed beside a library.
+A locale with a region falls back to its language (`fr-CA` to `fr`), and a key a locale does not
+have falls back to English; a plugin need not ship every language of the editor.
+
+The current locale is the Interface Language setting, which `ui_common::appearance` hands to
+`ui::set_locale`. It is one static of `rust-i18n`. A linked plugin is in the executable with it; a
+plugin library sees it because both take `rust-i18n` from the shared libraries, so `dll` includes
+`plugin_editor_api/shared-dylibs`.
+
+Not translated: identifiers (panel names saved in layouts, asset kinds, settings keys, component
+and pin names), file contents, log lines, and text that code or a test compares.
+
+`cargo test -p installed_plugins --test plugin_locales` checks that every key a plugin uses exists
+in `en.yml`, that other locales add no keys and keep the placeholders, and that every `dll` links
+the shared libraries.
 
 ## Dynamic editor plugins
 

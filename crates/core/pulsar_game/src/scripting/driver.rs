@@ -75,9 +75,12 @@ mod event_hub;
 mod frame;
 mod game_instance;
 mod native_libs;
+mod player;
+mod plugin_scripts;
 mod problems;
 mod reconcile;
 mod report;
+mod restore;
 mod roles;
 mod world_commands;
 
@@ -87,6 +90,7 @@ pub use config::{
 };
 pub use game_instance::{GameInstanceEntity, GAME_INSTANCE_STABLE_ID};
 pub use report::{DriverReport, LockTimes};
+pub(crate) use roles::PossessionAttachment;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -157,6 +161,8 @@ pub struct ScriptDriver {
     roles_held: bool,
     /// The level began: tell the game instance after the next script start.
     level_loaded_pending: bool,
+    /// The level that begins was played before, up to this save (`restore`).
+    saved_level: Option<restore::SavedLevel>,
     /// The game instance's object (`game_instance`), kept across levels.
     game_instance: Option<Entity>,
     /// What scripts asked of the host, for the tick loop.
@@ -172,6 +178,11 @@ pub struct ScriptDriver {
     pending_possession: Option<Possession>,
     /// The pawn the local controller possesses, once possession completed.
     possessed: Option<Possessed>,
+    /// Where the player's character spawns instead of the level's start
+    /// (`game::set_spawn_point`).
+    spawn_point: Option<[f64; 3]>,
+    /// The level's match result (`game::end_match`).
+    match_result: Option<bool>,
     /// Set while `possessed`; read by the hosts' free cameras.
     possession_gate: crate::possession::PossessionGate,
     /// The entity each player's view follows; shared with the hosts.
@@ -186,6 +197,8 @@ pub struct ScriptDriver {
     spawn_serial: u64,
     /// Whether this game is the server (or alone): a client spawns no game mode.
     authority: bool,
+    /// What plugins run themselves (`plugin_scripts`).
+    plugin_scripts: plugin_scripts::PluginScripts,
     reloads: ReloadRequests,
     /// Event hub integration, once attached.
     events: Option<ScriptEvents>,
@@ -235,6 +248,7 @@ impl ScriptDriver {
             roles_started: false,
             roles_held: false,
             level_loaded_pending: false,
+            saved_level: None,
             game_instance: None,
             host_requests: Vec::new(),
             game_began_pending: false,
@@ -242,6 +256,8 @@ impl ScriptDriver {
             role_entities: Vec::new(),
             pending_possession: None,
             possessed: None,
+            spawn_point: None,
+            match_result: None,
             possession_gate: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             frame_delta: 0.0,
@@ -249,6 +265,7 @@ impl ScriptDriver {
             noted: HashSet::new(),
             spawn_serial: 0,
             authority: true,
+            plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,
             level: String::new(),

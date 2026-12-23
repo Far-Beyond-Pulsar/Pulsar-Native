@@ -40,6 +40,7 @@ pub mod interp;
 pub mod latent;
 pub mod library;
 pub mod link;
+pub mod manifest;
 pub mod migrate;
 pub mod module;
 pub mod module_builder;
@@ -63,6 +64,7 @@ pub use library::{
     ForwardingAllocator, HostAllocator, LibraryError, LibraryId, LibraryRegistrar, NativeLibraries,
 };
 pub use link::{resolve_imports, FuncId, Instance, LinkedSubscription, Program};
+pub use manifest::{ManifestNative, ManifestValue, NativeManifest};
 pub use module::{
     BinOp, CollOp, Constant, DebugInfo, DebugRange, ErrorSite, EventDecl, EventField, EventRef,
     Function, Import, Instr, Module, ModuleDecodeError, Param, Reg, RegisterSource, Signature,
@@ -74,7 +76,7 @@ pub use module_builder::{
 };
 pub use native::{
     Access, GenericNative, GenericProvider, Host, NativeBuilder, NativeFn, NativeProvider,
-    NativeRegistration, NativeRegistry, Origin, PolyNative,
+    NativeRegistration, NativeRegistry, Origin, PolyNative, PolyProvider,
 };
 pub use types::{
     ComponentAddressing, ComponentProvider, Obj, Outcome, ProvidedComponent, ScriptKey,

@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
-use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile};
+use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
@@ -85,14 +85,144 @@ pub struct LevelExtras {
 /// be built on any thread and handed to the one that applies it.
 #[derive(Clone)]
 pub struct PreparedLevelFile {
-    file: SceneFile,
+    pub(super) file: Arc<SceneFile>,
     registry: pulsar_class::ClassRegistry,
+    /// The objects under others in a file from before parent-relative
+    /// transforms: theirs are world-space values.
+    world_space: HashSet<String>,
 }
 
 impl PreparedLevelFile {
+    fn new(file: SceneFile, registry: &pulsar_class::ClassRegistry) -> Self {
+        let old =
+            hierarchy_transform::file_has_world_space_transforms(&version_string(&file.version));
+        Self {
+            world_space: file
+                .objects
+                .iter()
+                .filter(|obj| old && obj.parent.is_some())
+                .map(|obj| obj.id.clone())
+                .collect(),
+            file: Arc::new(file),
+            registry: registry.clone(),
+        }
+    }
+
+    /// Whether the file holds the transform `object` gets, relative to its
+    /// parent. Not in an old file, for an object under another.
+    pub fn has_local_transform(&self, object: &SceneObject) -> bool {
+        !self.world_space.contains(&object.id)
+    }
+
     /// The camera saved under `editor.camera`, if any.
     pub fn editor_camera(&self) -> Option<EditorCamera> {
         editor_camera(&self.file.editor)
+    }
+
+    /// The classes this level was prepared with.
+    pub fn registry(&self) -> &pulsar_class::ClassRegistry {
+        &self.registry
+    }
+
+    /// The file's objects, parents before children.
+    pub fn objects(&self) -> &[SceneObject] {
+        &self.file.objects
+    }
+
+    /// The component records hydration attaches to each object `wanted`
+    /// selects, by object id.
+    pub fn component_records(
+        &self,
+        wanted: &dyn Fn(&str) -> bool,
+    ) -> HashMap<String, Vec<pulsar_scene_model::ComponentInstance>> {
+        let persisted = persisted_components(&self.file.components);
+        self.file
+            .objects
+            .iter()
+            .filter(|obj| wanted(&obj.id))
+            .map(|obj| {
+                let records = component_records_of(&persisted, obj)
+                    .into_iter()
+                    .map(ComponentRecord::into_instance)
+                    .collect();
+                (obj.id.clone(), records)
+            })
+            .collect()
+    }
+
+    /// Change which objects the level has before it is hydrated (a saved
+    /// game): `remove` leaves out the objects it selects, and `add` appends
+    /// objects with their component records. An object whose parent was
+    /// removed becomes a root object. An added object whose id the file has
+    /// is skipped.
+    pub fn patch_objects(
+        &mut self,
+        remove: &dyn Fn(&SceneObject) -> bool,
+        add: Vec<(SceneObject, Value)>,
+    ) {
+        let file = Arc::make_mut(&mut self.file);
+        file.objects.retain(|obj| !remove(obj));
+        let mut present: HashSet<String> = file.objects.iter().map(|obj| obj.id.clone()).collect();
+        for obj in &mut file.objects {
+            if obj.parent.as_ref().is_some_and(|id| !present.contains(id)) {
+                obj.parent = None;
+            }
+        }
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (obj, records) in add {
+            if !present.insert(obj.id.clone()) {
+                continue;
+            }
+            file.components[obj.id.as_str()] = records;
+            file.objects.push(obj);
+        }
+    }
+
+    /// This level's file with `prefix` before every object id, as a level that
+    /// is shown under an object has them.
+    fn prefixed(&self, prefix: &str) -> SceneFile {
+        let mut file = SceneFile::clone(&self.file);
+        let prefixed = |id: &str| format!("{prefix}{id}");
+        for obj in &mut file.objects {
+            obj.id = prefixed(&obj.id);
+            obj.parent = obj.parent.as_deref().map(prefixed);
+        }
+        if let Some(map) = file.components.as_object_mut() {
+            *map = std::mem::take(map)
+                .into_iter()
+                .map(|(id, value)| (prefixed(&id), value))
+                .collect();
+        }
+        file.blueprint_bindings = std::mem::take(&mut file.blueprint_bindings)
+            .into_iter()
+            .map(|(id, bindings)| (prefixed(&id), bindings))
+            .collect();
+        file
+    }
+
+    /// Append the objects of `shown` as the display on the object `owner` shows
+    /// them ([`crate::scene::sublevel_display`]), so this level says what both
+    /// put into a world. For comparing, not for hydrating: a display brings its
+    /// level in itself.
+    pub fn append_shown(&mut self, owner: &str, shown: &PreparedLevelFile) {
+        let prefix = crate::scene::sublevel_display::member_prefix(owner);
+        let old = shown.world_space.iter().map(|id| format!("{prefix}{id}"));
+        self.world_space.extend(old);
+        let mut shown = shown.prefixed(&prefix);
+        for obj in &mut shown.objects {
+            obj.parent.get_or_insert_with(|| owner.to_owned());
+        }
+        let file = Arc::make_mut(&mut self.file);
+        file.objects.append(&mut shown.objects);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        if let (Value::Object(all), Value::Object(more)) = (&mut file.components, shown.components)
+        {
+            all.extend(more);
+        }
     }
 
     /// Check, without a world, what hydrating this level would refuse: its
@@ -112,17 +242,13 @@ impl PreparedLevelFile {
         let persisted = persisted_components(&self.file.components);
         for obj in &self.file.objects {
             for record in component_records_of(&persisted, obj) {
-                pulsar_world_registry::instances::check_record(
-                    &pulsar_scene_model::ComponentInstance {
+                let record = record.into_instance();
+                pulsar_world_registry::instances::check_record(&record).map_err(|message| {
+                    RuntimeLevelError::ComponentHydration {
+                        object_id: obj.id.clone(),
                         class_name: record.class_name.clone(),
-                        enabled: record.enabled,
-                        data: record.data,
-                    },
-                )
-                .map_err(|message| RuntimeLevelError::ComponentHydration {
-                    object_id: obj.id.clone(),
-                    class_name: record.class_name,
-                    message,
+                        message,
+                    }
                 })?;
             }
         }
@@ -174,7 +300,7 @@ const PROPS_PER_UNIT: usize = 128;
 /// Hydrating all at once is this run with an unlimited budget
 /// (`RuntimeLevel::hydrate_migrated`), so there is one implementation.
 pub struct LevelHydration {
-    file: SceneFile,
+    file: Arc<SceneFile>,
     registry: pulsar_class::ClassRegistry,
     version: String,
     stage: HydrationStage,
@@ -185,11 +311,28 @@ pub struct LevelHydration {
     persisted: HashMap<String, Vec<ComponentRecord>>,
     roots: Vec<Entity>,
     extras: LevelExtras,
+    /// Objects added to a level that is in the world already (a streaming
+    /// cell): the rules a whole level is repaired by do not run.
+    part: bool,
 }
 
 impl LevelHydration {
+    /// Hydrate `file`, objects of the level that is in `world` already
+    /// ([`crate::scene::level_streaming`]). It holds no placed class and nothing
+    /// that defines a space.
+    pub(super) fn of_part(file: Arc<SceneFile>) -> Result<Self, RuntimeLevelError> {
+        let mut hydration = Self::new(file, pulsar_class::ClassRegistry::default())?;
+        hydration.part = true;
+        Ok(hydration)
+    }
+
+    /// The objects spawned so far.
+    pub(super) fn spawned(&self) -> &[Entity] {
+        &self.spawned
+    }
+
     fn new(
-        file: SceneFile,
+        file: Arc<SceneFile>,
         registry: pulsar_class::ClassRegistry,
     ) -> Result<Self, RuntimeLevelError> {
         let version = version_string(&file.version);
@@ -208,6 +351,7 @@ impl LevelHydration {
             seen: HashSet::new(),
             roots: Vec::new(),
             extras,
+            part: false,
         })
     }
 
@@ -345,6 +489,7 @@ impl LevelHydration {
                     }
                     self.cursor = end;
                 }
+                HydrationStage::Finish if self.part => self.advance(HydrationStage::Done),
                 HydrationStage::Finish => {
                     // Plugin singleton rules are repaired on load; directional
                     // lights are unrestricted.
@@ -457,10 +602,7 @@ impl RuntimeLevel {
         profiling::profile_scope!("runtime_level::prepare");
         let mut file = load_scene_file(path, registry)?;
         migrate_scene_file(&mut file, registry);
-        Ok(PreparedLevelFile {
-            file,
-            registry: registry.clone(),
-        })
+        Ok(PreparedLevelFile::new(file, registry))
     }
 
     /// A prepared level from an already-parsed file (tests).
@@ -470,10 +612,7 @@ impl RuntimeLevel {
         registry: &pulsar_class::ClassRegistry,
     ) -> PreparedLevelFile {
         migrate_scene_file(&mut file, registry);
-        PreparedLevelFile {
-            file,
-            registry: registry.clone(),
-        }
+        PreparedLevelFile::new(file, registry)
     }
 
     /// [`prepare`](Self::prepare) against the current project's classes. The
@@ -527,47 +666,28 @@ impl RuntimeLevel {
         id_prefix: &str,
     ) -> Result<Vec<Entity>, RuntimeLevelError> {
         let registry = &prepared.registry;
-        let mut file = prepared.file.clone();
-        let prefixed = |id: &str| format!("{id_prefix}{id}");
+        let file = prepared.prefixed(id_prefix);
         let top_level: Vec<String> = file
             .objects
             .iter()
             .filter(|obj| obj.parent.is_none())
-            .map(|obj| prefixed(&obj.id))
-            .collect();
-        for obj in &mut file.objects {
-            obj.id = prefixed(&obj.id);
-            obj.parent = obj.parent.as_deref().map(prefixed);
-        }
-        if let Some(map) = file.components.as_object_mut() {
-            *map = std::mem::take(map)
-                .into_iter()
-                .map(|(id, value)| (prefixed(&id), value))
-                .collect();
-        }
-        file.blueprint_bindings = std::mem::take(&mut file.blueprint_bindings)
-            .into_iter()
-            .map(|(id, bindings)| (prefixed(&id), bindings))
+            .map(|obj| obj.id.clone())
             .collect();
 
-        let mut before: HashSet<Entity> =
-            crate::scene::hierarchy_transform::descendants_of(world, parent)
-                .into_iter()
-                .collect();
+        let mut before: HashSet<Entity> = world.descendants_of(Some(parent)).into_iter().collect();
         before.insert(parent);
-        Self::hydrate_migrated(file, world, registry)?;
+        Self::hydrate_migrated(Arc::new(file), world, registry)?;
         for id in top_level {
             if let Some(entity) = world.entity_for(&id) {
                 // The file's transform is already relative to its origin.
                 let _ = world.reparent(entity, Some(parent));
             }
         }
-        Ok(
-            crate::scene::hierarchy_transform::descendants_of(world, parent)
-                .into_iter()
-                .filter(|entity| !before.contains(entity))
-                .collect(),
-        )
+        Ok(world
+            .descendants_of(Some(parent))
+            .into_iter()
+            .filter(|entity| !before.contains(entity))
+            .collect())
     }
 
     /// Hydrate from an already-parsed [`SceneFile`] into a fresh store
@@ -603,13 +723,13 @@ impl RuntimeLevel {
         registry: &pulsar_class::ClassRegistry,
     ) -> Result<(), RuntimeLevelError> {
         migrate_scene_file(&mut file, registry);
-        Self::hydrate_migrated(file, world, registry)
+        Self::hydrate_migrated(Arc::new(file), world, registry)
     }
 
     /// Hydrate a file that already went through [`migrate_scene_file`] (a
     /// prepared level), all at once: [`LevelHydration`] run to the end.
     fn hydrate_migrated(
-        file: SceneFile,
+        file: Arc<SceneFile>,
         world: &mut World,
         registry: &pulsar_class::ClassRegistry,
     ) -> Result<(), RuntimeLevelError> {
@@ -640,12 +760,22 @@ impl RuntimeLevel {
 /// `component_instances_from_props`'s `(index, class_name, data)` tuples
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
-struct ComponentRecord {
+pub(super) struct ComponentRecord {
     #[allow(dead_code)]
     index: usize,
-    class_name: String,
-    data: Value,
-    enabled: bool,
+    pub(super) class_name: String,
+    pub(super) data: Value,
+    pub(super) enabled: bool,
+}
+
+impl ComponentRecord {
+    fn into_instance(self) -> pulsar_scene_model::ComponentInstance {
+        pulsar_scene_model::ComponentInstance {
+            class_name: self.class_name,
+            enabled: self.enabled,
+            data: self.data,
+        }
+    }
 }
 
 fn load_scene_file(
@@ -749,7 +879,7 @@ fn check_version(version: &str) -> Result<(), RuntimeLevelError> {
 /// One object's component records: a persisted entry is authoritative,
 /// including an explicit empty array (the object has no components), else the
 /// records of its props.
-fn component_records_of(
+pub(super) fn component_records_of(
     persisted: &HashMap<String, Vec<ComponentRecord>>,
     obj: &pulsar_scene::format::SceneObject,
 ) -> Vec<ComponentRecord> {
@@ -767,7 +897,7 @@ fn component_records_of(
     }
 }
 
-fn version_string(version: &Value) -> String {
+pub(super) fn version_string(version: &Value) -> String {
     match version {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -819,7 +949,7 @@ fn spawn_file_object(
 
 /// `pulsar_scene`'s loader-facing object classification ->
 /// `engine_backend`'s store-facing one.
-fn object_type(object_type: FileObjectType) -> ObjectType {
+pub(super) fn object_type(object_type: FileObjectType) -> ObjectType {
     match object_type {
         FileObjectType::Empty | FileObjectType::Unknown => ObjectType::Empty,
         FileObjectType::Folder => ObjectType::Folder,
@@ -832,7 +962,7 @@ fn object_type(object_type: FileObjectType) -> ObjectType {
 /// Lenient by design -- entries missing a class name are skipped; a missing
 /// `enabled` flag means enabled (matching how the editor treats inline
 /// instances).
-fn persisted_components(components: &Value) -> HashMap<String, Vec<ComponentRecord>> {
+pub(super) fn persisted_components(components: &Value) -> HashMap<String, Vec<ComponentRecord>> {
     let mut out = HashMap::new();
     let Some(map) = components.as_object() else {
         return out;
@@ -902,11 +1032,8 @@ fn hydrate_components(
 ) -> Result<(), RuntimeLevelError> {
     let records: Vec<pulsar_scene_model::ComponentInstance> = instances
         .iter()
-        .map(|record| pulsar_scene_model::ComponentInstance {
-            class_name: record.class_name.clone(),
-            enabled: record.enabled,
-            data: record.data.clone(),
-        })
+        .cloned()
+        .map(ComponentRecord::into_instance)
         .collect();
     let attached =
         pulsar_world_registry::attach_records(world, entity, &records).map_err(|error| {

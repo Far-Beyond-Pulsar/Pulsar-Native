@@ -100,13 +100,11 @@ pub fn sort_in_level_order(world: &World, instances: &mut [Entity]) {
         return;
     }
     let mut rank = std::collections::HashMap::new();
-    let mut stack: Vec<Entity> = world.children_of(None).into_iter().rev().collect();
-    while let Some(object) = stack.pop() {
+    for object in world.descendants_of(None) {
         for instance in attachments::instances(world, object) {
             let next = rank.len();
             rank.entry(instance).or_insert(next);
         }
-        stack.extend(world.children_of(Some(object)).into_iter().rev());
     }
     instances.sort_by_key(|instance| {
         (

@@ -1,9 +1,11 @@
 pub mod levels;
 mod phases;
+mod saves;
+#[cfg(feature = "client")]
+mod windowed;
 
 use crate::game_control::HostRequest;
 use crate::time::to_scenedb_time;
-use crate::window::{WindowBridge, WindowCommand, WindowDescriptor, WindowHandle, WindowManager};
 use engine_backend::scene::lock::SceneLockExt as _;
 
 use parking_lot::RwLock;
@@ -92,7 +94,8 @@ pub struct TickLoop {
     view_targets: crate::view_target::ViewTargets,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
-    pub window_manager: Option<Arc<WindowManager>>,
+    #[cfg(feature = "client")]
+    pub window_manager: Option<Arc<crate::window::WindowManager>>,
     clock: Clock,
     mode: TickMode,
     running: Arc<AtomicBool>,
@@ -127,6 +130,8 @@ pub struct TickLoop {
     script_stats: ScriptStats,
     /// The level requests: prepare, end the old level, hydrate (`levels`).
     levels: levels::LevelFlow,
+    /// Saved games: what changed in the level, and what is being written.
+    saves: saves::SaveFlow,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -258,6 +263,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
             mode,
@@ -279,6 +285,7 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            saves: Default::default(),
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -317,6 +324,7 @@ impl TickLoop {
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
+            #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
             mode,
@@ -338,6 +346,7 @@ impl TickLoop {
             pacer: None,
             script_stats: ScriptStats::default(),
             levels: Default::default(),
+            saves: Default::default(),
             net: None,
             net_launch: None,
             control: Default::default(),
@@ -396,6 +405,10 @@ impl TickLoop {
             return;
         }
         self.paused = paused;
+        if self.levels.has_level() {
+            // While nothing ticks, the renderer shows what the editor changes.
+            self.pace_sublevels(!paused);
+        }
         if !paused {
             self.pending_steps = 0;
             // The paused wall time is not game time.
@@ -413,6 +426,16 @@ impl TickLoop {
     pub fn step(&mut self, frames: u32) {
         if self.paused {
             self.pending_steps = self.pending_steps.saturating_add(frames);
+        }
+    }
+
+    /// The game time of one tick; `None` in variable-step mode, where a tick
+    /// takes the wall time since the last one.
+    #[cfg(feature = "client")]
+    pub(crate) fn fixed_step(&self) -> Option<std::time::Duration> {
+        match self.mode {
+            TickMode::Fixed { dt } => Some(dt),
+            TickMode::Variable { .. } => None,
         }
     }
 
@@ -515,9 +538,13 @@ impl TickLoop {
         }
 
         self.flush_after_systems();
+        self.sync_save_session(time.delta);
         self.run_script_phase(time);
         self.apply_host_requests();
+        self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
+        self.stream_level();
+        self.sync_sublevels();
 
         // Script commands may remove or disable typed components after the
         // native component and actor phases. Drain those lifecycle endings
@@ -533,6 +560,7 @@ impl TickLoop {
         // Last, so the server sends this tick's result and a client's mirror
         // of it wins over what ran here.
         self.run_net(false);
+        self.read_changes();
         self.close_change_window();
 
         // What the sample took is in the world now: the frame's late look stops
@@ -563,6 +591,19 @@ impl TickLoop {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
                 }
+                HostRequest::SetFrameRateCap(fps) => {
+                    tracing::info!(fps, "Frame rate cap set");
+                    self.control.set_frame_rate_cap(fps);
+                }
+                HostRequest::SaveGame(slot) => self.save_game(slot),
+                HostRequest::LoadGame(slot) => self.load_game(slot),
+                HostRequest::DeleteSave(slot) => self.delete_save(slot),
+                HostRequest::ForgetLevel(level) => self.forget_level(&level),
+                HostRequest::ForgetLevels => self.forget_levels(),
+                HostRequest::RestartLevel => match self.levels.current_level().map(str::to_owned) {
+                    Some(level) => self.request_level(level),
+                    None => tracing::warn!("game::restart_level: no level is loaded"),
+                },
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();
@@ -591,6 +632,7 @@ impl TickLoop {
             );
             return;
         };
+        self.sync_save_session(std::time::Duration::ZERO);
         {
             let mut driver = driver
                 .lock()
@@ -835,6 +877,9 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::end_session");
         self.end_net();
         self.cancel_level_requests();
+        self.pace_sublevels(false);
+        // What the player saved is on disk before the game is gone.
+        self.poll_save_jobs(true);
         let game_instance = self.scripts.as_ref().and_then(|driver| {
             let running = driver
                 .lock()
@@ -901,137 +946,6 @@ impl TickLoop {
     /// `true` while `run_blocking` is executing.
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::Relaxed)
-    }
-
-    /// Start a windowed game session with Helio rendering.
-    ///
-    /// Opens `primary_window` **before** the ECS tick thread starts, so
-    /// `begin_play` is guaranteed to fire after the window's GPU context
-    /// exists.  Additional windows can be opened at any time via
-    /// [`WindowManager::open`][crate::window::WindowManager::open].
-    ///
-    /// **Must be called from `main()`** — winit requires the event loop on the
-    /// main thread on macOS (and most other platforms).
-    ///
-    /// # Example
-    ///
-    /// ```rust,ignore
-    /// fn main() {
-    ///     let event_loop = winit::event_loop::EventLoop::with_user_event()
-    ///         .build()
-    ///         .unwrap();
-    ///
-    ///     let mut game = TickLoop::new(TickMode::default(), threads);
-    ///     game::setup(&mut game).unwrap();
-    ///
-    ///     game.run_with_windows(event_loop, WindowDescriptor {
-    ///         title: "My Game".into(),
-    ///         width: 1280,
-    ///         height: 720,
-    ///         editor_mode: false,
-    ///     });
-    /// }
-    /// ```
-    /// `project_root` is the project directory (loose dev files). Prefer
-    /// [`run_with_content`](Self::run_with_content), which also serves
-    /// packaged content; [`crate::standalone::run`] picks the content for
-    /// you.
-    pub fn run_with_windows(
-        self,
-        event_loop: winit::event_loop::EventLoop<WindowCommand>,
-        primary_window: WindowDescriptor,
-        project_root: std::path::PathBuf,
-    ) {
-        let content = match pulsar_content::current() {
-            Some(content) if content.root() == project_root => content,
-            _ => {
-                let content = pulsar_content::ContentRoot::project(project_root);
-                content.install();
-                content
-            }
-        };
-        self.run_with_content(event_loop, primary_window, content);
-    }
-
-    /// Start a windowed game session on `content` (a project, or a
-    /// packaged game's `Content/`): starts the game instance and asks for the
-    /// startup level ([`crate::standalone::start_game`]), opens
-    /// `primary_window` and starts the tick thread, which loads the level.
-    /// See [`run_with_windows`](Self::run_with_windows).
-    pub fn run_with_content(
-        self,
-        event_loop: winit::event_loop::EventLoop<WindowCommand>,
-        primary_window: WindowDescriptor,
-        content: pulsar_content::ContentRoot,
-    ) {
-        let (mut app, running_flag) = self.into_app(
-            event_loop.create_proxy(),
-            event_loop.owned_display_handle(),
-            primary_window,
-            content,
-        );
-
-        // Main thread: drive the winit event loop (required on macOS).
-        event_loop
-            .run_app(&mut app)
-            .expect("Winit event loop error");
-
-        // The event loop has exited (all windows closed) — stop the ECS thread.
-        running_flag.store(false, Ordering::SeqCst);
-        // The tick thread ends the session (components, scripts, the physics
-        // thread) on its way out: wait for it before the process may exit.
-        app.join_ecs_thread(&running_flag);
-    }
-
-    /// The windowed session of [`run_with_content`](Self::run_with_content),
-    /// ready for an event loop whose proxy and display these are, and the flag
-    /// that stops its tick thread.
-    pub(crate) fn into_app(
-        mut self,
-        proxy: winit::event_loop::EventLoopProxy<WindowCommand>,
-        display: winit::event_loop::OwnedDisplayHandle,
-        primary_window: WindowDescriptor,
-        content: pulsar_content::ContentRoot,
-    ) -> (crate::windowed_app::PulsarApp, Arc<AtomicBool>) {
-        use crate::windowed_app::PulsarApp;
-
-        self.render_loop_pumps_assets = true;
-
-        // Build the bridge using the event loop proxy so the ECS thread can
-        // send window commands without polling.
-        let bridge = Arc::new(WindowBridge::new(proxy));
-
-        // Inject the WindowManager so game code can reach it.
-        let wm = Arc::new(WindowManager::new(Arc::clone(&bridge)));
-        self.window_manager = Some(Arc::clone(&wm));
-
-        // Pre-allocate a handle for the primary window so the game's setup can
-        // record it before the level starts (e.g. store it in an actor).
-        let primary_handle = WindowHandle::next();
-        let initial_windows = vec![(primary_handle, primary_window)];
-
-        // Capture running_flag so the app can stop the ECS after exit.
-        let running_flag = Arc::clone(&self.running_flag);
-
-        // Settings schemas, the global EngineContext (component hydration
-        // and runtime behaviours may read it) and the asset root, all
-        // before any scene loading.
-        tracing::info!(root = %content.root().display(), packaged = content.is_packaged(), "Loading game content");
-        if let Err(error) = crate::standalone::prepare_engine(&content) {
-            tracing::error!("{error}");
-        }
-        // The game instance first, then the startup level is asked for; the
-        // tick thread loads it. The windows' renderers take its pipeline (or,
-        // with no level, the fallback) when they are made.
-        crate::standalone::start_game(&mut self, &content);
-        crate::standalone::select_requested_level_pipeline(&self, &content);
-
-        // PulsarApp owns the TickLoop; it spawns the ECS thread in `resumed()`
-        // *after* all initial windows are open. The renderer shares THIS
-        // loop's scene store (cloned handle) -- one world for gameplay and
-        // rendering.
-        let app = PulsarApp::new(bridge, self, initial_windows, content, display);
-        (app, running_flag)
     }
 }
 

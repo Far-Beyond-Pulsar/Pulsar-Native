@@ -28,9 +28,18 @@ pub enum HistoryEvent {
     Undo(String),
     Redo(String),
     Saved,
+    /// This many of the oldest undo steps are gone: they no longer fit the
+    /// history's memory ([`HISTORY_BYTES`]).
+    Forgot(usize),
 }
 
-const HISTORY_CAP: usize = 200;
+/// The most undo steps a document keeps.
+pub const HISTORY_CAP: usize = 200;
+
+/// The most pixel memory its undo and redo steps hold. The latest step stays
+/// whatever it takes. Layer, frame and tag changes share the cels they leave
+/// alone, so only what rewrites whole cels (a scale, a rotation) comes near.
+const HISTORY_BYTES: usize = 512 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -197,7 +206,7 @@ struct Stroke {
     frame: usize,
     start: Pt,
     samples: Vec<Pt>,
-    before: Vec<u8>,
+    before: crate::model::Pixels,
     /// The selection when the stroke began (the move tool's lifted area, or
     /// what a new selection combines with).
     lifted: Option<Mask>,
@@ -336,7 +345,7 @@ impl Document {
         let before = if with_pixels {
             self.sprite.cel_mut(self.layer, self.frame).pixels.clone()
         } else {
-            Vec::new()
+            crate::model::Pixels::default()
         };
         let ink = self.brush(tool == Tool::Eraser).ink;
         self.stroke = Some(Stroke {
@@ -367,7 +376,7 @@ impl Document {
                 } else {
                     self.sprite
                         .cel(self.layer, self.frame)
-                        .map(|c| c.pixels.clone())
+                        .map(|c| c.pixels.to_vec())
                         .unwrap_or_default()
                 };
                 if !px.is_empty() {
@@ -411,7 +420,7 @@ impl Document {
                 let src = if self.settings.sample_all_layers {
                     crate::flatten(&self.sprite, self.frame)
                 } else {
-                    self.sprite.cel_mut(self.layer, self.frame).pixels.clone()
+                    self.sprite.cel_mut(self.layer, self.frame).pixels.to_vec()
                 };
                 let m = Mask::wand(
                     &src,
@@ -500,7 +509,7 @@ impl Document {
                         let src = if self.settings.sample_all_layers {
                             crate::flatten(&self.sprite, frame)
                         } else {
-                            s.before.clone()
+                            s.before.to_vec()
                         };
                         let flood = raster::flood_mask(
                             &src,
@@ -637,15 +646,38 @@ impl Document {
                 edit,
             });
             if self.undo_stack.len() > HISTORY_CAP {
-                self.undo_stack.remove(0);
-                self.saved_at = match self.saved_at {
-                    Some(0) | None => None,
-                    Some(s) => Some(s - 1),
-                };
+                self.forget_oldest(1);
             }
             self.events.push(HistoryEvent::Push(label.to_owned()));
+            self.fit_history(HISTORY_BYTES);
         }
         self.touch();
+    }
+
+    fn forget_oldest(&mut self, count: usize) {
+        self.undo_stack.drain(..count);
+        self.saved_at = self.saved_at.and_then(|saved| saved.checked_sub(count));
+    }
+
+    /// Drops the oldest steps until the rest hold at most `budget` bytes of
+    /// pixels, keeping the latest.
+    fn fit_history(&mut self, budget: usize) {
+        let mut held = 0;
+        let kept = self
+            .undo_stack
+            .iter()
+            .rev()
+            .take_while(|entry| {
+                held += entry.edit.bytes();
+                held <= budget
+            })
+            .count()
+            .max(1);
+        let forgotten = self.undo_stack.len().saturating_sub(kept);
+        if forgotten > 0 {
+            self.forget_oldest(forgotten);
+            self.events.push(HistoryEvent::Forgot(forgotten));
+        }
     }
 
     // ── structural and whole-cel edits ──────────────────────────────────────
@@ -1046,6 +1078,55 @@ mod tests {
         assert_eq!(px(&d, 3, 1)[3], 0);
         d.redo();
         assert_eq!(px(&d, 3, 1), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_new_layer_costs_no_pixel_memory() {
+        let mut d = doc();
+        d.sprite.cel_mut(0, 0).pixels[3] = 255;
+        assert!(d.structural("New layer", |s| {
+            s.add_layer(0, None);
+            Ok(())
+        }));
+        assert_eq!(d.undo_stack[0].edit.bytes(), 0);
+        let Edit::Whole { before, after } = &d.undo_stack[0].edit else {
+            panic!("a structural step");
+        };
+        let pixels = |s: &Sprite| s.cel(0, 0).unwrap().pixels.clone();
+        assert!(pixels(before).shares(&pixels(after)));
+        assert!(pixels(after).shares(&pixels(&d.sprite)));
+        // Drawing afterwards leaves what the step holds alone.
+        d.begin((1, 1), false);
+        d.end();
+        assert_eq!(px(&d, 1, 1), [255, 0, 0, 255]);
+        d.undo();
+        d.undo();
+        assert_eq!(d.sprite.layers.len(), 1);
+        assert_eq!(px(&d, 1, 1)[3], 0);
+        assert_eq!(px(&d, 0, 0)[3], 255);
+    }
+
+    #[test]
+    fn the_history_stays_within_its_memory() {
+        let mut d = doc();
+        for at in 0..6 {
+            // Every step rewrites the one 8x8 cel: 256 bytes on each side.
+            assert!(d.structural("Paint", |s| {
+                s.cel_mut(0, 0).pixels[at] = 7;
+                Ok(())
+            }));
+        }
+        d.take_history_events();
+        d.saved_at = Some(4);
+        // The first step made the cel, so the others hold both sides.
+        d.fit_history(3 * 512 + 100);
+        assert_eq!(d.undo_stack.len(), 3);
+        assert_eq!(d.take_history_events(), [HistoryEvent::Forgot(3)]);
+        assert_eq!(d.saved_at, Some(1));
+        // The saved state goes with the steps that led to it.
+        d.fit_history(0);
+        assert_eq!(d.undo_stack.len(), 1);
+        assert_eq!(d.saved_at, None);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //!
 //! * [`secure`]: the pre-shared-key handshake and the AEAD record layer.
 //! * [`game`]: a game's host and clients over one UDP socket.
+//! * [`link_sim`]: a link that loses and delays datagrams, for tests.
 //! * [`reliable`]: ordered messages over lossy datagrams.
 //! * [`udp`]: authenticated datagrams with replay protection, and the
 //!   [`udp::Datagrams`] socket seam.
@@ -14,6 +15,7 @@
 #![warn(missing_docs)]
 
 pub mod game;
+pub mod link_sim;
 pub mod reliable;
 pub mod secure;
 pub mod stream;

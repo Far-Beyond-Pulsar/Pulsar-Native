@@ -1,0 +1,8 @@
+# Git manager - en
+
+Discard.File.Title: "Delete this file?"
+Discard.File.Message: "%{path} has never been committed. Discarding deletes it. This cannot be undone."
+Discard.File.Ok: "Delete file"
+Discard.Edits.Title: "Discard unstaged changes?"
+Discard.Edits.Message: "Your unstaged changes to %{path} will be lost. This cannot be undone."
+Discard.Edits.Ok: "Discard changes"

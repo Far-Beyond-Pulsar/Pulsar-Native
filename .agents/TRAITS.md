@@ -273,6 +273,15 @@ both dispatched in a game through `ScriptDriver::call_trait`; with the plugin
 disabled the Blueprint's reference is `unresolved`, the "Missing trait"
 diagnostic).
 
+## Calling a trait from a script
+
+A Blueprint calls a trait on any object with the "Call <method>" node
+(`trait::call::<trait id>::<method>`, under `Traits/<Trait>`) and asks with "Implements Trait"
+(`trait::implements`). The natives are in `pulsar_game/src/scripting/traits.rs`. A call is
+deferred to the end of the script phase and goes through the dispatcher above; a non-implementer is
+left alone. `trait::implements` reads the calling frame's view (the index and what each class
+declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK_PLAN.md`, phase 3.
+
 ## Editing a Blueprint's traits (no hitches)
 
 Adding/removing a trait is a metadata edit. The Add-menu entries are spliced into
@@ -400,13 +409,21 @@ root submits one (`input_plugin::runtime::session`; the input runtime and its
 
 1. At the end of `advance_possession`, `possession_hooks` calls each hook's `possess`
    with the pawn and a `PossessionContext` (the project root, the level's `WorldRoles`).
-   The input plugin attaches a `PlayerInputComponent` carrying
-   the level's mapping (its World Settings field, `runtime::session::PLAYER_INPUT_MAPPING_KEY`, read through `WorldRoles::setting`) to the **pawn** entity (`attach_component`, by class
-   name) and returns the instance; the driver stamps it so a later session over the
-   same world can replace a leftover instead of doubling it. A level with no mapping
-   possesses without input (a warning, not a failure); a mapping the runtime cannot
-   attach is a failure, reported once. A game whose project disables the input plugin
-   has no hook and no input.
+   The input plugin looks for a `PlayerInputComponent` the pawn already carries
+   (from its class or a prefab): it reuses the first enabled one (or the first if
+   all are disabled) and fills its mapping only when that mapping is empty,
+   keeping an authored mapping; the pawn's own component is not returned, so
+   `end_possession` does not detach it. Only when the pawn has none does the
+   hook attach one carrying the level's mapping (its World Settings field,
+   `runtime::session::PLAYER_INPUT_MAPPING_KEY`, read through `WorldRoles::setting`)
+   to the **pawn** entity (`attach_component`, by class name) and return the
+   instance; the driver stamps it so a later session over the same world can
+   replace a leftover instead of doubling it. A pawn with two components would
+   evaluate its mapping twice and publish every action twice, so possession
+   reuses rather than adds. A level with no mapping possesses without input (a
+   warning, not a failure); a mapping the runtime cannot attach is a failure,
+   reported once. A game whose project disables the input plugin has no hook and
+   no input.
 2. The input plugin's per-frame `tick` is a native component tick like any other
    (`tick_live_components`, phase 1b of `TickLoop::run_tick`, before the script phase):
    it reads the world's `PlayerInputComponent`s, keeps its mappings in step, reads the
@@ -449,26 +466,31 @@ entry points: `Events/Input/<Action>/On input::<Action>.<phase>`
 ### Seams for what is missing
 
 **Still missing for a playable game:** no control link between controller and character
-beyond the events above (the controller cannot yet issue movement); no camera follows
-the character (the view target is a separate step; the free camera only stands down);
-the character spawns at the origin (no player start); one local player only;
-`on_player_removed` is never called (no leave path yet); actor references are plain
-integers; a shipped game finds the mapping in loose files only (the input library does
-not read the content pak).
+beyond the events above (the controller cannot yet issue movement); one local player
+only; `on_player_removed` is never called (no leave path yet); actor references are
+plain integers; the view target is single-player only (no per-output ownership, blend or
+script nodes); `player_start` has no editor field yet.
 
-Where each plugs in:
+What the roles do today:
 
-- **Camera / view target**: set it from `advance_possession`, with `pending.character`
-  (`possessed.pawn` after); `ScriptDriver::possessed_pawn()` already names it for the
-  hosts, and `camera_selection::select_world_camera` is where a `CameraComponent` on
-  the pawn would be picked up. A free camera that reads the hub instead of winit can
-  replace the `FreeCam::set_suspended` gate (the gate then says when the hub's input
-  belongs to the pawn).
-- **Player start / movement**: the character's `WorldCommand::Spawn` in
-  `spawn_role` carries `position: [0.0; 3]`; take it from a player start there. Movement
-  is the pawn's own handlers on the `input::` events (or the controller's `on_input`).
+- **View target / camera**: the possessed pawn becomes the local player's view target:
+  `advance_possession` calls `follow_pawn_view`, which sets the player's view target to
+  the pawn and warns once when the pawn has no enabled `CameraComponent` on it or beneath
+  it; the frame's camera is built from the pawn's camera rig
+  (`camera_selection::render_camera`), and the host's free camera stands down through the
+  possession gate (`FreeCam::set_suspended`). `ScriptDriver::possessed_pawn()` names the
+  pawn for hosts.
+- **Player start / movement**: the character's `WorldCommand::Spawn` in `spawn_role`
+  carries `position: player_start(roles, role)`, which reads the level's
+  `world_settings.player_start` (`[x, y, z]` metres); every other role spawns at the
+  origin, and a level naming no `player_start` puts the character at the origin. The
+  editor has no field for it yet (edit the level file). Movement is the pawn's own
+  handlers on the `input::` events (or the controller's `on_input`).
+- **Input mapping lookup**: the input library scans and reads the project through
+  `engine_fs::virtual_fs` (mounting the project first), so a packaged game finds the
+  mapping and its actions in the content pak as well as in loose project files.
 - **Possess another pawn / leave**: `end_possession` is the exit; a new `possess(pawn)`
-  would share `advance_possession`'s tail (hooks, `route_input`, the gate).
+  would share `advance_possession`'s tail (hooks and the gate).
 
 ## Known limits
 
@@ -476,8 +498,9 @@ Where each plugs in:
 - The Trait Editor edits supertraits as text (one id/path per line), no picker.
 - The runtime reads the stored index (`.pulsar/trait_index.json`) once per driver, so a
   trait edited while the game runs is seen after the next class reload (which clears the
-  cache) or the next session. A packaged game ships no index today, so its classes are
-  `Unknown` (the role binding is trusted) until the packager ships it.
+  cache) or the next session. A packaged game ships the project's index
+  (`pulsar_package` `content.rs`); without one its classes are `Unknown` (the role binding is
+  trusted).
 - Stale unresolved references only re-resolve incrementally when a trait changes;
   a full rebuild re-reads every implementer's declared references.
 - A role spawns a script class, so only implementers bound to one (`Binding::ScriptClass`)
@@ -487,4 +510,6 @@ Where each plugs in:
   nodes (its pin of the engine is by revision, so it does not link `input_plugin`) and
   mirrors `to_identifier` for an action's event name; a rename rule change there must be
   made in both. Actions created while Play-in-Editor runs have no declared events until
-  the next session. The input library reads loose project files, not the content pak.
+  the next session. The input library reads the project through `engine_fs::virtual_fs`
+  (mounting the project first), so a packaged game finds the mapping and its actions in
+  the content pak as well as in loose files.

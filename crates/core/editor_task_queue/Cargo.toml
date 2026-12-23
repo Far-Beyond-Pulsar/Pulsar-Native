@@ -11,9 +11,12 @@ futures = { workspace = true }
 helio-tasks = { workspace = true }
 parking_lot = { workspace = true }
 rayon = "1"
-tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+# The engine's runtime (src/pools.rs): a browser has no worker threads for it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true }
 
 [lints]
 workspace = true

@@ -22,6 +22,16 @@ Plan: `docs/animation-system-implementation-plan.md`; audit:
 | D9 | The direct `animation` ref (and `looping`) on the component is **compatibility for one release**: it decodes into the internal single-sequence player (a compiled one-node graph inside the same `AnimInstance`, no `.animgraph` file) and is written back under the same keys. `animation_graph` is the authored source. There is one runtime, not two. |
 | D11 | Small generated fixtures are committed (`skeletal_assets/tests/fixtures`). |
 
+## Packaged games
+
+Components and assets link by id, and the ids live in the files. The cook
+(`pulsar_package/src/asset_ids.rs`) resolves them from the project file index,
+`.pulsar/asset_ids.json` and every plugin's `pulsar_content::AssetIdReader`
+(this plugin registers one per extension, `skm_editor/src/asset_ids.rs`), ships
+the files and what they name, and writes a `.pulsar/asset_ids.json` for the
+shipped files, which the game's file index restores. A kind added here needs a
+reader, or a cook of an unindexed project cannot find it.
+
 ## Asset table
 
 All files are JSON except `.skmesh` (binary: `PSKM` magic, version, JSON header,
@@ -100,6 +110,17 @@ helper multiplies derivatives by the actual interval duration. Translation
 values and derivatives receive the same import unit scale; scale and quaternion
 components retain their source units. Each channel holds before/after its own
 keys even if another channel has a wider range. Close distinct times are kept.
+
+**A model without a skin** (a door, a landing gear: plain nodes with keys) keeps its
+animations when its import option "Node animations" (`rig_node_animations`, off by
+default) is on (`extract_node_rig`, #2384). It then becomes the same asset set as a skinned
+model: the bones are the mesh nodes that move and their ancestors under a still
+`model_root`, each vertex follows its own node only, meshes that never move share the still
+joint, and a channel that only repeats the rest value moves nothing. The geometry is baked
+in the rest pose, as the static mesh has it. Its material slots take what the import
+companions make, as a static mesh's do. Off, the model is the static mesh it always was and
+the import logs the names of the animations it leaves out. A source with a skin keeps its
+unskinned moving parts as still meshes, as before.
 
 `BoneTrack::sample` and `runtime::clip::CompiledClip` use the same cubic math.
 Quaternion linear keys use shortest-arc slerp; legacy Euler keys keep their
@@ -215,7 +236,7 @@ mutable state.
 | `blendspace` | 1D/2D solving; 2D uses a Bowyer-Watson Delaunay built once from samples sorted by `(x, y, index)` in axis-normalised coordinates; outside the hull the input is projected to the nearest edge; collinear samples fall back to the line; weights are non-negative and sum to 1 |
 | `ik`, `ikrig` | analytic two-bone (pole, stretch, limits) and FABRIK (precision, iterations, limits); IK Rig = ordered solver stack against goals with per-goal position/rotation alpha |
 | `retarget` | one plan for `.animretarget` (by bone or by chain) and `.ikretarget` (FK per chain + IK goals through the target rig): mesh-space rotation deltas from the source retarget pose applied on the target retarget pose, translation modes, root policy and scale |
-| `posesearch` | deterministic index build from a `.posedb` (root-frame pose and trajectory features, standardisation), brute-force nearest query with a per-channel cost breakdown, continuing-pose bias, name-based left/right mirror table, binary payload for the derived cache |
+| `posesearch` | deterministic index build from a `.posedb` (root-frame pose and trajectory features, standardisation), exact nearest query over groups of similar poses (`pose_tree`: a group whose box is farther than the best pose found is skipped) with a per-channel cost breakdown, continuing-pose bias, name-based left/right mirror table, binary payload for the derived cache |
 | `montage` | `CompiledMontage` and `MontageSet`: play/stop/pause/rate/priority/jump/set-next-section, blend in/out, group interruption policy, deterministic one-shot results |
 | `graph` | `compile` (validate → resolve assets → immutable `Program`s), `instance` (update/evaluate passes, sync groups), `machine` (state machines) |
 | `anim_instance` | `AnimInstance`: parameters, Montages, evaluated and previous pose, fixed/variable stepping, scrubbing, hot-reload adoption |
@@ -261,7 +282,8 @@ reason (`validate::retarget_source_nodes`).
 asset's own codec. The derived Pose Search index is stored at
 `.pulsar/cache/posedb/<db id>-<hash16>.bin` keyed by the database's settings and
 the content hash of every source sequence (`PoseDbAsset::index_key`), written
-atomically, and rebuilt when the key changes.
+atomically, and rebuilt when the key changes. It stores the poses' grouping; a file from
+before that is refused by its length and built again.
 
 ### Evaluation: two passes per update
 
@@ -300,8 +322,9 @@ Semantics worth knowing:
 - IK effectors are `Transform` values built by `Make Transform` (location + Euler
   degrees XYZ) or `Get Bone Transform`; `effector_space: bone` offsets from the
   end bone's current mesh transform. Mesh space is Y-up.
-- Pose Search: brute force over all indexed entries; `candidate_count` entries
-  are reported, ties break to the lower entry. Past trajectory offsets assume the
+- Pose Search: the answer of measuring every entry, found without measuring most of
+  them; `candidate_count` entries are reported, ties break to the lower entry.
+  Characters that spawn together search in different frames after their first search. Past trajectory offsets assume the
   character has been moving as the query says. Mirrored sources use the
   left/right table derived from bone **names** (`Left/Right`, `_L/_R`, `.L/.R`,
   `L_/R_`); unpaired sided bones are reported by `MirrorTable::unpaired`.
@@ -349,7 +372,14 @@ graph's toward zero).
   `AnimInstance`, no `.animgraph` file — and are written back under the same keys
   so no scene loses its animation. They are hidden from the property panel. A
   graph shadows the old sequence (`component.sequence_shadowed_by_graph`).
-  `play_sequence` sets the internal player from code.
+  `play_sequence` sets the internal player from code. `scrub_sequence(sequence, seconds)`
+  shows one time of a sequence and holds it, for a part gameplay poses from its own state;
+  scripts and Blueprints have `anim_play_sequence`, `anim_scrub_sequence` and
+  `anim_set_sequence_time`. A time set while the sequence or the skeleton loads is applied
+  when it is there. All three refuse a component that runs a graph.
+- **Materials** (`meshes_component::mesh_materials::skinned_sources`): each section of a
+  skinned mesh draws with the material its slot names in the `.skmesh` (by id, else by
+  path), the default surface when it names none.
 - **Frame order** (`pulsar_game::TickLoop::run_tick`): input flush → **animation
   phase** (`helio_component::run_animation_phase`) → ECS schedule (physics reads
   `bone_world_pose`) → component lifecycle tick → actors → physics-pose writeback
@@ -369,7 +399,9 @@ graph's toward zero).
   write lock; the GPU mirror (`gpu_bone_palettes`) holds the current palette then the
   previous pose's. The meshes' skin cache (`meshes_component::skin_cache`) blends both
   into the instance's posed vertices once a frame, only when the palette changed and the
-  instance is in view or traced (previous positions for motion vectors come from the
+  instance is in view, traced or casts into a live shadow face (the shadow cull's answer,
+  `SKIN_SHADOW_REACH`, read back a few frames late; a full cache keeps what is in view and
+  lets shadow-only casters draw their rest pose) (previous positions for motion vectors come from the
   previous palette, never a read of the cache); a stopped pose only marks its row
   settled. Every drawer and the ray-traced scene read that cache.
 - **Meshes an animator drives** (`component/src/notifies.rs`, `assign_meshes` and
@@ -655,6 +687,66 @@ hook, `animation_asset_changed`, which ignores any file that is not an animation
 (textures, meshes) and otherwise calls `reload_animation_dependencies`, so a graph that names
 a changed sequence, Blend Space, rig or Montage recompiles even though no world asset is
 that file.
+
+### Asset links are resolved on change, not on write
+
+`AnimationComponent` and `SkeletalMeshComponent` turn each link (a typed id) into an
+`AssetId` in `attach_assets`, which every write of a link runs, and keep it. SceneDB counts
+those on both sides of every `get_mut` and looks nothing up (#2459): the animator through
+`collect_animation_assets`, the skinned mesh through its `mesh_asset_id` field, which the
+`SceneStore` derive counts by itself (an `AssetId` field is a reference). A link that
+resolves to no file is logged once (`engine_fs::first_unresolved`).
+
+The other half is the file index changing under a link. `engine_fs::asset_link_generation`
+counts the changes to which file carries which id (recorded, moved, removed, index opened).
+`engine_backend::scene::asset_links` compares it in `pump_assets` (one atomic load) and, when
+it moved, runs every `AssetLinksChangedRegistration`; `relink_animators` and
+`relink_skeletal_meshes` resolve each distinct link once and attach again only the
+components whose id differs. A link that stopped resolving keeps its last id, so loaded
+content stays until the link is written or the level loads again.
+
+A graph that compiled without an asset it names keeps that asset's id
+(`LoadedAnimationGraph::unresolved`); once the index knows it, `relink_animators` reloads the
+graph's source, so every animator running it gets the new compile.
+
+### A skinned mesh with no animator rests at its skeleton's pose
+
+`SkeletalMeshComponent` uses its Skeleton asset's rest pose for every joint whose bone the
+shown pose does not name (every joint, with no animator), composed as the animator composes it
+(`RuntimeSkeleton::to_mesh_space`), so an armature root's scale and turn apply either way (#2463).
+The mesh's loader reads the skeleton with the `.skmesh`, on its worker, without the animation
+plugin; the bounds follow the pose (below). A skeleton indexed after the mesh loaded
+is found by `relink_skeletal_meshes`, and a changed `.skeleton` file reloads the meshes resting
+on it (`skeleton_file_changed`, an `AssetChangedRegistration`). That file update is published by
+the animation plugin's watcher kind: with it disabled an edit applies at the next load. A mesh
+with no readable skeleton shows its stored vertices.
+
+### A ragdoll on a skinned mesh with no animator
+
+`helio_component::skinning::SkeletalPoseAccess` has two registrations: the animator's, and the
+meshes' (`of_mesh`, `meshes.skeletal_pose`), which holds the pose of a skinned mesh no animator
+drives. Physics runs one rig behavior over each. The animation phase names the meshes its
+animators drive (`SkinnedMeshAccess::set_animated`); the meshes mark those (only they are
+visited each frame), the mesh's pose is `None` while marked,
+so adding or removing an animator during play swaps the rigs through the mesh's change journal.
+A driven bone keeps its held scale.
+The mesh holds what it showed when a rig first drove it: the skeleton's rest pose, or the last
+pose of a removed animator, which the new ragdoll starts from. Removing the rig shows it again.
+As with an animated ragdoll, a physics component in the level starts the simulation.
+
+A rig's matrices carry no scale, so under an animator too a driven bone keeps the pose's
+scale (`runtime::pose::keep_scale`).
+
+### A skinned mesh's bounds follow its pose
+
+`SkeletalMeshComponent::bounds_local` is a sphere around the posed mesh, not the stored one
+(Plugin_Meshes#103). The loader finds, once per mesh, a sphere around the vertices each joint
+influences (`skeletal_mesh_component/bounds.rs`); a skinned vertex is a weighted mean of its
+joints' matrices applied to it, so those spheres carried by the palette hold every vertex, and
+the sphere around them is the bound. It is computed only when the palette changes, at a cost of
+the mesh's joints. Every consumer reads this one field: the object rows (camera, occlusion and
+shadow culls), the skin cache, the ray-traced scene (`RayScene::rebound`), and picking and
+focus, where a ray that reaches the bounds is tested against the posed triangles.
 
 ### Not covered / limits
 

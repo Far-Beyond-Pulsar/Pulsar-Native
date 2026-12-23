@@ -10,17 +10,23 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub mod attachments;
+mod child_index;
 pub mod components;
 pub mod frames;
+#[cfg(feature = "gpu")]
+pub mod gpu_rows;
 pub mod hierarchy_transform;
+pub mod holders;
 mod id_index;
 pub mod instance;
+pub mod journal_follower;
 pub mod level_instances;
 pub mod motion;
 pub mod partitions;
 pub mod payload_catalog;
 pub mod pivots;
 pub mod runtime;
+pub mod shown;
 pub mod sub_objects;
 pub mod sublevels;
 mod transform_script;
@@ -33,11 +39,14 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, Parent,
-    RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform, TransformRow,
-    TransformValue, Visibility,
+    Name, NotShown, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId,
+    Transform, TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
+#[cfg(feature = "gpu")]
+pub use gpu_rows::{
+    ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,
+};
 pub use instance::{ComponentInstance, EditorObjectId};
 pub use level_instances::{LevelInstanceMember, LevelInstanceRoot};
 pub use partitions::ContentSpace;

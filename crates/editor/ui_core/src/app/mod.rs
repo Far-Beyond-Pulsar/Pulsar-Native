@@ -19,6 +19,7 @@ mod nav_sidebar;
 mod navigation;
 mod open_editors;
 mod plugin_startup;
+mod project_plugins;
 mod radial_menu;
 mod render;
 mod script_problems;
@@ -26,6 +27,7 @@ mod session;
 mod state;
 mod status_bar;
 mod tab_management;
+mod unsaved;
 mod window_management;
 
 use gpui::{App, AppContext, Context, DismissEvent, Focusable, Window};
