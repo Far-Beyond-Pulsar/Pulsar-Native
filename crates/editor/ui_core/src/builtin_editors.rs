@@ -87,7 +87,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
             types.push(FileTypeDefinition {
                 id: FileTypeId::new(kind.extension),
                 extension: kind.extension.to_string(),
-                display_name: kind.display_name.to_string(),
+                display_name: (kind.display_name)(),
                 icon: (kind.icon)(),
                 color: gpui::rgb(kind.color).into(),
                 structure: FileStructure::Standalone,

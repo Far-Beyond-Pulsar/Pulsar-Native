@@ -45,6 +45,11 @@ enum Command {
         /// Package content only; do not build the executable.
         #[arg(long)]
         skip_build: bool,
+        /// Package the game's dedicated server instead of the game: a program
+        /// with no window and no renderer, and content without textures,
+        /// materials and sounds.
+        #[arg(long)]
+        server: bool,
         /// Build the project's own plugins (extensions/) and remember that
         /// this machine allows them. They are native code that runs with your
         /// rights.
@@ -85,6 +90,7 @@ fn main() {
             target,
             loose,
             skip_build,
+            server,
             allow_project_plugins,
             startup_level,
             engine_assets,
@@ -113,6 +119,7 @@ fn main() {
                 target,
                 loose,
                 skip_build,
+                server,
                 startup_level,
                 engine_assets,
             };
