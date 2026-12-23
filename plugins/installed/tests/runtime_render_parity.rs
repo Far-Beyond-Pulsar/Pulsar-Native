@@ -490,9 +490,13 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         eprintln!("skipping: no GPU adapter available");
         return;
     };
-    // No assets, so no project: the engine context the other test sets
-    // stays as it is (tests share the process).
+    // The shipped pipeline is offered only while a project is open. One another test opened stays
+    // (tests share the process).
     let project = tempfile::tempdir().unwrap();
+    if engine_state::get_project_path().is_none() {
+        engine_state::EngineContext::new().set_global();
+        engine_state::set_project_path(project.path().display().to_string());
+    }
     let level = json!({
         "version": "2.1",
         "objects": [{
