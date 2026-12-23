@@ -7,6 +7,7 @@ build = "build.rs"
 description = "Runs script modules interpreted and as generated Rust (pulsar_script_codegen) and compares everything observable: results, errors and traces, variables, native calls, waiting. Run it in debug and release."
 
 [dependencies]
+pulsar_script_module = { workspace = true }
 pulsar_script_vm = { workspace = true }
 pulsar_scenedb = { workspace = true }
 # Linked so the math value types and their natives are registered.
@@ -14,8 +15,10 @@ pulsar_script_math = { workspace = true }
 glam = { workspace = true }
 serde_json = { workspace = true }
 
+# Nothing here may link a shared library: Cargo would build that a second time for the build
+# script, over the first copy (same file name).
 [build-dependencies]
-pulsar_script_vm = { workspace = true }
+pulsar_script_module = { workspace = true }
 pulsar_script_codegen = { workspace = true }
 serde_json = { workspace = true }
 
