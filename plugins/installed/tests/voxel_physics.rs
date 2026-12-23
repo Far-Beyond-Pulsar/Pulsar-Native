@@ -1,0 +1,248 @@
+//! Physics on voxel ground: bodies and characters stand on it, blocks and
+//! smooth ground alike, and fall into what is dug under them. The physics
+//! plugin knows no terrain and the terrain no body: they meet through
+//! `pulsar_solids`.
+
+use std::time::Duration;
+
+use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use glam::DVec3;
+use installed_plugins::{physics_plugin, voxel_plugin};
+use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
+use pulsar_events::{EventHub, FlushPoint};
+use pulsar_scenedb::{Entity, World};
+use pulsar_solids::{sources, ColumnArea, SolidColumns};
+use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState};
+use voxel_plugin::voxel_component::{
+    data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape},
+    runtime::{wait_for_voxel_worlds, VoxelTerrainRuntime},
+    world::append_edits,
+    VoxelSurface, VoxelTerrainComponent, VoxelTerrainLayersComponent,
+};
+
+struct Level {
+    world: World,
+    terrain: Entity,
+    state: ComponentRuntimeState,
+    hub: EventHub,
+    objects: usize,
+}
+
+impl Level {
+    /// Level ground at 2 m, with `edits`.
+    fn new(surface: VoxelSurface, edits: impl Iterator<Item = VoxelBrushEdit>) -> Self {
+        let mut world = World::new();
+        let ground = world.spawn();
+        let mut component = VoxelTerrainComponent::plane(512.0);
+        component.surface = surface;
+        edits.for_each(|edit| component.edits.push(0, edit));
+        let terrain = attach_value(&mut world, ground, component).unwrap();
+        attach_value(&mut world, ground, VoxelTerrainLayersComponent::flat(2.0)).unwrap();
+        let mut level = Self {
+            world,
+            terrain,
+            state: ComponentRuntimeState::default(),
+            hub: EventHub::new(),
+            objects: 0,
+        };
+        level.settle();
+        level
+    }
+
+    /// The terrain is as edited.
+    fn settle(&mut self) {
+        assert!(wait_for_voxel_worlds(
+            &mut self.world,
+            Duration::from_secs(120)
+        ));
+    }
+
+    fn object(&mut self, position: DVec3) -> Entity {
+        self.objects += 1;
+        let name = format!("Object {}", self.objects);
+        let object = self
+            .world
+            .spawn_object(SpawnObject::new(&name).with_id(&name))
+            .unwrap();
+        self.world
+            .get_mut::<Transform>(object)
+            .unwrap()
+            .get_mut()
+            .position = position.to_array();
+        object
+    }
+
+    /// A box a metre wide.
+    fn cube(&mut self, position: DVec3) -> Entity {
+        let object = self.object(position);
+        attach_value(&mut self.world, object, RigidBodyComponent::default()).unwrap();
+        let collider = ColliderComponent {
+            half_extents: [0.5; 3],
+            ..ColliderComponent::default()
+        };
+        attach_value(&mut self.world, object, collider).unwrap();
+        object
+    }
+
+    fn play(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 60.0) as usize {
+            tick_live_components(&mut self.world, &self.hub, 1.0 / 60.0, 1, &mut self.state);
+            self.hub.flush(FlushPoint::AfterSystems);
+            physics_plugin::wait_idle(&self.state);
+            // The ground a body needs is read off the frame.
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn at(&self, object: Entity) -> DVec3 {
+        let transform = self.world.get::<Transform>(object).unwrap().load();
+        DVec3::from_array(transform.position)
+    }
+
+    fn dig(&mut self, center: DVec3, radius: f64) {
+        let dug = VoxelBrushEdit {
+            center: center.to_array(),
+            radius,
+            shape: VoxelBrushShape::Cube,
+            op: VoxelBrushOp::Remove,
+            material: 0,
+            height: 0.0,
+        };
+        append_edits(&mut self.world, self.terrain, vec![dug]).unwrap();
+        self.settle();
+    }
+}
+
+#[test]
+fn bodies_and_characters_stand_on_voxel_ground_until_it_is_dug() {
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        let mut level = Level::new(surface, std::iter::empty());
+        let cube = level.cube(DVec3::new(0.0, 5.0, 0.0));
+        let walker = level.object(DVec3::new(6.0, 4.0, 0.0));
+        let controller = CharacterControllerComponent::default();
+        let stands = 2.0 + f64::from(controller.height) * 0.5;
+        let controller = attach_value(&mut level.world, walker, controller).unwrap();
+        level.play(3.0);
+        let (rests, stood) = (level.at(cube), level.at(walker));
+        assert!(
+            (rests.y - 2.5).abs() < 0.06,
+            "{surface:?}: the box is at {rests}"
+        );
+        assert!(
+            (stood.y - stands).abs() < 0.12,
+            "{surface:?}: the character is at {stood}"
+        );
+
+        // It walks over the seams of a dozen blocks.
+        level
+            .world
+            .get_mut::<CharacterControllerComponent>(controller)
+            .unwrap()
+            .desired_velocity = [4.0, 0.0, 0.0];
+        level.play(4.0);
+        let walked = level.at(walker);
+        assert!(
+            walked.x > stood.x + 15.0,
+            "{surface:?}: the character is at {walked}"
+        );
+        assert!(
+            (walked.y - stood.y).abs() < 0.06,
+            "{surface:?}: the character is at {walked}"
+        );
+        assert!(
+            (level.at(cube) - rests).length() < 0.01,
+            "{surface:?}: the box lay still"
+        );
+
+        // Down to -1 m under the box, asleep by now.
+        level.dig(DVec3::new(0.0, 0.5, 0.0), 1.5);
+        level.play(3.0);
+        let fell = level.at(cube);
+        assert!(
+            (fell.y + 0.5).abs() < 0.1,
+            "{surface:?}: the box is at {fell}"
+        );
+    }
+}
+
+/// The ground under a body is a collider too, and what simulates on solid
+/// ground (water) hears of it from the terrain alone.
+#[test]
+fn ground_under_a_body_is_told_of_once() {
+    let mut level = Level::new(VoxelSurface::Blocks, std::iter::empty());
+    level.cube(DVec3::new(0.0, 3.0, 0.0));
+    level.play(1.0);
+    // Physics tells of its fixed colliders again after a new one.
+    let slab = level.object(DVec3::new(3.0, 5.0, 0.0));
+    let collider = ColliderComponent {
+        half_extents: [0.5; 3],
+        ..ColliderComponent::default()
+    };
+    attach_value(&mut level.world, slab, collider).unwrap();
+    level.play(0.5);
+
+    // One column under the box, one under the slab.
+    let area = ColumnArea {
+        min: [-1.5, -1.5],
+        cell: 3.0,
+        size: [2, 1],
+    };
+    let mut tops: Vec<(&str, Vec<f64>)> = sources(&level.world)
+        .into_iter()
+        .map(|(name, placed)| {
+            let mut columns = SolidColumns::default();
+            assert!(placed.source.columns(&area, &mut columns), "{name}");
+            let mut tops = Vec::new();
+            columns.open(area.len(), |open| {
+                tops.push(open.last().map_or(f64::NEG_INFINITY, |span| span[0]));
+            });
+            (name, tops)
+        })
+        .collect();
+    tops.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let [(_, bodies), (_, terrain)] = &tops[..] else {
+        panic!("a terrain and the colliders: {tops:?}");
+    };
+    assert_eq!(bodies[0], f64::NEG_INFINITY, "{tops:?}");
+    assert!((bodies[1] - 5.5).abs() < 1e-3, "{tops:?}");
+    assert!(
+        terrain.iter().all(|top| (top - 2.0).abs() < 0.11),
+        "{tops:?}"
+    );
+}
+
+/// The plan's measure: ground with 100,000 edits holds what falls on it.
+#[test]
+fn a_hundred_thousand_edits_hold_what_falls_on_them() {
+    let edit = |n: usize| VoxelBrushEdit {
+        center: [
+            (n as f64 * 0.618_034).fract() * 40.0 - 20.0,
+            2.0 + (n % 9) as f64 * 0.1 - 0.6,
+            (n as f64 * 0.754_878).fract() * 40.0 - 20.0,
+        ],
+        radius: 0.15 + (n % 4) as f64 * 0.1,
+        shape: [VoxelBrushShape::Sphere, VoxelBrushShape::Cube][n % 2],
+        op: [VoxelBrushOp::Remove, VoxelBrushOp::Add][n % 3 % 2],
+        material: 1 + (n % 9) as u32,
+        height: 0.0,
+    };
+    let mut level = Level::new(VoxelSurface::Blocks, (0..100_000).map(edit));
+    let cubes: Vec<Entity> = (0..64)
+        .map(|n| {
+            let (x, z) = (f64::from(n % 8) - 3.5, f64::from(n / 8) - 3.5);
+            level.cube(DVec3::new(x * 4.7, 6.0, z * 4.7))
+        })
+        .collect();
+    level.play(5.0);
+    let runtime = VoxelTerrainRuntime::of(&level.world, level.terrain).unwrap();
+    assert_eq!(runtime.world().unwrap().edits().len(), 100_000);
+    // Holes reach down to 0.95 m and heaps up to 2.65 m; a box lies on a side,
+    // an edge or a corner.
+    let rest: Vec<DVec3> = cubes.iter().map(|&cube| level.at(cube)).collect();
+    level.play(1.0);
+    for (cube, was) in cubes.into_iter().zip(rest) {
+        let at = level.at(cube);
+        assert!((1.4..3.6).contains(&at.y), "a box is at {at}");
+        assert!((at - was).length() < 0.05, "a box moved from {was} to {at}");
+    }
+}
