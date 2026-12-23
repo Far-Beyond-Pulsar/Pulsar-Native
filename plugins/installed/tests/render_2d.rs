@@ -285,7 +285,11 @@ fn read_back(gpu: &Gpu) -> Vec<u8> {
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .unwrap();
-    buffer.slice(..).get_mapped_range().to_vec()
+    buffer
+        .slice(..)
+        .get_mapped_range()
+        .expect("mapped")
+        .to_vec()
 }
 
 #[track_caller]

@@ -282,9 +282,10 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 - **Per level**: the join packs the environment rows into `light2d_environment`; the composite takes the one in use with the
   highest priority, else the project's `light2d` settings. It also lights a level with no light.
 - **Soft shadows**: a light with `source_radius` above 0 is an emissive, occluding disc in the cascades' scene, so shadows
-  soften as it grows (and it brightens). At 0 a light reaches the world only through the occluders it falls on.
+  soften as it grows (and it brightens). At 0 a light reaches the world only through the occluders it falls on. An occluder re-emits the light it
+  receives only on the side that receives it (`cs_light_surfaces`), so it never glows on the side it shadows.
 - **Texture size**: a share of the view (setting `resolution`, default a quarter of each side, never above it), replaced on
-  resize. Rgba16Float x 6.
+  resize. Rgba16Float x 6, plus one surface-light texture per solved light layer.
 - The join packs lights and occluders into 64 leading rows each (they were read by source row, which lost any past entity 63).
 - Cost, by reading not measuring: one scene texture per frame (about ten compute dispatches plus the JFA steps); the light loop
   is 64 lights and 64 shapes per scene texel at most.

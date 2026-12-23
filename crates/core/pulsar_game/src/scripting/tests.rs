@@ -1268,6 +1268,7 @@ mod script_events {
 
 // ---- Play-in-Editor sessions ------------------------------------------
 
+#[cfg(feature = "client")]
 mod pie_session {
     use super::*;
     use crate::embed::PieSession;

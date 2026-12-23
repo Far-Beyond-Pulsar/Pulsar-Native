@@ -133,6 +133,8 @@ pub(crate) struct Inner {
     info: RwLock<HashMap<u64, (EventCategory, bool)>>,
     pub(crate) tap: Tap,
     frame: AtomicU64,
+    /// What touches now, as the contact producers report it.
+    contacts: std::sync::Mutex<crate::contacts::Contacts>,
 }
 
 /// The event hub of one world / game session. Cheap to clone (shared).
@@ -165,6 +167,7 @@ impl EventHub {
                 info: RwLock::new(HashMap::new()),
                 tap: Tap::new(),
                 frame: AtomicU64::new(0),
+                contacts: Default::default(),
             }),
         };
         for (descriptor, category) in crate::builtin::builtin_events() {
@@ -176,6 +179,14 @@ impl EventHub {
             hub.write_info().insert(id, (category, true));
         }
         hub
+    }
+
+    /// What touches now ([`Self::report_contacts`]).
+    pub(crate) fn contacts(&self) -> std::sync::MutexGuard<'_, crate::contacts::Contacts> {
+        self.inner
+            .contacts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The underlying Gamma bus, for subscribing (typed or dynamic) and for

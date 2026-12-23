@@ -70,6 +70,13 @@ pub enum WorldCommand {
     /// `game::` natives. The driver keeps it for the tick loop
     /// (`ScriptDriver::take_host_requests`).
     Host(crate::game_control::HostRequest),
+    /// Call a trait method on `target` (`trait::call`).
+    CallTrait {
+        target: Entity,
+        trait_ref: String,
+        method: String,
+        args: Vec<pulsar_script_vm::Value>,
+    },
 }
 
 thread_local! {
@@ -82,6 +89,8 @@ thread_local! {
 pub(crate) struct CommandScope {
     previous: Option<Vec<WorldCommand>>,
     finished: bool,
+    /// What `trait::implements` reads while this frame runs.
+    traits: Option<super::traits::ViewGuard>,
 }
 
 impl CommandScope {
@@ -90,7 +99,12 @@ impl CommandScope {
         Self {
             previous,
             finished: false,
+            traits: None,
         }
+    }
+
+    pub(crate) fn set_traits(&mut self, view: super::traits::ViewGuard) {
+        self.traits = Some(view);
     }
 
     /// Everything queued so far; the scope keeps collecting afterwards.

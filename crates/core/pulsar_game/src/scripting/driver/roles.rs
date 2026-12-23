@@ -189,6 +189,18 @@ impl ScriptDriver {
         self.entity_trait_check(world, entity, trait_ref) == TraitCheck::Implements
     }
 
+    /// Whether the entity implements the trait through its script class or a
+    /// component.
+    pub(super) fn entity_implements_any(
+        &mut self,
+        world: &World,
+        entity: Entity,
+        trait_ref: &str,
+    ) -> bool {
+        let view = self.traits.view(&self.project_root, &self.registry);
+        view.implements(world, entity, trait_ref)
+    }
+
     /// [`entity_implements`](Self::entity_implements) keeping "cannot tell"
     /// apart from "no".
     pub fn entity_trait_check(

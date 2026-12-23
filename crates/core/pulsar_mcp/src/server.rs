@@ -8,7 +8,8 @@
 //! editor process (`endpoint-<pid>.json`), naming the project its editor has
 //! open, so a second editor started with MCP on does not hide the first:
 //! [`list_endpoints`] reads them all and a client picks the project it wants.
-//! A file is removed when its server stops.
+//! A file is removed when its server stops; the file of an editor that crashed
+//! or was killed, when the next server starts.
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener};
 use std::path::{Path, PathBuf};
@@ -71,9 +72,8 @@ pub struct EndpointInfo {
 
 /// Every endpoint file in `dir` that parses, by the server process's id.
 /// Files that are not `endpoint-<pid>.json`, or whose content does not parse,
-/// are skipped: a file whose process died without removing it stays until
-/// its pid is reused or the disk sweep trims the folder
-/// (`engine_fs::disk_budget`).
+/// are skipped. A file whose process died without removing it stays until the
+/// next server starts.
 pub fn list_endpoints_in(dir: &Path) -> Vec<EndpointInfo> {
     let entries = match engine_fs::virtual_fs::list_dir(dir) {
         Ok(entries) => entries,
@@ -84,12 +84,7 @@ pub fn list_endpoints_in(dir: &Path) -> Vec<EndpointInfo> {
         if entry.is_dir {
             continue;
         }
-        let Some(pid) = entry
-            .name
-            .strip_prefix("endpoint-")
-            .and_then(|rest| rest.strip_suffix(".json"))
-            .and_then(|pid| pid.parse().ok())
-        else {
+        let Some(pid) = pid_in_name(&entry.name) else {
             continue;
         };
         let bytes = match engine_fs::virtual_fs::read_file(&dir.join(&entry.name)) {
@@ -118,6 +113,46 @@ pub fn list_endpoints_in(dir: &Path) -> Vec<EndpointInfo> {
     }
     endpoints.sort_by_key(|endpoint| endpoint.pid);
     endpoints
+}
+
+/// The process id in an endpoint file's name, `None` for another file.
+fn pid_in_name(name: &str) -> Option<u32> {
+    name.strip_prefix("endpoint-")?
+        .strip_suffix(".json")?
+        .parse()
+        .ok()
+}
+
+/// Remove the endpoint files in `dir` whose process is gone: it crashed or was
+/// killed, and its file, token included, would stay for good. The process is
+/// the one the file names, or its name does when it does not parse.
+fn remove_left_endpoints(dir: &Path) {
+    let Ok(entries) = engine_fs::virtual_fs::list_dir(dir) else {
+        return;
+    };
+    let mut system = sysinfo::System::new();
+    for entry in entries {
+        let Some(named) = pid_in_name(&entry.name).filter(|_| !entry.is_dir) else {
+            continue;
+        };
+        let file = dir.join(&entry.name);
+        let written = engine_fs::virtual_fs::read_file(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| u32::try_from(value.get("pid")?.as_u64()?).ok());
+        let pid = sysinfo::Pid::from_u32(written.unwrap_or(named));
+        system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&[pid]),
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+        if system.process(pid).is_some() {
+            continue;
+        }
+        if let Err(error) = engine_fs::virtual_fs::delete_path(&file) {
+            tracing::debug!(file = %file.display(), "could not remove a left MCP endpoint file: {error}");
+        }
+    }
 }
 
 /// Every endpoint file the user's servers write: one per editor process with
@@ -216,11 +251,20 @@ impl McpServer {
         }
 
         let accept_stop = Arc::clone(&stop);
+        let endpoints = config
+            .endpoint_file
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
         services.push(spawn_service(
             ServiceDescription::new("MCP server", "mcp", "mcp-accept", ThreadRole::Service)
                 .owner("pulsar_mcp")
                 .heartbeat(Duration::from_secs(5)),
             move |ctx| {
+                if let Some(dir) = endpoints {
+                    ctx.set_phase("Removing the endpoint files of closed editors");
+                    remove_left_endpoints(&dir);
+                }
                 ctx.set_phase("Accepting connections");
                 tracing::info!(%addr, "MCP server listening (loopback only, bearer token required)");
                 while !accept_stop.load(Ordering::Acquire) && !ctx.is_cancelled() {
