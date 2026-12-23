@@ -4,17 +4,19 @@
 //! [`DiagnosticsStore`]. A file is routed to its server by `server_for`: the
 //! language the registry (`pulsar_language::LanguageRegistry`) says owns the
 //! file's extension, that language's server spec, the root its `RootStrategy`
-//! picks, created on first use. Which spec that is, the language's own or the
+//! picks. The class scan advertises managed servers before their first use.
+//! Which spec that is, the language's own or the
 //! alternative chosen in its settings (`pulsar_language::ServerAlternative`),
 //! is decided by `configured`; choosing another replaces the running server.
-//! Servers that say `eager` (and a project that
-//! has their language's config files) start when the project opens; every
+//! Eager servers start if the project has a matching config file. Every
 //! other starts on its first file, unless its `start` setting says
 //! otherwise. A server stops when it is switched off in its settings, when its
 //! plugin is disabled (its language leaves the registry), when the project
 //! changes, or when it has had no open file for its idle period.
 
 mod checks;
+mod discovery;
+pub use discovery::ClassServerScan;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -168,7 +170,7 @@ impl LanguageServers {
         let server = self.ensure_server(language, spec, root, settings, cx);
         server.update(cx, |server, cx| {
             server.touch();
-            if matches!(server.status(), ServerStatus::Idle) {
+            if server.awaiting_first_start() {
                 server.start(cx);
             }
             server.prepare_for(path, cx);
@@ -436,6 +438,10 @@ impl LanguageServers {
             }
         }
         for server in servers {
+            if server.read(cx).stale_discovery(&settings) {
+                self.remove(&server, StopReason::Disabled, cx);
+                continue;
+            }
             let settings = settings.clone();
             server.update(cx, |server, cx| {
                 let needs_restart = server.apply_settings(settings.clone());
@@ -745,166 +751,5 @@ mod tests {
         let _ = std::fs::remove_dir_all(&project);
     }
 
-    // ---- a managed install is offered, never run on its own ----------------
-
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    static INSTALLS: AtomicUsize = AtomicUsize::new(0);
-    static INSTALL_FAILS: AtomicBool = AtomicBool::new(true);
-
-    static INSTALLER: pulsar_language::ServerInstaller = pulsar_language::ServerInstaller {
-        label: "Install the installable server",
-        describe: || "Downloads the installable server".to_string(),
-        install: |ctx| {
-            ctx.report("Downloading the installable server...");
-            INSTALLS.fetch_add(1, Ordering::SeqCst);
-            if INSTALL_FAILS.load(Ordering::SeqCst) {
-                Err(LocateError::new("the network is offline"))
-            } else {
-                Ok(())
-            }
-        },
-    };
-
-    static INSTALLABLE: pulsar_language::LanguageServerSpec = pulsar_language::LanguageServerSpec {
-        id: "installable-server",
-        display_name: "Installable server",
-        find: |_: &LocateContext| None,
-        locate: |_: &LocateContext| -> Result<ServerCommand, LocateError> {
-            Err(LocateError::missing(
-                "The installable server is not installed.",
-            ))
-        },
-        roots: RootStrategy::ProjectRoot,
-        initialization_options: |_: &ServerContext| serde_json::Value::Null,
-        configuration: |_: &ServerContext, _: &str| serde_json::Value::Null,
-        client_capabilities: || serde_json::Value::Null,
-        hooks: ServerHooks::DEFAULT,
-        readiness: ReadinessRule::Immediate,
-        max_indexing: std::time::Duration::from_secs(1),
-        eager: false,
-        commands: &[],
-        prepare_workspace: None,
-        installer: Some(&INSTALLER),
-    };
-
-    const INSTALLABLE_LANGUAGE: Language = Language {
-        origin: pulsar_plugins::engine_origin!(),
-        id: "installable-lang",
-        display_name: "Installable language",
-        file_extensions: &["ins"],
-        language_ids: &[],
-        highlight_id: "",
-        class_markers: &[],
-        config_files: &[],
-        compiler: None,
-        server: Some(&INSTALLABLE),
-    };
-
-    pulsar_plugins::inventory::submit! { INSTALLABLE_LANGUAGE }
-
-    fn wait_until(
-        cx: &mut gpui::TestAppContext,
-        what: &str,
-        mut done: impl FnMut(&mut gpui::TestAppContext) -> bool,
-    ) {
-        cx.executor().allow_parking();
-        let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        loop {
-            cx.run_until_parked();
-            if done(cx) {
-                return;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "timed out waiting for {what}"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
-    /// A server that is not installed is a Missing status with the spec's
-    /// words (and an error event for the toast). Starting it again never runs
-    /// the install: only the person's explicit action does, as a task, and a
-    /// failed install is reported and offered again.
-    #[gpui::test]
-    fn a_missing_server_offers_its_install_and_runs_it_only_when_asked(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let project = temp_project("install");
-        let service = cx.new(LanguageServers::new);
-        let server = service.update(cx, |service, cx| {
-            service.project_root = Some(project.clone());
-            service.ensure_server(
-                &INSTALLABLE_LANGUAGE,
-                &INSTALLABLE,
-                project.clone(),
-                ServerSettings::default(),
-                cx,
-            )
-        });
-        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let seen = events.clone();
-        let _subscription = cx.update(|cx| {
-            cx.subscribe(&server, move |_, event: &ServerEvent, _| {
-                seen.borrow_mut().push(event.clone())
-            })
-        });
-        let status = |cx: &mut gpui::TestAppContext| {
-            server.read_with(cx, |server, _| server.status().clone())
-        };
-
-        INSTALLS.store(0, Ordering::SeqCst);
-        INSTALL_FAILS.store(true, Ordering::SeqCst);
-        server.update(cx, |server, cx| server.start(cx));
-        wait_until(cx, "the missing status", |cx| {
-            matches!(status(cx), ServerStatus::Missing(_))
-        });
-        assert_eq!(
-            status(cx),
-            ServerStatus::Missing("The installable server is not installed.".into())
-        );
-        assert!(events
-            .borrow()
-            .iter()
-            .any(|event| matches!(event, ServerEvent::Error(m) if m.contains("not installed"))));
-        assert_eq!(
-            INSTALLS.load(Ordering::SeqCst),
-            0,
-            "starting never installs"
-        );
-        assert!(server.read_with(cx, |server, _| server.installer().is_some()));
-
-        // The person chooses Install; it fails: reported, and offered again.
-        service.update(cx, |service, cx| {
-            service.install(&server.read(cx).id().clone(), cx)
-        });
-        wait_until(
-            cx,
-            "the failed install",
-            |cx| matches!(status(cx), ServerStatus::Missing(m) if m.contains("The install of Installable server failed")),
-        );
-        let ServerStatus::Missing(message) = status(cx) else {
-            unreachable!()
-        };
-        assert!(message.contains("the network is offline"), "{message}");
-        assert_eq!(INSTALLS.load(Ordering::SeqCst), 1);
-
-        // It works the second time: the server is started afterwards (here it
-        // is still not located, so it is missing again, but the install ran).
-        INSTALL_FAILS.store(false, Ordering::SeqCst);
-        service.update(cx, |service, cx| {
-            service.install(&server.read(cx).id().clone(), cx)
-        });
-        wait_until(cx, "the second install", |_| {
-            INSTALLS.load(Ordering::SeqCst) == 2
-        });
-        wait_until(
-            cx,
-            "the start after the install",
-            |cx| matches!(status(cx), ServerStatus::Missing(m) if m == "The installable server is not installed."),
-        );
-        assert_eq!(INSTALLS.load(Ordering::SeqCst), 2);
-        let _ = std::fs::remove_dir_all(&project);
-    }
+    mod install;
 }
