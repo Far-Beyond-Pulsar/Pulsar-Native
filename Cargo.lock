@@ -7474,6 +7474,7 @@ dependencies = [
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
  "helio-pass-vg-shade",
+ "log",
  "naga",
  "pollster 0.4.0",
  "wgpu",

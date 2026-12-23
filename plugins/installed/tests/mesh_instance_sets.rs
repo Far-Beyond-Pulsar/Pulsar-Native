@@ -372,6 +372,41 @@ fn reversed_faces_are_the_same_faces_with_clusters_and_without() {
     assert!(depth * 20 <= changed.1, "{depth} of {changed:?}");
 }
 
+/// Two thousand pieces near one another over the ground: their shadows, as a set's and as objects'.
+#[test]
+fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
+    let (_turn, folder, Some(harness), mesh) = start() else { return };
+    let mut many = state();
+    let mut records = Vec::new();
+    for i in 0..2_000 {
+        let mut at = Transform::default();
+        at.position = [(i % 50) as f32 * 5.0 - 122.0, 4.0 + (i % 3) as f32, 90.0 - (i / 50) as f32 * 5.0].map(Into::into).into();
+        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0].into();
+        at.scale = [0.06, 0.05, 0.07].into();
+        let id = add_object_at(&mut many, "piece", at);
+        let mut world = many.scene.world_mut();
+        let object = world.entity_for(&id).expect("object exists");
+        let component = StaticMeshComponent { virtual_geometry: true, ..StaticMeshComponent::for_mesh_asset(&mesh.to_string_lossy()) };
+        pulsar_world_registry::attach_value(&mut world, object, component).expect("attach mesh");
+        let matrix = pulsar_scene_model::hierarchy_transform::world_matrix_of(&world, object).expect("placed").as_mat4();
+        let position = matrix.w_axis.truncate().to_array();
+        let axes = glam::Mat3::from_mat4(matrix).to_cols_array_2d();
+        records.push(MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position)).expect("finite"));
+    }
+    let picture = |cast_shadows: bool, name: &str| {
+        let mut state = state();
+        split_sets(&mut state, &folder.0, &mesh, &records, 1, cast_shadows);
+        harness.picture(&state, true, name)
+    };
+    let objects = harness.picture(&many, true, "dense_objects");
+    let (set, bare) = (picture(true, "dense_set"), picture(false, "dense_bare"));
+    let (shadows, _) = difference(&objects, &bare);
+    let (color, depth) = difference(&objects, &set);
+    println!("dense: {color} pixels and {depth} depths differ; shadows change {shadows}");
+    assert!(shadows > 5_000, "the objects cast shadows: {shadows}");
+    assert!(color * 20 <= shadows, "{color} of the {shadows} pixels shadows change");
+}
+
 /// Prints what an instance costs and what a set (1,121 of them, as a 60 m slice of the stress level has).
 #[test]
 fn many_small_sets_draw_what_one_large_set_draws() {
