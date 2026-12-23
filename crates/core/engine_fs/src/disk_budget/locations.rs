@@ -208,4 +208,11 @@ pub const USER_LOCATIONS: &[Location] = &[
         "bin",
         Policy::DoesNotAccumulate("the dialog helper, replaced in place"),
     ),
+    at(
+        "mcp",
+        Policy::LimitedByOwner(
+            "pulsar_mcp: one endpoint file per running editor with MCP on, removed when its server stops, \
+             or when the next one starts if the editor crashed",
+        ),
+    ),
 ];

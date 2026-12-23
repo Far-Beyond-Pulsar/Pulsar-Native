@@ -13,9 +13,9 @@
 //! so any kind with content works and nothing here names one.
 
 use engine_backend::scene::hierarchy_transform::{world_matrix_of, world_transform_of};
+use engine_backend::scene::pick::content_triangles;
 use engine_backend::scene::pivots::offset_for_point;
 use engine_backend::scene::SceneWorldExt;
-use engine_backend::subsystems::render::helio_renderer::content_triangles;
 use glam::{DMat4, DVec3};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashMap;

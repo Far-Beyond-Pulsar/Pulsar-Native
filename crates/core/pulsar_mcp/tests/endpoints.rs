@@ -116,6 +116,45 @@ fn a_server_on_a_taken_port_binds_a_free_one() {
     second.stop();
 }
 
+/// An editor that crashed or was killed leaves its file, with its token. The
+/// next server to start removes it, and only it.
+#[test]
+fn a_starting_server_removes_the_files_of_editors_that_are_gone() {
+    let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let gone_pid = gone.id();
+    gone.wait().unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, body: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, body).unwrap();
+        file
+    };
+    let body = |pid: u32| json!({"url": "u", "token": "t", "pid": pid}).to_string();
+    let left = write(&format!("endpoint-{gone_pid}.json"), &body(gone_pid));
+    let running = write("endpoint-1.json", &body(std::process::id()));
+    let unrelated = write("notes.json", "{}");
+    let server = McpServer::start(McpConfig {
+        endpoint_file: Some(dir.path().join("endpoint-2.json")),
+        ..McpConfig::default()
+    })
+    .unwrap();
+    for _ in 0..500 {
+        if !left.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!left.exists(), "the file of an editor that is gone stays");
+    assert!(running.exists() && unrelated.exists());
+    assert!(dir.path().join("endpoint-2.json").exists());
+    server.stop();
+}
+
 /// Unparsable and unrelated files in the endpoint directory are skipped, not
 /// errors: a half-written or foreign file does not hide the real ones.
 #[test]
