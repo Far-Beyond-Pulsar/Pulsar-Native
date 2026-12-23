@@ -1067,7 +1067,7 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/core/engine_backend/src/subsystems/render/helio_renderer/camera_ground.rs"
-count = 4
+count = 5
 owner = "engine_backend::subsystems::render::helio_renderer::camera_ground"
 disposition = "keep: cursors that say when the set of objects reporting ground under the camera may have changed"
 target_contract = ".agents/ECS.md"
@@ -1096,11 +1096,31 @@ status = "unverified"
 
 [[site]]
 pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/holders.rs"
+count = 1
+owner = "pulsar_scene_model::holders"
+disposition = "keep: the entities that have a component, kept from its journal; the editor viewport's selection proxies and sub-object selections are found through it instead of a scan"
+target_contract = ".agents/ECS.md"
+test = "crates/core/pulsar_scene_model/src/holders.rs (follows_inserts_removals_and_despawns)"
+status = "verified"
+
+[[site]]
+pattern = "change-cursor"
 file = "crates/core/pulsar_scene_model/src/journal_follower.rs"
 count = 1
 owner = "pulsar_scene_model::journal_follower"
 disposition = "keep: the shared reader of the derived indexes' cursors, with the rescan on overflow"
 target_contract = ".agents/ECS.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/shown.rs"
+count = 2
+owner = "pulsar_scene_model::shown"
+disposition = "keep: which objects are shown is derived from the Visibility and Parent journals, so it costs work only when one changes"
+target_contract = ".agents/SCENEDB_MIGRATION.md"
 test = "none: no test names this row"
 status = "unverified"
 

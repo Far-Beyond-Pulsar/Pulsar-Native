@@ -1925,13 +1925,10 @@ impl HelioRenderer {
         let (ray_origin, ray_direction) = self.build_pick_ray(norm_x, norm_y);
         // A proxy stands where its sub-object was when last synced: an edit of the object's
         // transform since then would leave the handles behind it.
-        let holds_sub_objects = self
-            .scene_store
-            .read_traced()
-            .world
-            .query::<&crate::scene::InstanceSelection>()
-            .next()
-            .is_some();
+        let holds_sub_objects = !pulsar_scene_model::holders::holders::<
+            crate::scene::InstanceSelection,
+        >(&self.scene_store.read_traced().world)
+        .is_empty();
         if holds_sub_objects {
             super::sync_instance_proxy(&mut self.scene_store.write_traced().world);
         }

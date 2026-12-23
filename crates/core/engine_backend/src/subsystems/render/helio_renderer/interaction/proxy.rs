@@ -14,6 +14,7 @@ use crate::scene::hierarchy_transform::{from_matrix, local_for_world, to_matrix,
 use crate::scene::{
     InstanceSelection, SceneWorldExt, Transform, TransformValue, Transient, Visibility,
 };
+use pulsar_scene_model::holders::holders;
 use pulsar_scene_model::HandleSet;
 use pulsar_scenedb::{Entity, World};
 
@@ -104,10 +105,11 @@ pub fn proxy_move(
 /// The proxy that stands for what is selected inside `layer` now, if there is one.
 pub(super) fn proxy_of(world: &World, layer: Entity) -> Option<Entity> {
     let selection = world.get::<InstanceSelection>(layer)?;
-    world
-        .query::<&InstanceProxy>()
-        .find(|(_, proxy)| proxy.layer == layer && proxy.set == selection.set)
-        .map(|(entity, _)| entity)
+    holders::<InstanceProxy>(world).into_iter().find(|&entity| {
+        world
+            .get::<InstanceProxy>(entity)
+            .is_some_and(|proxy| proxy.layer == layer && proxy.set == selection.set)
+    })
 }
 
 /// Replaces the proxies with the one the selection asks for: the selection is exactly one object,
@@ -125,11 +127,7 @@ pub fn sync_instance_proxy(world: &mut World) -> Option<Entity> {
 
 /// Drops every object's sub-object selection and its proxy (the selection moved elsewhere).
 pub fn clear_instance_selection(world: &mut World) {
-    let held: Vec<Entity> = world
-        .query::<&InstanceSelection>()
-        .map(|(entity, _)| entity)
-        .collect();
-    for entity in held {
+    for entity in holders::<InstanceSelection>(world) {
         world.remove::<InstanceSelection>(entity);
     }
     despawn_instance_proxies(world);
@@ -162,10 +160,7 @@ pub fn spawn_instance_proxy(world: &mut World, layer: Entity) -> Option<Entity> 
 
 /// Removes every selection proxy; how many.
 pub fn despawn_instance_proxies(world: &mut World) -> usize {
-    let proxies: Vec<Entity> = world
-        .query::<&InstanceProxy>()
-        .map(|(entity, _)| entity)
-        .collect();
+    let proxies = holders::<InstanceProxy>(world);
     for &proxy in &proxies {
         world.despawn(proxy);
     }
