@@ -214,6 +214,7 @@ struct FrameTimes {
 }
 
 mod camera_move;
+mod deferred_pick;
 mod frame;
 mod frame_report;
 mod frame_steps;
@@ -933,6 +934,9 @@ pub struct HelioRenderer {
     /// the last rendered frame.  When false the gizmo geometry is not
     /// rebuilt.
     gizmo_dirty: bool,
+    /// A click whose geometry is being read.
+    click_in_flight: deferred_pick::ClickInFlight,
+    placement_rays: deferred_pick::PlacementRays,
     /// Frame counter used to throttle GPU profiler reads to once every
     /// N frames so a fast idle loop doesn't hammer the timing API.
     profiler_frame_counter: u32,
@@ -1152,6 +1156,8 @@ impl HelioRenderer {
             temporal_settling: TemporalSettling::default(),
             keep_rendering: false,
             gizmo_dirty: true,
+            click_in_flight: None,
+            placement_rays: Default::default(),
             profiler_frame_counter: 0,
             camera_ground: CameraGround::default(),
             activity_log: std::env::var_os("PULSAR_VOXEL_ACTIVITY").is_some(),
@@ -1878,12 +1884,26 @@ impl HelioRenderer {
     /// `None` over empty space.
     pub fn editor_surface_hit(&self, norm_x: f32, norm_y: f32) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
-        let inner = self.inner.as_ref()?;
-        let scene = self.scene_store.read_traced();
-        inner
-            .interaction
-            .placement_point(&scene.world, origin, direction, None)
+        self.surface_along(origin, direction, None)
             .map(|point| point.to_array())
+    }
+
+    /// The surface point along a ray, ignoring the object `ignore_id`; never
+    /// waits for the disk ([`deferred_pick::PlacementRays`]).
+    fn surface_along(
+        &self,
+        origin: DVec3,
+        direction: Vec3,
+        ignore_id: Option<&str>,
+    ) -> Option<DVec3> {
+        let query = self.inner.as_ref()?.interaction.placement_query(
+            &self.scene_store.read_traced().world,
+            origin,
+            direction,
+            ignore_id,
+        );
+        let distance = self.placement_rays.distance(query)?;
+        Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
     }
 
     /// World-space placement target on the editor's ground plane (y = 0).
@@ -1896,15 +1916,8 @@ impl HelioRenderer {
         ignore_id: Option<&str>,
     ) -> Option<[f64; 3]> {
         let (origin, direction) = self.build_pick_ray(norm_x, norm_y);
-        if let Some(inner) = &self.inner {
-            let scene = self.scene_store.read_traced();
-            if let Some(point) =
-                inner
-                    .interaction
-                    .placement_point(&scene.world, origin, direction, ignore_id)
-            {
-                return Some(point.to_array());
-            }
+        if let Some(point) = self.surface_along(origin, direction, ignore_id) {
+            return Some(point.to_array());
         }
         let ground_distance = if direction.y.abs() >= 1.0e-6 {
             let distance = -origin.y as f32 / direction.y;
@@ -1919,6 +1932,7 @@ impl HelioRenderer {
     }
 
     pub fn handle_left_click(&mut self, norm_x: f32, norm_y: f32) {
+        self.click_in_flight = None;
         self.finish_pad_move();
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
@@ -1941,30 +1955,17 @@ impl HelioRenderer {
             self.warn_if_selection_is_fixed(&store.world);
             return;
         }
-        let target = inner
+        let query = inner
             .interaction
-            .pick(&store.world, ray_origin, ray_direction);
-        // What the click hit inside the object, when it holds sub-objects (a layer's plants).
-        let handle = target.as_deref().and_then(|id| {
-            inner
-                .interaction
-                .pick_sub_object(&store.world, ray_origin, ray_direction, id)
-        });
+            .pick_query(&store.world, ray_origin, ray_direction);
         drop(store);
-        self.select_object_atomic(target.clone());
-        if let (Some(handle), Some(id)) = (handle, target) {
-            let mut scene = self.scene_store.write_traced();
-            if let Some(entity) = scene.world.entity_for(&id) {
-                scene.world.insert(
-                    entity,
-                    crate::scene::InstanceSelection {
-                        set: crate::scene::HandleSet::single(handle),
-                        truncated: false,
-                    },
-                );
-                super::sync_instance_proxy(&mut scene.world);
-            }
-        }
+        self.act_on_pick(
+            query,
+            deferred_pick::PickAction::SelectInside {
+                origin: ray_origin,
+                direction: ray_direction,
+            },
+        );
     }
 
     pub fn handle_mouse_move(&mut self, norm_x: f32, norm_y: f32) {
@@ -2061,6 +2062,7 @@ impl HelioRenderer {
     /// objects as usual.
     pub fn handle_box_select(&mut self, from: [f32; 2], to: [f32; 2]) {
         const CLICK_PIXELS: f32 = 4.0;
+        self.click_in_flight = None;
         self.configure_gizmo_view();
         self.gizmo_dirty = true;
         let (width, height) = self.viewport_size;
@@ -2074,21 +2076,9 @@ impl HelioRenderer {
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
         if click {
-            let Some(hit) = inner
-                .interaction
-                .pick(world, origin, direction)
-                .and_then(|id| world.entity_for(&id))
-            else {
-                return;
-            };
-            let mut selection = world.selection();
-            if let Some(at) = selection.iter().position(|e| *e == hit) {
-                selection.remove(at);
-            } else {
-                selection.push(hit);
-            }
-            world.select_all(&selection);
-            super::clear_instance_selection(world);
+            let query = inner.interaction.pick_query(world, origin, direction);
+            drop(store);
+            self.act_on_pick(query, deferred_pick::PickAction::Toggle);
             return;
         }
         if let &[only] = world.selection().as_slice() {

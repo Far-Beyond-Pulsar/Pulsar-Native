@@ -71,7 +71,23 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    value's slot lock, values are dropped after every lock is released, a rebuild
    never runs under a lock, and `resident_slot` fetches cooked data before it
    takes the upload locks.
-7. **State goes through the runtime.** The residency and derived caches live in
+7. **Bytes that already are a file are mapped, not copied** (`pulsar_scenedb::SharedSlice<T>`:
+   heap, or a range of a mapped file). Clean mapped pages cost no commit: the system takes them
+   back and reads them again. Mapped: a `.mesh` of format 6 (its vertices and indices lie in the
+   file as the GPU takes them), the picking BVHs (`derive_mapped`, kind `mesh_bvh`) and cooked
+   textures. `heap_bytes()` is what the residency cache counts, 0 for a mapped value.
+   - Reading a mapped page that is not in memory waits for the disk. Whoever needs all of it calls
+     `touch()` on a worker first (mesh upload), or runs on one (a pick whose test would read:
+     `RayTest::Deferred`). `content_triangles` takes the objects wanted, so nothing else is read.
+   - Only files on a local disk are mapped (`open_disk_file`); network, FUSE, remote and pak files
+     are read to the heap, and so is a `.mesh` of an older format, which is not rewritten because a
+     level was opened (but a version 1 file, which stores no content id, always was). The Problems panel offers the rewrite when a project has much of it.
+   - A mapped file is replaced by rename, never truncated: Windows refuses the truncation, on
+     Linux and macOS it would end the process. The engine's own writers do this.
+   - **Limit on Linux and macOS:** another program that truncates a mapped file in place ends the
+     process with SIGBUS at the next read past the new end; nothing guards against it. The mapping
+     code for those systems has not been run.
+8. **State goes through the runtime.** The residency and derived caches live in
    `AssetRegistries`, so every statically linked copy of SceneDB shares one (see
    `PLUGIN_SYSTEM.md`, "Plugin components and the World"). Adding a `static`
    there fails `tests/world_state.rs`; adding a field bumps the ABI version (now 6).

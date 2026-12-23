@@ -380,9 +380,10 @@ on main. Pins still waiting on an upstream PR are listed, with that PR, in
 `.github/submodule-pin-exceptions.txt`; the check flags a line as stale once
 its pin lands upstream, and the line should then be deleted.
 
-**Mesh bounds.** Native PMSH v5 stores a validated local-space AABB computed
+**Mesh bounds.** Native PMSH (v5 and later) stores a validated local-space AABB computed
 from the final converted vertex payload. The geometry content id still hashes
-only vertex/index bytes. v1-v4 remain readable and derive the same AABB during
+only vertex/index bytes. v6 lays vertices and indices out as the GPU takes them, so the file is mapped instead of
+copied (`.agents/MEMORY.md`, rule 7); v1-v5 remain readable. v1-v4 derive the same AABB during
 decode; the component's GPU culling sphere is derived from the AABB. The level
 editor uses resident CPU geometry and a content-id keyed BVH for triangle-true
 viewport picking, with the bounds serving only as broad phase.
