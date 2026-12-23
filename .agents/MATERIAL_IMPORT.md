@@ -69,7 +69,8 @@ of its graph's output node: **From mesh** (no property: the source surface's),
 
 **USD:** `doubleSided` is an attribute of the mesh, and the reader (`solid-usd`,
 in the Solid3D repository) reads it from the preview-surface shader instead, so
-a USD import is one-sided unless fixed by hand with the switch.
+a USD import is one-sided unless fixed by hand with the switch. A two-sided
+name is listed in the Problems panel, as for FBX and OBJ (below).
 
 ## What the importer writes
 
