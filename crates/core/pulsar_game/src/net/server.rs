@@ -436,6 +436,8 @@ fn introduction(world: &World, entity: Entity, object: &Object) -> Vec<u8> {
             .map_or_else(String::new, |class| class.class_name),
         role: world
             .get::<RoleEntity>(entity)
+            // The host's own character is no one else's.
+            .filter(|marker| !crate::roles::is_players(marker.role))
             .map_or_else(String::new, |marker| marker.role.to_owned()),
         values: object.values,
         schema: object.fields.schema(),

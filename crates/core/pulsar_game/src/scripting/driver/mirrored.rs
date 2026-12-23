@@ -177,7 +177,8 @@ impl ScriptDriver {
 
     /// `entity`, which the server made, plays `role` here too.
     pub(crate) fn adopt_role(&mut self, world: &mut World, entity: Entity, role: &str) {
-        let Some(role) = pulsar_traits::roles::role(role) else {
+        let known = pulsar_traits::roles::role(role);
+        let Some(role) = known.filter(|role| !crate::roles::is_players(role.id)) else {
             return;
         };
         self.role_entities.retain(|owned| owned.role != role.id);

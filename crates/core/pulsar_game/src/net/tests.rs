@@ -141,6 +141,7 @@ mod values {
 
     use std::path::Path;
 
+    use crate::roles::RoleEntity;
     use engine_backend::scene::SpawnObject;
     use pulsar_class::{ReplicationComponent, SeenBy};
     use pulsar_script_vm::{
@@ -438,6 +439,13 @@ mod values {
     fn an_object_a_script_makes_arrives_with_its_values() {
         let project = project();
         let mut server = start(project.path());
+        server.tick_once();
+        // The gate plays the host's own character: not the joining player's.
+        let host = entity(&server, "gate").expect("there");
+        let role = RoleEntity {
+            role: pulsar_traits::builtin::PLAYER_CHARACTER_ROLE,
+        };
+        server.scene_store.write_traced().world.insert(host, role);
         let address = server
             .host(([127, 0, 0, 1], 0).into(), None)
             .expect("listens")
@@ -446,6 +454,9 @@ mod values {
         client.connect(&address, None).expect("connects");
         let mut games = vec![server, client];
         run_until(&mut games, "joined", |g| g[1].net_status().objects == 2);
+        let gate = entity(&games[1], "gate").expect("there");
+        let store = games[1].scene_store.clone();
+        assert!(store.read_traced().world.get::<RoleEntity>(gate).is_none());
         let door = {
             let mut driver = games[0].scripts.as_ref().expect("scripts").lock();
             let driver = driver.as_mut().expect("ok");
