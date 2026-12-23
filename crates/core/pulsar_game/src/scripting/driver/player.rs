@@ -3,7 +3,7 @@
 //! begin. They go with the player when a level is left, and the next level has
 //! new ones, so a level is remembered without them (`tick::saves`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
@@ -14,7 +14,11 @@ use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 
 /// Marks an object the player's own objects spawned when they began: their
 /// next ones spawn it again.
-pub(super) struct PlayerSpawn;
+pub(crate) struct PlayerSpawn;
+
+fn tree(world: &World, root: Entity) -> impl Iterator<Item = Entity> + '_ {
+    std::iter::once(root).chain(world.descendants_of(Some(root)))
+}
 
 impl ScriptDriver {
     /// The role whose object `object` is, or is under, and that role's object.
@@ -58,8 +62,8 @@ impl ScriptDriver {
         self.objects_of_players(world, |_| true)
     }
 
-    /// Those of players on other machines. They have new ones when they join
-    /// again.
+    /// Those of players on other machines, who find them again when they come
+    /// back (`returning`).
     pub(crate) fn remote_player_objects(&self, world: &World) -> HashSet<Entity> {
         let me = self.local_player_id();
         self.objects_of_players(world, |player| player.is_some_and(|player| player != me))
@@ -70,14 +74,35 @@ impl ScriptDriver {
         world: &World,
         which: impl Fn(Option<PlayerId>) -> bool,
     ) -> HashSet<Entity> {
+        self.player_roots(world)
+            .filter(|(_, owner)| which(*owner))
+            .flat_map(|(root, _)| tree(world, root))
+            .collect()
+    }
+
+    /// Every object that is a player's, by whose it is.
+    pub(super) fn objects_by_player(&self, world: &World) -> HashMap<PlayerId, HashSet<Entity>> {
+        let mut all: HashMap<_, HashSet<_>> = HashMap::new();
+        for (root, owner) in self.player_roots(world) {
+            if let Some(owner) = owner {
+                all.entry(owner).or_default().extend(tree(world, root));
+            }
+        }
+        all
+    }
+
+    /// The controllers, the characters and what they spawned as they began,
+    /// each with whose it is.
+    fn player_roots<'w>(
+        &self,
+        world: &'w World,
+    ) -> impl Iterator<Item = (Entity, Option<PlayerId>)> + 'w {
         self.role_entities()
             .into_iter()
             .filter(|(role, _)| crate::roles::is_players(role))
             .map(|(_, entity)| entity)
             .chain(world.query::<&PlayerSpawn>().map(|(entity, _)| entity))
             .filter(|entity| world.is_alive(*entity))
-            .filter(|entity| which(replication::owner_of(world, *entity)))
-            .flat_map(|root| std::iter::once(root).chain(world.descendants_of(Some(root))))
-            .collect()
+            .map(|entity| (entity, replication::owner_of(world, entity)))
     }
 }

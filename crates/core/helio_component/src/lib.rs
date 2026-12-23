@@ -8,6 +8,14 @@
 //! (meshes: `meshes_component`, materials: `materials_component`, ...).
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
 pub mod asset_component;
 pub mod asset_paths;
 pub mod components;

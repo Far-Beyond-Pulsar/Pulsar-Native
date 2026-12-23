@@ -13,7 +13,7 @@
 //!
 //! | The round shows | The rate becomes |
 //! |---|---|
-//! | a queue, or more loss than is usual there | less than what arrived, until that is over |
+//! | a queue, or for two rounds more loss than is usual there | less than what arrived, until that is over |
 //! | the same after five rounds of that | what it was before, and this is usual there now |
 //! | all the rate was used, and neither | larger: half more at first, 5% more once there was a limit |
 //! | less was used | as it was |
@@ -44,6 +44,8 @@ const HOPELESS: f64 = 0.5;
 /// Loss that means there is no way at all for a moment: sending less does not
 /// help, and the rate is wanted again soon.
 const OUTAGE: f64 = 0.95;
+/// Of so many datagrams at least: the first one may be lost by chance.
+const TELLING: u32 = 5;
 /// After so many raises in a row the way takes much more than it did.
 const CALM: u32 = 10;
 /// Rounds until it shows whether a cut helped.
@@ -128,6 +130,8 @@ struct Cut {
     outage: bool,
     /// Whether less is sent now than arrived then: only that says anything.
     less: bool,
+    /// The owner had more to send than it might, then or since.
+    held_back: bool,
     /// Rounds since.
     rounds: u8,
     known: u32,
@@ -172,6 +176,9 @@ pub(super) struct Congestion {
     trips: Least,
     /// The share that is lost whatever is sent.
     usual_loss: f64,
+    /// The last round lost more than is usual. One such round may be chance,
+    /// and a game that sends little feels a cut for seconds.
+    suspect: bool,
     /// How many decisions in a row raised the rate.
     raised: u32,
     /// The rate at which the way was full, last time.
@@ -188,6 +195,7 @@ impl Congestion {
             round: Round::new(now_us),
             trips: Least::new(),
             usual_loss: 0.0,
+            suspect: false,
             raised: 0,
             limit: START,
         }
@@ -258,11 +266,13 @@ impl Congestion {
             self.usual_loss,
             seen
         );
+        let again = std::mem::replace(&mut self.suspect, seen.losing);
+        let losing = seen.outage || (seen.losing && again);
         self.mood = match self.mood {
             Mood::Cut(cut) => self.after_cut(cut, seen, now_us),
-            _ if seen.queue > seen.much || seen.losing => self.cut(before, seen),
+            _ if seen.queue > seen.much || losing => self.cut(before, seen),
             mood => {
-                if seen.held_back && seen.queue < seen.much / 2.0 {
+                if !seen.losing && seen.held_back && seen.queue < seen.much / 2.0 {
                     self.rate *= match mood {
                         Mood::Searching => 1.5,
                         _ if self.rate < self.limit * 0.8 || self.raised >= CALM => 1.25,
@@ -289,7 +299,8 @@ impl Congestion {
         let loss = f64::from(round.lost) / known;
         // Few datagrams say little: twice the deviation, and one, are chance.
         let usual = self.usual_loss;
-        let chance = 2.0 * (usual * (1.0 - usual) / known).sqrt() + 1.0 / known;
+        let share = usual.max(LOSS);
+        let chance = 2.0 * (share * (1.0 - share) / known).sqrt() + 1.0 / known;
         // While the rate goes up, more loss may be its doing.
         if loss < usual || !(self.raised > 0 || matches!(self.mood, Mood::Cut(_))) {
             self.usual_loss += (loss - usual) * (known / USUAL).min(1.0);
@@ -303,7 +314,7 @@ impl Congestion {
             },
             much: (QUEUE_US as f64).max(shortest / 4.0),
             losing: loss > usual + LOSS + chance,
-            outage: loss > OUTAGE,
+            outage: loss > OUTAGE && known >= f64::from(TELLING),
             arrived: round.arrived_bytes as f64 * 1e6 / lasted_us as f64,
             known: round.arrived + round.lost,
             lost: round.lost,
@@ -335,6 +346,7 @@ impl Congestion {
             queue,
             outage: seen.outage,
             less: self.rate < seen.arrived * 0.9,
+            held_back: seen.held_back,
             rounds: 0,
             known: 0,
             lost: 0,
@@ -352,6 +364,7 @@ impl Congestion {
             return Mood::Cut(cut);
         }
         cut.rounds += 1;
+        cut.held_back |= seen.held_back;
         if cut.rounds == 1 && seen.queue > seen.much / 4.0 {
             // What came back was sent before the cut.
             return Mood::Cut(cut);
@@ -376,6 +389,10 @@ impl Congestion {
             }
             if loss > self.usual_loss.min(HOPELESS) + LOSS / 2.0 {
                 self.usual_loss = loss;
+                self.rate = cut.before;
+            }
+            if !cut.less && !cut.held_back {
+                // It passed, and not because less was sent.
                 self.rate = cut.before;
             }
             return Mood::Steady;

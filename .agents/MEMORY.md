@@ -231,10 +231,16 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
 - **Prefetch** reaches `bind_mesh_material` through `warm`.
 - **Parallel `gpu_assets` hang**: concurrent device creation in tests; every GPU
   test helper takes a `DEVICE_CREATION` mutex.
-- **Mesh vertex pools are per scene by design for now.** The GPU report shows
-  `scenedb-var-len-pool-"builtin_mesh_vertex"` once per scene; only textures are
-  shared across scenes. Sharing needs a device-level pool registry in SceneDB and
-  growth notification to every bound scene.
+- **Mesh pools are shared by every scene on a device** (SceneDB#90). The vertex,
+  index and skin pools of the static and skeletal mesh components are declared
+  `#[gpu(content_id = ..., shared)]`, so SceneDB keeps one buffer per device and
+  one range per distinct geometry, counted by the scenes holding it
+  (`pulsar_scenedb::gpu::shared_pool`). The GPU report lists
+  `scenedb-var-len-pool-"builtin_mesh_vertex"` once per device. Saved per further
+  scene showing the same meshes: 32 B a vertex, 4 B an index and 32 B a
+  skinned vertex (about 56 B a vertex for a mesh of two triangles a vertex).
+  Views over one `SceneDb` already shared one mirror and save nothing. Other
+  pools stay per scene.
 - **Editor memory with the cook in place is unmeasured**; export a Memory
   Explorer report on the new build.
 - **Virtual-geometry meshes keep only a fallback on the GPU** (#2048): once a

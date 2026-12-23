@@ -30,9 +30,10 @@
 //! authenticated, newer datagram came from); one that blocks UDP shows as the
 //! probe timeout and the TCP fallback.
 
+use crate::clock::Instant;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 

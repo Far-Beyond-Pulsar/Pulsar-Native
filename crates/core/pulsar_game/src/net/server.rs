@@ -1,11 +1,11 @@
 //! The server's side in the game: what is replicated, read from the world and
 //! published for the network thread ([`super::delivery`]).
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Instant;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 use engine_backend::scene::{SceneWorldExt, StableId};
@@ -656,13 +656,13 @@ impl Server {
                     identity,
                 } if since == self.since => {
                     self.players.entry(player).or_default();
-                    known.push((player, Some(identity)));
+                    known.push((player, identity));
                 }
                 // It has not heard yet that the level is another one.
                 Heard::Ready { .. } => {}
                 Heard::Left { player } => {
                     self.players.remove(&player);
-                    known.push((player, None));
+                    driver.part_with(PlayerId::from(player));
                 }
                 Heard::Asks {
                     player,
@@ -692,7 +692,7 @@ impl Server {
         if !players.is_empty() || !self.piloted.is_empty() || !known.is_empty() {
             let mut store = game.scene_store.write_traced();
             for (player, identity) in known {
-                replication::set_identity(&mut store.world, PlayerId::from(player), identity);
+                replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
             }
             self.pilot(&mut store.world, asked);
         }

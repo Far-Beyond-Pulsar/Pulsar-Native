@@ -71,7 +71,7 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: Arc<PlayerKey>) -> Self {
         Self {
             identity: key.identity(),
             remote: Remote::new(connection, key),

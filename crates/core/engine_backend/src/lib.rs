@@ -7,6 +7,14 @@
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::{Instant, SystemTime, UNIX_EPOCH};
+}
+
 pub mod component_registry;
 /// Persistent GPU objects (bind group cache, readback ring, upload pool).
 #[cfg(any(feature = "render", feature = "pie"))]
@@ -23,9 +31,10 @@ pub mod subsystems;
 use helio_component as _;
 pub use scene::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, CatalogEvent,
-    ComponentData, ComponentEventCatalog, EventCache, EventFamily, EventView, FamilyOption,
-    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput, SourceCx,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, CatalogCall,
+    CatalogEvent, ComponentData, ComponentEventCatalog, Declared, EventCache, EventFamily,
+    EventView, FamilyOption, FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    SourceCx,
 };
 
 #[cfg(feature = "render")]
