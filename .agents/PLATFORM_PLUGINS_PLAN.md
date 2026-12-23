@@ -48,7 +48,7 @@ Done when: all pass. Estimate: under a day.
 4. Touch: the first finger is the pointer (`pulsar_game::touch`): menus and buttons work, a drag
    looks, a press is the primary button. There is no way to walk yet: on-screen sticks, or raw touch
    events for the input plugin to bind.
-5. Audio pauses in the background: the audio service holds every voice 500 ms after the ticks stop;
+5. Audio pauses in the background: every sound is held 500 ms after the ticks stop;
    check on a device.
 6. Release readiness: release keystore setting, `.aab` for store upload. (Icon and target SDK settings
    are written; the target stays 30 unless the project says otherwise.)

@@ -1181,6 +1181,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio_editor"
+version = "0.1.0"
+dependencies = [
+ "audio_component",
+ "audio_mixer",
+ "editor_task_queue",
+ "gpui-ce",
+ "plugin_editor_api",
+ "plugin_manager",
+ "rust-i18n",
+ "serde_json",
+ "tempfile",
+ "ui",
+ "ui_common",
+]
+
+[[package]]
 name = "audio_mixer"
 version = "0.1.0"
 dependencies = [
@@ -1195,9 +1212,11 @@ name = "audio_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_component",
+ "audio_editor",
  "engine_backend",
  "helio-scene-join",
  "plugin_editor_api",
+ "plugin_manager",
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_plugins",

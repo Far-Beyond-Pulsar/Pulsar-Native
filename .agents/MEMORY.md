@@ -248,8 +248,9 @@ Timings for your own images: `real_texture_cook.rs` (ignored test, see its heade
   bound to it. A renderer that cannot draw clusters swaps them back.
 - **Stored cluster data stays on disk** where the file system streams
   (`virtual_fs::open_read_streams`): memory holds each mesh's tables, and a
-  page only while it is uploaded. A pak, remote or plugin-mounted file is
-  still held whole.
+  page only while it is uploaded. A pak streams too (`pulsar_content::pak::PakFile`:
+  a compressed block at a time, its hash checked when it is read in order to
+  its end). A remote or plugin-mounted file is still held whole.
 - **Large GPU buffers grow by a quarter**, not by doubling
   (`scenedb_api::gpu::dynamic_buffer::grown_capacity`).
 - **A bind group over a material texture table is held in a
