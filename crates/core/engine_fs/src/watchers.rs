@@ -2,6 +2,9 @@
 //! files change outside the engine (version control, another program) and
 //! publishes the asset updates plugins ask for ([`AssetChangeKind`]).
 
+mod files;
+pub use files::{watch_file, FileWatch};
+
 use anyhow::Result;
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
@@ -57,18 +60,20 @@ pub fn start_file_index_watcher(
         .no_heartbeat(),
         move |ctx| {
             let _watcher = watcher;
+            let mut changes = files::Pending::default();
             loop {
                 ctx.set_idle(true);
-                let Ok(first) = rx.recv() else {
+                let Some(events) = changes.receive(&rx) else {
                     return;
                 };
                 ctx.set_idle(false);
-                ctx.set_phase("Applying file changes");
-                // A save or a copy arrives as a burst; take what is queued and
-                // apply each path once.
-                let mut pending = vec![first];
-                pending.extend(rx.try_iter());
-                apply_events(&file_index, coalesce(pending));
+                changes.note(&events);
+                ctx.set_phase("Reloading watched files");
+                changes.flush();
+                if !events.is_empty() {
+                    ctx.set_phase("Applying file changes");
+                    apply_events(&file_index, coalesce(events));
+                }
                 ctx.heartbeat();
             }
         },

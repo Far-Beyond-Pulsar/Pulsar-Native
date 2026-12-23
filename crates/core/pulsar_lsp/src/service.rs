@@ -348,12 +348,6 @@ impl LanguageServers {
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
-        // A spec whose settings group was not registered yet when its server
-        // was created.
-        for (language, spec) in known_servers() {
-            self.watch_settings(language, spec);
-        }
-
         // The plugin set changed: a server of a disabled plugin stops and
         // goes, taking its diagnostics.
         let generation = pulsar_plugins::generation();
@@ -362,17 +356,19 @@ impl LanguageServers {
             self.drop_disabled(cx);
             // Settings groups were registered or withdrawn: listen again.
             self.setting_watches.clear();
-            for (language, spec) in known_servers() {
-                self.watch_settings(language, spec);
-            }
+        }
+        // Includes groups registered after their server was created.
+        for (language, spec) in known_servers() {
+            self.watch_settings(language, spec);
         }
 
-        let mut changed: Vec<&'static str> = Vec::new();
-        while let Ok(spec) = self.settings_rx.try_recv() {
-            if !changed.contains(&spec) {
-                changed.push(spec);
-            }
-        }
+        // One decision per server even when the same save touched several
+        // settings and a root-specific config file.
+        let mut changed: std::collections::BTreeSet<_> = self.settings_rx.try_iter().collect();
+        changed.extend(self.servers.iter().filter_map(|server| {
+            let server = server.read(cx);
+            server.config_changed().then_some(server.id().server)
+        }));
         for spec in changed {
             self.apply_settings_of(spec, cx);
         }
@@ -438,6 +434,7 @@ impl LanguageServers {
         for server in servers {
             let settings = settings.clone();
             server.update(cx, |server, cx| {
+                let reenabled = !server.settings().enabled && settings.enabled;
                 let needs_restart = server.apply_settings(settings.clone());
                 if !settings.enabled {
                     if server.is_running() {
@@ -445,15 +442,12 @@ impl LanguageServers {
                     }
                 } else if server.is_running() && needs_restart {
                     server.restart(cx);
-                } else if !server.is_running()
+                } else if reenabled
                     && matches!(server.status(), ServerStatus::Stopped)
-                    && settings.enabled
+                    && (settings.start == StartSetting::Project
+                        || (settings.start == StartSetting::Auto && server.spec().eager))
                 {
-                    // Switched back on: it comes back when a file needs it
-                    // (or now, when it is an eager one).
-                    if server.spec().eager || settings.start == StartSetting::Project {
-                        server.start(cx);
-                    }
+                    server.start(cx);
                 }
             });
         }
