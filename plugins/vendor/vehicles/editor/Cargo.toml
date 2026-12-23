@@ -1,0 +1,41 @@
+[package]
+name = "vehicles_editor"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vehicles (pulsar.vehicles): the editors of its files (`.vwheel` so far). The plugin's root registers them behind `editor`"
+
+[dependencies]
+# The files, and the simulation that answers what a change did.
+vehicles_assets = { workspace = true }
+vehicles_sim = { workspace = true }
+glam = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+engine_fs = { workspace = true }
+editor_task_queue = { workspace = true }
+# The editor provider and the window's parts.
+plugin_manager = { workspace = true }
+plugin_editor_api = { workspace = true, features = ["editor"] }
+gpui-ce = { workspace = true }
+ui = { workspace = true }
+ui_common = { workspace = true }
+rust-i18n = { workspace = true }
+tracing = { workspace = true }
+# The 3D view (`src/common/viewport.rs`): a render runtime over a private
+# scene, the surface it draws into, and the size guides in that scene.
+engine_backend = { workspace = true }
+engine_state = { workspace = true }
+ui_helio_viewport = { workspace = true }
+helio = { workspace = true }
+pulsar_scenedb = { workspace = true }
+wgpu = { workspace = true }
+parking_lot = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# Headless UI tests (`src/tests.rs`): GPUI's test context.
+gpui-ce = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

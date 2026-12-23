@@ -1,0 +1,133 @@
+_version: 1
+Vehicles.Category: Vehicles
+Vehicles.Advanced: Advanced
+Vehicles.File.Save: Save
+Vehicles.File.SaveTip: Save the file (Ctrl+S)
+Vehicles.File.Undo: Undo
+Vehicles.File.Redo: Redo
+Vehicles.File.Revert: Revert
+Vehicles.File.RevertTip: Go back to the saved file
+Vehicles.File.Unreadable: "This file cannot be read, and it is not written over: %{why}"
+Vehicles.File.ChangedElsewhere: This file was changed outside this editor, and you have unsaved changes.
+Vehicles.File.KeepMine: Keep mine
+Vehicles.File.LoadTheirs: Load the new file
+Vehicles.File.NotSaved: "The file is not saved: %{why}"
+Vehicles.Status.Loading: Opening
+Vehicles.Status.ReadOnly: Read only
+Vehicles.Status.Unsaved: Unsaved changes
+Vehicles.Status.Saved: Saved
+Vehicles.Status.Finding: 1 value to look at
+Vehicles.Status.Findings: "%{count} values to look at"
+Vehicles.Task.Read: "Read %{name}"
+Vehicles.Task.Save: "Save %{name}"
+Vehicles.Task.Name: "Look up %{name}"
+Vehicles.Task.Project: Look for vehicles and physics materials
+Vehicles.Task.Drive: Test drive a vehicle
+Vehicles.Task.View: Open a vehicle part in 3D
+Vehicles.Slot.Open: Open
+Vehicles.Slot.None: None
+Vehicles.View.Renderer: Vehicle part
+Vehicles.View.Opening: Opening the 3D view
+Vehicles.View.NoProject: The 3D view needs a project.
+Vehicles.View.NoMesh: "The mesh %{name} is not in the project. Pick another one."
+Vehicles.View.Failed: "The 3D view cannot open: %{why}"
+Vehicles.Test.Corner: Corner
+Vehicles.Test.Jump: Jump
+Vehicles.Test.Brake: Brake
+Vehicles.Test.Launch: 0 to 100
+Vehicles.Test.Hill: Hill
+Vehicles.Course.Corner: "%{radius} m radius, getting faster"
+Vehicles.Course.Jump: "Over a ramp at %{speed} km/h"
+Vehicles.Course.Brake: "Full brakes from %{speed} km/h"
+Vehicles.Course.Launch: Full throttle from rest
+Vehicles.Course.Hill: Full throttle up a 35% grade
+Vehicles.Axle.Front: Front
+Vehicles.Axle.Rear: Rear
+Vehicles.Axle.Middle: "Axle %{number}"
+Vehicles.Bench.Before: Before
+Vehicles.Bench.Now: Now
+Vehicles.Bench.Try: Try
+Vehicles.Bench.Hint: "Change any value: this test runs again."
+Vehicles.Bench.SetBefore: Set as before
+Vehicles.Bench.SetBeforeTip: Compare later changes with the values as they are now
+Vehicles.Bench.CannotDrive: "It cannot be tested: %{why}"
+Vehicles.Bench.NoVehicle: "the vehicle %{name} cannot be read"
+Vehicles.Bench.Car: Test vehicle
+Vehicles.Bench.CarTip: The vehicle the tests are driven with
+Vehicles.Bench.TestedIn: "Tested in %{name}"
+Vehicles.Bench.AnyCar: A vehicle that uses it
+Vehicles.Bench.Example: Example hatchback
+Vehicles.Result.RollsOver: "*Rolls over.*"
+Vehicles.Result.Corner: "Holds %{grip} g. %{first} Leans %{lean}°."
+Vehicles.Result.CornerLifts: "Holds %{grip} g. %{first} Leans %{lean}°, lifts a wheel."
+Vehicles.Result.FrontFirst: "*Front lets go first* (runs wide)."
+Vehicles.Result.RearFirst: "*Rear lets go first* (spins)."
+Vehicles.Result.Balanced: "*Balanced.*"
+Vehicles.Result.Bottoms: "*%{axle} bottoms out*, %{past} mm too far. In the air %{air} s."
+Vehicles.Result.LandsClean: "*Lands clean.* In the air %{air} s."
+Vehicles.Result.NoStop: "*Does not stop.*"
+Vehicles.Result.Stops: "Stops in *%{distance} m*. %{wheels}"
+Vehicles.Result.Locks: "%{axle} wheels lock."
+Vehicles.Result.AntiLock: Anti-lock working.
+Vehicles.Result.NoLock: No wheel locks.
+Vehicles.Result.NoEngine: "*Does not move*: it has no engine that drives a wheel."
+Vehicles.Result.Launch: "0 to 100 in *%{seconds} s*."
+Vehicles.Result.NeverReaches: "Does not reach 100. *%{speed} km/h* after %{seconds} s."
+Vehicles.Result.Climbs: "*Climbs it*: %{climbed} m in %{seconds} s."
+Vehicles.Result.NoClimb: "*Does not climb it.*"
+Vehicles.Result.Stalls: "*The engine stalls.*"
+Vehicles.Picture.Before: before
+Vehicles.Picture.Now: now
+Vehicles.Picture.Path: Path from above
+Vehicles.Picture.Travel: "%{axle} travel used, mm"
+Vehicles.Picture.BumpStop: bump stop
+Vehicles.Picture.Stop: "Stopping distance from %{speed} km/h"
+Vehicles.Picture.Speed: Speed, km/h
+Vehicles.Picture.Climb: Distance up the hill, m
+Vehicles.Wheel.FileType: Wheel
+Vehicles.Wheel.Editor: Wheel Editor
+Vehicles.Wheel.ViewCornering: Cornering
+Vehicles.Wheel.ViewDriving: Drive and brake
+Vehicles.Wheel.ViewSize: Size
+Vehicles.Wheel.Size: Size
+Vehicles.Wheel.Radius: Radius
+Vehicles.Wheel.Width: Width
+Vehicles.Wheel.Mass: Mass
+Vehicles.Wheel.Mesh: Mesh
+Vehicles.Wheel.SizeShown: "%{across} m across, %{wide} mm wide"
+Vehicles.Wheel.StandIn: No mesh yet, so a plain cylinder of this size stands in.
+Vehicles.Wheel.GripTitle: Grip
+Vehicles.Wheel.Cornering: Cornering
+Vehicles.Wheel.Driving: Drive and brake
+Vehicles.Wheel.PeakAngle: Peak at angle
+Vehicles.Wheel.PeakSlip: Peak at slip
+Vehicles.Wheel.Slide: Kept sliding
+Vehicles.Wheel.LoadSensitivity: Grip lost, 2x load
+Vehicles.Wheel.RatedLoad: Rated load
+Vehicles.Wheel.Relaxation: Relaxation length
+Vehicles.Wheel.Rolling: Rolling resistance
+Vehicles.Wheel.Inertia: Inertia
+Vehicles.Wheel.InertiaNote: Inertia 0 takes it from the mass and the radius.
+Vehicles.Wheel.Contact: Ground contact
+Vehicles.Wheel.ContactCylinder: Cylinder
+Vehicles.Wheel.ContactRay: Ray
+Vehicles.Wheel.Skid: Skid sound
+Vehicles.Wheel.EditPeak: Peak grip
+Vehicles.Wheel.EditSlide: Kept sliding
+Vehicles.Wheel.Grip: Grip (force ÷ load)
+Vehicles.Wheel.SlipAngle: slip angle, degrees
+Vehicles.Wheel.Slip: slip ratio
+Vehicles.Wheel.PeakHandle: "Peak: drag"
+Vehicles.Wheel.SlidingHandle: "Sliding: drag"
+Vehicles.Wheel.FrontTires: front tires in the Corner test
+Vehicles.Wheel.RearTires: rear tires in the Corner test
+Vehicles.Surface.Title: Surfaces
+Vehicles.Surface.Default: Any other
+Vehicles.Surface.Show: "Drive on %{name} and show it on the chart"
+Vehicles.Surface.Grip: Grip
+Vehicles.Surface.Rolling: Rolling resistance
+Vehicles.Surface.Drag: Drag
+Vehicles.Surface.Add: Add surface
+Vehicles.Surface.Remove: Remove
+Vehicles.Surface.NoMaterials: No other physics material in the project
+Vehicles.Surface.Note: Physics material, and grip as a share of the values above.

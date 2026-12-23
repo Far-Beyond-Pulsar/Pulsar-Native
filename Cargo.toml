@@ -174,6 +174,7 @@ members = [
     "plugins/vendor/vehicles/sim",
     "plugins/vendor/vehicles/assets",
     "plugins/vendor/vehicles/component",
+    "plugins/vendor/vehicles/editor",
     "plugins/vendor/audio",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
@@ -569,6 +570,7 @@ vehicles_plugin                    = { path = "plugins/vendor/vehicles" }
 vehicles_sim                       = { path = "plugins/vendor/vehicles/sim" }
 vehicles_assets                    = { path = "plugins/vendor/vehicles/assets" }
 vehicles_component                 = { path = "plugins/vendor/vehicles/component" }
+vehicles_editor                    = { path = "plugins/vendor/vehicles/editor" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }

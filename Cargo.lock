@@ -9318,6 +9318,7 @@ dependencies = [
  "pulsar_content",
  "pulsar_core",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_game",
  "pulsar_language",
  "pulsar_lsp",
@@ -9356,7 +9357,9 @@ dependencies = [
  "ui_common",
  "ui_editor_plugin",
  "ui_level_editor",
+ "vehicles_assets",
  "vehicles_plugin",
+ "vehicles_sim",
  "view_icons_plugin",
  "voxel_plugin",
  "water_plugin",
@@ -23092,18 +23095,57 @@ name = "vehicles_component"
 version = "0.1.0"
 dependencies = [
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.5",
  "gpui-ce",
+ "helio_component",
  "parking_lot 0.12.5",
  "physics_api",
+ "profiling_api",
+ "pulsar_events",
+ "pulsar_findings",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
+ "skeletal_assets",
+ "tempfile",
  "tracing",
  "ui_common",
+ "vehicles_assets",
  "vehicles_sim",
+]
+
+[[package]]
+name = "vehicles_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.5",
+ "gpui-ce",
+ "helio",
+ "parking_lot 0.12.5",
+ "plugin_editor_api",
+ "plugin_manager",
+ "rust-i18n",
+ "scenedb_api",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_helio_viewport",
+ "uuid 1.25.0",
+ "vehicles_assets",
+ "vehicles_sim",
+ "wgpu",
 ]
 
 [[package]]
@@ -23111,9 +23153,16 @@ name = "vehicles_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
  "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_content",
  "pulsar_plugins",
+ "pulsar_settings",
+ "pulsar_world_registry",
+ "vehicles_assets",
  "vehicles_component",
+ "vehicles_editor",
 ]
 
 [[package]]
