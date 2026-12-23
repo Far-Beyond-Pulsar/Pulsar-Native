@@ -54,12 +54,15 @@ const CAMERA_MODES: &[CameraModeButton] = &[
 
 /// Render camera mode buttons. The modes a level's kind does not offer (a 2D
 /// world: the 3D views) are absent, not disabled.
+///
+/// `state` is what `state_arc` holds, already read by the caller: see
+/// [`crate::ui::viewport::ViewportPanel::render`] on why it is not read again.
 fn camera_mode_buttons(
+    state: &LevelEditorState,
     state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
     current_mode: CameraMode,
 ) -> impl IntoElement {
-    let offered =
-        crate::extend::offered_camera_modes(state_arc.read().scene.current_scene.as_deref());
+    let offered = crate::extend::offered_camera_modes(state.scene.current_scene.as_deref());
     let buttons = CAMERA_MODES
         .iter()
         .filter(|mode_btn| offered.contains(&mode_btn.mode))
@@ -242,7 +245,7 @@ where
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
         .child(camera_speed_controls(input_state, cx))
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
-        .child(camera_mode_buttons(state_arc.clone(), camera_mode))
+        .child(camera_mode_buttons(state, state_arc.clone(), camera_mode))
         .child(
             Button::new("follow_space_transitions")
                 .label(t!("LevelEditor.Camera.FollowSpaceTransitions"))

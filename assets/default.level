@@ -75,7 +75,7 @@
       "scene_path": "Architecture/Limestone",
       "props": {
         "emissive_intensity": 0.0,
-        "mesh_asset": "meshes/cathedral/limestone.mesh",
+        "mesh_asset": "assets/meshes/cathedral/limestone.mesh",
         "uv_offset_y": 0.0,
         "uv_offset_x": 0.0,
         "base_color": [
@@ -100,7 +100,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/limestone.mesh"
+            "mesh_asset": "assets/meshes/cathedral/limestone.mesh"
           }
         },
         {
@@ -159,7 +159,7 @@
       "children": [],
       "scene_path": "Architecture/Mouldings",
       "props": {
-        "mesh_asset": "meshes/cathedral/mouldings.mesh",
+        "mesh_asset": "assets/meshes/cathedral/mouldings.mesh",
         "alpha": 1.0,
         "uv_scale_x": 1.0,
         "roughness": 0.7200000286102295,
@@ -185,7 +185,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/mouldings.mesh"
+            "mesh_asset": "assets/meshes/cathedral/mouldings.mesh"
           }
         },
         {
@@ -257,7 +257,7 @@
           0.0949999988079071,
           1.0
         ],
-        "mesh_asset": "meshes/cathedral/basalt.mesh",
+        "mesh_asset": "assets/meshes/cathedral/basalt.mesh",
         "emissive_color": [
           0.0,
           0.0,
@@ -270,7 +270,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/basalt.mesh"
+            "mesh_asset": "assets/meshes/cathedral/basalt.mesh"
           }
         },
         {
@@ -348,14 +348,14 @@
         ],
         "uv_scale_x": 1.0,
         "alpha": 1.0,
-        "mesh_asset": "meshes/cathedral/marble.mesh"
+        "mesh_asset": "assets/meshes/cathedral/marble.mesh"
       },
       "component_instances": [
         {
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/marble.mesh"
+            "mesh_asset": "assets/meshes/cathedral/marble.mesh"
           }
         },
         {
@@ -430,7 +430,7 @@
         "uv_scale_y": 1.0,
         "uv_scale_x": 1.0,
         "uv_offset_x": 0.0,
-        "mesh_asset": "meshes/cathedral/oak.mesh",
+        "mesh_asset": "assets/meshes/cathedral/oak.mesh",
         "roughness": 0.5299999713897705,
         "uv_offset_y": 0.0,
         "metallic": 0.0
@@ -440,7 +440,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/oak.mesh"
+            "mesh_asset": "assets/meshes/cathedral/oak.mesh"
           }
         },
         {
@@ -518,14 +518,14 @@
         "uv_offset_x": 0.0,
         "roughness": 0.23999999463558197,
         "alpha": 1.0,
-        "mesh_asset": "meshes/cathedral/bronze.mesh"
+        "mesh_asset": "assets/meshes/cathedral/bronze.mesh"
       },
       "component_instances": [
         {
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/bronze.mesh"
+            "mesh_asset": "assets/meshes/cathedral/bronze.mesh"
           }
         },
         {
@@ -595,7 +595,7 @@
         "uv_offset_x": 0.0,
         "emissive_intensity": 0.0,
         "alpha": 1.0,
-        "mesh_asset": "meshes/cathedral/wax.mesh",
+        "mesh_asset": "assets/meshes/cathedral/wax.mesh",
         "uv_offset_y": 0.0,
         "uv_scale_y": 1.0,
         "base_color": [
@@ -610,7 +610,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/wax.mesh"
+            "mesh_asset": "assets/meshes/cathedral/wax.mesh"
           }
         },
         {
@@ -680,7 +680,7 @@
         "uv_scale_y": 1.0,
         "uv_offset_y": 0.0,
         "emissive_intensity": 5.0,
-        "mesh_asset": "meshes/cathedral/flame.mesh",
+        "mesh_asset": "assets/meshes/cathedral/flame.mesh",
         "emissive_color": [
           1.0,
           0.36000001430511475,
@@ -695,7 +695,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/flame.mesh"
+            "mesh_asset": "assets/meshes/cathedral/flame.mesh"
           }
         },
         {
@@ -772,7 +772,7 @@
           0.8500000238418579
         ],
         "alpha": 0.6499999761581421,
-        "mesh_asset": "meshes/cathedral/glass_blue.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_blue.mesh",
         "uv_offset_x": 0.0
       },
       "component_instances": [
@@ -780,7 +780,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_blue.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_blue.mesh"
           }
         },
         {
@@ -846,7 +846,7 @@
           0.07999999821186066
         ],
         "roughness": 0.11999999731779099,
-        "mesh_asset": "meshes/cathedral/glass_red.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_red.mesh",
         "uv_offset_x": 0.0,
         "alpha": 0.6499999761581421,
         "base_color": [
@@ -865,7 +865,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_red.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_red.mesh"
           }
         },
         {
@@ -928,7 +928,7 @@
         "roughness": 0.11999999731779099,
         "emissive_intensity": 0.800000011920929,
         "metallic": 0.0,
-        "mesh_asset": "meshes/cathedral/glass_green.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_green.mesh",
         "uv_scale_y": 1.0,
         "uv_scale_x": 1.0,
         "uv_offset_x": 0.0,
@@ -950,7 +950,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_green.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_green.mesh"
           }
         },
         {
@@ -1009,7 +1009,7 @@
       "children": [],
       "scene_path": "Architecture/Glass Amber",
       "props": {
-        "mesh_asset": "meshes/cathedral/glass_amber.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_amber.mesh",
         "emissive_color": [
           0.800000011920929,
           0.47999998927116394,
@@ -1035,7 +1035,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_amber.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_amber.mesh"
           }
         },
         {
@@ -1109,7 +1109,7 @@
         "metallic": 0.0,
         "emissive_intensity": 0.800000011920929,
         "roughness": 0.11999999731779099,
-        "mesh_asset": "meshes/cathedral/glass_violet.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_violet.mesh",
         "uv_offset_y": 0.0,
         "uv_offset_x": 0.0,
         "uv_scale_y": 1.0,
@@ -1120,7 +1120,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_violet.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_violet.mesh"
           }
         },
         {
@@ -1189,7 +1189,7 @@
         "uv_offset_y": 0.0,
         "alpha": 0.6499999761581421,
         "uv_scale_x": 1.0,
-        "mesh_asset": "meshes/cathedral/glass_cyan.mesh",
+        "mesh_asset": "assets/meshes/cathedral/glass_cyan.mesh",
         "uv_scale_y": 1.0,
         "roughness": 0.11999999731779099,
         "emissive_color": [
@@ -1205,7 +1205,7 @@
           "index": 0,
           "class_name": "StaticMeshComponent",
           "data": {
-            "mesh_asset": "meshes/cathedral/glass_cyan.mesh"
+            "mesh_asset": "assets/meshes/cathedral/glass_cyan.mesh"
           }
         },
         {
@@ -5205,7 +5205,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/marble.mesh"
+          "mesh_asset": "assets/meshes/cathedral/marble.mesh"
         }
       },
       {
@@ -5239,7 +5239,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_violet.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_violet.mesh"
         }
       },
       {
@@ -5367,7 +5367,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/wax.mesh"
+          "mesh_asset": "assets/meshes/cathedral/wax.mesh"
         }
       },
       {
@@ -5411,7 +5411,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_green.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_green.mesh"
         }
       },
       {
@@ -5445,7 +5445,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_blue.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_blue.mesh"
         }
       },
       {
@@ -5479,7 +5479,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/limestone.mesh"
+          "mesh_asset": "assets/meshes/cathedral/limestone.mesh"
         }
       },
       {
@@ -5607,7 +5607,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/flame.mesh"
+          "mesh_asset": "assets/meshes/cathedral/flame.mesh"
         }
       },
       {
@@ -5829,7 +5829,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/bronze.mesh"
+          "mesh_asset": "assets/meshes/cathedral/bronze.mesh"
         }
       },
       {
@@ -5863,7 +5863,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_amber.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_amber.mesh"
         }
       },
       {
@@ -5898,7 +5898,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_red.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_red.mesh"
         }
       },
       {
@@ -6026,7 +6026,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/basalt.mesh"
+          "mesh_asset": "assets/meshes/cathedral/basalt.mesh"
         }
       },
       {
@@ -6060,7 +6060,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/glass_cyan.mesh"
+          "mesh_asset": "assets/meshes/cathedral/glass_cyan.mesh"
         }
       },
       {
@@ -6094,7 +6094,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/mouldings.mesh"
+          "mesh_asset": "assets/meshes/cathedral/mouldings.mesh"
         }
       },
       {
@@ -6703,7 +6703,7 @@
         "class_name": "StaticMeshComponent",
         "enabled": true,
         "data": {
-          "mesh_asset": "meshes/cathedral/oak.mesh"
+          "mesh_asset": "assets/meshes/cathedral/oak.mesh"
         }
       },
       {

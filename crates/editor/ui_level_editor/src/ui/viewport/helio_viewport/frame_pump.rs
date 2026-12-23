@@ -1,7 +1,7 @@
 use super::*;
 
 impl HelioViewport {
-    /// Start the once-per-view `on_next_frame` pump that repaints this view when
+    /// Start the once-per-view pump that repaints this view when
     /// the runtime has published a frame.
     ///
     /// Notifying only on a counter change is what keeps the rest of the editor

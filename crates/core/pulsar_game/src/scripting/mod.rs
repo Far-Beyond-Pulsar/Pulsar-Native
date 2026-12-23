@@ -36,6 +36,7 @@ pub mod remote;
 #[cfg(test)]
 mod tests;
 mod traits;
+mod view_natives;
 
 pub use commands::WorldCommand;
 pub use driver::GameInstanceEntity;
@@ -103,6 +104,7 @@ pub fn new_runtime() -> ScriptRuntime {
     let _ = pulsar_std::get_all_nodes().len();
     game_natives::keep_linked();
     player_natives::keep_linked();
+    view_natives::keep_linked();
     crate::save::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }

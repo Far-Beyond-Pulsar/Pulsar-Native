@@ -83,7 +83,8 @@ Beside these, the connections in existing code:
   `WgpuSurfaceHandle::submit_lock`.
 - `helio-xr`: `create_wgpu_device_for`, and controller input with analogue
   trigger and grip, stick clicks and both aim poses.
-- The level editor's per-frame heartbeat moved to `ui_common::frame_pump`.
+- The level editor's frame pump moved to `ui_common::frame_pump`. It polls when something
+  happened; the headset asks for every frame while it is in use (`keep_running`).
 
 ## A packaged game in a headset
 
