@@ -12191,6 +12191,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_class",
  "pulsar_content",
  "pulsar_events",
  "pulsar_plugins",
