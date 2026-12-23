@@ -183,6 +183,11 @@ impl Host {
         joined.peers.is_empty() && joined.sessions.is_empty() && joined.joined_from.is_empty()
     }
 
+    /// What only this end and `peer` know, and is of this connection alone.
+    pub fn binding(&self, peer: u32) -> Option<[u8; 32]> {
+        self.joined.peers.get(&peer).map(|p| p.link.binding)
+    }
+
     /// What is known of the way to `peer`.
     pub fn way(&self, peer: u32) -> Option<Way> {
         self.joined.peers.get(&peer).map(|p| p.link.way())

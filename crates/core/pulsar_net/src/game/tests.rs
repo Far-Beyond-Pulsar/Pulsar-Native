@@ -91,6 +91,16 @@ fn many_threads_send_state_at_once() {
         }
     }
     assert!(host.traffic().sent >= u64::from(CLIENTS) * 20);
+    // Each connection has a binding of its own, known at both ends.
+    let mut there: Vec<_> = (1..=CLIENTS)
+        .filter_map(|peer| host.binding(peer))
+        .collect();
+    let mut here: Vec<_> = clients.iter().filter_map(Client::binding).collect();
+    there.sort_unstable();
+    here.sort_unstable();
+    assert_eq!(there, here);
+    here.dedup();
+    assert_eq!(here.len(), CLIENTS as usize);
     // A client that says it is done is not found again.
     let peers = events.iter().filter_map(|event| match event {
         Event::Connected(peer) => Some(*peer),

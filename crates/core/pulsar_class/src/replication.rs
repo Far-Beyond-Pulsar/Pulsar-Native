@@ -5,6 +5,8 @@
 //! What is replicated, and how, is `pulsar_game::net`. See
 //! `.agents/MULTIPLAYER_GAME_PLAN.md`.
 
+use std::collections::HashMap;
+
 use engine_class_derive::{engine_class, register_world_component};
 use pulsar_reflection::Reflectable;
 use pulsar_scene_model::{attachments, SceneWorldExt};
@@ -117,6 +119,36 @@ pub fn has_authority(world: &World) -> bool {
     world.query::<&MirrorsServer>().next().is_none()
 }
 
+/// Who the players of a session are from one session to the next, on an entity
+/// of its own.
+#[derive(Clone, Debug, Default)]
+struct Identities(HashMap<PlayerId, String>);
+
+/// `player` is the one known as `identity` (`None`: they left).
+pub fn set_identity(world: &mut World, player: PlayerId, identity: Option<String>) {
+    let known = world.query::<&Identities>().next().map(|(at, _)| at);
+    let at = known.unwrap_or_else(|| {
+        let at = world.spawn();
+        world.insert(at, Identities::default());
+        at
+    });
+    let Some(mut identities) = world.get_mut::<Identities>(at) else {
+        return;
+    };
+    match identity {
+        Some(identity) => identities.0.insert(player, identity),
+        None => identities.0.remove(&player),
+    };
+}
+
+/// What stays the same about `player` the next time they play. The server
+/// knows everyone's, a player's machine its own; `None` in a game without a
+/// network.
+pub fn identity_of(world: &World, player: PlayerId) -> Option<&str> {
+    let (_, identities) = world.query::<&Identities>().next()?;
+    identities.0.get(&player).map(String::as_str)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +164,19 @@ mod tests {
         assert!(!has_authority(&world));
         assert_eq!(local_player(&world), 4);
         assert_eq!(world.query::<&MirrorsServer>().count(), 1);
+    }
+
+    #[test]
+    fn a_player_is_known_until_they_leave() {
+        let mut world = World::new();
+        assert_eq!(identity_of(&world, 1), None);
+        set_identity(&mut world, 1, Some("ann".into()));
+        set_identity(&mut world, 2, Some("bob".into()));
+        assert_eq!(identity_of(&world, 1), Some("ann"));
+        set_identity(&mut world, 1, None);
+        assert_eq!(identity_of(&world, 1), None);
+        assert_eq!(identity_of(&world, 2), Some("bob"));
+        assert_eq!(world.query::<&Identities>().count(), 1);
     }
 
     #[test]

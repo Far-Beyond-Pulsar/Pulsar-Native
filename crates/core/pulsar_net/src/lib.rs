@@ -5,6 +5,7 @@
 //!   control and channels.
 //! * [`link_sim`]: a link that loses, delays and holds back datagrams, for
 //!   tests.
+//! * [`player`]: who a player is, from one session to the next.
 //! * [`reliable`]: ordered messages over lossy datagrams.
 //! * [`udp`]: authenticated datagrams with replay protection, and the
 //!   [`udp::Datagrams`] socket seam.
@@ -18,6 +19,7 @@
 
 pub mod game;
 pub mod link_sim;
+pub mod player;
 pub mod reliable;
 pub mod secure;
 pub mod stream;

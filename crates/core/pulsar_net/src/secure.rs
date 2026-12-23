@@ -306,6 +306,7 @@ struct Schedule {
     udp_c2s: [u8; 32],
     udp_s2c: [u8; 32],
     sid: [u8; 8],
+    binding: [u8; 32],
     th: [u8; 32],
 }
 
@@ -325,6 +326,7 @@ fn schedule(secret: &[u8], dh: &[u8], msg1: &[u8], msg2: &[u8]) -> Result<Schedu
         udp_c2s: expand(&prk, "udp-c2s", &th)?,
         udp_s2c: expand(&prk, "udp-s2c", &th)?,
         sid: expand(&prk, "udp-sid", &th)?,
+        binding: expand(&prk, "binding", &th)?,
         th,
     })
 }
@@ -350,6 +352,9 @@ pub struct Established {
     pub identity: u64,
     /// Keys for the UDP lane, derived from the same exchange.
     pub udp: UdpKeys,
+    /// What only the two ends of this connection know, and no other
+    /// connection has: to sign something for this one alone.
+    pub binding: [u8; 32],
 }
 
 /// Keys of the unreliable lane (`udp.rs`): one per direction and the public
@@ -378,6 +383,7 @@ fn finish(s: &Schedule, client: bool, identity: u64) -> Established {
             recv: urecv,
             sid: s.sid,
         },
+        binding: s.binding,
     }
 }
 

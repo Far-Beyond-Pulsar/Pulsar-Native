@@ -115,7 +115,7 @@ ones more often than far ones, the most overdue first within a byte budget (sect
   level change) on top of it, so a lost packet never stalls state.
 - Join: direct `address:port`; then a join code through `pulsar-relay` (punch first, relay as fallback).
 - The handshake carries protocol version, content hash and level. A mismatch is refused with a reason.
-- Player identity and matchmaking are a plugin's job (`publisher_steam` is the natural first one), not the engine's.
+- Who a player is lasts from one session to the next without an account (section 19). Accounts and matchmaking are a plugin's job (`publisher_steam` is the natural first one), not the engine's.
 
 ## 7. Building the dedicated server
 
@@ -572,5 +572,29 @@ server should raise: `sysctl net.core.rmem_max=8388608`, and `wmem_max` too.
 - One system call for many datagrams. Measured on Linux: `sendmmsg` saves less than 10% of a send, and segmentation
   offload (GSO) needs several full datagrams for one player to save more, which a player seldom gets.
 - Reading the socket on more than one thread. With 1,000 players reading takes 4 ms of every 33 on the network thread. Sending has been on every core since section 14.
-- A player's identity that lasts from one session to the next.
 - Finding the largest datagram a link takes: it is 1,200 bytes everywhere.
+
+## 19. Who a player is, as built (2026-12-23)
+
+A player's number is of one session. Their identity stays: 32 letters and digits, `game::player_identity(player)` for
+scripts ("Get Player Identity") and `pulsar_class::replication::identity_of` for Rust. A server that keeps something
+about a player (what they own, where they were, a ban) keeps it under that.
+
+- **It is a key pair on the player's machine** (`pulsar_net::player`, Ed25519), made the first time they host or join,
+  in `player.key` beside the game's saves. The identity is the start of the SHA-256 of its public half. There is no
+  account and no service to ask, so it works on a LAN and on any server.
+- **It is proved, not claimed.** Both ends of a connection derive the same 32 bytes from its handshake, different for
+  each connection. The first thing a client says is its public key and its signature over them. The server checks it
+  once, at the cost of no extra round trip. What a server learns cannot be used to pass for the player on another one.
+- A wrong proof, a second one or none before joining ends the connection, with the reason in the player's log.
+- The server knows everyone's; a client is told no one else's. The player who hosts has one too. In a game without a
+  network it is empty.
+
+**What it does not do.** Whoever has the file is the player, and who loses it is a new one. One person may make many
+identities, so a ban by identity stops only someone who does not try. Two connections may have the same one (two games
+run from one project's folder do); the game decides what that means. A file that cannot be read is left alone and the
+player is a new one for that session, with a warning. The file is protected like any other of the user's files, no
+more. It is never part of a synchronised project, and the generated `.gitignore` leaves it out.
+
+**Not built**: tickets of a platform (Steam and others), which prove an account. They would come from a plugin and
+stand beside this one.
