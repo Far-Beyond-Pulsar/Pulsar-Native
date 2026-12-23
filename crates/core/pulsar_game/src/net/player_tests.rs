@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
-use pulsar_class::replication::{owner_of, set_owner, PlayerId};
+use pulsar_class::replication::{identity_of, owner_of, set_owner, PlayerId};
 use pulsar_scene_model::piloted::{Ask, Held, Piloted};
 use pulsar_scenedb::Entity;
 use pulsar_script_vm::{Module, ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn, Type, Value};
@@ -210,6 +210,66 @@ fn everyone_who_joins_controls_a_character() {
         g.iter().all(|game| count(game, "Hero") == 2) && count(&g[0], "Pad") == 2
     });
     assert_eq!(role(&games[0], PLAYER_CHARACTER_ROLE, 2), None);
+}
+
+/// What `game` knows `player` by.
+fn identity(game: &TickLoop, player: PlayerId) -> Option<String> {
+    let store = game.scene_store.read_traced();
+    identity_of(&store.world, player).map(str::to_owned)
+}
+
+#[test]
+fn a_player_who_comes_back_is_the_same_one() {
+    let project = project();
+    let homes: [_; 3] = std::array::from_fn(|_| tempfile::tempdir().expect("a folder"));
+    let mut server = start(project.path());
+    server.set_save_dir(homes[0].path());
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut games = vec![server];
+    let mut join = |home: usize, number: PlayerId| {
+        let mut client = start(project.path());
+        client.set_save_dir(homes[home].path());
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(&mut games, "the server knows the player", |g| {
+            identity(&g[0], number).is_some() && identity(&g[1], number).is_some()
+        });
+        let known = identity(&games[0], number);
+        assert_eq!(identity(&games[1], number), known, "both say the same");
+        assert_ne!(identity(&games[0], 0), known, "the host is someone else");
+        assert_eq!(identity(&games[1], 0), None, "others are not told");
+        games.pop().expect("the player").end_net();
+        run_until(&mut games, "the player is forgotten", |g| {
+            identity(&g[0], number).is_none()
+        });
+        known
+    };
+    let first = join(1, 1);
+    let other = join(2, 2);
+    let again = join(1, 3);
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+}
+
+#[test]
+fn a_player_cannot_become_another_one() {
+    let project = project();
+    let mut games = session(project.path());
+    let honest = identity(&games[0], 1);
+    // One that holds, but of another connection.
+    let (stolen, _) = pulsar_net::player::PlayerKey::new().expect("entropy");
+    let proof = stolen.prove(&[7; 32]).to_vec();
+    let super::Side::Client(client) = &mut games[2].net.as_mut().expect("joined").side else {
+        panic!("a client");
+    };
+    client.forge(&ClientMessage::Player { proof });
+    run_until(&mut games, "it is turned away", |g| {
+        identity(&g[0], 2).is_none() && g[0].net_status().peers == 1
+    });
+    assert_eq!(identity(&games[0], 1), honest);
 }
 
 #[test]

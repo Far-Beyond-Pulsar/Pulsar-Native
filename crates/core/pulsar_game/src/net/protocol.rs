@@ -7,7 +7,7 @@ use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 5;
+pub(super) const PROTOCOL: u32 = 6;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -208,6 +208,11 @@ pub(super) enum ServerMessage {
 /// A reliable message of a client.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
+    /// Who plays, signed for this connection (`pulsar_net::player`). The
+    /// first thing it says, and only once.
+    Player {
+        proof: Vec<u8>,
+    },
     /// It has loaded the level that began at tick `since`: its player joins
     /// the game.
     Ready {

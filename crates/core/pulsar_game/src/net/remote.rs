@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use pulsar_net::game::{Event, HOST};
+use pulsar_net::game::{Channel, Event, HOST};
+use pulsar_net::player::PlayerKey;
 use pulsar_scene_model::piloted::Ask;
 use pulsar_state_sync::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
@@ -47,6 +48,8 @@ pub(super) struct Rules {
 
 pub(super) struct Remote {
     connection: pulsar_net::game::Client,
+    /// Who plays here.
+    key: PlayerKey,
     joined: Option<Joined>,
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
@@ -65,9 +68,10 @@ pub(super) struct Remote {
 }
 
 impl Remote {
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
         Self {
             connection,
+            key,
             joined: None,
             inbox: VecDeque::new(),
             stood: None,
@@ -165,7 +169,12 @@ impl Remote {
         self.connection.poll(now, &mut events);
         for event in events {
             match event {
-                Event::Connected(_) => {}
+                Event::Connected(_) => {
+                    if let Some(binding) = self.connection.binding() {
+                        let proof = self.key.prove(&binding).to_vec();
+                        self.say(&ClientMessage::Player { proof });
+                    }
+                }
                 Event::Disconnected(_) => {
                     tracing::warn!("Lost the server");
                     self.joined = None;
@@ -303,7 +312,7 @@ impl Remote {
     }
 
     pub fn say(&mut self, message: &ClientMessage) {
-        self.connection.send(&encode(message));
+        self.connection.send(Channel::Main, &encode(message));
     }
 
     /// Have the server run `call`.
@@ -336,7 +345,8 @@ impl Remote {
     }
 
     pub fn close(&mut self, now: u64) {
-        self.connection.send(&encode(&ClientMessage::Bye));
+        let bye = encode(&ClientMessage::Bye);
+        self.connection.send(Channel::Main, &bye);
         self.connection.flush(now);
         self.joined = None;
     }
