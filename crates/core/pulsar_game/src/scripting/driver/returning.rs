@@ -10,7 +10,7 @@
 //! level's are (`restore`). A thing is in one place: what stayed behind is not
 //! in the record, and what the record has is not in the level.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +26,7 @@ use super::{DriverReport, ScriptDriver};
 use crate::save::capture::{capture_player, Capture, Savable};
 use crate::save::encode::encode_player;
 use crate::save::format::{ParentState, SaveData};
+use crate::save::news::{News, Place, Places};
 use crate::save::restore::{patch_level, Restore};
 use crate::scripting::commands::{CommandScope, WorldCommand};
 
@@ -49,10 +50,13 @@ impl ScriptDriver {
         let away = self.records.iter();
         let away = away.map(|(identity, save)| (identity.clone(), Arc::clone(save)));
         capture.away.extend(away);
+        let me = self.local_player_id();
         if !present {
+            let here = self.players_here().iter().filter(|player| **player != me);
+            let here = here.filter_map(|player| replication::identity_of(world, *player));
+            capture.travelled.extend(here.map(str::to_owned));
             return;
         }
-        let me = self.local_player_id();
         let savable = Savable::new(world, HashSet::new());
         for (player, objects) in self.objects_by_player(world) {
             let identity = replication::identity_of(world, player).filter(|_| player != me);
@@ -64,8 +68,52 @@ impl ScriptDriver {
                 Some(back) => capture.away.push((identity, Arc::clone(&back.save))),
                 None => {
                     let theirs = self.capture_of(world, &savable, &objects);
-                    capture.players.push((identity, theirs));
+                    capture.players.insert(identity, theirs);
                 }
+            }
+        }
+    }
+
+    /// Whether the scripts of `player`, who came back, have not begun.
+    pub(super) fn is_returning(&self, player: PlayerId) -> bool {
+        self.returning.iter().any(|back| back.player == player)
+    }
+
+    /// Add to `news`, of a world whose objects are at `places`, the scripts of
+    /// the level and of the players, and the records of those who are away.
+    pub(crate) fn add_to_news(&self, world: &World, places: &Places, news: &mut News) {
+        profiling::profile_scope!("Script::add_to_news");
+        let place = |object: &Entity| places.of.get(object).copied();
+        let savable = Savable::new(world, HashSet::new());
+        let mut of_players: HashMap<PlayerId, Vec<String>> = HashMap::new();
+        let mut of_the_level = self.globals.clone();
+        for (object, script) in self.bound_instances() {
+            match place(&object) {
+                Some(Place::Player(player)) if savable.is(object) => {
+                    of_players.entry(player).or_default().push(script);
+                }
+                Some(Place::Session) => of_the_level.push(script),
+                None if savable.is(object) => of_the_level.push(script),
+                _ => {}
+            }
+        }
+        let capture = &mut news.capture;
+        let kept = |object| place(&object).is_some() || savable.is(object);
+        self.capture_variables(world, of_the_level.into_iter(), &kept, capture);
+        capture.spawn_serial = self.spawn_serial;
+        let named = |object| world.stable_id_of(object).is_some();
+        for (player, scripts) in of_players {
+            let who = places.players.get(&player);
+            if let Some(theirs) = who.and_then(|who| capture.players.get_mut(who)) {
+                self.capture_variables(world, scripts.into_iter(), &named, theirs);
+            }
+        }
+        let away = self.records.iter();
+        let away = away.map(|(who, save)| (who.clone(), Arc::clone(save)));
+        capture.away.extend(away);
+        for back in &self.returning {
+            if let Some(who) = replication::identity_of(world, back.player) {
+                capture.away.push((who.to_owned(), Arc::clone(&back.save)));
             }
         }
     }
@@ -104,9 +152,9 @@ impl ScriptDriver {
     /// as they did: that is not theirs any more.
     pub(super) fn finish_record(&mut self, world: &World, identity: String, mut capture: Capture) {
         let went = |id: &str| world.entity_for(id).is_none();
-        capture.objects.retain(|object| went(&object.id));
+        capture.objects.retain(|id, _| went(id));
         capture.scripts.retain(|(id, _)| went(object_of(id)));
-        let record = encode_player(capture, &self.registry);
+        let record = encode_player(&capture, &self.registry);
         self.records.insert(identity, Arc::new(record));
     }
 
@@ -120,7 +168,11 @@ impl ScriptDriver {
         report: &mut DriverReport,
     ) {
         let identity = replication::identity_of(world, player).filter(|_| self.authority);
-        let Some(record) = identity.and_then(|identity| self.records.remove(identity)) else {
+        let Some(identity) = identity.map(str::to_owned) else {
+            return;
+        };
+        self.used_record(&identity);
+        let Some(record) = self.records.remove(&identity) else {
             return;
         };
         profiling::profile_scope!("Script::bring_back");

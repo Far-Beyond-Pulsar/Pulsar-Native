@@ -18,13 +18,13 @@ use std::time::Duration;
 
 use engine_fs::virtual_fs;
 use engine_state::settings::{
-    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
-    global_config,
+    global_config, ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry,
+    Validator,
 };
 use pulsar_content::ContentKey;
 use toml::{Table, Value};
 
-use crate::{Preparation, TargetContext, TargetPlatform, tool};
+use crate::{tool, Preparation, TargetContext, TargetPlatform};
 
 /// The entry file's name.
 pub const ENTRY_FILE: &str = "pmain.rs";
@@ -516,6 +516,13 @@ fn entry_dependencies(
         {
             spec.insert("features".into(), features.clone());
         }
+        if kind == EntryKind::Server && dependency == "pulsar_game" {
+            // Where a server may keep its world.
+            let features = spec.entry("features").or_insert(Value::Array(Vec::new()));
+            if let Value::Array(features) = features {
+                features.push("postgres".into());
+            }
+        }
         absolute_value(root, spec.get_mut("path"));
         dependencies.insert(dependency.into(), spec.into());
     }
@@ -727,6 +734,13 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
         };
         assert_eq!(of_the_game(&server), Some(false));
         assert_eq!(of_the_game(&made(EntryKind::Program)), None);
+        let has_postgres = |made: &Table| {
+            let features = made["dependencies"]["pulsar_game"].get("features");
+            let features = features.and_then(Value::as_array);
+            features.is_some_and(|all| all.contains(&"postgres".into()))
+        };
+        assert!(has_postgres(&server));
+        assert!(!has_postgres(&made(EntryKind::Program)));
     }
 
     #[test]
