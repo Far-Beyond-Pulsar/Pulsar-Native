@@ -4633,9 +4633,8 @@ fn portal_content_moves_without_a_tsr_smear() {
                 })
                 .count();
             // A temporal filter never holds every pixel still, so a few may change.
-            let still = ready
-                && last.len() == next.len()
-                && changed <= (SIZE * SIZE / 200) as usize;
+            let still =
+                ready && last.len() == next.len() && changed <= (SIZE * SIZE / 200) as usize;
             same = if still { same + 1 } else { 0 };
             last = next;
         }
