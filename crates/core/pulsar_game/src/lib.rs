@@ -69,6 +69,13 @@ pub mod embed;
 #[cfg(feature = "client")]
 mod host_pacing;
 
+// The game in a headset (OpenXR), for hosts on the platforms that have one.
+#[cfg(all(
+    feature = "client",
+    any(windows, target_os = "linux", target_os = "android")
+))]
+pub mod headset;
+
 // A generated game on Android: what its `android_main` calls.
 #[cfg(all(target_os = "android", feature = "client"))]
 pub mod android;
