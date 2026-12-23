@@ -19583,6 +19583,7 @@ dependencies = [
  "helio_component",
  "parking_lot 0.12.5",
  "pulsar_scene_model",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
  "sprites_component",
