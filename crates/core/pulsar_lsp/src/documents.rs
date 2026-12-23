@@ -16,6 +16,10 @@ struct Doc {
     language_id: String,
     version: i32,
     holders: usize,
+    /// Several editors have held it, each with a buffer of its own, so an
+    /// incremental change may be against a text the server does not have:
+    /// only full text is taken until one editor is left and has sent its own.
+    diverged: bool,
     /// `Some(text)` until the server has been told about the document.
     unsent_text: Option<String>,
 }
@@ -45,11 +49,13 @@ impl Documents {
             language_id: language_id.to_string(),
             version: 1,
             holders: 0,
+            diverged: false,
             unsent_text: None,
         });
         doc.holders += 1;
         if doc.holders > 1 {
             // Another editor has it open: the server has (or will get) the text.
+            doc.diverged = true;
             return Notifications::default();
         }
         if !connected {
@@ -84,12 +90,17 @@ impl Documents {
     }
 
     /// A full-text change. Before the server knows the document the text is
-    /// simply the new text to open with.
+    /// simply the new text to open with. Each editor counts versions on its
+    /// own, so the one sent is `version` or, if that is not newer, the next.
     pub fn change_full(&mut self, path: &Path, text: &str, version: i32) -> Notifications {
         let Some(doc) = self.docs.get_mut(&path_key(path)) else {
             return Notifications::default();
         };
+        let version = version.max(doc.version + 1);
         doc.version = version;
+        if doc.holders <= 1 {
+            doc.diverged = false;
+        }
         if doc.unsent_text.is_some() {
             doc.unsent_text = Some(text.to_string());
             return Notifications::default();
@@ -104,8 +115,8 @@ impl Documents {
     }
 
     /// Incremental changes (`range` + `text`, applied in order). `None`: the
-    /// document is not yet known to the server, so the caller must send the
-    /// full text instead (`change_full`).
+    /// document is not yet known to the server, or several editors have held
+    /// it, so the caller must send the full text instead (`change_full`).
     pub fn change_incremental(
         &mut self,
         path: &Path,
@@ -113,10 +124,11 @@ impl Documents {
         changes: Vec<Value>,
     ) -> Option<Notifications> {
         let doc = self.docs.get_mut(&path_key(path))?;
-        doc.version = version;
-        if doc.unsent_text.is_some() {
+        if doc.diverged || doc.unsent_text.is_some() {
             return None;
         }
+        let version = version.max(doc.version + 1);
+        doc.version = version;
         if changes.is_empty() {
             return Some(Notifications::default());
         }
