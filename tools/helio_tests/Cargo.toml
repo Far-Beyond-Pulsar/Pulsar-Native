@@ -14,12 +14,18 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference/tests/
 name = "pass_scopes"
 path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 
+[[test]]
+name = "denoise_gpu"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-denoise/tests/denoise_gpu.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
+helio-pass-denoise = { workspace = true }
+helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }
 helio-pass-reference = { workspace = true }
 pollster = "0.4"

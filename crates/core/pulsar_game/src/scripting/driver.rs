@@ -197,6 +197,8 @@ pub struct ScriptDriver {
     spawn_serial: u64,
     /// Whether this game is the server (or alone): a client spawns no game mode.
     authority: bool,
+    /// Whether someone plays here: a dedicated server has no player of its own.
+    local_player: bool,
     /// What plugins run themselves (`plugin_scripts`).
     plugin_scripts: plugin_scripts::PluginScripts,
     reloads: ReloadRequests,
@@ -265,6 +267,7 @@ impl ScriptDriver {
             noted: HashSet::new(),
             spawn_serial: 0,
             authority: true,
+            local_player: true,
             plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,

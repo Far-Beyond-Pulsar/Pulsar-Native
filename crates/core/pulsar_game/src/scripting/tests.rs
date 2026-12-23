@@ -1905,6 +1905,25 @@ mod roles {
         );
     }
 
+    /// Nobody plays on a dedicated server: the game's rules run, and no player
+    /// joins them, is spawned or gives input.
+    #[test]
+    fn a_dedicated_server_runs_the_rules_and_has_no_player() {
+        let project = role_project();
+        let level = level(project.path(), &[]);
+        let (mut game, log) = standalone(project.path(), &level);
+        game.set_world_roles(all_roles());
+        game.serve(([127, 0, 0, 1], 0).into(), None, Some(4))
+            .expect("listens");
+        assert_eq!(game.net_role(), crate::net::NetRole::DedicatedServer);
+        for _ in 0..4 {
+            game.tick_once();
+        }
+        assert_eq!(names(&log), ["mode:start", "state:init"]);
+        let roles: Vec<_> = role_entities(&game).iter().map(|(role, _)| *role).collect();
+        assert_eq!(roles, [GAME_MODE_ROLE, GAME_STATE_ROLE]);
+    }
+
     #[test]
     fn unset_roles_do_nothing_and_a_missing_class_is_a_failure_not_a_panic() {
         let project = role_project();

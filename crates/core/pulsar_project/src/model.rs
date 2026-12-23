@@ -36,6 +36,11 @@ pub struct ProjectModel {
     /// The enabled plugins of the project's own (`extensions/`), sorted by
     /// package; none until the user allowed them.
     pub local_plugins: Vec<LocalDependency>,
+    /// The plugins of both lists a dedicated server leaves out.
+    pub client_only: BTreeSet<String>,
+    /// The runtime, plugin and component crates that have default features:
+    /// what a client has and a dedicated server does not.
+    pub client_features: BTreeSet<String>,
     /// Sorted by directory.
     pub scripts: Vec<ScriptCrate>,
     /// The crate of the project's `src/`, if it has code.
@@ -150,6 +155,29 @@ impl ProjectModel {
         plugin_roots.sort();
         local_dependencies.sort_by(|a, b| a.package.cmp(&b.package));
         let component_crates = component_crates(index, &installed, &plugin_roots);
+        let client_only = installed
+            .iter()
+            .filter(|plugin| plugin.client_only)
+            .map(|plugin| plugin.root.clone())
+            .collect();
+        let client_features = [crate::render::GAME_CRATE]
+            .into_iter()
+            .chain(plugin_roots.iter().map(String::as_str))
+            .chain(component_crates.iter().map(String::as_str))
+            .filter(|name| {
+                index
+                    .package_by_name(name)
+                    .is_some_and(|package| package.default_features)
+            })
+            .chain(
+                local
+                    .iter()
+                    .flat_map(|plugin| &plugin.crates)
+                    .filter(|krate| krate.default_features)
+                    .map(|krate| krate.name.as_str()),
+            )
+            .map(str::to_owned)
+            .collect();
 
         let folder = project_root
             .file_name()
@@ -199,6 +227,8 @@ impl ProjectModel {
             plugin_roots,
             component_crates,
             local_plugins: local_dependencies,
+            client_only,
+            client_features,
             scripts,
             code,
             classes,

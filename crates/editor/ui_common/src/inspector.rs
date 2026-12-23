@@ -251,6 +251,30 @@ pub struct InspectorCarry {
     search: String,
 }
 
+/// The search box's hint: fixed text, or a translation read when shown so
+/// that a language switch applies to an inspector that is already open.
+#[derive(Clone, Copy)]
+pub enum SearchPlaceholder {
+    Fixed(&'static str),
+    Translated(fn() -> String),
+}
+
+impl SearchPlaceholder {
+    /// The hint in the current language.
+    pub fn text(self) -> SharedString {
+        match self {
+            Self::Fixed(text) => text.into(),
+            Self::Translated(text) => text().into(),
+        }
+    }
+}
+
+impl From<&'static str> for SearchPlaceholder {
+    fn from(text: &'static str) -> Self {
+        Self::Fixed(text)
+    }
+}
+
 pub struct Inspector<V: 'static> {
     search: Entity<InputState>,
     query: Query,
@@ -265,6 +289,7 @@ pub struct Inspector<V: 'static> {
     id: SharedString,
     accessor: fn(&mut V) -> &mut Inspector<V>,
     _search_subscription: Subscription,
+    _language_subscription: Subscription,
 }
 
 /// Parses a CSS-style hex colour (`#RRGGBB` or `#RRGGBBAA`).
@@ -283,13 +308,22 @@ impl<V: Render + 'static> Inspector<V> {
     /// number of host-owned rows before the cards.
     pub fn new(
         id: impl Into<SharedString>,
-        placeholder: &'static str,
+        placeholder: impl Into<SearchPlaceholder>,
         leading: usize,
         accessor: fn(&mut V) -> &mut Inspector<V>,
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let placeholder = placeholder.into();
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.text()));
+        // A language change is applied with the rest of the appearance
+        // settings, which writes the theme global.
+        let language_subscription =
+            cx.observe_global_in::<ui::Theme>(window, move |this, window, cx| {
+                accessor(this).search.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder.text(), window, cx)
+                });
+            });
         let subscription = cx.subscribe_in(
             &search,
             window,
@@ -320,6 +354,7 @@ impl<V: Render + 'static> Inspector<V> {
             id: id.into(),
             accessor,
             _search_subscription: subscription,
+            _language_subscription: language_subscription,
         }
     }
 
@@ -731,5 +766,28 @@ impl<V: Render + 'static> Inspector<V> {
     /// Total number of list entries, leading rows included.
     pub fn item_count(&self) -> usize {
         self.list_state.item_count()
+    }
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::SearchPlaceholder;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_translated_hint_is_read_each_time_it_is_shown() {
+        static SWITCHED: AtomicBool = AtomicBool::new(false);
+        let hint = SearchPlaceholder::Translated(|| {
+            if SWITCHED.load(Ordering::Relaxed) {
+                "Suchen"
+            } else {
+                "Search"
+            }
+            .to_owned()
+        });
+        assert_eq!(hint.text(), "Search");
+        SWITCHED.store(true, Ordering::Relaxed);
+        assert_eq!(hint.text(), "Suchen");
+        assert_eq!(SearchPlaceholder::from("Find").text(), "Find");
     }
 }

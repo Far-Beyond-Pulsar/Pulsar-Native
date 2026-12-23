@@ -490,9 +490,13 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         eprintln!("skipping: no GPU adapter available");
         return;
     };
-    // No assets, so no project: the engine context the other test sets
-    // stays as it is (tests share the process).
+    // The shipped pipeline is offered only while a project is open. One another test opened stays
+    // (tests share the process).
     let project = tempfile::tempdir().unwrap();
+    if engine_state::get_project_path().is_none() {
+        engine_state::EngineContext::new().set_global();
+        engine_state::set_project_path(project.path().display().to_string());
+    }
     let level = json!({
         "version": "2.1",
         "objects": [{
@@ -555,6 +559,22 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         glam::Vec3::new(0.0, 0.5, 0.0),
         100.0,
     );
+    // The pipeline builds in the background, showing the status screen meanwhile. The game does not
+    // tick until it is in: the fountain fills its pool once and then drifts out of view.
+    let start = std::time::Instant::now();
+    while renderer.renderer.pipeline_change_pending()
+        || !renderer.renderer.pipeline_status().is_ready()
+    {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(120),
+            "the pipeline was not built: {:?}",
+            renderer.renderer.pipeline_status()
+        );
+        let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+        renderer.render(&frame.camera, &view).expect("render");
+        target.finish_frame();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let mut frames = |game: &mut TickLoop, count: usize| {
         for _ in 0..count {
             // The embedded game's frame: tick, the game clock to the

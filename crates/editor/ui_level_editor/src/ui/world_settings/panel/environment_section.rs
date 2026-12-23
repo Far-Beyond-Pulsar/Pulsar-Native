@@ -81,7 +81,7 @@ impl super::WorldSettingsPanelImpl {
             create_entries()
                 .into_iter()
                 .filter_map(|entry| {
-                    let label = entry.environment_label?;
+                    let label = (entry.environment_label?)();
                     let offered = entry.offered.is_none_or(|offered| offered(&world));
                     Some((entry, label, offered))
                 })
@@ -92,7 +92,7 @@ impl super::WorldSettingsPanelImpl {
         let presets = presets.into_iter().map(|preset| {
             let state = state.clone();
             Button::new(format!("environment-preset-{}", preset.id))
-                .label(preset.label)
+                .label((preset.label)())
                 .small()
                 .on_click(cx.listener(move |_panel, _event, _window, cx| {
                     (preset.apply)(&mut state.write());
@@ -253,7 +253,7 @@ impl super::WorldSettingsPanelImpl {
             let class_name = section.class_name;
             if let Some(found) = crate::extend::level_component(&world, section.find) {
                 items.push(SidebarItem {
-                    title: section.sidebar_title.to_string(),
+                    title: (section.sidebar_title)(),
                     subtitle: found.object_name,
                     selection: EnvironmentSelection::Component {
                         object_id: found.object_id,
@@ -263,14 +263,14 @@ impl super::WorldSettingsPanelImpl {
                 });
             } else {
                 items.push(SidebarItem {
-                    title: section.sidebar_title.to_string(),
-                    subtitle: section.sidebar_missing.to_string(),
+                    title: (section.sidebar_title)(),
+                    subtitle: (section.sidebar_missing)(),
                     selection: EnvironmentSelection::Missing(class_name.to_string()),
                 });
             }
         }
         for listing in environment_listings() {
-            let (class_name, label) = (&listing.class_name, listing.label);
+            let (class_name, label) = (&listing.class_name, (listing.label)());
             let mut found = false;
             for object in objects::get_all_objects(&world) {
                 for (component_index, component) in
@@ -281,7 +281,7 @@ impl super::WorldSettingsPanelImpl {
                     if component.class_name == *class_name {
                         found = true;
                         items.push(SidebarItem {
-                            title: label.to_string(),
+                            title: label.clone(),
                             subtitle: object.name.clone(),
                             selection: EnvironmentSelection::Component {
                                 object_id: object.id.clone(),
@@ -294,7 +294,7 @@ impl super::WorldSettingsPanelImpl {
             }
             if !found {
                 items.push(SidebarItem {
-                    title: label.to_string(),
+                    title: label.clone(),
                     subtitle: "Missing · add from presets and components".to_string(),
                     selection: EnvironmentSelection::Missing(class_name.to_string()),
                 });
@@ -318,9 +318,9 @@ impl super::WorldSettingsPanelImpl {
                     .into_iter()
                     .find(|listing| listing.class_name == class_name);
                 let label = section
-                    .map(|section| section.sidebar_title)
-                    .or(listing.map(|listing| listing.label))
-                    .unwrap_or("Environment Component");
+                    .map(|section| (section.sidebar_title)())
+                    .or(listing.map(|listing| (listing.label)()))
+                    .unwrap_or_else(|| "Environment Component".to_string());
                 let create = section.map(|section| section.create).or_else(|| {
                     let entry = listing.and_then(|listing| listing.create_entry)?;
                     crate::extend::create_entry(entry).map(|entry| entry.create)
@@ -332,7 +332,7 @@ impl super::WorldSettingsPanelImpl {
                         div()
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label),
+                            .child(label.clone()),
                     )
                     .child(
                         div()
@@ -431,7 +431,7 @@ impl super::WorldSettingsPanelImpl {
                                 div()
                                     .text_lg()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("{object_name} · {}", listing.label)),
+                                    .child(format!("{object_name} · {}", (listing.label)())),
                             )
                             .child(
                                 div()
