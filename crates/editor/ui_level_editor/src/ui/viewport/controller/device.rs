@@ -1,7 +1,7 @@
 //! Reading the controllers with gilrs, as the input plugin does in a game
 //! (the editor does not depend on the plugin).
 
-use gilrs::{EventType, Gilrs};
+use gilrs::{EventType, Gilrs, GilrsBuilder};
 
 use super::mapping::{Axis, Button, DeviceEvent};
 
@@ -61,7 +61,9 @@ fn translate(event: &EventType) -> Option<DeviceEvent> {
 impl Controllers {
     /// `None` when the system's controller support cannot start.
     pub fn open() -> Option<Self> {
-        let gilrs = match Gilrs::new() {
+        // Without force feedback: we play no effect, and its thread goes on
+        // for the rest of the process once started, for every `Gilrs` made.
+        let gilrs = match GilrsBuilder::new().with_force_feedback(false).build() {
             Ok(gilrs) | Err(gilrs::Error::NotImplemented(gilrs)) => gilrs,
             Err(error) => {
                 tracing::warn!(%error, "controllers are unavailable in the viewport");

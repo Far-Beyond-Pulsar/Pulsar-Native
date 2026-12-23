@@ -2,17 +2,61 @@
 
 use crate::{composite::BlendMode, Palette, Result, Rgba, SpriteError, MAX_DIM};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// A cel's bytes, shared between the copies of a sprite until one is written.
+///
+/// The undo history keeps whole sprites (a new layer, a renamed frame) and
+/// shared editing compares them: with shared buffers a copy costs memory only
+/// for the cels that differ, and equal ones compare without reading them.
+/// Reading is through `Deref`; writing (`DerefMut`) takes a private copy first
+/// when the buffer is shared.
+#[derive(Clone, Debug, Default)]
+pub struct Pixels(Arc<Vec<u8>>);
+
+impl Pixels {
+    /// Whether both are the same buffer in memory, not only equal bytes.
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl From<Vec<u8>> for Pixels {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(bytes))
+    }
+}
+
+impl std::ops::Deref for Pixels {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Pixels {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl PartialEq for Pixels {
+    fn eq(&self, other: &Self) -> bool {
+        self.shares(other) || self.0 == other.0
+    }
+}
 
 /// One layer on one frame: a canvas-sized straight-alpha RGBA buffer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cel {
-    pub pixels: Vec<u8>,
+    pub pixels: Pixels,
 }
 
 impl Cel {
     pub fn empty(w: u32, h: u32) -> Self {
         Self {
-            pixels: vec![0; (w * h * 4) as usize],
+            pixels: vec![0; (w * h * 4) as usize].into(),
         }
     }
 

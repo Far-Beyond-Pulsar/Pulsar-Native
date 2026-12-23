@@ -47,6 +47,9 @@ impl CookOutput {
 
 /// Converts a file of this type into package-ready artifacts and direct
 /// references.
+///
+/// One build may call it twice for the same asset, to learn what it makes and
+/// again to write it: the same files must give the same bytes every time.
 pub type CookCallback = for<'a> fn(&CookContext<'a>) -> Result<CookOutput, String>;
 
 /// Copy formats whose authored file is already runtime-ready.

@@ -92,6 +92,54 @@ pub fn reset(id: &SettingId) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// What a write or reset of one setting can change, as it was before it: put
+/// back when the person discards their unsaved changes.
+pub struct Before {
+    id: SettingId,
+    value: Option<ConfigValue>,
+    /// A project setting's choices and followers, which a write can move.
+    held: Option<rendering::Held>,
+}
+
+impl Before {
+    pub fn of(id: &SettingId) -> Self {
+        Self {
+            id: id.clone(),
+            value: global_config().get(&id.namespace, &id.owner, &id.key).ok(),
+            held: (id.namespace == NS_PROJECT)
+                .then(|| rendering::Held::of(global_config(), &id.owner, &[id.key.as_str()])),
+        }
+    }
+
+    pub fn id(&self) -> &SettingId {
+        &self.id
+    }
+
+    pub fn restore(&self) {
+        if let Some(held) = &self.held {
+            held.restore(global_config());
+        }
+        let Some(value) = self.value.clone() else {
+            return;
+        };
+        let restored = if self.id.is_plugin() {
+            write(&self.id, value)
+        } else {
+            global_config()
+                .owner_handle(&self.id.namespace, &self.id.owner)
+                .ok_or_else(|| "not registered".to_string())
+                .and_then(|owner| {
+                    owner
+                        .set(&self.id.key, value)
+                        .map_err(|error| error.to_string())
+                })
+        };
+        if let Err(error) = restored {
+            tracing::warn!("{} was not put back: {error}", self.id.key_string());
+        }
+    }
+}
+
 /// Whether the project or person chose the value: it differs from the default,
 /// and no choice above it decides it.
 pub fn is_changed(id: &SettingId) -> bool {

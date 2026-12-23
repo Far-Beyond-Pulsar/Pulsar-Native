@@ -16,6 +16,7 @@ pub mod frames;
 #[cfg(feature = "gpu")]
 pub mod gpu_rows;
 pub mod hierarchy_transform;
+pub mod holders;
 mod id_index;
 pub mod instance;
 pub mod journal_follower;

@@ -19,6 +19,7 @@ mod nav_sidebar;
 mod navigation;
 mod open_editors;
 mod plugin_startup;
+mod project_plugins;
 mod radial_menu;
 mod render;
 mod script_problems;

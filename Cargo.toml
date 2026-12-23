@@ -28,6 +28,7 @@ members = [
     "plugins/vendor/ai/providers/opencode",
     "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
+    "plugins/vendor/blueprint_editor/api",
     "plugins/vendor/blueprint_editor/compiler",
     # The editor-tool plugins in their own repositories (Blueprints, the code,
     # matter and table editors): members like every plugin crate, built
@@ -162,6 +163,12 @@ members = [
     # plugins read: the terrain seam and hitbox rows, the wind rows).
     "plugins/vendor/character",
     "plugins/vendor/gameplay",
+    "plugins/vendor/npcs",
+    "plugins/vendor/npcs/behavior",
+    "plugins/vendor/npcs/nav",
+    "plugins/vendor/npcs/component",
+    "plugins/vendor/npcs/editor",
+    "plugins/vendor/npcs/examples",
     "plugins/vendor/audio",
     "plugins/vendor/view_icons",
     "plugins/vendor/view_icons/api",
@@ -546,6 +553,11 @@ cables_feature                    = { package = "helio-pass-cables", path = "plu
 fog_component                      = { path = "plugins/vendor/fog/component" }
 character_plugin                   = { path = "plugins/vendor/character" }
 gameplay_plugin                    = { path = "plugins/vendor/gameplay" }
+npcs_behavior                      = { path = "plugins/vendor/npcs/behavior" }
+npcs_plugin                        = { path = "plugins/vendor/npcs" }
+npcs_component                     = { path = "plugins/vendor/npcs/component" }
+npcs_editor                        = { path = "plugins/vendor/npcs/editor" }
+npcs_nav                           = { path = "plugins/vendor/npcs/nav" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_plugin = { path = "plugins/vendor/audio" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
@@ -591,6 +603,7 @@ pulsar_project                     = { path = "crates/core/pulsar_project" }
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
 # the dynamic-loader exports a plugin library carries for a DLL build.
 asset_viewer_plugin = { path = "plugins/vendor/asset_viewer", features = ["builtin"] }
+blueprint_api = { path = "plugins/vendor/blueprint_editor/api" }
 blueprint_editor_plugin = { path = "plugins/vendor/blueprint_editor", features = ["builtin"] }
 editor_table_plugin = { path = "plugins/vendor/table_editor" }
 editor_terminal = { path = "plugins/vendor/terminal" }
@@ -635,6 +648,7 @@ window_manager                     = { path = "crates/core/window_manager" }
 pulsar_game                        = { path = "crates/core/pulsar_game" }
 pulsar_core                        = { path = "crates/core/pulsar_core" }
 pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
+scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
 pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }

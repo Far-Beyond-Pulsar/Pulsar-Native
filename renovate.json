@@ -6,6 +6,11 @@
   "prConcurrentLimit": 4,
    "packageRules": [
     {
+      "description": "The workspace hack is generated (hack_gen), never edit it",
+      "matchFileNames": ["tools/workspace_hack/**"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["digest"],
       "enabled": false

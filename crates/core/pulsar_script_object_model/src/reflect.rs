@@ -10,11 +10,11 @@
 //!
 //! - `ActorRef`/`ComponentRef` are OUR types: full manual
 //!   [`Reflectable`] impls below.
-//! - `Entity` (and the gap-filling `u32`) are foreign, pinned-crate types:
-//!   coherence forbids `impl ForeignTrait for ForeignType`, so they get
-//!   **registration shims** -- hand-written
-//!   `inventory::submit!(RuntimeTypeRegistration { .. })` entries keyed by
-//!   their TypeId. The registry path (`serialize_json_for_any`,
+//! - `Entity` is a foreign, pinned-crate type: coherence forbids
+//!   `impl ForeignTrait for ForeignType`, so it gets a
+//!   **registration shim** -- a hand-written
+//!   `inventory::submit!(RuntimeTypeRegistration { .. })` entry keyed by
+//!   its TypeId. The registry path (`serialize_json_for_any`,
 //!   `deserialize_json_for_type`, struct-field marshalling) works purely
 //!   off those fn-pointer entries; no trait impl is needed for any of it.
 //!   UPSTREAM ASK: move the Entity entry into SceneDB (or reflection's
@@ -59,9 +59,10 @@ static ENTITY_TYPE_INFO: RuntimeTypeInfo = RuntimeTypeInfo {
     color: Some("#56D364"),
 };
 
-/// `u32` is missing from upstream's prim set but appears in our identity
-/// structs (`component_index`) -- registered here so struct marshalling
-/// works; same upstream-ask note as Entity.
+/// `u32`'s descriptor FOR FIELD METADATA ONLY (`component_index`), like
+/// [`STRING_FIELD_TYPE_INFO`]: upstream's prim set owns the registry entry, and
+/// a second registration here would replace its range check or be replaced
+/// by it depending on link order.
 static U32_TYPE_INFO: RuntimeTypeInfo = RuntimeTypeInfo {
     type_id: std::any::TypeId::of::<u32>(),
     type_name: "u32",
@@ -254,44 +255,12 @@ fn deserialize_entity_json(value: Value) -> ReflectResult<Entity> {
     Ok(Entity::from_bits(bits))
 }
 
-fn serialize_u32_json(value: &dyn std::any::Any) -> ReflectResult<Value> {
-    let n = value
-        .downcast_ref::<u32>()
-        .ok_or_else(|| ReflectError::TypeMismatch {
-            expected: "u32",
-            found: format!("{:?}", value.type_id()),
-        })?;
-    Ok(json!(n))
-}
-
-fn deserialize_u32_json(value: Value) -> ReflectResult<u32> {
-    // Accept only values that fit exactly; a float or overflowed value is a
-    // hard mismatch, not a truncation.
-    match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
-        Some(n) => Ok(n),
-        None => Err(ReflectError::TypeMismatch {
-            expected: "u32",
-            found: format!("{value}"),
-        }),
-    }
-}
-
 inventory::submit! {
     pulsar_reflection::RuntimeTypeRegistration {
         type_info: || &ENTITY_TYPE_INFO,
         serialize_json: serialize_entity_json,
         deserialize_json: |value| {
             deserialize_entity_json(value).map(|e| Box::new(e) as Box<dyn std::any::Any>)
-        },
-    }
-}
-
-inventory::submit! {
-    pulsar_reflection::RuntimeTypeRegistration {
-        type_info: || &U32_TYPE_INFO,
-        serialize_json: serialize_u32_json,
-        deserialize_json: |value| {
-            deserialize_u32_json(value).map(|n| Box::new(n) as Box<dyn std::any::Any>)
         },
     }
 }

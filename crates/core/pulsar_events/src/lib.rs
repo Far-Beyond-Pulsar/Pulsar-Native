@@ -38,6 +38,7 @@ macro_rules! scope {
 pub mod assets;
 pub mod builtin;
 pub mod channel;
+pub mod contacts;
 pub mod foreign_tap;
 pub mod host;
 pub mod hub;

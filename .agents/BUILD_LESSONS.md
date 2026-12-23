@@ -36,6 +36,12 @@ Patterns to avoid:
 - Trusting that an attach hook exists. A library built before a hook existed returns `None`; log a refusal loudly
   (`refused the host engine context`), never fall back silently to the private copy.
 
+- Counting memory with a `#[global_allocator]` in a test. Each image allocates and frees through its own shims, so a
+  block made in the executable and freed in a library counts as leaked, and one made in a library and freed in the
+  executable as given back twice. `memory_over_ticks` reported a block per event and twenty per light toggle that
+  way, and negative totals elsewhere, with nothing leaking. Count below Rust, in the platform's allocator
+  (`plugins/installed/tests/memory_over_ticks/heap.rs`).
+
 The structural end state is a shared engine dylib holding these crates once; the attach hooks are the stopgap.
 
 ## 2. Cargo feature unification decides every hash

@@ -10,6 +10,7 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use super::{DriverReport, ScriptDriver};
 use crate::roles::RoleEntity;
 use crate::scripting::commands::WorldCommand;
+use crate::scripting::game_natives::MatchClock;
 use crate::scripting::traits::{DispatchTarget, HookOutcome, ScriptTarget, TraitCheck};
 
 // ---- roles ----------------------------------------------------------------------
@@ -188,6 +189,18 @@ impl ScriptDriver {
         self.entity_trait_check(world, entity, trait_ref) == TraitCheck::Implements
     }
 
+    /// Whether the entity implements the trait through its script class or a
+    /// component.
+    pub(super) fn entity_implements_any(
+        &mut self,
+        world: &World,
+        entity: Entity,
+        trait_ref: &str,
+    ) -> bool {
+        let view = self.traits.view(&self.project_root, &self.registry);
+        view.implements(world, entity, trait_ref)
+    }
+
     /// [`entity_implements`](Self::entity_implements) keeping "cannot tell"
     /// apart from "no".
     pub fn entity_trait_check(
@@ -242,6 +255,10 @@ impl ScriptDriver {
                 .map(|(_, entity)| *entity)
         };
         let mode = entity_of(GAME_MODE_ROLE);
+        // The match's clock starts with its rules; one kept with them runs on.
+        if let Some(entity) = mode.filter(|&e| world.get::<MatchClock>(e).is_none()) {
+            world.insert(entity, MatchClock::new(self.runtime.time()));
+        }
         let state = entity_of(GAME_STATE_ROLE);
         let controller = entity_of(PLAYER_CONTROLLER_ROLE);
         let character = entity_of(PLAYER_CHARACTER_ROLE);
@@ -395,11 +412,16 @@ impl ScriptDriver {
 
     /// The level's match ended (`game::end_match`): the first result counts.
     /// The server alone decides it.
-    pub(super) fn end_match(&mut self, won: bool) {
+    pub(super) fn end_match(&mut self, world: &mut World, won: bool) {
         if !self.authority || self.match_result.is_some() {
             return;
         }
         self.match_result = Some(won);
+        if let Some(mode) = self.role_entity(GAME_MODE_ROLE) {
+            if let Some(mut clock) = world.get_mut::<MatchClock>(mode) {
+                clock.end(self.runtime.time(), won);
+            }
+        }
         self.publish(
             pulsar_events::gamma::Channel::Global,
             pulsar_events::builtin::MatchEnded { won },
@@ -442,10 +464,12 @@ impl ScriptDriver {
         world: &mut World,
         roles: &pulsar_traits::WorldRoles,
     ) {
-        let leftovers: Vec<(Entity, &'static str)> = world
+        let mut leftovers: Vec<(Entity, &'static str)> = world
             .query::<&RoleEntity>()
             .map(|(entity, marker)| (entity, marker.role))
             .collect();
+        // A query goes archetype by archetype: take them as they were spawned.
+        leftovers.sort_by_key(|(entity, _)| entity.bits());
         for (entity, role) in leftovers {
             if self
                 .role_entities

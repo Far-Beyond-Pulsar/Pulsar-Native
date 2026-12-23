@@ -18,7 +18,7 @@ use plugin_editor_api::{
 };
 use rust_i18n::t;
 use sprite_format::{
-    document::{Document, HistoryEvent, Tool},
+    document::{Document, HistoryEvent, Tool, HISTORY_CAP},
     raster::Pt,
     shared::{self, SharedCache},
     view::{View, ViewOptions},
@@ -153,7 +153,7 @@ pub struct SpriteEditor {
 
 impl SpriteEditor {
     pub fn new(doc: Document, undo: UndoService, window: &mut Window, cx: &mut Cx) -> Self {
-        let host: SharedHistory<Marker> = Arc::new(Mutex::new(History::with_capacity(200)));
+        let host: SharedHistory<Marker> = Arc::new(Mutex::new(History::with_capacity(HISTORY_CAP)));
         if let Some(path) = &doc.path {
             undo.adopt(&DocumentId::for_path(path), &host);
         }
@@ -331,6 +331,7 @@ impl SpriteEditor {
                     h.redo(|_| true);
                 }
                 HistoryEvent::Saved => h.mark_saved(),
+                HistoryEvent::Forgot(count) => h.forget_oldest(count),
             }
         }
         cx.notify();

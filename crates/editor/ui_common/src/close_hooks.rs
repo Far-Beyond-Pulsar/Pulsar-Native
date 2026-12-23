@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{App, Global, Window, WindowId};
+use gpui::{App, Global, SharedString, Window, WindowId};
 
 type Hook = Rc<dyn Fn(&mut Window, &mut App)>;
 type Guard = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
@@ -24,6 +24,45 @@ impl Global for CloseHooks {}
 struct CloseGuards(HashMap<WindowId, Vec<Guard>>);
 
 impl Global for CloseGuards {}
+
+type Unsaved = Rc<dyn Fn(&App) -> Option<SharedString>>;
+
+#[derive(Default)]
+struct UnsavedWindows(HashMap<WindowId, Unsaved>);
+
+impl Global for UnsavedWindows {}
+
+/// Tell the editor what `window` would lose if it quit now: `unsaved` names
+/// it, or returns `None` when there is nothing to lose (or the window is
+/// gone). A window asks for its own close itself; this is for quitting.
+pub fn report_unsaved(
+    window: &Window,
+    unsaved: impl Fn(&App) -> Option<SharedString> + 'static,
+    cx: &mut App,
+) {
+    if !cx.has_global::<UnsavedWindows>() {
+        cx.set_global(UnsavedWindows::default());
+    }
+    cx.global_mut::<UnsavedWindows>()
+        .0
+        .insert(window.window_handle().window_id(), Rc::new(unsaved));
+}
+
+/// What the windows that [`report_unsaved`] would lose.
+pub fn unsaved_windows(cx: &App) -> Vec<SharedString> {
+    let mut names: Vec<SharedString> = cx
+        .try_global::<UnsavedWindows>()
+        .map(|windows| {
+            windows
+                .0
+                .values()
+                .filter_map(|unsaved| unsaved(cx))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
 
 /// Let `guard` refuse to close `window` from its title bar, by returning
 /// `false`. A guard that asks first closes with [`close_window_now`] once the
@@ -88,5 +127,40 @@ pub fn close_window_now(window: &mut Window, cx: &mut App) {
     if cx.has_global::<CloseGuards>() {
         cx.global_mut::<CloseGuards>().0.remove(&id);
     }
+    if cx.has_global::<UnsavedWindows>() {
+        cx.global_mut::<UnsavedWindows>().0.remove(&id);
+    }
     window.remove_window();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use gpui::{Empty, TestAppContext};
+
+    use super::*;
+
+    #[gpui::test]
+    fn quitting_hears_of_every_window_with_something_to_lose(cx: &mut TestAppContext) {
+        let dirty = Rc::new(Cell::new(true));
+        let window = cx.add_window(|_, _| Empty);
+        let asked = dirty.clone();
+        window
+            .update(cx, |_, window, cx| {
+                report_unsaved(
+                    window,
+                    move |_| asked.get().then(|| "Project Settings".into()),
+                    cx,
+                )
+            })
+            .unwrap();
+
+        assert_eq!(
+            cx.update(|cx| unsaved_windows(cx)),
+            vec![SharedString::from("Project Settings")]
+        );
+        dirty.set(false);
+        assert!(cx.update(|cx| unsaved_windows(cx)).is_empty());
+    }
 }

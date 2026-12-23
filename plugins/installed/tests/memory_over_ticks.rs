@@ -1,23 +1,25 @@
 //! Heap usage must not grow over ticks.
 //!
-//! This test binary installs a counting global allocator: every live heap
-//! block and byte in the process is counted, whichever crate allocated it.
-//! Each scenario runs a real [`TickLoop`] past a warm-up (so caches, queues
-//! and collections reach their steady capacity), then samples the live heap
-//! every [`WINDOW`] ticks. Between the first and the last sample the loop
-//! runs `(SAMPLES - 1) * WINDOW` ticks; a leak of even one block per few
-//! thousand ticks, or of a byte per few dozen ticks, shows up as growth
-//! beyond the tolerance.
+//! Every live heap block and byte in the process is counted, whichever library
+//! allocated it ([`heap`]). Each scenario runs a real [`TickLoop`] past a
+//! warm-up (so caches, queues and collections reach their steady capacity),
+//! then samples the live heap every [`WINDOW`] ticks. Between the first and the
+//! last sample the loop runs `(SAMPLES - 1) * WINDOW` ticks; a leak of even one
+//! block per few thousand ticks, or of a byte per few dozen ticks, shows up as
+//! growth beyond the tolerance. The last scenario repeats whole sessions
+//! instead: a level loaded, played and closed again must leave nothing behind.
 //!
 //! Everything runs in one `#[test]` so no other test thread allocates while
 //! a scenario is measured; every scenario runs, and the test fails listing
 //! each one that grew.
 
-use std::alloc::{GlobalAlloc, Layout, System};
+#[path = "memory_over_ticks/heap.rs"]
+mod heap;
+
 use std::path::Path;
-use std::sync::atomic::{AtomicIsize, Ordering};
 
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt};
+use heap::{heap, Heap};
 use pulsar_class::ClassRegistry;
 use pulsar_game::scripting::scripting_config_path;
 use pulsar_game::tick::TickLoop;
@@ -27,69 +29,6 @@ use pulsar_script_vm::{
     Signature, Subscription, SubscriptionScope, Type, UnOp, Variable,
 };
 use serde_json::json;
-
-// ---- the counting allocator -------------------------------------------------
-
-static LIVE_BYTES: AtomicIsize = AtomicIsize::new(0);
-static LIVE_BLOCKS: AtomicIsize = AtomicIsize::new(0);
-
-struct Counting;
-
-// SAFETY: every method forwards the caller's layout and pointer unchanged to
-// `System`, which upholds the `GlobalAlloc` contract; the counters are atomics
-// and never allocate.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let ptr = System.alloc(layout);
-        if !ptr.is_null() {
-            LIVE_BYTES.fetch_add(layout.size() as isize, Ordering::Relaxed);
-            LIVE_BLOCKS.fetch_add(1, Ordering::Relaxed);
-        }
-        ptr
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let ptr = System.alloc_zeroed(layout);
-        if !ptr.is_null() {
-            LIVE_BYTES.fetch_add(layout.size() as isize, Ordering::Relaxed);
-            LIVE_BLOCKS.fetch_add(1, Ordering::Relaxed);
-        }
-        ptr
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout);
-        LIVE_BYTES.fetch_sub(layout.size() as isize, Ordering::Relaxed);
-        LIVE_BLOCKS.fetch_sub(1, Ordering::Relaxed);
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let new = System.realloc(ptr, layout, new_size);
-        if !new.is_null() {
-            LIVE_BYTES.fetch_add(
-                new_size as isize - layout.size() as isize,
-                Ordering::Relaxed,
-            );
-        }
-        new
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-#[derive(Clone, Copy, Debug)]
-struct Heap {
-    bytes: isize,
-    blocks: isize,
-}
-
-fn heap() -> Heap {
-    Heap {
-        bytes: LIVE_BYTES.load(Ordering::SeqCst),
-        blocks: LIVE_BLOCKS.load(Ordering::SeqCst),
-    }
-}
 
 // ---- measurement --------------------------------------------------------------
 
@@ -105,6 +44,11 @@ const JOURNAL_WARMUP: u32 =
 /// Ticks between samples.
 const WINDOW: u32 = 1_000;
 const SAMPLES: usize = 10;
+/// Sessions between samples of a scenario that repeats whole sessions.
+const SESSIONS: u32 = 10;
+/// Sessions before the first sample: the thread registry remembers the last 64
+/// threads that ended (`editor_task_queue::threads`), and a session ends one.
+const SESSION_WARMUP: u32 = 80;
 /// Growth allowed between the first and last sample. Instance ids of
 /// runtime spawns (`<Class>_rt<n>`) legitimately gain a digit at 10^k, a
 /// few bytes in total; a real leak over 9 000 ticks is far above this.
@@ -114,6 +58,8 @@ const TOLERANCE_BLOCKS: isize = 2;
 struct Outcome {
     name: &'static str,
     samples: Vec<Heap>,
+    /// How many of what ran between two samples.
+    window: (u32, &'static str),
     /// Why the scenario did not do the work it measures, if it didn't.
     idle: Option<String>,
 }
@@ -157,7 +103,8 @@ impl Outcome {
 
     fn report(&self) -> String {
         let g = self.growth();
-        let ticks = (SAMPLES as u32 - 1) * WINDOW;
+        let (window, unit) = self.window;
+        let steps = (SAMPLES as u32 - 1) * window;
         let bytes: Vec<String> = self.samples.iter().map(|s| s.bytes.to_string()).collect();
         let blocks: Vec<String> = self.samples.iter().map(|s| s.blocks.to_string()).collect();
         let idle = self
@@ -166,11 +113,11 @@ impl Outcome {
             .map(|why| format!(" [DID NOT RUN AS INTENDED: {why}]"))
             .unwrap_or_default();
         format!(
-            "{}{idle}: {:+} bytes / {:+} blocks over {ticks} ticks ({:.3} bytes/tick)\n  live bytes:  {}\n  live blocks: {}",
+            "{}{idle}: {:+} bytes / {:+} blocks over {steps} {unit} ({:.3} bytes each)\n  live bytes:  {}\n  live blocks: {}",
             self.name,
             g.bytes,
             g.blocks,
-            g.bytes as f64 / f64::from(ticks),
+            g.bytes as f64 / f64::from(steps),
             bytes.join(" "),
             blocks.join(" "),
         )
@@ -191,24 +138,34 @@ fn measure_after(
     game: &mut TickLoop,
     mut each_tick: impl FnMut(&mut TickLoop),
 ) -> Outcome {
-    let mut tick = |game: &mut TickLoop| {
+    sample(name, warmup, (WINDOW, "ticks"), || {
         each_tick(game);
         game.tick_once();
-    };
+    })
+}
+
+/// The live heap around every `window` of `step`s, past `warmup` of them.
+fn sample(
+    name: &'static str,
+    warmup: u32,
+    window: (u32, &'static str),
+    mut step: impl FnMut(),
+) -> Outcome {
     for _ in 0..warmup {
-        tick(game);
+        step();
     }
     let mut samples = Vec::with_capacity(SAMPLES);
     samples.push(heap());
     for _ in 1..SAMPLES {
-        for _ in 0..WINDOW {
-            tick(game);
+        for _ in 0..window.0 {
+            step();
         }
         samples.push(heap());
     }
     Outcome {
         name,
         samples,
+        window,
         idle: None,
     }
 }
@@ -799,6 +756,35 @@ fn pie_everything() -> Outcome {
     })
 }
 
+/// A level loaded, played for a few ticks and closed, over and over.
+fn whole_sessions() -> Outcome {
+    let project = tempfile::tempdir().unwrap();
+    let guid = write_class(project.path(), "Ticker", ticker_module());
+    write_class(project.path(), "Minion", minion_module());
+    write_class(project.path(), "Churner", churner_module());
+    write_class(project.path(), "Waiter", waiter_module());
+    global_scripts(project.path(), &["Churner", "Waiter"]);
+    let level = write_level(project.path(), &guid, "Ticker", 20);
+    let mut played = 0;
+    let mut outcome = sample(
+        "a level loaded, played and closed",
+        SESSION_WARMUP,
+        (SESSIONS, "sessions"),
+        || {
+            let mut game = pie(project.path(), &level);
+            for _ in 0..5 {
+                game.tick_once();
+            }
+            played += usize::from(vars(&game, "Ticker", "label").len() == 20);
+            game.end_session();
+        },
+    );
+    if played != (SESSION_WARMUP + (SAMPLES as u32 - 1) * SESSIONS) as usize {
+        outcome.idle = Some(format!("the scripts ran in {played} sessions"));
+    }
+    outcome
+}
+
 /// Negative control: the measurement flags a leak of one byte every
 /// thousand ticks (9 blocks over the measured window).
 fn control_leak() -> Outcome {
@@ -830,6 +816,7 @@ fn heap_does_not_grow_over_ticks() {
         events(),
         light_toggling(),
         pie_everything(),
+        whole_sessions(),
     ];
     let report: Vec<String> = outcomes.iter().map(Outcome::report).collect();
     println!("{}", report.join("\n"));

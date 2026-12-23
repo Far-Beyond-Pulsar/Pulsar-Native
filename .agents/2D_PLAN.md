@@ -282,9 +282,10 @@ One root crate, no render pass (decision D2: a plugin owns components, a pass is
 - **Per level**: the join packs the environment rows into `light2d_environment`; the composite takes the one in use with the
   highest priority, else the project's `light2d` settings. It also lights a level with no light.
 - **Soft shadows**: a light with `source_radius` above 0 is an emissive, occluding disc in the cascades' scene, so shadows
-  soften as it grows (and it brightens). At 0 a light reaches the world only through the occluders it falls on.
+  soften as it grows (and it brightens). At 0 a light reaches the world only through the occluders it falls on. An occluder re-emits the light it
+  receives only on the side that receives it (`cs_light_surfaces`), so it never glows on the side it shadows.
 - **Texture size**: a share of the view (setting `resolution`, default a quarter of each side, never above it), replaced on
-  resize. Rgba16Float x 6.
+  resize. Rgba16Float x 6, plus one surface-light texture per solved light layer.
 - The join packs lights and occluders into 64 leading rows each (they were read by source row, which lost any past entity 63).
 - Cost, by reading not measuring: one scene texture per frame (about ten compute dispatches plus the JFA steps); the light loop
   is 64 lights and 64 shapes per scene texel at most.
@@ -322,3 +323,23 @@ through `helio_frame_api::canvas` (Helio; it names no kind):
 - **New lights** added in the editor start with `source_radius` 0.25 (`NewComponentRegistration`); the class
   default stays 0, so existing levels are unchanged.
 - **Not run**: none of this was compiled or rendered when written.
+
+## 9. First render (Plugin_Light2D#4, Plugin_Sprites#10)
+
+Read for what would stop a frame; written but not compiled or run when this was written.
+
+- **The frame's origin.** The frame camera is relative to the frame's origin, which moves in 1024-unit cells with
+  the eye, and the 2D passes frame the world by it. The sprite, light and occluder placements wrote absolute
+  positions, so past the first cell the 2D world left the view. They now place with `placed_position` and are
+  `from_owner` (placed again when the origin moves). What needs the absolute position adds the origin back: a
+  sprite's parallax follow (`SpriteCamera.parallax.yz`), the cull's bounds for it (`CullUniforms.origin`) and the
+  grid's lines and axes.
+- **Routing.** The world layer's pass now says it writes the target (`writes_target`); without it the routing check
+  logged that the 2D pipeline never writes its output.
+- **Tests**: `plugins/installed/tests/render_2d.rs` (headless GPU, the whole editor path, at the origin and far
+  from it: placement, sorting, flips, light, shadow, unlit); `helio-pass-sprite-batch` `shaders` and
+  `scene_rows` tests for the 2D WGSL no test validated.
+- **Open**: `Sprite2DComponent` is 64 by 64 units by default ("1 unit is 1 pixel at zoom 1"), while the front view
+  and a `.level2d`'s played view start about 8 to 10 units high on each side, so a new sprite covers the screen.
+  The sprite passes read `material_textures`, which only the materials plugin supplies, and that requirement is
+  optional.
