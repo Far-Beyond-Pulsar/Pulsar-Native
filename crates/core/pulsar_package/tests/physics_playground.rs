@@ -176,6 +176,7 @@ fn body(body_type: BodyType, mass: f32) -> RigidBodyComponent {
         lock_rotation_z: false,
         linear_velocity: [0.0; 3],
         angular_velocity: [0.0; 3],
+        ..RigidBodyComponent::default()
     }
 }
 
