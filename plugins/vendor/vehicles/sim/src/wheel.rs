@@ -35,7 +35,7 @@ pub fn spin(
     if !(seconds > 0.0) {
         return speed;
     }
-    let inertia = wheel.inertia + seconds * wheel.radius * wheel.radius * tire.slope.max(0.0);
+    let inertia = crate::step::effective_inertia(wheel, tire, seconds);
     let turning = torques.drive - tire.force.x * wheel.radius;
     let free = Side {
         speed: speed + seconds * turning / inertia,
