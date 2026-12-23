@@ -140,8 +140,8 @@ Tools a web build needs; the plugin's requirements check and report each:
 | Tool | Why | Checked by |
 |---|---|---|
 | `wasm32-unknown-unknown` standard library | the target | `std_target` |
-| `clang` with a wasm32 backend (LLVM; `CC_wasm32_unknown_unknown` overrides) | `zstd-sys` and `ring` are C | `clang --print-targets` |
-| `llvm-ar` (`AR_wasm32_unknown_unknown` overrides) | archives the compiled C | `llvm-ar --version` |
+| `clang` with a wasm32 backend (`CC_wasm32_unknown_unknown`, else `PATH`, else LLVM's install folder) | `zstd-sys` and `ring` are C | `clang --print-targets` |
+| `llvm-ar` (`AR_wasm32_unknown_unknown`, found the same way) | archives the compiled C | `llvm-ar --version` |
 | `wasm-bindgen` command line, the exact version in the project's `Cargo.lock` | the page's JavaScript | `wasm-bindgen --version` |
 
 Packaged content without a disk (built, not yet used by a web program): `engine_fs::PackagedFsProvider`
@@ -186,27 +186,30 @@ search includes test code):
 | `notify` | `engine_fs` watchers | nothing to watch | unverified whether it compiles |
 | `inventory` registrations | the whole engine | wasm32 runs them only if the module's constructors are called | unverified |
 
-Order: (1) LLVM, then the check above until it is clean; (2) decide how the three `dylib` crates link
-statically, then `cargo build`; (3) the renderer comes up (clock, adapter and device without
-blocking); (4) content at start (the provider exists: the entry has to call it), settings and saves
-without a disk; (5) no threads; (6) registrations, then packaging.
+Order: (1) LLVM, then the check above until it is clean; (2) `profiling_impl`, then `cargo build`;
+(3) the renderer comes up (clock, adapter and device without blocking); (4) content at start (the
+provider exists: the entry has to call it), settings and saves without a disk; (5) no threads;
+(6) registrations, then packaging.
+
+**The `dylib` crates (built).** `scenedb_api`, `profiling_api` and `reflection_dylib` are `dylib`, which
+`cargo build` refuses for wasm32, and no manifest can differ by target. A web build's Cargo commands
+get `RUSTC_WRAPPER` (the web plugin's `rustc_wrapper.rs`, compiled into `<target>/pulsar/tools` by
+`pulsar_platforms::host_program`): for wasm32 it compiles a `dylib` as `rlib` and answers Cargo's
+file-name question to match. The machine's own wrapper runs behind it
+(`PULSAR_WEB_NEXT_RUSTC_WRAPPER`); `RUSTC_WORKSPACE_WRAPPER` is untouched. No other target's build is
+told of it. Proven on a small workspace (dev and release with LTO, a second build does nothing, the
+module runs): `platform_web/tests/wrapper_builds.rs`. The web entry calls `scenedb_impl::install_static`.
 
 Left, in order:
 
 1. Whatever that check still reports in Rust.
-2. Link statically (needs a decision). `scenedb_api`, `profiling_api` and `reflection_dylib` are
-   `dylib` crates: `cargo build` refuses them for wasm32 (`cargo check` does not), a crate type cannot
-   differ by target, and Cargo refuses a dependency whose path differs by target, so no `cfg` in a
-   manifest solves it. Options:
-   - (recommended, unproven) a `RUSTC_WRAPPER` set only by the web platform's `build_settings`, turning
-     `--crate-type dylib` into `rlib` (and `cdylib` into `rlib` for `profiling_impl`), in the target
-     probe too. No manifest, feature or hash of a desktop build changes. It needs a small program the
-     build can run as the wrapper, and a first experiment to confirm Cargo accepts it.
-   - split each into an `rlib` with the code and a `dylib` that re-exports it: clean, but changes the
-     desktop libraries and every hash, in three other repositories.
-   - add `rlib` to their crate types: changes how desktop links them (two copies of statics). No.
-   Then the web program calls `scenedb_impl::install_static` (and a matching one for `profiling_impl`,
-   without its `database` table) before the first use.
+2. `profiling_impl` is `cdylib` only. Cargo decides from the manifest that such a dependency cannot be
+   linked and never hands it to its dependents, so the wrapper cannot fix it (tried). Without it the
+   first profiler call panics. Proven alternative: an `rlib`-only package with `[lib] name =
+   "profiling_impl"` and `path` at the same sources, which only the web entry depends on
+   (`add_implementations` names it for wasm32 instead of `profiling_impl`), followed by a
+   `profiling_impl::install_static`. Its sources need their `database` module and `rusqlite`
+   compiled out for wasm32 first (Pulsar-Profiling).
 3. Run time: `std::time::Instant` and `SystemTime` panic. About 270 uses in some 20 crates of the game's
    graph, Helio's included; `web-time` is `std::time` on native, so each crate can name it for wasm32
    only. It needs a wasm32 `check` to confirm that no `Instant` crosses between a converted and an
