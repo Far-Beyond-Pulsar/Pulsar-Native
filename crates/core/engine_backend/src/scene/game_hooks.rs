@@ -2,7 +2,8 @@
 //! headless report: a phase before the game's systems (the skeletal meshes'
 //! animation), a publication after the scripts (the animation notifies they
 //! collected), its part in a session and a possession (the player's input),
-//! and a line in the headless run's report (how many meshes bound). The
+//! a line in the headless run's report (how many meshes bound), and
+//! scripts it runs itself ([`ScriptPhaseRegistration`]). The
 //! plugin's root crate submits a [`TickPhaseRegistration`], a
 //! [`GameSessionRegistration`], a [`ContentReportRegistration`] or an
 //! [`AssetChangedRegistration`] (or, for resolved asset links, an
@@ -14,6 +15,7 @@
 
 use pulsar_events::EventHub;
 use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::pulsar_script_vm::Value as ScriptValue;
 
 /// Maps a script instance's entity variable: the entity `owner`'s script
 /// holds in its variable `variable`, if any.
@@ -85,6 +87,66 @@ pub fn contacts_produced() -> bool {
     pulsar_plugins::registered::<ContactProducerRegistration>()
         .next()
         .is_some()
+}
+
+/// The game's script runtime, as a plugin that runs scripts of its own sees
+/// it: a compiled module started on an object, read, and ended by the plugin,
+/// beside the scripts the object has itself.
+///
+/// An instance lives until `end`: its waits resume and its `tick` runs as any
+/// script's do.
+pub trait ScriptHost {
+    /// Make a compiled module known; loaded again, running instances move to
+    /// the new one. `path` names it in errors.
+    fn load(&mut self, module: &[u8], path: &std::path::Path) -> Result<(), String>;
+    /// Start class `class` as `id` on `object` and run its `begin_play`, with
+    /// these variables set. After an `Err` nothing of it is left.
+    fn start(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        class: &str,
+        object: Entity,
+        variables: &[(String, ScriptValue)],
+    ) -> Result<(), String>;
+    /// Run an exported function, if the class has it.
+    fn call(&mut self, world: &mut World, id: &str, function: &str);
+    fn read(&self, id: &str, variable: &str) -> Option<ScriptValue>;
+    /// Whether a script error stopped something of it since it started.
+    fn has_failed(&self, id: &str) -> bool;
+    fn end(&mut self, world: &mut World, id: &str);
+}
+
+/// A plugin's work in the script phase of a frame, with the scripts at hand:
+/// after `begin_play` and queued events, before scripts tick. It runs only
+/// where the game decides (alone, or on the server), never on a client.
+pub struct ScriptPhaseRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// For diagnostics; phases run in name order.
+    pub name: &'static str,
+    pub run: fn(world: &mut World, scripts: &mut dyn ScriptHost, delta_seconds: f32),
+}
+
+impl pulsar_plugins::Contribution for ScriptPhaseRegistration {
+    const CATEGORY: &'static str = "game.script_phase";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ScriptPhaseRegistration);
+
+/// Every enabled script phase, in name order.
+pub fn script_phases() -> Vec<&'static ScriptPhaseRegistration> {
+    let mut phases: Vec<_> = pulsar_plugins::registered::<ScriptPhaseRegistration>().collect();
+    phases.sort_by_key(|phase| phase.name);
+    phases
 }
 
 /// Something of a plugin's that takes pointer presses for itself (an

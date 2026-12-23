@@ -76,6 +76,7 @@ mod frame;
 mod game_instance;
 mod native_libs;
 mod player;
+mod plugin_scripts;
 mod problems;
 mod reconcile;
 mod report;
@@ -196,6 +197,8 @@ pub struct ScriptDriver {
     spawn_serial: u64,
     /// Whether this game is the server (or alone): a client spawns no game mode.
     authority: bool,
+    /// What plugins run themselves (`plugin_scripts`).
+    plugin_scripts: plugin_scripts::PluginScripts,
     reloads: ReloadRequests,
     /// Event hub integration, once attached.
     events: Option<ScriptEvents>,
@@ -262,6 +265,7 @@ impl ScriptDriver {
             noted: HashSet::new(),
             spawn_serial: 0,
             authority: true,
+            plugin_scripts: Default::default(),
             reloads: Arc::new(Mutex::new(Vec::new())),
             events: None,
             level: String::new(),
