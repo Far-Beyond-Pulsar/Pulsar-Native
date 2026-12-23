@@ -10,7 +10,7 @@
 
 use glam::DVec3;
 use pulsar_component_lifecycle::SessionScope;
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
 /// The gravity of a level that sets none (World Settings' default), m/s².
 pub const LEVEL: DVec3 = DVec3::new(0.0, -9.81, 0.0);
@@ -21,6 +21,8 @@ const FADE: f64 = 0.2;
 /// Something that pulls toward its centre.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Well {
+    /// What pulls. What is in the air above it goes where it goes.
+    pub object: Entity,
     /// Its centre in the world.
     pub centre: DVec3,
     /// The radius of its ground, m.
@@ -101,6 +103,20 @@ impl Gravity {
         pull + self.level * (1.0 - most)
     }
 
+    /// What pulls the most at `p`; none where that is the level.
+    pub fn puller(&self, p: DVec3) -> Option<&Well> {
+        let (mut puller, mut strongest, mut most) = (None, 0.0f64, 0.0f64);
+        for well in &self.wells {
+            let (acceleration, share) = well.at(p);
+            let strength = acceleration.length() * share;
+            if strength > strongest {
+                (puller, strongest) = (Some(well), strength);
+            }
+            most = most.max(share);
+        }
+        puller.filter(|_| strongest > self.level.length() * (1.0 - most))
+    }
+
     /// Which way is up at `p`; none where nothing pulls.
     pub fn up(&self, p: DVec3) -> Option<DVec3> {
         (-self.at(p)).try_normalize()
@@ -164,6 +180,7 @@ mod tests {
     use super::*;
 
     const EARTH: Well = Well {
+        object: Entity::DANGLING,
         centre: DVec3::new(1e7, 0.0, 0.0),
         radius: 6.4e6,
         pull: 9.81,
@@ -221,6 +238,7 @@ mod tests {
     #[test]
     fn between_two_planets_both_pull() {
         let moon = Well {
+            object: Entity::DANGLING,
             centre: DVec3::new(-1e7, 0.0, 0.0),
             radius: 1.7e6,
             pull: 1.62,
@@ -232,6 +250,25 @@ mod tests {
         assert!(up(moon.centre.x + moon.radius) > 0.99);
         // Halfway the larger planet wins.
         assert!(up(0.0) < -0.99);
+    }
+
+    #[test]
+    fn what_pulls_the_most_is_known_and_a_level_is_nobody() {
+        let moon = Well {
+            object: Entity::DANGLING,
+            centre: DVec3::new(-1e7, 0.0, 0.0),
+            radius: 1.7e6,
+            pull: 1.62,
+            reach: 1.0e7,
+        };
+        let g = gravity(LEVEL, &[EARTH, moon]);
+        let on = |well: &Well| g.puller(well.centre + DVec3::Y * well.radius);
+        assert_eq!(on(&EARTH), Some(&EARTH));
+        assert_eq!(on(&moon), Some(&moon));
+        assert_eq!(g.puller(DVec3::splat(1e9)), None);
+        // At the edge of its reach the level pulls more.
+        assert_eq!(g.puller(moon.centre - DVec3::X * 9.9e6), None);
+        assert_eq!(Gravity::default().puller(DVec3::ZERO), None);
     }
 
     #[test]

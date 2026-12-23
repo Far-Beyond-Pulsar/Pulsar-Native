@@ -15,7 +15,10 @@
 //!
 //! What collides with solid things needs their surface instead, close up and
 //! at any angle: a source cuts it into blocks ([`SolidSource::blocks`]) and
-//! gives each as triangles ([`SolidSource::block`]).
+//! gives each as triangles ([`SolidSource::block`]). Blocks are in the
+//! source's own frame, and [`SolidSource::frame`] says where that is, so one
+//! that moves or turns (a planet) keeps its blocks and takes along what is on
+//! it.
 //!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
@@ -23,8 +26,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use glam::{DVec3, Vec3};
-use pulsar_scenedb::World;
+use glam::{DQuat, DVec3, Vec3};
+use pulsar_scenedb::{Entity, World};
 
 /// A rectangle of vertical columns, sampled at their centres. Lengths are
 /// metres in the world's frame, +Y up.
@@ -152,7 +155,7 @@ impl SolidColumns {
     }
 }
 
-/// A box in the world's frame.
+/// A box, in the world's frame or a source's own ([`Frame`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Region {
     pub min: DVec3,
@@ -184,6 +187,65 @@ impl Region {
     }
 }
 
+/// Where something is in the world, and how it is turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub position: DVec3,
+    /// Of unit length.
+    pub rotation: DQuat,
+}
+
+impl Placement {
+    pub const IDENTITY: Self = Self {
+        position: DVec3::ZERO,
+        rotation: DQuat::IDENTITY,
+    };
+
+    /// A place in its frame, in the world.
+    pub fn to_world(&self, local: DVec3) -> DVec3 {
+        self.position + self.rotation * local
+    }
+
+    /// A place in the world, in its frame.
+    pub fn to_local(&self, world: DVec3) -> DVec3 {
+        self.rotation.inverse() * (world - self.position)
+    }
+
+    /// A placement in its frame, in the world.
+    pub fn then(&self, local: &Self) -> Self {
+        Self {
+            position: self.to_world(local.position),
+            rotation: (self.rotation * local.rotation).normalize(),
+        }
+    }
+
+    /// A placement in the world, in its frame.
+    pub fn sees(&self, world: &Self) -> Self {
+        Self {
+            position: self.to_local(world.position),
+            rotation: (self.rotation.inverse() * world.rotation).normalize(),
+        }
+    }
+
+    /// The box in its frame around a box in the world.
+    pub fn around(&self, world: &Region) -> Region {
+        let half = (world.max - world.min) * 0.5;
+        let back = self.rotation.inverse();
+        let reach = (back * DVec3::X * half.x).abs()
+            + (back * DVec3::Y * half.y).abs()
+            + (back * DVec3::Z * half.z).abs();
+        Region::around(self.to_local(world.min + half), reach)
+    }
+}
+
+/// The frame of a source's blocks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub at: Placement,
+    /// The object it moves with.
+    pub object: Entity,
+}
+
 /// Some solid things: one terrain, or everything one kind placed.
 pub trait SolidSource: Send + Sync {
     /// Adds what is solid in each column of `area`. False when the source
@@ -200,20 +262,31 @@ pub trait SolidSource: Send + Sync {
         Footing::Components
     }
 
-    /// Adds the regions that changed since `cursor`, and returns the cursor
-    /// to ask with next time. The first cursor is 0, and everything changed
-    /// since. A source that forgot what happened since `cursor` answers
-    /// [`Region::EVERYWHERE`].
+    /// Adds the regions of the world that changed since `cursor`, and returns
+    /// the cursor to ask with next time. The first cursor is 0, and everything
+    /// changed since. A source that forgot what happened since `cursor`
+    /// answers [`Region::EVERYWHERE`], as does one that moved.
     fn changes(&self, cursor: u64, out: &mut Vec<Region>) -> u64;
 
-    /// Adds the blocks of this source's surface that may reach into
-    /// `region`, each with a box that holds it. None, as unless a source says
-    /// otherwise, when its things collide by components of their own.
+    /// Where its blocks are now. None, as unless a source says otherwise, when
+    /// it has none: its things collide by components of their own.
+    fn frame(&self) -> Option<Frame> {
+        None
+    }
+
+    /// [`Self::changes`] of its blocks, in its own frame: moving it changes
+    /// none.
+    fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {
+        1
+    }
+
+    /// Adds the blocks of its surface that may reach into `region`, each with
+    /// a box that holds it, all in its own frame.
     fn blocks(&self, _region: &Region, _out: &mut Vec<(BlockId, Region)>) {}
 
-    /// The surface in block `id`. It stays the same until a change
-    /// ([`Self::changes`]) meets its box; one of [`Region::EVERYWHERE`] may
-    /// also move the blocks.
+    /// The surface in block `id`, in its own frame. It stays the same until a
+    /// change ([`Self::block_changes`]) meets its box; one of
+    /// [`Region::EVERYWHERE`] may also move the blocks.
     fn block(&self, _id: BlockId) -> Block {
         Block::Open
     }
@@ -249,13 +322,14 @@ pub enum Block {
 /// Triangles facing out of what is solid.
 #[derive(Clone, Debug, Default)]
 pub struct Surface {
-    /// What the vertices are relative to, in the world's frame.
+    /// What the vertices are relative to, in the source's frame.
     pub origin: DVec3,
     pub vertices: Vec<Vec3>,
     pub triangles: Vec<[u32; 3]>,
 }
 
-/// The last changes of a source, for its [`SolidSource::changes`].
+/// The last changes of a source, for its [`SolidSource::changes`] or
+/// [`SolidSource::block_changes`].
 #[derive(Debug, Default)]
 pub struct ChangeLog {
     /// How many changes there have been.
@@ -407,6 +481,32 @@ mod tests {
                 (3, [10.75, -1.25])
             ]
         );
+    }
+
+    #[test]
+    fn a_placement_goes_both_ways_and_its_boxes_hold_the_worlds() {
+        let at = Placement {
+            position: DVec3::new(1.0e7, -300.0, 20.0),
+            rotation: DQuat::from_euler(glam::EulerRot::XYZ, 0.4, 1.3, -0.8),
+        };
+        let p = DVec3::new(1.0e7 + 12.0, 5.0, -80.0);
+        assert!(at.to_world(at.to_local(p)).distance(p) < 1.0e-8);
+        let there = Placement {
+            position: p,
+            rotation: DQuat::from_rotation_y(0.3),
+        };
+        let back = at.then(&at.sees(&there));
+        assert!(back.position.distance(p) < 1.0e-8);
+        assert!(back.rotation.angle_between(there.rotation) < 1.0e-6);
+
+        let region = Region::around(p, DVec3::new(1.0, 2.0, 3.0));
+        let seen = at.around(&region);
+        for corner in 0..8 {
+            let side = |axis: usize| f64::from((corner >> axis & 1) * 2 - 1);
+            let corner = p + DVec3::new(side(0), 2.0 * side(1), 3.0 * side(2));
+            let corner = Region::around(at.to_local(corner), DVec3::splat(-1.0e-6));
+            assert!(seen.holds(&corner), "{seen:?} {corner:?}");
+        }
     }
 
     #[test]
