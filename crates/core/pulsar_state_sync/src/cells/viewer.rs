@@ -7,15 +7,19 @@ use rustc_hash::FxHashMap;
 
 use super::fanout::{Fanout, Segment};
 use super::mirror::Ack;
-use super::{Cell, SLOTS};
+use super::values::{split_values, ValueSet};
+use super::{Cell, OWN, SHARED, SLOTS, VALUES};
 use crate::wire::{put_varint, varint_len};
 
 /// Sends between two looks at what is in range.
 const LOOK_EVERY: u32 = 3;
 /// Datagrams remembered until they are acknowledged.
 const MAX_FLIGHTS: usize = 64;
-/// Bytes of a block that are not the segment's: the segment's number.
+/// Bytes of a block that are not its content: its number, and its length for
+/// one of values.
 const HEAD: usize = 5;
+/// Largest part of the values that are too long for a datagram.
+const MAX_PART: usize = 32 * 1024;
 
 /// What one player may be sent.
 #[derive(Clone, Copy, Debug)]
@@ -29,17 +33,63 @@ pub struct Budget {
     pub overhead: usize,
 }
 
+/// What a player is sent.
+#[derive(Clone, Copy, Debug)]
+pub enum Parcel<'a> {
+    /// A datagram: it may be lost.
+    Datagram(&'a [u8]),
+    /// Values too long for one: these have to arrive. They are read with
+    /// [`Mirror::read_values`](super::Mirror::read_values).
+    Values {
+        tick: u32,
+        lasting: bool,
+        bytes: &'a [u8],
+    },
+}
+
+/// How far the player is with something that has versions.
+#[derive(Clone, Copy, Default)]
+struct Progress {
+    /// Newest version the player has, 0 for none.
+    acked: u32,
+    /// Version last sent, 0 for none, and when.
+    sent: u32,
+    sent_tick: u32,
+}
+
+impl Progress {
+    /// How overdue `version` is at `tick`, 1 being just due. `period` is from
+    /// one update to the next, `again` how long one is on its way at most.
+    fn due(&self, version: u32, tick: u32, period: u32, again: u32) -> Option<f32> {
+        if self.acked == version {
+            return None;
+        }
+        let waited = tick.wrapping_sub(self.sent_tick);
+        let first = self.sent == 0;
+        // Said already and on its way: only again once it must be lost.
+        let period = if self.sent == version {
+            period.max(again)
+        } else {
+            period
+        };
+        (first || waited >= period)
+            .then(|| waited as f32 / period as f32 + if first { 4.0 } else { 0.0 })
+    }
+
+    fn sent(&mut self, version: u32, tick: u32) {
+        self.sent = version;
+        self.sent_tick = tick;
+    }
+}
+
 /// A segment the player is told about.
 struct Subscription {
     segment: u32,
     /// Where the segment was at the last look. One that moved since is left
     /// alone until the next.
     cell: Cell,
-    /// Newest version the player has, 0 for none.
-    acked: u32,
-    /// Version last sent, 0 for none, and when.
-    sent: u32,
-    sent_tick: u32,
+    state: Progress,
+    values: Progress,
     /// Datagrams before this one are from an earlier subscription.
     since: u32,
     /// Sends from one update to the next.
@@ -57,8 +107,18 @@ struct Flight {
     blocks: Vec<(u32, u32)>,
 }
 
+/// Something to send.
+#[derive(Clone, Copy)]
+enum Block {
+    /// The state of the segment of this subscription, or the values.
+    State(u32),
+    Values(u32),
+    Shared,
+    Own,
+}
+
 struct Pick {
-    subscription: u32,
+    block: Block,
     age: u32,
     /// How overdue it is, 1 being just due.
     due: f32,
@@ -66,8 +126,12 @@ struct Pick {
 
 /// One player.
 pub struct Viewer {
+    id: u32,
     position: [f64; 3],
     subscriptions: Vec<Subscription>,
+    /// How far the player is with the values that belong to no segment.
+    shared: Progress,
+    own: Progress,
     flights: VecDeque<Flight>,
     number: u32,
     tokens: f64,
@@ -96,17 +160,21 @@ fn period(distance: f64, range: f64) -> u32 {
 }
 
 impl Viewer {
-    /// `spread` is any number that differs from player to player, so their
-    /// work does not fall on the same ticks.
-    pub fn new(position: [f64; 3], spread: u32) -> Self {
+    /// `id` differs from player to player: it says whose values the player
+    /// gets ([`Audience::Player`](super::Audience::Player)), and spreads their
+    /// work over the ticks.
+    pub fn new(position: [f64; 3], id: u32) -> Self {
         Self {
+            id,
             position,
             subscriptions: Vec::new(),
+            shared: Progress::default(),
+            own: Progress::default(),
             flights: VecDeque::new(),
             number: 0,
             tokens: 0.0,
             spent_us: 0,
-            look_at: spread % LOOK_EVERY,
+            look_at: id % LOOK_EVERY,
             delay: 3.0,
             known: FxHashMap::default(),
             missing: Vec::new(),
@@ -127,6 +195,8 @@ impl Viewer {
     /// Start over, as a player who knows nothing (the level changed).
     pub fn reset(&mut self) {
         self.subscriptions.clear();
+        self.shared = Progress::default();
+        self.own = Progress::default();
         self.flights.clear();
         self.known.clear();
         self.missing.clear();
@@ -176,16 +246,28 @@ impl Viewer {
     }
 
     fn arrived(&mut self, flight: &Flight) {
-        for &(segment, version) in &flight.blocks {
-            let found = self
-                .subscriptions
-                .binary_search_by_key(&segment, |s| s.segment);
-            if let Ok(at) = found {
-                let subscription = &mut self.subscriptions[at];
-                if flight.number >= subscription.since {
-                    subscription.acked = subscription.acked.max(version);
+        for &(id, version) in &flight.blocks {
+            let progress = match id {
+                SHARED => &mut self.shared,
+                OWN => &mut self.own,
+                _ => {
+                    let segment = id % VALUES;
+                    let found = self
+                        .subscriptions
+                        .binary_search_by_key(&segment, |s| s.segment);
+                    let Ok(at) = found else { continue };
+                    let subscription = &mut self.subscriptions[at];
+                    if flight.number < subscription.since {
+                        continue;
+                    }
+                    if id < VALUES {
+                        &mut subscription.state
+                    } else {
+                        &mut subscription.values
+                    }
                 }
-            }
+            };
+            progress.acked = progress.acked.max(version);
         }
     }
 
@@ -210,30 +292,28 @@ impl Viewer {
             self.meet(world);
         }
         let again = self.delay.ceil() as u32 + 2;
+        let Self { picks, .. } = self;
         for (at, subscription) in self.subscriptions.iter().enumerate() {
             let segment = &world.segments[subscription.segment as usize];
-            let here = segment.open && segment.cell == subscription.cell;
-            if !here || subscription.acked == segment.version {
+            if !segment.open || segment.cell != subscription.cell {
                 continue;
             }
-            let waited = world.tick.wrapping_sub(subscription.sent_tick);
-            let first = subscription.sent == 0;
-            // Said already and on its way: only again once it must be lost.
-            let period = if subscription.sent == segment.version {
-                subscription.period.max(again)
-            } else {
-                subscription.period
-            };
-            if !first && waited < period {
-                continue;
+            let period = subscription.period;
+            let state = &subscription.state;
+            if let Some(due) = state.due(segment.version, world.tick, period, again) {
+                let age = segment.age(state.acked);
+                segment.blocks.ask(age);
+                let block = Block::State(at as u32);
+                picks.push(Pick { block, age, due });
             }
-            let age = segment.age(subscription.acked);
-            segment.ask(age);
-            self.picks.push(Pick {
-                subscription: at as u32,
-                age,
-                due: waited as f32 / period as f32 + if first { 4.0 } else { 0.0 },
-            });
+            let block = Block::Values(at as u32);
+            let values = (&segment.values, &subscription.values);
+            pick_values(picks, block, values, (world.tick, period, again));
+        }
+        let when = (world.tick, 1, again);
+        pick_values(picks, Block::Shared, (&world.shared, &self.shared), when);
+        if let Some(own) = world.own.get(&self.id) {
+            pick_values(picks, Block::Own, (own, &self.own), when);
         }
     }
 
@@ -272,9 +352,14 @@ impl Viewer {
                 None => next.push(Subscription {
                     segment,
                     cell,
-                    acked: 0,
-                    sent: 0,
-                    sent_tick: world.tick,
+                    state: Progress {
+                        sent_tick: world.tick,
+                        ..Progress::default()
+                    },
+                    values: Progress {
+                        sent_tick: world.tick,
+                        ..Progress::default()
+                    },
                     since: self.number.wrapping_add(1),
                     period,
                     // Differs, so its objects are counted.
@@ -334,6 +419,36 @@ impl Viewer {
         }
     }
 
+    /// The bytes of a block, the number it goes by, its version and how far
+    /// the player is with it.
+    fn block<'w>(&mut self, world: &'w Fanout, pick: &Pick) -> (&'w [u8], u32, u32, &mut Progress) {
+        let of = |values: &'w ValueSet| (values.blocks.get(pick.age), values.version);
+        match pick.block {
+            Block::State(at) => {
+                let subscription = &mut self.subscriptions[at as usize];
+                let segment = &world.segments[subscription.segment as usize];
+                let bytes = segment.blocks.get(pick.age);
+                let id = subscription.segment;
+                (bytes, id, segment.version, &mut subscription.state)
+            }
+            Block::Values(at) => {
+                let subscription = &mut self.subscriptions[at as usize];
+                let segment = &world.segments[subscription.segment as usize];
+                let (bytes, version) = of(&segment.values);
+                let id = VALUES + subscription.segment;
+                (bytes, id, version, &mut subscription.values)
+            }
+            Block::Shared => {
+                let (bytes, version) = of(&world.shared);
+                (bytes, SHARED, version, &mut self.shared)
+            }
+            Block::Own => {
+                let (bytes, version) = world.own.get(&self.id).map_or((&[][..], 0), of);
+                (bytes, OWN, version, &mut self.own)
+            }
+        }
+    }
+
     /// Put the blocks asked for into datagrams, within the budget, and hand
     /// each to `send`. Call after [`Fanout::encode`].
     pub fn pack(
@@ -341,7 +456,7 @@ impl Viewer {
         world: &Fanout,
         budget: &Budget,
         now_us: u64,
-        mut send: impl FnMut(&[u8]),
+        mut send: impl FnMut(Parcel<'_>),
     ) {
         let passed = now_us.saturating_sub(self.spent_us) as f64 / 1e6;
         self.spent_us = now_us;
@@ -351,17 +466,18 @@ impl Viewer {
         let mut picks = std::mem::take(&mut self.picks);
         let mut cost = 0;
         picks.retain(|pick| {
-            let subscription = &mut self.subscriptions[pick.subscription as usize];
-            let segment = &world.segments[subscription.segment as usize];
-            let bytes = segment.block(pick.age).len();
-            if bytes == 0 {
+            let (bytes, id, version, progress) = self.block(world, pick);
+            if bytes.is_empty() {
                 // Changed and changed back: there is nothing to say, and the
-                // player does not have this version to build on.
-                subscription.sent = segment.version;
-                subscription.sent_tick = world.tick;
+                // player does not have this version to build on. With values
+                // there is no such thing: they build on nothing.
+                progress.sent(version, world.tick);
+                if id >= VALUES {
+                    progress.acked = version;
+                }
             }
-            cost += bytes + HEAD;
-            bytes != 0
+            cost += bytes.len() + HEAD;
+            !bytes.is_empty()
         });
         if cost as f64 > self.tokens {
             picks.sort_unstable_by(|a, b| b.due.total_cmp(&a.due));
@@ -369,13 +485,28 @@ impl Viewer {
         let mut datagram = Vec::with_capacity(budget.datagram);
         let mut flight = Flight::default();
         for pick in &picks {
-            let subscription = &mut self.subscriptions[pick.subscription as usize];
-            let segment = &world.segments[subscription.segment as usize];
-            let block = segment.block(pick.age);
-            let size = varint_len(u64::from(subscription.segment)) + block.len();
+            let (block, id, version, progress) = self.block(world, pick);
+            let mut size = varint_len(u64::from(id)) + block.len();
+            if id >= VALUES {
+                size += varint_len(block.len() as u64);
+            }
+            if size + 2 * HEAD > budget.datagram && id >= VALUES {
+                // It will arrive, so the player has it. It is paid for later.
+                progress.sent(version, world.tick);
+                progress.acked = version;
+                self.tokens -= (size + budget.overhead) as f64;
+                split_values(block, MAX_PART, |bytes| {
+                    send(Parcel::Values {
+                        tick: world.tick,
+                        lasting: id >= SHARED,
+                        bytes,
+                    });
+                });
+                continue;
+            }
             if datagram.len() + size > budget.datagram && !datagram.is_empty() {
                 self.tokens -= (datagram.len() + budget.overhead) as f64;
-                send(&datagram);
+                send(Parcel::Datagram(&datagram));
                 self.launch(std::mem::take(&mut flight));
                 datagram.clear();
             }
@@ -390,16 +521,17 @@ impl Viewer {
                 put_varint(&mut datagram, u64::from(world.tick));
                 put_varint(&mut datagram, u64::from(self.number));
             }
-            let subscription = &mut self.subscriptions[pick.subscription as usize];
-            put_varint(&mut datagram, u64::from(subscription.segment));
+            put_varint(&mut datagram, u64::from(id));
+            if id >= VALUES {
+                put_varint(&mut datagram, block.len() as u64);
+            }
             datagram.extend_from_slice(block);
-            flight.blocks.push((subscription.segment, segment.version));
-            subscription.sent = segment.version;
-            subscription.sent_tick = world.tick;
+            flight.blocks.push((id, version));
+            self.block(world, pick).3.sent(version, world.tick);
         }
         if !datagram.is_empty() {
             self.tokens -= (datagram.len() + budget.overhead) as f64;
-            send(&datagram);
+            send(Parcel::Datagram(&datagram));
             self.launch(flight);
         }
         self.picks = picks;
@@ -410,6 +542,21 @@ impl Viewer {
             self.flights.pop_front();
         }
         self.flights.push_back(flight);
+    }
+}
+
+/// Ask for the values the player lacks, if they are due. `when` is the tick,
+/// the period and how long an update is on its way at most.
+fn pick_values(
+    picks: &mut Vec<Pick>,
+    block: Block,
+    (values, progress): (&ValueSet, &Progress),
+    (tick, period, again): (u32, u32, u32),
+) {
+    if let Some(due) = progress.due(values.version, tick, period, again) {
+        let age = values.age(progress.acked);
+        values.blocks.ask(age);
+        picks.push(Pick { block, age, due });
     }
 }
 

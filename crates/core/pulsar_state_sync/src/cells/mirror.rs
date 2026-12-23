@@ -6,7 +6,8 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 use super::block;
-use super::{Cell, Layout, Snapshot, HISTORY, MAX_SEGMENTS, SLOTS};
+use super::values::read_values;
+use super::{Cell, Layout, Snapshot, HISTORY, SHARED, SLOTS, VALUES};
 use crate::wire::{DecodeError, Reader};
 
 /// Which datagrams arrived: the newest, and one bit for it and each of the 63
@@ -24,6 +25,36 @@ struct Segment {
     /// The versions a block may build on, oldest first, by the low byte of
     /// their number. The last is the newest.
     versions: VecDeque<(u8, Snapshot)>,
+}
+
+/// A value an object says of itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Said<'a> {
+    pub object: u32,
+    pub field: u16,
+    /// The newest one counts.
+    pub tick: u32,
+    /// Whether it stays known while the object is out of range: every player
+    /// gets it, or this one alone.
+    pub lasting: bool,
+    pub bytes: &'a [u8],
+}
+
+fn say(
+    block: &[u8],
+    tick: u32,
+    lasting: bool,
+    value: &mut impl FnMut(Said<'_>),
+) -> Result<(), DecodeError> {
+    read_values(block, |object, field, bytes| {
+        value(Said {
+            object,
+            field,
+            tick,
+            lasting,
+            bytes,
+        });
+    })
 }
 
 /// What a client knows of the server's world.
@@ -63,12 +94,14 @@ impl Mirror {
     }
 
     /// Read a datagram: `state(id, tick, values)` is called for every object
-    /// of every segment in it. A datagram that cannot be read to its end is
+    /// of every segment in it, and `value` for what objects say of
+    /// themselves. A datagram that cannot be read to its end is
     /// not acknowledged; what came before the end still counts.
     pub fn read(
         &mut self,
         datagram: &[u8],
         mut state: impl FnMut(u32, u32, &[f64]),
+        mut value: impl FnMut(Said<'_>),
     ) -> Result<(), DecodeError> {
         let mut head = Reader::new(datagram);
         let mut number = || u32::try_from(head.varint()?).map_err(|_| DecodeError::Invalid);
@@ -78,7 +111,16 @@ impl Mirror {
         }
         let mut rest = head.rest();
         while !rest.is_empty() {
-            rest = self.read_block(rest, tick, &mut state)?;
+            let mut head = Reader::new(rest);
+            let id = u32::try_from(head.varint()?).map_err(|_| DecodeError::Invalid)?;
+            rest = if id < VALUES {
+                self.read_block(id, head.rest(), tick, &mut state)?
+            } else {
+                let length = usize::try_from(head.varint()?).map_err(|_| DecodeError::TooLong)?;
+                let block = head.take(length)?;
+                say(block, tick, id >= SHARED, &mut value)?;
+                head.rest()
+            };
         }
         let ahead = number.wrapping_sub(self.ack.newest);
         if ahead < 1 << 31 {
@@ -88,18 +130,30 @@ impl Mirror {
         Ok(())
     }
 
+    /// Read values that came by themselves
+    /// ([`Parcel::Values`](super::Parcel::Values)), as [`Mirror::read`] does.
+    pub fn read_values(
+        &self,
+        tick: u32,
+        lasting: bool,
+        bytes: &[u8],
+        mut value: impl FnMut(Said<'_>),
+    ) -> Result<(), DecodeError> {
+        if tick < self.since {
+            return Ok(());
+        }
+        say(bytes, tick, lasting, &mut value)
+    }
+
     fn read_block<'a>(
         &mut self,
+        id: u32,
         bytes: &'a [u8],
         tick: u32,
         state: &mut impl FnMut(u32, u32, &[f64]),
     ) -> Result<&'a [u8], DecodeError> {
         let mut head = Reader::new(bytes);
-        let id = u32::try_from(head.varint()?).map_err(|_| DecodeError::Invalid)?;
         let (version, age) = (head.u8()?, head.u8()?);
-        if id as usize >= MAX_SEGMENTS {
-            return Err(DecodeError::Invalid);
-        }
         let mut now;
         let segment = if age == 0 {
             let mut place = || unzigzag(head.varint()?);
