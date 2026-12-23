@@ -486,11 +486,13 @@ fn hold(world: &mut World, car: &Car) {
         return;
     };
     let on = property(world, body, BODY_CLASS_NAME, "enabled") == Some(json!(true));
-    if on && let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
-        vehicle.kept.saved.held = true;
-        drop(vehicle);
-        set(world, car.object, BODY_CLASS_NAME, "enabled", json!(false));
+    if !on {
+        return;
     }
+    if let Some(mut vehicle) = world.get_mut::<VehicleComponent>(car.instance) {
+        vehicle.kept.saved.held = true;
+    }
+    set(world, car.object, BODY_CLASS_NAME, "enabled", json!(false));
 }
 
 fn release(world: &mut World, car: &Car) {
