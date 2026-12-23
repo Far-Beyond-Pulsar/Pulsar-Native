@@ -146,15 +146,17 @@ fn run(players: usize, objects: usize, in_sight: usize) {
             let (rng, number, received) =
                 (&mut player.rng, &mut player.number, &mut player.received);
             let (bytes, datagrams) = (&mut player.bytes, &mut player.datagrams);
-            player.viewer.pack(&world, &budget, now, |parcel| {
-                let Parcel::Datagram(datagram) = parcel else {
-                    return;
-                };
-                *number += 1;
-                *received = *received << 1 | u64::from(rng.unit() >= 0.05);
-                *bytes += datagram.len() + budget.overhead;
-                *datagrams += 1;
-            });
+            player
+                .viewer
+                .pack(&world, &budget, usize::MAX, now, |parcel| {
+                    let Parcel::Datagram(datagram) = parcel else {
+                        return;
+                    };
+                    *number += 1;
+                    *received = *received << 1 | u64::from(rng.unit() >= 0.05);
+                    *bytes += datagram.len() + budget.overhead;
+                    *datagrams += 1;
+                });
             player.acks.push_back(Ack {
                 newest: player.number,
                 received: player.received,

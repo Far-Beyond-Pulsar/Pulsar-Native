@@ -8,11 +8,12 @@ use engine_state::build_config::TargetPlatform;
 use gpui::{
     AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
-use pulsar_platforms::{Requirement, RequirementState, TargetContext, support_for};
+use pulsar_platforms::{Install, Requirement, RequirementState, TargetContext, support_for};
 use rust_i18n::t;
 use ui::button::Button;
-use ui::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use super::installs::{Installs, State};
 use super::{BuildConfiguratorWindow, Palette};
 use crate::text::platform_label;
 
@@ -81,7 +82,7 @@ impl BuildConfiguratorWindow {
                     Some(_) => match self.requirements.get(&platform) {
                         Some(Some(found)) => found
                             .iter()
-                            .map(|requirement| row(requirement, p))
+                            .map(|requirement| row(platform, requirement, &self.installs, p, cx))
                             .collect(),
                         _ => vec![note(t!("Build.Requirements.Checking").to_string(), p)],
                     },
@@ -139,9 +140,19 @@ fn note(text: String, p: Palette) -> AnyElement {
         .into_any_element()
 }
 
-/// One requirement: whether it is there, and if not, what is wrong and how to
-/// get it.
-fn row(requirement: &Requirement, p: Palette) -> AnyElement {
+/// One requirement: whether it is there, and if not, what is wrong, how to
+/// get it and, when the platform offers to install it, a button that does.
+fn row(
+    platform: TargetPlatform,
+    requirement: &Requirement,
+    installs: &Installs,
+    p: Palette,
+    cx: &mut Context<BuildConfiguratorWindow>,
+) -> AnyElement {
+    let offer = (!matches!(requirement.state, RequirementState::Met(_)))
+        .then(|| requirement.install.as_ref())
+        .flatten()
+        .map(|offer| install_offer(platform, &requirement.name, offer, installs, p, cx));
     let (icon, color, lines) = match &requirement.state {
         RequirementState::Met(detail) => (IconName::CircleCheck, p.muted, vec![detail.clone()]),
         RequirementState::Missing { problem, remedy } => (
@@ -169,7 +180,72 @@ fn row(requirement: &Requirement, p: Palette) -> AnyElement {
                     lines
                         .into_iter()
                         .map(|line| div().text_color(p.muted).child(line)),
-                ),
+                )
+                .children(offer),
         )
         .into_any_element()
+}
+
+/// What installing would fetch, from where and under which licence, and the
+/// button that does it.
+fn install_offer(
+    platform: TargetPlatform,
+    requirement: &str,
+    offer: &Install,
+    installs: &Installs,
+    p: Palette,
+    cx: &mut Context<BuildConfiguratorWindow>,
+) -> AnyElement {
+    let key = (platform, requirement.to_owned());
+    let (running, failed) = match installs.state(&key) {
+        Some(State::Running(percent)) => (Some(*percent), None),
+        Some(State::Failed(error)) => (None, Some(error.clone())),
+        None => (None, None),
+    };
+    let label = match running {
+        Some(percent) => t!("Build.Requirements.Installing", percent = percent),
+        None => t!("Build.Requirements.Install"),
+    };
+    let id = SharedString::from(format!("bc-install-{platform:?}-{requirement}"));
+    let chosen = offer.clone();
+    v_flex()
+        .gap_1()
+        .items_start()
+        .child(
+            div().text_color(p.muted).child(
+                t!(
+                    "Build.Requirements.Offer",
+                    name = &offer.name,
+                    size = megabytes(offer.size),
+                    licence = &offer.licence
+                )
+                .to_string(),
+            ),
+        )
+        .child(div().text_color(p.muted).child(offer.source.clone()))
+        .child(
+            Button::new(id)
+                .small()
+                .label(label.to_string())
+                .disabled(running.is_some())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.install(key.clone(), chosen.clone(), cx);
+                })),
+        )
+        .children(failed.map(|error| {
+            div().text_color(p.danger).child(
+                t!(
+                    "Build.Requirements.InstallFailed",
+                    name = &offer.name,
+                    error = error
+                )
+                .to_string(),
+            )
+        }))
+        .into_any_element()
+}
+
+/// `bytes` as a user reads a download's size.
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }

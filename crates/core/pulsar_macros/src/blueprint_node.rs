@@ -481,17 +481,13 @@ fn fn_definition(input: &ItemFn, intrinsic: bool, native_only: bool) -> TokenStr
     }
 }
 
-/// The `NodeMetadata` static in the linkme registry. The registry needs linkme
-/// (native feature only).
+/// The node's `NodeMetadata`, submitted to `pulsar_std`'s registry (native
+/// feature only).
 fn registry_registration(
     fn_name_str: &str,
     span: proc_macro2::Span,
     parts: &NodeParts,
 ) -> TokenStream2 {
-    let registry_ident = syn::Ident::new(
-        &format!("__BLUEPRINT_NODE__{}", fn_name_str.to_uppercase()),
-        span,
-    );
     let node_type_ident = syn::Ident::new(parts.node_type, span);
     let registry_cfg = if parts.native_only {
         quote! { #[cfg(all(not(target_arch = "wasm32"), feature = "native"))] }
@@ -520,9 +516,8 @@ fn registry_registration(
     } = returns;
     quote! {
         #registry_cfg
-        #[::linkme::distributed_slice(crate::registry::native_registry::BLUEPRINT_REGISTRY)]
-        #[linkme(crate = ::linkme)]
-        static #registry_ident: crate::NodeMetadata = crate::NodeMetadata {
+        crate::registry::inventory::submit! {
+            crate::NodeMetadata {
             name: #fn_name_str,
             node_type: crate::NodeTypes::#node_type_ident,
             params: &[#(#params),*],
@@ -539,6 +534,7 @@ fn registry_registration(
             color: #color_opt,
             imports: #imports_array,
             conversion: #conversion_expr,
-        };
+            }
+        }
     }
 }

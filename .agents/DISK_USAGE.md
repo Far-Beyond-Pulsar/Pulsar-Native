@@ -75,6 +75,13 @@ A watcher must not wake on what the engine writes
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
 
+## Level copies
+
+`<level>.bak`, beside the level: the level as it was before the first editor save that put a class older editors
+cannot read into it (`pulsar_class::records::NewerFormatClassRegistration`). At most one per level file, the size of
+that file, never rewritten (`DoesNotAccumulate` in kind; the gate does not see project files). It is the user's: nothing
+deletes it.
+
 ## Generated files beside assets
 
 Impostor atlases (`meshes_component::impostor_store`) are written beside the `.mesh` they belong to: one file a mesh and a

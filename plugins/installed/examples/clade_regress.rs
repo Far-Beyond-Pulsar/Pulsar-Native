@@ -19,7 +19,7 @@ use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use engine_state::settings::ConfigValue;
 use helio_foliage_api::stats::{STORED_AS_IMPOSTORS, STORED_LISTED, STORED_VG_INSTANCES};
-use installed_plugins::foliage_plugin::foliage_component::StoredFoliageComponent;
+use installed_plugins::foliage_plugin::foliage_component::FoliageVolume;
 use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runtime;
 use ui_level_editor::scene_edit::Transform;
 use ui_level_editor::LevelEditorState;
@@ -97,7 +97,7 @@ fn level() -> Result<LevelEditorState, String> {
     {
         let mut world = state.scene.world_mut();
         let object = world.entity_for(&id).ok_or("the stand object")?;
-        let layer = StoredFoliageComponent {
+        let layer = FoliageVolume {
             file: clade_plant::STAND_FILE.into(),
             enabled: true,
             ..Default::default()
@@ -106,7 +106,7 @@ fn level() -> Result<LevelEditorState, String> {
             .map_err(|error| format!("the stored layer was not attached: {error:?}"))?;
         // Through the class's write path: its property_written hook binds the file.
         pulsar_world_registry::values::set_world_component_property(
-            "StoredFoliageComponent",
+            "FoliageVolume",
             &mut world,
             entity,
             "virtual_geometry",

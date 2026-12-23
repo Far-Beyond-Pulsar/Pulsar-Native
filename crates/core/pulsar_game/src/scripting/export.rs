@@ -24,8 +24,8 @@
 //! subscribe. The exporter refuses such a class rather than silently
 //! dropping its handlers.
 
+use crate::clock::Instant;
 use std::sync::Arc;
-use std::time::Instant;
 
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::DEFAULT_BUDGET;

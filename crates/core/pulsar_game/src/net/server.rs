@@ -1,11 +1,11 @@
 //! The server's side in the game: what is replicated, read from the world and
 //! published for the network thread ([`super::delivery`]).
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Instant;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
 use engine_backend::scene::{SceneWorldExt, StableId};
@@ -646,17 +646,23 @@ impl Server {
         let Some(driver) = &game.scripts else {
             return;
         };
-        let mut asked = Vec::new();
+        let (mut asked, mut known) = (Vec::new(), Vec::new());
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
         for heard in self.heard.try_iter() {
             match heard {
-                Heard::Ready { player, since } if since == self.since => {
+                Heard::Ready {
+                    player,
+                    since,
+                    identity,
+                } if since == self.since => {
                     self.players.entry(player).or_default();
+                    known.push((player, identity));
                 }
                 // It has not heard yet that the level is another one.
                 Heard::Ready { .. } => {}
                 Heard::Left { player } => {
                     self.players.remove(&player);
+                    driver.part_with(PlayerId::from(player));
                 }
                 Heard::Asks {
                     player,
@@ -683,8 +689,12 @@ impl Server {
             .collect();
         driver.seat_players(&players);
         drop(driver);
-        if !players.is_empty() || !self.piloted.is_empty() {
-            self.pilot(&mut game.scene_store.write_traced().world, asked);
+        if !players.is_empty() || !self.piloted.is_empty() || !known.is_empty() {
+            let mut store = game.scene_store.write_traced();
+            for (player, identity) in known {
+                replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
+            }
+            self.pilot(&mut store.world, asked);
         }
     }
 
