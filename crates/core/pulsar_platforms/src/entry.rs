@@ -31,7 +31,10 @@ use crate::{Preparation, TargetContext, TargetPlatform, tool};
 const HOT_RELOAD: &str = "hot-reload";
 /// How a program built with [`HOT_RELOAD`] is linked. The editor finds the
 /// program's functions by name, so all are there, each has an address of its
-/// own, and `main` tells where the system loaded it.
+/// own, and `main` tells where the system loaded it. `/OPT:NOREF` with debug
+/// information turns incremental linking on in MSVC's linker unless it is
+/// refused: it puts padding between the parts of a section, which breaks the
+/// lists `linkme` makes of one, and jumps in front of the functions.
 const BUILD_SCRIPT: &str = r#"fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var_os("CARGO_FEATURE_HOT_RELOAD").is_none() {
@@ -39,7 +42,7 @@ const BUILD_SCRIPT: &str = r#"fn main() {
     }
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     let arguments: &[&str] = if msvc {
-        &["/EXPORT:main", "/OPT:NOREF,NOICF", "/DEBUG:FULL"]
+        &["/EXPORT:main", "/OPT:NOREF,NOICF", "/INCREMENTAL:NO", "/DEBUG:FULL"]
     } else {
         &["-Wl,--export-dynamic-symbol=main", "-Wl,--no-gc-sections"]
     };

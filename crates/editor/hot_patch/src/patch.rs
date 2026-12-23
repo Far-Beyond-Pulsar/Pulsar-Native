@@ -138,7 +138,9 @@ fn link(source: &Path, inputs: &[PathBuf], folder: &Path) -> Result<PathBuf, Pat
         .arg(source);
     if cfg!(windows) {
         // Nothing may be left out or made one: the game looks for all of them.
-        rustc.args(["-C", "link-arg=/OPT:NOREF,NOICF"]);
+        // Without the second one MSVC's linker would link it incrementally, with
+        // jumps in front of the functions.
+        rustc.args(["-C", "link-args=/OPT:NOREF,NOICF /INCREMENTAL:NO"]);
     } else {
         // What the program does not have is an error here, not when it is called.
         rustc.args(["-C", "link-arg=-Wl,-z,defs", "-C", "link-dead-code"]);
