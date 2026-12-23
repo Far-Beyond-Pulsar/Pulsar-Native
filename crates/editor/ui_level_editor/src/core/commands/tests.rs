@@ -1162,21 +1162,19 @@ mod undo_redo_tests {
     /// A test kind with one sub-object per point, which it can move.
     struct UiMovers(Vec<[f64; 3]>);
 
-    static UI_MOVERS: engine_backend::subsystems::render::helio_renderer::SubObjectFns =
-        engine_backend::subsystems::render::helio_renderer::SubObjectFns {
+    static UI_MOVERS: engine_backend::scene::pick::SubObjectFns =
+        engine_backend::scene::pick::SubObjectFns {
             noun: "movers",
             pick_ray: |_, _, _, _, _, _| {},
             resolve: |world, object, handle| {
                 let position = *world.get::<UiMovers>(object)?.0.get(handle.0 as usize)?;
-                Some(
-                    engine_backend::subsystems::render::helio_renderer::InstanceInfo {
-                        position,
-                        rotation: [0.0; 3],
-                        scale: [1.0; 3],
-                        bounds: Default::default(),
-                        label: String::new(),
-                    },
-                )
+                Some(engine_backend::scene::pick::InstanceInfo {
+                    position,
+                    rotation: [0.0; 3],
+                    scale: [1.0; 3],
+                    bounds: Default::default(),
+                    label: String::new(),
+                })
             },
             count: |world, object| {
                 world
@@ -1185,7 +1183,7 @@ mod undo_redo_tests {
             },
             pick_volume: None,
             apply: Some(|world, object, edit| {
-                use engine_backend::subsystems::render::helio_renderer::{EditError, InstanceEdit};
+                use engine_backend::scene::pick::{EditError, InstanceEdit};
                 let InstanceEdit::Transform { set, from, to } = edit else {
                     return Err(EditError::Unsupported);
                 };
@@ -1207,7 +1205,7 @@ mod undo_redo_tests {
         };
 
     inventory::submit! {
-        engine_backend::subsystems::render::helio_renderer::PickRegistration {
+        engine_backend::scene::pick::PickRegistration {
             origin: pulsar_plugins::engine_origin!(),
             name: "test.ui_movers",
             shape: |_, _| None,
@@ -1220,8 +1218,8 @@ mod undo_redo_tests {
     /// A drag of the selection proxy is one undo step that edits the sub-object, not an object.
     #[test]
     fn a_dragged_sub_object_is_one_undo_step_that_redoes() {
+        use engine_backend::scene::pick::sync_instance_proxy;
         use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection, SceneWorldExt};
-        use engine_backend::subsystems::render::helio_renderer::sync_instance_proxy;
         use plugin_editor_api::undo::lock;
         let mut state = LevelEditorState::new();
         let id = execute_command(
@@ -1384,8 +1382,8 @@ mod undo_redo_tests {
     /// A test kind that can delete: whether each sub-object is there.
     struct UiDeletables(Vec<bool>);
 
-    static UI_DELETABLES: engine_backend::subsystems::render::helio_renderer::SubObjectFns =
-        engine_backend::subsystems::render::helio_renderer::SubObjectFns {
+    static UI_DELETABLES: engine_backend::scene::pick::SubObjectFns =
+        engine_backend::scene::pick::SubObjectFns {
             noun: "deletables",
             pick_ray: |_, _, _, _, _, _| {},
             resolve: |_, _, _| None,
@@ -1396,7 +1394,7 @@ mod undo_redo_tests {
             },
             pick_volume: None,
             apply: Some(|world, object, edit| {
-                use engine_backend::subsystems::render::helio_renderer::{EditError, InstanceEdit};
+                use engine_backend::scene::pick::{EditError, InstanceEdit};
                 let (set, there) = match edit {
                     InstanceEdit::Delete { set } => (set, false),
                     InstanceEdit::Restore { set } => (set, true),
@@ -1418,7 +1416,7 @@ mod undo_redo_tests {
         };
 
     inventory::submit! {
-        engine_backend::subsystems::render::helio_renderer::PickRegistration {
+        engine_backend::scene::pick::PickRegistration {
             origin: pulsar_plugins::engine_origin!(),
             name: "test.ui_deletables",
             shape: |_, _| None,

@@ -38,7 +38,7 @@ pulsar_settings = { workspace = true }
 # A plugin library's copy of the engine state binds to the host's engine context (the project path).
 engine_state = { workspace = true }
 # `export_plugin_build!` attaches a library's Helio to the host's (`helio_core::runtime`).
-helio-core = { workspace = true }
+helio-core = { workspace = true, optional = true }
 # A library's parked threads must be found by the host's unlocks: `export_plugin!` attaches
 # its copy of the parking lot to the host's.
 parking_lot_core = "0.9"
@@ -78,7 +78,7 @@ shared-dylibs = ["dep:wgpui_dylib", "dep:ui_dylib", "dep:reflection_dylib", "ref
 default = []
 # Runtime cooking and script compilation do not require the editor UI. Editor
 # hosts opt into this feature for GPUI panels, editor services and commands.
-editor = ["dep:gpui-ce", "dep:ui", "dep:window_manager", "dep:pulsar_lsp"]
+editor = ["dep:gpui-ce", "dep:helio-core", "dep:ui", "dep:window_manager", "dep:pulsar_lsp"]
 
 [lints]
 workspace = true

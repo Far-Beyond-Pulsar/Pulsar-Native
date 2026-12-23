@@ -431,7 +431,7 @@ impl EmbeddedGame {
         let scene_store = Arc::clone(&tick_loop.scene_store);
         // The level's pipeline, as a game chooses it (only game renderers
         // read this slot; the editor viewport has the level's own setting).
-        crate::standalone::select_level_pipeline(&project_root, scene_path.as_deref());
+        crate::level_pipeline::select_level_pipeline(&project_root, scene_path.as_deref());
         let mut options = SceneRendererOptions::game(DeviceOwner::Host, false);
         options.pipeline_build = pipeline_build;
         let renderer = SceneRenderer::new(
