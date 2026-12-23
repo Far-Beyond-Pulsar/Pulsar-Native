@@ -491,6 +491,15 @@ fn set_shadow_budget(millions: f64) {
         .expect("set");
 }
 
+/// `mesh_instances.share_shadows`.
+fn set_share_shadows(on: bool) {
+    engine_state::settings::global_config()
+        .owner_handle(engine_state::settings::NS_PROJECT, "mesh_instances")
+        .expect("the settings")
+        .set("share_shadows", on)
+        .expect("set");
+}
+
 /// The casters the shadow face that leaves most out leaves out, and under which width.
 fn left_out(renderer: &HelioRenderer) -> [u64; 2] {
     let stats = renderer.frame_stats().expect("drawn");
@@ -526,6 +535,9 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     set_shadow_budget(24.0);
     let budget = harness.picture_of(&mut renderer, true, "budget_default");
     let [casters, texels] = left_out(&renderer);
+    set_share_shadows(false);
+    let dropped = harness.picture_of(&mut renderer, true, "budget_dropped");
+    set_share_shadows(true);
     for step in (1..=20).chain((0..20).rev()) {
         harness.aside.set(f64::from(step) * 0.2);
         harness.frames(&mut renderer, 8);
@@ -551,9 +563,12 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     let (missed, _) = difference(&truth, &budget);
     let (moved, _) = difference(&budget, &back);
     println!("shadows change {shadows} pixels; the budget {missed}, leaving out {casters} under {texels} texels; there and back {moved}");
-    let [truth, budget, bare] = [&truth, &budget, &bare].map(blocks);
+    let [truth, budget, bare, dropped] = [&truth, &budget, &bare, &dropped].map(blocks);
     let shade: f32 = bare.iter().zip(&truth).map(|(bare, truth)| bare - truth).sum();
     let kept = bare.iter().zip(&budget).map(|(bare, budget)| bare - budget).sum::<f32>() / shade;
+    let unshared = bare.iter().zip(&dropped).map(|(bare, dropped)| bare - dropped).sum::<f32>() / shade;
+    println!("{:.1}% of the shade is kept where shadows are not shared", unshared * 100.0);
+    assert!(unshared < 0.8, "the setting changes the picture: {unshared}");
     let off = truth.iter().zip(&budget).map(|(a, b)| (a - b).abs()).sum::<f32>() / shade;
     println!("{:.1}% of the shade is kept, blocks are off by {:.1}% of it", kept * 100.0, off * 100.0);
     // A step's change of the whole shade, and of its blocks.

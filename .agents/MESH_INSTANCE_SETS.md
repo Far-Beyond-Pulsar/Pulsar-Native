@@ -160,7 +160,7 @@ casters left change by a few and in width by an eighth of an octave. The choice 
 the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many;
 `meshes.set_instances_drawn`, `meshes.set_clusters_drawn` and `meshes.set_triangles_drawn` say what the view drew. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
-move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
+move. *Rays:* at most 4,096 instances (`mesh_instances.ray_instances`) of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
 eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records, twice as many as are kept, because a
 cell across a jump of the sort order is wide; each is an instance of the
 holder's acceleration structure (the fallback), with no light of its own to sample.
@@ -196,6 +196,20 @@ More sets of the same mesh cost nothing that shows; what is seen costs. At 178,4
 clusters 0.44. The shadow pass takes 0.09 while nothing changes: only the GPU knows in time whether a cascade of the sun moved, so its faces are gone over,
 as one batch, in every frame the lights' atlas is asked for them. The CPU times are noisy: the machine was compiling.
 
+## Settings
+
+Project Settings, group `mesh_instances`; all act at once, without a restart. A limit that changes the picture is a finding that names its setting.
+
+| Key | Default | Range | What it does |
+|---|---|---|---|
+| `shadow_triangles` | 24 (millions) | 1 to 200 | triangles in one shadow map; statistics `meshes.set_shadow_triangles` against `_limit` |
+| `share_shadows` | on | | past that, some small instances cast for the others; off: the smallest cast none and the ground gets lighter |
+| `max_instances` | 1,048,576 | 65,536 to 4,194,304 | instances a frame draws, once a material section; `meshes.set_instances_drawn` against `meshes.set_instances_limit` |
+| `classic_triangles` | 64 (millions) | 1 to 512 | triangles a frame draws without virtual geometry |
+| `ray_instances` | 4,096 | 0 to 16,384 | instances traced light sees |
+
+Clusters have no limit of their own: `virtual_geometry.max_visible_clusters` holds for the sets' run as for the others.
+
 ## Limits
 
 - An instance is not an object: nothing collides with it, no script finds it, and the editor selects it and shows it but does not move it.
@@ -205,7 +219,7 @@ as one batch, in every frame the lights' atlas is asked for them. The CPU times 
 - Sets are drawn in the main view only, not in portals, planar reflections or captures of a view of their own.
 - Shadows come from the fallback mesh, and a set whose object moves draws the lights' static maps again.
 - A file written again on disk is read when the level is loaded again.
-- Rays: 4,096 instances, and an emissive section lights only what a ray hits it from.
+- Rays: 4,096 instances by default, and an emissive section lights only what a ray hits it from.
 
 ## Overlap with the virtual geometry pull requests (Plugin_Meshes 89, Pulsar-Native 2454)
 
