@@ -127,6 +127,11 @@ fn players_follow_the_server_to_another_level() {
     run_until(&mut games, "the door moves", |g| {
         g[1..].iter().all(|player| x(player, "door") == Some(24.0))
     });
+    let decides = |game: &TickLoop| {
+        pulsar_class::replication::has_authority(&game.scene_store.read_traced().world)
+    };
+    assert!(decides(&games[0]));
+    assert!(!decides(&games[1]) && !decides(&games[2]));
     pulsar_content::set_current(before);
 }
 

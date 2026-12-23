@@ -6,7 +6,9 @@
 //! [`serve`](TickLoop::serve)s; a client [`connect`](TickLoop::connect)s. Objects the server marks
 //! [`Replicated`] ([`TickLoop::replicate`]) are spawned, moved and destroyed
 //! on every client they are relevant to. Level-placed objects are matched by
-//! their stable id. Nothing else replicates yet.
+//! their stable id. An object whose class has a replicated variable, or that
+//! has a `ReplicationComponent`, needs no mark; its replicated variables and
+//! component properties follow it ([`fields`]).
 //!
 //! The server's game thread only publishes what changed, into the segments of
 //! `pulsar_state_sync::cells`, and never waits for the network: a thread of
@@ -309,6 +311,7 @@ impl TickLoop {
                 .unwrap_or_else(|p| p.into_inner())
                 .set_authority(false);
         }
+        pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world);
         self.net = Some(Box::new(NetSession {
             side: Side::Client(Box::new(client::Client::new(connection))),
             started: Instant::now(),
