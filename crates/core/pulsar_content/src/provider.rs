@@ -60,18 +60,18 @@ impl FsProvider for ContentFsProvider {
         }
     }
 
-    /// A loose file is streamed from the disk: the trait's fallback reads all of
-    /// it into memory, and the pak's own containers, gigabytes each, are loose
-    /// files under the root.
+    /// Packed and loose files are both read a part at a time: the trait's
+    /// fallback reads all of a file into memory, and the pak's own containers,
+    /// gigabytes each, are loose files under the root.
     fn open_read(&self, path: &Path) -> Result<Box<dyn engine_fs::ReadSeek>> {
         match self.pak_file(path) {
-            Some(rel) => Ok(Box::new(std::io::Cursor::new(self.pak.read(&rel)?))),
+            Some(rel) => Ok(Box::new(self.pak.open_entry(&rel)?)),
             None => self.local.open_read(path),
         }
     }
 
     fn open_read_streams(&self, path: &Path) -> bool {
-        self.pak_file(path).is_none() && self.local.open_read_streams(path)
+        self.pak_file(path).is_some() || self.local.open_read_streams(path)
     }
 
     fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {

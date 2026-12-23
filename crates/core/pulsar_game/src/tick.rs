@@ -409,7 +409,9 @@ impl TickLoop {
             // While nothing ticks, the renderer shows what the editor changes.
             self.pace_sublevels(!paused);
         }
-        if !paused {
+        if paused {
+            engine_backend::scene::game_hooks::pause(self.component_runtime.scope_mut());
+        } else {
             self.pending_steps = 0;
             // The paused wall time is not game time.
             self.clock.skip_to_now();
