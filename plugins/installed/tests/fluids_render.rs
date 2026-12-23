@@ -156,9 +156,7 @@ impl Screen {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         // Lavapipe (Mesa 25.2) crashes in the water's underwater shaders,
         // which run until the GPU has said the eye is out of the water.
-        if adapter.get_info().device_type == wgpu::DeviceType::Cpu
-           
-        {
+        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
             return None;
         }
         let features = helio::usable_adapter_features(&adapter);
