@@ -641,6 +641,7 @@ engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }

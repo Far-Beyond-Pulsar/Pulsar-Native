@@ -1,0 +1,17 @@
+[package]
+name = "pulsar_liquids"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Whether a point is in a liquid, how deep, which way is up from there and how it flows: the level surfaces that plugins register, flat or round a planet, and simulated ones, headless and naming no kind."
+
+[dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
+pulsar_scenedb = { workspace = true }
+glam = { workspace = true }
+inventory = { workspace = true }
+
+[lints]
+workspace = true

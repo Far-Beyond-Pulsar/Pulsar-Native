@@ -164,6 +164,9 @@ pub struct Step {
     /// Metres per second in full, standing and crouched.
     pub speed: f32,
     pub crouched_speed: f32,
+    /// Where it goes where it swims, metres per second: x, up and z as if it
+    /// stood level.
+    pub swim: [f32; 3],
     /// How fast it gets to that speed, metres per second squared.
     pub acceleration: f32,
     /// The upward speed it jumps with if it stands on something; 0 for none.
@@ -174,15 +177,23 @@ pub struct Step {
     pub standing_height: f32,
 }
 
+/// How something goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gait {
+    Walks,
+    Crouches,
+    Swims,
+}
+
 impl Step {
     /// Its speed over the ground after the step, `now` before.
-    pub fn velocity(&self, now: [f32; 2], crouched: bool) -> [f32; 2] {
-        let speed = if crouched {
-            self.crouched_speed
-        } else {
-            self.speed
+    pub fn velocity(&self, now: [f32; 2], gait: Gait) -> [f32; 2] {
+        let over_ground = |speed: f32| self.direction.map(|axis| axis * speed);
+        let wanted = match gait {
+            Gait::Walks => over_ground(self.speed),
+            Gait::Crouches => over_ground(self.crouched_speed),
+            Gait::Swims => [self.swim[0], self.swim[2]],
         };
-        let wanted = self.direction.map(|axis| axis * speed);
         speed_toward(now, wanted, self.acceleration * STEP_SECONDS)
     }
 }
@@ -479,7 +490,7 @@ mod tests {
             let orders = piloted.take_orders();
             self.at = orders.back_to.unwrap_or(self.at);
             let stood = orders.steps.iter().map(|step| {
-                self.at.velocity = step.velocity(self.at.velocity, false);
+                self.at.velocity = step.velocity(self.at.velocity, Gait::Walks);
                 self.at.position[0] += f64::from(self.at.velocity[0] * STEP_SECONDS);
                 self.at.position[2] += f64::from(self.at.velocity[1] * STEP_SECONDS);
                 self.at.position[0] = self.at.position[0].min(5.0);

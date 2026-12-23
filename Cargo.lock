@@ -5069,8 +5069,10 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_solids",
  "pulsar_world_registry",
+ "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "ui_level_editor",
 ]
 
 [[package]]
@@ -8217,7 +8219,6 @@ dependencies = [
  "helio-settings",
  "helio-tasks",
  "helio-voxel-world",
- "helio-water-api",
  "image",
  "miniz_oxide",
  "naga",
@@ -8512,6 +8513,10 @@ dependencies = [
 [[package]]
 name = "helio-water-api"
 version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "scenedb_api",
+]
 
 [[package]]
 name = "helio-web-demos"
@@ -14054,6 +14059,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -15572,6 +15578,16 @@ name = "pulsar_library_image"
 version = "0.1.0"
 dependencies = [
  "rustc-demangle",
+]
+
+[[package]]
+name = "pulsar_liquids"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_plugins",
+ "scenedb_api",
 ]
 
 [[package]]
@@ -23427,6 +23443,7 @@ dependencies = [
  "helio-asset-compat",
  "helio-bake",
  "helio-bake-host",
+ "helio-capture",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -23468,6 +23485,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "helio",
  "helio-feature-api",
  "helio-foliage-api",
@@ -23476,6 +23494,8 @@ dependencies = [
  "helio-water-api",
  "helio_component",
  "profiling_api",
+ "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -23522,6 +23542,7 @@ dependencies = [
  "plugin_editor_api",
  "pollster 0.4.0",
  "pulsar_class",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",

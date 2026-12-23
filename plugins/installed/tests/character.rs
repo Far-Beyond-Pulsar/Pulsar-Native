@@ -548,6 +548,132 @@ fn a_character_walks_around_a_planet_upright() {
     }
 }
 
+/// Water all the way round a planet: a character that looks along the surface
+/// swims on around it with its head out, upright everywhere, and one that
+/// looks down dives. It says that it swims, and gets there at its swimming
+/// speed.
+#[test]
+fn a_character_swims_around_a_planet() {
+    use installed_plugins::water_plugin::water_component::WATER_VOLUME_CLASS_NAME;
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    // Its sea is 5 m over its ground.
+    let planet = world
+        .spawn_object(SpawnObject::new("Planet").with_id("planet"))
+        .unwrap();
+    for (class, properties) in [
+        (
+            "ColliderComponent",
+            [
+                ("shape", serde_json::json!("Sphere")),
+                ("radius", serde_json::json!(PLANET)),
+            ],
+        ),
+        (
+            WATER_VOLUME_CLASS_NAME,
+            [
+                ("bounded", serde_json::json!(false)),
+                ("surface_height_offset", serde_json::json!(5.0)),
+            ],
+        ),
+    ] {
+        let new = NewInstance::new(class);
+        pulsar_world_registry::place_component(&mut world, planet, new, ComponentPayload::Default)
+            .unwrap();
+        for (property, value) in properties {
+            pulsar_world_registry::set_component_property(
+                &mut world, planet, class, 0, property, value,
+            )
+            .unwrap();
+        }
+    }
+    let (owner, instance) = character(&mut world);
+    let transform = world.get_mut::<Transform>(owner).unwrap();
+    { transform }.get_mut().position = [0.0, PLANET + 4.5, 0.0];
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.move_input = [0.0, 1.0];
+    character.swim_speed = 6.0;
+    drop(character);
+
+    let mut state = ComponentRuntimeState::default();
+    let at =
+        |world: &World| glam::DVec3::from(world.get::<Transform>(owner).unwrap().load().position);
+    let swims = |world: &World| world.get::<CharacterComponent>(instance).unwrap().swimming;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut quarters = [false; 4];
+    let mut swum = 0;
+    while quarters != [true; 4] {
+        assert!(Instant::now() < deadline, "got to {quarters:?}");
+        tick(&mut world, &hub, &mut state, 1);
+        std::thread::sleep(Duration::from_millis(1));
+        let at = at(&world);
+        swum += 1;
+        if swum < 300 {
+            continue;
+        }
+        assert!(swims(&world), "{at}");
+        // Its middle, with 1.53 m of its 1.8 under.
+        let height = at.length() - PLANET - 5.0;
+        assert!(
+            (-0.75..-0.5).contains(&height),
+            "{at}: {height} m over the sea"
+        );
+        assert!(at.x.abs() < 0.5, "straight on: {at}");
+        let quarter = (-at.z).atan2(at.y).rem_euclid(std::f64::consts::TAU);
+        quarters[(quarter / std::f64::consts::FRAC_PI_2) as usize % 4] = true;
+    }
+
+    let velocity = glam::DVec3::from_slice(&desired(&world, owner));
+    assert!((velocity.length() - 6.0).abs() < 0.1, "{velocity}");
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.move_input = [0.0, 0.0];
+    character.crouch = true;
+    drop(character);
+    for _ in 0..400 {
+        tick(&mut world, &hub, &mut state, 1);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let depth = at(&world).length() - PLANET;
+    assert!((0.5..1.3).contains(&depth), "at the bottom: {depth}");
+    assert!(swims(&world));
+}
+
+/// Swimming, it goes where it looks; a little off level is level.
+#[test]
+fn swimming_goes_where_the_view_looks() {
+    use character_plugin::swim_velocity;
+    let ahead = character_plugin::movement_direction(90.0, [0.0, 1.0]);
+    let level = swim_velocity(ahead, 90.0, -10.0, false, 2.0);
+    let near = |got: [f32; 3], want: glam::Vec3| {
+        assert!(
+            (glam::Vec3::from(got) - want).length() < 1e-4,
+            "{got:?} for {want}"
+        );
+    };
+    near(level, glam::Vec3::from(ahead) * 2.0);
+    near(
+        swim_velocity(ahead, 90.0, -90.0, false, 2.0),
+        glam::Vec3::NEG_Y * 2.0,
+    );
+    // Backwards while looking down it comes up.
+    let back = ahead.map(|part| -part);
+    near(
+        swim_velocity(back, 90.0, -90.0, false, 2.0),
+        glam::Vec3::Y * 2.0,
+    );
+    // Sideways it stays level whatever it looks at.
+    let right = character_plugin::movement_direction(90.0, [1.0, 0.0]);
+    near(
+        swim_velocity(right, 90.0, -80.0, false, 2.0),
+        glam::Vec3::from(right) * 2.0,
+    );
+    // Going down as well never makes it faster.
+    let down = swim_velocity(ahead, 90.0, 0.0, true, 2.0);
+    assert!(down[1] < -1.0 && glam::Vec3::from(down).length() < 2.001);
+}
+
 /// Run the movement system `ticks` times.
 fn tick(
     world: &mut World,
