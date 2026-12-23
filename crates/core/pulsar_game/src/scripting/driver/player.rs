@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 
 use engine_backend::scene::SceneWorldExt;
+use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 
 use super::ScriptDriver;
@@ -13,7 +14,7 @@ use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 
 /// Marks an object the player's own objects spawned when they began: their
 /// next ones spawn it again.
-struct PlayerSpawn;
+pub(super) struct PlayerSpawn;
 
 impl ScriptDriver {
     /// The role whose object `object` is, or is under, and that role's object.
@@ -43,20 +44,39 @@ impl ScriptDriver {
                         .is_some_and(|(role, _)| crate::roles::is_players(role));
                 if players {
                     world.insert(*entity, PlayerSpawn);
+                    // Their weapon is theirs, before its script begins.
+                    let owner = replication::owner_of(world, *by);
+                    replication::set_owner(world, *entity, owner);
                 }
             }
             queue(command);
         }
     }
 
-    /// Every object that is the player's.
+    /// Every object that is a player's.
     pub(crate) fn player_objects(&self, world: &World) -> HashSet<Entity> {
+        self.objects_of_players(world, |_| true)
+    }
+
+    /// Those of players on other machines. They have new ones when they join
+    /// again.
+    pub(crate) fn remote_player_objects(&self, world: &World) -> HashSet<Entity> {
+        let me = self.local_player_id();
+        self.objects_of_players(world, |player| player.is_some_and(|player| player != me))
+    }
+
+    fn objects_of_players(
+        &self,
+        world: &World,
+        which: impl Fn(Option<PlayerId>) -> bool,
+    ) -> HashSet<Entity> {
         self.role_entities()
             .into_iter()
             .filter(|(role, _)| crate::roles::is_players(role))
             .map(|(_, entity)| entity)
             .chain(world.query::<&PlayerSpawn>().map(|(entity, _)| entity))
             .filter(|entity| world.is_alive(*entity))
+            .filter(|entity| which(replication::owner_of(world, *entity)))
             .flat_map(|root| std::iter::once(root).chain(world.descendants_of(Some(root))))
             .collect()
     }
