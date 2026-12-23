@@ -25,7 +25,8 @@ The two ranges are two ways to count: from the cooked clusters, and scaled from 
 meshes do not leave. Distance is the wrong lever for this level; it is the right one for a level of several places with different meshes.
 
 **What does help here**, all of it outside this plan: the old copies of the growing pools (5,218 MiB of pools in the slice for about 1,200 of
-geometry; fix built in the memory series, not measured), the texture budget, and the 4,400 that lighting and targets take.
+geometry; fix built in the memory series, not measured). **The two largest blocks left are not geometry:** about 4,400 for lighting, targets
+and the rest, to be broken down by owner on the slice, and up to 3,072 of textures, which is the budget's limit and not a measured need.
 
 ## 2. Distance alone would damage the picture
 
@@ -57,7 +58,8 @@ declares no reach). The editor keeps everything, as that plan says.
 - *Wanted.* `InstancedMeshHost` withdraws a group's `OwnedGeometryWant` while no cell of its sets is wanted, and gives it back when one comes within
   range. The holder's 60 s grace then releases the copy, pages, ray structure and texture references in the ways that exist. No budget is added.
 - *Traced.* A holder of sets has a ray structure only while an instance of its mesh is among the traced ones. It is built before the instance joins
-  the scene and leaves after the same grace. This is the per-mesh weight that the planned budget for ray structures (`VRAM.md`, a note, not built)
+  the scene and leaves after the same grace. Until it is built the traced selection stays as it was, so an entering mesh must not leave a frame
+  without its reflection or shadow; a test compares every frame of a walk with a scene that holds all structures. This is the per-mesh weight that the planned budget for ray structures (`VRAM.md`, a note, not built)
   orders by: largest angular size. One budget for sets and objects.
 - *Loaded first.* Wants carry the nearest cell's distance, so meshes load nearest first. How much loads at once is the memory series' to limit.
 
@@ -89,10 +91,13 @@ Findings: "Mesh instances arrive later than the camera" (names Load Range; raise
 | 1. Meshes: wanted and traced | about 0.3 GiB, all from ray structures | the level's ten cameras: same picture, measured MiB; a test level of two places 1 km apart with different meshes holds one place's meshes; a camera going back and forth across the edge loads once |
 | 2. Rows | 2 to 20 MiB | picture unchanged at one pixel; no frame over budget; a walk across the level; the shadow redraw measured |
 
-**Recommended:** build step 1, for its ray structures here and its meshes in other levels. Do not build step 2 now: at 32 bytes a piece it
-pays from about 15 million pieces (roughly 0.5 GiB), or when far cells have a stand-in.
+**Decided (2026-12-23):**
 
-**Before step 1:** measure the whole level with the memory series in, so that the table above has real numbers.
+1. First the whole level is measured with the memory series in, so that the table above has real numbers.
+2. Step 1 is built on the shared local base, after the sets are adapted to Plugin_Meshes#89. The ray structures of traced meshes only come
+   first. One owner writes it, agreed with the work on streaming the fallback copies, which touches the same structures. If anything
+   visible changes it gets a setting.
+3. Step 2 is not built now. At 32 bytes a piece it pays from about 15 million pieces (roughly 0.5 GiB), or when far cells have a stand-in.
 
 **Not verified:** what occlusion hides beyond the range; how long a ray structure takes to come back and what its absence looks like meanwhile; the
 number of traced meshes, which assumes a selection by size alone. Step 1 changes `ray_scene.rs` (also in Plugin_Meshes#135) and stays on the local base.
