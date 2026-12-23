@@ -951,16 +951,6 @@ fn puff(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
     pulsar_world_registry::attach_value(world, object, puff).unwrap();
 }
 
-fn neural_fog(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
-    use installed_plugins::neural_fog_plugin::neural_fog_component::NeuralFogVolumeComponent;
-    let fog = NeuralFogVolumeComponent {
-        density: 6.0,
-        size: [1.2; 3],
-        ..Default::default()
-    };
-    pulsar_world_registry::attach_value(world, object, fog).unwrap();
-}
-
 fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entity) {
     use installed_plugins::neural_fluids_plugin::neural_fluids_component::FluidVolumeComponent;
     let smoke = FluidVolumeComponent {
@@ -975,11 +965,7 @@ fn neural_fluid(world: &mut pulsar_scenedb::World, object: pulsar_scenedb::Entit
 /// only. The wall glows dimly: the copy before it is darker than it, the copy
 /// in the open lighter than the black sky.
 fn a_wall_shadows_the_effects(tier: &str, device: wgpu::Device, queue: wgpu::Queue) {
-    let effects: [(&str, PlaceEffect); 3] = [
-        ("particles", puff),
-        ("neural_fog", neural_fog),
-        ("neural_fluids", neural_fluid),
-    ];
+    let effects: [(&str, PlaceEffect); 2] = [("particles", puff), ("neural_fluids", neural_fluid)];
     let frames = Frames::new(device, queue);
     let (hidden, open) = (Vec3::new(-1.6, 1.5, 0.6), Vec3::new(1.6, 1.5, 0.6));
     for (name, attach) in effects {
@@ -1066,20 +1052,11 @@ fn a_wall_shadows_the_effects_by_maps() {
 #[ignore = "diagnostic: prints GPU timings"]
 fn what_the_effects_shadows_cost() {
     use installed_plugins::neural_fluids_plugin::neural_fluids_component::FluidVolumeComponent;
-    use installed_plugins::neural_fog_plugin::neural_fog_component::NeuralFogVolumeComponent;
-    let fog: PlaceEffect = |world, object| {
-        let fog = NeuralFogVolumeComponent::default();
-        pulsar_world_registry::attach_value(world, object, fog).unwrap();
-    };
     let fluid: PlaceEffect = |world, object| {
         let smoke = FluidVolumeComponent::default();
         pulsar_world_registry::attach_value(world, object, smoke).unwrap();
     };
-    let effects: [(&str, PlaceEffect); 3] = [
-        ("Corona", puff),
-        ("NeuralFog", fog),
-        ("NeuralFluids", fluid),
-    ];
+    let effects: [(&str, PlaceEffect); 2] = [("Corona", puff), ("NeuralFluids", fluid)];
     for (tier, device) in [
         (
             "rays",
