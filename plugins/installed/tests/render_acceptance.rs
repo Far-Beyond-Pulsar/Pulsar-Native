@@ -1088,7 +1088,7 @@ fn environment_components_reach_the_frame() {
         let mut state = LevelEditorState::new();
         drop_mesh(&mut state);
         let mut renderer = harness.renderer(&state);
-        let before = harness.frames(&mut renderer, || {});
+        let before = harness.still_frames(&mut renderer, 0);
         before.dump(&format!("environment_{}_before", label.replace(' ', "_")));
         let added = execute_command(
             &mut state,
