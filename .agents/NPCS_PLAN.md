@@ -439,11 +439,35 @@ Ground that can be dug or built on is walked on as it is now, in the editor and 
 - **Editor.** Test Path and the other tools point at the navmesh as well as at colliders (`Navmesh::hit`), so they work
   on terrain.
 
-Measured in a debug build on four cores (`npcs_voxel.rs`): an NPC has another way 0.12 s after its way is dug, with the
-longest frame 2.6 ms against 2.2 ms before; 36 tiles of woods are built in 6.5 s.
+Measured in a release build on four cores (`npcs_voxel.rs`): an NPC has another way 84 ms after its way is dug; the
+longest frame of navigation and movement is 0.6 to 1.8 ms while that goes on, 0.4 ms otherwise. 36 tiles of woods are
+built in 4.6 s off the frame.
 
-Not built: long routes over a world larger than its navmesh box, tiles that stream around players, and ground whose
+Not built: worlds larger than their navmesh box, tiles that stream around players, and ground whose
 vertical leans from the world's (the side of a planet).
+
+### Long routes
+
+An NPC can be sent across a whole level, and thousands to one place.
+
+- **Search** (`nav/src/path.rs`). A* over polygons that leans towards the goal by up to 10% when the way is long (from 50
+  to 200 m). It goes on while the ground changes, and fails only when its own way did.
+- **Islands** (`nav/src/islands.rs`). Each tile keeps its parts and which parts of other tiles they lead to;
+  `Navmesh::settle` joins them after a change. A goal on another island is replaced by the closest place on the
+  walker's own before the search begins. Crossings count both ways here, so behind a one-way crossing the search itself
+  finds out.
+- **Shared ways** (`nav/src/ways.rs`). Of the agents that go to the same polygon the first looks for a way; the others join
+  it where they meet it, and add theirs. They are kept for 3 s.
+- **Frame** (`component/src/agent.rs`, `search`). On all cores, 1 ms to begin searches and 1 ms to go on with them, those
+  who lost their way first. An agent looks again when its own way was built over (`Route::is_stale`) or its goal moved,
+  and 3 s after a change elsewhere, in case that made a shorter way.
+- **Tried and dropped.** A coarse graph of the gates between tiles: 9 ms where the polygons took 4 ms.
+
+Measured (`cargo bench -p npcs_nav --bench routes`: 1 km² of hills, woods and houses, 134,113 polygons, four cores):
+0.7 km takes 0.34 ms at the median, 1 km 0.58 ms (95%: 1.84 ms), a goal out of reach 0.9 to 1.8 ms. A way is 0.7% longer
+than the shortest on average, 2.5% at most; sharing adds 0.2% for a crowd that sets off together and 1% from all over the
+level (9% at most). 1,000 agents from one crowd over 1 km: 42 ms of planning in all, 1.6 s alone. Islands after one tile
+changed: 0.56 ms.
 
 ### Checks
 
