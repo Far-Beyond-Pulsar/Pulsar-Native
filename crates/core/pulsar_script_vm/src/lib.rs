@@ -76,7 +76,7 @@ pub use module_builder::{
 };
 pub use native::{
     Access, GenericNative, GenericProvider, Host, NativeBuilder, NativeFn, NativeProvider,
-    NativeRegistration, NativeRegistry, Origin, PolyNative,
+    NativeRegistration, NativeRegistry, Origin, PolyNative, PolyProvider,
 };
 pub use types::{
     ComponentAddressing, ComponentProvider, Obj, Outcome, ProvidedComponent, ScriptKey,

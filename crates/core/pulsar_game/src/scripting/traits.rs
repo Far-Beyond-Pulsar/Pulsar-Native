@@ -34,13 +34,15 @@
 //! dispatches to a C++ or a Blueprint implementation, and the interfaces live
 //! on the generated class, so a cooked game needs no graph.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
-use pulsar_class::{ClassEntry, ClassId};
+use pulsar_class::{ClassEntry, ClassId, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::ScriptRuntime;
+use pulsar_script_vm::{Host, NativeFn, NativeRegistration, PolyNative, PolyProvider, Type, Value};
 use pulsar_traits::conformance::{
     self, normalize_name, signature_text, IssueKind, ProvidedMethod, ProvidedParam, ProvidedReturn,
     Severity,
@@ -48,7 +50,135 @@ use pulsar_traits::conformance::{
 use pulsar_traits::sources::{bound_method, component_implementer_id};
 use pulsar_traits::{Binding, TraitIndex};
 
+use super::commands::{queue, WorldCommand};
 use super::driver::DriverReport;
+
+/// What a native can ask about traits while a driver frame runs: the
+/// project's index and what each class declares.
+pub(crate) struct TraitView {
+    index: Arc<TraitIndex>,
+    /// Effective trait ids by class id and by class name.
+    classes: HashMap<String, Arc<BTreeSet<String>>>,
+}
+
+impl TraitView {
+    /// Does the script class of `entity`, or a component on it, implement the
+    /// trait `reference` names? `false` also when the trait or the class's
+    /// declarations are unknown.
+    pub(super) fn implements(&self, world: &World, entity: Entity, reference: &str) -> bool {
+        let Some(record) = self.index.resolve_trait(reference) else {
+            return false;
+        };
+        let db = self.index.db();
+        if pulsar_world_registry::instances::component_metadata_records(world, entity)
+            .into_iter()
+            .any(|component| {
+                db.implements(&component_implementer_id(&component.class_name), &record.id)
+            })
+        {
+            return true;
+        }
+        pulsar_class::world::class_instance_of(world, entity).is_some_and(|instance| {
+            self.classes
+                .get(instance.class.as_str())
+                .or_else(|| {
+                    self.classes
+                        .get(instance.class_name.trim_end_matches(".class"))
+                })
+                .is_some_and(|traits| traits.contains(&record.id))
+        })
+    }
+}
+
+thread_local! {
+    /// The view of the driver frame running on this thread.
+    static VIEW: RefCell<Option<Arc<TraitView>>> = const { RefCell::new(None) };
+}
+
+/// Installs a [`TraitView`] for this thread while it lives.
+pub(crate) struct ViewGuard(Option<Arc<TraitView>>);
+
+impl ViewGuard {
+    pub(crate) fn install(view: Arc<TraitView>) -> Self {
+        Self(VIEW.with(|v| v.borrow_mut().replace(view)))
+    }
+}
+
+impl Drop for ViewGuard {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        VIEW.with(|v| *v.borrow_mut() = previous);
+    }
+}
+
+fn trait_call_native() -> Vec<PolyNative> {
+    vec![PolyNative::new(
+        "trait::call",
+        vec![
+            ("target", Type::Entity),
+            ("trait", Type::Str),
+            ("method", Type::Str),
+        ],
+        Type::Unit,
+        |_: &mut Host<'_>, args: &mut [Value]| {
+            let (Some(Value::Entity(target)), Some(trait_ref), Some(method)) = (
+                args.first().cloned(),
+                args.get(1).and_then(Value::as_str),
+                args.get(2).and_then(Value::as_str),
+            ) else {
+                return Err(pulsar_script_vm::ScriptError::native(
+                    "trait::call: expected an entity, a trait and a method",
+                ));
+            };
+            let command = WorldCommand::CallTrait {
+                target,
+                trait_ref: trait_ref.to_owned(),
+                method: method.to_owned(),
+                args: args[3..].to_vec(),
+            };
+            if target != Entity::DANGLING && !queue(command) {
+                tracing::warn!("trait::call outside a script driver frame; nothing was called");
+            }
+            Ok(Value::Unit)
+        },
+    )
+    .doc(
+        "Call a method of a trait on an object: its Blueprint's event and the components that \
+         implement the trait. Runs at the end of the script phase; an object that does not \
+         implement the trait is left alone.",
+    )
+    .attr("category", "Traits")]
+}
+
+inventory::submit! {
+    PolyProvider { natives: trait_call_native }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("trait::implements")
+                .doc(
+                    "Whether an object implements a trait (its id, path or name), through its \
+                     Blueprint or one of its components.",
+                )
+                // A pure node, but it reads this thread's frame, so it must
+                // not run in the parallel read stage.
+                .side_effect_free()
+                .attr("access", "write")
+                .attr("category", "Traits")
+                .attr("display_name", "Implements Trait")
+                .params(["entity", "trait"])
+                .build(|host: &mut Host<'_>, entity: Entity, name: String| {
+                    VIEW.with(|v| {
+                        v.borrow()
+                            .as_ref()
+                            .is_some_and(|view| view.implements(host.world(), entity, &name))
+                    })
+                })
+        },
+    }
+}
 
 /// Whether a class implements a trait.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +265,9 @@ pub(super) struct DispatchTarget {
 
 #[derive(Default)]
 pub(super) struct RuntimeTraits {
-    index: Option<TraitIndex>,
+    index: Option<Arc<TraitIndex>>,
+    /// The view natives read, with the number of classes it was built from.
+    view: Option<(usize, Arc<TraitView>)>,
     classes: HashMap<ClassId, Arc<ClassTraits>>,
     contracts: HashMap<(ClassId, String), Contract>,
 }
@@ -144,14 +276,45 @@ impl RuntimeTraits {
     /// Forget everything derived from classes and traits: a class changed.
     pub fn clear(&mut self) {
         self.index = None;
+        self.view = None;
         self.classes.clear();
         self.contracts.clear();
     }
 
     fn index(&mut self, project_root: &Path) -> &TraitIndex {
         self.index.get_or_insert_with(|| {
-            TraitIndex::load(project_root).unwrap_or_else(|_| TraitIndex::live(project_root))
+            Arc::new(
+                TraitIndex::load(project_root).unwrap_or_else(|_| TraitIndex::live(project_root)),
+            )
         })
+    }
+
+    /// What natives may ask about the classes of `registry`, built again
+    /// when a class is added or reloaded.
+    pub fn view(&mut self, project_root: &Path, registry: &ClassRegistry) -> Arc<TraitView> {
+        let count = registry.entries().len();
+        if let Some((built_from, view)) = &self.view {
+            if *built_from == count {
+                return Arc::clone(view);
+            }
+        }
+        let mut classes = HashMap::new();
+        for entry in registry.entries() {
+            let traits = self.class(project_root, entry);
+            if traits.declared.is_none() {
+                continue;
+            }
+            let effective = Arc::new(traits.effective.clone());
+            classes.insert(entry.id.as_str().to_owned(), Arc::clone(&effective));
+            classes.insert(entry.name.clone(), effective);
+        }
+        self.index(project_root);
+        let view = Arc::new(TraitView {
+            index: Arc::clone(self.index.as_ref().expect("just loaded")),
+            classes,
+        });
+        self.view = Some((count, Arc::clone(&view)));
+        view
     }
 
     /// The id of the trait `reference` names (an id, a path or a unique name).

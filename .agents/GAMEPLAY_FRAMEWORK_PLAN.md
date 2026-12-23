@@ -92,17 +92,44 @@ component getters and methods on it.
 Timers and spawning need nothing new: `delay`, `timer::set`, `schedule::*`, `world::spawn` and
 `destroy` cover them.
 
+## Phase 3: trait calls, HUD values (built)
+
+**Calling a trait on another object.** Two nodes, for every trait of the project (its own, the
+engine's, enabled plugins'):
+
+- `trait::call::<trait id>::<method>` ("Call <method>", category `Traits/<Trait>`): inputs
+  `target` (this object when unwired) and the method's parameters. The compiler imports
+  `trait::call@<id>.<method>`, a polymorphic native that queues a `WorldCommand::CallTrait`; the
+  driver applies it at the end of the script phase through the one dispatcher, so Blueprint events
+  and native implementers both run. No return value (trait events have none). An object that does
+  not implement the trait, or is gone, is left alone. One spawned this frame has no script yet.
+- `trait::implements` (`entity`, trait id, path or name) -> bool.
+
+A call of a trait or method that is not there, or with other parameters than the trait has now, is a
+compile error naming the node. A scope that discards commands (a level ending, the game instance
+shutting down) discards trait calls made in it too, as it does spawns.
+
+**HUD values.** No new node: `ScoreChanged` / `HealthChanged` handlers set widget parameters with
+`WidgetComponent`'s setters, and the clock is `game::match_time` set on tick (the run is tested in
+`plugins/installed/tests/gameplay_framework.rs`). The UI and gameplay plugins know nothing of each
+other: the Blueprint joins them.
+
+**Open question, not decided (#1176).** Should a widget parameter be bindable to a gameplay value
+with no Blueprint ("this text shows that object's score")? It needs what #1176 asks: whether there
+is a neutral catalog of typed values that widgets bind to (questions 1, 3, 10 and 14 there), how a
+binding names its source object (the owner, the local player, the game state) and who stores it
+(the widget asset or the component on the object).
+
 ## Next, largest gap first
 
 - **P3, finding things that already work**: publish `BeginOverlap` / `EndOverlap` / `Hit` from
   physics (#924) or take them off the palette; a `player_start` field in World Settings; a
   template project (or a shipped example) that is a whole loop with a HUD.
-- **P4, object to object**: nodes for "does it implement trait X" and "call trait method X on an
-  entity" (the runtime's `RuntimeTraits` already does both), with traits' default bodies; reading
-  another object's Blueprint variables.
+- **P4, object to object**: running a trait method's default body when a class places no node;
+  return values from a trait call; reading another object's Blueprint variables.
 - **P5, interaction**: walls blocking the line of sight (needs a physics query); `Interactor` and an
   Interact action on the default character; a ready-made prompt widget.
-- **P6, state**: widget parameter binding to a component property; a match phase; keeping the match
+- **P6, state**: a declarative widget binding (the open question above); a match phase; keeping the match
   result, clock and checkpoint in saves (a loaded save starts the clock again); respawn
   protection; a multiplayer client gets no match clock or result.
 - **P7, several players**: per-player respawn and state, with `MULTIPLAYER_GAME_PLAN.md`.
