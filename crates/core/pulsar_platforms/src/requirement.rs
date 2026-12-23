@@ -79,6 +79,31 @@ impl Requirement {
     }
 }
 
+/// What `program args` prints, run in `folder` within the time a requirement
+/// check has: for the tools only one platform knows.
+pub fn ask(folder: &Path, program: &str, args: &[&str]) -> Result<tool::ToolOutput, ToolError> {
+    smol::block_on(tool::run_in(folder, program, args, QUERY_TIMEOUT))
+}
+
+/// The version of `package` that the lockfile of the project at `project_root`
+/// names: what a tool that has to match a library is checked against. `None`
+/// before the first build, or when the project does not use it.
+pub fn locked_version(project_root: &Path, package: &str) -> Option<String> {
+    let lock = engine_fs::virtual_fs::read_to_string(&project_root.join("Cargo.lock")).ok()?;
+    version_in_lock(&lock, package)
+}
+
+fn version_in_lock(lock: &str, package: &str) -> Option<String> {
+    let lock: toml::Table = lock.parse().ok()?;
+    lock.get("package")?
+        .as_array()?
+        .iter()
+        .find(|entry| entry.get("name").and_then(|name| name.as_str()) == Some(package))?
+        .get("version")?
+        .as_str()
+        .map(str::to_owned)
+}
+
 /// The program that installs and lists compile targets for a toolchain. Named by parts so core code does not name
 /// the Rust language plugin's tool (the layer gate, `architecture/layers.toml`); the check itself belongs in that
 /// plugin and moves there with it.
@@ -143,6 +168,14 @@ fn judge_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_locked_version_is_the_named_packages_own() {
+        let lock = "version = 4\n\n[[package]]\nname = \"a-b\"\nversion = \"1.0.0\"\n\n\
+                    [[package]]\nname = \"a\"\nversion = \"0.2.3\"\ndependencies = [\"a-b\"]\n";
+        assert_eq!(version_in_lock(lock, "a").as_deref(), Some("0.2.3"));
+        assert_eq!(version_in_lock(lock, "b"), None);
+    }
 
     #[test]
     fn a_missing_target_names_the_command_for_the_projects_toolchain() {

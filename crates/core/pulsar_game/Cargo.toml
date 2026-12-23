@@ -107,6 +107,8 @@ winit = { workspace = true, optional = true, features = ["android-native-activit
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 # UUIDs take their randomness from the browser.
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the

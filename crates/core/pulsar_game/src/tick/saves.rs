@@ -340,8 +340,8 @@ impl TickLoop {
             info: SlotInfo {
                 slot: slot.to_owned(),
                 level,
-                saved_at: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                saved_at: crate::clock::SystemTime::now()
+                    .duration_since(crate::clock::UNIX_EPOCH)
                     .map_or(0, |now| now.as_secs()),
                 play_seconds: self.saves.played.as_secs_f64(),
             },
@@ -355,7 +355,7 @@ impl TickLoop {
     fn capture_level(&mut self, leaving: bool) -> Option<Capture> {
         profiling::profile_scope!("TickLoop::capture_level");
         let tracker = self.saves.tracker.as_mut()?;
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let scene = self.scene_store.read_traced();
         let world = &scene.world;
         tracker.follow(world);

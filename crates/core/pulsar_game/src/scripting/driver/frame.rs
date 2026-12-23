@@ -47,7 +47,7 @@ impl ScriptDriver {
         delta_time: f64,
     ) -> DriverReport {
         profiling::profile_scope!("Script::run_frame");
-        use std::time::Instant;
+        use crate::clock::Instant;
         let mut report = DriverReport::default();
         let mut locks = LockTimes::default();
         self.frame_delta = delta_time;

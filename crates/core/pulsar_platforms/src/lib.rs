@@ -26,6 +26,7 @@
 pub mod entry;
 pub mod folder;
 mod install;
+mod host_program;
 mod local;
 mod model;
 mod publish;
@@ -37,6 +38,7 @@ pub mod tool;
 
 pub use engine_state::build_config::{BuildProfile, PlatformFamily, TargetPlatform};
 pub use install::Install;
+pub use host_program::{configured_rustc_wrapper, host_program};
 pub use local::{LIBRARY_PATH, build_library_path, ship_here};
 pub use model::{Blocker, ConnectedDevice, DeviceKind, Readiness, THIS_DEVICE_ID};
 pub use publish::{
@@ -44,7 +46,7 @@ pub use publish::{
     check_publishers, publisher, publishers,
 };
 pub use registry::{Devices, connected_devices};
-pub use requirement::{Requirement, RequirementState, std_target};
+pub use requirement::{Requirement, RequirementState, ask, locked_version, std_target};
 pub use run::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
     SAMPLE_EVERY, Tail, follow,
