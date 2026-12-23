@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_class::replication::{self, PlayerId};
+use pulsar_net::player::PlayerKey;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::Transform;
@@ -42,6 +43,8 @@ struct Expected {
 
 pub(super) struct Client {
     remote: Remote,
+    /// Who plays here, as servers know them.
+    identity: String,
     expected: HashMap<u32, Expected>,
     objects: HashMap<u32, Object>,
     /// Since this side joined.
@@ -68,9 +71,10 @@ pub(super) struct Client {
 }
 
 impl Client {
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
         Self {
-            remote: Remote::new(connection),
+            identity: key.identity(),
+            remote: Remote::new(connection, key),
             expected: HashMap::new(),
             objects: HashMap::new(),
             shown: None,
@@ -240,6 +244,7 @@ impl Client {
         }
         let mut store = game.scene_store.write_traced();
         replication::mirror_server(&mut store.world, player);
+        replication::set_identity(&mut store.world, player, Some(self.identity.clone()));
     }
 
     fn own(&mut self, game: &TickLoop, net: u32, yours: bool) {

@@ -31,6 +31,7 @@ const LEAST: usize = 256;
 pub(super) struct Link {
     pub lane: UdpLane,
     pub addr: SocketAddr,
+    pub binding: [u8; 32],
     outboxes: [Outbox; Channel::ALL.len()],
     inboxes: [Inbox; Channel::ALL.len()],
     path: Path,
@@ -52,6 +53,7 @@ impl Link {
         Self {
             lane: UdpLane::with_late(&established.udp),
             addr,
+            binding: established.binding,
             outboxes: Default::default(),
             inboxes: Default::default(),
             path: Path::new(),

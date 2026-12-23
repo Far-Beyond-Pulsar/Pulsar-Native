@@ -25,6 +25,7 @@ mod bot;
 mod client;
 mod delivery;
 mod fields;
+mod identity;
 #[cfg(test)]
 mod player_tests;
 mod protocol;
@@ -251,7 +252,11 @@ impl TickLoop {
         address: SocketAddr,
         password: Option<&str>,
     ) -> Result<SocketAddr, String> {
-        self.open_server(address, password, NetSettings::load(), false)
+        let identity = self.player_key()?.identity();
+        let bound = self.open_server(address, password, NetSettings::load(), false)?;
+        let mut store = self.scene_store.write_traced();
+        pulsar_class::replication::set_identity(&mut store.world, 0, Some(identity));
+        Ok(bound)
     }
 
     /// Become a dedicated server on `address`, for `max_players` (`None`: the
@@ -351,6 +356,7 @@ impl TickLoop {
         let connection =
             pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
                 .map_err(|e| e.to_string())?;
+        let key = self.player_key()?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);
@@ -358,7 +364,7 @@ impl TickLoop {
         }
         pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
-            side: Side::Client(Box::new(client::Client::new(connection))),
+            side: Side::Client(Box::new(client::Client::new(connection, key))),
             started: Instant::now(),
         }));
         tracing::info!(%server, "Joining");

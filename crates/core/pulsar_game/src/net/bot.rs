@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use pulsar_net::player::PlayerKey;
+
 use super::protocol::ServerMessage;
 use super::remote::Remote;
 use super::Lanes;
@@ -30,10 +32,10 @@ pub struct Bot {
 }
 
 impl Bot {
-    /// A player joining through `connection`.
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    /// The player with this key, joining through `connection`.
+    pub fn new(connection: pulsar_net::game::Client, key: PlayerKey) -> Self {
         Self {
-            remote: Remote::new(connection),
+            remote: Remote::new(connection, key),
             objects: HashMap::new(),
             refused: None,
         }

@@ -185,8 +185,9 @@ impl Session {
             .expect("listens")
             .to_string();
         let mut games = vec![server];
-        for _ in 0..PLAYERS {
+        for player in 0..PLAYERS {
             let mut game = new_game();
+            game.set_save_dir(content.root().join(format!("../player {player}")));
             game.connect_over(&address, None, LINK).expect("connects");
             games.push(game);
         }

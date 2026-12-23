@@ -72,6 +72,15 @@ impl Client {
         matches!(self.state, State::Up(_))
     }
 
+    /// What only this end and the server know, and is of this connection
+    /// alone; once connected.
+    pub fn binding(&self) -> Option<[u8; 32]> {
+        match &self.state {
+            State::Up(link) => Some(link.binding),
+            _ => None,
+        }
+    }
+
     /// What is known of the way to the server, once connected.
     pub fn way(&self) -> Option<Way> {
         match &self.state {

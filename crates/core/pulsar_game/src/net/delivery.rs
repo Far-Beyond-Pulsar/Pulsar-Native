@@ -82,6 +82,8 @@ pub(super) enum Heard {
     Ready {
         player: u32,
         since: u32,
+        /// Who it is, from one session to the next.
+        identity: String,
     },
     Left {
         player: u32,
@@ -115,6 +117,8 @@ pub(super) struct Shown {
 }
 
 struct Player {
+    /// Who it is, once it proved that.
+    identity: Option<String>,
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
@@ -383,18 +387,57 @@ impl Delivery {
         }
     }
 
+    fn turn_away(&mut self, id: u32, reason: &str) {
+        let reason = reason.to_owned();
+        let refused = encode(&ServerMessage::Refused { reason });
+        self.host.send(id, Channel::Main, &refused);
+        self.host.disconnect(id, self.now());
+        self.forget(id);
+    }
+
+    /// The player says who it is.
+    fn meet(&mut self, id: u32, proof: &[u8]) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let proven = match (&player.identity, self.host.binding(id)) {
+            (None, Some(binding)) => pulsar_net::player::proven(&binding, proof),
+            _ => None,
+        };
+        match proven {
+            Some(identity) => {
+                tracing::info!(player = id, identity, "Player known");
+                player.identity = Some(identity);
+            }
+            None => self.turn_away(id, "The proof of who you are does not hold"),
+        }
+    }
+
+    /// The player has loaded the level that began at tick `since`.
+    fn admit(&mut self, id: u32, since: u32) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        match player.identity.clone() {
+            Some(identity) => self.say(Heard::Ready {
+                player: id,
+                since,
+                identity,
+            }),
+            None => self.turn_away(id, "The server has to know who you are"),
+        }
+    }
+
     fn join(&mut self, id: u32) {
         if self.players.len() >= self.settings.max_players {
-            let reason = "The server is full".to_owned();
-            let refused = encode(&ServerMessage::Refused { reason });
-            self.host.send(id, Channel::Main, &refused);
-            self.host.disconnect(id, self.now());
+            self.turn_away(id, "The server is full");
             return;
         }
         let now = self.now();
         self.players.insert(
             id,
             Player {
+                identity: None,
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
                 placed: false,
@@ -441,9 +484,8 @@ impl Delivery {
                         self.forget(id);
                         tracing::info!(player = id, "Player left");
                     }
-                    Some(ClientMessage::Ready { since }) => {
-                        self.say(Heard::Ready { player: id, since });
-                    }
+                    Some(ClientMessage::Player { proof }) => self.meet(id, &proof),
+                    Some(ClientMessage::Ready { since }) => self.admit(id, since),
                     Some(ClientMessage::Call(call)) => self.pass_on(id, call),
                     None => tracing::warn!(player = id, "Unreadable message"),
                 },
