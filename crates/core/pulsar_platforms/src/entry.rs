@@ -18,13 +18,13 @@ use std::time::Duration;
 
 use engine_fs::virtual_fs;
 use engine_state::settings::{
-    global_config, ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry,
-    Validator,
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+    global_config,
 };
 use pulsar_content::ContentKey;
 use toml::{Table, Value};
 
-use crate::{tool, Preparation, TargetContext, TargetPlatform};
+use crate::{Preparation, TargetContext, TargetPlatform, tool};
 
 /// The entry file's name.
 pub const ENTRY_FILE: &str = "pmain.rs";
