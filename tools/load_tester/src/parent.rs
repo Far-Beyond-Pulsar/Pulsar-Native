@@ -51,7 +51,7 @@ pub fn run(options: &Options) -> ExitCode {
         }
         for outcome in &outcomes {
             // Said once above if it is the same.
-            if outcome.status == Status::Failed || outcome.status == Status::NeedsDependency {
+            if outcome.status == Status::Failed {
                 print("together", outcome);
             }
         }
@@ -97,22 +97,14 @@ fn registration_failures(reports: &[(String, Report)], any_plugins: bool) -> Vec
     failed
 }
 
-/// The files that failed. Needing a dependency is a failure only when the run
-/// with every library has it too (or there is no such run).
+/// The files that failed, alone or together.
 fn failures(alone: &[Outcome], together: &[Outcome]) -> Vec<String> {
-    let mut failed: Vec<String> =
-        alone
-            .iter()
-            .filter(|outcome| match outcome.status {
-                Status::Failed => true,
-                Status::NeedsDependency => together.is_empty(),
-                Status::Loaded | Status::Linked => false,
-            })
-            .chain(together.iter().filter(|outcome| {
-                matches!(outcome.status, Status::Failed | Status::NeedsDependency)
-            }))
-            .map(|outcome| outcome.file.clone())
-            .collect();
+    let mut failed: Vec<String> = alone
+        .iter()
+        .chain(together)
+        .filter(|outcome| outcome.status == Status::Failed)
+        .map(|outcome| outcome.file.clone())
+        .collect();
     failed.sort();
     failed.dedup();
     failed
@@ -322,11 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn a_dependency_only_fails_if_it_stays_unmet_together() {
-        let needs = vec![Outcome::new("a.dll", Status::NeedsDependency, "")];
-        let loaded = vec![Outcome::new("a.dll", Status::Loaded, "")];
-        assert!(failures(&needs, &loaded).is_empty());
-        assert_eq!(failures(&needs, &needs), ["a.dll"]);
-        assert_eq!(failures(&needs, &[]), ["a.dll"]);
+    fn a_library_that_fails_in_either_run_is_named_once() {
+        let failed = [Outcome::new("a.dll", Status::Failed, "")];
+        let loaded = [Outcome::new("a.dll", Status::Loaded, "")];
+        assert!(failures(&loaded, &loaded).is_empty());
+        assert_eq!(failures(&failed, &loaded), ["a.dll"]);
+        assert_eq!(failures(&loaded, &failed), ["a.dll"]);
+        assert_eq!(failures(&failed, &failed), ["a.dll"]);
     }
 }

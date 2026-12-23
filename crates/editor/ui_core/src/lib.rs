@@ -27,12 +27,10 @@ pub mod builtin_editors;
 pub mod custom_providers;
 pub mod project_switcher;
 pub mod root;
-mod tasks_panel;
 
 // Re-export main types
 pub use app::PulsarApp;
 pub use root::PulsarRoot;
-pub use tasks_panel::register_tasks_panel;
 
 // Re-export actions
 pub use actions::{

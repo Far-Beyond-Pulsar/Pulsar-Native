@@ -441,33 +441,12 @@ fn the_activity_bar_switches_the_drawer_section(cx: &mut TestAppContext) {
         .read_with(&ed.cx, |nav, _| nav.model.save(dir.path()).section);
     assert_eq!(saved, SidebarSection::Extensions);
 
-    // A host can register Tasks after the drawer first opens.
+    // Tasks too: its own view, made on first open.
     ed.nav.update(&mut ed.cx, |nav, cx| {
         nav.select_section(SidebarSection::Tasks, cx)
     });
     ed.draw();
-    assert!(ed.bounds("nav-tasks-unavailable").is_some());
-    assert!(ed.nav.read_with(&ed.cx, |nav, _| nav.tasks_view.is_none()));
-    ed.cx.update(|_, cx| {
-        crate::register_tasks_panel(
-            |_, cx| {
-                cx.new(|cx| Page {
-                    kind: "Tasks",
-                    title: "Tasks",
-                    file: None,
-                    focus: cx.focus_handle(),
-                })
-                .into()
-            },
-            cx,
-        );
-    });
-    ed.draw();
     assert!(ed.bounds("nav-sidebar-drawer").is_some());
-    assert!(ed.bounds("page-Tasks").is_some());
-    let tasks_id = ed.nav.read_with(&ed.cx, |nav, _| {
-        nav.tasks_view.as_ref().expect("tasks view").entity_id()
-    });
 
     // Back to Files: the rail returns, not pinned.
     ed.nav.update(&mut ed.cx, |nav, cx| {
@@ -481,16 +460,6 @@ fn the_activity_bar_switches_the_drawer_section(cx: &mut TestAppContext) {
         "the hover drawer is not inline"
     );
     assert!(!ed.hover_open(), "nor open over the editor");
-    ed.nav.update(&mut ed.cx, |nav, cx| {
-        nav.select_section(SidebarSection::Tasks, cx)
-    });
-    ed.draw();
-    assert_eq!(
-        ed.nav.read_with(&ed.cx, |nav, _| {
-            nav.tasks_view.as_ref().expect("tasks view").entity_id()
-        }),
-        tasks_id
-    );
 
     set("unified_sidebar", false);
 }

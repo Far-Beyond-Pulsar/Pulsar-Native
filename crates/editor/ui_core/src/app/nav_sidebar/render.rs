@@ -372,7 +372,20 @@ impl NavSidebar {
                     .child(gpui::AnyView::from(view.clone()))
                     .into_any_element()
             }
-            SidebarSection::Tasks => crate::tasks_panel::render(&mut self.tasks_view, window, cx),
+            SidebarSection::Tasks => {
+                if self.tasks_view.is_none() {
+                    self.tasks_view = ui_common::editor_tools::tasks_view(window, cx);
+                }
+                match &self.tasks_view {
+                    Some(view) => div().size_full().child(view.clone()).into_any_element(),
+                    None => div()
+                        .p_3()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No tool that shows tasks is installed.")
+                        .into_any_element(),
+                }
+            }
             SidebarSection::Files => div().into_any_element(),
         }
     }
