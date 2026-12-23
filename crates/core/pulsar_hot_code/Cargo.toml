@@ -1,0 +1,13 @@
+[package]
+name = "pulsar_hot_code"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which code a function pointer of the game runs now: the redirections of the hot patches applied to this process. One atomic load where nothing was patched."
+
+[dependencies]
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
+
+[lints]
+workspace = true

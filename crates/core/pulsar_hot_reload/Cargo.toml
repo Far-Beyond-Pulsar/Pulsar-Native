@@ -1,0 +1,24 @@
+[package]
+name = "pulsar_hot_reload"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Hot reload of a running game: what the editor and a game it started say to each other, and (feature `game`) the game's end of it, which loads the patches."
+
+[dependencies]
+# The patch's table of functions, as the `subsecond` crate loads it.
+subsecond-types = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# The game's end. `subsecond` loads a patch into the process.
+subsecond = { workspace = true, optional = true }
+pulsar_hot_code = { workspace = true, optional = true }
+editor_task_queue = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+
+[features]
+# Never in a Shipping build: it lets whoever set the environment load code.
+game = ["dep:subsecond", "dep:pulsar_hot_code", "dep:editor_task_queue", "dep:tracing"]
+
+[lints]
+workspace = true

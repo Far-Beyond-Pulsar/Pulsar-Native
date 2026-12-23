@@ -73,6 +73,7 @@ pub fn steps_summary(steps: BuildSteps) -> String {
         (steps.check, t!("Build.Steps.Summary.Check")),
         (steps.build, t!("Build.Steps.Summary.Build")),
         (steps.run, t!("Build.Steps.Summary.Run")),
+        (steps.hot_reload, t!("Build.Steps.Summary.HotReload")),
     ]
     .into_iter()
     .filter(|(on, _)| *on)
