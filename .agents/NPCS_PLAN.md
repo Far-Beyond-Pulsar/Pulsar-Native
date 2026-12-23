@@ -502,6 +502,17 @@ measured with thousands.
 | 80 in a circle swap sides | 1.18x | 0.0 | 1.5x, 4.4 |
 | 400 every way in the open | 1.16x | 0.3 | 1.1x, 0.0 |
 
+### How an agent moves
+
+An agent gets to its speed, to a stop and to another direction at `acceleration` (20 m/s²; a character at its own), and
+brakes in time for the end of its way. Whoever put a `pulsar_scene_model::motion::Course` on its object, which its
+animation does for motion matching, is told the next four seconds of its way each frame, corners and the end included
+(`agent.rs`, `say_courses`). An agent gives up after 8 s of getting nowhere; time spent among others who are on their way
+counts for less, so a queue may stand for a minute.
+
+At 10 m/s² crowds that cross in a door and a corridor took a tenth longer and came closer to each other (24 crossings
+each); at 20 they took 4 percent longer than with none.
+
 ### Senses at scale
 
 Everyone who has senses looks and listens on all cores (`component/src/senses/look.rs`).
@@ -536,7 +547,7 @@ colliders, saved and read back; a cart, a character, a link; 50 agents through o
 `npcs_behaviors.rs` (a guard patrols, chases, sets and clears memory, goes back, reloads a saved file) and
 `npcs_package.rs` and `npcs_voxel.rs` (voxel ground: dug in the editor, saved and read back; dug while playing; woods).
 Dug ground without a terrain plugin, as a game: `npcs_plugin`'s `tests/ground.rs`; crowds in a corridor and a door:
-`tests/crowd.rs`; hills and walls that hide and muffle: `tests/senses.rs`. The tree alone: `npcs_behavior`. Paths and
+`tests/crowd.rs`; getting going, braking and telling the way: `tests/pace.rs`; hills and walls that hide and muffle: `tests/senses.rs`. The tree alone: `npcs_behavior`. Paths and
 avoidance alone: `npcs_nav`.
 
 The Navigation mode and its overlay have not been looked at in the running editor. The behavior editor has, in its

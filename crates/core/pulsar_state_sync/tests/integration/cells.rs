@@ -60,6 +60,10 @@ struct Player {
     down: VecDeque<Delivery>,
     up: VecDeque<Option<Ack>>,
     budget: Budget,
+    /// What the way there takes with each send.
+    limit: usize,
+    /// How many sends left something for the limit.
+    held_back: usize,
     datagrams: usize,
     bytes: usize,
 }
@@ -131,6 +135,8 @@ impl World {
                 down: VecDeque::new(),
                 up: VecDeque::new(),
                 budget: budget(10_000_000),
+                limit: usize::MAX,
+                held_back: 0,
                 datagrams: 0,
                 bytes: 0,
             });
@@ -258,9 +264,12 @@ impl World {
             let (mut datagrams, mut long) = (Vec::new(), Vec::new());
             let (rng, loss) = (&mut self.rng, self.loss);
             let (mut count, mut bytes) = (0, 0);
-            player
-                .viewer
-                .pack(&self.fanout, &player.budget, now_us, |parcel| {
+            let held_back = player.viewer.pack(
+                &self.fanout,
+                &player.budget,
+                player.limit,
+                now_us,
+                |parcel| {
                     let datagram = match parcel {
                         Parcel::Datagram(datagram) => datagram,
                         Parcel::Values {
@@ -280,7 +289,11 @@ impl World {
                     if rng.unit() >= loss && cut != Some(i) {
                         datagrams.push(datagram.to_vec());
                     }
-                });
+                },
+            );
+            let spent = bytes + count * player.budget.overhead;
+            assert!(!long.is_empty() || spent <= player.limit);
+            player.held_back += usize::from(held_back);
             player.datagrams += count;
             player.bytes += bytes;
             player.down.push_back(Delivery {
@@ -473,6 +486,32 @@ fn a_small_budget_is_kept_and_starves_nothing() {
         world.step(None);
     }
     world.check(&RANGE);
+}
+
+#[test]
+fn a_narrow_way_is_kept_to_and_starves_nothing() {
+    let mut world = World::new(600, 3, 400.0, RANGE, 0.05);
+    for player in &mut world.players {
+        player.limit = 500;
+    }
+    for _ in 0..300 {
+        world.play();
+        world.step(None);
+    }
+    for player in &world.players {
+        assert!(player.held_back > 250, "{} times", player.held_back);
+    }
+    for _ in 0..400 {
+        world.step(None);
+    }
+    world.check(&RANGE);
+    // At rest there is nothing left to hold back.
+    let held_back: Vec<usize> = world.players.iter().map(|p| p.held_back).collect();
+    for _ in 0..100 {
+        world.step(None);
+    }
+    let after = world.players.iter().map(|p| p.held_back);
+    assert!(after.eq(held_back));
 }
 
 #[test]

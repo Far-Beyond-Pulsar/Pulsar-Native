@@ -89,6 +89,7 @@ pub fn verify(module: &Module) -> Result<(), VerifyError> {
         FunctionVerifier { module, function }.verify()?;
     }
     verify_variable_rules(module)?;
+    verify_remote(module)?;
     verify_events(module)
 }
 
@@ -135,6 +136,38 @@ fn verify_variable_rules(module: &Module) -> Result<(), VerifyError> {
                 "a change of variable `{}` has to run a function that takes and returns nothing",
                 var.name
             )));
+        }
+    }
+    Ok(())
+}
+
+/// Functions that run on other machines.
+fn verify_remote(module: &Module) -> Result<(), VerifyError> {
+    let mut seen = HashSet::new();
+    for remote in &module.remote {
+        let function = module.functions.get(remote.function as usize);
+        let function = function.ok_or_else(|| {
+            VerifyError::module(format!(
+                "remote function {} is out of range",
+                remote.function
+            ))
+        })?;
+        let refuse = |why: &str| {
+            let name = &function.name;
+            Err(VerifyError::module(format!(
+                "remote function `{name}` {why}"
+            )))
+        };
+        if !seen.insert(remote.function) {
+            return refuse("is listed twice");
+        }
+        if function.ret != crate::types::Type::Unit {
+            return refuse("returns a value, which its caller would never get");
+        }
+        if let Some(ty) = function.params.iter().find(|ty| !ty.can_travel()) {
+            return refuse(&format!(
+                "takes a {ty}, which means nothing on another computer"
+            ));
         }
     }
     Ok(())

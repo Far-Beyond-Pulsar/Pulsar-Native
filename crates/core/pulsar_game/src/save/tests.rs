@@ -24,6 +24,7 @@ mod fixtures;
 use fixtures::*;
 
 mod left;
+mod players;
 mod streaming;
 mod sublevels;
 
@@ -775,8 +776,12 @@ fn a_class_that_is_not_saved_starts_fresh() {
 
     let mut again = load(dir.path(), "s");
     again.tick_once();
+    let Value::Entity(spawned) = variable(&again, "spawner", SPAWNER, "spawned") else {
+        panic!("an object");
+    };
     let store = again.scene_store.read();
-    let spawned = entity(&store.world, "Hero_rt1");
+    let id = store.world.stable_id_of(spawned).unwrap();
+    assert_ne!(id, "Hero_rt1", "another object has another id");
     assert_eq!(
         store
             .world
@@ -785,11 +790,6 @@ fn a_class_that_is_not_saved_starts_fresh() {
             .load()
             .position,
         [5.0, 0.0, 0.0]
-    );
-    drop(store);
-    assert_eq!(
-        variable(&again, "spawner", SPAWNER, "spawned"),
-        Value::Entity(spawned)
     );
 }
 

@@ -4,12 +4,16 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use pulsar_net::game::{Event, HOST};
+use pulsar_net::game::{Channel, Event, HOST};
+use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::piloted::Ask;
 use pulsar_state_sync::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
 use super::fields;
-use super::protocol::{decode, encode, ClientMessage, Report, ServerMessage, PROTOCOL};
+use super::protocol::{
+    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, PROTOCOL,
+};
 use super::{layout, schema, Lanes};
 
 /// A report goes with every tick that heard something, and this often anyway:
@@ -44,8 +48,12 @@ pub(super) struct Rules {
 
 pub(super) struct Remote {
     connection: pulsar_net::game::Client,
+    /// Who plays here.
+    key: Arc<PlayerKey>,
     joined: Option<Joined>,
     inbox: VecDeque<ServerMessage>,
+    /// The newest the server said of how the player's character stands.
+    stood: Option<Stood>,
     /// The newest state of each followed object, by server tick.
     states: HashMap<u32, Option<(u32, Lanes)>>,
     /// What objects say of themselves, followed or not.
@@ -60,11 +68,13 @@ pub(super) struct Remote {
 }
 
 impl Remote {
-    pub fn new(connection: pulsar_net::game::Client) -> Self {
+    pub fn new(connection: pulsar_net::game::Client, key: Arc<PlayerKey>) -> Self {
         Self {
             connection,
+            key,
             joined: None,
             inbox: VecDeque::new(),
+            stood: None,
             states: HashMap::new(),
             values: HashMap::new(),
             fresh: Vec::new(),
@@ -159,7 +169,12 @@ impl Remote {
         self.connection.poll(now, &mut events);
         for event in events {
             match event {
-                Event::Connected(_) => {}
+                Event::Connected(_) => {
+                    if let Some(binding) = self.connection.binding() {
+                        let proof = self.key.prove(&binding).to_vec();
+                        self.say(&ClientMessage::Player { proof });
+                    }
+                }
                 Event::Disconnected(_) => {
                     tracing::warn!("Lost the server");
                     self.joined = None;
@@ -173,6 +188,16 @@ impl Remote {
                     }
                 }
                 Event::State(_, bytes) => self.receive_state(&bytes),
+                Event::Loose(_, bytes) => match decode(&bytes).next().flatten() {
+                    Some(Loose::Call(call)) => self.inbox.push_back(ServerMessage::Call(call)),
+                    Some(Loose::Stood(stood)) => {
+                        let newest = self.stood.map(|known| (known.turn, known.number));
+                        if newest < Some((stood.turn, stood.number)) {
+                            self.stood = Some(stood);
+                        }
+                    }
+                    Some(Loose::Asks { .. }) | None => {}
+                },
                 Event::Message(..) => {}
             }
         }
@@ -186,7 +211,7 @@ impl Remote {
                 position_step,
                 cell_size,
                 send_hz,
-                level,
+                ..
             } => {
                 let sizes = [position_step, cell_size, send_hz];
                 let usable = sizes.iter().all(|size| size.is_finite() && **size > 0.0);
@@ -203,13 +228,6 @@ impl Remote {
                         send_hz: *send_hz,
                     },
                 });
-                if level.is_some() {
-                    self.inbox.push_back(ServerMessage::Level {
-                        tick: 0,
-                        level: level.clone(),
-                    });
-                }
-                return;
             }
             ServerMessage::Level { tick, .. } => {
                 if let Some(joined) = &mut self.joined {
@@ -293,8 +311,42 @@ impl Remote {
         self.connection.flush(now);
     }
 
+    pub fn say(&mut self, message: &ClientMessage) {
+        self.connection.send(Channel::Main, &encode(message));
+    }
+
+    /// Have the server run `call`.
+    pub fn call(&mut self, call: Call, reliable: bool, now: u64) {
+        let loose = (!reliable).then(|| encode(&Loose::Call(call.clone())));
+        match loose.filter(|bytes| bytes.len() <= pulsar_net::game::MAX_STATE) {
+            Some(bytes) => self.connection.send_loose(&bytes, now),
+            None => self.say(&ClientMessage::Call(call)),
+        }
+    }
+
+    /// How the player's character stood in turn `turn`, if the server said so
+    /// since the last call.
+    pub fn take_stood(&mut self, turn: u32) -> Option<Stood> {
+        self.stood
+            .take_if(|stood| stood.turn <= turn)
+            .filter(|stood| stood.turn == turn)
+    }
+
+    /// Say what the player asks of the character they got in turn `turn`.
+    pub fn ask(
+        &mut self,
+        turn: u32,
+        asks: impl DoubleEndedIterator<Item = (u32, Ask)> + ExactSizeIterator,
+        now: u64,
+    ) {
+        if let Some(asks) = write_asks(turn, asks) {
+            self.connection.send_loose(&encode(&asks), now);
+        }
+    }
+
     pub fn close(&mut self, now: u64) {
-        self.connection.send(&encode(&ClientMessage::Bye));
+        let bye = encode(&ClientMessage::Bye);
+        self.connection.send(Channel::Main, &bye);
         self.connection.flush(now);
         self.joined = None;
     }

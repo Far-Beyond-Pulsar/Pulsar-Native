@@ -296,18 +296,17 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     send(&mut driver, &mut world, "IA_Jump", "triggered", 1.0, 0.0);
     assert_eq!(read(&world, pawn, "jump"), serde_json::json!(true));
 
-    // Sprint: faster while held, the walk speed again when released.
-    assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(4.0));
+    // Sprint: held, and let go. The speeds are the character's own.
+    assert_eq!(read(&world, pawn, "sprint"), serde_json::json!(false));
     send(&mut driver, &mut world, "IA_Sprint", "started", 1.0, 0.0);
-    assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(7.0));
+    assert_eq!(read(&world, pawn, "sprint"), serde_json::json!(true));
     send(&mut driver, &mut world, "IA_Sprint", "completed", 0.0, 0.0);
-    assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(4.0));
+    assert_eq!(read(&world, pawn, "sprint"), serde_json::json!(false));
 
-    // Crouch: held, and let go. The walk speed is the sprint's to change, not the crouch's.
+    // Crouch: held, and let go.
     assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(false));
     send(&mut driver, &mut world, "IA_Crouch", "started", 1.0, 0.0);
     assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(true));
-    assert_eq!(read(&world, pawn, "walk_speed"), serde_json::json!(4.0));
     send(&mut driver, &mut world, "IA_Crouch", "completed", 0.0, 0.0);
     assert_eq!(read(&world, pawn, "crouch"), serde_json::json!(false));
     // The jump asked for above waited for the ground; a crouched character drops it.

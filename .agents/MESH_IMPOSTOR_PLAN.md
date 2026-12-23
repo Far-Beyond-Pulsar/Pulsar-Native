@@ -765,14 +765,40 @@ With `impostors.traced_shadows_in_reflections` (default off) its graph has `Trac
 from the buffers the frame's grid pass publishes (none on a frame with no casters, so nothing is dispatched), the
 lookup is the same bounded one, there is no history (one frame's 16 thresholds are the coverage, so it is noisier
 than the main view) and no earlier occluder's term. Not run: no capture GPU test. HLFS no longer exists (deleted
-whole), so it needs nothing. Fog is still open: both fog paths read the sun's shadow maps and see no traced caster.
-The fog plugin cannot reach the impostor plugin's lookup, so it needs a design decision (a contract in
-`helio-light-api` or `helio-frame-api`, and a per-froxel or per-step cost).
+whole), so it needs nothing. Fog is still open (design below).
 
 A capture used to inherit everything its requester had published, so it sampled the main view's screen-space
 `directional_visibility` (and history, occlusion, sun visibility) at its own pixels. A view graph now takes only the
 frame's work: what `once_per_frame` passes write, what the host supplies, and what is declared with
 `RenderGraph::declare_frame_resource` (the voxel terrain's sun occlusion); `helio-core`, `tests/views.rs`.
+
+**Fog (#2217): decided 2026-12-22, designed, not built.** The decision: a small shared coarse sun-visibility map
+that the fog samples, a setting that is off by default, no tracing per fog sample. It waits for Plugin_Fog#24
+(open), which rewrites the fog shaders' shadow lookup and both fog passes' bindings, the lines a reader of the map
+has to change. No producer, contract or setting exists: a map nothing reads would be a setting that does nothing.
+
+- **Contract** (`helio-light-api`, new file): a square map over the plane across the sun, per texel the height
+  towards the sun of the occluder and the share of that sun line it stops; a frame uniform (axes, window corner,
+  texel size, the distance within which the maps still hold the casters); a WGSL lookup; and a build-time marker
+  that a graph publishes one. A reader builds the lookup in only where the marker is present, so with the setting
+  off, or without the producer, its shader and bindings are today's. Readers ask for the map each frame by a frame
+  demand (as `SUN_SHADOW_MAPS`), so it is not built with no fog.
+- **Producer** (the impostor feature, new pass and shader): one bounded `traced_lookup` a texel from below the
+  casters, over the grid the tracer already has; the height is the crown centre of the highest caster that stopped
+  the line (`traced_core.wgsl` records it). Built again only when the grid's key or the snapped window changes,
+  decided on the GPU as the grid's build is. Setting `impostors.fog_shadows` (off), map side (512) and reach (512 m
+  each way, so 2 m texels).
+- **Not twice.** Receivers nearer than the first traced cascade's split read cascades that keep every instance
+  caster, so the lookup leaves them out there. Stored plants are already in the faces by default
+  (`foliage.stored_traced_in_maps`); where they are not, their source has to say so
+  (`TracedCasterSource`, a new method) and they take a second pair of channels with no near limit.
+- **Cost, by count, not measured.** Memory 2 MiB at 512 x 512 (`Rg32Float`), 4 MiB with the stored plants'
+  channels, four times that at 1024. A build is 262,144 lookups, each at most 512 references and 369 march steps
+  (97 M samples at the bound; about 16 M expected for the forest level at 60 steps a texel). Nothing on a frame
+  whose key is unchanged but the decision dispatch; a moving sun builds every frame. A fog sample reads four
+  texels: ray fog at 690 x 305 and 16 steps at most 3.4 M samples, 13.5 M loads.
+- **Until then**, a level that needs the shafts keeps the trees in the maps with
+  `impostors.traced_shadow_first_cascade` = 4, or `impostors.traced_shadows` off, at the shadow passes' cost.
 
 **Placed casters (2026-12-10, stored foliage).** Casters with no instance row are offered to the tracer through
 `helio_mesh_api::TracedCasterSource` (`ShadowProxies::offer_traced`): on a frame the grid builds (`dispatches`

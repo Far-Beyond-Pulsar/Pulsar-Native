@@ -14,8 +14,8 @@ use engine_backend::subsystems::render::helio_renderer::HelioEditorMailbox;
 use engine_backend::subsystems::render::EyeView;
 use pulsar_vr_overlay::{OverlayFrame, VR_OVERLAY};
 
-use super::controllers::view_pose;
 use crate::rig::Rig;
+use pulsar_vr::xr::view_pose;
 
 /// The nearest an eye draws, metres: hands and what they hold come close.
 const NEAR: f32 = 0.03;

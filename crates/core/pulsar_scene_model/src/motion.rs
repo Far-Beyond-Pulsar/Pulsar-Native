@@ -13,6 +13,8 @@
 //!
 //! And where it is being moved to: whoever wants to know that of an object
 //! puts a [`Course`] on it, and whoever moves the object fills it in.
+//!
+//! An object that another machine moves is [`Mirrored`]: nobody moves it here.
 
 use glam::{DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
@@ -91,9 +93,60 @@ impl Course {
     }
 }
 
+/// On an object that a server moves, on a player's machine: it is put where
+/// the server has it. What would move it here (its controller, its script)
+/// leaves it there, and what shows it can see how it goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mirrored {
+    /// Metres per second, as it is shown.
+    pub velocity: [f32; 3],
+}
+
+/// How long the velocity takes to get most of the way to a new one, seconds.
+const STEADY: f32 = 0.05;
+/// An object that goes further at once, in metres, was put there.
+const A_JUMP: f32 = 3.0;
+
+impl Mirrored {
+    /// It went `by` in `seconds`.
+    pub fn moved(&mut self, by: [f32; 3], seconds: f32) {
+        let by = Vec3::from(by);
+        if seconds <= 0.0 {
+            return;
+        }
+        if by.length() > A_JUMP {
+            self.velocity = [0.0; 3];
+            return;
+        }
+        let part = 1.0 - (-seconds / STEADY).exp();
+        let velocity = Vec3::from(self.velocity).lerp(by / seconds, part);
+        let rests = by == Vec3::ZERO && velocity.length() < 0.01;
+        self.velocity = if rests { Vec3::ZERO } else { velocity }.into();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mirrored_object_is_seen_to_go_and_to_stop() {
+        let mut mirrored = Mirrored::default();
+        for frame in 0..30 {
+            // The network brings it on every second frame.
+            let by = if frame % 2 == 0 { 8.0 / 60.0 } else { 0.0 };
+            mirrored.moved([by, 0.0, 0.0], 1.0 / 60.0);
+        }
+        let speed = mirrored.velocity[0];
+        assert!((2.5..5.5).contains(&speed), "{speed}");
+        mirrored.moved([50.0, 0.0, 0.0], 1.0 / 60.0);
+        assert_eq!(mirrored.velocity, [0.0; 3]);
+        mirrored.moved([0.1, 0.0, 0.0], 1.0 / 60.0);
+        for _ in 0..60 {
+            mirrored.moved([0.0; 3], 1.0 / 60.0);
+        }
+        assert_eq!(mirrored.velocity, [0.0; 3]);
+    }
 
     #[test]
     fn the_first_to_say_where_it_goes_is_right_until_it_was_heard() {

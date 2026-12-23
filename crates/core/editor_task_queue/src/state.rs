@@ -1,5 +1,6 @@
 //! The queue's task records, pending work and the shared state behind `TaskQueue`.
 
+use crate::clock::SystemTime;
 use parking_lot::{Condvar, Mutex};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -7,7 +8,7 @@ use std::panic::Location;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use tracing::Level;
 
 use crate::context::TaskContext;

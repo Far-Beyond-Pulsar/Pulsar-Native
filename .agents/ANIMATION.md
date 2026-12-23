@@ -324,8 +324,13 @@ Semantics worth knowing:
   end bone's current mesh transform. Mesh space is Y-up.
 - Pose Search: the answer of measuring every entry, found without measuring most of
   them; `candidate_count` entries are reported, ties break to the lower entry.
-  Characters that spawn together search in different frames after their first search. Past trajectory offsets assume the
-  character has been moving as the query says. Mirrored sources use the
+  Characters that spawn together search in different frames after their first search. The query's path is the
+  character's own (`runtime/trajectory.rs`): where it was in the last two seconds, and ahead of it the way whoever moves it
+  says it takes (`pulsar_scene_model::motion::Course`), around corners, no faster than it can speed up or brake, to a stop
+  at the end. The animation puts a `Course` on its object and on those above it; an NPC's agent and the character
+  component fill it in every frame. When nobody does, the character is taken to go on as it does. A speed or a direction
+  given to the node replaces all of that with a steady one. Clips move along +z of the object that shows the mesh, and
+  objects look along -z: a mesh that faces +z goes on a child object turned by 180 degrees. Mirrored sources use the
   left/right table derived from bone **names** (`Left/Right`, `_L/_R`, `.L/.R`,
   `L_/R_`); unpaired sided bones are reported by `MirrorTable::unpaired`.
 

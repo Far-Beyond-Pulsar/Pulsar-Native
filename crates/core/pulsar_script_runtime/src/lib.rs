@@ -54,6 +54,14 @@
 // `RuntimeError` carries the VM's rich error site by value; these are cold paths.
 #![allow(clippy::result_large_err)]
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
 mod class;
 mod error;
 mod event_host;
