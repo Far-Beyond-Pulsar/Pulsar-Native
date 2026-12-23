@@ -292,7 +292,6 @@ fn theme_for(theme: &ui::Theme) -> SurfaceTheme {
         decoration: surface_color(theme.warning),
         active_line: surface_color(theme.list_active),
         syntax: syntax_theme(theme),
-        ..SurfaceTheme::default()
     }
 }
 

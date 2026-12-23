@@ -323,7 +323,8 @@ impl Render for EditorWindowShell {
                     )
                     .child(
                         div().flex_1().overflow_hidden().child(
-                            AnyView::from(self.content.clone())
+                            self.content
+                                .clone()
                                 .cached(StyleRefinement::default().size_full()),
                         ),
                     ),

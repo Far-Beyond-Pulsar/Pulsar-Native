@@ -266,7 +266,7 @@ impl GameViewport {
                 req.level_name.as_deref(),
             )
         }
-        .map(RunningGame::Library)
+        .map(|host| RunningGame::Library(Box::new(host)))
     }
 
     /// Feed the running game its queued asset updates and pause/step
