@@ -267,6 +267,7 @@ impl Harness {
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let distance = (RADIUS * 4.0) as f64;
         let height = distance / 6.0;

@@ -487,6 +487,7 @@ fn a_level_save_files_the_voxel_edits_beside_it() {
         format: FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let mut frame = || {

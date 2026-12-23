@@ -14,7 +14,7 @@ runs per frame.
   allocate through it, so the total is complete.
 - **Owner**: stamped on each allocation when it is made, so nothing depends on an
   owner remembering to report.
-  - The engine's wgpu (our fork, branch `helio/v30.0.1`) has *allocation owners*
+  - The engine's wgpu (our fork, branch `helio/v31.0.1`) has *allocation owners*
     (`wgpu::wgt::allocation_owner`): a thread-local stack of owner scopes, and every
     buffer, texture and acceleration structure the Vulkan and DX12 backends
     allocate while one is open is named `owner<US>label` in the allocator report.

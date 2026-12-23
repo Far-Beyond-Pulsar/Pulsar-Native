@@ -886,7 +886,7 @@ rustup = { git = "https://github.com/tristanpoland/rustup", default-features = f
 # takes minutes on the renderer's pipelines (and is unmaintained).
 # `counters`: byte and object counts per device, which the profiler's video
 # memory capture watches (`services::vram_capture`).
-wgpu = { version = "30", features = ["static-dxc", "counters"] }
+wgpu = { version = "31", features = ["static-dxc", "counters"] }
 
 # ---------- crates.io ----------
 anyhow = "1.0.100"
@@ -1052,25 +1052,27 @@ files.extend-exclude = ["**/fixtures/*"]
 gpui-ce = { path = "crates/ui/wgpui" }
 wgpui_dylib = { path = "crates/ui/wgpui/dylib" }
 
-# Helio's wgpu: the upstream v30.0.1 tag plus Helio's patches, on our fork's
-# helio/v30.0.1 branch (acceleration-structure refit and safe compaction;
-# texture tracker start states, which put HiZ mips in the wrong Vulkan
-# layout; handles compared by instance and id). Patches only
+# Helio's wgpu: the upstream v31.0.1 tag plus Helio's patches, on our fork's
+# helio/v31.0.1 branch (acceleration-structure refit, sizes and safe
+# compaction; overlapping compute dispatches; allocation owners; the encoder
+# pool trim; pipeline constants by name). Patches only
 # apply from the root manifest, so this mirrors Helio's own
 # `[patch.crates-io]`; patching the whole wgpu workspace keeps naga and
 # wgpu-types a single version. Change it together with Helio's.
 [patch.crates-io]
 # Pulsar's parking_lot_core: one parked-thread table for the host and every plugin library.
 parking_lot_core = { path = "crates/third-party/parking_lot_core" }
-naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-core-deps-apple = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-core-deps-emscripten = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
-wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v30.0.1" }
+naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-core-deps-apple = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-core-deps-emscripten = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-core-deps-linux-android-bsd = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-naga-bridge = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-sync = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
+wgpu-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1" }
 
 # The flamegraph reads ONE global profiler. Helio and SceneDB pin the
 # Pulsar-Profiling repository by git rev (different revs); unpatched, each

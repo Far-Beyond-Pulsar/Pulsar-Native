@@ -88,7 +88,7 @@ Our pipeline, as read for this document:
   for cut-outs; overlap counters per tile); `vg-dense` (tier 3 dense tiles: exact tiled depth peel without int64,
   or primary rays through instance proxies); `vg-shade` (visibility resolve with exact barycentrics, material
   binning, the classic G-buffer evaluator spliced in, all eight targets written).
-- **GPU features (wgpu 30.0.1, our fork `helio/v30.0.1`):** `SHADER_INT64 | SHADER_INT64_ATOMIC_MIN_MAX` is an
+- **GPU features (wgpu 31.0.1, our fork `helio/v31.0.1`):** `SHADER_INT64 | SHADER_INT64_ATOMIC_MIN_MAX` is an
   optional feature Helio requests when the adapter has it (`helio/src/renderer/config.rs:73`), with VG's tiled
   fallback otherwise. `EXPERIMENTAL_MESH_SHADER` exists in the fork; its docs say naga translates mesh shaders
   only on Vulkan, other platforms need passthrough shaders, and it is native-only and experimental. Work graphs

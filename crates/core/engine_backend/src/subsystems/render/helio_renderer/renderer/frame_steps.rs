@@ -311,11 +311,9 @@ impl HelioRenderer {
         // takes the queue lock and can drain pending work.
         let submission = inner.scene.renderer.last_submission().or_else(|| {
             profiling::profile_scope!("helio_queue_submit (fence)");
-            Some(
-                inner
-                    .queue
-                    .submit(std::iter::empty::<wgpu::CommandBuffer>()),
-            )
+            inner
+                .queue
+                .submit(std::iter::empty::<wgpu::CommandBuffer>())
         });
         (submission, render_succeeded)
     }

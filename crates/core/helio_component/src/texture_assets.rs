@@ -3415,6 +3415,7 @@ fn cooked_descriptor(cooked: &CookedTexture) -> wgpu::TextureDescriptor<'static>
         format: cooked.wgpu_format(),
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     }
 }
 
@@ -3844,11 +3845,15 @@ mod shared_upload_tests {
         );
         assert_ne!(colour, data, "two uses, two GPU textures");
         assert!(
-            colour.format().is_srgb(),
+            colour.format().has_srgb_suffix(),
             "colour is decoded as sRGB: {:?}",
             colour.format()
         );
-        assert!(!data.format().is_srgb(), "data is not: {:?}", data.format());
+        assert!(
+            !data.format().has_srgb_suffix(),
+            "data is not: {:?}",
+            data.format()
+        );
         assert_eq!(store.upload_count(), 2);
         drop(store);
 

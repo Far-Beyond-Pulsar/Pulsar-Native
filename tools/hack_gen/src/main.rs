@@ -254,7 +254,7 @@ fn dependency(
                 Some((before, _precise)) => before.split_once('?').unwrap_or((before, "")),
                 None => source.split_once('?').unwrap_or((source, "")),
             };
-            // `cargo tree` prints a reference percent-encoded (`helio%2Fv30.0.1`).
+            // `cargo tree` prints a reference percent-encoded (`helio%2Fv31.0.1`).
             let reference = reference.replace("%2F", "/").replace("%2f", "/");
             let reference = match reference.split_once('=') {
                 Some(("rev", value)) => format!(", rev = \"{value}\""),
