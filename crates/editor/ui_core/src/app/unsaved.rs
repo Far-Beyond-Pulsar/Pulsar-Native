@@ -25,8 +25,8 @@ impl PulsarApp {
         false
     }
 
-    /// Run `quit`, first asking when a tab of this window or of a pop-out has
-    /// unsaved changes.
+    /// Run `quit`, first asking when a tab of this window or of a pop-out, or
+    /// another window, has unsaved changes.
     pub(crate) fn quit_after_asking(
         &mut self,
         window: &mut Window,
@@ -39,6 +39,8 @@ impl PulsarApp {
                 unsaved.extend(unsaved_panel_names(dock.read(cx), cx));
             }
         }
+        // Tool windows, such as the settings, that hold edits of their own.
+        unsaved.extend(ui_common::close_hooks::unsaved_windows(cx));
         if unsaved.is_empty() {
             quit(window, cx);
         } else {

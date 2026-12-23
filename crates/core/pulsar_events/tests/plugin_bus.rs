@@ -147,7 +147,8 @@ fn plugin_events_reach_host_subscribers_through_the_engine_hub() {
         vec![Hit {
             entity: 7,
             other: 99,
-            impulse: 2.5
+            impulse: 2.5,
+            ..Default::default()
         }]
     );
     assert_eq!(others.load(Ordering::SeqCst), 0, "entity 8 heard nothing");

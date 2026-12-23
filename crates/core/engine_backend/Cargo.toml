@@ -111,15 +111,9 @@ serde_json = { workspace = true }
 
 [features]
 default = ["render", "editor-ui", "pie"]
-# Not a real dependency toggle -- exists solely so `#[cfg(feature = "gpu")]`
-# embedded in `pulsar_scenedb_derive`'s generated code (`#[derive(SceneStore)]`
-# on `Transform`, scene/world_store.rs) evaluates true. That `cfg` checks the
-# DERIVING crate's own features, not `pulsar_scenedb`'s -- see `engine_class_
-# derive`/`helio-scenedb`'s own `[features] gpu` for the identical gotcha,
-# documented there first. Implied by `render` (GPU-column registration is
-# meaningless without wgpu anyway), not standalone-selectable.
-gpu        = []
-render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:helio-pass-tsr"]
+# The renderer. What it needs of the crates below it is behind their `gpu`
+# features: a build without `render` (a dedicated server) has no wgpu.
+render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-scene-derivations", "dep:helio-graph-asset", "dep:pollster", "dep:helio-pass-postprocess", "dep:helio-scene-join", "dep:wgpu", "dep:bytemuck", "pulsar_scenedb/gpu", "pulsar_scene_model/gpu", "helio_component/gpu", "engine_state/gpu", "dep:helio-feature-api", "dep:helio-frame-api", "dep:helio-pass-tsr", "dep:ash", "dep:windows"]
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: it links `shared_memory`, which links the
 # `windows` 0.34 crate, whose bundled import library (`windows.lib`) contains import stubs for the Windows SDK's
 # `winsqlite3` functions. On the link line of the editor and of every plugin library it took SQLite calls away from the
@@ -138,14 +132,16 @@ shader-hot-reload = ["helio?/shader-hot-reload"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, features = ["full"] }
 # `services::gpu_clock` enables VK_EXT_calibrated_timestamps.
-ash = "0.38"
+ash = { version = "0.38", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration.
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12"] }
+windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12"] }
 winapi = { workspace = true, features = ["winuser"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -86,7 +86,9 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "{play}"
     );
     assert!(root.contains("exclude = [\".pulsar/sdk\"]"));
-    assert!(root.contains("pulsar_game = { path = \".pulsar/sdk/crates/pulsar_game\" }"));
+    assert!(root.contains(
+        "pulsar_game = { default-features = false, path = \".pulsar/sdk/crates/pulsar_game\" }"
+    ));
     assert!(root.contains("[patch.\"https://example.com/upstream\"]"));
     assert!(
         !root.contains("unused_editor"),
@@ -196,6 +198,66 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         assert!(names.contains(&expected), "{expected} not in {names:?}");
     }
     assert!(!names.contains(&"lights_editor"));
+}
+
+/// The packages the game `package` is built from, with `features`.
+fn graph(project: &Path, package: &str, features: &[&str]) -> Vec<String> {
+    let output = cargo()
+        .args(["tree", "--offline", "--prefix", "none", "--format", "{p}"])
+        .args(["-e", "normal,build", "-p", package, "--manifest-path"])
+        .arg(project.join("Cargo.toml"))
+        .args(features)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo tree -p {package}:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split(' ').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_dedicated_server_is_the_game_without_what_draws_it() {
+    let f = fixture();
+    // The project's own code names the plugins' components.
+    write(&f.project.join("src/door.stub"), "");
+    let report = sync(&f.project, &f.engine);
+
+    let game = graph(&f.project, &report.package, &[]);
+    let server = graph(&f.project, &report.package, &["--no-default-features"]);
+    let has = |graph: &[String], name: &str| graph.iter().any(|package| package == name);
+    for shared in [
+        "pulsar_game",
+        "lights_plugin",
+        "lights_component",
+        "weight_plugin",
+        "game_code",
+        "fall_scripts",
+    ] {
+        assert!(has(&game, shared), "{shared} not in the game: {game:?}");
+        assert!(
+            has(&server, shared),
+            "{shared} not in the server: {server:?}"
+        );
+    }
+    for drawing in ["render", "sparkle_plugin"] {
+        assert!(has(&game, drawing), "{drawing} not in the game: {game:?}");
+        assert!(
+            !has(&server, drawing),
+            "{drawing} is in the server: {server:?}"
+        );
+    }
+    let plugins = read(&f.project.join(".pulsar/build/game/src/plugins.rs"));
+    assert!(
+        plugins.contains("#[cfg(feature = \"client\")]\nuse sparkle_plugin as _;"),
+        "{plugins}"
+    );
 }
 
 #[test]

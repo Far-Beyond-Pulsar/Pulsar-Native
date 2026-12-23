@@ -12,6 +12,7 @@
 //! `platforms/<platform>/pmain.rs`, where removing its generated marker makes
 //! it the user's.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -38,6 +39,10 @@ const MADE: &str = "# Made by every platform build from the project's manifest: 
 /// Resolving a game's dependencies may fetch them.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const LOCK: &str = "Cargo.lock";
+/// The project's record of the engine it was generated from, with the engine's
+/// lockfile at [`ENGINE_LOCK`] (`pulsar_project::sdk::mirror::MirrorRecord`).
+const ENGINE_RECORD: &str = ".pulsar/sdk/sdk.json";
+const ENGINE_LOCK: &str = "/index/lock";
 const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 /// The generated game library the entry package depends on, and how `pmain.rs`
 /// names it.
@@ -74,6 +79,9 @@ pub enum EntryKind {
     Program,
     /// A shared library something else loads.
     Library,
+    /// A dedicated server: a program made of the game without its default
+    /// features, so without what draws it.
+    Server,
 }
 
 /// The entry point a platform gives a game.
@@ -120,6 +128,42 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
     )
 }
 
+/// The dedicated server of every platform a server runs on.
+const SERVER: Entry = Entry {
+    platform: "server",
+    kind: EntryKind::Server,
+    attributes: "",
+    main: server_main,
+};
+
+/// The `main` of a game's dedicated server (`pulsar_game::server`).
+fn server_main(key: &str) -> String {
+    format!(
+        r#"fn main() {{
+    // The project's content key (`.pulsar/content.key`): opens the packed
+    // content next to the executable.
+    pulsar_game::standalone::install_content_key(pulsar_game::standalone::ContentKey([
+        {key}
+    ]));
+
+    // Content discovery, `game::setup`, then the level, for players who join.
+    // `--help` lists the options.
+    std::process::exit(pulsar_game::server::run(game::setup));
+}}
+"#
+    )
+}
+
+/// Make the package of the dedicated server of the project of `context`.
+pub fn prepare_server(context: &TargetContext<'_>) -> Result<Preparation, String> {
+    prepare(context, &SERVER)
+}
+
+/// The executable [`prepare_server`]'s package builds for the game `name`.
+pub fn server_program(name: &str) -> String {
+    format!("{name}-server")
+}
+
 /// Make the package to build for the project of `context`, with `entry`.
 pub fn prepare(context: &TargetContext<'_>, entry: &Entry) -> Result<Preparation, String> {
     let root = std::path::absolute(context.project_root)
@@ -128,6 +172,9 @@ pub fn prepare(context: &TargetContext<'_>, entry: &Entry) -> Result<Preparation
     let folder = target.join(FOLDER).join(entry.platform);
     let manifest = prepare_in(&root, &folder, entry, in_project(global_config()))?;
     let packages = add_implementations(&root, &manifest, context.platform)?;
+    // After the last `cargo metadata` that does not know the implementations:
+    // Cargo drops what nothing depends on from a lockfile it reads.
+    lock_like_the_engine(&root, &folder)?;
     Ok(Preparation {
         manifest,
         target_dir: target,
@@ -178,7 +225,11 @@ pub fn add_implementations(
         serde_json::from_str(&said.stdout).map_err(|error| format!("cargo metadata: {error}"))?;
     let text = virtual_fs::read_to_string(manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
-    let (text, packages) = with_implementations(&text, &metadata)?;
+    // wasm32 loads no libraries: the game links its implementations in.
+    let linked = platform
+        .triple()
+        .is_some_and(|triple| triple.starts_with("wasm32"));
+    let (text, packages) = with_implementations(&text, &metadata, linked)?;
     if !packages.is_empty() {
         write(manifest, &text)?;
     }
@@ -190,6 +241,7 @@ pub fn add_implementations(
 fn with_implementations(
     manifest: &str,
     metadata: &serde_json::Value,
+    linked: bool,
 ) -> Result<(String, Vec<String>), String> {
     let mut made: Table = toml::from_str(manifest).map_err(|error| error.to_string())?;
     let own = made
@@ -219,7 +271,14 @@ fn with_implementations(
             .filter_map(serde_json::Value::as_str)
             .filter(|feature| features.contains(feature))
             .collect();
-        let mut dependency = source_beside(found, implementation)?;
+        let package = LINKED_PACKAGES
+            .iter()
+            .find(|(name, _)| linked && *name == implementation)
+            .map_or(implementation, |(_, package)| *package);
+        let mut dependency = source_beside(found, package)?;
+        if package != implementation {
+            dependency.insert("package".into(), package.into());
+        }
         if !features.is_empty() {
             dependency.insert("default-features".into(), false.into());
             let resolved: Vec<Value> = resolved.into_iter().map(Into::into).collect();
@@ -230,7 +289,7 @@ fn with_implementations(
             .as_table_mut()
             .ok_or("its [dependencies] is not a table")?
             .insert(implementation.into(), dependency.into());
-        packages.push(implementation.to_owned());
+        packages.push(package.to_owned());
     }
     if !packages.is_empty() {
         packages.insert(0, own);
@@ -238,6 +297,10 @@ fn with_implementations(
     let text = toml::to_string(&made).map_err(|error| error.to_string())?;
     Ok((format!("{MADE}{text}"), packages))
 }
+
+/// An implementation that is a `cdylib` alone, which Cargo never links, and the
+/// package that builds its sources as an `rlib` for a game that links them in.
+const LINKED_PACKAGES: [(&str, &str); 1] = [(IMPLEMENTATION_LIBRARIES[1], "profiling_impl_web")];
 
 /// Where the package `name` kept beside the package `api` comes from: the same
 /// repository, or the folder next to its own.
@@ -352,6 +415,56 @@ fn prepare_in(
     Ok(made)
 }
 
+/// Write the lockfile of the package in `folder`: the project's, and the
+/// engine's entry for every crate the project's does not have. The
+/// implementation libraries and what only they use are such: without an entry
+/// Cargo looks them up online in every build and takes the newest release,
+/// not the one the engine is built with.
+fn lock_like_the_engine(root: &Path, folder: &Path) -> Result<(), String> {
+    let Ok(project) = virtual_fs::read_to_string(&root.join(LOCK)) else {
+        return Ok(());
+    };
+    let engine = virtual_fs::read_to_string(&root.join(ENGINE_RECORD))
+        .ok()
+        .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok())
+        .and_then(|record| Some(record.pointer(ENGINE_LOCK)?.as_str()?.to_owned()));
+    let Some(engine) = engine else {
+        tracing::debug!("{ENGINE_RECORD} holds no lockfile: the project's is used alone");
+        return write(&folder.join(LOCK), &project);
+    };
+    write(&folder.join(LOCK), &completed_lock(&project, &engine)?)
+}
+
+/// `project` with the packages of `engine` whose names it does not have. By
+/// name: another version of a crate the project locks would make the entries
+/// that name it without a version ambiguous.
+fn completed_lock(project: &str, engine: &str) -> Result<String, String> {
+    let parse = |text: &str| -> Result<Table, String> {
+        toml::from_str(text).map_err(|error| format!("{LOCK}: {error}"))
+    };
+    let mut lock = parse(project)?;
+    let packages = lock
+        .entry("package")
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or_else(|| format!("{LOCK}: `package` is not a list"))?;
+    let name = |package: &Value| {
+        package
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let held: BTreeSet<Option<String>> = packages.iter().map(name).collect();
+    if let Some(Value::Array(engine)) = parse(engine)?.remove("package") {
+        packages.extend(
+            engine
+                .into_iter()
+                .filter(|package| !held.contains(&name(package))),
+        );
+    }
+    toml::to_string(&lock).map_err(|error| error.to_string())
+}
+
 /// `pmain.rs`.
 fn source(entry: &Entry, key: &ContentKey) -> String {
     let key: Vec<String> = key.0.iter().map(|byte| format!("0x{byte:02x}")).collect();
@@ -366,6 +479,47 @@ fn source(entry: &Entry, key: &ContentKey) -> String {
             attributes => format!("{attributes}\n\n"),
         }
     )
+}
+
+/// What the package depends on: the game, and the engine crates its `main`
+/// calls, as the project's workspace has them.
+fn entry_dependencies(
+    workspace: &Table,
+    game: &Table,
+    name: &str,
+    root: &Path,
+    kind: EntryKind,
+) -> Result<Table, String> {
+    let provided = workspace
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"));
+    let mut dependencies = Table::new();
+    let mut library = Table::new();
+    library.insert("package".into(), name.into());
+    library.insert("path".into(), slashes(&root.join(GAME_DIR)).into());
+    if kind == EntryKind::Server {
+        library.insert("default-features".into(), false.into());
+    }
+    dependencies.insert(GAME.into(), library.into());
+    for dependency in ENTRY_DEPENDENCIES {
+        let mut spec = match provided.and_then(|provided| provided.get(dependency)) {
+            Some(Value::Table(spec)) => spec.clone(),
+            Some(Value::String(version)) => {
+                Table::from_iter([("version".to_owned(), version.clone().into())])
+            }
+            _ => return Err(format!("the project's workspace has no {dependency}")),
+        };
+        // The features the game asks of it.
+        if let Some(features) = game
+            .get("dependencies")
+            .and_then(|own| own.get(dependency)?.get("features"))
+        {
+            spec.insert("features".into(), features.clone());
+        }
+        absolute_value(root, spec.get_mut("path"));
+        dependencies.insert(dependency.into(), spec.into());
+    }
+    Ok(dependencies)
 }
 
 /// The manifest of the package: `entry` over the game library, with what the
@@ -395,7 +549,11 @@ fn entry_manifest(
 
     let mut made = Table::new();
     let mut own = Table::new();
-    own.insert("name".into(), format!("{name}_entry").into());
+    let suffix = match kind {
+        EntryKind::Server => "server",
+        EntryKind::Program | EntryKind::Library => "entry",
+    };
+    own.insert("name".into(), format!("{name}_{suffix}").into());
     own.insert("version".into(), version.into());
     own.insert("edition".into(), "2021".into());
     own.insert("publish".into(), false.into());
@@ -408,6 +566,10 @@ fn entry_manifest(
             target.insert("name".into(), format!("{name}_game").into());
             made.insert("bin".into(), Value::Array(vec![target.into()]));
         }
+        EntryKind::Server => {
+            target.insert("name".into(), server_program(name).into());
+            made.insert("bin".into(), Value::Array(vec![target.into()]));
+        }
         EntryKind::Library => {
             target.insert("name".into(), name.into());
             target.insert("crate-type".into(), Value::Array(vec!["cdylib".into()]));
@@ -415,32 +577,7 @@ fn entry_manifest(
         }
     }
 
-    let provided = workspace
-        .get("workspace")
-        .and_then(|workspace| workspace.get("dependencies"));
-    let mut dependencies = Table::new();
-    let mut library = Table::new();
-    library.insert("package".into(), name.into());
-    library.insert("path".into(), slashes(&root.join(GAME_DIR)).into());
-    dependencies.insert(GAME.into(), library.into());
-    for dependency in ENTRY_DEPENDENCIES {
-        let mut spec = match provided.and_then(|provided| provided.get(dependency)) {
-            Some(Value::Table(spec)) => spec.clone(),
-            Some(Value::String(version)) => {
-                Table::from_iter([("version".to_owned(), version.clone().into())])
-            }
-            _ => return Err(format!("the project's workspace has no {dependency}")),
-        };
-        // The features the game asks of it.
-        if let Some(features) = game
-            .get("dependencies")
-            .and_then(|own| own.get(dependency)?.get("features"))
-        {
-            spec.insert("features".into(), features.clone());
-        }
-        absolute_value(root, spec.get_mut("path"));
-        dependencies.insert(dependency.into(), spec.into());
-    }
+    let dependencies = entry_dependencies(&workspace, &game, name, root, kind)?;
     made.insert("dependencies".into(), dependencies.into());
 
     if let Some(Value::Table(mut patch)) = workspace.remove("patch") {
@@ -579,6 +716,20 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
     }
 
     #[test]
+    fn a_server_is_a_program_of_the_game_without_its_client() {
+        let server = made(EntryKind::Server);
+        assert_eq!(server["package"]["name"].as_str(), Some("star_fall_server"));
+        assert_eq!(server["bin"][0]["name"].as_str(), Some("star_fall-server"));
+        let of_the_game = |made: &Table| {
+            made["dependencies"]["game"]
+                .get("default-features")
+                .and_then(Value::as_bool)
+        };
+        assert_eq!(of_the_game(&server), Some(false));
+        assert_eq!(of_the_game(&made(EntryKind::Program)), None);
+    }
+
+    #[test]
     fn a_hidden_entry_leaves_the_project_as_it_was() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().join("game");
@@ -620,7 +771,7 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             "resolve": {"nodes": [{"id": "s", "features": ["default", "gpu", "reflection"]}]},
         });
         let (text, packages) =
-            with_implementations("[package]\nname = \"game\"\n", &metadata).unwrap();
+            with_implementations("[package]\nname = \"game\"\n", &metadata, false).unwrap();
         assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl"]);
         let made: Table = toml::from_str(&text).unwrap();
         let scenedb = &made["dependencies"]["scenedb_impl"];
@@ -635,6 +786,67 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             Some("https://example.invalid/prof")
         );
         assert_eq!(profiling["rev"].as_str(), Some("abc"));
+        assert!(profiling.get("package").is_none());
+
+        // A game that links them in takes the profiler's rlib under the same name.
+        let (text, packages) =
+            with_implementations("[package]\nname = \"game\"\n", &metadata, true).unwrap();
+        assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl_web"]);
+        let made: Table = toml::from_str(&text).unwrap();
+        let profiling = &made["dependencies"]["profiling_impl"];
+        assert_eq!(profiling["package"].as_str(), Some("profiling_impl_web"));
+        assert_eq!(profiling["rev"].as_str(), Some("abc"));
+    }
+
+    #[test]
+    fn what_the_project_does_not_lock_is_locked_as_the_engine_has_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("game");
+        project(&root);
+        let made = folder.path().join("made");
+        let locked = |name: &str, version: &str| {
+            format!("[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n")
+        };
+        let own = format!("version = 4\n\n{}", locked("serde", "1.0.1"));
+        write(&root.join(LOCK), &own).unwrap();
+        prepare_in(&root, &made, &APP, false).unwrap();
+
+        // Without the engine's lockfile the project's stays as it is.
+        lock_like_the_engine(&root, &made).unwrap();
+        let held = || virtual_fs::read_to_string(&made.join(LOCK)).unwrap();
+        assert_eq!(held(), own);
+
+        let engine = format!(
+            "version = 4\n\n{}{}{}",
+            locked("channel", "0.5.16"),
+            locked("scenedb_impl", "0.1.0"),
+            locked("serde", "1.0.2"),
+        );
+        create(&root.join(".pulsar/sdk")).unwrap();
+        let record = serde_json::json!({"index": {"lock": engine}}).to_string();
+        write(&root.join(ENGINE_RECORD), &record).unwrap();
+        lock_like_the_engine(&root, &made).unwrap();
+        let lock: Table = toml::from_str(&held()).unwrap();
+        assert_eq!(lock["version"].as_integer(), Some(4));
+        let packages: Vec<(&str, &str)> = lock["package"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].as_str().unwrap(), p["version"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            packages,
+            [
+                ("serde", "1.0.1"),
+                ("channel", "0.5.16"),
+                ("scenedb_impl", "0.1.0")
+            ]
+        );
+        assert_eq!(
+            virtual_fs::read_to_string(&root.join(LOCK)).unwrap(),
+            own,
+            "the project's own lockfile is not touched"
+        );
     }
 
     #[test]

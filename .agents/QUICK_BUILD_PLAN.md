@@ -178,11 +178,10 @@ sync project ─▶ native fingerprint ─▶ stamp valid & equal? ──no─�
   module, the missing native and the plugin that provides it, then falls back
   to a rebuild (a plugin enabled since the build) rather than shipping data
   that can't run.
-- **Incremental cook.** A cook cache in `.pulsar/build/cook/`: per source
-  asset, keyed by (source hash, cooker version, profile, target, the
-  engine's cook-format version), the cooked bytes. Only assets whose key
-  changed are cooked again; class modules are re-encoded only when their
-  `module.json` changed.
+- **Incremental cook — built for files that ship as authored** (as built,
+  below). Not built: a cook cache of what handlers make, keyed by (source
+  hash, cooker version, profile, target, the engine's cook-format version),
+  and class modules re-encoded only when their `module.json` changed.
 - **Repack — built (the pack step, below).** The pak set is updated in place:
   unchanged entries keep their blocks, changed ones go to a new container, the
   table of contents is swapped atomically. A running copy of the game holds
@@ -300,6 +299,32 @@ session's modules.
   `game.pak` is deleted by the next pack), and the asset registry's
   `PakLocation` (the table of contents is the one record of where bytes are).
 
+## As built: the cook does not hold or reread the assets (part of Q1-P3)
+
+- **Memory.** A cooked asset is its length, its hash and where its bytes come
+  from (`pulsar_package::shipped::ShippedFile`): the source file, or its cook
+  handler run again, which must then give the same bytes (`CookCallback`); the
+  pack fails naming the asset when it does not. The bytes are let go once they
+  are hashed and searched for ids and machine paths, except text a handler wrote
+  (small, and the likeliest to differ between calls). `pulsar_content::write_pak_set_from` loads only the
+  entries it writes, a 64 MiB batch at a time, and checks each against its
+  hash: a file edited in between fails the pack (`PakError::Changed`), and the
+  previous set stays.
+- **Unchanged files.** `.pulsar/build/cook/hashes.json` has the size, time and
+  hash of each binary file whose handler is `copy_file_for_cook`. One whose
+  size and time are the same is not read. The handler, the ids and the
+  references are worked out on every cook, so the record depends on no engine,
+  plugin or profile. It is rewritten in place with the files of the last cook,
+  and dropped when a file is not what it says.
+- **Always read:** text files (their text decides what else ships, and whether
+  they may), render graphs, and assets with a handler of their own (`.mesh`,
+  `.material`, `.particles`): a handler does not say what it read.
+- **Shipping** builds use no record.
+- Measured with `pulsar package --skip-build` on 2,423 files, 4.2 GB, Windows,
+  files in the disk cache: unchanged 4.2 s before, 2.0 s after; peak memory
+  8.9 GB before, 0.05 GB after (0.2 GB for a first pack, which takes as long
+  as before).
+
 ## As built: skipping the Rust build (#2469)
 
 Build and Build & Run (not Publish) start no Cargo process for a platform's Rust
@@ -325,16 +350,19 @@ Cargo runs when anything differs or cannot be read, when a file changed while
 it ran, for other targets than this machine's, with `Update` or `Clean` steps,
 with `--config`/`-Z` arguments, on a remote project, and when a config file
 uses `include`. Registry and git dependencies are taken as the lockfiles pin
-them: an unlocked package of the entry build (`scenedb_impl`,
-`profiling_impl`) is no longer re-resolved on every build. A `Clean` step
-forces a build. Not built: the binary describing itself (section 3), the
-incremental cook, PIE states.
+them. The entry package's lockfile is the project's plus the engine's entry for
+every crate the project does not lock (`scenedb_impl`, `profiling_impl` and
+what only they use), so a build that runs Cargo looks nothing up online for
+them and uses the engine's versions (`pulsar_platforms::entry`). A `Clean` step
+forces a build. Not built: the binary describing itself (section 3), a cook
+cache of what handlers make, PIE states.
 
 ## 9. Issues log
 
-- The cook still reads every source and holds the cooked content in memory
-  before packing; incremental cooking (the cook cache above) is the next
-  piece. Packing itself is bounded: 64 MiB batches.
+- The cook still reads every asset that has a cook handler of its own, meshes
+  above all, and every file an `AssetIdReader` handles. Skipping them needs the
+  handler to say which files it read. Every class is compiled on every build.
+- Cooked levels are held in memory until they are packed.
 - `PakSet::read` holds one lock across a whole entry's reads; parallel
   readers of different containers wait on each other. Positional reads per
   container would remove that.

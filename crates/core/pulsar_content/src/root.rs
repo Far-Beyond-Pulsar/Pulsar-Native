@@ -233,10 +233,17 @@ impl ContentRoot {
             self.is_packaged().then(|| self.root.clone()),
         );
         if let Some(pak) = self.pak() {
-            engine_fs::virtual_fs::set_provider(Arc::new(crate::ContentFsProvider::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            let content = crate::ContentFsProvider::new(self.root.clone(), Arc::clone(pak));
+            // A browser has no disk: what the pak does not hold is in the
+            // content the program fetched and installed before this.
+            #[cfg(target_arch = "wasm32")]
+            let content = crate::ContentFsProvider::over(
                 self.root.clone(),
                 Arc::clone(pak),
-            )));
+                engine_fs::virtual_fs::base_provider(),
+            );
+            engine_fs::virtual_fs::set_provider(Arc::new(content));
         }
         set_current(Some(self.clone()));
         tracing::info!(
@@ -260,7 +267,7 @@ impl ContentRoot {
         let base = std::env::var_os(ASSET_CACHE_ENV)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("pulsar-asset-cache"));
+            .unwrap_or_else(|| std::env::temp_dir().join(shared_cache_name()));
         self.asset_root_in(&base)
     }
 
@@ -346,6 +353,31 @@ impl ContentRoot {
             }
         }
         Ok(())
+    }
+}
+
+/// The default asset cache's folder name in the temporary directory.
+fn shared_cache_name() -> String {
+    let user = std::env::var("USER").ok();
+    cache_name(
+        cfg!(target_os = "linux")
+            .then_some(user.as_deref())
+            .flatten(),
+    )
+}
+
+/// Linux's temporary directory is every user's: the folder one user makes
+/// there is closed to the others, so each has one of their own.
+fn cache_name(user: Option<&str>) -> String {
+    let user: String = user
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    if user.is_empty() {
+        "pulsar-asset-cache".to_owned()
+    } else {
+        format!("pulsar-asset-cache-{user}")
     }
 }
 
@@ -450,6 +482,14 @@ mod tests {
             project
         );
         assert!(ContentRoot::discover_from(&lost, None).is_err());
+    }
+
+    #[test]
+    fn users_sharing_a_temporary_directory_have_their_own_cache() {
+        assert_eq!(cache_name(None), "pulsar-asset-cache");
+        assert_eq!(cache_name(Some("ann")), "pulsar-asset-cache-ann");
+        assert_eq!(cache_name(Some("a/../b")), "pulsar-asset-cache-a..b");
+        assert_ne!(cache_name(Some("ann")), cache_name(Some("bo")));
     }
 
     #[test]

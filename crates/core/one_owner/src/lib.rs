@@ -728,10 +728,11 @@ pub fn exceptions(text: &str) -> BTreeSet<(String, String)> {
 #[allow(clippy::disallowed_methods)]
 pub fn read_tree(root: &std::path::Path, dirs: &[&str]) -> Vec<Source> {
     fn walk(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<Source>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+        // What cannot be read is a failure: skipping it would pass the rule
+        // on whatever is left.
+        let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        for entry in entries {
+            let entry = entry.unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_string_lossy();
@@ -741,14 +742,14 @@ pub fn read_tree(root: &std::path::Path, dirs: &[&str]) -> Vec<Source> {
                 }
                 walk(root, &path, out);
             } else if name.ends_with(".wgsl") || name.ends_with(".rs") {
-                if let Ok(text) = std::fs::read_to_string(&path) {
-                    let rel = path
-                        .strip_prefix(root)
-                        .unwrap_or(&path)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    out.push(Source { path: rel, text });
-                }
+                let text = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push(Source { path: rel, text });
             }
         }
     }

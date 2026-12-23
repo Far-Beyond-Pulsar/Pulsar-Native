@@ -67,9 +67,14 @@ of its graph's output node: **From mesh** (no property: the source surface's),
 - `.mat` surface documents are not listed in the file manager and have no
   switch.
 
-**USD:** `doubleSided` is an attribute of the mesh, and the reader (`solid-usd`,
-in the Solid3D repository) reads it from the preview-surface shader instead, so
-a USD import is one-sided unless fixed by hand with the switch.
+**USD:** `doubleSided` is an attribute of the mesh, false when not authored, and
+namespace parents do not pass it down. The reader (`solid-usd`, in the Solid3D
+repository) puts it on the material the mesh draws; two meshes that share a
+material but disagree get one each (the other is named `..._doubleSided` or
+`..._singleSided`). The import keeps it on the mesh's slot and, when true, sets
+`double_sided` on the material graph it writes. A material that already exists
+is kept as it is. A two-sided name with no authored attribute is listed in the
+Problems panel, as for FBX and OBJ (below).
 
 ## What the importer writes
 
@@ -142,6 +147,12 @@ whose red scales the share by texel). None is a shader pin: other graphs compile
   glass refracted, tinted and absorbed over the opaque scene (see `.agents/RENDER_GRAPH.md`, Transparency).
 - The traced scene traces glass as sheets: probe and reflection rays pass it, shadow rays and the sun are
   tinted (`MaterialGlass::shadow_transmittance`); `transparency.opaque_shadows` makes it stop the sun.
+- Shadow maps tint by the surface only, unless the shadow setting "Glass Shadow Thickness" (`pulsar.lights`,
+  `ShadowSettings::glass_thickness`, off by default) is on: then they also absorb by the metres crossed, measured
+  from the casters' faces in a second layer of the transmittance atlas (`shadow_transmittance.wgsl`,
+  `fs_thickness`; read by `budget_glass_tint`). Built: the measure and the lookup for every map reader
+  (deferred, forward, fog, the atlas tracer). Not built: traced shadows. Wrong for meshes that are not closed
+  (a single-quad window included); receivers between two panes take both volumes' absorption.
 - Not imported: the thickness texture (the drawer measures the body's thickness from its back faces), the
   transmission texture's UV transform and UV set.
 

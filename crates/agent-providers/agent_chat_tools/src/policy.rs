@@ -274,10 +274,13 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
     // `cancel_subagent` destroys in-flight work with no undo and no user
     // decision point, so it asks too. `write_chat_file` persists to disk at
     // once (the chat's scratch folder, or the durable project AI memories),
-    // which is outside every guarantee above.
+    // which is outside every guarantee above. So is `create_file_of_type`: it
+    // writes a new file or folder asset into the project at once, with no
+    // undo and no review (it takes a free name, so it overwrites nothing).
     if [
         "cancel_subagent",
         "write_chat_file",
+        "create_file_of_type",
         // Writes to the repository; also on `always_asks`.
         "git_commit",
         // `git_restore` overwrites working-tree content with an older revision and
@@ -471,6 +474,7 @@ mod tests {
         assert_eq!(risk_for("level_editor_delete_objects"), ToolRisk::Mutating); // deletes
         assert_eq!(risk_for("blueprint_add_node"), ToolRisk::Mutating); // no verified undo here
         assert_eq!(risk_for("web_search"), ToolRisk::ReadOnly);
+        assert_eq!(risk_for("create_file_of_type"), ToolRisk::Mutating); // writes to the project
         assert_eq!(risk_for("git_commit"), ToolRisk::Mutating); // writes to the repository
         assert_eq!(risk_for("git_restore"), ToolRisk::Mutating); // overwrites working-tree state
     }

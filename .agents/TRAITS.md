@@ -273,6 +273,15 @@ both dispatched in a game through `ScriptDriver::call_trait`; with the plugin
 disabled the Blueprint's reference is `unresolved`, the "Missing trait"
 diagnostic).
 
+## Calling a trait from a script
+
+A Blueprint calls a trait on any object with the "Call <method>" node
+(`trait::call::<trait id>::<method>`, under `Traits/<Trait>`) and asks with "Implements Trait"
+(`trait::implements`). The natives are in `pulsar_game/src/scripting/traits.rs`. A call is
+deferred to the end of the script phase and goes through the dispatcher above; a non-implementer is
+left alone. `trait::implements` reads the calling frame's view (the index and what each class
+declares), so it runs in the write stage. See `GAMEPLAY_FRAMEWORK_PLAN.md`, phase 3.
+
 ## Editing a Blueprint's traits (no hitches)
 
 Adding/removing a trait is a metadata edit. The Add-menu entries are spliced into
@@ -489,8 +498,9 @@ What the roles do today:
 - The Trait Editor edits supertraits as text (one id/path per line), no picker.
 - The runtime reads the stored index (`.pulsar/trait_index.json`) once per driver, so a
   trait edited while the game runs is seen after the next class reload (which clears the
-  cache) or the next session. A packaged game ships no index today, so its classes are
-  `Unknown` (the role binding is trusted) until the packager ships it.
+  cache) or the next session. A packaged game ships the project's index
+  (`pulsar_package` `content.rs`); without one its classes are `Unknown` (the role binding is
+  trusted).
 - Stale unresolved references only re-resolve incrementally when a trait changes;
   a full rebuild re-reads every implementer's declared references.
 - A role spawns a script class, so only implementers bound to one (`Binding::ScriptClass`)

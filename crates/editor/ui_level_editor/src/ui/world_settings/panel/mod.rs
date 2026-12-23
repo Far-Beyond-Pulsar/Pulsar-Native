@@ -162,7 +162,9 @@ impl WorldSettingsPanelImpl {
 
         let inspector = Inspector::new(
             "world-settings-inspector",
-            "Search world settings…",
+            ui_common::inspector::SearchPlaceholder::Translated(|| {
+                rust_i18n::t!("LevelEditor.WorldSettings.Search").into_owned()
+            }),
             0,
             |panel: &mut WorldSettingsPanel| &mut panel.world_settings.inspector,
             window,
@@ -305,10 +307,13 @@ impl WorldSettingsPanelImpl {
             crate::extend::level_component_sections_for(
                 self.state.read().scene.current_scene.as_deref(),
             )
-                .into_iter()
-                .map(|section| {
-                    world_settings_card(&format!("component:{}", section.class_name), section.title)
-                }),
+            .into_iter()
+            .map(|section| {
+                world_settings_card(
+                    &format!("component:{}", section.class_name),
+                    &(section.title)(),
+                )
+            }),
         );
         cards.extend([
             world_settings_card("environment", "Environment Mixer"),
@@ -317,7 +322,10 @@ impl WorldSettingsPanelImpl {
         cards.extend(
             fields_section::sections(&self.fields)
                 .into_iter()
-                .map(|section| world_settings_card(&fields_section::section_key(section), section)),
+                .map(|section| {
+                    let title = fields_section::section_title(&self.fields, section);
+                    world_settings_card(&fields_section::section_key(section), &title)
+                }),
         );
         cards.push(world_settings_card("gameplay", "Gameplay Roles"));
         self.inspector.set_cards(cards);

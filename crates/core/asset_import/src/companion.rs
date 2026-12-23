@@ -268,6 +268,7 @@ mod tests {
             name: name.into(),
             images: Vec::new(),
             factors: None,
+            double_sided: false,
         }
     }
 

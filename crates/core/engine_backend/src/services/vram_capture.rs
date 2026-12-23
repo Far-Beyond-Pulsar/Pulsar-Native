@@ -20,11 +20,12 @@
 //! Call [`sample_frame`] where a process ends a frame. Nothing runs while no
 //! recording asks for memory.
 
+use crate::clock::Instant;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex};
 use profiling::records::{AllocKind, AllocRecord, MemorySample, Record};

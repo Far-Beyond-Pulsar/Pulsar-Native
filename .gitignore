@@ -16,6 +16,8 @@ profile.json.gz
 /crates/pulsar_docs/target
 PROMPT.md
 /plugins/editor
+# A project's plugin, while `plugin_builder --plugin-dir` builds it
+/plugins/.project/
 engine_out.txt
 *.dll
 *.dll

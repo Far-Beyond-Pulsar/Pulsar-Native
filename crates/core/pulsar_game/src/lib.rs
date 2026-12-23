@@ -12,6 +12,11 @@
 //! - **Event channels** — `EventWriter<T>` / `EventReader<T>`.
 //! - **Game time** — `GameTime` and `DeltaTime`.
 
+//!
+//! The window, the renderer, the free camera and Play-in-Editor are the
+//! `client` feature, on by default. A dedicated server's build leaves it out:
+//! the same game, with no wgpu, Helio or winit in it.
+
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub use pulsar_core::{EventBuffer, EventReader, EventWriter, GameTime, TaskPool, TickMode};
@@ -26,16 +31,27 @@ pub use pulsar_scenedb::{
     Archetype, ArchetypeId, ArchetypeKey, Component, Entity, QueryIter, Schedule, World, WorldQuery,
 };
 
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::{Instant, SystemTime, UNIX_EPOCH};
+}
+
 // The component lifecycle traits and the native script actors that run
 // through it (P5a of the component lifecycle plan).
 pub mod class;
 pub mod frame_pacer;
+#[cfg(feature = "client")]
 pub mod frame_stats;
+#[cfg(feature = "client")]
 pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod pointer;
 // A touch screen as the pointer (Android, iOS).
+#[cfg(feature = "client")]
 mod touch;
 
 // Script classes on the engine script VM (module.json builds).
@@ -46,22 +62,40 @@ pub mod net;
 
 // Window / rendering integration
 pub mod camera_selection;
+#[cfg(feature = "client")]
 pub mod freecam;
+pub mod level_pipeline;
+pub mod render_camera;
+#[cfg(feature = "client")]
 pub mod window;
+#[cfg(feature = "client")]
 pub mod windowed_app;
 
 // Play In Editor — host-driven embedding
+#[cfg(feature = "client")]
 pub mod embed;
+#[cfg(feature = "client")]
 mod host_pacing;
 
+// The game in a headset (OpenXR), for hosts on the platforms that have one.
+#[cfg(all(
+    feature = "client",
+    any(windows, target_os = "linux", target_os = "android")
+))]
+pub mod headset;
+
 // A generated game on Android: what its `android_main` calls.
-#[cfg(target_os = "android")]
+#[cfg(all(target_os = "android", feature = "client"))]
 pub mod android;
 
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
 pub mod standalone;
+
+// A dedicated server: what a generated server's `main` calls.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod server;
 
 // Legacy tick loop (uses extracted primitives)
 pub mod tick;
@@ -208,11 +242,15 @@ pub use pulsar_scenedb::component_methods as methods;
 pub mod prelude {
     pub use crate::class::{Class, Cx};
     pub use crate::lifecycle::Actor;
+    #[cfg(feature = "client")]
     pub use crate::{
         freecam::FreeCam,
+        window::{WindowDescriptor, WindowHandle, WindowManager},
+    };
+    pub use crate::{
+        render_camera::RenderCamera,
         scripting::ScriptRuntime,
         tick::{ScriptStats, SharedTickLoop, TickLoop},
-        window::{RenderCamera, WindowDescriptor, WindowHandle, WindowManager},
     };
     pub use pulsar_core::{EventReader, EventWriter, GameTime, TaskPool, TickMode};
     pub use pulsar_scenedb::{Component, Entity, QueryIter, Schedule, World, WorldQuery};
@@ -229,6 +267,7 @@ mod test_language {
 
 /// The crates [`export_pie_runtime_attach!`] expands through.
 #[doc(hidden)]
+#[cfg(feature = "client")]
 pub mod __attach {
     pub use helio_core;
     pub use parking_lot_core;
@@ -238,6 +277,7 @@ pub mod __attach {
 /// other code of it when Play-in-Editor loads it: the library's parking lot
 /// and Helio runtime become the editor's. Without them a lock shared with the
 /// editor deadlocks. Call it once, in the library's root.
+#[cfg(feature = "client")]
 #[macro_export]
 macro_rules! export_pie_runtime_attach {
     () => {

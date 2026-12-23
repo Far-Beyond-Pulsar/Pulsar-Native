@@ -16,10 +16,13 @@
 //! built into the game is [`BrokenPlugin`], left out with its reason, so it
 //! never takes the rest of the project with it.
 //!
-//! The editor does not load them: it lists them, and the game built from the
-//! project (Play, Build & Run, packaging) links the enabled ones like the
-//! engine's plugins. The folder is not `plugins/`, which in every project is
+//! The game built from the project (Play, Build & Run, packaging) links the
+//! enabled ones like the engine's plugins, and an editor built from a source
+//! checkout also loads those set up as libraries
+//! ([`editor`]). The folder is not `plugins/`, which in every project is
 //! the read-only folder of the files plugins provide.
+
+pub mod editor;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -47,6 +50,8 @@ pub struct LocalCrate {
     pub name: String,
     /// Dependencies it takes from the engine (`{ workspace = true }`).
     pub engine_dependencies: Vec<String>,
+    /// Whether it has default features, which a dedicated server leaves out.
+    pub default_features: bool,
 }
 
 /// A folder under `extensions/` that looks like a plugin and cannot be built.
@@ -221,6 +226,9 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, Vec<String>), String> {
         LocalCrate {
             name,
             engine_dependencies,
+            default_features: manifest.get("features").is_some_and(|features| {
+                features.get(crate::sdk::index::DEFAULT_FEATURES).is_some()
+            }),
         },
         local,
     ))

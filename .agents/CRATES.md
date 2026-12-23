@@ -69,15 +69,16 @@ The heart of the engine.
 | `pulsar_scene_model` | Scene object components (`StableId`, `Name`, `Transform`, `Visibility`, hierarchy), component-instance entities (`attachments`) and sublevel placements (`sublevels`) |
 | `pulsar_component_lifecycle` | The component lifecycle capability registry (L1): the `Actor`/`WorldActor` traits (`construct`, `begin_play`, `tick`, `end_play`), `ActorTable`, `ActorRegistration` (category `component.lifecycle`), `ActorIndex`. Depends on SceneDB, events and the plugin gate only, never reflection or the script VM, so no lifecycle function is reachable from Blueprints (its `crate_edges` test pins it; `just arch` checks layers, not crate pairs) |
 | `pulsar_world_registry` | Typed component classes in SceneDB's `World`: registration, boundary decode, object feeds, change watches, component lifecycles |
-| `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread |
+| `pulsar_solids` | What is solid in a scene, for simulations that rest on it: a plugin registers its solid things (`SolidsRegistration`), a reader joins every `SolidSource` into open height intervals per vertical column and hears which regions changed, from any thread; what walks (NPCs) asks for the footing, which counts what stands on the ground and names what is still loading; what collides (physics) takes a source's surface instead, as blocks of triangles around its bodies |
 | `pulsar_settings` | Settings store (wraps `pulsar-config`) |
 | `pulsar_script_vm` | Language-neutral script bytecode: module format, verifier, linker, VM, natives, shared `exec` semantics, `compiled` code contract, `migrate` planner, and `module_builder` (`ModuleBuilder`/`FunctionBuilder`: typed registers, labels and loops, constants and imports, native calls checked against the registry, variables with stable ids, events, debug info; what a text language's lowering emits through, `.agents/SCRIPT_LANGUAGES.md`) |
 | `pulsar_script_runtime` | Runs script classes on entities: lifecycle, events, transactional hot reload with state migration, saved state |
 | `pulsar_script_math` | glam math types (Vec2/3/4, DVec3, Quat, Mat4) as script value types with natives |
 | `pulsar_script_codegen` | Rust export: generates compiled step functions (and the `pulsar_game::lifecycle::NativeActor` wrapper) from a script module |
 | `pulsar_script_conformance` | Runs modules interpreted and as generated Rust and compares everything observable (`just conformance`) |
+| `pulsar_download` | The one HTTPS downloader for what the engine installs when asked (language servers, a platform's tools), with the check against a pinned size and SHA-256 |
 | `pulsar_std` | Blueprint standard library (kind-neutral domains; a kind's script API is its component methods) |
-| `pulsar_vr` | VR rules, glam only: poses, hands, panels, the hand dock, pointers, controller bindings (`.agents/VR_EDITOR.md`) |
+| `pulsar_vr` | VR rules: poses, hands, panels, the hand dock, pointers, a game's gamepad and seat; glam only unless its `openxr` feature reads the controllers and head (`.agents/VR_EDITOR.md`) |
 | `pulsar_vr_overlay` | What VR draws in the scene, and the Helio pass that draws it |
 | `pulsar_vr_runtime` | The headset: the GPU made through OpenXR, runtime detection, the session that draws both eyes and reads the controllers |
 | `pulsar-multiplayer-core` | Multiplayer protocol and state |
@@ -303,6 +304,7 @@ cargo cannot load the workspace without them.
 | `gi` | [Plugin_GI](https://github.com/Far-Beyond-Pulsar/Plugin_GI) | `pulsar.gi`: the GI probe clipmap and the frame's radiance cache (the publisher of Helio's `rays::radiance_cache`), traced through the frame's ray streams |
 | `bake` | [Plugin_Bake](https://github.com/Far-Beyond-Pulsar/Plugin_Bake) | `pulsar.bake`: baked lighting (indirect lightmaps, reflection probes, PVS) through the frame's contracts; vendors the Nebula baker |
 | `fog` | [Plugin_Fog](https://github.com/Far-Beyond-Pulsar/Plugin_Fog) | `pulsar.fog`: global and local fog media, volumetric fog |
+| `npcs` | [Plugin_NPCs](https://github.com/Far-Beyond-Pulsar/Plugin_NPCs) | `pulsar.npcs`: navmeshes and paths, behavior trees, tasks and senses |
 | `fluids` | [Plugin_Fluids](https://github.com/Far-Beyond-Pulsar/Plugin_Fluids) | `pulsar.fluids`: ponds, pumps, buckets and sensors over one fluid world with exact amounts (`fluids_sim`, no engine type), on whatever `pulsar_solids` says is solid |
 | `neural_fog` | [Plugin_NeuralFog](https://github.com/Far-Beyond-Pulsar/Plugin_NeuralFog) | `pulsar.neural_fog`: box volumes of fog whose multiple scattering comes from a small neural network |
 | `post` | [Plugin_Post](https://github.com/Far-Beyond-Pulsar/Plugin_Post) | `pulsar.post`: post-process volumes and camera baselines |

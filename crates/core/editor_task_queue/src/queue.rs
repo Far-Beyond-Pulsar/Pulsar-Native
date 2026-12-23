@@ -1,11 +1,11 @@
 //! `TaskQueue`: submitting tasks, listing them and tuning the worker pools.
 
+use crate::clock::SystemTime;
 use parking_lot::{Condvar, Mutex};
 use std::future::Future;
 use std::panic::Location;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::SystemTime;
 use tracing::Level;
 
 use crate::context::TaskContext;

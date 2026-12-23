@@ -599,10 +599,12 @@ impl SceneRenderer {
     /// Whether the pipeline built, and why the last shader edit was
     /// rejected (if it was): what the Problems panel reports.
     pub fn health(&self) -> (helio::PipelineStatus, Option<String>) {
-        (
-            self.renderer.pipeline_status().clone(),
-            self.renderer.shader_reload_status().last_error,
-        )
+        // A browser has no shader files to edit: Helio leaves hot reload out.
+        #[cfg(not(target_arch = "wasm32"))]
+        let rejected_edit = self.renderer.shader_reload_status().last_error;
+        #[cfg(target_arch = "wasm32")]
+        let rejected_edit = None;
+        (self.renderer.pipeline_status().clone(), rejected_edit)
     }
 
     /// Whether the newest frame ran with GPU pass stepping on: every pass

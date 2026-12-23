@@ -33,6 +33,17 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// The journal of the files a project plugin's build edits in the engine
+/// checkout at `checkout` (`engine_fs::edit_journal`): where the build leaves
+/// it and the editor looks for it.
+pub fn project_plugin_journal_dir(checkout: &std::path::Path) -> PathBuf {
+    let digest = Sha256::digest(checkout.to_string_lossy().as_bytes());
+    let key: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    appdata_dir()
+        .join("project_plugins")
+        .join(format!("journal-{key}"))
+}
+
 /// The per-user app-data directory (`ProjectDirs` "com", "Pulsar", "Pulsar_Engine").
 pub fn appdata_dir() -> PathBuf {
     directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")

@@ -19,8 +19,6 @@
 //! packager and command-line tools use it without the editor.
 
 pub mod alternative;
-#[cfg_attr(target_arch = "wasm32", path = "download_web.rs")]
-pub mod download;
 pub mod lsp_edits;
 pub mod native;
 pub mod registry;

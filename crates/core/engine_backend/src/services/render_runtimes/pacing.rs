@@ -21,8 +21,9 @@
 //! temporal resolve, whether it has anything new to draw. Every transition
 //! wakes the scheduler, so a viewport that gains focus draws on its next
 //! pass with its renderer and pipelines as they were: nothing is rebuilt.
+use crate::clock::Instant;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What the last frame a runtime drew was for (what the renderer's activity
 /// detection decided).

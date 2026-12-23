@@ -109,7 +109,10 @@ impl ChangeTracker {
     /// The level came from `save`: what it changed counts as changed, so the
     /// next save holds it too.
     pub(crate) fn seed(&mut self, world: &World, save: &SaveData) {
-        self.gone_before = save.destroyed.iter().cloned().collect();
+        // The level's own of an id that came back with a player is gone too.
+        let spawned = (save.objects.iter()).filter(|(_, state)| state.spawned.is_some());
+        let spawned = spawned.map(|(id, _)| id);
+        self.gone_before = save.destroyed.iter().chain(spawned).cloned().collect();
         let by_id: HashMap<&str, Entity> = self
             .level
             .iter()

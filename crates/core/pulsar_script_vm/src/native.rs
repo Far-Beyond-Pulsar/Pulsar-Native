@@ -440,6 +440,13 @@ pub struct GenericProvider {
 
 inventory::collect!(GenericProvider);
 
+/// Polymorphic natives registered at link time (see [`PolyNative`]).
+pub struct PolyProvider {
+    pub natives: fn() -> Vec<PolyNative>,
+}
+
+inventory::collect!(PolyProvider);
+
 /// A *polymorphic* native: a fixed parameter list followed by any number
 /// of trailing arguments of event field types (`bool`, `int`, `float`,
 /// `string`, `entity`). Each module import names its own full signature;
@@ -697,6 +704,13 @@ impl NativeRegistry {
         for provider in inventory::iter::<NativeProvider> {
             for native in (provider.natives)() {
                 if let Err(err) = registry.register(native) {
+                    tracing::debug!("script natives: skipping provided {err}");
+                }
+            }
+        }
+        for provider in inventory::iter::<PolyProvider> {
+            for native in (provider.natives)() {
+                if let Err(err) = registry.register_poly(native) {
                     tracing::debug!("script natives: skipping provided {err}");
                 }
             }

@@ -16,5 +16,9 @@ chrono = { workspace = true, features = ["serde"] }
 thiserror = { workspace = true }
 futures = { workspace = true }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `std::time` panics in a browser (the `clock` module).
+web-time = "1"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["sync", "rt"] }

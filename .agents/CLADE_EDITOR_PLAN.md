@@ -26,6 +26,8 @@ owner turned down as "UI for the sake of UI". What went with them is listed unde
 - **Viewport**: two real renders, the original mesh and the Clade, with one camera. Drag turns the tree, the arrows
   turn it an eighth, the wheel comes closer; the right and middle buttons fly and pan as in the level editor; F
   frames it. Difference is a picture (`Picture::Difference`) of the nearest of eight sides.
+- **Camera steps** go through `HelioEditorMailbox::move_camera`, which keeps the temporal history (reprojected);
+  `queue_camera` is a cut to another view (the arrow keys, F) and starts it over.
 - **Wipe**: the original left of a draggable divider (3% to 97% of the width), the Clade right of it, one camera. Each
   half draws only the strip it is seen in: its surface is that side of the view rounded up to an eighth, flush with
   its own edge, and the renderer draws that window of the whole picture (`HelioEditorMailbox::set_view_window`,
@@ -88,9 +90,13 @@ at most 16 MiB, holding placement edits by key (the prototype's content hash and
 grid), per-plant overrides and material overrides. An edit whose placement is gone is logged, never dropped silently.
 
 The layer is part of the cook's key, and the composed plant stores that key and the `section` overrides, so a changed
-layer composes the plant again and a packaged game draws the sections without the layer. A material override's
-`alpha_cutoff` and `two_sided` are stored in the `.clade` but change nothing drawn: a composed plant draws with the
-mesh section's material (the cook warns in its task log).
+layer composes the plant again and a packaged game draws the sections without the layer. A material override is a
+`role` (cooked as bark or as foliage) or a `section` (the mesh section whose material draws it). The `alpha_cutoff`
+and `two_sided` overrides are gone (Plugin_Meshes#74: a composed plant draws with the section's material, so they never
+changed the picture); a file that has them still loads, and they are not written again.
+
+Not applied: `level_bias` is read and kept, and nothing that draws uses it. A level viewport that already shows a plant
+keeps the plant it loaded after a rebuild, until its holder is made again; the editor's own view loads the new one.
 
 ## Not here any more
 

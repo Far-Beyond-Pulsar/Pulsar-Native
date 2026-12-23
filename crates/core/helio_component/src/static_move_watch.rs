@@ -10,14 +10,14 @@
 
 use std::collections::HashSet;
 
-use helio::Movability;
+use crate::components::ObjectMovability;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, Entity, World};
 
 /// The movability that forbids moving `object`, if any: an object is fixed
 /// when it, or any of its mesh or light instances, authors a movability that
 /// cannot move.
-fn fixed_movability(world: &World, object: Entity) -> Option<Movability> {
+fn fixed_movability(world: &World, object: Entity) -> Option<ObjectMovability> {
     crate::components::object_movability(world, object).filter(|movability| !movability.can_move())
 }
 
@@ -76,9 +76,11 @@ impl StaticMoveWatch {
     }
 }
 
-#[cfg(test)]
+// They place Helio's `Movability` on the object, which only a renderer build reads.
+#[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
+    use helio::Movability;
 
     fn object(world: &mut World, movability: Movability) -> Entity {
         let e = world.spawn();

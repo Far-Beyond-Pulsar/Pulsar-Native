@@ -151,14 +151,14 @@ impl WorldSettingsPanelImpl {
                 div()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child(section.missing_note),
+                    .child((section.missing_note)()),
             )
             .child(
                 Button::new(SharedString::from(format!(
                     "world-create-{}",
                     section.class_name
                 )))
-                .label(section.create_label)
+                .label((section.create_label)())
                 .small()
                 .primary()
                 .on_click(cx.listener(move |panel, _event, _window, cx| {

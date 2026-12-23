@@ -51,9 +51,10 @@
 //! A page-table texture that outgrows the store's slot field (a store with more than 4095 physical
 //! slots in use when the first tiled texture arrives) refuses the texture.
 
+use crate::clock::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, RwLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_scenedb::gpu::texture_entry::TILED_BASE_UNIT;
 use pulsar_scenedb::gpu::tile_pool::{
@@ -717,7 +718,18 @@ impl TileDevice {
     /// Whether the page-table word `word` (what a read's feedback names a tile by) holds a tile
     /// that is resident now.
     pub fn is_word_resident(&self, word: u32) -> bool {
-        word < self.table_end && self.pool.page_of(word).is_some()
+        // The table also holds each block's header and grid offsets, which are
+        // not zero either: only a tile or micro entry names a page.
+        let Some(&base) = self.order.range(..=word / TILED_BASE_UNIT).next_back() else {
+            return false;
+        };
+        let Some(texture) = self.textures.get(&base) else {
+            return false;
+        };
+        let relative = word - texture.word(0);
+        let layout = &texture.layout;
+        (relative == layout.micro_word() || layout.locate(relative).is_some())
+            && self.pool.page_of(word).is_some()
     }
 
     /// Whether any texture still waits for its smallest levels: until then it reads white, and
@@ -1548,9 +1560,9 @@ pub fn table_words_in_use(mirror: &GpuMirrorHandle) -> u32 {
 
 /// Milliseconds on the tile clock (monotonic, from the first use).
 pub fn clock_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(crate::clock::Instant::now)
         .elapsed()
         .as_millis() as u64
 }

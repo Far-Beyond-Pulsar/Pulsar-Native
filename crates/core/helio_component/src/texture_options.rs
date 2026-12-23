@@ -52,6 +52,7 @@ impl TextureOptions {
 
     /// How many of the largest mip levels an image of `width` by `height`
     /// leaves off to fit [`Self::max_size`].
+    #[cfg(feature = "gpu")]
     pub(crate) fn levels_to_drop(self, width: u32, height: u32) -> u32 {
         let mut drop = 0;
         let longest = width.max(height);

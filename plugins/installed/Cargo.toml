@@ -35,6 +35,7 @@ meshes_plugin = { workspace = true }
 mocap_plugin = { workspace = true, optional = true }
 neural_fluids_plugin = { workspace = true }
 neural_fog_plugin = { workspace = true }
+npcs_plugin = { workspace = true }
 particles_plugin = { workspace = true }
 physics_plugin = { workspace = true }
 physics2d_plugin = { workspace = true }
@@ -97,6 +98,7 @@ editor = [
     "dep:mocap_plugin",
     "neural_fluids_plugin/editor",
     "neural_fog_plugin/editor",
+    "npcs_plugin/editor",
     "particles_plugin/editor",
     "physics_plugin/editor",
     "physics2d_plugin/editor",
@@ -130,6 +132,9 @@ editor = [
 
 [dev-dependencies]
 toml = { workspace = true }
+# A project's dedicated server, generated and built (tests/server_build.rs).
+pulsar_project = { workspace = true }
+pulsar_platforms = { workspace = true }
 # The absent-plugins test (tests/absent_plugins.rs): a project's levels,
 # registries and renderer, as the editor and the game run them.
 engine_backend = { path = "../../crates/core/engine_backend", default-features = false, features = ["render"] }
@@ -137,6 +142,8 @@ engine_state = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_settings = { workspace = true }
 pulsar_scenedb = { workspace = true }
+# What is solid, as water reads it (tests/voxel_physics.rs).
+pulsar_solids = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
@@ -176,6 +183,12 @@ profiling = { workspace = true }
 profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
+# The Clade regression case (examples/clade_regress.rs) and its fixture test
+# (tests/clade_regress_fixture.rs): the generated plant, the stored layer, the cook.
+plant_species_gen = { workspace = true }
+helio-foliage-api = { workspace = true }
+helio-clade-format = { workspace = true }
+helio-clade-build = { workspace = true }
 # The ray-traced tier's acceptance (tests/ray_tier_acceptance.rs): material
 # graphs written as a project's materials.
 psgc = { workspace = true }
@@ -205,6 +218,10 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+# The bad network of the multiplayer test (tests/multiplayer.rs).
+pulsar_net = { path = "../../crates/core/pulsar_net" }
+# The simulated scene a test stands in for.
+physics_api = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }

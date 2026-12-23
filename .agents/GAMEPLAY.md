@@ -274,6 +274,34 @@ counters (hooks heard, `begin_play`, ticks), the four role entities, an `IA_Jump
 pawn's Blueprint, and that no role entity outlives the session. The probes are written by a script
 (`mkprobe.js`, in this change's scratch notes: counters in class variables, one `log_info` per event).
 
+## Overlap and hit events
+
+`On BeginOverlap`, `On EndOverlap` and `On Hit` (scope `self`) are object events: any object hears
+them, whichever of its colliders touched.
+
+- **Who raises them.** Only the physics plugins (3D and 2D). Each reports the shape pairs that
+  started and stopped touching with `EventHub::report_contacts`
+  (`pulsar_events::contacts`, the neutral contract) and registers a
+  `ContactProducerRegistration` (`engine_backend::scene::game_hooks`). The hub publishes once per
+  pair of objects, however many shapes or plugins report it, and only where someone listens.
+  Nothing runs per frame.
+- **Overlap** (either shape is a trigger / sensor): both objects get `BeginOverlap` and later
+  `EndOverlap`, with `other`. It also ends when a shape is destroyed, disabled or removed, or its
+  simulation goes away; `other` may then be a destroyed object. A collider rebuilt in place (a
+  resized trigger) does not end and begin again.
+- **Hit** (two solid shapes start touching): both get `impulse`, `point_x/y/z` and
+  `normal_x/y/z` (pointing from `other` into the object). It arrives one physics step after the
+  touch, with the impulse of both steps. 2D has z = 0. There is no generic "stopped touching"
+  event (`collision_exit` on the collider is that).
+- **Not reported** (as for the collider events): two shapes that never move (no body on either);
+  a character controller walking into static geometry (no contact is solved); solid ground other
+  plugins provide (no object).
+- **No physics plugin enabled:** the three nodes are not in the palette, and a graph using them
+  fails to compile with a message naming the missing plugin.
+
+The collider component events (`On Trigger Enter (ColliderComponent)` and the rest) remain: they
+say which component, and in 3D `trigger_enter` is heard only by the trigger.
+
 ## The game instance and level switching
 
 ### What a project says
@@ -366,9 +394,10 @@ The `save::` nodes and `TickLoop::{save_game, load_game}`: `.agents/SAVE_GAMES.m
 | Quit Game | `game::quit` | |
 | Get Game Instance | `game::instance` | result: the game instance's entity (null without one) |
 
-The rest of the game loop (Get Game Mode / Game State / Player Controller / Player Character,
-Respawn Player, Set Spawn Point, End Match, Restart Level, and the `HealthChanged`, `Died` and
-`MatchEnded` events) is `GAMEPLAY_FRAMEWORK_PLAN.md`.
+The rest of the gameplay framework (Get Game Mode / Game State / Player Controller / Player
+Character, Respawn Player, Set Spawn Point, End Match, Restart Level, Get Match Time, Is Match
+Over, Was Match Won, finding objects by class, the score and interaction components and their
+events) is `GAMEPLAY_FRAMEWORK_PLAN.md`.
 
 All of the table's nodes but Get Game Instance are queued like `world::spawn` and applied by the tick loop after the script phase.
 Blueprint pin editors honour any native's `pin_type.<pin>` attribute (the name of a reflected type
@@ -428,11 +457,13 @@ held; Play-in-Editor switches and Stop restoring the world).
 `plugins/installed/tests/regenerate_player_character_graph.rs` (`REGENERATE_PLAYER_CHARACTER=1`).
 
 - **Move / jump / sprint**: `IA_Move`, `IA_Jump`, `IA_Sprint` drive `CharacterComponent` (`set_move`,
-  `request_jump`, `walk_speed`); its `pulsar.character.move` system turns them into the controller's
-  desired velocity and vertical speed.
+  `request_jump`, `sprint`, which walks at `sprint_speed`); its `pulsar.character.move` system turns them into the
+  controller's desired velocity and vertical speed. It gets to its speed, and to a stop, at `acceleration` (20 m/s² unless
+  set: a walk of 4 m/s in a fifth of a second), and tells an animation that asks where it goes (`.agents/ANIMATION.md`,
+  Pose Search).
 - **Crouch**: `IA_Crouch` (held: C, or the right face button) sets `CharacterComponent.crouch`, and the component
-  does the rest: the controller's `height` becomes `crouch_height`, the walk speed `crouch_speed` (a sprint changes
-  `walk_speed`, so it applies again standing), the camera's `eye_offset` comes down with the capsule's top, a jump is
+  does the rest: the controller's `height` becomes `crouch_height`, the walk speed `crouch_speed` (sprinting
+  or not), the camera's `eye_offset` comes down with the capsule's top, a jump is
   dropped. The controller changes size with its feet and its object's origin in place, and grows back only where it
   fits (`capsule_height` is what it has), so a character that lets go under a ceiling stays crouched until it is out.
   Not built: a crouched animation.

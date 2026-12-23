@@ -126,6 +126,29 @@ fn a_deferred_sync_asks_a_worker_and_applies_the_level_when_it_is_ready() {
     assert!(!needs_level_instance_sync(&world));
 }
 
+/// A display that goes before its file arrives takes the file with it: nobody
+/// would ever apply it, and it holds a whole level.
+#[test]
+fn a_level_nobody_waits_for_any_more_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let level = write_level(dir.path(), "unwanted.level", "");
+    let mut world = World::new();
+    let shown = display_on(&mut world, "door", &level, [0.0; 3]);
+    let on_the_way = world.extension::<OnTheWay>();
+
+    sync_level_instances_deferred(&mut world);
+    assert_eq!(on_the_way.slots().len(), 1);
+    world.despawn(shown);
+    assert!(needs_level_instance_sync(&world));
+    sync_level_instances_deferred(&mut world);
+    assert!(on_the_way.slots().is_empty());
+    assert!(!needs_level_instance_sync(&world));
+
+    // The worker that still had the file brings it to nobody.
+    on_the_way.arrived(Path::new(&level), Slot::Failed("late".into()));
+    assert!(on_the_way.slots().is_empty());
+}
+
 /// While a game says when, a renderer that draws its world leaves the
 /// displays alone.
 #[test]

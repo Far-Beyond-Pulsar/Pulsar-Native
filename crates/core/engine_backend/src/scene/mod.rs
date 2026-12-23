@@ -45,23 +45,25 @@ pub use class_spec::ClassRows;
 pub use class_spec::{ClassSpec, ComponentsBuilder};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
+pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData,
+    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
     EventCache, SourceCx,
 };
 pub use component_events::{
-    CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption, FamilyParam,
-    ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
+    CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
+    FamilyParam, ParamKind, ParamValues, ResolvedFamily, ResolvedOutput,
 };
 #[cfg(feature = "render")]
 // Shared SceneDb <-> helio::Renderer seam: GPU mirror attach
 // and Helio's scene join over the authored rows.
 pub mod helio_bridge;
 pub mod sublevel_display;
-// Textures loaded again because the size their groups ask for changed.
 #[cfg(feature = "render")]
 pub mod sublevels;
+// Textures loaded again because the size their groups ask for changed.
+#[cfg(feature = "render")]
 pub mod texture_resize;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
@@ -157,19 +159,22 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     if asset_links::take_change(shared) {
         game_hooks::relink_assets(&mut shared.write_traced().world);
     }
-    let resized;
+    // A texture loaded at a size its groups no longer ask for is loaded
+    // again (`texture_resize`): that makes the asset work below.
+    #[cfg(feature = "render")]
+    let resized = texture_resize::pending(shared);
+    #[cfg(not(feature = "render"))]
+    let resized = false;
     {
         let scene = shared.read_traced();
         // A change of the texture detail bias (`streaming.texture_vram_budget_mb`)
         // creates no asset work by itself: queue the textures already bound at the
         // old bias for a staged upload at the new one, which makes work for the
         // pump below. Free when nothing is stale.
+        #[cfg(feature = "render")]
         if let Some(mirror) = scene.world.gpu_mirror() {
             helio_component::texture_assets::reconcile_detail(mirror);
         }
-        // A texture loaded at a size its groups no longer ask for is loaded
-        // again (`texture_resize`): that makes the asset work below.
-        resized = texture_resize::pending(shared);
         if !resized && !scene.world.asset_work_pending() {
             return pulsar_scenedb::AssetPumpReport::default();
         }
@@ -177,12 +182,14 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     profiling::profile_scope!("scene::pump_assets");
     let budget = frame_asset_budget();
     let mut scene = shared.write_traced();
+    #[cfg(feature = "render")]
     if resized {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
     let report = scene.world.pump_assets_within(budget);
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
+    #[cfg(feature = "render")]
     scene.world.advance_texture_uploads(frame_upload_budget());
     report
 }
@@ -192,6 +199,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
 /// `streaming.texture_upload_budget_ms` (default 1); 0 lifts that limit. A
 /// block-compressed 4096 x 4096 texture is 21 MB: it takes a few frames, and
 /// the frame it would have stalled stays flat.
+#[cfg(feature = "render")]
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
     // The cached policy, not the settings database: this runs every frame with
     // asset work.

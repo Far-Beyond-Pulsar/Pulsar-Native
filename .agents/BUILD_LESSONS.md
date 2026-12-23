@@ -36,6 +36,12 @@ Patterns to avoid:
 - Trusting that an attach hook exists. A library built before a hook existed returns `None`; log a refusal loudly
   (`refused the host engine context`), never fall back silently to the private copy.
 
+- Counting memory with a `#[global_allocator]` in a test. Each image allocates and frees through its own shims, so a
+  block made in the executable and freed in a library counts as leaked, and one made in a library and freed in the
+  executable as given back twice. `memory_over_ticks` reported a block per event and twenty per light toggle that
+  way, and negative totals elsewhere, with nothing leaking. Count below Rust, in the platform's allocator
+  (`plugins/installed/tests/memory_over_ticks/heap.rs`).
+
 The structural end state is a shared engine dylib holding these crates once; the attach hooks are the stopgap.
 
 ## 2. Cargo feature unification decides every hash
@@ -179,7 +185,7 @@ None of these showed on Windows x86_64:
   `pre-build` installs both and must fail when it cannot (a `|| true` there hid a half-installed image).
 - **32-bit** `usize` overflowed in `1 << 36` (parking-lot layout fingerprint); use `u64` for fingerprints.
 - **Windows i686** does not build: `mach-dxcompiler-rs` (wgpu's static DX12 shader compiler) ships no 32-bit
-  binaries, and our wgpu fork's `wgpu-hal` still depends on it there (it excludes aarch64 only). The library and plugin matrices have five platforms.
+  binaries, and our wgpu fork's `wgpu-hal` still depends on it there (it excludes aarch64 only). The library and plugin matrices have five platforms, and the editor is not packaged for it.
 - **`-D warnings`** is part of every crate's hash and turned a deprecated `i64::max_value()` into a failed Unix
   release. The setup action sets it by default; release builds set `rustflags: ""` so the SDK and its consumers
   agree.
@@ -203,10 +209,21 @@ None of these showed on Windows x86_64:
 - **ONNX Runtime has no build for Intel macOS or 32-bit x86 and ARM**, and the linked editor holds every
   plugin, so one plugin's prebuilt native library decides which platforms the editor releases for. `mocap`
   declares `ort` in a target table and builds without body tracking there. A new dependency on a prebuilt
-  binary needs the same check: `cargo tree --target <triple> -p pulsar_engine --features link-plugins -i <crate>`. `code_editor` lists both macOS targets until a released `ui_dylib` gives
-  `mockaco_language` the grammar entry point `_tree_sitter_rust`. Exporting the pattern `_tree_sitter_*` (0.1.2)
-  did not; `ui_dylib`'s `build.rs` now names it (`-u` and `-exported_symbol`). Unconfirmed until a macOS release of
-  the library and then of the plugin; why the pattern failed is unknown (`nm -gU` on the 0.1.2 dylib would show).
+  binary needs the same check: `cargo tree --target <triple> -p pulsar_engine --features link-plugins -i <crate>`.
+- **A shared library served from an SDK can be older than its source** (#2064: `code_editor` did not link on macOS,
+  `Undefined symbols _tree_sitter_rust`). The grammar lives in `ui_dylib`. A dylib has no hash in its file name, so
+  Cargo-SDK knows it by crate name and `--extern` list only: not by version, source or the build script's link
+  arguments. Plugin builds take Helio's SDK, cut when `ui_dylib` was 0.1.1, so they linked that library while cargo
+  reported compiling 0.1.2 (the log says `sdk-rustc: served ui_dylib`); no change to `ui_dylib` could reach them.
+  - Why macOS only: rustc hands ld64 `-exported_symbols_list` with the Rust symbols, so a C symbol leaves a dylib only
+    when it is named (`-exported_symbol`), and ld64 wants every symbol of a plugin resolved at link time. On Windows
+    the grammar objects export themselves (`TS_PUBLIC` is `__declspec(dllexport)`). On Linux a shared library links
+    with undefined symbols, and `ui_dylib`'s version script exports the grammar for the load.
+  - Now: `ui_dylib`'s `build.rs` takes the grammar out of its archive and exports it (`-u`, `-exported_symbol`), and
+    macOS plugin builds use no SDK. Neither can be run without a Mac: the next macOS plugin release is the check.
+  - Open: Windows and Linux plugin builds still take the SDK and can link older shared libraries than the editor
+    ships. The fix belongs in Cargo-SDK (key a unit by its source), and until then a library change needs a Helio
+    library release.
 
 Build and run each platform's real pipeline early, on one library, before launching all of them; each failure
 cost one cycle (about 45 minutes) and the pipelines are identical per library.

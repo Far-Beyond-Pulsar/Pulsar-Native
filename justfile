@@ -11,6 +11,8 @@ project := "pulsar_engine"
 # `impl_features` are the features the editor turns on in an API that its implementation must match.
 impls := "-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack"
 impl_features := "scenedb_impl/gpu"
+# The same beside a program with no renderer (a dedicated server, the load test).
+server_impls := "-p profiling_impl -p scenedb_impl --features scenedb_impl/telemetry"
 
 # Windows has no `sh`; every recipe here is a plain command line, so PowerShell
 # runs them unchanged and no recipe needs a platform-specific variant.
@@ -138,11 +140,11 @@ load-test *args:
 # .agents/MULTIPLAYER_LOAD_TEST.md). `just net-bots --bots 100 --objects 10000 --out <folder>`; no GPU is used.
 [windows]
 net-bots *args:
-    cargo build --release --locked -p net_bots {{impls}} --features "{{impl_features}}"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/net_bots.exe") {{args}}; exit $LASTEXITCODE
+    cargo build --release --locked -p net_bots {{server_impls}}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path "{{justfile_directory()}}" "target" }; $env:PATH = "$(Join-Path $target 'release');$(rustc --print target-libdir);$env:PATH"; & (Join-Path $target "release/net_bots.exe") {{args}}; exit $LASTEXITCODE
 
 [unix]
 net-bots *args:
-    cargo build --release --locked -p net_bots {{impls}} --features "{{impl_features}}"
+    cargo build --release --locked -p net_bots {{server_impls}}
     target="${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}"; lib="$(rustc --print target-libdir)"; LD_LIBRARY_PATH="$lib:$target/release" DYLD_LIBRARY_PATH="$lib:$target/release" "$target/release/net_bots" {{args}}
 
 # ── Test ──────────────────────────────────────────────────────────────────────
