@@ -555,6 +555,22 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         glam::Vec3::new(0.0, 0.5, 0.0),
         100.0,
     );
+    // The pipeline builds in the background, showing the status screen meanwhile. The game does not
+    // tick until it is in: the fountain fills its pool once and then drifts out of view.
+    let start = std::time::Instant::now();
+    while renderer.renderer.pipeline_change_pending()
+        || !renderer.renderer.pipeline_status().is_ready()
+    {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(120),
+            "the pipeline was not built: {:?}",
+            renderer.renderer.pipeline_status()
+        );
+        let frame = renderer.prepare_frame(&camera, [SIZE, SIZE]);
+        renderer.render(&frame.camera, &view).expect("render");
+        target.finish_frame();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let mut frames = |game: &mut TickLoop, count: usize| {
         for _ in 0..count {
             // The embedded game's frame: tick, the game clock to the
@@ -571,17 +587,9 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         target.read()
     };
 
-    // The pipeline is built in the background: until it is in, a frame shows the status screen.
-    let start = std::time::Instant::now();
-    let moved = loop {
-        let running = frames(&mut game, 20);
-        let later = frames(&mut game, 2);
-        let moved = changed(&running, &later);
-        if moved > 100 || start.elapsed() > std::time::Duration::from_secs(120) {
-            break moved;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
+    let running = frames(&mut game, 20);
+    let later = frames(&mut game, 2);
+    let moved = changed(&running, &later);
     println!("GAME CLOCK running: {moved} pixels changed over two frames");
     assert!(moved > 100, "the running game's particles did not move");
 
