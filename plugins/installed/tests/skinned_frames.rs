@@ -14,10 +14,11 @@
 
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use helio_component::skinning::SharedPose;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
     MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent, StaticMeshComponent,
-    StaticMeshMaterialSlot, StaticMeshMaterialSlots,
+    StaticMeshMaterialSlot, StaticMeshMaterialSlots, show_own_pose, show_shared_pose,
 };
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
@@ -180,23 +181,24 @@ fn tube(mesh: &mut SkeletalMeshComponent) {
         material_slot: 0,
     }];
     mesh.vertices = vertices.into();
-    mesh.skin_vertices = skin;
+    mesh.skin_vertices = skin.into();
     mesh.indices = indices.into();
     mesh.bounds_local = [0.0, 1.5, 0.0, 2.5];
     mesh.geometry_key = MeshGeometryKey(0x5ce1_0001);
 }
 
-/// The tube bent by `angle` (radians about z) at its upper joint.
-fn bend(mesh: &mut SkeletalMeshComponent, angle: f32) {
+/// The tube bent by `angle` (radians about z) at its upper joint: its bones
+/// and where they are.
+fn bent(angle: f32) -> (Arc<[String]>, Vec<[[f32; 4]; 4]>) {
     let bones: Arc<[String]> = vec!["root".to_string(), "upper".to_string()].into();
-    mesh.show_pose(
-        bones,
-        vec![
-            Mat4::IDENTITY.to_cols_array_2d(),
-            (Mat4::from_translation(Vec3::Y * 1.5) * Mat4::from_rotation_z(angle))
-                .to_cols_array_2d(),
-        ],
-    );
+    let upper = Mat4::from_translation(Vec3::Y * 1.5) * Mat4::from_rotation_z(angle);
+    let pose = vec![Mat4::IDENTITY.to_cols_array_2d(), upper.to_cols_array_2d()];
+    (bones, pose)
+}
+
+fn bend(mesh: &mut SkeletalMeshComponent, angle: f32) {
+    let (bones, pose) = bent(angle);
+    mesh.show_pose(bones, pose);
 }
 
 struct Scene {
@@ -445,6 +447,27 @@ fn skinned_frames() {
             "the bent pose after the rest pose differs from the same pose fresh ({same:.3}): its shadow or BLAS kept the rest pose"
         );
     }
+    // The same bent pose as one shared with others: skinned into a range of
+    // its own, drawn, shadowed and lit the same.
+    let share = |angle: f32| {
+        let (bones, pose) = bent(angle);
+        let mut world = scene.state.scene.world_mut();
+        show_shared_pose(&mut world, scene.tube, &Arc::new(SharedPose::new(bones, pose)))
+    };
+    renderer.editor_mailbox().set_viewport_debug_mode(0);
+    pose(0.0);
+    render(&mut renderer, 30);
+    assert!(share(0.9));
+    let shared = render(&mut renderer, 120);
+    save(dir, &format!("{tag}_lit_bent_shared"), &shared);
+    let same = mean_difference(lit_bent.as_ref().expect("the lit bent frame"), &shared);
+    println!("bent as a shared pose against its own: {same:.3}");
+    assert!(same < 1.5, "a shared pose is not drawn as its own ({same:.3})");
+    {
+        let (bones, pose) = bent(0.0);
+        let mut world = scene.state.scene.world_mut();
+        show_own_pose(&mut world, scene.tube, bones, pose);
+    }
     // What rays see: the indirect view with the tree, then also the tube,
     // left out of the ray-traced scene by its culling (`ray_tracing`'s
     // radius, the angle at 90 degrees). The tube's centre is 9.2 m from the
@@ -479,6 +502,20 @@ fn skinned_frames() {
                 );
             }
         }
+        // Rays see a shared pose as they see its own.
+        assert!(share(0.0));
+        let shared = render(&mut renderer, 240);
+        save(dir, &format!("{tag}_indirect_traced_shared"), &shared);
+        let same = mean_difference(&seen[2], &shared);
+        println!("traced as a shared pose: indirect view changed by {same:.3}");
+        let instances = renderer
+            .frame_stats()
+            .and_then(|stats| stats.get("meshes.ray_instances"));
+        assert_eq!(instances, Some(3), "the ground, the tree and the tube");
+        assert!(
+            same < mean_difference(&seen[0], &seen[1]) / 2.0,
+            "rays lost the tube as it showed a shared pose ({same:.3})"
+        );
         for (k, name) in [(1, "the tube"), (2, "the tree")] {
             let changed = mean_difference(&seen[k - 1], &seen[k]);
             println!("tracing {name}: indirect view changed by {changed:.3}");
