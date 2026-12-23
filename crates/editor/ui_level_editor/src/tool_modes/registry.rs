@@ -32,7 +32,7 @@ impl ToolModeRegistry {
             modes: Vec::new(),
             selected: ToolModeId::LEVEL_EDIT,
         };
-        registry.register(Box::new(LevelEditMode::default()));
+        registry.register(Box::new(LevelEditMode));
         registry
     }
 

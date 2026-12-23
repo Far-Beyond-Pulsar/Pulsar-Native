@@ -94,7 +94,7 @@ impl MemoryStats {
     /// Get category breakdown sorted by size
     pub fn category_breakdown(&self) -> Vec<(MemoryCategory, usize)> {
         let mut categories: Vec<_> = self.by_category.iter().map(|(k, v)| (*k, *v)).collect();
-        categories.sort_by(|a, b| b.1.cmp(&a.1));
+        categories.sort_by_key(|category| std::cmp::Reverse(category.1));
         categories
     }
 

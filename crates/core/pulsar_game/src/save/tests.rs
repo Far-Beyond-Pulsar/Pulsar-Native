@@ -23,8 +23,12 @@ use crate::tick::TickLoop;
 mod fixtures;
 use fixtures::*;
 
+mod keep;
+mod killed;
 mod left;
+mod news;
 mod players;
+mod served;
 mod streaming;
 mod sublevels;
 

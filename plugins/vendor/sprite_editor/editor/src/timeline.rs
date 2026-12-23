@@ -425,7 +425,7 @@ impl TimelineScene<'_> {
         list.fill(Rect::new(0.0, header - px, size.0, px), c.border);
         list.fill(Rect::new(geometry::GUTTER - px, 0.0, px, size.1), c.border);
         list.text(
-            &t!("Sprite.Panel.Layers").to_string(),
+            t!("Sprite.Panel.Layers").as_ref(),
             8.0,
             geometry::TAG_H + 8.0,
             c.dim,
@@ -643,7 +643,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-first",
                 IconName::SkipPrev,
-                &t!("Sprite.Timeline.First").to_string(),
+                t!("Sprite.Timeline.First").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {
@@ -654,7 +654,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-prev",
                 IconName::FastArrowLeft,
-                &t!("Sprite.Timeline.Previous").to_string(),
+                t!("Sprite.Timeline.Previous").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.step_frame(-1, w, cx),
@@ -666,7 +666,7 @@ impl SpriteEditor {
                 } else {
                     IconName::Play
                 },
-                &t!("Sprite.Timeline.PlayPause").to_string(),
+                t!("Sprite.Timeline.PlayPause").as_ref(),
                 playing,
                 cx,
                 |this, _, cx| this.toggle_play(cx),
@@ -674,7 +674,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-next",
                 IconName::FastArrowRight,
-                &t!("Sprite.Timeline.Next").to_string(),
+                t!("Sprite.Timeline.Next").as_ref(),
                 false,
                 cx,
                 |this, w, cx| this.step_frame(1, w, cx),
@@ -682,7 +682,7 @@ impl SpriteEditor {
             .child(icon_button(
                 "tl-last",
                 IconName::SkipNext,
-                &t!("Sprite.Timeline.Last").to_string(),
+                t!("Sprite.Timeline.Last").as_ref(),
                 false,
                 cx,
                 |this, w, cx| {
