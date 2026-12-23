@@ -30,6 +30,7 @@
 //! | [`HealthChanged`] | the entity whose health changed | the gameplay plugin's `HealthComponent` |
 //! | [`Died`] | the dead entity, and global | `HealthComponent`, when health reaches 0 |
 //! | [`MatchEnded`] | global | `game::end_match`, once per level |
+//! | [`ScoreChanged`] | the entity whose score changed, and global | the gameplay plugin's `ScoreComponent` |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
@@ -195,6 +196,16 @@ pub struct Died {
     pub instigator: u64,
 }
 
+/// `entity`'s score is now `score`, `delta` more than before. Published on
+/// `entity`'s channel and on the global one.
+#[pulsar_event(dynamic, name = "ScoreChanged", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScoreChanged {
+    pub entity: u64,
+    pub score: i64,
+    pub delta: i64,
+}
+
 /// The level's match was won or lost (`game::end_match`); the first result
 /// counts until the level is loaded again.
 #[pulsar_event(dynamic, name = "MatchEnded", crate = gamma)]
@@ -311,6 +322,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<HealthChanged>(C::Gameplay),
         d::<Died>(C::Gameplay),
         d::<MatchEnded>(C::Gameplay),
+        d::<ScoreChanged>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
         d::<RoleSpawned>(C::Gameplay),
@@ -330,8 +342,8 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded), and HealthChanged, Died and MatchEnded.
-        assert_eq!(events.len(), 27);
+        // (GameSaved, GameLoaded), and HealthChanged, Died, MatchEnded and ScoreChanged.
+        assert_eq!(events.len(), 28);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
