@@ -12108,6 +12108,7 @@ dependencies = [
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",
@@ -12163,12 +12164,16 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "glam 0.33.5",
  "npcs_component",
  "npcs_editor",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_solids",
  "pulsar_world_registry",
+ "scenedb_api",
  "ui_level_editor",
 ]
 
