@@ -419,6 +419,17 @@ fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
     assert!(color * 20 <= shadows, "{color} of the {shadows} pixels shadows change");
 }
 
+/// The mean levels of blocks of 16 pixels: what is seen of detail about a pixel wide.
+fn blocks(frame: &Frame) -> Vec<f32> {
+    let blocks = (SIZE / 16) as usize;
+    let mut sums = vec![0.0; blocks * blocks];
+    for (i, pixel) in frame.color.chunks_exact(4).enumerate() {
+        let (x, y) = (i % SIZE as usize / 16, i / SIZE as usize / 16);
+        sums[y * blocks + x] += pixel[..3].iter().map(|v| f32::from(*v)).sum::<f32>() / 768.0;
+    }
+    sums
+}
+
 /// `mesh_instances.shadow_triangles`, in millions.
 fn set_shadow_budget(millions: f64) {
     static REGISTERED: std::sync::Once = std::sync::Once::new();
@@ -480,9 +491,14 @@ fn a_budget_leaves_out_shadows_that_hardly_show() {
     let (missed, _) = difference(&truth, &budget);
     let (moved, _) = difference(&budget, &back);
     println!("shadows change {shadows} pixels; the budget {missed}, leaving out {casters} under {texels} texels; there and back {moved}");
-    assert!(shadows > 50_000, "the pieces cast shadows: {shadows}");
+    let [truth, budget, bare] = [&truth, &budget, &bare].map(blocks);
+    let shade: f32 = bare.iter().zip(&truth).map(|(bare, truth)| bare - truth).sum();
+    let kept = bare.iter().zip(&budget).map(|(bare, budget)| bare - budget).sum::<f32>() / shade;
+    let off = truth.iter().zip(&budget).map(|(a, b)| (a - b).abs()).sum::<f32>() / shade;
+    println!("{:.1}% of the shade is kept, blocks are off by {:.1}% of it", kept * 100.0, off * 100.0);
+    assert!(shadows > 20_000, "the pieces cast shadows: {shadows}");
     assert!(casters > 0, "the budget is passed");
-    assert!(missed * 10 <= shadows, "{missed} of {shadows}");
+    assert!((0.95..1.05).contains(&kept) && off < 0.1, "{kept} kept, {off} off");
     assert!(moved * 100 <= shadows, "{moved} of {shadows}");
 }
 

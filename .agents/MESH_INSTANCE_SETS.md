@@ -149,13 +149,14 @@ GPU stages a frame:
 each static face the lights redraw, of every kind of light, it lists cells, then instances, as 8 bytes each into one indexed draw a
 section, from the mesh's fallback. A face draws at most 24 million triangles
 (the project setting `mesh_instances.shadow_triangles`), less by its area for one under 1024 texels a side and
-no less than a quarter. Casters past it are left out,
-the narrowest on the face first: a pass adds their triangles up by width, a second finds the width from which on they fit. So it is right the first
-time the face is drawn. A caster counts for a quarter to all of its width, by its own random value: of pieces of one size some go, not all; should
-the widest class of widths alone pass the budget, each record's own number decides. **Which ones, as the camera moves:** a face is drawn again
+no less than a quarter. Past it the pass finds a width in texels of the
+face under which only some casters are drawn: a piece half as wide with a chance of a quarter, which is its share of the area, and as wide as that
+width when it is. So the shade on the ground stays what it was, of fewer and coarser casters; leaving the smallest out altogether kept 57% of
+it on the test's field of 178,469 pieces. A record's own number decides, one pass adds the triangles up by width and a second finds the cut, so it is right the first time the face is
+drawn. **Which ones, as the camera moves:** a face is drawn again
 only when its cascade moves on by a step of its lattice (or grows by an eighth of an octave), a light or a set changes; between those nothing changes. The
 cut then stays as long as what it leaves is three quarters to all of the budget; past that it goes to where seven eighths are drawn, and the
-casters of a band of widths come or go together. The choice depends on the widths in texels of that face, never on the distance from the eye, so
+casters left change by a few and in width by an eighth of an octave. The choice depends on the widths in texels of that face, never on the distance from the eye, so
 the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many;
 `meshes.set_instances_drawn`, `meshes.set_clusters_drawn` and `meshes.set_triangles_drawn` say what the view drew. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
