@@ -42,6 +42,15 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
                 "PlayerInputComponent",
             ],
         ),
+        (
+            "npc",
+            &[
+                "NavAgentComponent",
+                "SensesComponent",
+                "NoticeableComponent",
+                "AiControllerComponent",
+            ],
+        ),
         ("light_point", &["LightComponent"]),
         ("light_spot", &["LightComponent"]),
         ("light_directional", &["LightComponent"]),
@@ -135,7 +144,14 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
         .collect();
     assert_eq!(
         modes,
-        ["level_edit", "spline", "voxel_sculpt", "terrain", "foliage"]
+        [
+            "level_edit",
+            "spline",
+            "voxel_sculpt",
+            "terrain",
+            "foliage",
+            "npcs.navigation"
+        ]
     );
     let sections: Vec<_> = extend::level_component_sections()
         .into_iter()

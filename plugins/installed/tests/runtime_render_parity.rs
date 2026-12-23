@@ -571,9 +571,17 @@ fn the_game_clock_drives_animation_and_pause_freezes_it() {
         target.read()
     };
 
-    let running = frames(&mut game, 20);
-    let later = frames(&mut game, 2);
-    let moved = changed(&running, &later);
+    // The pipeline is built in the background: until it is in, a frame shows the status screen.
+    let start = std::time::Instant::now();
+    let moved = loop {
+        let running = frames(&mut game, 20);
+        let later = frames(&mut game, 2);
+        let moved = changed(&running, &later);
+        if moved > 100 || start.elapsed() > std::time::Duration::from_secs(120) {
+            break moved;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
     println!("GAME CLOCK running: {moved} pixels changed over two frames");
     assert!(moved > 100, "the running game's particles did not move");
 
