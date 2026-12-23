@@ -208,4 +208,24 @@ budget by itself.
 **Any change to the scene re-runs what is derived from it** (scene derivations, joins): a cost
 of the frame's design that one moving object pays as well, not of streaming.
 
-Not verified: the frame time on a PC after these fixes, the look at the range edge.
+**On a real GPU, after the fixes** (RTX Spark laptop, 2800x1575, Vulkan, nothing else running): the
+same generated level, 20,667 objects, crossed twice at 100 m/s, each setting run twice in turn.
+
+| While moving | Off | On |
+|---|---|---|
+| Median frame | 28.0 to 30.0 ms | 25.4 to 26.0 ms |
+| 99th percentile | 40.4 to 44.6 ms | 31.7 to 32.7 ms |
+| Frames over 33.3 ms | 23 to 29 % | 0.1 to 0.5 % |
+| GPU time, median | 23.5 to 25.1 ms | 20.0 to 20.6 ms |
+| Level in the world after | 2.0 s | 1.4 s |
+| Objects in the world | 20,667 | 460 to 750 |
+
+The nearest cell that was not in stayed 253 m away or more (the range is 256 m). The gain is
+drawing less: that machine is limited by its GPU. A frame in which cells change costs its CPU
+about 2 ms more than one in which none do, so a level that is limited by the CPU gains less or
+nothing; that case is not measured.
+
+**What it looks like**: beyond the range there is nothing. At ground level the farthest buildings
+on the horizon are missing, and from 700 m up only what never streams is left. Far stand-ins for
+the cells that are out are not built; until they are, a level with long views needs a longer range
+(`streaming_load_range`) or streaming off.
