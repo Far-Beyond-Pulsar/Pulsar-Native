@@ -286,6 +286,14 @@ impl Harness {
         let mut passes: Vec<_> = passes.into_iter().map(|(pass, times)| (pass, median(times))).collect();
         passes.retain(|(pass, ms)| *ms > 0.05 || pass.contains("MeshSet"));
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let stats = renderer.frame_stats().expect("drawn");
+        let drawn = [
+            helio_mesh_api::stats::SET_INSTANCES_DRAWN,
+            helio_mesh_api::stats::SET_CLUSTERS_DRAWN,
+            helio_mesh_api::stats::SET_TRIANGLES_DRAWN,
+        ]
+        .map(|name| stats.get(name).unwrap_or(0));
+        println!("DRAWN {name}: {drawn:?} instances, clusters, triangles; {:?} casters left out, under so many texels", left_out(renderer));
         println!("COST {name}: {:.2} ms CPU, {:.2} ms CPU+GPU, {:.2} ms GPU: {passes:.2?}", median(cpu), median(both), median(gpu));
     }
 }

@@ -156,7 +156,8 @@ the widest class of widths alone pass the budget, each record's own number decid
 only when its cascade moves on by a step of its lattice (or grows by an eighth of an octave), a light or a set changes; between those nothing changes. The
 cut then stays as long as what it leaves is three quarters to all of the budget; past that it goes to where seven eighths are drawn, and the
 casters of a band of widths come or go together. The choice depends on the widths in texels of that face, never on the distance from the eye, so
-the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many. *Classic path:* the same
+the next cascade out leaves out more. A finding and the statistics `meshes.set_casters_left_out` and `meshes.set_caster_texels` say how many;
+`meshes.set_instances_drawn`, `meshes.set_clusters_drawn` and `meshes.set_triangles_drawn` say what the view drew. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
 move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
 eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records, twice as many as are kept, because a
