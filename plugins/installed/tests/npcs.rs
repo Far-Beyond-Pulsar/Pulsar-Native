@@ -8,7 +8,7 @@ use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins as _;
 use npcs_plugin::npcs_component::agent::{self, Goal, Status};
-use npcs_plugin::npcs_component::build::{save, NavmeshBuilder};
+use npcs_plugin::npcs_component::build::{needs_steps, save, NavmeshBuilder};
 use npcs_plugin::npcs_component::navigation::{self, follow};
 use npcs_plugin::npcs_component::npcs_behavior::{document::ValueType, tree::Value};
 use npcs_plugin::npcs_component::{
@@ -58,10 +58,17 @@ fn collider(world: &mut World, name: &str, position: [f64; 3], half: [f32; 3]) -
     owner
 }
 
+/// Step the builder as the editor does: when the world changed, and when the
+/// navmesh says it is not done. Stepping it all the time would hide that an
+/// edit is only taken in with the next one.
 fn settle(builder: &mut NavmeshBuilder, world: &mut World) {
     let until = Instant::now() + Duration::from_secs(20);
+    let mut seen = None;
     loop {
-        builder.update(world);
+        if seen != Some(world.revision()) || needs_steps(world) {
+            seen = Some(world.revision());
+            builder.update(world);
+        }
         if builder.is_idle() && !navigation::of(world).is_some_and(|n| n.read().is_settling()) {
             return;
         }
@@ -224,6 +231,49 @@ fn until_still(world: &mut World, agents: &[Entity], limit: f32) -> f32 {
         seconds += 1.0 / 30.0;
     }
     seconds
+}
+
+/// A path tried in the Navigation mode is found, and drawn, though nothing in
+/// the level changes.
+#[test]
+fn trying_a_path_asks_for_the_steps_it_needs() {
+    let mut world = world();
+    let mut builder = NavmeshBuilder::default();
+    collider(&mut world, "floor", [0.0, -0.5, 0.0], [20.0, 0.5, 20.0]);
+    let home = object(&mut world, "navmesh", [0.0, 0.0, 0.0]);
+    attach_value(&mut world, home, NavmeshComponent::default()).unwrap();
+    settle(&mut builder, &mut world);
+    assert!(!needs_steps(&world), "a level nobody edits costs nothing");
+
+    let navigation = navigation::of(&world).unwrap();
+    // The overlay's part of a frame.
+    let draw = || {
+        let mut now = navigation.write();
+        now.probe.drawn = now.probe.on.then(|| now.shown());
+    };
+    {
+        let mut now = navigation.write();
+        now.probe.on = true;
+        now.probe.changes += 1;
+        now.probe.from = Some(DVec3::from(WEST));
+        now.probe.to = Some(DVec3::from(EAST));
+    }
+    let mut drawn = false;
+    for _ in 0..10 {
+        if !needs_steps(&world) {
+            break;
+        }
+        draw();
+        drawn = matches!(navigation.read().probe.route, Some(Ok(_)));
+        builder.update(&mut world);
+    }
+    assert!(drawn, "the way was drawn");
+    assert!(!needs_steps(&world), "and then it is quiet again");
+
+    navigation.write().probe.on = false;
+    assert!(needs_steps(&world), "leaving the mode clears the lines");
+    draw();
+    assert!(!needs_steps(&world));
 }
 
 #[test]
