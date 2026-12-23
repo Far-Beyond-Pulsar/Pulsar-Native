@@ -15,9 +15,9 @@ pub mod memory_owners;
 pub mod pie_blit;
 #[cfg(feature = "pie")]
 pub mod pie_host;
-pub mod scene_directory;
 #[cfg(feature = "render")]
 pub mod render_runtimes;
+pub mod scene_directory;
 // What a renderer reports to the Problems panel (`pulsar_findings`).
 #[cfg(feature = "render")]
 pub mod renderer_findings;

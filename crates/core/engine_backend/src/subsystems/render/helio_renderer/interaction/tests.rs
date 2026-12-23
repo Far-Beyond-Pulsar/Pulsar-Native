@@ -1,7 +1,7 @@
 //! Tests for gizmo hit-testing, dragging and picking.
 use super::math::projected_ring_angle;
-use crate::scene::pick::{PickRegistration, PickShape};
 use super::*;
+use crate::scene::pick::{PickRegistration, PickShape};
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
 

@@ -94,9 +94,7 @@ fn visible_order(state: &LevelEditorState) -> Vec<String> {
 pub(crate) fn apply_row_selection(state: &mut LevelEditorState, id: &str, modifiers: &Modifiers) {
     // A click on a row means the object, also when it is already selected with sub-objects
     // selected inside it (a viewport click on one of them).
-    engine_backend::scene::pick::clear_instance_selection(
-        &mut state.scene.world_mut(),
-    );
+    engine_backend::scene::pick::clear_instance_selection(&mut state.scene.world_mut());
     let primary = state.scene.selected_object();
     if modifiers.shift {
         let order = visible_order(state);
@@ -592,9 +590,10 @@ impl HierarchyItem for SceneObjectItem {
                     .into_iter()
                     .map(|color| div().size(px(8.0)).rounded_full().bg(rgb(color))),
             )
-            .when(self.movability == Some(helio_component::components::ObjectMovability::Static), |row| {
-                row.child(badge("static", cx))
-            });
+            .when(
+                self.movability == Some(helio_component::components::ObjectMovability::Static),
+                |row| row.child(badge("static", cx)),
+            );
         Some(match self.class_role {
             // Class-owned children come and go with their class: no
             // duplicate/delete of their own.

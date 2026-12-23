@@ -154,10 +154,8 @@ impl InstanceUndo {
         scene: &mut SceneDomain,
         edit: &engine_backend::scene::pick::InstanceEdit,
     ) -> Option<engine_backend::scene::pick::InstanceEdit> {
+        use engine_backend::scene::pick::{commit_instance_edit, sync_instance_proxy};
         use engine_backend::scene::SceneWorldExt;
-        use engine_backend::scene::pick::{
-            commit_instance_edit, sync_instance_proxy,
-        };
         let mut world = scene.world_mut();
         let object = world.entity_for(&self.object_id)?;
         let back = commit_instance_edit(&mut world, object, edit).ok()?;
@@ -454,9 +452,7 @@ impl SceneDomain {
             let world = self.world();
             moved.iter().copied().find(|(entity, _)| {
                 world
-                    .get::<engine_backend::scene::pick::InstanceProxy>(
-                        *entity,
-                    )
+                    .get::<engine_backend::scene::pick::InstanceProxy>(*entity)
                     .is_some()
             })
         };
@@ -525,9 +521,7 @@ impl SceneDomain {
         proxy: Entity,
         before: engine_backend::scene::TransformValue,
     ) -> bool {
-        use engine_backend::scene::pick::{
-            commit_instance_edit, proxy_move, sync_instance_proxy,
-        };
+        use engine_backend::scene::pick::{commit_instance_edit, proxy_move, sync_instance_proxy};
         let shared = self.collab.is_some();
         let applied = {
             let mut world = self.world_mut();
@@ -574,9 +568,8 @@ impl SceneDomain {
                 .get::<engine_backend::scene::InstanceSelection>(object)
                 .is_some_and(|selection| !selection.set.is_empty())
         })?;
-        let noun =
-            engine_backend::scene::pick::sub_object_summary(&world, object)
-                .map_or("parts", |summary| summary.noun);
+        let noun = engine_backend::scene::pick::sub_object_summary(&world, object)
+            .map_or("parts", |summary| summary.noun);
         Some((object, noun))
     }
 
@@ -753,9 +746,7 @@ impl SceneDomain {
         match restored {
             Ok(()) => {
                 // A restored object may stand elsewhere than its sub-objects' proxy.
-                engine_backend::scene::pick::sync_instance_proxy(
-                    &mut self.world_mut(),
-                );
+                engine_backend::scene::pick::sync_instance_proxy(&mut self.world_mut());
                 // Displays that came back (or went) show (or drop) their levels.
                 // On the UI thread: the level files come from a worker, and
                 // the viewport's next frame applies them.

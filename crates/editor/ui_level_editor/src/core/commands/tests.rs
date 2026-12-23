@@ -1168,15 +1168,13 @@ mod undo_redo_tests {
             pick_ray: |_, _, _, _, _, _| {},
             resolve: |world, object, handle| {
                 let position = *world.get::<UiMovers>(object)?.0.get(handle.0 as usize)?;
-                Some(
-                    engine_backend::scene::pick::InstanceInfo {
-                        position,
-                        rotation: [0.0; 3],
-                        scale: [1.0; 3],
-                        bounds: Default::default(),
-                        label: String::new(),
-                    },
-                )
+                Some(engine_backend::scene::pick::InstanceInfo {
+                    position,
+                    rotation: [0.0; 3],
+                    scale: [1.0; 3],
+                    bounds: Default::default(),
+                    label: String::new(),
+                })
             },
             count: |world, object| {
                 world
@@ -1220,8 +1218,8 @@ mod undo_redo_tests {
     /// A drag of the selection proxy is one undo step that edits the sub-object, not an object.
     #[test]
     fn a_dragged_sub_object_is_one_undo_step_that_redoes() {
-        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection, SceneWorldExt};
         use engine_backend::scene::pick::sync_instance_proxy;
+        use engine_backend::scene::{HandleSet, InstanceHandle, InstanceSelection, SceneWorldExt};
         use plugin_editor_api::undo::lock;
         let mut state = LevelEditorState::new();
         let id = execute_command(

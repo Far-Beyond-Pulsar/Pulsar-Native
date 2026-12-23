@@ -440,9 +440,7 @@ mod tests {
         legacy_store.world.insert(legacy, ObjectType::Camera);
         let lens = RenderCamera::PLAIN_LENS;
         let seen = select_world_camera(&legacy_store, None).unwrap();
-        assert_eq!(
-            (seen.fov_y, seen.near, seen.far), lens
-        );
+        assert_eq!((seen.fov_y, seen.near, seen.far), lens);
     }
 
     /// A camera under a moving, turning object follows it through the

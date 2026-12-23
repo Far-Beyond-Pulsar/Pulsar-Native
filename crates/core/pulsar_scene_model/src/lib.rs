@@ -38,8 +38,8 @@ pub use attachments::{
     ComponentOwner, InstanceError, NewInstance, UnresolvedComponent,
 };
 pub use components::{
-    Name, NotShown, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId, Transform,
-    TransformValue, Visibility,
+    Name, NotShown, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId,
+    Transform, TransformValue, Visibility,
 };
 pub use frames::{RigidFrame, SpaceSlot};
 #[cfg(feature = "gpu")]
