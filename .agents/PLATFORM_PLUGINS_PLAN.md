@@ -186,7 +186,7 @@ search includes test code):
 | `notify` | `engine_fs` watchers | nothing to watch | unverified whether it compiles |
 | `inventory` registrations | the whole engine | wasm32 runs them only if the module's constructors are called | unverified |
 
-Order: (1) LLVM, then the check above until it is clean; (2) `profiling_impl`, then `cargo build`;
+Order: (1) LLVM, then the check above until it is clean; (2) `cargo build`;
 (3) the renderer comes up (clock, adapter and device without blocking); (4) content at start (the
 provider exists: the entry has to call it), settings and saves without a disk; (5) no threads;
 (6) registrations, then packaging.
@@ -198,35 +198,39 @@ get `RUSTC_WRAPPER` (the web plugin's `rustc_wrapper.rs`, compiled into `<target
 file-name question to match. The machine's own wrapper runs behind it
 (`PULSAR_WEB_NEXT_RUSTC_WRAPPER`); `RUSTC_WORKSPACE_WRAPPER` is untouched. No other target's build is
 told of it. Proven on a small workspace (dev and release with LTO, a second build does nothing, the
-module runs): `platform_web/tests/wrapper_builds.rs`. The web entry calls `scenedb_impl::install_static`.
+module runs): `platform_web/tests/wrapper_builds.rs`. A plain `cargo check` for wasm32 accepts a `dylib`
+dependency and then cannot find it (`E0463`), and Cargo treats the empty output as fresh: set the wrapper
+for a check too, and after a run without it, `cargo clean --target wasm32-unknown-unknown`. By hand:
+`rustc --edition=2021 -O --crate-name pulsar_web_rustc plugins/vendor/platform_web/src/rustc_wrapper.rs -o <file>.exe`,
+then `RUSTC_WRAPPER=<file>.exe cargo check -p pulsar_game --target wasm32-unknown-unknown`.
+
+**The implementations (built, not compiled).** A browser loads no libraries, so the web entry calls
+`profiling_impl::install_static`, then `scenedb_impl::install_static`. `scenedb_impl` is also an `rlib`;
+`profiling_impl` is `cdylib` only, which Cargo never hands to a dependent (the wrapper cannot fix that,
+tried). Pulsar-Profiling's `crates/profiling_impl_web` builds the same sources as an `rlib` under the
+library name `profiling_impl`; `add_implementations` takes it for a wasm32 target only, so no other
+build sees it. On wasm32 the implementation has no `database`, and recording stays off (no clock).
 
 Left, in order:
 
 1. Whatever that check still reports in Rust.
-2. `profiling_impl` is `cdylib` only. Cargo decides from the manifest that such a dependency cannot be
-   linked and never hands it to its dependents, so the wrapper cannot fix it (tried). Without it the
-   first profiler call panics. Proven alternative: an `rlib`-only package with `[lib] name =
-   "profiling_impl"` and `path` at the same sources, which only the web entry depends on
-   (`add_implementations` names it for wasm32 instead of `profiling_impl`), followed by a
-   `profiling_impl::install_static`. Its sources need their `database` module and `rusqlite`
-   compiled out for wasm32 first (Pulsar-Profiling).
-3. Clock: `std::time` panics in a browser. The monorepo crates of the game's graph read it through a
+2. Clock: `std::time` panics in a browser. The monorepo crates of the game's graph read it through a
    `clock` module (`std::time` on native, `web-time` on wasm32): `pulsar_game`, `engine_backend`,
    `helio_component`, `pulsar_net`, `editor_task_queue`, `pulsar_core`, `pulsar_script_runtime`,
    `pulsar_state_sync`, `pulsar-multiplayer-core`. New code there uses `crate::clock`. Left: Helio
-   (`helio`, `helio-core`, `helio-tasks`), SceneDB, profiling, and `pulsar_std`'s nodes (their bodies
+   (`helio`, `helio-core`, `helio-tasks`), SceneDB, and `pulsar_std`'s nodes (their bodies
    can be copied into generated code, where `crate::clock` is not there). A wasm32 `check` has to
    confirm no `Instant` crosses between a converted and an unconverted crate.
-4. Threads fail to spawn (`editor_task_queue` services, watchers, `pulsar_net`, streaming workers;
+3. Threads fail to spawn (`editor_task_queue` services, watchers, `pulsar_net`, streaming workers;
    `rayon` itself falls back to the calling thread), and `pollster::block_on` cannot wait for the adapter
    or device: the entry has to create them asynchronously.
-5. Disk beyond content: settings, saves and caches; `ContentRoot::asset_root` unpacks to a temporary
+4. Disk beyond content: settings, saves and caches; `ContentRoot::asset_root` unpacks to a temporary
    directory for loaders that open by OS path (`pulsar_game`'s Android entry uses it).
-6. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
+5. Script natives and Blueprint nodes register through `linkme` and `not(wasm32)` macros: a web game
    has none of `pulsar_std`'s yet.
-7. Package: the entry, `content.index`, `wasm-bindgen`, a page, a local server; launch in a browser and
+6. Package: the entry, `content.index`, `wasm-bindgen`, a page, a local server; launch in a browser and
    relay the console as the log.
-8. Renderer limits on WebGPU (WebGPU only: no WebGL fallback).
+7. Renderer limits on WebGPU (WebGPU only: no WebGL fallback).
 
 Estimate: 6-8 weeks to a rendered level, 10-14 to a usable game. Decide whether it is wanted at all.
 

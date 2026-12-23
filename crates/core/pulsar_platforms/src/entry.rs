@@ -186,7 +186,11 @@ pub fn add_implementations(
         serde_json::from_str(&said.stdout).map_err(|error| format!("cargo metadata: {error}"))?;
     let text = virtual_fs::read_to_string(manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
-    let (text, packages) = with_implementations(&text, &metadata)?;
+    // wasm32 loads no libraries: the game links its implementations in.
+    let linked = platform
+        .triple()
+        .is_some_and(|triple| triple.starts_with("wasm32"));
+    let (text, packages) = with_implementations(&text, &metadata, linked)?;
     if !packages.is_empty() {
         write(manifest, &text)?;
     }
@@ -198,6 +202,7 @@ pub fn add_implementations(
 fn with_implementations(
     manifest: &str,
     metadata: &serde_json::Value,
+    linked: bool,
 ) -> Result<(String, Vec<String>), String> {
     let mut made: Table = toml::from_str(manifest).map_err(|error| error.to_string())?;
     let own = made
@@ -227,7 +232,14 @@ fn with_implementations(
             .filter_map(serde_json::Value::as_str)
             .filter(|feature| features.contains(feature))
             .collect();
-        let mut dependency = source_beside(found, implementation)?;
+        let package = LINKED_PACKAGES
+            .iter()
+            .find(|(name, _)| linked && *name == implementation)
+            .map_or(implementation, |(_, package)| *package);
+        let mut dependency = source_beside(found, package)?;
+        if package != implementation {
+            dependency.insert("package".into(), package.into());
+        }
         if !features.is_empty() {
             dependency.insert("default-features".into(), false.into());
             let resolved: Vec<Value> = resolved.into_iter().map(Into::into).collect();
@@ -238,7 +250,7 @@ fn with_implementations(
             .as_table_mut()
             .ok_or("its [dependencies] is not a table")?
             .insert(implementation.into(), dependency.into());
-        packages.push(implementation.to_owned());
+        packages.push(package.to_owned());
     }
     if !packages.is_empty() {
         packages.insert(0, own);
@@ -246,6 +258,10 @@ fn with_implementations(
     let text = toml::to_string(&made).map_err(|error| error.to_string())?;
     Ok((format!("{MADE}{text}"), packages))
 }
+
+/// An implementation that is a `cdylib` alone, which Cargo never links, and the
+/// package that builds its sources as an `rlib` for a game that links them in.
+const LINKED_PACKAGES: [(&str, &str); 1] = [(IMPLEMENTATION_LIBRARIES[1], "profiling_impl_web")];
 
 /// Where the package `name` kept beside the package `api` comes from: the same
 /// repository, or the folder next to its own.
@@ -678,7 +694,7 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             "resolve": {"nodes": [{"id": "s", "features": ["default", "gpu", "reflection"]}]},
         });
         let (text, packages) =
-            with_implementations("[package]\nname = \"game\"\n", &metadata).unwrap();
+            with_implementations("[package]\nname = \"game\"\n", &metadata, false).unwrap();
         assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl"]);
         let made: Table = toml::from_str(&text).unwrap();
         let scenedb = &made["dependencies"]["scenedb_impl"];
@@ -692,6 +708,16 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             profiling["git"].as_str(),
             Some("https://example.invalid/prof")
         );
+        assert_eq!(profiling["rev"].as_str(), Some("abc"));
+        assert!(profiling.get("package").is_none());
+
+        // A game that links them in takes the profiler's rlib under the same name.
+        let (text, packages) =
+            with_implementations("[package]\nname = \"game\"\n", &metadata, true).unwrap();
+        assert_eq!(packages, ["game", "scenedb_impl", "profiling_impl_web"]);
+        let made: Table = toml::from_str(&text).unwrap();
+        let profiling = &made["dependencies"]["profiling_impl"];
+        assert_eq!(profiling["package"].as_str(), Some("profiling_impl_web"));
         assert_eq!(profiling["rev"].as_str(), Some("abc"));
     }
 
