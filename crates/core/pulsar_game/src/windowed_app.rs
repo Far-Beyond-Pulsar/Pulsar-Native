@@ -430,6 +430,8 @@ impl GameWindow {
                 self.freecam.to_render_camera()
             })
         };
+        // TEST ONLY (streaming check)
+        let cam = crate::streaming_check::camera().unwrap_or(cam);
         // `Renderer::render` tracks its own frame delta internally (wind/TAA/
         // foliage clocks all advance from that), so there is nothing to push
         // in from here.
@@ -522,10 +524,25 @@ impl GameWindow {
         self.stats
             .record(crate::frame_stats::STEP_SCENE, sampled[1]);
         self.stats.record(crate::frame_stats::CAMERA, sampled[2]);
-        if self.stats.end(
+        // TEST ONLY (streaming check)
+        let last = self.stats.last;
+        let timing = self.renderer.renderer.timing_snapshot();
+        let gpu = (timing.gpu_frame_index, timing.total_gpu_ms);
+        let report = self.stats.end(
             [self.surface_config.width, self.surface_config.height],
             self.renderer.renderer.timing_snapshot(),
-        ) {
+        );
+        crate::streaming_check::frame(last, gpu, report);
+        let shot = crate::streaming_check::take_shot();
+        if let Some(path) = &shot {
+            crate::streaming_check::save(
+                &self.device,
+                &self.queue,
+                &self.scene_target.texture,
+                path,
+            );
+        }
+        if report || shot.is_some() {
             crate::frame_stats::log_gpu_memory();
         }
     }
@@ -802,6 +819,7 @@ impl PulsarApp {
                     level,
                     editor_camera,
                 } => {
+                    crate::streaming_check::loaded(); // TEST ONLY (streaming check)
                     let primary = self
                         .primary_window
                         .and_then(|handle| self.windows.get_mut(&handle));
@@ -815,6 +833,10 @@ impl PulsarApp {
                     }
                 }
             }
+        }
+        // TEST ONLY (streaming check)
+        if crate::streaming_check::done() {
+            self.control.request_quit();
         }
         if self.control.quit_requested() {
             self.release_cursor();
@@ -1030,6 +1052,12 @@ impl PulsarApp {
         let mut attrs = Window::default_attributes()
             .with_title(&desc.title)
             .with_inner_size(winit::dpi::LogicalSize::new(desc.width, desc.height));
+        // TEST ONLY (streaming check): behind every window, never activated.
+        if crate::streaming_check::active() {
+            attrs = attrs
+                .with_active(false)
+                .with_window_level(winit::window::WindowLevel::AlwaysOnBottom);
+        }
         if desc.fullscreen {
             attrs = attrs.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         }

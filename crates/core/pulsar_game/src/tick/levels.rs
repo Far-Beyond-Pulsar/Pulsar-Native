@@ -257,6 +257,7 @@ fn prepare(
     streams: bool,
 ) -> Result<Prepared, String> {
     profiling::profile_scope!("level-prepare");
+    let began = std::time::Instant::now(); // TEST ONLY (streaming check)
     let root = content.root().to_path_buf();
     let mut others = Vec::new();
     let (level, mut saved) = match request {
@@ -283,6 +284,7 @@ fn prepare(
     let json = engine_fs::virtual_fs::read_to_string(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
+    let read = began.elapsed(); // TEST ONLY (streaming check)
     let cells = streams
         .then(|| {
             // What the save knows about is there from the start and stays.
@@ -290,6 +292,13 @@ fn prepare(
             prepared.split_for_streaming(&kept.unwrap_or_default())
         })
         .flatten();
+    // TEST ONLY (streaming check)
+    tracing::info!(
+        read_ms = read.as_secs_f64() * 1000.0,
+        split_ms = (began.elapsed() - read).as_secs_f64() * 1000.0,
+        streams = cells.is_some(),
+        "CHECK level prepared"
+    );
     Ok(Prepared {
         level,
         saved,
