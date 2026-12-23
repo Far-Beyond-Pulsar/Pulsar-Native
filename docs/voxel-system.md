@@ -28,6 +28,7 @@ lighting) are documented in `plugins/vendor/voxel/world/README.md` and
 |---|---|---|
 | Plugin | `plugins/vendor/voxel/` (`pulsar.voxel`): the root crate `voxel_plugin` (`src/`: every registration, the editor's behind its `editor` feature), `component` (`voxel_component`), `editor` (`voxel_editor`: the generator and stack inspector editors, the sculpt and terrain tools), `api`, `world`, `feature`, `examples` | Links statically through its root (the editor through the installed set with `editor`; a generated game links the root without it), which registers everything with `inventory`: `VoxelFeature` and its settings (`engine_backend`'s `RenderFeatureRegistration`), the `VOXELS` settings group (`pulsar_settings`' `SettingsGroupRegistration`), the terrain's material names for ground-material lists (`helio_component::GroundMaterialNames`). |
 | Components | `voxel_component` (`component.rs`, `features.rs`, `component_runtime.rs`) | `VoxelTerrainComponent` (the world's description, air included), generator settings components, `VoxelEditJournal` field, inspector metadata, block events. |
+| Asteroid fields | `voxel_component` (`asteroids/`) | `AsteroidFieldComponent`: where its rocks are and what they look like from a seed, their digs, the `VOXEL_BODIES` payload and physics' `pulsar_solids::loose`. |
 | World queries | `voxel_component` (`world.rs`, `sculpt.rs`) | Recipe/brush mapping, block API, scripting world methods (ground queries, sculpting), editor framing, journal compaction. |
 | Runtime | `voxel_component` (`runtime.rs`, `sync.rs`) | One world per terrain built off the game thread, the `VoxelWorlds` scene subsystem, the `VOXEL_FRAME` payload; `VoxelWorldSync`: journals and skies follow their world (`sky_for_air`, `haze_for_air`). |
 | Ready-made worlds | `voxel_component` (`presets.rs`), `assets/examples/voxel_*` | `VoxelWorldPreset` (Earth, Moon, Desert, Blocks): an example level's world added to a level in one step (`add_voxel_world`), taking over its sky, sun, haze, wind, ground cover and look. |
@@ -56,8 +57,8 @@ Levels saved with the old chunk-domain fields (renderer id, chunk layout,
 LOD, palette, bounds) still load; saving drops them. Presets: `VoxelTerrainComponent::planet(radius)`, `::plane(size)`,
 `::infinite_plane()`; a default component is a 4 km plane of the layered
 terrain generator (`helio.terrain`). The world is centred on its object,
-which must sit at the origin without rotation and with a uniform scale
-(scale multiplies all sizes).
+wherever that is and however it is turned; its scale must be uniform (it
+multiplies all sizes).
 
 `Terrain appearance (JSON)` changes shading without rebuilding the world:
 `palette` has 16 `[sRGB red, green, blue, roughness]` entries, `grass` has
@@ -130,7 +131,8 @@ ready-made worlds (Create Voxel Terrain). `voxel_worlds` is Earth with the
 Moon and the Desert added to it as **Add a Planet** adds them
 (`presets::add_planet`: each an object of its own with its ground, gravity
 and air, in the first world's sky and clear of its pull), which the same test
-checks. voxel_flight writes a preset's layers, features and look
+checks. `voxel_asteroids` is an asteroid field of 500 rocks and nothing else.
+voxel_flight writes a preset's layers, features and look
 as a level holds them (`HELIO_VOXEL_FLIGHT_EXPORT=<dir>`).
 
 **Random worlds.** `assets/examples/random_world.blueprint.json` is a
@@ -294,6 +296,15 @@ positions in world metres, material ids from `terrain::material` (0 is air):
 
 Setters refuse invalid values (a negative radius, an unknown air) and leave
 the world unchanged.
+
+On an `AsteroidFieldComponent` (positions in world metres too):
+
+| Method | Result |
+|---|---|
+| `dig_rocks(x, y, z, radius)` | Digs a ball out of the rocks it meets; how many it met. |
+| `fill_rocks(x, y, z, radius, material)` | Puts a ball of `material` on them. |
+| `rock_count()`, `rock_at(x, y, z)`, `rock_material(x, y, z)` | How many rocks there are, the one at a point (-1: none), what it is made of there. |
+| `rock_ray(x, y, z, dx, dy, dz, reach)` | Distance to the first rock along a ray, or -1. |
 
 Script edits go into the same journal as the sculpt tool, so renderer, editor
 and gameplay agree on every block. On generated terrain the older

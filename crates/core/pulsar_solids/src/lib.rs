@@ -22,12 +22,16 @@
 //!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
+//!
+//! Solid things that physics moves are another contract: [`loose`].
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use glam::{DQuat, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
+
+pub mod loose;
 
 /// A rectangle of vertical columns, sampled at their centres. Lengths are
 /// metres in the world's frame, +Y up.
@@ -188,7 +192,7 @@ impl Region {
 }
 
 /// Where something is in the world, and how it is turned.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Placement {
     pub position: DVec3,
     /// Of unit length.
@@ -227,9 +231,13 @@ impl Placement {
         }
     }
 
-    /// The box in its frame around a box in the world.
+    /// The box in its frame around a box in the world (everywhere, around one
+    /// without an end).
     pub fn around(&self, world: &Region) -> Region {
         let half = (world.max - world.min) * 0.5;
+        if !half.is_finite() {
+            return Region::EVERYWHERE;
+        }
         let back = self.rotation.inverse();
         let reach = (back * DVec3::X * half.x).abs()
             + (back * DVec3::Y * half.y).abs()
@@ -328,31 +336,50 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-/// The last changes of a source, for its [`SolidSource::changes`] or
-/// [`SolidSource::block_changes`].
-#[derive(Debug, Default)]
-pub struct ChangeLog {
-    /// How many changes there have been.
-    count: u64,
-    recent: VecDeque<Region>,
+/// What a [`ChangeLog`] keeps: something that changed.
+pub trait Everything: Copy {
+    /// All of it.
+    const EVERYTHING: Self;
 }
 
-impl ChangeLog {
+impl Everything for Region {
+    const EVERYTHING: Self = Self::EVERYWHERE;
+}
+
+/// The last changes of a source, for its [`SolidSource::changes`],
+/// [`SolidSource::block_changes`] or [`loose::LooseSource::changes`].
+#[derive(Debug)]
+pub struct ChangeLog<T = Region> {
+    /// How many changes there have been.
+    count: u64,
+    recent: VecDeque<T>,
+}
+
+impl<T> Default for ChangeLog<T> {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            recent: VecDeque::new(),
+        }
+    }
+}
+
+impl<T: Everything> ChangeLog<T> {
     /// Changes kept. A reader that falls further behind reads everything
     /// again.
     pub const KEPT: usize = 1024;
 
-    pub fn push(&mut self, region: Region) {
+    pub fn push(&mut self, change: T) {
         if self.recent.len() == Self::KEPT {
             self.recent.pop_front();
         }
-        self.recent.push_back(region);
+        self.recent.push_back(change);
         self.count += 1;
     }
 
     /// [`SolidSource::changes`]. Cursors are one past the change count, so 0
     /// means never read.
-    pub fn since(&self, cursor: u64, out: &mut Vec<Region>) -> u64 {
+    pub fn since(&self, cursor: u64, out: &mut Vec<T>) -> u64 {
         let missed = cursor
             .checked_sub(1)
             .and_then(|seen| self.count.checked_sub(seen));
@@ -360,7 +387,7 @@ impl ChangeLog {
             Some(missed) if missed <= self.recent.len() as u64 => {
                 out.extend(self.recent.iter().skip(self.recent.len() - missed as usize));
             }
-            _ => out.push(Region::EVERYWHERE),
+            _ => out.push(T::EVERYTHING),
         }
         self.count + 1
     }
@@ -507,12 +534,13 @@ mod tests {
             let corner = Region::around(at.to_local(corner), DVec3::splat(-1.0e-6));
             assert!(seen.holds(&corner), "{seen:?} {corner:?}");
         }
+        assert_eq!(at.around(&Region::EVERYWHERE), Region::EVERYWHERE);
     }
 
     #[test]
     fn a_reader_gets_each_change_once() {
         let region = |x: f64| Region::around(DVec3::new(x, 0.0, 0.0), DVec3::ONE);
-        let mut log = ChangeLog::default();
+        let mut log = ChangeLog::<Region>::default();
         let mut out = Vec::new();
         let cursor = log.since(0, &mut out);
         assert_eq!(std::mem::take(&mut out), [Region::EVERYWHERE]);
@@ -523,7 +551,7 @@ mod tests {
         assert_eq!(log.since(cursor, &mut out), cursor);
         assert!(out.is_empty());
         // Too far behind: everything.
-        for x in 0..=ChangeLog::KEPT {
+        for x in 0..=ChangeLog::<Region>::KEPT {
             log.push(region(x as f64));
         }
         log.since(cursor, &mut out);

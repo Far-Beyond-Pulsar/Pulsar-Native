@@ -1,0 +1,2 @@
+# Pulsar project: Asteroids: five hundred rocks of voxels that turn and can be dug.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/voxel_asteroids
