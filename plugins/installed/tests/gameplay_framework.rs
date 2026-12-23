@@ -357,3 +357,105 @@ fn objects_are_found_by_class_and_destroyed_ones_are_not_counted() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn interact_reaches_what_is_in_front_and_only_that() {
+    // The game mode stands at the origin facing -Z: a door ahead, a nearer
+    // chest behind. Each destroys itself when used.
+    let mut mode = mode_graph();
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    mode.native(
+        "use",
+        "InteractorComponent::interact",
+        json!({}),
+        &[("self", "component")],
+    );
+    mode.then("third", "True", "use");
+    mode.when_equals("eighth", "ticks", 8);
+    mode.then("third", "False", "eighth");
+    for (id, class, variable) in [("doors", "Door", "doors"), ("chests", "Chest", "chests")] {
+        value_node(
+            &mut mode,
+            id,
+            "world::count_of_class",
+            &[("class", "String")],
+            "i64",
+        );
+        mode.property(id, "class", json!(class));
+        let kept = format!("{id}_kept");
+        mode.set(&kept, variable, "i64", json!({}));
+        mode.wire(id, "result", &kept, "value");
+    }
+    mode.then("eighth", "True", "doors_kept");
+    mode.then("doors_kept", "exec_out", "chests_kept");
+    mode.global_event(
+        "focus",
+        "event::on::InteractionFocusChanged",
+        &[("prompt", "String")],
+    );
+    mode.set("shown", "prompt", "String", json!({}));
+    mode.wire("focus", "prompt", "shown", "value");
+    mode.then("focus", "Body", "shown");
+
+    let usable = || {
+        let mut g = Graph::default();
+        g.event("used", "event::on::Interacted", &[("entity", "entity")]);
+        g.native("gone", "world::destroy", json!({}), &[("entity", "entity")]);
+        g.wire("used", "entity", "gone", "entity");
+        g.then("used", "Body", "gone");
+        g.blueprint(&[], &[])
+    };
+    let thing = |id: &str, z: f64| {
+        let mut thing = object(id, 0.0);
+        thing["transform"]["position"] = json!([0.0, 0.0, z]);
+        thing
+    };
+    let parts = |class: &str, prompt: &str| {
+        json!([
+            component("ClassInstance", json!({ "class": "", "class_name": class })),
+            component("InteractableComponent", json!({ "prompt": prompt })),
+        ])
+    };
+    let seen = run(
+        vec![
+            Class {
+                name: "Rules",
+                graph: mode.blueprint(
+                    &[
+                        ("ticks", "i64", "0"),
+                        ("doors", "i64", "-1"),
+                        ("chests", "i64", "-1"),
+                        ("prompt", "String", ""),
+                    ],
+                    &["pulsar.GameMode"],
+                ),
+                components: json!([slot(0xc1, "InteractorComponent")]),
+            },
+            Class {
+                name: "Door",
+                graph: usable(),
+                components: json!([]),
+            },
+            Class {
+                name: "Chest",
+                graph: usable(),
+                components: json!([]),
+            },
+        ],
+        vec![thing("door", -2.0), thing("chest", 1.0)],
+        json!({ "door": parts("Door", "Open"), "chest": parts("Chest", "Loot") }),
+        json!({ "game_mode_blueprint": SETTINGS_MODE }),
+        12,
+        &[
+            (GAME_MODE_ROLE, "doors"),
+            (GAME_MODE_ROLE, "chests"),
+            (GAME_MODE_ROLE, "prompt"),
+        ],
+    );
+    let get = |name: &str| seen.get(&(GAME_MODE_ROLE, name.to_owned())).cloned();
+    assert_eq!(get("doors"), Some(Script::Int(0)), "used: {seen:?}");
+    assert_eq!(get("chests"), Some(Script::Int(1)), "behind: {seen:?}");
+    // The door is gone, so nothing is focused any more.
+    assert_eq!(get("prompt"), Some(Script::Str("".into())), "{seen:?}");
+}
