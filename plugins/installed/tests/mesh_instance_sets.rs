@@ -1,0 +1,382 @@
+//! Mesh instance sets end to end, headless (`.agents/MESH_INSTANCE_SETS.md`):
+//! an `InstancedMeshComponent` and its `.meshinstances` file draw, through the
+//! editor's real `HelioRenderer`, the picture as many objects with a static
+//! mesh each draw. Turned, stretched, sheared by their parent and mirrored
+//! placements, over a ground, in the sun's shadow; with virtual geometry and
+//! without.
+//!
+//! No adapter, or one without the virtual-geometry device limits: skipped. Set
+//! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
+
+#[path = "common/impostor_scene.rs"]
+mod impostor_scene;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use engine_backend::scene::SceneWorldExt;
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use impostor_scene::{add_object_at, add_sun, ground, lumpy_mesh, read_texture, FORMAT, SIZE};
+use helio_mesh_api::MeshInstanceRecord;
+use installed_plugins::meshes_plugin::meshes_component::components::{
+    InstancedMeshComponent, MeshAssetPath, StaticMeshComponent,
+};
+use installed_plugins::meshes_plugin::meshes_component::{host_part, mesh_cache};
+use ui_level_editor::scene_edit::Transform;
+use ui_level_editor::LevelEditorState;
+
+/// Distinct from the impostor scenes' mesh: this one is read from a file.
+const CONTENT: u128 = 0x5eed_c0de_0000_0000_0000_0000_1257_0001;
+
+fn write_mesh(path: &Path) {
+    let mesh = lumpy_mesh(false);
+    let geometry = helio_mesh_api::MeshUpload { vertices: mesh.vertices.to_vec(), indices: mesh.indices.to_vec() };
+    let asset = mesh_cache::MeshAssetUpload {
+        bounds: mesh_cache::MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
+        geometry,
+        sections: mesh.mesh_sections.clone(),
+        material_slots: mesh
+            .material_slots
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| mesh_cache::MeshMaterialSlot {
+                source_material: Some(i as u32),
+                name: format!("half {i}"),
+                surface: slot.surface_override.clone().expect("the scene's mesh has its own surfaces"),
+                ..Default::default()
+            })
+            .collect(),
+        settings: Default::default(),
+    };
+    std::fs::write(path, mesh_cache::encode_asset(&asset, CONTENT)).expect("write mesh");
+}
+
+/// Twenty placements in four rows.
+fn placements() -> Vec<Transform> {
+    (0..20)
+        .map(|i| {
+            let (column, row) = ((i % 5) as f32, (i / 5) as f32);
+            let mut at = Transform::default();
+            at.position = [(column - 2.0) * 44.0, row * 22.0 - 20.0, -row * 50.0].map(Into::into).into();
+            at.rotation = [i as f32 * 37.0, i as f32 * 71.0, i as f32 * 13.0].into();
+            let mirror = if i % 3 == 1 { -1.0 } else { 1.0 };
+            at.scale = [mirror * (0.2 + column * 0.08), 0.45, 0.25 + row * 0.1].into();
+            at
+        })
+        .collect()
+}
+
+fn state() -> LevelEditorState {
+    let mut state = LevelEditorState::new();
+    let id = add_object_at(&mut state, "ground", Transform::default());
+    {
+        let mut world = state.scene.world_mut();
+        let object = world.entity_for(&id).expect("object exists");
+        pulsar_world_registry::attach_value(&mut world, object, ground()).expect("attach ground");
+    }
+    let mut sun = Transform::default();
+    sun.rotation = [-50.0, 35.0, 0.0].into();
+    add_sun(&mut state, sun);
+    state
+}
+
+/// One object a placement. Returns their matrices to the world.
+fn objects(state: &mut LevelEditorState, mesh: &Path, clusters: bool) -> Vec<glam::DMat4> {
+    placements()
+        .into_iter()
+        .map(|at| {
+            let id = add_object_at(state, "piece", at);
+            let mut world = state.scene.world_mut();
+            let object = world.entity_for(&id).expect("object exists");
+            let component = StaticMeshComponent {
+                virtual_geometry: clusters,
+                ..StaticMeshComponent::for_mesh_asset(&mesh.to_string_lossy())
+            };
+            pulsar_world_registry::attach_value(&mut world, object, component).expect("attach mesh");
+            pulsar_scene_model::hierarchy_transform::world_matrix_of(&world, object).expect("placed")
+        })
+        .collect()
+}
+
+/// One object that is itself turned and moved, and a set that puts the pieces where `matrices` say.
+fn set(state: &mut LevelEditorState, folder: &Path, mesh: &Path, matrices: &[glam::DMat4], clusters: bool, reversed: bool) {
+    let mut at = Transform::default();
+    at.position = [120.0, 4.0, -60.0].map(Into::into).into();
+    at.rotation = [10.0, 50.0, 0.0].into();
+    let id = add_object_at(state, "set", at);
+    let mut world = state.scene.world_mut();
+    let object = world.entity_for(&id).expect("object exists");
+    let own = pulsar_scene_model::hierarchy_transform::world_matrix_of(&world, object).expect("placed");
+    let records = matrices
+        .iter()
+        .map(|matrix| {
+            let local = (own.inverse() * *matrix).as_mat4();
+            let position = local.w_axis.truncate().to_array();
+            MeshInstanceRecord::new(
+                position,
+                glam::Mat3::from_mat4(local).to_cols_array_2d(),
+                helio_mesh_api::random_of(position),
+            )
+            .expect("finite")
+        })
+        .collect();
+    let path = folder.join("level.meshinstances");
+    let mut file = std::fs::File::create(&path).expect("instance file");
+    // The set is the file's second: the component names it.
+    let mut sets = [("other".to_owned(), Vec::new()), ("piece.mesh".to_owned(), records)];
+    helio_mesh_api::write_mesh_instances(&mut file, &mut sets).expect("write instances");
+    let component = InstancedMeshComponent {
+        mesh_asset: MeshAssetPath::new(mesh.to_string_lossy()),
+        instances: path.to_string_lossy().into_owned(),
+        set: 1,
+        virtual_geometry: clusters,
+        reverse_culling: reversed,
+        ..Default::default()
+    };
+    pulsar_world_registry::attach_value(&mut world, object, component).expect("attach set");
+}
+
+/// `records` as `parts` sets of the one mesh, an object each.
+fn split_sets(state: &mut LevelEditorState, folder: &Path, mesh: &Path, records: &[MeshInstanceRecord], parts: usize) {
+    let path = folder.join(format!("split_{parts}.meshinstances"));
+    let mut sets: Vec<(String, Vec<MeshInstanceRecord>)> =
+        records.chunks(records.len().div_ceil(parts)).map(|part| ("piece.mesh".to_owned(), part.to_vec())).collect();
+    helio_mesh_api::write_mesh_instances(&mut std::fs::File::create(&path).expect("instance file"), &mut sets).expect("write");
+    for at in 0..sets.len() {
+        let id = add_object_at(state, "set", Transform::default());
+        let mut world = state.scene.world_mut();
+        let object = world.entity_for(&id).expect("object exists");
+        let component = InstancedMeshComponent {
+            mesh_asset: MeshAssetPath::new(mesh.to_string_lossy()),
+            instances: path.to_string_lossy().into_owned(),
+            set: at as u32,
+            ..Default::default()
+        };
+        pulsar_world_registry::attach_value(&mut world, object, component).expect("attach set");
+    }
+}
+
+struct Harness {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    texture: wgpu::Texture,
+}
+
+struct Frame {
+    color: Vec<u8>,
+    depth: Vec<f32>,
+}
+
+impl Harness {
+    fn new() -> Option<Self> {
+        let (device, queue) = impostor_scene::device()?;
+        let limits = device.limits();
+        if limits.max_storage_buffers_per_shader_stage < 20 || limits.max_storage_textures_per_shader_stage < 8 {
+            eprintln!("skipping: the adapter lacks the virtual-geometry device limits");
+            return None;
+        }
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("instance sets target"),
+            size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Some(Self { device, queue, texture })
+    }
+
+    fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
+        let renderer = HelioRenderer::new(state.scene.shared_scene());
+        renderer.editor_mailbox().set_render_pipeline(Some(impostor_scene::shipped_pipeline()));
+        renderer
+    }
+
+    fn frames(&self, renderer: &mut HelioRenderer, frames: u32) {
+        let camera = impostor_scene::camera(5.0);
+        let view = self.texture.create_view(&Default::default());
+        for frame in 0..frames {
+            // A still camera lets the renderer skip frames.
+            let yaw = camera.yaw + if (frames - frame) % 2 == 0 { 1e-3 } else { 0.0 };
+            renderer.set_editor_camera_state(EditorCameraState { yaw, ..camera });
+            renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+            renderer.render_frame(&self.device, &self.queue, &view, SIZE, SIZE, FORMAT);
+            self.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+    }
+
+    /// Draws until the meshes are loaded (and, with `clusters`, drawn by theirs), then the picture.
+    fn picture(&self, state: &LevelEditorState, clusters: bool, name: &str) -> Frame {
+        self.picture_of(&mut self.renderer(state), clusters, name)
+    }
+
+    fn picture_of(&self, renderer: &mut HelioRenderer, clusters: bool, name: &str) -> Frame {
+        let start = Instant::now();
+        while clusters {
+            self.frames(renderer, 4);
+            if host_part::virtual_geometry_runtime(renderer).is_some_and(|runtime| runtime.any_ready()) {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(240), "{name}: the clusters never became ready");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // The fallback is swapped in, the pipelines compile, the shadow maps settle.
+        for _ in 0..30 {
+            self.frames(renderer, 4);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let color = read_texture(&self.device, &self.queue, &self.texture, wgpu::TextureAspect::All);
+        let depth = renderer.debug_depth_texture().expect("drawn");
+        let depth = read_texture(&self.device, &self.queue, depth, wgpu::TextureAspect::DepthOnly);
+        if let Some(dir) = std::env::var_os("RENDER_ACCEPTANCE_DUMP_DIR") {
+            let path = Path::new(&dir).join(format!("sets_{name}.png"));
+            image::save_buffer(path, &color, SIZE, SIZE, image::ColorType::Rgba8).expect("write dump");
+        }
+        Frame {
+            color,
+            depth: depth.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+        }
+    }
+}
+
+/// Pixels whose colour, and texels whose depth, differ.
+fn difference(a: &Frame, b: &Frame) -> (usize, usize) {
+    let color = a
+        .color
+        .chunks_exact(4)
+        .zip(b.color.chunks_exact(4))
+        .filter(|(a, b)| (0..3).map(|i| u32::from(a[i].abs_diff(b[i]))).sum::<u32>() > 48)
+        .count();
+    let depth = a.depth.iter().zip(&b.depth).filter(|(a, b)| (**a - **b).abs() > 2e-3 * a.abs().max(b.abs())).count();
+    (color, depth)
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("pulsar_instance_sets_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        Self(dir)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The one project folder of this test program and the lock its tests take turns by: the
+/// project path and the graphics card are shared.
+fn start() -> (std::sync::MutexGuard<'static, ()>, Folder, Option<Harness>, PathBuf) {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_test_writer().try_init();
+    let folder = Folder::new();
+    if engine_state::EngineContext::global().is_none() {
+        engine_state::EngineContext::new().set_global();
+    }
+    engine_state::set_project_path(folder.0.to_string_lossy().into_owned());
+    let mesh = folder.0.join("piece.mesh");
+    write_mesh(&mesh);
+    (turn, folder, Harness::new(), mesh)
+}
+
+#[test]
+fn a_set_draws_the_picture_its_pieces_draw_as_objects() {
+    let (_turn, folder, Some(harness), mesh) = start() else { return };
+    let empty = harness.picture(&state(), false, "empty");
+    for clusters in [false, true] {
+        let mut many = state();
+        let matrices = objects(&mut many, &mesh, clusters);
+        let mut one = state();
+        set(&mut one, &folder.0, &mesh, &matrices, clusters, false);
+        let name = if clusters { "clusters" } else { "classic" };
+        let objects = harness.picture(&many, clusters, &format!("{name}_objects"));
+        let drawn = harness.picture(&one, clusters, &format!("{name}_set"));
+        let covered = difference(&objects, &empty);
+        let (color, depth) = difference(&drawn, &objects);
+        println!("{name}: {color} pixels and {depth} depths differ of {covered:?} the pieces cover");
+        assert!(covered.1 > 20_000, "the pieces are in the picture: {covered:?}");
+        assert!(color * 100 <= covered.0 && depth * 100 <= covered.1, "{name}: {color} pixels, {depth} depths of {covered:?}");
+    }
+}
+
+#[test]
+fn reversed_faces_are_the_same_faces_with_clusters_and_without() {
+    let (_turn, folder, Some(harness), mesh) = start() else { return };
+    let matrices = objects(&mut state(), &mesh, false);
+    let picture = |clusters: bool, reversed: bool, name: &str| {
+        let mut state = state();
+        set(&mut state, &folder.0, &mesh, &matrices, clusters, reversed);
+        harness.picture(&state, clusters, name)
+    };
+    let plain = picture(false, false, "plain");
+    let classic = picture(false, true, "reversed_classic");
+    let clusters = picture(true, true, "reversed_clusters");
+    let changed = difference(&classic, &plain);
+    let (color, depth) = difference(&clusters, &classic);
+    println!("reversing changes {changed:?}; with clusters {color} pixels and {depth} depths differ");
+    assert!(changed.1 > 5_000, "the far sides are seen: {changed:?}");
+    assert!(depth * 20 <= changed.1, "{depth} of {changed:?}");
+}
+
+/// Prints what an instance costs and what a set (1,121 of them, as a 60 m slice of the stress level has).
+#[test]
+fn many_small_sets_draw_what_one_large_set_draws() {
+    let (_turn, folder, Some(harness), mesh) = start() else { return };
+    let records: Vec<MeshInstanceRecord> = (0..178_469)
+        .map(|i| {
+            let position = [(i % 422) as f32 * 3.0 - 633.0, (i % 7) as f32, (i / 422) as f32 * -3.0 + 100.0];
+            let (sin, cos) = (i as f32 * 0.7).sin_cos();
+            let axes = [[cos * 0.03, 0.0, -sin * 0.03], [0.0, 0.04, 0.0], [sin * 0.02, 0.0, cos * 0.02]];
+            MeshInstanceRecord::new(position, axes, helio_mesh_api::random_of(position)).expect("finite")
+        })
+        .collect();
+    let mut frames = Vec::new();
+    // The two large scenes in turns: one reading each would measure the order.
+    let all = records.len();
+    for (turn, (count, parts)) in
+        [(0, 0), (1, 1), (1_000, 1), (100_000, 1), (all, 1), (all, 1121), (all, 1), (all, 1121)].into_iter().enumerate()
+    {
+        let mut state = state();
+        if parts > 0 {
+            // Every so many: a smaller scene is as wide as the whole.
+            let own: Vec<_> = records.iter().step_by(all / count).copied().take(count).collect();
+            split_sets(&mut state, &folder.0, &mesh, &own, parts);
+        }
+        let mut renderer = harness.renderer(&state);
+        let picture = harness.picture_of(&mut renderer, parts > 0, &format!("split_{turn}_{count}_{parts}"));
+        if count == all {
+            frames.push(picture);
+        }
+        let camera = impostor_scene::camera(5.0);
+        let view = harness.texture.create_view(&Default::default());
+        let (mut cpu, mut both) = (Vec::new(), Vec::new());
+        for frame in 0..60 {
+            renderer.set_editor_camera_state(EditorCameraState { yaw: camera.yaw + 1e-3 * (frame % 2) as f32, ..camera });
+            let start = Instant::now();
+            renderer.render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT);
+            cpu.push(start.elapsed());
+            harness.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            both.push(start.elapsed());
+        }
+        cpu.sort();
+        both.sort();
+        println!("COST {count} instances in {parts} sets: {:?} on the CPU, {:?} with the GPU (medians)", cpu[30], both[30]);
+        if let Some((total, mut passes)) = renderer.gpu_timings() {
+            passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+            passes.retain(|(name, ms)| *ms > 0.05 || name.contains("MeshSet"));
+            println!("COST    {total:.2} ms on the GPU: {passes:.2?}");
+        }
+    }
+    let (color, depth) = difference(&frames[0], &frames[1]);
+    println!("{color} pixels and {depth} depths differ");
+    let all = (SIZE * SIZE) as usize;
+    assert!(color * 200 <= all && depth * 200 <= all, "{color} pixels, {depth} depths");
+}

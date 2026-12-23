@@ -119,6 +119,7 @@ def write_meshinstances(path, sets):
 | `set` | which set of the file, 0 the first |
 | `virtual_geometry` | draw its clusters (default); off, or a mesh that cannot be virtual geometry: the classic path |
 | `cast_shadows` | default on |
+| `reverse_culling` | show the faces that point away from the camera instead of the ones that point at it (off by default). A mirrored placement of such a set shows its own faces again. Normals stay the mesh's |
 | `fade_start`, `draw_distance` | metres from the camera to an instance's bound: it dissolves from the first to the second and is not drawn past the second. Equal (or a start past the end): a hard cut. `draw_distance` 0: never. Its shadow ends at `draw_distance`, without a dissolve |
 
 ## Design
@@ -144,21 +145,67 @@ GPU stages a frame:
    drawn a frame late, and nothing hidden costs a row.
 5. The run's late cull, raster, shade (existing).
 
-*Shadows:* the mesh shadow drawer asks a geometry source for each static face it redraws, of every kind of light; the source lists
-cells, then instances, as 8 bytes each into one indexed draw a section, from the mesh's fallback. *Classic path:* the same
+*Shadows:* the sets have a drawer of their own in the `ShadowCasters` phase (the shadow drawer of the meshes is not changed). For
+each static face the lights redraw, of every kind of light, it lists cells, then instances, as 8 bytes each into one indexed draw a
+section, from the mesh's fallback. *Classic path:* the same
 list as `ClassicInstanceSource` for the G-buffer drawer. *Motion:* a set has a current and a previous object matrix; its records do not
-move. *Rays:* see "Limits".
+move. *Rays:* at most 4,096 instances of all sets are in the acceleration structure (`crate::instanced_mesh_rays`): those that look largest from the
+eye among what the ray-tracing culling settings keep. A worker finds the cells and reads only their records; each is an instance of the
+holder's acceleration structure (the fallback), with no light of its own to sample.
+
+**Many small sets.** Sets of one mesh and materials form a group: they share the mesh's holder, its sections and its draws (one a section and
+winding in the classic list, one a section in a shadow face), whatever their objects, distances and flags are. No set has a bind group, a pipeline or a
+dispatch of its own. A set costs one row of 160 bytes and at least one cell. On the CPU a frame with no change compares counters; objects that move
+are looked up in the set of objects the sets stand on.
 
 **Bounds.** Every loop is bounded by a cell's 64, a mesh's sections, or a declared capacity. Rows grow from the counts read back, to a
 ceiling the device allows; what does not fit is counted and raised as a finding. Classic and shadow draws have a triangle budget too.
 
-**Memory**, 2,292,380 records in 806 sets: records 70.0 MiB, cells 1.2 MiB, set-aside lists 0.6 MiB, set rows 0.2 MiB. Rows of what is
+**Memory**, 2,292,380 records in 806 sets: records 70.0 MiB, cells 1.7 MiB, set-aside lists 0.6 MiB, set rows 0.2 MiB. Rows of what is
 visible: about 0.35 KiB an instance and section (45 MiB at 131,072). One object each needs 512 MiB of object rows alone. On the CPU: the cells
-(1.2 MiB, for picking); records are read from the file by a worker, uploaded and dropped.
+(44 bytes each, 1.6 MiB, for picking); records are read from the file by a worker, uploaded and dropped.
 
 **Scaling.** GPU: cells (flat, 64 a workgroup), then visible instances, then visible clusters. CPU: sets that changed. Upload: none when nothing
 changes.
 
+## Limits
+
+- An instance is not an object: nothing collides with it, no script finds it, and the editor selects it and shows it but does not move it.
+- Transparent and forward-only sections are not drawn; a finding names the mesh. So is a mesh of more than 256 sections.
+- The classic path (`virtual_geometry` off, or not cooked yet) has no per-instance material variation, as for objects, and at most 64
+  million triangles a frame; what is over is not drawn and a finding says so.
+- Sets are drawn in the main view only, not in portals, planar reflections or captures of a view of their own.
+- Shadows come from the fallback mesh, and a set whose object moves draws the lights' static maps again.
+- A file written again on disk is read when the level is loaded again.
+- Rays: 4,096 instances, and an emissive section lights only what a ray hits it from.
+
 ## Overlap with the virtual geometry pull requests (Plugin_Meshes 89, Pulsar-Native 2454)
 
-New files only, except one-line hooks. Kept up to date in "As built".
+Files both change; here each is a hook of a few lines:
+
+| File (`plugins/vendor/meshes/`) | This change |
+|---|---|
+| `vg/format/src/run.rs` | the run `SETS`. Its `dense` field goes when 89 removes it |
+| `feature/vg/src/lib.rs` | the run in the lists of runs, its nodes |
+| `feature/vg-cull/src/pass.rs` | the run's instance buffers and gate |
+| `vg/format/src/lib.rs`, `vg/format/shaders/vg_format.wgsl` | the instance flag `INST_REVERSED_FACES` (bit 11) |
+| `feature/vg-raster/src/pass.rs` | the row dissolve's shader constant |
+| `feature/vg-shade/shaders/{vg_common,vg_shade}.wgsl` | the variation key and the reversed faces read from a set's row |
+| `component/src/host_part.rs` | the host beside the others; 89 changes only `virtual_geometry_runtime_settings` |
+| `ledger.toml`, `AGENTS.md`, `README.md` | rows and crate lists |
+
+In Pulsar-Native: `Cargo.toml` (a member, a dependency), `Cargo.lock`, the submodule pin.
+
+## As built
+
+| Part | Where |
+|---|---|
+| The record and its decode, for any kind that places geometry freely | `helio-mesh-api`: `instance_record.rs`, `shaders/instance_record.wgsl` (`//!use mesh_instance_record`) |
+| File, rows and their WGSL | `helio-mesh-api`: `instance_sets.rs`, `instance_set_rows.rs`, `shaders/instance_sets.wgsl` |
+| Component | `meshes_component::components::instanced_mesh_component` |
+| Reading, residency, rows, findings | `meshes_component::instanced_mesh_host` |
+| Picking (an instance by its number) | `meshes_component::instanced_mesh_pick` |
+| Rays | `meshes_component::instanced_mesh_rays` |
+| Passes | `helio-pass-instance-sets` |
+| The importer writes the file | `meshes_component::import::instances` |
+| Tests | `helio-pass-instance-sets/tests/{shaders,gpu}.rs`, `plugins/installed/tests/mesh_instance_sets.rs` |
