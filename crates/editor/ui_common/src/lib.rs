@@ -28,6 +28,7 @@ pub mod asset_path_editor;
 pub mod asset_picker;
 pub mod asset_ref_editor;
 pub mod asset_thumbnails;
+pub mod canvas_edits;
 pub mod close_hooks;
 pub mod code_background;
 pub mod command_palette;

@@ -85,6 +85,8 @@ pub struct ProblemsDrawer {
     pub(crate) dismissed_only: bool,
     /// The findings store generation the items were built from.
     findings_generation: u64,
+    /// The language they were built in.
+    items_locale: String,
     _poll: ui_common::ui_tick::UiTick,
 }
 
@@ -110,7 +112,10 @@ impl ProblemsDrawer {
         )
         .detach();
         let poll = ui_common::ui_tick::every(FINDINGS_POLL, cx, |drawer: &mut Self, cx| {
-            if pulsar_findings::generation() != drawer.findings_generation {
+            // A finding's texts are translated when the items are built.
+            if pulsar_findings::generation() != drawer.findings_generation
+                || *ui::locale() != *drawer.items_locale
+            {
                 drawer.refresh_items();
                 cx.notify();
             }
@@ -138,6 +143,7 @@ impl ProblemsDrawer {
             dismissed_unsaved: false,
             dismissed_only: false,
             findings_generation: 0,
+            items_locale: String::new(),
             _poll: poll,
         };
         this.refresh_items();
@@ -167,6 +173,7 @@ impl ProblemsDrawer {
     /// Every item again from the code slots and the findings store.
     pub(crate) fn refresh_items(&mut self) {
         self.findings_generation = pulsar_findings::generation();
+        self.items_locale = ui::locale().to_string();
         let code: BTreeMap<String, Vec<Diagnostic>> = self
             .sources
             .iter()

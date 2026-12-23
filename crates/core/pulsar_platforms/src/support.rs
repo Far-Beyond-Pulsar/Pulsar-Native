@@ -224,6 +224,16 @@ fn checked(
     (support.build_settings)(context)
 }
 
+/// The settings Cargo needs for `context`'s target, without checking its
+/// requirements: for a build for this machine, where Cargo itself says what
+/// is missing. A target no plugin handles needs none.
+pub fn build_settings(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
+    match support_for(context.platform) {
+        Some(support) => (support.build_settings)(context),
+        None => Ok(BuildSettings::default()),
+    }
+}
+
 /// What one platform's look found.
 #[derive(Clone, Debug)]
 pub struct Scan {
