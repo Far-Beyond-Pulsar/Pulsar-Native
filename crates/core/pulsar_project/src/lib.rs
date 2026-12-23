@@ -38,6 +38,6 @@ mod sync;
 mod toml_out;
 
 pub use error::SyncError;
-pub use model::has_code;
+pub use model::{has_code, CODE_PACKAGE};
 pub use sdk::EngineSdk;
 pub use sync::{sync, sync_trusting, sync_with, SyncOptions, SyncReport};

@@ -249,7 +249,23 @@ rand = "0.8"
 
 A `path` dependency must be written relative to the project folder.
 
-## 10. When something is wrong
+## 10. Change the code while the game runs
+
+In the build configuration (Build & Run), turn on **Hot reload**. Then save a
+file in `src/` while the game runs:
+
+- a change in what a function does is in the game about two seconds later, and
+  everything stays where it is;
+- a change of a class's fields, a new class or a new file starts the game again
+  from where it was. As with a saved game, `#[property]` fields are kept and
+  private fields are not;
+- code that does not compile changes nothing: the errors are in the Problems
+  panel and the game goes on.
+
+It is for one game on Windows or Linux, and a Shipping build never has it. The
+engine's `.agents/HOT_RELOAD.md` says how it works.
+
+## 11. When something is wrong
 
 | You see | Likely cause |
 |---|---|
@@ -260,8 +276,8 @@ A `path` dependency must be written relative to the project folder.
 
 ## Current limits
 
-- Every code change rebuilds and relinks the game's Play library; there is no
-  hot reload yet.
+- In Play in Editor, every code change rebuilds and relinks the game's Play
+  library; hot reload is for a game started with Build & Run.
 - No starter code is created for a new project.
 - Game code can use what `pulsar_game` exposes and what is in `crate::plugins`.
 - Do not name your own module `plugins`.

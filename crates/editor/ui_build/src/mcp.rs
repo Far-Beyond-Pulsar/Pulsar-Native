@@ -48,6 +48,7 @@ fn config_json(config: &BuildConfiguration, selected: bool) -> Value {
             "check": config.steps.check,
             "build": config.steps.build,
             "run": config.steps.run,
+            "hot_reload": config.steps.hot_reload,
         },
         "summary": config.subtitle(),
     })
