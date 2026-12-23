@@ -15398,6 +15398,7 @@ dependencies = [
  "pulsar_plugins",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tracing",
  "uuid 1.25.0",
