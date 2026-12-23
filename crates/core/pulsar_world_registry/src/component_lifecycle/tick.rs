@@ -5,6 +5,7 @@ use super::live::LiveInstances;
 use super::session::{ComponentInstanceKey, ComponentRuntimeState, RegistrationKey, Session};
 use pulsar_component_lifecycle::{ActorCx, ActorRegistration, SessionScope};
 use pulsar_events::EventHub;
+use pulsar_hot_code::current;
 use pulsar_scenedb::{ChangeRead, ComponentChangeKind, ComponentId, Entity, World};
 
 /// One class's lifecycle: its registered table.
@@ -36,12 +37,12 @@ impl Lifecycle {
             let Some(world) = world else {
                 return false;
             };
-            end_play(
+            current(end_play)(
                 world,
                 &mut ActorCx::new(owner, Some(instance), events, scope),
             );
         } else if let Some(end_play) = table.end_play {
-            end_play(&mut ActorCx::new(owner, None, events, scope));
+            current(end_play)(&mut ActorCx::new(owner, None, events, scope));
         }
         true
     }
@@ -202,6 +203,9 @@ fn tick_actor_class(
     state: &mut Session,
 ) -> Vec<(Entity, Entity)> {
     let table = &registration.table;
+    let begin_play = table.begin_play.map(current);
+    let event = table.event.map(current);
+    let tick = table.tick.map(current);
     let mut changed = live.catch_up(world, table);
     let mut lapsed = Vec::new();
     {
@@ -227,7 +231,7 @@ fn tick_actor_class(
             };
             let mut cx = ActorCx::new(owner, Some(instance), events, &mut state.scope);
             if begins {
-                if let Some(begin_play) = table.begin_play {
+                if let Some(begin_play) = begin_play {
                     let _scope = profiling::interned_scope(
                         "Lifecycle::begin_play::",
                         registration.class_name,
@@ -235,7 +239,7 @@ fn tick_actor_class(
                     begin_play(world, &mut cx, instance);
                 }
             }
-            if let Some(event) = table.event {
+            if let Some(event) = event {
                 for queued_event in queued {
                     let _scope =
                         profiling::interned_scope("Lifecycle::event::", registration.class_name);
@@ -248,7 +252,7 @@ fn tick_actor_class(
                     );
                 }
             }
-            if let Some(tick) = table.tick {
+            if let Some(tick) = tick {
                 let _scope =
                     profiling::interned_scope("Lifecycle::tick::", registration.class_name);
                 tick(world, &mut cx, instance, delta_seconds);
