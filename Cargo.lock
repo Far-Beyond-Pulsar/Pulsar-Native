@@ -5661,6 +5661,7 @@ dependencies = [
  "helio_component",
  "inventory",
  "plugin_editor_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",

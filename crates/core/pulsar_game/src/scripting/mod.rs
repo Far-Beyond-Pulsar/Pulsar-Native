@@ -36,6 +36,7 @@ mod tests;
 mod traits;
 
 pub use commands::WorldCommand;
+pub(crate) use driver::replicated_schema;
 pub use driver::GameInstanceEntity;
 pub use driver::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, DriverReport,

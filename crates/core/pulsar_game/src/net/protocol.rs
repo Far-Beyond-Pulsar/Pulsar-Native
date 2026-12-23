@@ -6,7 +6,7 @@ use bincode::{Decode, Encode};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 2;
+pub(super) const PROTOCOL: u32 = 3;
 
 /// A reliable message of the server. Several may travel as one.
 #[derive(Debug, PartialEq, Encode, Decode)]
@@ -35,6 +35,21 @@ pub(super) enum ServerMessage {
         name: String,
         /// Its class, empty for a plain object.
         class: String,
+        /// The id of the role it plays, empty for none.
+        role: String,
+        /// The number of values the server says of it at once: it is shown
+        /// when they are here.
+        values: u16,
+        /// What the server's class replicates
+        /// ([`replicated_schema`](crate::scripting::replicated_schema)).
+        schema: u32,
+    },
+    /// What objects say of themselves, where it is too long for a datagram.
+    /// `lasting`: it holds when the object is out of range too.
+    Values {
+        tick: u32,
+        lasting: bool,
+        bytes: Vec<u8>,
     },
     /// These went out of range or are not replicated any more. Nothing more is
     /// said about the segments either, as of `tick`.
@@ -42,6 +57,12 @@ pub(super) enum ServerMessage {
         tick: u32,
         objects: Vec<u32>,
         segments: Vec<u32>,
+    },
+    /// These are not replicated any more, in range or not, and nothing said of
+    /// them holds.
+    Gone {
+        tick: u32,
+        objects: Vec<u32>,
     },
     /// An object of the level was destroyed, in range or not.
     Destroyed {
@@ -138,6 +159,9 @@ mod tests {
                 stable_id: "door".into(),
                 name: "Door".into(),
                 class: String::new(),
+                role: String::new(),
+                values: 2,
+                schema: 9,
             },
             ServerMessage::Bye,
         ];
@@ -148,7 +172,7 @@ mod tests {
         let read: Vec<_> = decode::<ServerMessage>(&bytes).collect();
         assert_eq!((read.len(), read.last()), (3, Some(&None)));
         // A length no message has asks for no memory.
-        let huge = [5, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF];
+        let huge = [7, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF];
         assert_eq!(decode::<ServerMessage>(&huge).last(), Some(None));
     }
 

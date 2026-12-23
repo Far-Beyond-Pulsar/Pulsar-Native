@@ -55,8 +55,8 @@ pub(super) struct RoleHook {
 
 /// An entity this session spawned for a role.
 pub(super) struct SessionRole {
-    role: &'static str,
-    entity: Entity,
+    pub(super) role: &'static str,
+    pub(super) entity: Entity,
 }
 
 /// The local player's character between being queued for spawn and running.
@@ -306,8 +306,9 @@ impl ScriptDriver {
         now: bool,
         report: &mut DriverReport,
     ) -> Option<Entity> {
-        // The server alone runs the game mode.
-        if !self.authority && role == GAME_MODE_ROLE {
+        // The server alone runs the game mode, and its game state is everyone's
+        // (`adopt_role`).
+        if !self.authority && matches!(role, GAME_MODE_ROLE | GAME_STATE_ROLE) {
             return None;
         }
         // A dedicated server has no player of its own.

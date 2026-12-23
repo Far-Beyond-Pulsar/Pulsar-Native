@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use pulsar_state_sync::cells::{
-    Ack, Budget, Fanout, Layout, Mirror, Place, Publisher, Range, Viewer,
+    Ack, Audience, Budget, Fanout, Layout, Mirror, Parcel, Place, Publisher, Range, Said, Value,
+    Viewer,
 };
 use pulsar_state_sync::Schema;
 
@@ -34,11 +35,15 @@ struct Object {
     place: Option<Place>,
     values: Values,
     velocity: [f64; 2],
+    /// What it says of itself.
+    says: BTreeMap<u16, (Audience, Vec<u8>)>,
 }
 
-/// What travels to a player. Told and forgotten objects are never lost.
-struct Parcel {
+/// What travels to a player. Told and forgotten objects are never lost, and
+/// neither are long values.
+struct Delivery {
     datagrams: Vec<Vec<u8>>,
+    long: Vec<(bool, Vec<u8>)>,
     entered: Vec<u32>,
     left: Vec<u32>,
     dropped: Vec<u32>,
@@ -50,7 +55,9 @@ struct Player {
     mirror: Mirror,
     at: [f64; 3],
     knows: HashSet<u32>,
-    down: VecDeque<Parcel>,
+    /// What each object says, as of which tick, and whether that lasts.
+    heard: HashMap<(u32, u16), (u32, bool, Vec<u8>)>,
+    down: VecDeque<Delivery>,
     up: VecDeque<Option<Ack>>,
     budget: Budget,
     datagrams: usize,
@@ -69,6 +76,8 @@ struct World {
     fanout: Fanout,
     players: Vec<Player>,
     loss: f64,
+    said: Vec<Value>,
+    gone: Vec<u32>,
 }
 
 fn budget(bytes_per_s: u64) -> Budget {
@@ -105,6 +114,8 @@ impl World {
             publisher,
             players: Vec::new(),
             loss,
+            said: Vec::new(),
+            gone: Vec::new(),
         };
         for _ in 0..objects {
             world.spawn();
@@ -116,6 +127,7 @@ impl World {
                 mirror: Mirror::new(layout.clone()),
                 at,
                 knows: HashSet::new(),
+                heard: HashMap::new(),
                 down: VecDeque::new(),
                 up: VecDeque::new(),
                 budget: budget(10_000_000),
@@ -150,9 +162,49 @@ impl World {
                 place: None,
                 values,
                 velocity,
+                says: BTreeMap::new(),
             },
         );
+        let id = self.next;
         self.next += 1;
+        self.say(id, 0, Audience::Near, 3);
+        match id % 10 {
+            0 => self.say(id, 1, Audience::Everyone, 4),
+            1 => self.say(id, 2, Audience::Player(id / 10 % 3), 5),
+            _ => {}
+        }
+    }
+
+    /// Object `id` says something new of this length.
+    fn say(&mut self, id: u32, field: u16, to: Audience, length: usize) {
+        let new = (self.rng.unit() * 250.0) as u8;
+        let bytes = vec![new; length];
+        self.said.push(Value {
+            object: id,
+            field,
+            to,
+            bytes: bytes.as_slice().into(),
+        });
+        let object = self.objects.get_mut(&id).expect("it exists");
+        object.says.insert(field, (to, bytes));
+    }
+
+    /// A few objects say something new; now and then it is long, and now and
+    /// then one is for another player from now on.
+    fn talk(&mut self) {
+        let ids: Vec<u32> = self.objects.keys().copied().collect();
+        for _ in 0..ids.len() / 20 {
+            let id = ids[self.rng.below(ids.len())];
+            let length = if self.rng.unit() < 0.02 { 3_000 } else { 2 };
+            self.say(id, 0, Audience::Near, length);
+            if id % 10 == 1 {
+                let player = self.rng.below(self.players.len()) as u32;
+                self.say(id, 2, Audience::Player(player), 5);
+            }
+            if id % 10 == 0 {
+                self.say(id, 1, Audience::Everyone, 4);
+            }
+        }
     }
 
     fn play(&mut self) {
@@ -176,8 +228,10 @@ impl World {
             if let Some(place) = self.objects.remove(&id).and_then(|gone| gone.place) {
                 self.publisher.remove(place);
             }
+            self.gone.push(id);
             self.spawn();
         }
+        self.talk();
         for player in &mut self.players {
             player.at[0] = (player.at[0] + 1.5).rem_euclid(self.side);
             player.viewer.look_from(player.at);
@@ -193,19 +247,33 @@ impl World {
             self.past.insert((id, tick), object.values);
         }
         let changes = self.publisher.publish(tick);
-        self.fanout.begin(tick, changes);
+        let (said, gone) = (self.said.drain(..), self.gone.drain(..));
+        self.fanout.begin(tick, changes, said, gone);
         for player in &mut self.players {
             player.viewer.select(&self.fanout);
         }
         self.fanout.encode();
         let now_us = u64::from(tick) * 33_333;
         for (i, player) in self.players.iter_mut().enumerate() {
-            let mut datagrams = Vec::new();
+            let (mut datagrams, mut long) = (Vec::new(), Vec::new());
             let (rng, loss) = (&mut self.rng, self.loss);
             let (mut count, mut bytes) = (0, 0);
             player
                 .viewer
-                .pack(&self.fanout, &player.budget, now_us, |datagram| {
+                .pack(&self.fanout, &player.budget, now_us, |parcel| {
+                    let datagram = match parcel {
+                        Parcel::Datagram(datagram) => datagram,
+                        Parcel::Values {
+                            lasting,
+                            bytes: said,
+                            ..
+                        } => {
+                            count += 1;
+                            bytes += said.len();
+                            long.push((lasting, said.to_vec()));
+                            return;
+                        }
+                    };
                     assert!(datagram.len() <= player.budget.datagram);
                     count += 1;
                     bytes += datagram.len();
@@ -215,8 +283,9 @@ impl World {
                 });
             player.datagrams += count;
             player.bytes += bytes;
-            player.down.push_back(Parcel {
+            player.down.push_back(Delivery {
                 datagrams,
+                long,
                 entered: player.viewer.entered().to_vec(),
                 left: player.viewer.left().to_vec(),
                 dropped: player.viewer.dropped().to_vec(),
@@ -257,6 +326,19 @@ impl World {
                         object.values
                     );
                 }
+                for (&field, (to, bytes)) in &object.says {
+                    let expected = match *to {
+                        Audience::Near => knows,
+                        Audience::Everyone => true,
+                        Audience::Player(player) => player as usize == i,
+                    };
+                    let heard = player.heard.get(&(*id, field)).map(|(_, _, heard)| heard);
+                    if expected {
+                        assert_eq!(heard, Some(bytes), "player {i}, object {id}, {field}");
+                    } else if *to == Audience::Near {
+                        assert_eq!(heard, None, "player {i}, object {id}");
+                    }
+                }
             }
             let gone = player
                 .knows
@@ -268,23 +350,43 @@ impl World {
     }
 }
 
-fn receive(player: &mut Player, parcel: Parcel, past: &HashMap<(u32, u32), Values>) {
+fn receive(player: &mut Player, parcel: Delivery, past: &HashMap<(u32, u32), Values>) {
+    let heard = &mut player.heard;
+    let mut hear = |said: Said<'_>| {
+        let new = (said.tick, said.lasting, said.bytes.to_vec());
+        let known = heard
+            .entry((said.object, said.field))
+            .or_insert_with(|| new.clone());
+        if known.0 <= said.tick {
+            *known = new;
+        }
+    };
+    for (lasting, bytes) in &parcel.long {
+        let read = player
+            .mirror
+            .read_values(parcel.tick, *lasting, bytes, &mut hear);
+        assert_eq!(read, Ok(()));
+    }
     for datagram in &parcel.datagrams {
         // What cannot be read is a block whose baseline was lost with an
         // earlier subscription; what can be must be the truth.
-        let _ = player.mirror.read(datagram, |id, tick, values| {
+        let state = |id, tick, values: &[f64]| {
             let truth = &past[&(id, tick)];
             assert!(
                 close(values, truth),
                 "{id} at {tick}: {values:?}, {truth:?}"
             );
-        });
+        };
+        let _ = player.mirror.read(datagram, state, &mut hear);
     }
     for id in parcel.entered {
         assert!(player.knows.insert(id), "{id} entered twice");
     }
     for id in parcel.left {
         assert!(player.knows.remove(&id), "{id} left twice");
+        player
+            .heard
+            .retain(|(object, _), (_, lasting, _)| *object != id || *lasting);
     }
     player.mirror.forget(parcel.tick, &parcel.dropped);
 }
@@ -407,6 +509,7 @@ fn a_player_who_starts_over_gets_everything_again() {
         player.down.clear();
         player.up.clear();
         player.knows.clear();
+        player.heard.clear();
         player.mirror = Mirror::new(layout.clone());
     }
     for _ in 0..60 {
