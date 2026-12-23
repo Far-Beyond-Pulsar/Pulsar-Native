@@ -1,13 +1,14 @@
-//! Reading the controllers and the head, in the stage.
+//! Reading a headset through OpenXR (feature `openxr`): the controllers and
+//! the head, in the stage, as the rest of this crate takes them.
 
-use anyhow::Context as _;
 use glam::{DQuat, DVec2, DVec3, Mat4};
 use helio_xr::{ControllerState, TrackingState, WgpuGraphics, XrInput, XrSession};
-use pulsar_vr::controls::Controller;
-use pulsar_vr::{Hand, Hands, Pose};
+
+use crate::controls::Controller;
+use crate::{Hand, Hands, Pose};
 
 /// One frame's controllers.
-pub(super) struct Controls {
+pub struct Controls {
     /// Left and right.
     pub state: [Controller; 2],
     /// Each hand's aim pose in the stage.
@@ -61,21 +62,20 @@ fn aims(tracking: &TrackingState) -> Hands {
     hands
 }
 
-pub(super) fn read(
+/// The controllers at `time`. A session without focus reads them as let go.
+pub fn read(
     input: &mut XrInput,
     session: &XrSession,
     time: openxr::Time,
-) -> anyhow::Result<Controls> {
+) -> helio_xr::Result<Controls> {
     let handle: &openxr::Session<WgpuGraphics> = &session.session;
     // A runtime syncs input only to the focused application.
     let state = if session.is_focused() {
-        input.sync(handle).context("reading the controllers")?
+        input.sync(handle)?
     } else {
         ControllerState::default()
     };
-    let tracking = input
-        .tracking_state(handle, time, &Mat4::IDENTITY)
-        .context("locating the controllers")?;
+    let tracking = input.tracking_state(handle, time, &Mat4::IDENTITY)?;
     Ok(Controls {
         state: [controller(&state, 0), controller(&state, 1)],
         stage: aims(&tracking),
@@ -83,7 +83,7 @@ pub(super) fn read(
 }
 
 /// A view's pose in the stage.
-pub(super) fn view_pose(view: &openxr::View) -> Pose {
+pub fn view_pose(view: &openxr::View) -> Pose {
     let turn = view.pose.orientation;
     let at = view.pose.position;
     Pose::new(
@@ -99,7 +99,7 @@ pub(super) fn view_pose(view: &openxr::View) -> Pose {
 }
 
 /// The head: between the two eyes, looking as the first does.
-pub(super) fn head(views: &[openxr::View]) -> Pose {
+pub fn head(views: &[openxr::View]) -> Pose {
     let (left, right) = (view_pose(&views[0]), view_pose(&views[1]));
     Pose::new((left.position + right.position) * 0.5, left.rotation)
 }

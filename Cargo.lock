@@ -15814,6 +15814,8 @@ name = "pulsar_vr"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
+ "helio-xr",
+ "openxr",
 ]
 
 [[package]]
