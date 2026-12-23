@@ -131,7 +131,7 @@ shader-hot-reload = ["helio?/shader-hot-reload"]
 # A browser has no sockets, processes or signals: tokio's channels only.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, features = ["full"] }
-# `services::gpu_clock` enables VK_EXT_calibrated_timestamps.
+# `services::gpu_clock` enables VK_EXT_calibrated_timestamps, `services::card_memory` reads VK_EXT_memory_budget.
 ash = { version = "0.38", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -140,8 +140,8 @@ web-time = "1"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
-# `services::gpu_clock` reads a DX12 queue's clock calibration.
-windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12"] }
+# `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.
+windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
 winapi = { workspace = true, features = ["winuser"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

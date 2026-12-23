@@ -416,8 +416,8 @@ about 2.25 times as many of them (computed from the sizes, not measured).
 **Removed.** `impostors.max_march_steps`, `refine_steps` and `small_plant_refine_steps` went with the march they
 tuned. A stored value is ignored and its line stays in the project's file.
 
-**What applies when.** At once: all of `clade`, all of `virtual_geometry` but `page_budget_mb` (restart),
-`far_point_size`, `thin_size`, `clade_max_clusters`, `clade_placement_depth_cull` (`StoredLive`), and the
+**What applies when.** At once: all of `clade`, all of `virtual_geometry` but `keep_thin_shapes`
+(restart), `far_point_size`, `thin_size`, `clade_max_clusters`, `clade_placement_depth_cull` (`StoredLive`), and the
 impostors' baking, memory and debug settings, `drawn_leaf_normals`, `cast_shadows`, `traced_shadow_block`. So
 is Near Tree Detail. Everything else rebuilds, `switch_size`, `dissolve_band` and `views_per_ray` (Far Tree
 Detail) among them: they are constants of the G-buffer programs.
