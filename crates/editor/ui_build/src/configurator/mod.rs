@@ -10,6 +10,7 @@
 //! preview.
 
 mod form;
+mod installs;
 mod platforms;
 mod requirements;
 mod steps;
@@ -100,6 +101,8 @@ pub struct BuildConfiguratorWindow {
     platform_scroll_state: ScrollbarState,
     /// What each platform checked so far needs here; `None` while checking.
     requirements: HashMap<TargetPlatform, Option<Vec<Requirement>>>,
+    /// What the user asked to have installed for one of them.
+    installs: installs::Installs,
 
     _subscriptions: Vec<Subscription>,
     _watch: Task<()>,
@@ -239,6 +242,7 @@ impl BuildConfiguratorWindow {
             platform_scroll: ScrollHandle::new(),
             platform_scroll_state: ScrollbarState::default(),
             requirements: HashMap::new(),
+            installs: Default::default(),
             _subscriptions: subscriptions,
             _watch: watch,
         };

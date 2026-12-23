@@ -236,10 +236,17 @@ impl ContentRoot {
             self.is_packaged().then(|| self.root.clone()),
         );
         if let Some(pak) = self.pak() {
-            engine_fs::virtual_fs::set_provider(Arc::new(crate::ContentFsProvider::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            let content = crate::ContentFsProvider::new(self.root.clone(), Arc::clone(pak));
+            // A browser has no disk: what the pak does not hold is in the
+            // content the program fetched and installed before this.
+            #[cfg(target_arch = "wasm32")]
+            let content = crate::ContentFsProvider::over(
                 self.root.clone(),
                 Arc::clone(pak),
-            )));
+                engine_fs::virtual_fs::base_provider(),
+            );
+            engine_fs::virtual_fs::set_provider(Arc::new(content));
         }
         set_current(Some(self.clone()));
         tracing::info!(

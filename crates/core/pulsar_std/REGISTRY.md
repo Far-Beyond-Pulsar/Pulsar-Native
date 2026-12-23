@@ -25,16 +25,13 @@ pub fn add(a: i64, b: i64) -> i64 {
 The `#[blueprint]` macro automatically:
 1. Keeps your function unchanged
 2. Generates a static `NodeMetadata` const
-3. Registers it in the global `BLUEPRINT_REGISTRY` using `linkme`
+3. Submits it with `inventory::submit!`
 
 ### 2. Distributed Collection
 
-The `linkme` crate collects all nodes at link time:
-
-```rust
-#[distributed_slice]
-pub static BLUEPRINT_REGISTRY: [NodeMetadata] = [..];
-```
+`inventory` collects the submissions of every module when the program starts,
+on every target, the web included (`linkme`, used before, has no wasm32
+support). `get_all_nodes` gathers them once and orders them by name.
 
 This works across:
 - Multiple modules
@@ -112,12 +109,12 @@ All data is `&'static` - embedded in the binary at compile time.
 ### New System
 - ✅ Macro generates registry entries
 - ✅ Works with any module structure
-- ✅ Automatic collection with `linkme`
+- ✅ Automatic collection with `inventory`
 - ✅ Zero-overhead at runtime
 
 ## Dependencies
 
-- **linkme** (0.3): Distributed slice collection for the registry
+- **inventory** (re-exported by `pulsar_reflection`): collects the registrations
 - **pulsar_macros**: Provides the `#[blueprint]` procedural macro
 
 ## Adding New Nodes

@@ -652,6 +652,10 @@ has no leaf gaps, so it makes no shafts.
 To measure (forest level, one view up under a crown): `RayFog` and shadow pass GPU times and video memory with
 the setting off and on, `ray_fog.taps`, and `StoredShadowSource::last_faces`.
 
+**Decided 2026-12-22 (#2453).** Stored trees make shafts on the ray tier through the sun's shadow maps, not by
+entering the ray-traced scene. That is the path above, so no code follows from the decision. It stays off by
+default: a project that wants the shafts turns on `ray_fog.sun_maps` (Project Settings, "Ray Fog Sun Maps").
+
 ### Volumes, presets and limits (Plugin_Fog#18; written from code, not built or run)
 
 - **More than 64 volumes.** The row join now packs up to 1024 volume rows (`MAX_SCENE_VOLUMES`, 160 KiB;

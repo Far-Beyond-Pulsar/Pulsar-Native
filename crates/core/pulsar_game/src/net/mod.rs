@@ -36,9 +36,10 @@ mod tests;
 
 pub use bot::{Bot, Seen};
 
+use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use pulsar_net::link_sim::{LinkQuality, LinkSim};
 use pulsar_net::udp::Datagrams;

@@ -3,10 +3,11 @@
 //! published while the last one is still being sent is sent next, and one that
 //! was overtaken is left out.
 
+use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use pulsar_net::game::{Event, Host, Outlet, Socket};

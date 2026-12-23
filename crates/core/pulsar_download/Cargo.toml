@@ -1,0 +1,16 @@
+[package]
+name = "pulsar_download"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Fetching what the engine installs for the user (a language server, a platform's tool) over HTTPS, in process, and checking it against a pinned digest."
+
+[dependencies]
+sha2 = { workspace = true }
+
+# The HTTPS client. Not for a browser (src/web.rs).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = "3.0"
+
+[lints]
+workspace = true

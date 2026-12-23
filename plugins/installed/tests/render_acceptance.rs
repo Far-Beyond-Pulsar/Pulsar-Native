@@ -1088,7 +1088,7 @@ fn environment_components_reach_the_frame() {
         let mut state = LevelEditorState::new();
         drop_mesh(&mut state);
         let mut renderer = harness.renderer(&state);
-        let before = harness.frames(&mut renderer, || {});
+        let before = harness.still_frames(&mut renderer, 0);
         before.dump(&format!("environment_{}_before", label.replace(' ', "_")));
         let added = execute_command(
             &mut state,
@@ -5357,7 +5357,8 @@ fn portal_content_is_lit_by_the_lights_of_its_own_world() {
             }
         }
         let mut renderer = harness.renderer(&state);
-        harness.frames(&mut renderer, || {})
+        // The meshes beyond the portal arrive over many frames.
+        harness.frames_at_least(&mut renderer, || {}, 120)
     };
     let brightness = |frame: &Frame| {
         frame

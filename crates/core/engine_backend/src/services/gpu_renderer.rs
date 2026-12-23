@@ -7,12 +7,12 @@
 //! frame, so initial graph construction, pipeline creation, and cache loading
 //! cannot hold up a surface reconfiguration.
 
+use crate::clock::Instant;
 use crate::subsystems::render::{
     EditorCameraState, EditorMarker, FrameCrop, HelioRenderer, RenderMetrics, RenderSpikeLogConfig,
 };
 use parking_lot::RwLock;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Builder for `GpuRenderer`.
 pub struct GpuRendererBuilder {

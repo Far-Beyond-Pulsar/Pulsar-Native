@@ -8,10 +8,10 @@
 //!
 //! Polled by the owner; time is the owner's, in microseconds.
 
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
-use std::time::Instant;
 
 use crate::reliable::Reliable;
 use crate::secure::{ClientHandshake, Established, Roster, Secret, ServerHandshake};
