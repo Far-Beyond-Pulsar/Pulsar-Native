@@ -106,7 +106,7 @@ fn a_packaged_car_finds_files_that_were_moved() {
         "car": [
             component("VehicleComponent", json!({ "vehicle_asset": "car.vehicle" })),
             component("RigidBodyComponent", json!({})),
-            component("StaticMeshComponent", json!({})),
+            component("StaticMeshComponent", json!({ "mesh_asset": "" })),
         ],
     });
     for wheel in wheels {

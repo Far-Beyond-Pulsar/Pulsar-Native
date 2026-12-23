@@ -4143,7 +4143,10 @@
           "index": 2,
           "class_name": "StaticMeshComponent",
           "enabled": true,
-          "data": {}
+          "data": {
+            "mesh_asset": "",
+            "movability": "Movable"
+          }
         },
         {
           "index": 3,

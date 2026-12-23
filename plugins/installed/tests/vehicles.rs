@@ -12,11 +12,11 @@ use installed_plugins::physics_plugin::{simulated_counts, wait_idle};
 use installed_plugins::vehicles_plugin::vehicles_component::{files, VehicleComponent};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
+use pulsar_script_vm::{Host, NativeRegistry, ScriptValue, Value as ScriptArgument};
 use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{
-    attach_records, component_records, get_component_property, invoke_component_method,
-    place_component, set_component_property, tick_live_components, ComponentPayload,
-    ComponentRuntimeState,
+    attach_records, component_records, get_component_property, place_component,
+    set_component_property, tick_live_components, ComponentPayload, ComponentRuntimeState,
 };
 use serde_json::{json, Value};
 use vehicles_sim::bench::{self, Outcome, Test};
@@ -446,8 +446,15 @@ fn a_car_on_its_roof_is_put_back() {
     level.run(4.0);
     assert!(level.upright(&car) < 0.0, "{}", level.upright(&car));
     assert!(level.at(car.object).y > 0.5, "its hull is solid");
-    let (world, class) = (&mut level.world, "VehicleComponent");
-    invoke_component_method(world, car.vehicle, class, 0, "reset_upright", Vec::new()).unwrap();
+    // As a script does.
+    let natives = NativeRegistry::with_engine_natives();
+    let mut call = |name: &str, args: &mut [ScriptArgument]| {
+        let native = natives.get(name).unwrap_or_else(|| panic!("no {name}"));
+        let mut host = Host::new(&mut level.world, Entity::DANGLING);
+        native.call(&mut host, args).unwrap()
+    };
+    let vehicle = call("VehicleComponent::of", &mut [car.object.into_value()]);
+    call("VehicleComponent::reset_upright", &mut [vehicle]);
     level.run(2.0);
     assert!(level.upright(&car) > 0.99);
     assert_eq!(level.vehicle(&car).grounded_wheels, 4);
@@ -554,7 +561,8 @@ fn an_edited_file_is_driven_at_once() {
     file["mass"] = json!(1400);
     file["shapes"][0]["size"] = json!([1.7, 0.9, 3.0]);
     write(project(), "edited.vehicle", &file);
-    assert_eq!(files::changed(&project().join("edited.vehicle")), 1);
+    // Other tests' broken cars are read again too.
+    assert!(files::changed(&project().join("edited.vehicle")) >= 1);
     let mass = |level: &Level| level.property(car.object, "RigidBodyComponent", "mass");
     level.until(10.0, |level| {
         std::thread::sleep(Duration::from_millis(1));
