@@ -7,7 +7,6 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use super::players::project;
-use super::*;
 use crate::server::{serve, ServerOptions};
 
 const PROJECT: &str = "PULSAR_SERVED_PROJECT";

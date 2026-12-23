@@ -56,7 +56,7 @@ fn happen(game: &TickLoop, random: &mut Random, made: &mut u32) -> String {
         .map(|(entity, id)| (id.0.clone(), entity))
         .collect();
     all.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut any = |random: &mut Random| all[random.below(all.len() as u64) as usize].clone();
+    let any = |random: &mut Random| all[random.below(all.len() as u64) as usize].clone();
     let (id, object) = any(random);
     let instances = attachments::instances(world, object);
     let vault = instances
