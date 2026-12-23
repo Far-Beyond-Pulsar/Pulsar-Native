@@ -1,4 +1,5 @@
 use super::handlers::step_history;
+use super::startup_level;
 use super::*;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
@@ -8,8 +9,18 @@ const HYDRATION_SLICE: std::time::Duration = std::time::Duration::from_millis(8)
 
 impl LevelEditorPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_startup(Box::new(|| None), window, cx)
+    }
+
+    /// The panel a project opens with ([`startup_level`]). `saved_level` reads
+    /// the level the saved layout shows; it runs on a worker.
+    pub fn new_startup(
+        saved_level: Box<dyn FnOnce() -> Option<std::path::PathBuf> + Send>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let panel = Self::new_internal(window, cx);
-        // The tab is the default level's from the start: opening that file
+        // The tab is the default level's until the level is chosen: opening that file
         // before the first frame, while it is prepared or while it is loaded
         // must find this tab.
         panel
@@ -17,7 +28,7 @@ impl LevelEditorPanel {
             .write()
             .scene
             .begin_opening(Self::default_level_path());
-        Self::spawn_level_load(window, cx);
+        Self::spawn_level_load(saved_level, window, cx);
         panel
     }
 
@@ -35,20 +46,34 @@ impl LevelEditorPanel {
     /// first frame, so the loading bar is on screen while the level loads (a
     /// load that starts and ends before that frame never shows it). File
     /// preparation and scene hydration then run in the background.
-    pub(super) fn spawn_level_load(window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn spawn_level_load(
+        saved_level: Box<dyn FnOnce() -> Option<std::path::PathBuf> + Send>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |_, cx| {
-            _ = this.update(cx, |panel, cx| panel.begin_default_level_load(cx));
+            _ = this.update(cx, |panel, cx| {
+                panel.begin_default_level_load(saved_level, cx)
+            });
         });
     }
 
-    /// If no project is open, do nothing. Otherwise prepare
-    /// `<project>/scene/default.level` in the background and start normal scene
-    /// hydration once the file exists.
-    pub(super) fn begin_default_level_load(&self, cx: &mut Context<Self>) {
+    /// If no project is open, do nothing. Otherwise choose the level
+    /// ([`startup_level`]) in the background and start normal scene hydration
+    /// once its file exists.
+    pub(super) fn begin_default_level_load(
+        &self,
+        saved_level: Box<dyn FnOnce() -> Option<std::path::PathBuf> + Send>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(default_path) = Self::default_level_path() else {
             return;
         };
+        let default_map = engine_state::global_config()
+            .get(engine_state::NS_PROJECT, "project", "default_map")
+            .ok()
+            .and_then(|value| value.as_str().ok().map(str::to_owned));
         let scene_db = self.shared_state.read().scene.shared_scene();
         let camera_state = self.current_editor_camera_state();
         let starter = engine_state::EngineContext::global()
@@ -61,11 +86,21 @@ impl LevelEditorPanel {
             .unwrap_or_default();
 
         cx.spawn(async move |this, cx| {
-            let prepare_path = default_path.clone();
+            let fallback = default_path.clone();
             let requested = default_path;
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    // `<project>/scene/default.level`, two levels below the root.
+                    let prepare_path = match fallback.parent().and_then(|p| p.parent()) {
+                        Some(root) => startup_level::choose(
+                            root,
+                            saved_level(),
+                            default_map.as_deref(),
+                            |path| engine_fs::virtual_fs::is_file(path),
+                        ),
+                        None => fallback.clone(),
+                    };
                     if let Some(parent) = prepare_path.parent() {
                         engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| {
                             format!("Could not create default level directory: {e}")
@@ -92,6 +127,7 @@ impl LevelEditorPanel {
                         }
                         tracing::info!("Default level seeded at {:?}", prepare_path);
                     }
+                    tracing::info!("Opening the startup level {:?}", prepare_path);
                     Ok::<_, String>(prepare_path)
                 })
                 .await;
@@ -157,6 +193,7 @@ impl LevelEditorPanel {
         let loading = state_arc.read().editor_loading.begin("Loading scene…");
         cx.notify();
         let loading_state = state_arc.clone();
+        let camera_mark = self.helio_mailbox.as_ref().map_or(0, |m| m.camera_mark());
 
         cx.spawn(async move |this, cx| {
             let load_path = path.clone();
@@ -272,7 +309,7 @@ impl LevelEditorPanel {
                     let requested = path.clone();
                     match result {
                         Ok((editor_state, world_settings)) => {
-                            panel.apply_editor_camera_state(editor_state.camera.as_ref());
+                            panel.apply_saved_camera_state(editor_state.camera.as_ref(), camera_mark);
                             let mut state = state_arc.write();
                             // A plugin's kind of level opens in its own view
                             // (a 2D world: looking straight along -Z).
