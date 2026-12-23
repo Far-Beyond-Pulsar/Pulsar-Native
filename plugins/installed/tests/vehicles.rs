@@ -16,7 +16,7 @@ use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{
     attach_records, component_records, get_component_property, invoke_component_method,
     place_component, set_component_property, tick_live_components, ComponentPayload,
-    ComponentRuntimeState, MethodArgs,
+    ComponentRuntimeState,
 };
 use serde_json::{json, Value};
 use vehicles_sim::bench::{self, Outcome, Test};
@@ -69,7 +69,7 @@ struct Level {
 
 impl Drop for Level {
     fn drop(&mut self) {
-        pulsar_world_registry::end_live_components(&mut self.state, &self.hub);
+        pulsar_world_registry::end_session(&mut self.world, &self.hub, &mut self.state);
     }
 }
 
@@ -233,7 +233,7 @@ fn spec() -> Arc<vehicles_sim::VehicleSpec> {
     let text = std::fs::read_to_string(project().join(HATCHBACK)).unwrap();
     let file: vehicles_assets::VehicleFile = vehicles_assets::Document::load(&text).unwrap();
     let resolved = vehicles_assets::resolve(&file, &files, &vehicles_assets::Overrides::default());
-    resolved.unwrap().spec
+    resolved.unwrap().vehicle.spec
 }
 
 fn benched(test: Test) -> Outcome {
@@ -315,6 +315,8 @@ fn top_speed_is_the_benchs() {
     bench.surface = spec.surfaces.index("concrete");
     let controls = vehicles_sim::Controls {
         throttle: 1.0,
+        selector: vehicles_sim::Selector::Drive,
+        engine_on: true,
         ..Default::default()
     };
     let step = vehicles_sim::Step {
@@ -379,12 +381,11 @@ fn a_kerb_is_climbed_and_a_ramp_jumped() {
     });
     let mut listening = Vec::new();
     for id in ids {
-        let (heard, all) = (
-            heard.clone(),
-            pulsar_events::gamma::SubscribeOptions::default(),
-        );
-        let hear = move |_: &_| heard.lock().unwrap().push(id);
-        listening.push(level.hub.bus().subscribe_dyn(id, all, hear));
+        use pulsar_events::gamma::{Channel, SubscribeOptions};
+        let heard = heard.clone();
+        let of = SubscribeOptions::channel(Channel::Entity(car.object.bits()));
+        let bus = level.hub.bus();
+        listening.push(bus.subscribe_dyn(id, of, move |_| heard.lock().unwrap().push(id)));
     }
     let a = 10.0_f64.to_radians();
     let ramp = [0.0, 4.0 * a.sin() - 0.2 * a.cos(), -200.0 - 4.0 * a.cos()];
@@ -446,8 +447,7 @@ fn a_car_on_its_roof_is_put_back() {
     assert!(level.upright(&car) < 0.0, "{}", level.upright(&car));
     assert!(level.at(car.object).y > 0.5, "its hull is solid");
     let (world, class) = (&mut level.world, "VehicleComponent");
-    let args = MethodArgs::default();
-    invoke_component_method(world, car.vehicle, class, 0, "reset_upright", args).unwrap();
+    invoke_component_method(world, car.vehicle, class, 0, "reset_upright", Vec::new()).unwrap();
     level.run(2.0);
     assert!(level.upright(&car) > 0.99);
     assert_eq!(level.vehicle(&car).grounded_wheels, 4);
