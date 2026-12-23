@@ -499,11 +499,14 @@ fn build_program(
                 platform.label()
             ))
         })?;
-    let preparation = prepare(&pulsar_platforms::TargetContext {
+    let context = pulsar_platforms::TargetContext {
         platform,
         project_root: project,
-    })
-    .map_err(PackageError::Build)?;
+    };
+    let preparation = prepare(&context).map_err(PackageError::Build)?;
+    // What the platform has every Cargo command of it told (Linux: where the
+    // program looks for its libraries).
+    let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let doc: toml::Table = manifest
@@ -522,6 +525,7 @@ fn build_program(
         .arg("build")
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
+        .envs(settings.env)
         .current_dir(project);
     if let Some(target) = target {
         command.arg("--target").arg(target);
