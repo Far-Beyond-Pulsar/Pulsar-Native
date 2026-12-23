@@ -2,7 +2,7 @@
 //! each compiled from a Blueprint, packaged and run headless.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
 
@@ -79,29 +79,39 @@ fn run(
 
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.enable_project_scripting().expect("scripting starts");
+    // The run ends its session before it returns, so the roles are read after
+    // every tick; what the last one left is what the run ended with.
+    let seen: Arc<Mutex<Variables>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let watched: Vec<(&'static str, String)> = watch
+        .iter()
+        .map(|&(role, name)| (role, name.to_owned()))
+        .collect();
     let report = standalone::run_headless_with(
         &mut game,
         &content,
         ticks,
         HeadlessHooks {
             after_load: None,
-            after_tick: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
+                let mut seen = sink.lock().unwrap();
+                seen.clear();
+                for (role, name) in &watched {
+                    let value = driver
+                        .role_entity(role)
+                        .and_then(|entity| driver.instance_of(entity))
+                        .and_then(|id| driver.runtime().variable(id, name).cloned());
+                    if let Some(value) = value {
+                        seen.insert((*role, name.clone()), value);
+                    }
+                }
+            })),
         },
     )
     .expect("the headless run completes");
     assert!(report.problems.is_empty(), "{:?}", report.problems);
-
-    let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
-    let mut seen = Variables::new();
-    for &(role, name) in watch {
-        let value = driver
-            .role_entity(role)
-            .and_then(|entity| driver.instance_of(entity))
-            .and_then(|id| driver.runtime().variable(id, name).cloned());
-        if let Some(value) = value {
-            seen.insert((role, name.to_owned()), value);
-        }
-    }
+    let seen = seen.lock().unwrap().clone();
     seen
 }
 
