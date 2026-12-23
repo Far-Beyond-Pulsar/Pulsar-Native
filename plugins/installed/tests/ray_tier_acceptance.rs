@@ -1127,7 +1127,10 @@ fn what_the_effects_shadows_cost() {
             for _ in 0..60 {
                 frames.render(&mut renderer, 1);
                 for (pass, ms) in renderer.gpu_timings().map(|t| t.1).unwrap_or_default() {
-                    if pass.contains(name) || pass.contains("Shadow") {
+                    if [name, "Particles:", "Shadow"]
+                        .iter()
+                        .any(|n| pass.contains(n))
+                    {
                         taken.entry(pass).or_default().push(ms);
                     }
                 }
