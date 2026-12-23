@@ -139,7 +139,7 @@ fn round() -> PatrolRouteComponent {
         wait: 1.5,
     };
     PatrolRouteComponent {
-        points: vec![point(0.0), point(6.0)].into(),
+        points: vec![point(0.0), point(6.0)],
         ..PatrolRouteComponent::default()
     }
 }
