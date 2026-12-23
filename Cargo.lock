@@ -6817,6 +6817,8 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-clade-format",
+ "helio-vg-build",
+ "helio-vg-format",
  "image",
  "meshopt",
  "rayon",
