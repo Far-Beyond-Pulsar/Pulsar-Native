@@ -3,21 +3,108 @@
 
 use bincode::config::{self, Configuration, Limit, LittleEndian, Varint};
 use bincode::{Decode, Encode};
+use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_state_sync::cells::Ack;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 4;
+pub(super) const PROTOCOL: u32 = 5;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
 
 /// Call function `function` of the object's class (its place in
-/// `Module::remote`). Goes both ways, as a message or loose.
+/// `Module::remote`). Goes both ways, as a message or [`Loose`].
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Call {
     pub net: u32,
     pub function: u16,
     pub args: Vec<u8>,
+}
+
+/// Most asks one datagram carries: a second's.
+const MAX_ASKS: usize = 64;
+
+/// What goes in a datagram of its own and is not sent again when it got lost.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) enum Loose {
+    Call(Call),
+    /// What the player asks of their character
+    /// ([`pulsar_scene_model::piloted`]): the asks from number `first` on, one
+    /// after the other. Each is sent until the server has answered it.
+    Asks {
+        /// [`ServerMessage::Controls::turn`].
+        turn: u32,
+        first: u32,
+        asks: Vec<u8>,
+    },
+    Stood(Stood),
+}
+
+/// How a player's character stands after a step, for that player.
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Stood {
+    /// [`ServerMessage::Controls::turn`].
+    pub turn: u32,
+    pub number: u32,
+    position: [f32; 3],
+    velocity: [f32; 2],
+    vertical: f32,
+    grounded: bool,
+    height: f32,
+}
+
+impl Stood {
+    pub fn new(turn: u32, number: u32, stand: Stand) -> Self {
+        let Stand {
+            position,
+            velocity,
+            vertical,
+            grounded,
+            height,
+        } = stand;
+        Self {
+            turn,
+            number,
+            position,
+            velocity,
+            vertical,
+            grounded,
+            height,
+        }
+    }
+
+    pub fn stand(&self) -> Stand {
+        Stand {
+            position: self.position,
+            velocity: self.velocity,
+            vertical: self.vertical,
+            grounded: self.grounded,
+            height: self.height,
+        }
+    }
+}
+
+/// The newest of `asks`, which are numbered one after the other. `None` when
+/// there are none.
+pub(super) fn write_asks(
+    turn: u32,
+    asks: impl DoubleEndedIterator<Item = (u32, Ask)> + ExactSizeIterator,
+) -> Option<Loose> {
+    let skipped = asks.len().saturating_sub(MAX_ASKS);
+    let mut asks = asks.skip(skipped).peekable();
+    let (first, _) = *asks.peek()?;
+    let asks = asks.flat_map(|(_, ask)| ask.to_bytes()).collect();
+    Some(Loose::Asks { turn, first, asks })
+}
+
+/// The asks in `bytes`; `None` when it is none of [`write_asks`]'s.
+pub(super) fn read_asks(bytes: &[u8]) -> Option<Vec<Ask>> {
+    let asks = bytes.chunks_exact(Ask::BYTES);
+    if !asks.remainder().is_empty() || asks.len() > MAX_ASKS {
+        return None;
+    }
+    let asks = asks.filter_map(|ask| Some(Ask::from_bytes(ask.try_into().ok()?)));
+    Some(asks.collect())
 }
 
 /// A reliable message of the server. Several may travel as one.
@@ -90,9 +177,11 @@ pub(super) enum ServerMessage {
         net: u32,
         yours: bool,
     },
-    /// The player controls object `net`, 0 for none.
+    /// The player controls object `net`, 0 for none. `turn` counts these:
+    /// what was said of the last one is not about this one.
     Controls {
         net: u32,
+        turn: u32,
     },
     Call(Call),
     Bye,
@@ -182,6 +271,8 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
+    use pulsar_scene_model::piloted::Held;
+
     use super::*;
 
     #[test]
@@ -218,6 +309,38 @@ mod tests {
             segments: most,
         };
         assert!(encode(&left).len() <= pulsar_net::reliable::MAX_MESSAGE);
+    }
+
+    #[test]
+    fn asks_arrive_as_they_were() {
+        let ask = |n: u32| {
+            let held = Held {
+                jump: n == 100,
+                ..Held::default()
+            };
+            Ask::new([n as f32 / 200.0, 0.0, 0.0], 5.0, 0.0, held)
+        };
+        let asks: Vec<(u32, Ask)> = (1..=100).map(|n| (n, ask(n))).collect();
+        let sent = encode(&write_asks(3, asks.iter().copied()).expect("some"));
+        assert!(sent.len() <= pulsar_net::game::MAX_STATE);
+        let read = decode::<Loose>(&sent).next().flatten();
+        let Some(Loose::Asks {
+            turn,
+            first,
+            asks: bytes,
+        }) = read
+        else {
+            panic!("{read:?}");
+        };
+        assert_eq!((turn, first), (3, 37), "the newest");
+        let read = read_asks(&bytes).expect("they are");
+        assert_eq!(
+            read,
+            asks[36..].iter().map(|(_, ask)| *ask).collect::<Vec<_>>()
+        );
+        assert_eq!(read_asks(&bytes[1..]), None);
+        assert_eq!(read_asks(&[0; 65 * Ask::BYTES]), None);
+        assert_eq!(write_asks(3, asks[..0].iter().copied()), None);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{owner_of, set_owner, PlayerId};
+use pulsar_scene_model::piloted::{Ask, Held, Piloted};
 use pulsar_scenedb::Entity;
 use pulsar_script_vm::{Module, ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn, Type, Value};
 use pulsar_traits::builtin::{PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE};
@@ -185,14 +186,22 @@ fn everyone_who_joins_controls_a_character() {
     // What a save of the server's level leaves out.
     let left_out = {
         let store = games[0].scene_store.read_traced();
-        let driver = games[0].scripts.as_ref().expect("scripts").lock().expect("ok");
+        let driver = games[0]
+            .scripts
+            .as_ref()
+            .expect("scripts")
+            .lock()
+            .expect("ok");
         driver.remote_player_objects(&store.world)
     };
     let theirs = |player| {
         [PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE]
             .map(|id| left_out.contains(&role(&games[0], id, player).expect("spawned")))
     };
-    assert_eq!([theirs(0), theirs(1), theirs(2)], [[false; 2], [true; 2], [true; 2]]);
+    assert_eq!(
+        [theirs(0), theirs(1), theirs(2)],
+        [[false; 2], [true; 2], [true; 2]]
+    );
 
     // A player leaves: their objects go, for everyone.
     let mut left = games.pop().expect("the last one");
@@ -322,4 +331,54 @@ fn a_forged_call_is_refused() {
     }
     forge(&mut games[1], 0, vec![4]);
     run_until(&mut games, "a real one", |g| value(&g[0], "asked") == 2);
+}
+
+/// What the server has `player`'s character do for the next second.
+fn asked_of(game: &TickLoop, player: PlayerId) -> Vec<Ask> {
+    let pawn = role(game, PLAYER_CHARACTER_ROLE, player).expect("spawned");
+    let mut store = game.scene_store.write_traced();
+    let mut piloted = store.world.get_mut::<Piloted>(pawn).expect("controlled");
+    let asks = piloted.next_asks(1.0, Ask::default());
+    asks.into_iter().map(|(_, ask)| ask).collect()
+}
+
+#[test]
+fn a_player_asks_only_of_their_own_character() {
+    let project = project();
+    let mut games = session(project.path());
+    let forge = |game: &mut TickLoop, turns_later: u32, numbers: std::ops::Range<u32>| {
+        let net = game.net.as_mut().expect("joined");
+        let now = net.started.elapsed().as_micros() as u64;
+        let super::Side::Client(client) = &mut net.side else {
+            unreachable!("it joined");
+        };
+        let ask = Ask::new([1.0, 0.0, 0.0], 45.0, 0.0, Held::default());
+        let asks: Vec<_> = numbers.map(|number| (number, ask)).collect();
+        client.forge_asks(client.turn() + turns_later, &asks, now);
+    };
+    let east = |asks: Vec<Ask>| asks.iter().filter(|a| a.direction()[0] > 0.9).count();
+    wait(&mut games);
+    for player in 1..3 {
+        asked_of(&games[0], player);
+    }
+
+    // For a character they do not have.
+    forge(&mut games[2], 1, 1..4);
+    wait(&mut games);
+    assert_eq!([1, 2].map(|p| east(asked_of(&games[0], p))), [0, 0]);
+
+    // For their own: player 2's walks, and player 1's stands.
+    forge(&mut games[2], 0, 1..4);
+    let mut asks = 0;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while asks == 0 && Instant::now() < deadline {
+        wait(&mut games);
+        asks += east(asked_of(&games[0], 2));
+        assert_eq!(east(asked_of(&games[0], 1)), 0);
+    }
+    assert_eq!(asks, 3);
+    // Said again, they are not played again.
+    forge(&mut games[2], 0, 1..4);
+    wait(&mut games);
+    assert_eq!(east(asked_of(&games[0], 2)), 0);
 }

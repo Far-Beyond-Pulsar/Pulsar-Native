@@ -13,6 +13,7 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_net::game::Host;
+use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::{attachments, Transform};
 use pulsar_scenedb::{ChangeCursor, ChangeRead, Entity, World};
 use pulsar_script_runtime::WireEntity;
@@ -24,7 +25,7 @@ use pulsar_traits::builtin::{
 
 use super::delivery::{Delivery, Heard, Made, Order, Passed, Publication, Shown};
 use super::fields::{self, Fields, PropertyWatch};
-use super::protocol::{encode, Call, ServerMessage};
+use super::protocol::{encode, Call, ServerMessage, Stood};
 use super::{lanes_of, layout, NetSettings, Replicated, ServerStats};
 use crate::roles::RoleEntity;
 use crate::scripting::remote::CallTo;
@@ -66,6 +67,22 @@ struct Object {
     values: u16,
 }
 
+/// A player who is in the level.
+#[derive(Default)]
+struct Seat {
+    /// The number of what they were last told they control, 0 for nothing.
+    told: u32,
+    /// The object with that number, and how many they had with it.
+    pawn: Option<Entity>,
+    turn: u32,
+    /// The last step of it they were told of.
+    answered: u32,
+}
+
+/// What a player asks of the character they got in a turn: the turn, the
+/// number of the first ask, and the asks.
+type Asks = (u32, u32, u32, Vec<Ask>);
+
 /// What one capture found.
 #[derive(Default)]
 struct News {
@@ -102,9 +119,10 @@ pub(super) struct Server {
     watch: PropertyWatch,
     /// Follows who owns what, once it was opened.
     owners: Option<ChangeCursor>,
-    /// Who is in the level, and the number of what they were last told they
-    /// control.
-    players: BTreeMap<u32, u32>,
+    /// Who is in the level.
+    players: BTreeMap<u32, Seat>,
+    /// The objects that do as players ask ([`Piloted`]).
+    piloted: HashSet<Entity>,
     /// Every object is looked at again.
     start_over: bool,
     level: Option<String>,
@@ -170,6 +188,7 @@ impl Server {
             watch: PropertyWatch::new(),
             owners: None,
             players: BTreeMap::new(),
+            piloted: HashSet::new(),
             start_over: true,
             level: None,
             since: 0,
@@ -242,6 +261,7 @@ impl Server {
             }
         }
         let views = self.read_players(world, driver.as_deref(), &mut news);
+        let stood = self.read_stands(world);
         let calls = driver.map_or_else(Vec::new, |driver| self.read_calls(world, driver));
         let changes = self.publisher.publish(self.tick);
         self.order(Order::Publish(Publication {
@@ -252,6 +272,7 @@ impl Server {
             gone: news.gone,
             mail: news.mail,
             calls,
+            stood,
             views,
         }));
     }
@@ -391,7 +412,7 @@ impl Server {
         news: &mut News,
     ) -> Vec<(u32, [f64; 3])> {
         let mut views = Vec::new();
-        for (player, told) in &mut self.players {
+        for (player, seat) in &mut self.players {
             let pawn = driver.and_then(|driver| driver.character_of(PlayerId::from(*player)));
             let transform = pawn.and_then(|pawn| world.get::<Transform>(pawn));
             if let Some(transform) = transform {
@@ -402,12 +423,53 @@ impl Server {
             }
             let net = pawn.and_then(|pawn| self.numbers.get(&pawn).copied());
             let net = net.unwrap_or(0);
-            if net != *told {
-                *told = net;
-                news.tell(*player, &ServerMessage::Controls { net });
+            if net != seat.told {
+                *seat = Seat {
+                    told: net,
+                    pawn: pawn.filter(|_| net != 0),
+                    turn: seat.turn + 1,
+                    answered: 0,
+                };
+                let turn = seat.turn;
+                news.tell(*player, &ServerMessage::Controls { net, turn });
             }
         }
         views
+    }
+
+    /// How the players' characters stand after what they asked.
+    fn read_stands(&mut self, world: &World) -> Vec<(u32, Stood)> {
+        let seats = self.players.iter_mut();
+        let stood = seats.filter_map(|(player, seat)| {
+            let (number, stand) = world.get::<Piloted>(seat.pawn?)?.stand()?;
+            let new = number > std::mem::replace(&mut seat.answered, number);
+            new.then(|| (*player, Stood::new(seat.turn, number, stand)))
+        });
+        stood.collect()
+    }
+
+    /// Have the players' characters do as they ask, and nobody else's: a
+    /// player does not say whose character they mean.
+    fn pilot(&mut self, world: &mut World, asks: Vec<Asks>) {
+        let pawns: HashSet<Entity> = self.players.values().filter_map(|seat| seat.pawn).collect();
+        for before in self.piloted.difference(&pawns) {
+            if world.is_alive(*before) {
+                world.remove::<Piloted>(*before);
+            }
+        }
+        for pawn in pawns.difference(&self.piloted) {
+            if world.is_alive(*pawn) {
+                world.insert(*pawn, Piloted::followed());
+            }
+        }
+        self.piloted = pawns;
+        for (player, turn, first, asks) in asks {
+            let seat = self.players.get(&player).filter(|seat| seat.turn == turn);
+            let pawn = seat.and_then(|seat| seat.pawn);
+            if let Some(mut piloted) = pawn.and_then(|pawn| world.get_mut::<Piloted>(pawn)) {
+                piloted.hear(first, asks);
+            }
+        }
     }
 
     /// What scripts called that runs on the players' machines.
@@ -569,6 +631,7 @@ impl Server {
         self.start_over = true;
         // They join again when they have loaded it.
         self.players.clear();
+        self.piloted.clear();
         self.level = game.current_level().map(str::to_owned);
         // The next one published.
         self.since = self.tick + 1;
@@ -583,17 +646,24 @@ impl Server {
         let Some(driver) = &game.scripts else {
             return;
         };
+        let mut asked = Vec::new();
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
         for heard in self.heard.try_iter() {
             match heard {
                 Heard::Ready { player, since } if since == self.since => {
-                    self.players.entry(player).or_insert(0);
+                    self.players.entry(player).or_default();
                 }
                 // It has not heard yet that the level is another one.
                 Heard::Ready { .. } => {}
                 Heard::Left { player } => {
                     self.players.remove(&player);
                 }
+                Heard::Asks {
+                    player,
+                    turn,
+                    first,
+                    asks,
+                } => asked.push((player, turn, first, asks)),
                 Heard::Call { player, call } => {
                     if let Some(entity) = driver.numbered(call.net) {
                         driver.hear_call(ArrivedCall {
@@ -612,6 +682,10 @@ impl Server {
             .map(|player| PlayerId::from(*player))
             .collect();
         driver.seat_players(&players);
+        drop(driver);
+        if !players.is_empty() || !self.piloted.is_empty() {
+            self.pilot(&mut game.scene_store.write_traced().world, asked);
+        }
     }
 
     /// Publish the world when a send is due. While a level loads there is

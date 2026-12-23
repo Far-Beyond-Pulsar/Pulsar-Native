@@ -39,6 +39,16 @@ fn asking(host: &Host<'_>) -> Option<PlayerId> {
     replication::owner_of(host.world(), host.bound_entity()?)
 }
 
+/// `entity`, or the calling object when none is given: a node with nothing
+/// connected to it is about the object its graph is of.
+fn or_this(host: &Host<'_>, entity: Entity) -> Entity {
+    if entity == Entity::DANGLING {
+        host.entity
+    } else {
+        entity
+    }
+}
+
 inventory::submit! {
     NativeRegistration {
         build: || {
@@ -134,14 +144,15 @@ inventory::submit! {
             NativeFn::builder("game::owner_of")
                 .doc(
                     "The number of the player an object belongs to (it or an object above it), \
-                     or -1 when it is no player's. A player's machine knows only of what is \
-                     theirs.",
+                     or -1 when it is no player's. With none given it is about the calling \
+                     object. A player's machine knows only of what is theirs.",
                 )
                 .side_effect_free()
                 .attr("category", "Players")
                 .attr("display_name", "Get Owner")
                 .params(["entity"])
                 .build(|host: &mut Host<'_>, entity: Entity| {
+                    let entity = or_this(host, entity);
                     replication::owner_of(host.world(), entity).unwrap_or(NOBODY)
                 })
         },
@@ -154,13 +165,15 @@ inventory::submit! {
             NativeFn::builder("game::is_mine")
                 .doc(
                     "Whether an object belongs to the player at this machine: true for their \
-                     own character. Branch on this for what only they see or hear.",
+                     own character. With none given it is about the calling object. Branch on \
+                     this for what only they see or hear.",
                 )
                 .side_effect_free()
                 .attr("category", "Players")
                 .attr("display_name", "Is Mine")
                 .params(["entity"])
                 .build(|host: &mut Host<'_>, entity: Entity| {
+                    let entity = or_this(host, entity);
                     let world = host.world();
                     replication::owner_of(world, entity) == Some(replication::local_player(world))
                 })

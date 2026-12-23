@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_class::replication::{self, PlayerId};
+use pulsar_scene_model::motion::Mirrored;
+use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
 
@@ -21,7 +23,7 @@ use crate::tick::TickLoop;
 const MAX_HELD: usize = 256;
 
 #[derive(Clone, Copy)]
-struct Mirrored {
+struct Object {
     entity: Entity,
     /// Made here because the server said so (not part of the level).
     created: bool,
@@ -41,7 +43,7 @@ struct Expected {
 pub(super) struct Client {
     remote: Remote,
     expected: HashMap<u32, Expected>,
-    objects: HashMap<u32, Mirrored>,
+    objects: HashMap<u32, Object>,
     /// Since this side joined.
     shown: Option<Shown>,
     /// The number of the player here.
@@ -50,8 +52,17 @@ pub(super) struct Client {
     ready: Option<u32>,
     /// The objects that belong to the player here, by number.
     owned: HashSet<u32>,
-    /// The one they control, 0 for none.
+    /// The one they control, 0 for none, and how many they had with it.
     pawn: u32,
+    turn: u32,
+    /// The object here that does as they ask ([`Piloted`]).
+    piloted: Option<Entity>,
+    /// The number of the last ask that was sent.
+    asked: u32,
+    /// When the objects were last put where they belong.
+    enforced: u64,
+    /// How often their character was not where it should be.
+    corrections: usize,
     /// Calls on objects that are expected.
     held: Vec<Call>,
 }
@@ -67,12 +78,21 @@ impl Client {
             ready: None,
             owned: HashSet::new(),
             pawn: 0,
+            turn: 0,
+            piloted: None,
+            asked: 0,
+            enforced: 0,
+            corrections: 0,
             held: Vec::new(),
         }
     }
 
     pub fn counts(&self) -> (usize, usize) {
         (usize::from(self.remote.joined()), self.objects.len())
+    }
+
+    pub fn corrections(&self) -> usize {
+        self.corrections
     }
 
     fn remove(game: &mut TickLoop, world: &mut World, entity: Entity) {
@@ -94,7 +114,7 @@ impl Client {
         world: &mut World,
         object: Expected,
         lanes: &Lanes,
-    ) -> Option<Mirrored> {
+    ) -> Option<Object> {
         let Expected {
             stable_id,
             name,
@@ -102,7 +122,7 @@ impl Client {
             ..
         } = object;
         if let Some(entity) = world.entity_for(&stable_id) {
-            return Some(Mirrored {
+            return Some(Object {
                 entity,
                 created: false,
             });
@@ -129,7 +149,7 @@ impl Client {
                 .map_err(|error| tracing::warn!("Could not mirror an object: {error}"))
                 .ok()?,
         };
-        Some(Mirrored {
+        Some(Object {
             entity,
             created: true,
         })
@@ -202,8 +222,8 @@ impl Client {
                 }
                 ServerMessage::Bye => tracing::info!("The server closed the session"),
                 ServerMessage::Owns { net, yours } => self.own(game, net, yours),
-                ServerMessage::Controls { net } => {
-                    self.pawn = net;
+                ServerMessage::Controls { net, turn } => {
+                    (self.pawn, self.turn) = (net, turn);
                     self.take_control(game);
                 }
                 ServerMessage::Call(call) => self.call(game, call),
@@ -237,12 +257,58 @@ impl Client {
 
     /// Control the object the server said, once it is here.
     fn take_control(&mut self, game: &TickLoop) {
+        let mut store = game.scene_store.write_traced();
+        if let Some(before) = self.piloted.take() {
+            store.world.remove::<Piloted>(before);
+            if store.world.is_alive(before) {
+                store.world.insert(before, Mirrored::default());
+            }
+        }
         let (Some(object), Some(driver)) = (self.objects.get(&self.pawn), &game.scripts) else {
             return;
         };
-        let mut store = game.scene_store.write_traced();
+        store.world.remove::<Mirrored>(object.entity);
+        store.world.insert(object.entity, Piloted::ahead());
+        self.piloted = Some(object.entity);
+        self.asked = 0;
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
         driver.take_control(&mut store.world, object.entity);
+    }
+
+    /// The server said how the player's character stood: where it did not here,
+    /// it goes back.
+    fn hear_stood(&mut self, world: &mut World) {
+        let piloted = self
+            .piloted
+            .filter(|pawn| world.get::<Piloted>(*pawn).is_some());
+        let Some(pawn) = piloted else {
+            return;
+        };
+        let Some(stood) = self.remote.take_stood(self.turn) else {
+            return;
+        };
+        if let Some(mut piloted) = world.get_mut::<Piloted>(pawn) {
+            if piloted.answer(stood.number, stood.stand()) {
+                self.corrections += 1;
+            }
+        }
+    }
+
+    /// Send what the player asks of their character.
+    fn ask(&mut self, game: &TickLoop, now: u64) {
+        let store = game.scene_store.read_traced();
+        let piloted = self
+            .piloted
+            .and_then(|pawn| store.world.get::<Piloted>(pawn));
+        let Some(asks) = piloted.map(Piloted::unanswered) else {
+            return;
+        };
+        // They go again with the next one.
+        let newest = asks.clone().next_back().map_or(0, |(number, _)| number);
+        if newest > self.asked {
+            self.asked = newest;
+            self.remote.ask(self.turn, asks, now);
+        }
     }
 
     /// Run a call of the server's, or keep it until its object is here.
@@ -321,6 +387,7 @@ impl Client {
         self.owned.clear();
         self.held.clear();
         self.pawn = 0;
+        self.piloted = None;
         self.shown = None;
         self.remote.unfollow_all();
         let objects = std::mem::take(&mut self.objects);
@@ -368,6 +435,7 @@ impl Client {
             let Some(object) = Self::spawn(game, world, object, lanes) else {
                 continue;
             };
+            world.insert(object.entity, Mirrored::default());
             self.objects.insert(net, object);
             if let Some(driver) = &game.scripts {
                 let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
@@ -437,7 +505,16 @@ impl Client {
             }
         }
         shown.advance(now);
+        let seconds = now.saturating_sub(self.enforced) as f32 / 1e6;
+        self.enforced = now;
         for (net, object) in &self.objects {
+            // Where the player's own character is, its steps say.
+            if world
+                .get::<Piloted>(object.entity)
+                .is_some_and(Piloted::walks)
+            {
+                continue;
+            }
             let Some(lanes) = shown.place(*net) else {
                 continue;
             };
@@ -448,9 +525,20 @@ impl Client {
                 continue;
             };
             let local = lanes_of(&local);
-            if (0..9).any(|i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i])) {
+            let differs = |i| schema.quantise(i, local[i]) != schema.quantise(i, lanes[i]);
+            let mut by = [0.0; 3];
+            if (0..9).any(differs) {
                 if let Some(mut transform) = world.get_mut::<Transform>(object.entity) {
                     *transform.get_mut() = transform_of(&lanes);
+                }
+                by = std::array::from_fn(|axis| (lanes[axis] - local[axis]) as f32);
+            }
+            let before = world.get::<Mirrored>(object.entity).copied();
+            if let Some(before) = before {
+                let mut mirrored = before;
+                mirrored.moved(by, seconds);
+                if mirrored != before {
+                    world.insert(object.entity, mirrored);
                 }
             }
         }
@@ -475,7 +563,11 @@ impl Client {
                 }
                 self.write_fresh(game);
                 self.spawn_arrived(game);
-                self.enforce(&mut game.scene_store.write_traced().world, now);
+                let mut store = game.scene_store.write_traced();
+                self.hear_stood(&mut store.world);
+                self.enforce(&mut store.world, now);
+                drop(store);
+                self.ask(game, now);
             }
             self.look(game);
             self.pass_on(game, now);
@@ -487,6 +579,22 @@ impl Client {
     #[cfg(test)]
     pub fn forge(&mut self, message: &ClientMessage) {
         self.remote.say(message);
+    }
+
+    /// Ask for what no character here does.
+    #[cfg(test)]
+    pub fn forge_asks(
+        &mut self,
+        turn: u32,
+        asks: &[(u32, pulsar_scene_model::piloted::Ask)],
+        now: u64,
+    ) {
+        self.remote.ask(turn, asks.iter().copied(), now);
+    }
+
+    #[cfg(test)]
+    pub fn turn(&self) -> u32 {
+        self.turn
     }
 
     pub fn close(&mut self, now: u64) {
