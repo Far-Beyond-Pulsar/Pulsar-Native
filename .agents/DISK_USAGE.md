@@ -66,12 +66,19 @@ lines out. Do not log per file, per frame or per loop pass at `info`. In one
 A watcher must not wake on what the engine writes
 (`watchers.rs`, `ENGINE_OUTPUT`).
 
+## The derived-data cache
+
+`<project>/.pulsar/cache/derived` holds cooked textures, converted mesh geometry and fallback cuts.
+Its limit (`streaming.derived_cache_mb`, default 32768) holds when a project opens and while it is
+open: a write that passes it prunes the least recently used files to 1/16 below it, on the thread
+that wrote. Files that are mapped stay until they are let go, so the folder can be over the limit
+meanwhile. A write that would leave less than 2 GiB free on the disk is not made; the data stays in
+memory and the log says so once.
+
 ## Open
 
 - `.pulsar/profiling/` is only warned about: recordings are the user's. Older
   SQLite recordings (`.db`) are far larger than `.pprec`.
-- The derived texture cache's limit (`streaming.derived_cache_mb`, default
-  32768) is enforced only when a project opens, so a session can pass it.
 - Build output (`target/`) is covered separately: `AGENTS.md`, "Disk and target
   directories".
 

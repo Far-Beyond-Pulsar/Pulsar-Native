@@ -40,7 +40,9 @@ read. Rebuilding from Cold costs a decode, a resize, a mip chain and an encode.
    version, length, key) is checked on read; a bad file is a miss.
    `prune_derived_cache(max)` deletes least recently used files (hits refresh
    mtime). Code: `SceneDB/src/derived.rs`. The engine points it at
-   `<project>/.pulsar/cache/derived` and prunes on a background thread.
+   `<project>/.pulsar/cache/derived` and prunes on a background thread when a
+   project opens; a write that passes the limit prunes too, and one that would
+   leave less than 2 GiB free on the disk is not made.
 3. **Textures are cooked.** `helio-component/src/cooked_texture.rs`: size cap
    (`streaming.max_texture_size`, default 2048, `0` = off) applied before the
    RGBA conversion, a full mip chain averaged in linear light, then BC7
@@ -124,7 +126,7 @@ ones), each with its default, range, reader and whether it applies live, is in
 | `max_texture_size` | 2048 | Largest decoded side in texels; caps every Texture Quality preset (`0` disables the cap) |
 | `coarse_texture_size` | 128 | Largest side of the first, small version a texture loads as; `0` loads in one step |
 | `cpu_cache_mb` | 1024 | Residency cache budget for cooked data in RAM |
-| `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup |
+| `derived_cache_mb` | 32768 | Disk budget for derived files; pruned LRU at startup and by the write that passes it |
 | `shared_memory_budget_percent` | 15 | Android only (CPU and GPU share memory): textures and the asset cache together take at most this percent of `MemTotal`, 3:1 (`helio_component::device_memory`). Each low-memory callback halves both, down to 128 MB and 64 MB, for the rest of the run (0 = no share) |
 | `texture_vram_budget_mb` | 3072 | Total cooked-texture size before every texture, bound ones included, drops its top mip levels (0 = unlimited); applies within a frame of a change |
 | `texture_budget_restore_percent` / `texture_budget_max_bias` | 85 / 6 | The budget's dead band (detail returns only when the textures fit this percentage) and the most levels it may drop |
