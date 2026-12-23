@@ -207,6 +207,7 @@ pub use engine_fs;
 /// `export_plugin!` binds a library's copy of the engine state to the host's engine context.
 pub use engine_state;
 /// `export_plugin_build!` exports the library's Helio attach through it.
+#[cfg(feature = "editor")]
 pub use helio_core;
 /// The shared UI framework, reflection, SceneDB and renderer libraries, linked through this crate when `shared-dylibs`
 /// is on: a crate that references them links them dynamically instead of embedding a copy.

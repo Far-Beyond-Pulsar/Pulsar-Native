@@ -20,6 +20,8 @@ parking_lot = { workspace = true }
 tracing = { workspace = true }
 base64 = { workspace = true }
 uuid = { workspace = true }
+# Whether the editor that wrote an endpoint file still runs.
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

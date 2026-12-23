@@ -195,6 +195,7 @@ pub(crate) fn gpu_mirror_codegen(
         // `get_mut` write, removal, despawn and mirror replay of `#name`
         // through SceneDB's normal write path -- no refresh call, no second
         // stored copy to keep in step.
+        ::pulsar_scenedb::if_gpu! { {
         #[doc(hidden)]
         #[allow(non_snake_case)]
         fn #dispatch_fn_name(
@@ -229,6 +230,7 @@ pub(crate) fn gpu_mirror_codegen(
                 clear: #clear_fn_name,
             }
         }
+        } }
         }
     } else {
         quote! {}

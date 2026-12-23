@@ -15411,6 +15411,7 @@ dependencies = [
  "pulsar_plugins",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tracing",
  "uuid 1.25.0",
@@ -15574,7 +15575,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "uuid 1.25.0",
- "wgpu",
 ]
 
 [[package]]

@@ -7,10 +7,10 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use std::sync::Arc;
-use ui::{ActiveTheme, IconName, Sizable, h_flex, v_flex};
+use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
 
 use super::bindings::bound_field::NumberBoundField;
-use crate::core::commands::{SceneCommand, execute_command};
+use crate::core::commands::{execute_command, SceneCommand};
 use crate::state::LevelEditorState;
 use engine_backend::scene::SharedScene;
 

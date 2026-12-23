@@ -325,8 +325,10 @@ Cargo runs when anything differs or cannot be read, when a file changed while
 it ran, for other targets than this machine's, with `Update` or `Clean` steps,
 with `--config`/`-Z` arguments, on a remote project, and when a config file
 uses `include`. Registry and git dependencies are taken as the lockfiles pin
-them: an unlocked package of the entry build (`scenedb_impl`,
-`profiling_impl`) is no longer re-resolved on every build. A `Clean` step
+them. The entry package's lockfile is the project's plus the engine's entry for
+every crate the project does not lock (`scenedb_impl`, `profiling_impl` and
+what only they use), so a build that runs Cargo looks nothing up online for
+them and uses the engine's versions (`pulsar_platforms::entry`). A `Clean` step
 forces a build. Not built: the binary describing itself (section 3), the
 incremental cook, PIE states.
 
